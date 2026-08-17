@@ -798,7 +798,7 @@ export function AppShell() {
                   <PanelDockRestoreButton onClick={togglePanels} />
                 )}
                 {creativeStudioOpen ? <div className={creativeStudioActive ? "contents" : "hidden"} ref={creativeStudioHostRef}>
-                  <Suspense fallback={<div aria-busy="true" aria-label="Loading Creative Studio" className="absolute inset-0 z-40 grid place-items-center bg-app text-[13px] text-secondary">Loading Creative Studio…</div>}>
+                  <Suspense fallback={<div aria-busy="true" aria-label="Loading Creative Studio" className="absolute inset-0 z-40 grid place-items-center bg-app text-[13px] text-secondary" onKeyDown={(event) => { if (event.key === 'Escape') closeCreativeStudioAndRestoreFocus(); }} tabIndex={-1}>Loading Creative Studio…<button autoFocus className="focus-ring mt-3 min-h-11 rounded border border-control px-3 text-primary hover:bg-hover" onClick={closeCreativeStudioAndRestoreFocus} type="button">Cancel</button></div>}>
                     <CreativeStudioRoot active={creativeStudioActive} focusRequest={creativeStudioFocusRequest} onClose={closeCreativeStudioAndRestoreFocus} returnFocusRef={creativeStudioReturnFocusRef} />
                   </Suspense>
                 </div> : null}

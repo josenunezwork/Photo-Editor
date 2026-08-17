@@ -21,8 +21,8 @@ export interface CreativeStudioController {
   readonly decisionDigest?: StudioDigest | null;
   saveBrief: (brief: CreativeStudioBriefV1) => Promise<Readonly<{ briefDigest: StudioDigest }> | null>;
   /** The host owns bytes, decoding, dimensions, and all durable digests. */
-  saveReferences: (input: Readonly<{ board: ReferenceBoardV1; files: readonly File[] }>) => Promise<Readonly<{ referenceBoardDigest: StudioDigest }> | null>;
-  submitDirection: (direction: CreativeDirectionV1) => Promise<Readonly<{ candidateDigest: StudioDigest; previewDigest: StudioDigest }> | null>;
+  saveReferences: (input: Readonly<{ files: readonly File[]; roles: readonly string[] }>) => Promise<Readonly<{ board: ReferenceBoardV1; referenceBoardDigest: StudioDigest }> | null>;
+  submitDirection: (input: Readonly<{ presetId: StudioDirectionId; briefDigest: StudioDigest; referenceBoardDigest: StudioDigest }>) => Promise<Readonly<{ direction: CreativeDirectionV1; directionDigest: StudioDigest; candidateDigest: StudioDigest; previewDigest: StudioDigest }> | null>;
   submitCritique: (critique: DesignCritiqueV1) => Promise<Readonly<{ critiqueDigest: StudioDigest }> | null>;
   submitDecision: (decision: StudioDecisionV1) => Promise<Readonly<{ decisionDigest: StudioDigest }> | null>;
   invalidatePublicationActivation: () => void;
@@ -49,6 +49,7 @@ interface BriefDraft {
 }
 
 interface ReferenceDraft { id: number; name: string; role: string; }
+interface StudioEvidence { briefDigest?: StudioDigest; referenceBoardDigest?: StudioDigest; candidateDigest?: StudioDigest; previewDigest?: StudioDigest; decisionDigest?: StudioDigest; source?: StudioSourceBindingV1; }
 
 const stages: ReadonlyArray<{ id: CreativeStudioStage; label: string }> = [
   { id: 'brief', label: 'Brief' },
@@ -111,6 +112,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
   const [avoid, setAvoid] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [published, setPublished] = useState(false);
+  const [evidence, setEvidence] = useState<StudioEvidence>({});
   const [publicationPending, setPublicationPending] = useState(false);
   const [status, setStatus] = useState('Creative Studio is ready for a local brief.');
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -120,9 +122,9 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
   const selectedDirection = directions.find((item) => item.id === direction) ?? null;
   const activationReady = controller?.activation === 'ready' && !controller.sourceStale;
   const canPublish = Boolean(
-    controller?.sourceAvailable && !controller.sourceStale && controller.source
-    && controller.briefDigest && controller.referenceBoardDigest && controller.candidateDigest
-    && controller.previewDigest && controller.decisionDigest && activationReady && !published && !publicationPending,
+    controller?.sourceAvailable && !controller.sourceStale && evidence.source
+    && evidence.briefDigest && evidence.referenceBoardDigest && evidence.candidateDigest
+    && evidence.previewDigest && evidence.decisionDigest && activationReady && !published && !publicationPending,
   );
 
   useEffect(() => {
@@ -150,6 +152,7 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
   // the actual token; UI state only tells it that its bound evidence drifted.
   useEffect(() => {
     controller?.invalidatePublicationActivation();
+    setEvidence((current) => ({ ...current, candidateDigest: undefined, previewDigest: undefined, decisionDigest: undefined }));
   }, [brief, references, direction, keep, change, avoid, controller]);
 
   const addFiles = (files: FileList | null): void => {
@@ -249,6 +252,11 @@ export function CreativeStudioWorkspace({ active, controller, focusRequest, onCl
         setStatus('The checked host could not save this brief.');
         return;
       }
+    } else if (stage === 'references') {
+      // No reviewed byte-intake adapter is injected yet. Do not transfer local
+      // files or fabricate the parser-valid board and digest it must return.
+      setStatus('Reference intake needs a reviewed host adapter before directions can be generated.');
+      return;
     }
     setStage(nextStage(stage));
   };
