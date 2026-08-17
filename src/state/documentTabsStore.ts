@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-import type { DocumentTabSession } from '@/lib/documentTabs';
+import type { DocumentSaveDestination, DocumentTabSession } from '@/lib/documentTabs';
 import type { Document } from '@/model/Document';
 
 /**
@@ -25,7 +25,7 @@ export interface DocumentTabsState {
   setAutomationLease: (lease: unknown) => void;
   setAutomationIsolation: (isolation: unknown) => void;
   /** Clears dirty only when the completed save still names this exact document object. */
-  markSavedDocument: (tabId: string, document: Document, projectName: string) => boolean;
+  markSavedDocument: (tabId: string, document: Document, projectName: string, destination?: DocumentSaveDestination) => boolean;
 }
 
 /**
@@ -69,16 +69,22 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
   setTransitioning: (transitioning) => set({ transitioning }),
   setAutomationLease: (automationLease) => set({ automationLease }),
   setAutomationIsolation: (automationIsolation: unknown) => set({ automationIsolation }),
-  markSavedDocument: (tabId, document, projectName) => {
+  markSavedDocument: (tabId, document, projectName, destination = 'downloaded') => {
     const tab = get().tabs.find((candidate) => candidate.id === tabId);
     if (!tab || tab.session?.document !== document) return false;
-    const session = { ...tab.session, dirty: false, savedProjectName: projectName } as NonNullable<typeof tab.session>;
+    const session = {
+      ...tab.session,
+      dirty: false,
+      savedProjectName: projectName,
+      savedProjectDestination: destination,
+    } as NonNullable<typeof tab.session>;
     const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
     savedDocumentByTabId.set(tabId, document);
     set({
       tabs: get().tabs.map((candidate) => candidate.id === tabId ? {
         ...candidate,
         dirty: false,
+        saveDestination: destination,
         title: document.name.trim() || projectName.replace(/(?:\.gimpshop)+$/i, '') || 'Untitled',
         session,
       } : candidate),

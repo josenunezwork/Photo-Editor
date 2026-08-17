@@ -1,4 +1,4 @@
-import { useCallback, type MutableRefObject } from 'react';
+import { useCallback, useRef, type MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 
@@ -10,11 +10,14 @@ import {
 import { errorMessage } from '@/lib/errors';
 import {
   ensureReadPermission,
+  ensureReadWritePermission,
+  FileHandleWriteError,
   listOpenableFilesInDirectory,
   pickDirectory,
   pickOpenFile,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
+  writeFileHandle,
 } from '@/lib/fsAccess';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
 import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
@@ -63,10 +66,15 @@ import {
   parseOpenRasterFile,
 } from '@/lib/project/openRaster';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent';
+import { recentAssetId } from '@/lib/library/libraryDb';
+import {
+  admitRecentCapture,
+  retireFailedRecentAdmission,
+} from '@/ui/canvas/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
-import { editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
+import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
 import type {
   DocumentIsolationToken,
   DocumentTransitionToken,
@@ -80,8 +88,6 @@ import type { EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '../snapshotLayerHydration';
 import {
   liveSessionIsTransientDocument,
-  sourceDocumentDraftBlocksTransientDocument,
-  sourceRasterEditSessionBlocksTransientDocument,
 } from '../spatialContentAwareFill';
 import {
   transientRecoveryCheckpointDisposition,
@@ -111,6 +117,8 @@ interface OpenProjectRuntimeOptions {
   rememberRecent?: boolean;
   announce?: boolean;
   transitionToken?: DocumentTransitionToken;
+  /** One-use local Recents association carried from the exact open request. */
+  recentCaptureToken?: object;
 }
 
 interface LoadedProjectMask {
@@ -130,14 +138,23 @@ export interface DocumentIOPorts {
   readonly documentTabsRef: { readonly current: readonly DocumentTabSession[] };
   readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
   readonly filePickerModeRef: MutableRefObject<FilePickerMode>;
-  readonly pendingHandlesRef: MutableRefObject<Map<string, FileSystemFileHandle>>;
+  readonly pendingHandlesRef: MutableRefObject<Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>>;
+  /** Latest admitted token per Recents id; completion may persist only when current. */
+  readonly latestRecentCaptureTokensRef: MutableRefObject<Map<string, object>>;
+  /** Tokens whose matching Recents capture has not settled yet. */
+  readonly activeRecentCaptureTokensRef: MutableRefObject<Set<object>>;
+  /** Weak predecessor links for transitive failed-open restoration. */
+  readonly recentCapturePredecessorsRef: MutableRefObject<WeakMap<object, object | undefined>>;
+  /** Explicit lifecycle witness for every admitted Recent capture. */
+  readonly recentCaptureStatesRef: MutableRefObject<Map<object, 'pending' | 'consumed'>>;
+  readonly documentFileHandlesRef: MutableRefObject<Map<string, FileSystemFileHandle>>;
   readonly importProjectArchiveFile: (file: File) => Promise<void>;
   readonly isOpenable: (file: File) => boolean;
   readonly isOpenableName: (name: string) => boolean;
   readonly isProjectArchive: (file: Pick<File, 'name' | 'type'>) => boolean;
   readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
   readonly openImage: (file: File, mode?: FilePickerMode, options?: OpenImageFileOptions) => Promise<void>;
-  readonly openProject: (file: File, options?: OpenImageFileOptions) => Promise<void>;
+  readonly openProject: (file: File, options?: OpenImageFileOptions, writableHandle?: FileSystemFileHandle) => Promise<void>;
   readonly openOpenRaster: (file: File, options?: OpenImageFileOptions) => Promise<void>;
   readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<void>;
   readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
@@ -169,8 +186,8 @@ export interface DocumentIOPorts {
 }
 
 export interface DocumentIOActions {
-  readonly openFileByMode: (file: File, mode: FilePickerMode, options?: OpenImageFileOptions) => Promise<void>;
-  readonly openFileList: (files: File[], options?: OpenFileListOptions) => Promise<void>;
+  readonly openFileByMode: (file: File, mode: FilePickerMode, options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<void>;
+  readonly openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
   readonly openFolderPicker: () => Promise<void>;
   readonly openFilePicker: () => Promise<void>;
   readonly openRecentEntry: (entry: RecentFileEntry) => Promise<void>;
@@ -195,7 +212,11 @@ export interface DocumentLifecyclePorts {
   readonly activeSpatialDocumentIsolationRef: {
     current: { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null;
   };
-  readonly captureRecentAssetRef: MutableRefObject<(name: string, kind: RecentFileKind) => void>;
+  readonly captureRecentAssetRef: MutableRefObject<(name: string, kind: RecentFileKind, token?: object) => void>;
+  readonly latestRecentCaptureTokensRef: MutableRefObject<Map<string, object>>;
+  readonly activeRecentCaptureTokensRef: MutableRefObject<Set<object>>;
+  readonly recentCapturePredecessorsRef: MutableRefObject<WeakMap<object, object | undefined>>;
+  readonly recentCaptureStatesRef: MutableRefObject<Map<object, 'pending' | 'consumed'>>;
   readonly cloneRef: MutableRefObject<CloneSession | null>;
   readonly closeLoadedProjectLayers: (layers: LoadedProjectLayer[]) => void;
   readonly compositorRef: MutableRefObject<Compositor | null>;
@@ -203,6 +224,10 @@ export interface DocumentLifecyclePorts {
   readonly deferHeavyWorkRef: { readonly current: { readonly size: number } };
   readonly dirtyRef: MutableRefObject<boolean>;
   readonly documentTabsRef: { current: DocumentTabSession[] };
+  readonly documentFileHandlesRef: MutableRefObject<Map<string, FileSystemFileHandle>>;
+  readonly documentFileHandleDocumentsRef: MutableRefObject<Map<string, EditorDocument>>;
+  /** Per-tab serialization prevents an older archive from winning a later save. */
+  readonly saveInFlightRef: MutableRefObject<Set<string>>;
   readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
   readonly filePickerModeRef: MutableRefObject<FilePickerMode>;
   readonly inlineTextEditRef: MutableRefObject<InlineTextEditState | null>;
@@ -242,6 +267,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     activeSpatialContentAwareFillLeaseRef,
     activeSpatialDocumentIsolationRef,
     captureRecentAssetRef,
+    latestRecentCaptureTokensRef,
+    activeRecentCaptureTokensRef,
+    recentCapturePredecessorsRef,
+    recentCaptureStatesRef,
     cloneRef,
     closeLoadedProjectLayers,
     compositorRef,
@@ -250,6 +279,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     dirtyRef,
     document,
     documentTabsRef,
+    documentFileHandlesRef,
+    documentFileHandleDocumentsRef,
+    saveInFlightRef,
     fileInputRef,
     filePickerModeRef,
     inlineTextEditRef,
@@ -274,6 +306,37 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
   const setViewport = useEditorStore((state) => state.setViewport);
   const setDocumentTabsBusy = useDocumentTabsStore((state) => state.setBusy);
+  // A close prompt is an asynchronous capability boundary. Keep one promise
+  // per tab so a second close cannot replace the first dialog resolver.
+  // There is one rendered Close Document dialog, so only one close decision
+  // may be pending globally. Per-tab guards still let a different tab replace
+  // its resolver and strand the first caller.
+  const closeInFlightRef = useRef(false);
+  const releaseTabBusy = useCallback(() => {
+    // Each facade setter can synchronously notify Zustand subscribers. Attempt
+    // every inverse projection even when an earlier one throws, then surface
+    // the first failure only after no local flag has been left untouched.
+    let firstError: unknown = null;
+    const attempt = (operation: () => void) => {
+      try { operation(); } catch (error) { if (firstError === null) firstError = error; }
+    };
+    attempt(() => { tabTransitionRef.current = false; });
+    attempt(() => { tabOperationBusyRef.current = false; });
+    attempt(() => { publishDocumentTabsBusyToEditorChrome(false); });
+    attempt(() => { setDocumentTabsBusy(false); });
+    if (firstError !== null) throw firstError;
+  }, [setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
+  const acquireTabBusy = useCallback(() => {
+    try {
+      tabOperationBusyRef.current = true;
+      tabTransitionRef.current = true;
+      setDocumentTabsBusy(true);
+      publishDocumentTabsBusyToEditorChrome(true);
+    } catch (error) {
+      try { releaseTabBusy(); } catch { /* Preserve acquisition failure. */ }
+      throw error;
+    }
+  }, [releaseTabBusy, setDocumentTabsBusy, tabOperationBusyRef, tabTransitionRef]);
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
   }, []);
@@ -287,10 +350,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken?: DocumentTransitionToken;
       },
     ) => {
+      // A backing handle names a particular opened archive, not merely a tab.
+      // Replacing a tab's document must retire it before publication so an
+      // image/Library/sample opened into that tab can never overwrite the old
+      // `.gimpshop` file on its next Cmd+S. The project opener binds a fresh
+      // handle only after this replacement succeeds.
+      documentFileHandlesRef.current.delete(activeDocumentTabIdRef.current);
+      documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
     },
-    [setDocument],
+    [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, setDocument],
   );
 
   const openImage = useCallback(
@@ -338,7 +408,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         if (options.recordRecent !== false) {
           rememberRecentFile(file.name, 'image');
-          captureRecentAssetRef.current(file.name, 'image');
+          captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
         }
 
         if (warning) {
@@ -432,7 +502,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       if (options.recordRecent !== false) {
         rememberRecentFile(file.name, 'image');
-        captureRecentAssetRef.current(file.name, 'image');
+        captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
       }
 
       if (warning) {
@@ -593,7 +663,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         if (runtimeOptions.rememberRecent !== false) {
           rememberRecentFile(file.name, 'project');
-          captureRecentAssetRef.current(file.name, 'project');
+          captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
         }
 
         if (runtimeOptions.announce !== false) {
@@ -612,7 +682,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openOpenRaster = useCallback(
-    async (file: File, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: OpenImageFileOptions = {}, transitionToken?: DocumentTransitionToken) => {
       const compositor = compositorRef.current;
 
       if (!compositor) {
@@ -685,7 +755,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken });
         rememberRecentFile(file.name, 'project');
-        captureRecentAssetRef.current(file.name, 'project');
+        captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
         const warningSummary = openRasterWarningSummary(project.warnings);
         showToast(
           warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
@@ -704,7 +774,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   );
 
   const openPhotoshop = useCallback(
-    async (file: File, transitionToken?: DocumentTransitionToken) => {
+    async (file: File, options: OpenImageFileOptions = {}, transitionToken?: DocumentTransitionToken) => {
       const compositor = compositorRef.current;
 
       if (!compositor || !isPhotoshopFileCandidate(file)) {
@@ -804,7 +874,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw error;
       }
       rememberRecentFile(file.name, 'project');
-      captureRecentAssetRef.current(file.name, 'project');
+      captureRecentAssetRef.current(file.name, 'project', options.recentCaptureToken);
       const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
       showToast(
         warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
@@ -919,6 +989,19 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     if (!currentTab) return;
 
+    // A file capability follows only a real, immediate history successor for
+    // its owning tab. `id`/revision equality is insufficient: a subscriber or
+    // caller can construct an indistinguishable clone and must not inherit the
+    // permission to overwrite an opened file.
+    const boundDocument = documentFileHandleDocumentsRef.current.get(tabId);
+    if (boundDocument && session.document && boundDocument !== session.document) {
+      if (documentsSharePublishedLineage(boundDocument, session.document)) {
+        documentFileHandleDocumentsRef.current.set(tabId, session.document);
+      } else {
+        documentFileHandlesRef.current.delete(tabId);
+        documentFileHandleDocumentsRef.current.delete(tabId);
+      }
+    }
     const nextTab = session.document
       ? {
           ...currentTab,
@@ -930,7 +1013,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
       : createEmptyDocumentTab(tabId);
     commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? nextTab : tab), tabId);
-  }, [commitDocumentTabState]);
+  }, [commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef]);
 
   const captureLiveDocumentTab = useCallback((tabId: string): DocumentTabSession => {
     const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
@@ -990,12 +1073,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       showToast('Another document tab is still loading.', 'info');
       return false;
     }
-    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+    if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       showToast('Finish the active raster edit before changing document tabs.', 'info');
-      return false;
-    }
-    if (sourceDocumentDraftIsActive()) {
-      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
       return false;
     }
 
@@ -1006,12 +1085,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         showToast('Another document tab is still loading.', 'info');
         return false;
       }
-      if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+      if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
         showToast('Finish the active raster edit before changing document tabs.', 'info');
-        return false;
-      }
-      if (sourceDocumentDraftIsActive()) {
-        showToast('Finish or cancel the active edit before changing document tabs.', 'info');
         return false;
       }
       // The token must exist before reading/capturing the source document. A
@@ -1034,15 +1109,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return false;
       }
 
-      tabOperationBusyRef.current = true;
-      publishDocumentTabsBusyToEditorChrome(true);
-      tabTransitionRef.current = true;
-      setDocumentTabsBusy(true);
       let nextTabId = previousTabId;
       let addedTab = false;
       let operationSucceeded = false;
 
       try {
+      // Acquire inside the unwind boundary: a throwing Zustand subscriber must
+      // still release the transition token and every partially projected flag.
+      acquireTabBusy();
       if (documentBefore) {
         captureLiveDocumentTab(previousTabId);
       }
@@ -1107,10 +1181,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           tokenActive = false;
         }
         if (!operationSucceeded || !options.retainBusyOnSuccess) {
-          tabTransitionRef.current = false;
-          tabOperationBusyRef.current = false;
-          publishDocumentTabsBusyToEditorChrome(false);
-          setDocumentTabsBusy(false);
+          releaseTabBusy();
         }
       }
     };
@@ -1132,7 +1203,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
       return false;
     }
-  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentDraftIsActive]);
+  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -1207,13 +1278,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error('Another automation variant is still restoring the active document.');
     }
     if (
-      sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
-      || sourceDocumentDraftBlocksTransientDocument({
-        move: moveRef.current !== null,
-        transform: interactionRef.current?.type === 'transform',
-        opacityDraft: sourceState.opacityDraft !== null,
-        effectDraft: sourceState.effectDraft !== null,
-      })
+      sourceDocumentEditIsActive()
     ) {
       throw new Error('Finish the active raster edit before opening a transient automation document.');
     }
@@ -1262,10 +1327,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     // From this point every exit is owned by this unwind boundary.  It starts
     // before refs, capability acquisition, and the callback so a synchronous
     // subscriber failure cannot strand the transient tab or busy affordance.
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
+    try {
+      acquireTabBusy();
+    } catch (error) {
+      if (transitionActive) {
+        sourceState.releaseDocumentTransition(transitionToken);
+        transitionActive = false;
+      }
+      throw error;
+    }
     const leaseId = createId('automation-lease');
     let leaseActive = true;
     let isolationToken: DocumentIsolationToken | null = null;
@@ -1403,13 +1473,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           sourceState.releaseDocumentTransition(transitionToken);
           transitionActive = false;
         }
-        tabTransitionRef.current = false;
-        tabOperationBusyRef.current = false;
-        publishDocumentTabsBusyToEditorChrome(false);
-        setDocumentTabsBusy(false);
+        releaseTabBusy();
       },
     });
-  }, [commitDocumentTabState, openImageInDocumentTab, restoreLiveDocumentTab, setDocument, setHubOpen, syncLiveDocumentTab]);
+  }, [acquireTabBusy, commitDocumentTabState, openImageInDocumentTab, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, syncLiveDocumentTab]);
 
   const withRevertedDocumentState = useCallback(async <T,>(
     callback: (lease: AutomationDocumentLease) => Promise<T>,
@@ -1425,10 +1492,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error('Open or create a document before running an automation variant.');
     }
 
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
+    try {
+      acquireTabBusy();
+    } catch (error) {
+      throw error;
+    }
     const documentId = active.id;
     let leaseActive = true;
     const assertActive = () => {
@@ -1460,32 +1528,44 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (sourceStillActive) {
         syncLiveDocumentTab(tabId);
       }
-      tabTransitionRef.current = false;
-      tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
-      setDocumentTabsBusy(false);
+      releaseTabBusy();
 
       if (!sourceStillActive) {
         throw new Error('Automation lost its source document tab.');
       }
     }
-  }, [syncLiveDocumentTab]);
+  }, [acquireTabBusy, releaseTabBusy, syncLiveDocumentTab]);
 
-  const openProjectInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
-    await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
-      await openProject(file, { transitionToken });
+  const openProjectInDocumentTab = useCallback(async (
+    file: File,
+    options: OpenImageFileOptions = {},
+    writableHandle?: FileSystemFileHandle,
+  ) => {
+    const opened = await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
+      await openProject(file, { ...options, transitionToken });
     }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
-  }, [openProject, runAsNewDocumentTab]);
+    if (!opened || !writableHandle) return;
+
+    // Bind the exact capability only after this successful transition has
+    // published the new tab/session. Never infer it from a name or from an
+    // ambient active tab after a failed/opening race.
+    const tabId = activeDocumentTabIdRef.current;
+    const liveDocument = useEditorStore.getState().document;
+    const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+    if (!liveDocument || tab?.session?.document !== liveDocument) return;
+    documentFileHandlesRef.current.set(tabId, writableHandle);
+    documentFileHandleDocumentsRef.current.set(tabId, liveDocument);
+  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, openProject, runAsNewDocumentTab]);
 
   const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
     await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
-      await openOpenRaster(file, transitionToken);
+      await openOpenRaster(file, options, transitionToken);
     }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
   }, [openOpenRaster, runAsNewDocumentTab]);
 
   const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
     await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
-      await openPhotoshop(file, transitionToken);
+      await openPhotoshop(file, options, transitionToken);
     }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
   }, [openPhotoshop, runAsNewDocumentTab]);
 
@@ -1507,12 +1587,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (targetTabId === currentTabId || tabOperationBusyRef.current) {
       return;
     }
-    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+    if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       showToast('Finish the active raster edit before changing document tabs.', 'info');
-      return;
-    }
-    if (sourceDocumentDraftIsActive()) {
-      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
       return;
     }
 
@@ -1523,10 +1599,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return;
     }
 
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
+    try {
+      acquireTabBusy();
+    } catch (error) {
+      showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
+      return;
+    }
 
     try {
       captureLiveDocumentTab(currentTabId);
@@ -1542,54 +1620,100 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
     } finally {
-      tabTransitionRef.current = false;
-      tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
-      setDocumentTabsBusy(false);
+      releaseTabBusy();
     }
-  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, showToast, sourceDocumentDraftIsActive, syncLiveDocumentTab]);
+  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
 
-  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<boolean> => {
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<
+    | { action: 'cancel' | 'discard' }
+    | { action: 'save'; tabId: string; document: EditorDocument; handle: FileSystemFileHandle }
+  > => {
     if (!tab.dirty) {
-      return true;
+      return { action: 'discard' };
     }
 
-    return new Promise<boolean>((resolve) => {
+    // Only the active tab may observe the live editor document. If it just
+    // committed a normal immutable successor, synchronize that exact tab
+    // before capturing the dialog capability. Inactive tabs never borrow the
+    // active document or its handle.
+    const liveDocument = tab.id === activeDocumentTabIdRef.current
+      ? useEditorStore.getState().document
+      : null;
+    const boundDocument = documentFileHandleDocumentsRef.current.get(tab.id);
+    if (liveDocument && boundDocument && boundDocument !== liveDocument
+      && documentsSharePublishedLineage(boundDocument, liveDocument)) {
+      documentFileHandleDocumentsRef.current.set(tab.id, liveDocument);
+      syncLiveDocumentTab(tab.id);
+      tab = documentTabsRef.current.find((candidate) => candidate.id === tab.id) ?? tab;
+    }
+    // Capture a concrete save capability at the instant the dialog is opened.
+    // A later H1 -> H2 replacement, tab switch, or document replacement must
+    // not turn the user's confirmation into authority over a different file.
+    const saveDocument = tab.id === activeDocumentTabIdRef.current
+      && tab.session?.document === useEditorStore.getState().document
+      ? tab.session.document
+      : null;
+    const saveHandle = saveDocument
+      && documentFileHandleDocumentsRef.current.get(tab.id) === saveDocument
+      ? documentFileHandlesRef.current.get(tab.id) ?? null
+      : null;
+
+    return new Promise((resolve) => {
       setCloseDocumentRequest({
-        resolve: (confirmed) => {
+        // Closing after a download would only prove that the browser accepted
+        // a request, not that it persisted bytes. Save and Close is reserved
+        // for the exact writable file capability bound to this active tab.
+        canSave: Boolean(saveDocument && saveHandle),
+        resolve: (action) => {
           setCloseDocumentRequest(null);
-          resolve(confirmed);
+          if (action === 'save' && saveDocument && saveHandle) {
+            resolve({ action, tabId: tab.id, document: saveDocument, handle: saveHandle });
+          } else {
+            resolve({ action: action === 'save' ? 'cancel' : action });
+          }
         },
         title: tab.title,
       });
     });
-  }, []);
+  }, [documentFileHandleDocumentsRef, documentFileHandlesRef, syncLiveDocumentTab]);
 
   const closeDocumentTab = useCallback(async (tabId: string) => {
-    if (tabOperationBusyRef.current) {
+    if (tabOperationBusyRef.current || closeInFlightRef.current) {
       return;
     }
-    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+    if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       showToast('Finish the active raster edit before changing document tabs.', 'info');
-      return;
-    }
-    if (sourceDocumentDraftIsActive()) {
-      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
       return;
     }
 
     const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
 
-    if (!closingTab || !(await confirmCloseDocumentTab(closingTab))) {
+    if (!closingTab) {
       return;
     }
 
-    if (tabId !== activeDocumentTabIdRef.current) {
+    closeInFlightRef.current = true;
+    try {
+      const closeChoice = await confirmCloseDocumentTab(closingTab);
+      if (closeChoice.action === 'cancel') return;
+      if (closeChoice.action === 'save') {
+        // Revalidate all three identities after the asynchronous dialog. This
+        // is deliberately identity based: a newly bound same-name handle is
+        // still a different destination and requires a fresh confirmation.
+        if (documentFileHandlesRef.current.get(tabId) !== closeChoice.handle
+          || documentFileHandleDocumentsRef.current.get(tabId) !== closeChoice.document
+          || documentTabsRef.current.find((tab) => tab.id === tabId)?.session?.document !== closeChoice.document
+          || !(await saveProject(undefined, closeChoice))) return;
+      }
+
+      if (tabId !== activeDocumentTabIdRef.current) {
       // Remove the inactive tab from authority before touching its resources.
       // A disposer may make partial progress and throw, so it must never leave
       // a still-addressable tab backed by a partially retired session.
       try {
         commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId));
+        documentFileHandlesRef.current.delete(tabId);
+        documentFileHandleDocumentsRef.current.delete(tabId);
       } catch (error) {
         showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
         return;
@@ -1600,8 +1724,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       } catch (error) {
         showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
       }
-      return;
-    }
+        return;
+      }
 
     const targetId = nextDocumentTabIdAfterClose(documentTabsRef.current, tabId);
 
@@ -1618,6 +1742,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         setHubOpen(true);
         commitDocumentTabState([emptyTab], emptyTab.id);
         publishedEmptyTarget = true;
+        documentFileHandlesRef.current.delete(tabId);
+        documentFileHandleDocumentsRef.current.delete(tabId);
       } catch (error) {
         // Publication did not complete, so the source remains authoritative and
         // must remain resident. Restoring uses the exact live session, not a
@@ -1650,10 +1776,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return;
     }
 
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
+      try {
+        acquireTabBusy();
+      } catch (error) {
+        showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
+        return;
+      }
 
     let publishedTarget = false;
     let sourceSession: EditorDocumentSession | null = null;
@@ -1664,6 +1792,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       syncLiveDocumentTab(targetId);
       commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), targetId);
       publishedTarget = true;
+      documentFileHandlesRef.current.delete(tabId);
+      documentFileHandleDocumentsRef.current.delete(tabId);
       try {
         useEditorStore.getState().disposeDocumentSession(live);
         void clearRecoverySession(tabId);
@@ -1687,12 +1817,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
     } finally {
-      tabTransitionRef.current = false;
-      tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
-      setDocumentTabsBusy(false);
+      releaseTabBusy();
     }
-  }, [commitDocumentTabState, confirmCloseDocumentTab, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentDraftIsActive, syncLiveDocumentTab]);
+    } finally {
+      closeInFlightRef.current = false;
+    }
+  // `saveProject` is declared below; it is intentionally read from this
+  // callback's closure, not its dependency array, to avoid a temporal-dead
+  // zone during hook construction.
+  }, [acquireTabBusy, commitDocumentTabState, confirmCloseDocumentTab, documentFileHandleDocumentsRef, documentFileHandlesRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -1713,17 +1846,82 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef.current?.click();
   }, []);
 
-  const saveProject = useCallback(async (requestedFileName?: string) => {
+  const saveProject = useCallback(async (
+    requestedFileName?: string,
+    expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
+  ): Promise<boolean> => {
     const compositor = compositorRef.current;
     const savingTabId = activeDocumentTabIdRef.current;
-    const savingSession = useEditorStore.getState().captureDocumentSession();
-    const currentDocument = savingSession.document;
+    const initialDocument = useEditorStore.getState().document;
 
-    if (!compositor || !currentDocument) {
-      return;
+    if (!compositor || !initialDocument || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
+      if (sourceDocumentEditIsActive()) showToast('Finish the active raster edit before saving.', 'info');
+      else if (deferHeavyWorkRef.current.size > 0) showToast('Wait for the pending editor operation before saving.', 'info');
+      return false;
     }
+    if (expected && (expected.tabId !== savingTabId || expected.document !== initialDocument
+      || documentFileHandlesRef.current.get(savingTabId) !== expected.handle
+      || documentFileHandleDocumentsRef.current.get(savingTabId) !== expected.document)) return false;
+
+    if (saveInFlightRef.current.has(savingTabId)) {
+      showToast('This document is already saving. Wait for it to finish before saving again.', 'info');
+      return false;
+    }
+    saveInFlightRef.current.add(savingTabId);
+
+    let cleanupFailureReported = false;
+    let transitionToken: DocumentTransitionToken | null = null;
+    let editFenceHeld = false;
+    let saveStage: 'admission' | 'prepare' | 'permission' | 'archive' | 'create-writable' | 'write' | 'close' | 'publish' = 'admission';
 
     try {
+      saveStage = 'prepare';
+      const requestedSaveAs = requestedFileName !== undefined;
+      let writableHandle = requestedSaveAs ? null : documentFileHandlesRef.current.get(savingTabId) ?? null;
+      let writableDocument = requestedSaveAs ? null : documentFileHandleDocumentsRef.current.get(savingTabId) ?? null;
+      // Cmd+S may arrive before the low-priority tab/autosave synchronizer has
+      // observed a normal immutable history commit. Advance only through the
+      // store's private command witness; a same-id clone never inherits H1.
+      if (writableHandle && writableDocument && writableDocument !== initialDocument
+        && documentsSharePublishedLineage(writableDocument, initialDocument)) {
+        writableDocument = initialDocument;
+        documentFileHandleDocumentsRef.current.set(savingTabId, initialDocument);
+        // Keep the inactive-session authority in lockstep with the newly
+        // witnessed successor before the savepoint is published.
+        syncLiveDocumentTab(savingTabId);
+      }
+      // Covers pointer/resource mutations as well as document transitions. Set
+      // it before the permission await so pointerup cannot commit mid-save.
+      if (tabOperationBusyRef.current) return false;
+      // Mark the fence as owned before any observable projection. If a store
+      // subscriber throws while the busy projection is published, `finally`
+      // still releases every local and UI flag.
+      editFenceHeld = true;
+      acquireTabBusy();
+      // Permission is the first asynchronous operation on an in-place save so
+      // Chromium can associate the prompt with the Cmd+S/menu user gesture.
+      if (writableHandle && writableDocument !== initialDocument) {
+        showToast('The opened file no longer matches this document. Use Save Project As… to save a copy.', 'info');
+        return false;
+      }
+      saveStage = 'permission';
+      if (writableHandle && !(await ensureReadWritePermission(writableHandle))) {
+        const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
+        showToast(`Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`, 'info');
+        return false;
+      }
+
+      // Freeze document replacement/mutation before taking the archive source
+      // snapshot. This keeps an older encode from later overwriting newer
+      // pixels and serializes the tab against ordinary editor commands.
+      transitionToken = useEditorStore.getState().acquireDocumentTransition();
+      const savingSession = useEditorStore.getState().captureDocumentSession();
+      const currentDocument = savingSession.document;
+      if (!currentDocument || currentDocument !== initialDocument) {
+        showToast('The document changed before saving could begin. Review it and save again.', 'info');
+        return false;
+      }
+      saveStage = 'archive';
       const archive = await createGimpshopArchive({
         document: currentDocument,
         viewport: savingSession.viewport,
@@ -1734,9 +1932,38 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
         : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
-      downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
+      const destination = writableHandle ? 'on-disk' as const : 'downloaded' as const;
+
+      if (writableHandle) {
+        if (documentFileHandlesRef.current.get(savingTabId) !== writableHandle
+          || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument) {
+          showToast('The opened file changed before saving completed. The document remains unsaved.', 'info');
+          return false;
+        }
+        saveStage = 'create-writable';
+        await writeFileHandle(writableHandle, archive);
+      } else {
+        downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
+      }
+      saveStage = 'publish';
       rememberRecentFile(fileName, 'project');
-      captureRecentAssetRef.current(fileName, 'project');
+      // A normal disk save must not replace the existing Recents capability
+      // with an undefined name-keyed entry. Downloads remain ordinary recents.
+      if (!writableHandle) {
+        const recentCaptureToken = Object.freeze({});
+        recentCaptureStatesRef.current.set(recentCaptureToken, 'pending');
+        admitRecentCapture(
+          { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
+          recentAssetId(fileName, 'project'),
+          recentCaptureToken,
+        );
+        captureRecentAssetRef.current(fileName, 'project', recentCaptureToken);
+      }
+      // The write is complete. Release the mutation fence immediately before
+      // the synchronous identity/savepoint publication below; no event can
+      // interleave those statements.
+      useEditorStore.getState().releaseDocumentTransition(transitionToken);
+      transitionToken = null;
       const activeNow = activeDocumentTabIdRef.current === savingTabId;
       const latestSession = activeNow
         ? useEditorStore.getState().captureDocumentSession()
@@ -1744,29 +1971,79 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const savedExactDocument = latestSession?.document === currentDocument;
 
       if (savedExactDocument) {
-        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName);
+        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination);
+        if (savedTab && requestedSaveAs) {
+          documentFileHandlesRef.current.delete(savingTabId);
+          documentFileHandleDocumentsRef.current.delete(savingTabId);
+        }
         if (savedTab && activeNow) {
           // These final identity checks and publications deliberately remain
           // synchronous: a same-id/revision branch must not inherit A's save.
           if (useEditorStore.getState().document === currentDocument) {
-            markDocumentSaved(fileName);
+            markDocumentSaved(fileName, destination);
             syncLiveDocumentTab(savingTabId);
           }
         }
 
         if (savedTab) {
           void clearRecoverySession(savingTabId);
-          showToast(`Saved ${fileName}`, 'success');
+          showToast(destination === 'on-disk'
+            ? `Saved to ${fileName} · on disk`
+            : `Downloaded ${fileName} — the browser owns the copy.`, 'success');
+          return true;
         } else {
-          showToast(`Downloaded ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
+          showToast(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
+          return false;
         }
       } else {
-        showToast(`Downloaded ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
+        showToast(`${destination === 'on-disk' ? 'Saved' : 'Downloaded'} ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
+        return false;
       }
     } catch (error) {
-      showToast(errorMessage(error, 'Save failed.'), 'error');
+      cleanupFailureReported = true;
+      if (error instanceof FileHandleWriteError) saveStage = error.stage;
+      const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
+      const recovery = saveStage === 'admission' || saveStage === 'prepare'
+        ? errorMessage(error, 'Could not prepare this document for saving. Review it and try again.')
+        : saveStage === 'permission'
+        ? `Save needs permission to write ${name}. Grant permission and try again, or use Save Project As…`
+        : saveStage === 'create-writable'
+          ? `Could not open ${name} for writing. Check that the file is available, then try again or use Save Project As…`
+          : saveStage === 'write'
+            ? `Could not write ${name}. Check available disk space, then try again or use Save Project As…`
+            : saveStage === 'close'
+              ? `Could not finish saving ${name}. Check the file and retry before closing this document.`
+              : null;
+      showToast(recovery ?? errorMessage(error, 'Save failed.'), 'error');
+      return false;
+    } finally {
+      let cleanupFailed = false;
+      try {
+        if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
+      } catch (error) {
+        cleanupFailed = true;
+        if (!cleanupFailureReported) {
+          cleanupFailureReported = true;
+          showToast(errorMessage(error, 'The save finished, but the document transition could not be released. Review the document before saving again.'), 'error');
+        }
+      } finally {
+        try {
+          if (editFenceHeld) releaseTabBusy();
+        } catch (error) {
+          cleanupFailed = true;
+          if (!cleanupFailureReported) {
+            cleanupFailureReported = true;
+            showToast(errorMessage(error, 'The save finished, but the editor save fence could not be released. Review the document before saving again.'), 'error');
+          }
+        } finally {
+          // This is intentionally the outermost local cleanup: an observable
+          // busy-store subscriber may throw while releaseTabBusy projects false.
+          saveInFlightRef.current.delete(savingTabId);
+        }
+      }
+      if (cleanupFailed) return false;
     }
-  }, [commitDocumentTabState, markDocumentSaved, rememberRecentFile, showToast, syncLiveDocumentTab]);
+  }, [acquireTabBusy, commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef, markDocumentSaved, rememberRecentFile, releaseTabBusy, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
     const compositor = compositorRef.current;
@@ -1910,7 +2187,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openOpenRaster: openOpenRasterInDocumentTab,
     openPhotoshop: openPhotoshopInDocumentTab,
     openProject: openProjectInDocumentTab,
+    documentFileHandlesRef,
     pendingHandlesRef,
+    latestRecentCaptureTokensRef,
+    activeRecentCaptureTokensRef,
+    recentCapturePredecessorsRef,
+    recentCaptureStatesRef,
     librarySnapshotIdentityMatches,
     remapImportedProjectIds,
     runAsNewDocumentTab,
@@ -1919,7 +2201,26 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     snapshotRgbaToMask,
   } = ports;
   const openFileByMode = useCallback(
-    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}) => {
+    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}, handle?: FileSystemFileHandle) => {
+      // Every successful same-name open participates in ordering, including a
+      // hidden-input/drop open with no File System Access handle. Otherwise a
+      // later no-handle B could leave A's old re-grantable capability behind.
+      const recentCaptureToken = Object.freeze({});
+      let recentId: string | null = null;
+      let recentAdmission: ReturnType<typeof admitRecentCapture> | null = null;
+      if (recentCaptureToken) {
+        recentCaptureStatesRef.current.set(recentCaptureToken, 'pending');
+        if (handle) pendingHandlesRef.current.set(recentCaptureToken, { file, handle });
+        const kind: RecentFileKind = isGimpshopProjectFile(file) || isOpenRasterFile(file) || isPhotoshopFileCandidate(file)
+          ? 'project'
+          : 'image';
+        recentId = recentAssetId(file.name, kind);
+        recentAdmission = admitRecentCapture(
+          { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
+          recentId,
+          recentCaptureToken,
+        );
+      }
       try {
         // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
         // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
@@ -1936,7 +2237,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             return;
           }
 
-          await openProjectInDocumentTab(file, options);
+          // Only the exact picker/drop/recent capability passed with this file
+          // may become its writable backing file. Filename lookup is unsafe:
+          // two folders can both contain `poster.gimpshop`.
+          await openProjectInDocumentTab(file, { ...options, recentCaptureToken }, handle);
           return;
         }
 
@@ -1946,7 +2250,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             return;
           }
 
-          await openOpenRasterInDocumentTab(file, options);
+          await openOpenRasterInDocumentTab(file, { ...options, recentCaptureToken });
           return;
         }
 
@@ -1956,15 +2260,34 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
             return;
           }
 
-          await openPhotoshopInDocumentTab(file, options);
+          await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken });
           return;
         }
 
         if (isSupportedImageFile(file)) {
-          await openImageInDocumentTab(file, mode, options);
+          await openImageInDocumentTab(file, mode, { ...options, recentCaptureToken });
         }
       } catch (error) {
         showToast(errorMessage(error, `Could not open ${file.name}.`), 'error');
+      } finally {
+        // The capture callback, not the presence of a File System Access
+        // handle, is the only authority allowed to consume an admission. A
+        // no-handle open can otherwise strand a token or suppress A's still
+        // active same-name capture after B fails.
+        const captureConsumed = recentCaptureToken
+          && recentCaptureStatesRef.current.get(recentCaptureToken) === 'consumed';
+        if (recentCaptureToken) pendingHandlesRef.current.delete(recentCaptureToken);
+        if (recentCaptureToken) {
+          if (!captureConsumed && recentId && recentAdmission) {
+            recentCaptureStatesRef.current.delete(recentCaptureToken);
+            retireFailedRecentAdmission(
+              { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
+              recentId,
+              recentCaptureToken,
+              recentAdmission.previousLatestToken,
+            );
+          }
+        }
       }
     },
     [importProjectArchiveFile, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
@@ -1974,8 +2297,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // opening once the residency cap is reached and reports the skipped count as a
   // single toast rather than one error per file. Shared by the folder picker and
   // (in wave 2) the Home dashboard and Project panel.
-  const openFileList = useCallback(async (files: File[], options: OpenFileListOptions = {}): Promise<void> => {
-    const openable = files.filter(isOpenableFile);
+  const openFileList = useCallback(async (
+    files: File[],
+    options: OpenFileListOptions = {},
+    handles: readonly (FileSystemFileHandle | null)[] = [],
+  ): Promise<void> => {
+    const openable = files.flatMap((file, index) => isOpenableFile(file) ? [{ file, handle: handles[index] ?? null }] : []);
 
     if (openable.length === 0) {
       return;
@@ -1983,7 +2310,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     let skipped = 0;
 
-    for (const file of openable) {
+    for (const { file, handle } of openable) {
       const tabs = documentTabsRef.current;
       const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
       const canReuseEmptyTab = !useEditorStore.getState().document && activeTab?.kind === 'empty';
@@ -1993,7 +2320,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         continue;
       }
 
-      await openFileByMode(file, 'open', options);
+      await openFileByMode(file, 'open', options, handle ?? undefined);
     }
 
     if (skipped > 0) {
@@ -2025,15 +2352,15 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return;
       }
 
-      await openFileList(entries.map((entry) => entry.file));
+      await openFileList(entries.map((entry) => entry.file), {}, entries.map((entry) => entry.handle));
     } catch (error) {
       showToast(errorMessage(error, 'Could not open the selected folder.'), 'error');
     }
   }, [openFileList, showToast]);
 
   // Open a single file. On Chromium the File System Access picker captures a
-  // re-grantable handle (recorded against the file name so captureRecentAsset can
-  // pair it with the recents card); elsewhere it falls back to the hidden
+  // re-grantable handle (carried through one opaque open token to its Recents
+  // capture); elsewhere it falls back to the hidden
   // multi-file <input>, whose change handler routes through openPickedFiles.
   const openFilePicker = useCallback(async () => {
     if (supportsFileSystemAccess()) {
@@ -2041,8 +2368,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         const picked = await pickOpenFile();
 
         if (picked) {
-          pendingHandlesRef.current.set(picked.file.name, picked.handle);
-          await openFileByMode(picked.file, 'open');
+          await openFileByMode(picked.file, 'open', {}, picked.handle);
         }
       } catch (error) {
         showToast(errorMessage(error, 'Could not open the file.'), 'error');
@@ -2066,8 +2392,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       try {
         if (await ensureReadPermission(handle)) {
           const file = await handle.getFile();
-          pendingHandlesRef.current.set(file.name, handle);
-          await openFileByMode(file, 'open');
+          await openFileByMode(file, 'open', {}, handle);
           return;
         }
       } catch {
@@ -2079,24 +2404,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   }, [openFilePicker, openFileByMode]);
 
   // Handle a canvas drop. `handlePromises` are started synchronously in the drop
-  // event (DataTransferItems are neutered once it returns) and captured against
-  // their file names for lossless reopen. A single dropped file preserves the
+  // event (DataTransferItems are neutered once it returns) and carried through
+  // opaque per-open tokens for lossless reopen. A single dropped file preserves the
   // exact place-vs-open behavior; multiple files each open into their own tab.
   const handleCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ): Promise<void> => {
-    if (handlePromises.length > 0) {
-      const handles = await Promise.all(handlePromises);
-
-      for (const handle of handles) {
-        if (handle && handle.kind === 'file') {
-          pendingHandlesRef.current.set(handle.name, handle);
-        }
-      }
-    }
-
-    const openable = files.filter(isOpenableFile);
+    const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
+    const handleForFile = (index: number): FileSystemFileHandle | undefined => {
+      const handle = dropHandles[index];
+      return handle?.kind === 'file' ? handle : undefined;
+    };
+    const openable = files.flatMap((file, index) => isOpenableFile(file) ? [{ file, handle: handleForFile(index) ?? null }] : []);
 
     if (openable.length === 0) {
       if (files.length > 0) {
@@ -2110,7 +2430,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     if (openable.length === 1) {
-      const file = openable[0];
+      const { file, handle } = openable[0];
       await openFileByMode(
         file,
         useEditorStore.getState().document
@@ -2120,11 +2440,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && !isPhotoshopFileCandidate(file)
           ? 'place'
           : 'open',
+        {},
+        handle ?? undefined,
       );
       return;
     }
 
-    await openFileList(openable);
+    await openFileList(openable.map((entry) => entry.file), {}, openable.map((entry) => entry.handle));
   }, [openFileByMode, openFileList, showToast]);
 
   const captureLibrarySnapshot = useCallback(async (

@@ -233,6 +233,14 @@ describe('documentSaveStatusText', () => {
     expect(documentSaveStatusText(makeDoc([]), false, 'Retouch.gimpshop')).toBe('Saved project');
   });
 
+  it('distinguishes a proven disk write from a browser-owned download', () => {
+    const document = makeDoc([]);
+    expect(documentSaveStatusText(document, false, 'Retouch.gimpshop', 'on-disk')).toBe('Saved to disk');
+    expect(documentSaveStatusText(document, false, 'Retouch.gimpshop', 'downloaded')).toBe('Downloaded copy');
+    expect(documentSaveStatusMeta(document, false, 'Retouch.gimpshop', 'downloaded').tooltip)
+      .toContain('the browser owns the copy');
+  });
+
   it('labels clean opened images without pretending they have a project file', () => {
     expect(documentSaveStatusText(makeDoc([]), false, null)).toBe('No unsaved changes');
   });

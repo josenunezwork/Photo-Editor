@@ -5,7 +5,8 @@ import { CONFIRM_DIALOG_ACCESSIBILITY } from '@/ui/primitives/ConfirmDialog';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 export interface CloseDocumentRequest {
-  resolve: (confirmed: boolean) => void;
+  canSave: boolean;
+  resolve: (action: 'cancel' | 'discard' | 'save') => void;
   title: string;
 }
 
@@ -26,7 +27,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
       dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
       initialFocusRef={cancelButtonRef}
       onOpenChange={(open) => {
-        if (!open) request?.resolve(false);
+        if (!open) request?.resolve('cancel');
       }}
       open={request !== null}
       role={CONFIRM_DIALOG_ACCESSIBILITY.role}
@@ -36,16 +37,25 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         <button
           className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={() => request?.resolve(false)}
+          onClick={() => request?.resolve('cancel')}
           ref={cancelButtonRef}
           type="button"
         >
           Cancel
         </button>
+        {request?.canSave ? (
+          <button
+            className="focus-ring h-8 rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+            onClick={() => request.resolve('save')}
+            type="button"
+          >
+            Save and Close
+          </button>
+        ) : null}
         <button
           aria-label={CLOSE_WITHOUT_SAVING_LABEL}
           className="focus-ring-danger h-8 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
-          onClick={() => request?.resolve(true)}
+          onClick={() => request?.resolve('discard')}
           type="button"
         >
           Close Without Saving
