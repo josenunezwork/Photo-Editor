@@ -1751,6 +1751,38 @@ describe('editorStore.resizeCanvas', () => {
       expect.objectContaining({ orientation: 'horizontal', position: 20 }),
     ]);
   });
+
+  it('intersects layout frames on shrink and restores them through undo', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setLayoutFrames([
+      { id: 'partial', name: 'Partial', x: 70, y: 0, width: 30, height: 30, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+      { id: 'outside', name: 'Outside', x: 95, y: 0, width: 5, height: 20, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+    ]);
+    useEditorStore.getState().resizeCanvas(80, 50);
+    expect(useEditorStore.getState().document?.layoutFrames).toEqual([expect.objectContaining({ id: 'partial', width: 10 })]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
+  });
+
+  it('intersects and drops layout frames on a centered shrink through undo and redo', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setLayoutFrames([
+      { id: 'partial', name: 'Partial', x: 0, y: 5, width: 30, height: 30, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+      { id: 'outside', name: 'Outside', x: 0, y: 5, width: 10, height: 10, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+    ]);
+
+    useEditorStore.getState().resizeCanvas(60, 50, 'center');
+    expect(useEditorStore.getState().document?.layoutFrames).toEqual([
+      expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 10, height: 30 }),
+    ]);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layoutFrames).toEqual([
+      expect.objectContaining({ id: 'partial', x: 0, y: 5, width: 10, height: 30 }),
+    ]);
+  });
 });
 
 describe('editorStore guides', () => {
@@ -1858,6 +1890,19 @@ describe('editorStore guides', () => {
     ]);
     expect(activeLayer().size).toEqual({ w: 50, h: 100 });
     expect(activeLayer().sourceSize).toEqual({ w: 50, h: 100 });
+  });
+
+  it('transforms layout-frame coordinates and asymmetric insets with undo/redo', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().setLayoutFrames([{ id: 'f', name: 'F', x: 10, y: 5, width: 30, height: 20, columns: 1, gutter: 0, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 5, right: 6, bottom: 7, left: 8 }, visible: true }]);
+    useEditorStore.getState().flipDocument('horizontal');
+    expect(useEditorStore.getState().document?.layoutFrames[0]).toMatchObject({ x: 60, margin: { left: 2, right: 4 }, safeArea: { left: 6, right: 8 } });
+    useEditorStore.getState().rotateDocument(true);
+    expect(useEditorStore.getState().document?.layoutFrames[0]).toMatchObject({ x: 25, y: 60, width: 20, height: 30 });
+    useEditorStore.getState().undo(); useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layoutFrames[0]).toMatchObject({ x: 10, y: 5, margin: { left: 4, right: 2 } });
+    useEditorStore.getState().redo(); useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layoutFrames[0]?.width).toBe(20);
   });
 });
 
@@ -4742,6 +4787,18 @@ describe('editorStore.setTextContent', () => {
     useEditorStore.getState().setTextContent(layerId, { color: 'not-a-color' });
 
     expect(activeLayer().text?.color).toBe('#aabbcc');
+  });
+
+  it('materializes bounded text dimensions and explicitly returns to point text', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({ content: 'Editable' });
+    const layerId = activeLayer().id;
+    useEditorStore.getState().setTextContent(layerId, { boxWidth: 60, boxHeight: 20, overflow: 'clip' });
+    expect(activeLayer().text).toMatchObject({ boxWidth: 60, boxHeight: 20, overflow: 'clip' });
+    useEditorStore.getState().setTextContent(layerId, { boxWidth: undefined, boxHeight: undefined, overflow: 'visible' });
+    expect(activeLayer().text).toMatchObject({ overflow: 'visible' });
+    expect(activeLayer().text?.boxWidth).toBeUndefined();
+    expect(activeLayer().text?.boxHeight).toBeUndefined();
   });
 });
 

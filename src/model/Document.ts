@@ -3,6 +3,7 @@ import { normalizeLayerClipping, normalizeLayerParentage } from './LayerClipping
 import type { Guide } from './Guide';
 import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
+import { normalizeLayoutFrames, type LayoutFrame } from './LayoutFrame';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { normalizeLayerQuads } from '@/lib/layerQuad';
 import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest, type DocumentLutAssets } from './LutAsset';
@@ -17,6 +18,7 @@ export interface Document {
   embeddedColorProfile: Uint8Array | null;
   guides: Guide[];
   annotations: Annotation[];
+  layoutFrames: LayoutFrame[];
   layers: Layer[];
   activeLayerId: string | null;
   selection: Selection | null;
@@ -35,6 +37,7 @@ export interface CreateDocumentOptions {
   embeddedColorProfile?: Uint8Array | null;
   guides?: Guide[];
   annotations?: Annotation[];
+  layoutFrames?: LayoutFrame[];
   layers?: Layer[];
   activeLayerId?: string | null;
   lutAssets?: DocumentLutAssets;
@@ -50,6 +53,7 @@ export function createDocument({
   embeddedColorProfile = null,
   guides = [],
   annotations = [],
+  layoutFrames = [],
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
   lutAssets = {},
@@ -69,6 +73,7 @@ export function createDocument({
     embeddedColorProfile: embeddedColorProfile ? embeddedColorProfile.slice() : null,
     guides: [...guides],
     annotations: [...annotations],
+    layoutFrames: normalizeLayoutFrames(layoutFrames, { w: width, h: height }),
     layers: normalizedLayers,
     activeLayerId: activeLayerId === null
       ? null

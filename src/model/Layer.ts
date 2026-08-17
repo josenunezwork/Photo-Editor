@@ -18,6 +18,12 @@ export interface TextContent {
   lineHeight: number;
   x: number;
   y: number;
+  /** Optional fixed-width text box. Omit for legacy point text. */
+  boxWidth?: number;
+  /** Optional fixed-height text box. Omit for legacy point text. */
+  boxHeight?: number;
+  /** Clip keeps a fixed type scale; auto-fit reduces it deterministically. */
+  overflow?: 'visible' | 'clip' | 'auto-fit';
 }
 
 /**
@@ -132,6 +138,7 @@ export function createTextContent(width: number, height: number): TextContent {
     lineHeight: 1.25,
     x: Math.round(width * 0.08),
     y: Math.round(height * 0.38),
+    overflow: 'visible',
   };
 }
 

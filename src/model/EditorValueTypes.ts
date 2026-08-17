@@ -106,6 +106,9 @@ export interface TextLayerOptions {
   italic?: boolean;
   letterSpacing?: number;
   lineHeight?: number;
+  boxWidth?: number;
+  boxHeight?: number;
+  overflow?: TextContent['overflow'];
   name?: string;
   position?: Point;
 }

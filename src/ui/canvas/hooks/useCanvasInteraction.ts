@@ -28,6 +28,7 @@ import {
   guidePositionInBounds,
   snapLayerOffsetToGuides,
 } from '@/lib/guides';
+import { cropLayoutFrames } from '@/model/LayoutFrame';
 import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import { translateLayerQuad } from '@/lib/layerQuad';
@@ -815,6 +816,15 @@ function healPixelsFromStroke(
 function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
   if (!layer.text || !layerContainsDocumentPoint(layer, point)) return false;
   const localPoint = documentToSourcePoint(layer, point);
+  // Bounded text is an editable box, not merely its currently painted glyph
+  // alpha. A user must be able to enter an empty line or whitespace inside the
+  // declared box without hunting for an ink pixel. Legacy point text retains
+  // the narrower painted-bounds hit target below.
+  if (layer.text.boxWidth && layer.text.boxHeight
+    && localPoint.x >= layer.text.x
+    && localPoint.y >= layer.text.y
+    && localPoint.x <= layer.text.x + layer.text.boxWidth
+    && localPoint.y <= layer.text.y + layer.text.boxHeight) return true;
   const sourceSize = layerSourceSize(layer);
   const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
   if (selectionValue(selection, localPoint.x, localPoint.y) > 0.02) return true;
@@ -3264,6 +3274,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           w: cropWidth,
           h: cropHeight,
         }),
+        layoutFrames: cropLayoutFrames(currentDocument.layoutFrames, {
+          x: crop.x,
+          y: crop.y,
+          w: cropWidth,
+          h: cropHeight,
+        }),
         selection: null,
       };
       commitDocumentChange('Crop', currentDocument, after);
@@ -3803,7 +3819,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'text') {
       const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
 
-      if (existingTextLayer && beginInlineTextEdit(existingTextLayer)) {
+      if (existingTextLayer) {
+        // A quad text layer intentionally refuses inline editing; consuming
+        // this press is essential so it cannot create an accidental second
+        // text layer beneath the warped one.
+        beginInlineTextEdit(existingTextLayer);
         event.preventDefault();
         return;
       }

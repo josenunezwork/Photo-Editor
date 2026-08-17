@@ -86,19 +86,41 @@ describe('closed Agent recipe action execution', () => {
   });
   it('resizes once, clears a mismatched selection, and supports undo/redo', async () => {
     const document = fixture();
+    document.layoutFrames = [{ id: 'frame', name: 'Frame', x: 60, y: 10, width: 20, height: 20, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true }];
     document.selection = createFullSelection(80, 40);
     useEditorStore.getState().setDocument(document);
     const outcome = await executeAgentResizeCanvasV1(binding(document), { width: 100, height: 40, anchor: 'center' }, { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const });
     expect(outcome).toEqual({ code: 'committed', receipt: { revisionBefore: 8, revisionAfter: 9 } });
-    expect(useEditorStore.getState().document).toMatchObject({ width: 100, height: 40, selection: null });
+    expect(useEditorStore.getState().document).toMatchObject({ width: 100, height: 40, selection: null, layoutFrames: [expect.objectContaining({ x: 70 })] });
     useEditorStore.getState().undo(); expect(useEditorStore.getState().document).toMatchObject({ width: 80, height: 40 });
     useEditorStore.getState().redo(); expect(useEditorStore.getState().document).toMatchObject({ width: 100, height: 40 });
+  });
+
+  it('uses literal intersection geometry for an Agent-centered shrink and restores it through undo/redo', async () => {
+    const document = fixture();
+    document.layoutFrames = [
+      { id: 'partial', name: 'Partial', x: 0, y: 4, width: 35, height: 20, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+      { id: 'outside', name: 'Outside', x: 0, y: 4, width: 10, height: 10, columns: 1, gutter: 0, margin: { top: 0, right: 0, bottom: 0, left: 0 }, safeArea: { top: 0, right: 0, bottom: 0, left: 0 }, visible: true },
+    ];
+    useEditorStore.getState().setDocument(document);
+    const outcome = await executeAgentResizeCanvasV1(binding(document), { width: 60, height: 40, anchor: 'center' }, { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const });
+    expect(outcome).toEqual({ code: 'committed', receipt: { revisionBefore: 8, revisionAfter: 9 } });
+    expect(useEditorStore.getState().document?.layoutFrames).toEqual([
+      expect.objectContaining({ id: 'partial', x: 0, y: 4, width: 25, height: 20 }),
+    ]);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layoutFrames).toEqual([
+      expect.objectContaining({ id: 'partial', x: 0, y: 4, width: 25, height: 20 }),
+    ]);
   });
 
   it('runs each pinned whole-document geometry command as one revision and native undo step', async () => {
     for (const operation of ['flip-horizontal', 'flip-vertical', 'rotate-90-cw', 'rotate-90-ccw'] as const) {
       const document = fixture();
       document.layers[0]!.offset = { x: 7, y: 9 };
+      document.layoutFrames = [{ id: 'frame', name: 'Frame', x: 8, y: 4, width: 30, height: 20, columns: 2, gutter: 4, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 0, right: 1, bottom: 2, left: 3 }, visible: true }];
       useEditorStore.getState().setDocument(document);
       const expected = buildDocumentGeometryDocumentV1(document, operation);
       const outcome = await executeAgentDocumentGeometryV1(binding(document), { operation }, { expectedDocument: document, gate: gate() });
@@ -117,6 +139,15 @@ describe('closed Agent recipe action execution', () => {
     let rotated = document;
     for (let count = 0; count < 4; count += 1) rotated = buildDocumentGeometryDocumentV1(rotated, 'rotate-90-cw');
     expect(rotated).toEqual(document);
+  });
+
+  it('applies Agent geometry to layout-frame coordinates and asymmetric insets literally', () => {
+    const document = fixture();
+    document.layoutFrames = [{ id: 'f', name: 'F', x: 10, y: 5, width: 30, height: 20, columns: 1, gutter: 0, margin: { top: 1, right: 2, bottom: 3, left: 4 }, safeArea: { top: 5, right: 6, bottom: 7, left: 8 }, visible: true }];
+    const flipped = buildDocumentGeometryDocumentV1(document, 'flip-horizontal');
+    expect(flipped.layoutFrames[0]).toMatchObject({ x: 40, margin: { left: 2, right: 4 }, safeArea: { left: 6, right: 8 } });
+    const rotated = buildDocumentGeometryDocumentV1(document, 'rotate-90-cw');
+    expect(rotated.layoutFrames[0]).toMatchObject({ x: 15, y: 10, width: 20, height: 30, margin: { top: 4, right: 1, bottom: 2, left: 3 } });
   });
 
   it('requires immutable audited snapshots and exactly the opaque active handle', async () => {
