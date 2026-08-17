@@ -5,6 +5,7 @@ import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import {
+  isCreativeStudioOnDemandChunkName,
   isAgentRunOnDemandChunkName,
   isEagerReachable,
 } from './scripts/chunk-policy';
@@ -127,9 +128,10 @@ function hostedArtifactBoundary() {
       // that root through the same pure manifest builder as every other
       // emitted path so its deliberate on-demand exclusion is testable.
       const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
+      const creativeStudioPaths = emittedFiles(resolve(dist, 'creative-studio-lazy'));
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
-        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths),
+        standalonePrecachePaths(assetPaths, liteRtWasmPaths, agentRunPaths, creativeStudioPaths),
         'utf8',
       );
     },
@@ -211,9 +213,12 @@ export default defineConfig(({ command }) => {
         // critically, never become a false on-demand boot dependency.
         chunkFileNames(chunk) {
           const isAgentRunChunk = isAgentRunOnDemandChunkName(chunk.name);
+          const isCreativeStudioChunk = isCreativeStudioOnDemandChunkName(chunk.name);
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
-            : 'assets/[name]-[hash].js';
+            : isCreativeStudioChunk
+              ? 'creative-studio-lazy/[name]-[hash].js'
+              : 'assets/[name]-[hash].js';
         },
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
@@ -267,6 +272,10 @@ export default defineConfig(({ command }) => {
             // solely while an Agent Run drives the canvas.
             || id.includes('/src/lib/automation/agent/agentCheckpointDiff')
           ) return 'agent-run';
+          if (
+            id.includes('/src/ui/automation/studio/')
+            || id.includes('/src/app/CreativeStudioRoot.')
+          ) return 'creative-studio';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.

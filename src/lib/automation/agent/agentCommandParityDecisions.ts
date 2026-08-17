@@ -762,6 +762,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.window.agent-run": { tier: "reviewed-local", rationale: "Opens the operator surface itself; a person starts a run." },
   "editor.window.collapse-all-panels": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.copy-workspace-summary": { tier: "manual-only", rationale: "Clipboard export; human gesture required." },
+  "editor.window.creative-studio": { tier: "manual-only", rationale: "Opens a human-directed creative workspace; the Agent Run harness has no Studio authority." },
   "editor.window.expand-all-panels": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.focus-automation-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.focus-color-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },

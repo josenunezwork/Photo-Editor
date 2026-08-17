@@ -164,7 +164,7 @@ describe('evaluateBundleBudget', () => {
       cleanReport({ onDemandChunkGzipBytes: { 'agent-run-abc.js': 301 * KB } }),
       budget,
     );
-    expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
+    expect(errors).toEqual([expect.stringContaining('On-demand workspace JavaScript')]);
   });
 
   it('reports every violation when several budgets blow at once', () => {
@@ -572,7 +572,7 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'creative-studio-lazy/']);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });

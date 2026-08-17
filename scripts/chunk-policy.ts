@@ -41,8 +41,17 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'interactiveRunCheckpoint',
 ] as const);
 
+/** Stable, separately reviewed first-use boundary for Creative Studio. */
+export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([
+  'creative-studio',
+] as const);
+
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+export function isCreativeStudioOnDemandChunkName(name: string): boolean {
+  return (CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
 
 interface WalkResult {

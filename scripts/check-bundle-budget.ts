@@ -214,17 +214,18 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = ['icons-lazy', 'radix-lazy'] a
 // dist/precache-manifest.json is re-downloaded by every client on every deploy
 // whether or not that client ever uses the feature.
 //
-// Three asset classes are therefore on-demand by decision, not by accident:
+// Four asset classes are therefore on-demand by decision, not by accident:
 //   • `raw-wasm/` — the specialist RAW decoder (ADR 0011).
 //   • `litert-wasm/` + the `.tflite` model — the LiteRT local-segmentation
 //     payload, ~54 MB raw / ~28 MB gzip behind the lazy Automation panel, which
 //     the shipped docs already describe as downloaded on first use.
 //   • `agent-lazy/` — Agent Run's provider-free local planner (ADR 0024),
 //     shipped but downloaded only after a visitor opens it.
+//   • `creative-studio-lazy/` — the optional brief-to-delivery workspace.
 // The worker's stale-while-revalidate fetch handler still caches all three after
 // their first real use, so offline-after-first-use is preserved.
 // `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
-export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/', 'agent-lazy/'] as const;
+export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'creative-studio-lazy/'] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
 /**
@@ -268,7 +269,7 @@ export interface BundleReport {
   entryChunk: string;
   /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
   chunkGzipBytes: Record<string, number>;
-  /** gzip byte size of every `dist/agent-lazy/*.js` chunk, keyed by file name. */
+  /** gzip byte size of every explicitly on-demand workspace chunk, keyed by path. */
   onDemandChunkGzipBytes: Record<string, number>;
   /**
    * The boot-critical chunk set: the entry chunk plus every JS chunk
@@ -524,7 +525,7 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
   const onDemandBytes = onDemandEntries.reduce((sum, [, bytes]) => sum + bytes, 0);
   if (onDemandBytes > budget.onDemandGzipBytes) {
     errors.push(
-      `On-demand Agent Run JavaScript is ${kb(onDemandBytes)} gzip across ${onDemandEntries.length.toString()} chunks, over the ${kb(
+      `On-demand workspace JavaScript is ${kb(onDemandBytes)} gzip across ${onDemandEntries.length.toString()} chunks, over the ${kb(
         budget.onDemandGzipBytes,
       )} budget by ${kb(onDemandBytes - budget.onDemandGzipBytes)}.`,
     );
@@ -619,7 +620,10 @@ function readBundleReport(dist: string): BundleReport {
     return chunks;
   };
   const chunkGzipBytes = readChunkGzipBytes(assetsDir);
-  const onDemandChunkGzipBytes = readChunkGzipBytes(resolve(dist, 'agent-lazy'));
+  const onDemandChunkGzipBytes = {
+    ...Object.fromEntries(Object.entries(readChunkGzipBytes(resolve(dist, 'agent-lazy'))).map(([name, bytes]) => [`agent-lazy/${name}`, bytes])),
+    ...Object.fromEntries(Object.entries(readChunkGzipBytes(resolve(dist, 'creative-studio-lazy'))).map(([name, bytes]) => [`creative-studio-lazy/${name}`, bytes])),
+  };
 
   let entrySources: string[] = [];
   const entryMapPath = resolve(assetsDir, entryChunk + '.map');
@@ -777,7 +781,7 @@ function run(): void {
       console.log(
         `Bundle-size budget OK: entry ${report.entryChunk} ${kb(
           report.chunkGzipBytes[report.entryChunk] ?? 0,
-        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand Agent Run ${kb(onDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
+        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand workspace ${kb(onDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
           BOOT_GZIP_BUDGET_BYTES,
         )} / ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)} / ${kb(ON_DEMAND_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
       );

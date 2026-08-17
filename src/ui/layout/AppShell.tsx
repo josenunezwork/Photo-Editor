@@ -51,6 +51,9 @@ import {
   useAgentWorkspaceStore,
 } from "@/lib/agentWorkspaceLayout";
 import {
+  useCreativeStudioWorkspaceStore,
+} from "@/lib/creativeStudioWorkspaceLayout";
+import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
 } from "@/lib/swUpdate";
@@ -77,6 +80,13 @@ const AutomationWorkspaceHost = lazy(async () => ({
 // it (see `openFreshEditor` in tests/e2e/helpers.ts).
 const AutomationRoot = lazy(async () => ({
   default: (await import("@/app/AutomationRoot")).AutomationRoot,
+}));
+
+// Creative Studio is a separate, optional product surface. AppShell reaches
+// only this lazy composition root; the Studio contracts, reference UI, and
+// future reviewed publication bridge remain outside the cold boot graph.
+const CreativeStudioRoot = lazy(async () => ({
+  default: (await import("@/app/CreativeStudioRoot")).CreativeStudioRoot,
 }));
 
 // IMP13 Lane B — the editor chrome renders only when the editor is active
@@ -389,6 +399,10 @@ export function AppShell() {
   );
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const narrowWorkspace = useNarrowPanelDockWorkspace();
+  const creativeStudioOpen = useCreativeStudioWorkspaceStore((state) => state.open);
+  const creativeStudioFocusRequest = useCreativeStudioWorkspaceStore((state) => state.focusRequest);
+  const closeCreativeStudio = useCreativeStudioWorkspaceStore((state) => state.closeWorkspace);
+  const creativeStudioActive = creativeStudioOpen && !zenMode && !hubOpen;
   // IMP30 Lane A — the agent's own home, independent of Essentials/Pro.
   const agentWorkspaceOpen = useAgentWorkspaceStore((state) => state.open);
   const agentWorkspaceWidth = useAgentWorkspaceStore((state) => state.width);
@@ -417,6 +431,9 @@ export function AppShell() {
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceHostRef = useRef<HTMLDivElement | null>(null);
   const agentWorkspaceReturnFocusRef = useRef<HTMLElement | null>(null);
+  const creativeStudioReturnFocusRef = useRef<HTMLElement | null>(null);
+  const creativeStudioHostRef = useRef<HTMLDivElement | null>(null);
+  const editorStageRef = useRef<HTMLDivElement | null>(null);
   const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
   const deliveringNarrowAutomationCommandRef = useRef(false);
   const previousShowPanelsRef = useRef(showPanels);
@@ -558,15 +575,38 @@ export function AppShell() {
     }
   }, [automationDocumentIsolationActive]);
 
+  // The editor must remain mounted so its WebGL context, tabs, dock, and
+  // exact focus return survive Studio. Isolate just the editor stage rather
+  // than an ancestor: Studio itself is rendered within AppShell.
+  useEffect(() => {
+    const stage = editorStageRef.current;
+    if (!stage) return;
+    if (creativeStudioActive) stage.setAttribute("inert", "");
+    else stage.removeAttribute("inert");
+  }, [creativeStudioActive]);
+
   useEffect(() => {
     if (!agentWorkspaceModalActive || !agentWorkspaceHostRef.current) return;
     return isolateAgentWorkspaceModalBackground(agentWorkspaceHostRef.current);
   }, [agentWorkspaceModalActive]);
 
+  useEffect(() => {
+    if (!creativeStudioActive || !creativeStudioHostRef.current) return;
+    return isolateAgentWorkspaceModalBackground(creativeStudioHostRef.current);
+  }, [creativeStudioActive]);
+
   const closeNarrowPanelSheet = () => {
     setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
     setNarrowPanelSheetContext("inspector");
+  };
+  const closeCreativeStudioAndRestoreFocus = () => {
+    closeCreativeStudio();
+    const returnTo = creativeStudioReturnFocusRef.current;
+    creativeStudioReturnFocusRef.current = null;
+    if (returnTo?.isConnected) {
+      window.requestAnimationFrame(() => returnTo.focus());
+    }
   };
 
   return (
@@ -604,7 +644,7 @@ export function AppShell() {
               <div className={zenMode && !hubOpen ? "hidden" : "contents"}>
                 <MenuBar />
               </div>
-              {zenMode || hubOpen ? null : (
+              {zenMode || hubOpen || creativeStudioActive ? null : (
                 <Suspense fallback={null}>
                   <ToolOptionsBar />
                 </Suspense>
@@ -616,7 +656,7 @@ export function AppShell() {
                 }
                 style={{
                   gridTemplateColumns:
-                    zenMode || hubOpen
+                    zenMode || hubOpen || creativeStudioActive
                       ? "minmax(0, 1fr)"
                       : agentWorkspaceInColumn
                         ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
@@ -640,12 +680,16 @@ export function AppShell() {
                     : {}),
                 }}
               >
-                {zenMode || hubOpen ? null : (
+                {zenMode || hubOpen || creativeStudioActive ? null : (
                   <Suspense fallback={null}>
                     <Toolbar />
                   </Suspense>
                 )}
-                <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+                <div
+                  aria-hidden={creativeStudioActive ? "true" : undefined}
+                  className={creativeStudioActive ? "invisible flex min-h-0 min-w-0 flex-col overflow-hidden" : "flex min-h-0 min-w-0 flex-col overflow-hidden"}
+                  ref={editorStageRef}
+                >
                   {zenMode || hubOpen ? null : (
                     <Suspense fallback={null}>
                       <DocumentTabStrip />
@@ -738,6 +782,11 @@ export function AppShell() {
                 ) : (
                   <PanelDockRestoreButton onClick={togglePanels} />
                 )}
+                {creativeStudioOpen ? <div className={creativeStudioActive ? "contents" : "hidden"} ref={creativeStudioHostRef}>
+                  <Suspense fallback={<div aria-busy="true" aria-label="Loading Creative Studio" className="absolute inset-0 z-40 grid place-items-center bg-app text-[13px] text-secondary">Loading Creative Studio…</div>}>
+                    <CreativeStudioRoot active={creativeStudioActive} focusRequest={creativeStudioFocusRequest} onClose={closeCreativeStudioAndRestoreFocus} returnFocusRef={creativeStudioReturnFocusRef} />
+                  </Suspense>
+                </div> : null}
               </main>
               {zenMode || hubOpen ? null : (
                 <Suspense fallback={null}>
