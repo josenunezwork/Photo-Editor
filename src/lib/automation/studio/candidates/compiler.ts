@@ -116,6 +116,16 @@ async function compileOne(input: Readonly<{ direction: CreativeDirectionV1; spec
   return validateCompiledCandidatePlanV1(compiled) ? compiled : null;
 }
 
+/** Rebuilds one closed plan from the exact direction/spec pair for evidence binding. */
+export async function compileExactCreativeStudioCandidateV1(directionValue: unknown, specValue: unknown): Promise<CompiledDesignCandidateV1 | null> {
+  const direction = parseCreativeDirectionV1(directionValue);
+  const spec = parseDesignCandidateSpecV1(specValue);
+  if (!direction || !spec) return null;
+  const directionDigest = await digestCreativeStudioArtifactV1(direction);
+  if (spec.directionDigest !== directionDigest) return null;
+  return compileOne({ direction, spec });
+}
+
 function canonicalSteps(preset: CreativeStudioSystemPresetV1): readonly CompiledCandidateStepV1[] {
   const steps = preset.frames.map((frame): CompiledCandidateStepV1 | null => {
     if (frame.role === 'image') return frame.fit === 'cover' ? Object.freeze({ kind: 'embed-source-composite', frame, fit: frame.fit }) : null;
