@@ -48,7 +48,7 @@ The model intentionally stores metadata and command state, not raw WebGL handles
 
 ### Creative Studio grammar (pre-release)
 
-`src/lib/automation/studio/` currently provides a parser-only, local data grammar for
+`src/lib/automation/studio/` provides a parser-only, local data grammar for
 bounded briefs, references, directions, candidate specifications, preview metadata,
 reviews, task graphs, decisions, receipts, and sessions. Its records are canonicalized
 and domain-separated-digested, but do not carry document identifiers, paths, bytes,
@@ -56,6 +56,15 @@ ports, credentials, or mutation authority. Publication and Canvas materializatio
 not present in this boundary. The only publish transition requires an exact,
 capability-free receipt linked to the selected candidate and source generation; the
 future Canvas-owned materializer remains the sole mutation authority.
+
+The unexported `publicationAuthority.ts` is the only bridge from those inert
+records to the Canvas materializer. It issues one-process WeakMap-backed,
+one-use reviewed grants after exact evidence, compiler, decision, runtime
+source/history identity, generation, and replacement-epoch verification. The
+Canvas-only completion issuer can mint a similarly opaque receipt capability
+after exact materialization postconditions; it permits one in-flight durable
+persistence attempt and at most three total attempts. This is deliberately not
+an automation command, callback port, or durable token. See ADR 0037.
 
 ## Optional Hosted Control Plane
 
