@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -300,9 +300,61 @@ const CullModeLazy = lazy(() => import('@/ui/projects/CullMode').then((module) =
 // View command + primary click. A type-only result import above keeps all of
 // the inspector's perceptual-analysis code out of the boot-critical path.
 const PixelProvenanceInspectorLazy = lazy(() => import('./PixelProvenanceInspector').then((module) => ({ default: module.PixelProvenanceInspector })));
-// The bundled segmentation runtime is large and strictly local. Keep this
-// dialog (and every automation/spatial import behind it) in an on-demand chunk.
-const LocalSegmentationSelectionDialogLazy = lazy(() => import('./LocalSegmentationSelectionDialog').then((module) => ({ default: module.LocalSegmentationSelectionDialog })));
+// The bundled segmentation runtime is large and strictly local. This first-use
+// host owns candidate preparation/review; Canvas only supplies a narrow
+// composite capture and publishes the accepted ordinary selection.
+interface LocalSegmentationFirstUseBoundaryProps {
+  readonly children: ReactNode;
+  readonly resetKey: number;
+  readonly onDismiss: () => void;
+  readonly onRetry: () => void;
+}
+
+class LocalSegmentationFirstUseBoundary extends Component<LocalSegmentationFirstUseBoundaryProps, { readonly failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { readonly failed: true } { return { failed: true }; }
+
+  componentDidUpdate(previous: LocalSegmentationFirstUseBoundaryProps): void {
+    if (previous.resetKey !== this.props.resetKey && this.state.failed) this.setState({ failed: false });
+  }
+
+  render(): ReactNode {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <Dialog
+        description="This optional local model must load successfully before GIMPshop Web can read the composite for review."
+        onOpenChange={(open) => { if (!open) this.props.onDismiss(); }}
+        open
+        title="Load Local Selection"
+      >
+        <p className="text-[12px] leading-5 text-secondary">This feature needs to load once while you’re online. No image pixels were read or changed. Try again when this device has a connection; after a successful first use, its local assets remain available offline.</p>
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={this.props.onDismiss} type="button">Use Manual Selection</button>
+          <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover" onClick={this.props.onRetry} type="button">Try Again</button>
+        </div>
+      </Dialog>
+    );
+  }
+}
+
+interface LocalSegmentationFirstUseProps {
+  readonly initialKind: 'subject' | 'background' | 'sky-estimate';
+  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
+  readonly onClose: () => void;
+  readonly onPreparationFailure: () => void;
+  readonly publishAcceptedSelection: import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSelectionHostProps['publishAcceptedSelection'];
+}
+
+function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): ReactNode {
+  const [attempt, setAttempt] = useState(0);
+  const Host = useMemo(() => lazy(() => import('./segmentation-lazy/LocalSegmentationSelectionHost').then((module) => ({ default: module.LocalSegmentationSelectionHost }))), [attempt]);
+  return (
+    <LocalSegmentationFirstUseBoundary onDismiss={props.onClose} onRetry={() => setAttempt((value) => value + 1)} resetKey={attempt}>
+      <Suspense fallback={null}><Host {...props} /></Suspense>
+    </LocalSegmentationFirstUseBoundary>
+  );
+}
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -313,12 +365,6 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
 };
 
 type FilePickerMode = 'open' | 'place';
-
-interface LocalSegmentationSelectionRequest {
-  readonly binding: import('@/lib/automation/spatial/localSegmentation').LocalSegmentationSourceBinding;
-  readonly rgba: Uint8Array;
-  readonly initialKind: 'subject' | 'background' | 'sky-estimate';
-}
 
 const RULER_TOP_HEIGHT = 24;
 const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
@@ -1746,7 +1792,7 @@ export function CanvasView() {
     consumed: boolean;
   }>());
   const consumedReviewedExportsRef = useRef(new Set<string>());
-  const [localSegmentationSelection, setLocalSegmentationSelection] = useState<LocalSegmentationSelectionRequest | null>(null);
+  const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
   const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
   const localSegmentationCaptureSequenceRef = useRef(0);
   useEffect(() => () => {
@@ -2030,11 +2076,10 @@ export function CanvasView() {
   useEffect(() => {
     canvasGenerationRef.current = canvasGeneration;
     localSegmentationCaptureSequenceRef.current += 1;
-    const request = localSegmentationSelection;
-    if (request && (document !== request.binding.document || document?.id !== request.binding.documentId || document.revision !== request.binding.revision || canvasGeneration !== request.binding.generation)) setLocalSegmentationSelection(null);
+    setLocalSegmentationSelection(null);
     const review = removeBackgroundReview;
     if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration, useEditorStore.getState().resourceBridge)) setRemoveBackgroundReview(null);
-  }, [canvasGeneration, document, localSegmentationSelection, removeBackgroundReview]);
+  }, [canvasGeneration, document, removeBackgroundReview]);
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
@@ -6862,43 +6907,33 @@ export function CanvasView() {
       showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
       return;
     }
-    const sequence = ++localSegmentationCaptureSequenceRef.current;
-    const capturedGeneration = canvasGenerationRef.current;
+    setLocalSegmentationSelection(initialKind);
+  }, [showToast]);
+
+  const captureLocalSegmentationSource = useCallback(() => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    if (!compositor || !currentDocument) return null;
     try {
       const pixels = readPixelOnlyDocumentOutput(
         'editor-composite-readback',
         currentDocument,
         (target) => compositor.readCompositePixelsSrgb(target),
       );
-      if (pixels.width !== currentDocument.width || pixels.height !== currentDocument.height) {
-        showToast('The local selection source is unavailable for this document.', 'error');
-        return;
-      }
-      void sha256Bytes(pixels.data, { domain: 'gimpshop-web:local-selection-source:v1' }).then((sourceDigest) => {
-        const live = useEditorStore.getState().document;
-        if (sequence !== localSegmentationCaptureSequenceRef.current || canvasGenerationRef.current !== capturedGeneration || live !== currentDocument || live.id !== currentDocument.id || live.revision !== currentDocument.revision) return;
-        const source = Object.freeze({});
-        setLocalSegmentationSelection({
-          binding: Object.freeze({
-            source,
-            document: currentDocument,
-            documentId: currentDocument.id,
-            revision: currentDocument.revision,
-            generation: capturedGeneration,
-            sourceDigest,
-            width: currentDocument.width,
-            height: currentDocument.height,
-          }),
-          rgba: new Uint8Array(pixels.data),
-          initialKind,
-        });
-      }).catch(() => {
-        if (sequence === localSegmentationCaptureSequenceRef.current && canvasGenerationRef.current === capturedGeneration) showToast('The local selection source could not be prepared.', 'error');
+      if (pixels.width !== currentDocument.width || pixels.height !== currentDocument.height) return null;
+      return Object.freeze({
+        document: currentDocument,
+        documentId: currentDocument.id,
+        revision: currentDocument.revision,
+        generation: canvasGenerationRef.current,
+        width: pixels.width,
+        height: pixels.height,
+        rgba: new Uint8Array(pixels.data),
       });
     } catch {
-      showToast('The local selection source is unavailable for this document.', 'error');
+      return null;
     }
-  }, [showToast]);
+  }, []);
 
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {
     setOverlayPreviewSelection(selection);
@@ -8356,13 +8391,13 @@ export function CanvasView() {
         </TooltipIconButton>
       </div>
       {localSegmentationSelection ? (
-        <Suspense fallback={null}>
-          <LocalSegmentationSelectionDialogLazy
-            binding={localSegmentationSelection.binding}
-            initialKind={localSegmentationSelection.initialKind}
-            onAccept={(coverage, label, next) => {
+        <LocalSegmentationFirstUse
+          captureSource={captureLocalSegmentationSource}
+          initialKind={localSegmentationSelection}
+          onClose={() => { localSegmentationCaptureSequenceRef.current += 1; setLocalSegmentationSelection(null); }}
+          onPreparationFailure={() => showToast('The local selection source is unavailable for this document.', 'error')}
+          publishAcceptedSelection={(expected: import('@/lib/automation/spatial/localSegmentation').LocalSegmentationSourceBinding, coverage, label, next) => {
               const live = useEditorStore.getState().document;
-              const expected = localSegmentationSelection.binding;
               if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
                 showToast('The document changed. Generate and review a fresh local candidate.', 'info');
                 return false;
@@ -8397,11 +8432,7 @@ export function CanvasView() {
               }
               return true;
             }}
-            onOpenChange={(open) => { if (!open) { localSegmentationCaptureSequenceRef.current += 1; setLocalSegmentationSelection(null); } }}
-            open={true}
-            rgba={localSegmentationSelection.rgba}
-          />
-        </Suspense>
+        />
       ) : null}
       <Dialog
         description="This adds a reversible layer mask from the reviewed subject selection. The original pixels stay editable, and Undo restores the layer exactly."

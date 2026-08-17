@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { TooltipProvider } from '@/ui/primitives';
-import { LocalSegmentationSelectionDialog } from './LocalSegmentationSelectionDialog';
+import { LocalSegmentationSelectionDialog } from './segmentation-lazy/LocalSegmentationSelectionDialog';
 
 afterEach(cleanup);
 

@@ -1,5 +1,5 @@
 import modelAssetUrl from '../../../assets/models/selfie_multiclass_256x256.tflite?url';
-import { sha256Bytes } from '../core/digest';
+import { sha256Bytes } from '../../../lib/automation/core/digest';
 import {
   LOCAL_SEGMENTATION_MODEL,
   createLocalSegmentationCandidate,
@@ -10,7 +10,7 @@ import {
   type LocalSegmentationCandidateKind,
   type LocalSegmentationSelectionCandidate,
   type LocalSegmentationSourceBinding,
-} from './localSegmentation';
+} from '../../../lib/automation/spatial/localSegmentation';
 
 interface Disposable { delete(): void; }
 /** `data()` is the LiteRT host-memory readback API. `toTypedArray()` is not
