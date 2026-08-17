@@ -7608,7 +7608,33 @@ overage arrives with the `creative-studio-lazy` class the Studio program introdu
 be papered over by editing the constants: the in-flight LiteRT lane drops the unreachable JSPI and
 threaded runtimes and retunes this class to a 192.12 kB baseline, which fixes it honestly.
 
-**Still not run:** privacy-dist and both Chromium browser suites.
+**Browser suites:** `privacy:inspect:dist` passes and the `chromium-desktop` editor canary is
+**20/20** on `codex/studio-finish`.
+
+### ⚠️ Agent Run browser suite is substantially red on `main` (found 2026-08-17)
+
+`npm run test:e2e:agent-run` produced **23 failing specs on `main`**. This is *not* Studio debt and
+not the reconciliation's: three specs were checked individually and fail identically on `main`, on
+the stack baseline `bab6445`, and on `codex/studio-finish`. PLAN's last recorded agent-suite state
+(IMP47, 81/0 on 2026-08-13) is therefore stale.
+
+The failures are varied — 36 `toContainText` mismatches, 5 element-not-found, 4 visibility, 2
+120s timeouts. **The cause was not established.** A sampled `toContainText` failure was not copy
+drift: the expected string never appears because the feedback-send flow does not reach that state.
+Whether that is genuine product/test drift or an environment dependency of the local-AI companion
+endpoints this config requires is undetermined, so no cause is claimed here.
+
+One concrete finding worth keeping: the shared helper `approvePendingAgentProposal`
+(`tests/e2e/agent-run.browser.spec.ts`) asserts `toHaveCount(0)` over *every* Approve control after
+clicking one. In a multi-step goal the next proposal — with its own Approve — can appear
+immediately, so a correctly consumed one-use authority is indistinguishable from a leaked one. It
+was verified from the failure snapshot that the authority *is* consumed correctly (an
+"Applied — Review Result" card is present), so this is an over-strict assertion, not a safety
+defect. The durable fix is to bind the exact Approve element before spending it and require that
+element to detach. That change was trialled and moved `runs Color Range, selection mask…` past the
+false failure onto a real one (`activeLayerHasMask: false`, plausibly the `2c180c4` mask-policy
+hardening), but it was **reverted unapplied**: with 23 specs red there is no clean baseline to
+validate a shared helper against. Apply it deliberately once the suite has one.
 
 **Quality claim:** none. The evidence ladder proves contracts, bounds, and refusals. It does not
 prove taste, brand fidelity, or client readiness, and no blinded professional review has been run.
