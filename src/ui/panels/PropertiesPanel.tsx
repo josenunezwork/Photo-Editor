@@ -52,8 +52,6 @@ import type {
   AdjustmentNode,
   AdjustmentParamValue,
 } from '@/model/AdjustmentNode';
-import { createLutAsset } from '@/model/LutAsset';
-import { parseCubeLut3D } from '@/lib/lutCube';
 import { LAYER_STYLE_PRESETS, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
 import {
   OP_PRESETS,
@@ -335,8 +333,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       const expected = document && activeLayer ? { documentId: document.id, revision: document.revision, layerId: activeLayer.id } : null;
       if (!expected) throw new Error('Open or create a document before importing a 3D LUT.');
       if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) throw new Error('LUT files must be between 1 byte and 2 MiB.');
-      const cube = parseCubeLut3D(await file.text());
-      if (!addLutEffect(await createLutAsset(createId('lut'), cube), expected)) throw new Error('The document changed while the LUT was importing. Choose the file again.');
+      // Parsing only begins after a person chooses a local file. It is an
+      // optional picker surface, not part of opening/recovering/rendering an
+      // existing LUT-bearing document.
+      const { importLocalLutAsset } = await import('./properties/lutImport');
+      if (!addLutEffect(await importLocalLutAsset(file, createId('lut')), expected)) throw new Error('The document changed while the LUT was importing. Choose the file again.');
       actions?.showToast?.('Imported 3D LUT.', 'success');
     } catch (error) {
       actions?.showToast?.(error instanceof Error ? error.message : 'Unable to import 3D LUT.', 'error');

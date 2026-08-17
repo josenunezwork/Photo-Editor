@@ -11,10 +11,7 @@ export interface TextLayout {
   clipped: boolean;
 }
 
-/** A source-addressable line used by the inline editor.  Unlike the legacy
- * string-only wrapping helper, this keeps UTF-16 textarea offsets all the way
- * to the painted glyphs.  A whitespace run consumed by a soft wrap remains in
- * the source range but has no painted advance on either line. */
+/** Source-addressable canonical lines shared by rasterization and inline editing. */
 export interface TextEditingLine {
   readonly start: number;
   readonly end: number;
@@ -57,59 +54,38 @@ export function resolveTextLayout(text: TextContent, measure: TextMeasure, setFo
   return { effectiveFontSize, lineHeight, lines, maxLines, anchorX, anchorY: text.y, clipped: Boolean(text.boxWidth && text.boxHeight && text.overflow !== 'visible') };
 }
 
-/**
- * The single layout used by the on-canvas input.  It deliberately does not
- * ask the browser textarea to wrap: browser wrapping is neither stable across
- * engines nor addressable in the document's UTF-16 selection space.
- */
+
+/** The canonical source-indexed layout; eager because raster pixels require it too. */
 export function resolveTextEditingLayout(text: TextContent, measure: TextMeasure, setFontSize?: (size: number) => void): TextEditingLayout {
   const base = resolveTextLayout(text, measure, setFontSize);
   const width = text.boxWidth;
   const spacing = Number.isFinite(text.letterSpacing) ? text.letterSpacing : 0;
   const lines: TextEditingLine[] = [];
   let paragraphStart = 0;
-  const paragraphs = text.content.split('\n');
-  for (let paragraphIndex = 0; paragraphIndex < paragraphs.length; paragraphIndex += 1) {
-    const paragraph = paragraphs[paragraphIndex]!;
+  for (const paragraph of text.content.split('\n')) {
     const explicitEnd = paragraphStart + paragraph.length;
-    if (!width || !Number.isFinite(width) || width <= 0) {
-      lines.push(editingLine(paragraph, paragraphStart, explicitEnd, explicitEnd, measure, spacing));
-    } else if (paragraph.length === 0) {
-      lines.push(editingLine('', paragraphStart, explicitEnd, explicitEnd, measure, spacing));
-    } else {
+    if (!width || !Number.isFinite(width) || width <= 0) lines.push(editingLine(paragraph, paragraphStart, explicitEnd, explicitEnd, measure, spacing));
+    else if (!paragraph) lines.push(editingLine('', paragraphStart, explicitEnd, explicitEnd, measure, spacing));
+    else {
       const tokens = Array.from(paragraph.matchAll(/\s+|\S+/g), (match) => ({ text: match[0]!, start: paragraphStart + match.index!, end: paragraphStart + match.index! + match[0]!.length }));
-      let current = '';
-      let currentStart = paragraphStart;
-      let currentEnd = paragraphStart;
+      let current = ''; let currentStart = paragraphStart; let currentEnd = paragraphStart;
       for (const token of tokens) {
         const candidate = current + token.text;
-        if (current && !/^\s+$/u.test(token.text) && lineWidth(measure as CanvasRenderingContext2D, candidate, spacing) > width) {
+        if (current && !/^\s+$/u.test(token.text) && measureTextLine(measure, candidate, spacing) > width) {
           const separator = current.match(/\s+$/u)?.[0] ?? '';
           const paintEnd = currentEnd - separator.length;
           lines.push(editingLine(current, currentStart, currentEnd, paintEnd, measure, spacing));
-          current = token.text;
-          currentStart = token.start;
-          currentEnd = token.end;
-        } else if (!current && lineWidth(measure as CanvasRenderingContext2D, candidate, spacing) > width) {
-          // Long unbroken tokens are split at grapheme boundaries.
-          const glyphs = graphemesWithOffsets(candidate, token.start);
-          let chunk = '';
-          let chunkStart = token.start;
+          current = token.text; currentStart = token.start; currentEnd = token.end;
+        } else if (!current && measureTextLine(measure, candidate, spacing) > width) {
+          const glyphs = graphemesWithOffsets(candidate, token.start); let chunk = ''; let chunkStart = token.start;
           for (const glyph of glyphs) {
-            if (chunk && lineWidth(measure as CanvasRenderingContext2D, chunk + glyph.value, spacing) > width) {
+            if (chunk && measureTextLine(measure, chunk + glyph.value, spacing) > width) {
               lines.push(editingLine(chunk, chunkStart, glyph.start, glyph.start, measure, spacing));
-              chunk = glyph.value;
-              chunkStart = glyph.start;
+              chunk = glyph.value; chunkStart = glyph.start;
             } else chunk += glyph.value;
           }
-          current = chunk;
-          currentStart = chunkStart;
-          currentEnd = token.end;
-        } else {
-          if (!current) currentStart = token.start;
-          current = candidate;
-          currentEnd = token.end;
-        }
+          current = chunk; currentStart = chunkStart; currentEnd = token.end;
+        } else { if (!current) currentStart = token.start; current = candidate; currentEnd = token.end; }
       }
       lines.push(editingLine(current, currentStart, currentEnd, currentEnd, measure, spacing));
     }
@@ -122,11 +98,9 @@ function graphemesWithOffsets(value: string, start: number): Array<{ value: stri
   type Segment = { readonly segment: string; readonly index: number };
   type Segmenter = { segment(value: string): Iterable<Segment> };
   type SegmenterConstructor = new (locales?: string | string[], options?: { granularity: 'grapheme' }) => Segmenter;
-  const segmenterConstructor = (Intl as unknown as { Segmenter?: SegmenterConstructor }).Segmenter;
-  const segmenter = segmenterConstructor ? new segmenterConstructor(undefined, { granularity: 'grapheme' }) : null;
-  if (segmenter) return Array.from(segmenter.segment(value), (entry) => ({ value: entry.segment, start: start + entry.index, end: start + entry.index + entry.segment.length }));
-  const result: Array<{ value: string; start: number; end: number }> = [];
-  let offset = start;
+  const Segmenter = (Intl as unknown as { Segmenter?: SegmenterConstructor }).Segmenter;
+  if (Segmenter) return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(value), (entry) => ({ value: entry.segment, start: start + entry.index, end: start + entry.index + entry.segment.length }));
+  const result: Array<{ value: string; start: number; end: number }> = []; let offset = start;
   for (const glyph of Array.from(value)) { result.push({ value: glyph, start: offset, end: offset + glyph.length }); offset += glyph.length; }
   return result;
 }
@@ -134,22 +108,8 @@ function graphemesWithOffsets(value: string, start: number): Array<{ value: stri
 function editingLine(value: string, start: number, end: number, paintEnd: number, measure: TextMeasure, letterSpacing: number): TextEditingLine {
   const painted = value.slice(0, Math.max(0, paintEnd - start));
   const stops: Array<{ offset: number; x: number; affinity: 'upstream' | 'downstream' }> = [{ offset: start, x: 0, affinity: 'downstream' }];
-  let x = 0;
-  const glyphs = graphemesWithOffsets(painted, start);
-  for (let index = 0; index < glyphs.length; index += 1) {
-    const glyph = glyphs[index]!;
-    // Canvas paints a whole string with kerning.  Measuring isolated glyphs
-    // made the visible right edge and the custom caret diverge for pairs such
-    // as "ft". Prefix advances are the identical shaped run plus the explicit
-    // CSS/canvas tracking contract between graphemes.
-    const prefixEnd = glyph.end - start;
-    x = measure.measureText(painted.slice(0, prefixEnd)).width + (index + 1) * letterSpacing;
-    stops.push({ offset: glyph.end, x, affinity: 'upstream' });
-  }
-  // Soft-wrap source separators have a stable, zero-advance caret position.
-  for (let offset = paintEnd; offset <= end; offset += 1) {
-    if (stops[stops.length - 1]?.offset !== offset) stops.push({ offset, x, affinity: 'upstream' });
-  }
+  for (const [index, glyph] of graphemesWithOffsets(painted, start).entries()) stops.push({ offset: glyph.end, x: measure.measureText(painted.slice(0, glyph.end - start)).width + (index + 1) * letterSpacing, affinity: 'upstream' });
+  for (let offset = paintEnd; offset <= end; offset += 1) if (stops[stops.length - 1]?.offset !== offset) stops.push({ offset, x: stops[stops.length - 1]?.x ?? 0, affinity: 'upstream' });
   return { start, end, paintEnd, text: painted, caretStops: stops };
 }
 
@@ -200,9 +160,9 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
     ctx.rect(text.x, text.y, text.boxWidth, text.boxHeight);
     ctx.clip();
   }
-  const editingLayout = resolveTextEditingLayout(text, ctx, setFontSize);
-  editingLayout.editingLines.slice(0, editingLayout.maxLines).forEach((line, index) => {
-    drawTextLine(ctx, line.text, editingLayout.anchorX, editingLayout.anchorY + index * editingLayout.lineHeight, text.align, letterSpacing);
+  const layout = resolveTextEditingLayout(text, ctx, setFontSize);
+  layout.editingLines.slice(0, layout.maxLines).forEach((line, index) => {
+    drawTextLine(ctx, line.text, layout.anchorX, layout.anchorY + index * layout.lineHeight, text.align, letterSpacing);
   });
   if ((text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) ctx.restore();
 
@@ -230,7 +190,7 @@ export function wrapTextLines(ctx: Pick<CanvasRenderingContext2D, 'measureText'>
     // the boundary-loss bug this routine is meant to prevent.
     for (const token of paragraph.match(/\s+|\S+/g) ?? ['']) {
       const candidate = line + token;
-      if (line && token.trimStart().length > 0 && lineWidth(ctx as CanvasRenderingContext2D, candidate, letterSpacing) > boxWidth) {
+      if (line && token.trimStart().length > 0 && measureTextLine(ctx, candidate, letterSpacing) > boxWidth) {
         // Keep the exact separator with the preceding rendered fragment.  The
         // next fragment only loses leading whitespace which is already present
         // in the fragment we just retained.
@@ -238,19 +198,19 @@ export function wrapTextLines(ctx: Pick<CanvasRenderingContext2D, 'measureText'>
         line = token.trimStart();
         // A URL or product name with no whitespace must still stay inside a
         // fixed box. Split by Unicode glyph rather than UTF-16 code unit.
-        while (line && lineWidth(ctx as CanvasRenderingContext2D, line, letterSpacing) > boxWidth) {
+        while (line && measureTextLine(ctx, line, letterSpacing) > boxWidth) {
           let cut = 1;
           const glyphs = Array.from(line);
-          while (cut < glyphs.length && lineWidth(ctx as CanvasRenderingContext2D, glyphs.slice(0, cut + 1).join(''), letterSpacing) <= boxWidth) cut += 1;
+          while (cut < glyphs.length && measureTextLine(ctx, glyphs.slice(0, cut + 1).join(''), letterSpacing) <= boxWidth) cut += 1;
           result.push(glyphs.slice(0, cut).join(''));
           line = glyphs.slice(cut).join('');
         }
-      } else if (!line && lineWidth(ctx as CanvasRenderingContext2D, candidate, letterSpacing) > boxWidth) {
+      } else if (!line && measureTextLine(ctx, candidate, letterSpacing) > boxWidth) {
         const glyphs = Array.from(candidate);
         let remaining = glyphs;
         while (remaining.length > 0) {
           let cut = 1;
-          while (cut < remaining.length && lineWidth(ctx as CanvasRenderingContext2D, remaining.slice(0, cut + 1).join(''), letterSpacing) <= boxWidth) cut += 1;
+          while (cut < remaining.length && measureTextLine(ctx, remaining.slice(0, cut + 1).join(''), letterSpacing) <= boxWidth) cut += 1;
           result.push(remaining.slice(0, cut).join(''));
           remaining = remaining.slice(cut);
         }
@@ -262,7 +222,7 @@ export function wrapTextLines(ctx: Pick<CanvasRenderingContext2D, 'measureText'>
   return result;
 }
 
-function lineWidth(ctx: CanvasRenderingContext2D, line: string, letterSpacing: number): number {
+export function measureTextLine(ctx: Pick<CanvasRenderingContext2D, 'measureText'>, line: string, letterSpacing: number): number {
   const glyphs = Array.from(line);
 
   if (glyphs.length === 0) {
@@ -303,7 +263,7 @@ function drawTextLine(
     return;
   }
 
-  const width = lineWidth(ctx, line, letterSpacing);
+  const width = measureTextLine(ctx, line, letterSpacing);
   let cursor = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
   const priorAlign = ctx.textAlign;
   ctx.textAlign = 'left';
