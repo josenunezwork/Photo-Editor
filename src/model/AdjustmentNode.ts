@@ -64,11 +64,18 @@ export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;
 
 export interface CurveControlPoint {
+  /** Stable local identity for keyboard focus and drag continuity. Older archives omit it and are normalized on use. */
+  id?: string;
   x: number;
   y: number;
 }
 
 export type CurveMap = Record<CurveChannel, CurveControlPoint[]>;
+
+/** A serializable perceptual ramp shared by non-destructive color operations. */
+export interface GradientRamp {
+  stops: Array<{ id: string; offset: number; color: string; opacity: number }>;
+}
 
 export interface LevelsChannelState {
   lowInput: number;
@@ -82,7 +89,7 @@ export interface LevelsChannelState {
 
 export type LevelsMap = Record<LevelsChannel, LevelsChannelState>;
 
-export type AdjustmentParamValue = number | number[] | string | boolean | CurveMap | LevelsMap;
+export type AdjustmentParamValue = number | number[] | string | boolean | CurveMap | LevelsMap | GradientRamp;
 
 export interface AdjustmentNode {
   id: string;

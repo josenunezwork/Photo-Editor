@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultCurveMap } from '@/engine/ops/registry';
 import type { HistogramData } from '@/model/Histogram';
 import { TooltipProvider } from '@/ui/primitives';
-import { HistogramStrip } from './ToneWidgets';
+import { CurvesWidget, HistogramStrip } from './ToneWidgets';
 
 afterEach(cleanup);
 
@@ -41,5 +42,92 @@ describe('HistogramStrip theme-aware channel marks', () => {
       strokeIndices.push(strokeIndex);
     }
     expect(Math.max(...fillIndices)).toBeLessThan(Math.min(...strokeIndices));
+  });
+});
+
+describe('CurvesWidget point interaction', () => {
+  it('retains a stable selected point through keyboard edits after sorting', () => {
+    const curves = defaultCurveMap();
+    curves.value = [
+      { id: 'low', x: 0, y: 0 },
+      { id: 'selected', x: 0.45, y: 0.5 },
+      { id: 'other', x: 0.48, y: 0.5 },
+      { id: 'high', x: 1, y: 1 },
+    ];
+    const onPreview = vi.fn();
+    render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    const selected = screen.getByLabelText(/Curve point 2,/);
+    fireEvent.focus(selected);
+    // Cross the neighbouring point: selection is keyed by id, so the next
+    // edit still targets “selected” after normalization reorders the array.
+    fireEvent.keyDown(selected, { key: 'ArrowRight', shiftKey: true });
+    const keyboardResult = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0];
+    expect(keyboardResult.value.find((point: { id?: string }) => point.id === 'selected')?.x).toBeCloseTo(0.5);
+    // A 2D point intentionally exposes a button, not a misleading scalar slider.
+    expect(selected.getAttribute('role')).toBe('button');
+    expect(selected.hasAttribute('aria-valuenow')).toBe(false);
+  });
+
+  it('keeps both ids and keyboard focus when a point reaches equality before crossing', () => {
+    const curves = defaultCurveMap();
+    curves.value = [
+      { id: 'low', x: 0, y: 0 },
+      { id: 'selected', x: 0.45, y: 0.5 },
+      { id: 'neighbour', x: 0.5, y: 0.5 },
+      { id: 'high', x: 1, y: 1 },
+    ];
+    const onPreview = vi.fn();
+    const view = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    const selected = screen.getByLabelText(/Curve point 2,/);
+    selected.focus();
+    fireEvent.focus(selected);
+    fireEvent.keyDown(selected, { key: 'ArrowRight', shiftKey: true });
+    const atEquality = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
+    expect(atEquality.map((point) => point.id)).toEqual(['low', 'selected', 'neighbour', 'high']);
+    expect(atEquality[1]!.x).toBeLessThan(atEquality[2]!.x);
+    view.rerender(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={{ ...curves, value: atEquality }} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    expect(document.activeElement?.getAttribute('role')).toBe('button');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    const crossed = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
+    expect(crossed.map((point) => point.id)).toEqual(['low', 'neighbour', 'selected', 'high']);
+    expect(crossed.find((point) => point.id === 'selected')!.x).toBeGreaterThan(crossed.find((point) => point.id === 'neighbour')!.x);
+  });
+
+  it('keeps focus on a selected point that begins at an x=0 collision and crosses', () => {
+    const curves = defaultCurveMap();
+    curves.value = [
+      { id: 'low', x: 0, y: 0 },
+      { id: 'selected', x: 0, y: 0.5 },
+      { id: 'neighbour', x: 0.01, y: 0.5 },
+      { id: 'high', x: 1, y: 1 },
+    ];
+    const onPreview = vi.fn();
+    const view = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    const selected = screen.getByLabelText(/Curve point 2,/);
+    selected.focus();
+    fireEvent.focus(selected);
+    fireEvent.keyDown(selected, { key: 'ArrowRight', shiftKey: true });
+    const crossed = onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0].value as Array<{ id: string; x: number; y: number }>;
+    expect(crossed.map((point) => point.id)).toEqual(['low', 'neighbour', 'selected', 'high']);
+    view.rerender(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={{ ...curves, value: crossed }} histogram={null} onPreview={onPreview} onSet={vi.fn()} />);
+    expect(document.activeElement?.getAttribute('role')).toBe('button');
+    expect(document.activeElement?.getAttribute('aria-label')).toContain('Curve point 3');
+  });
+
+  it('restores the numeric draft on Escape without committing it', () => {
+    const curves = defaultCurveMap();
+    curves.value = [{ id: 'low', x: 0, y: 0 }, { id: 'mid', x: 0.5, y: 0.5 }, { id: 'high', x: 1, y: 1 }];
+    const onPreview = vi.fn();
+    const onCancel = vi.fn();
+    const { container } = render(<CurvesWidget begin={vi.fn()} commit={vi.fn()} curves={curves} histogram={null} onPreview={onPreview} onSet={vi.fn()} onCancel={onCancel} />);
+    const mid = screen.getByLabelText(/Curve point 2,/);
+    fireEvent.focus(mid);
+    const input = screen.getByLabelText('Curve point input');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '0.7' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onPreview.mock.calls[onPreview.mock.calls.length - 1]?.[0]).toBe(curves);
+    expect(container.querySelectorAll('[role="slider"]')).toHaveLength(0);
   });
 });

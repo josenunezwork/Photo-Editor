@@ -36,7 +36,7 @@ import {
 } from '../provider/responsesProtocol';
 import { automationApiSafeToolName, automationCanonicalToolName } from '../recipe/recipes';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
-import { AGENT_LAYER_HANDLE_PATTERN_V1, AGENT_TOOL_SURFACE_V1, type AgentToolNameV1 } from './agentToolSurface';
+import { AGENT_TOOL_SURFACE_V1, type AgentToolNameV1 } from './agentToolSurface';
 
 /** ADR 0009 narration split from a provider call; alias of the shared protocol shape. */
 type AgentTurnNarrationV1 = AgentResponseNarrationV1;
@@ -70,6 +70,19 @@ function extractCallNarrationV1(args: Record<string, unknown>): Readonly<{ args:
     output[key] = item;
   }
   return Object.freeze({ args: output, narration: Object.freeze({ expectation, intent }), narrationStripped });
+}
+
+/**
+ * Gemini's live declaration grammar is deliberately lifecycle-only. Keep this
+ * preflight separate from the canonical parser: it proves a provider call did
+ * not smuggle back a retired parameter/edit surface, then the parser remains
+ * the authority for every action's exact semantics.
+ */
+export function validateProviderEffectLifecycleV1(args: Record<string, unknown>): Record<string, unknown> | null {
+  const allowed = ['action', 'target', 'layer', 'effectIndex', 'op', 'opacityBps', 'enabled'];
+  if (Object.getOwnPropertySymbols(args).length !== 0 || !Object.keys(args).every((key) => allowed.includes(key))) return null;
+  for (const key of Object.keys(args)) { const descriptor = Object.getOwnPropertyDescriptor(args, key); if (!descriptor || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) return null; }
+  return args;
 }
 
 const TERMINAL_TOOL_NAMES = {
@@ -156,17 +169,16 @@ export function agentProviderSystemInstructionsV1(): string {
 }
 
 const CORRECTION = 'Return exactly one allowed function call and no prose. For a multi-operation goal, return only the earliest still-incomplete operation. Do not include any authority-bearing arguments.';
-const GAUSSIAN_CORRECTION = 'Return exactly one gimpshop.manage_effect function call and no prose. Add Gaussian Blur to the current active layer with action "add", target "layer", op "gaussian-blur", and params containing exactly stdDevX and stdDevY, both equal to the explicit requested radius. Do not include any other argument.';
 const AUTHORITY_KEYS = new Set(['allowui', 'confirmed', 'authority', 'authorization', 'credential', 'secret', 'token', 'password']);
 
 /**
  * Provider errors are deliberately reduced to this closed local taxonomy.
  * It is safe to persist or display the code; never attach provider text or
- * arguments to a receipt. Only the known, side-effect-free Gaussian alias
- * has a deterministic one-tool correction.
+ * arguments to a receipt. Correction rounds re-run the same closed provider
+ * grammar; they never substitute or invent requested parameter values.
  */
 export const AGENT_PROVIDER_REJECTION_CODES_V1 = [
-  'gaussian-alias-mismatch', 'invalid-tool', 'invalid-arguments', 'authority',
+  'invalid-tool', 'invalid-arguments', 'authority',
   'spatial-authority', 'consent', 'policy', 'budget', 'stale-after-mutation',
   'commit-uncertain', 'provider-output-invalid',
 ] as const;
@@ -187,7 +199,6 @@ export interface AgentProviderRejectionV1 {
  * through an in-turn retry.
  */
 export const AGENT_RETRY_CORRECTIONS_V1: Readonly<Record<AgentProviderRejectionCodeV1, string>> = Object.freeze({
-  'gaussian-alias-mismatch': GAUSSIAN_CORRECTION,
   'invalid-tool': 'The previous response named a function this request does not declare. Return exactly one function call chosen from the declared functions only; if none of them can express the intent, call gimpshop.finish_agent_run with outcomeCode "needs-user-input".',
   'invalid-arguments': 'The previous response named a declared function, but its arguments did not match that function’s declared schema. Re-send the same operation using exactly the declared property names, closed enum values, and bounded numbers — no extra keys.',
   authority: 'The previous response carried a confirmation, authority, credential, or UI-permission argument. Remove it entirely and re-send the call: authority always comes from the local operator and is never expressed through a function argument.',
@@ -240,7 +251,7 @@ const AGENT_VALID_CALL_EXAMPLES_V1: Readonly<Record<string, string>> = Object.fr
   'gimpshop.resize_canvas': '{"width":1200,"height":800,"anchor":"center"}',
   'gimpshop.apply_portable_look': '{"layer":"layer-2","presetId":"cyanotype"}',
   'gimpshop.add_text_layer': '{"content":"Summer sale","fontSize":48}',
-  'gimpshop.manage_effect': '{"action":"add","target":"layer","layer":"layer-2","op":"gaussian-blur","params":{"stdDevX":2,"stdDevY":2}}',
+  'gimpshop.manage_effect': '{"action":"update","target":"layer","layer":"layer-2","effectIndex":0,"op":"gaussian-blur","opacityBps":7000}',
   'gimpshop.manage_selection': '{"operation":"select-all"}',
   'gimpshop.manage_layer_stack': '{"layer":"layer-2","action":"rename","name":"Retouch"}',
   'gimpshop.manage_layer_mask': '{"operation":"add-white-mask"}',
@@ -276,31 +287,6 @@ function correctionInstructionForRejection(
   return text;
 }
 const AGENT_PROVIDER_PHOTO_ACTION_IDS: readonly string[] = AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1;
-
-const AGENT_GAUSSIAN_CORRECTION_SCHEMA = {
-  additionalProperties: false,
-  properties: {
-    action: { enum: ['add'], type: 'string' },
-    layer: { pattern: AGENT_LAYER_HANDLE_PATTERN_V1, type: 'string' },
-    op: { enum: ['gaussian-blur'], type: 'string' },
-    params: {
-      additionalProperties: false,
-      properties: {
-        stdDevX: { maximum: 300, minimum: 0, type: 'number' },
-        stdDevY: { maximum: 300, minimum: 0, type: 'number' },
-      },
-      required: ['stdDevX', 'stdDevY'],
-      type: 'object',
-    },
-    target: { enum: ['layer'], type: 'string' },
-  },
-  required: ['action', 'target', 'layer', 'op', 'params'],
-  type: 'object',
-} as const;
-
-function gaussianCorrectionToolDefinition(): OpenAiAutomationFunctionTool {
-  return tool('gimpshop.manage_effect', 'Correct only the explicit Gaussian Blur radius on the current active layer. Supply exactly stdDevX and stdDevY.', AGENT_GAUSSIAN_CORRECTION_SCHEMA);
-}
 
 /** Public schema readers stay stable; their sole ownership is the tool table. */
 export const EMPTY_AGENT_TOOL_SCHEMA = AGENT_TOOL_SURFACE_V1['gimpshop.get_status'].providerSchema!;
@@ -389,33 +375,6 @@ function hasAuthority(value: unknown, depth = 0): boolean {
   return record === null || Object.entries(record).some(([key, item]) => AUTHORITY_KEYS.has(key.toLowerCase()) || hasAuthority(item, depth + 1));
 }
 
-function explicitGaussianRadius(goal: string): number | null {
-  const matches = [...goal.matchAll(/\bradius\s*(?:of\s*)?(?:=|:)?\s*(\d+(?:\.\d+)?)\s*(?:px|pixels?)?\b/giu)];
-  if (matches.length !== 1) return null;
-  const radius = Number(matches[0]?.[1]);
-  return Number.isFinite(radius) && radius >= 0 && radius <= 300 ? radius : null;
-}
-
-/**
- * This is deliberately narrower than the normal proposal parser. It identifies
- * only a common provider spelling mismatch before any command is accepted.
- */
-function isRepairableGaussianAlias(call: OpenAiAutomationFunctionCall, request: AgentTurnRequestV1): boolean {
-  if (call.name !== automationApiSafeToolName('gimpshop.manage_effect')) return false;
-  const activeHandle = request.observation.documentGraph?.activeHandle;
-  const radius = explicitGaussianRadius(request.goal);
-  const args = plainRecord(call.arguments);
-  if (!activeHandle || radius === null || !args || hasAuthority(args)) return false;
-  const keys = Object.keys(args);
-  if (keys.length !== 5 || !keys.every((key) => ['action', 'target', 'layer', 'op', 'params'].includes(key))) return false;
-  if (args.action !== 'add' || args.target !== 'layer' || args.layer !== activeHandle || args.op !== 'gaussian-blur') return false;
-  const params = plainRecord(args.params);
-  if (!params || hasAuthority(params)) return false;
-  const paramKeys = Object.keys(params);
-  if (paramKeys.length !== 1 || !['radius', 'stdDev'].includes(paramKeys[0] ?? '')) return false;
-  const value = params[paramKeys[0] ?? ''];
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 300 && value === radius;
-}
 /**
  * ADR 0009 narration is available on every declared function. Both fields are
  * optional, display/advisory-only strings that are stripped before the closed
@@ -880,6 +839,11 @@ function collapseNamedArguments(
     && typeof callArguments.operation === 'string'
     && (AGENT_RASTER_TRANSFORM_OPERATIONS_V1 as readonly string[]).includes(callArguments.operation);
   const finalTool = rasterFlip ? AGENT_RASTER_TRANSFORM_TOOL_V1 : routedTool;
+  if (finalTool === 'gimpshop.manage_effect') {
+    const lifecycle = validateProviderEffectLifecycleV1(callArguments);
+    if (!lifecycle || !parseAgentManageEffectV1(lifecycle)) return reject('invalid-arguments', toolName, problemKeysFor(toolName, callArguments));
+    callArguments = lifecycle;
+  }
   if (finalTool === 'gimpshop.request_export' && !parseAgentExportRequestV1(callArguments)) {
     return reject('invalid-arguments', toolName, problemKeysFor(toolName, callArguments));
   }
@@ -986,14 +950,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
               ? call.name === pendingRetry.callName
               : call.name === automationApiSafeToolName(allowedTool));
           if (!allowed || !analysis.proposal) return 'rejected';
-          if (pendingRetry.rule.code === 'gaussian-alias-mismatch' && !parseAgentManageEffectV1(extraction.args)) return 'rejected';
           return acceptAnalysis(analysis);
-        }
-        if (isRepairableGaussianAlias({ ...call, arguments: extraction.args }, request)) {
-          const rule = AGENT_RETRY_REGISTRY['gaussian-alias-mismatch'];
-          pendingRetry = Object.freeze({ callName: call.name, rule });
-          const rejection = classifyAgentProviderRejectionV1(rule.code);
-          return { correctionInstruction: rejection.correctionInstruction, retryableInvalidResult: Object.freeze({ code: rejection.code }), stateless: rule.stateless };
         }
         if (analysis.proposal) return acceptAnalysis(analysis);
         // D2: every closed rejection family teaches. Registry families spend
@@ -1009,11 +966,9 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
         };
       },
       toolChoice: 'required',
-      // Research principle 8: declarations stay stable even through a repair
-      // round; only the legacy Gaussian alias narrows to its correction shape.
-      toolDefinitionSelector: (context) => context.statelessRepair && pendingRetry?.rule.code === 'gaussian-alias-mismatch'
-        ? [gaussianCorrectionToolDefinition()]
-        : definitions,
+      // Repair rounds retain the same compact declaration set; validation never
+      // swaps in a more permissive or parameter-bearing provider grammar.
+      toolDefinitionSelector: () => definitions,
     });
   } catch (error) {
     if (error instanceof OpenAiAutomationInvalidPlanError || error instanceof OpenAiAutomationIncompleteRunError) {

@@ -457,7 +457,7 @@ Vite `serve` only.
 safely point at a name in a mutable preset list. So a look can travel as a **look preset snapshot**
 instead: a versioned, self-describing record carrying the *complete effective parameter map* of
 every node, including a deterministic seed where the operation uses one. Snapshots are schema
-version 1 against op engine `op-registry-v1`, are bounded (at most 64 presets, at most 64 nodes
+version 2 against op engine `op-registry-v2`, are bounded (at most 64 presets, at most 64 nodes
 per preset), and are validated field-by-field against the operation registry's parameter schemas
 before use. A snapshotted job never falls back to the live registry — editing or deleting an
 editor preset after a plan was approved cannot change that plan's result.

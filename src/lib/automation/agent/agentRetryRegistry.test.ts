@@ -4,8 +4,7 @@ import { AGENT_PROVIDER_REJECTION_CODES_V1, AGENT_RETRY_CORRECTIONS_V1, classify
 
 describe('retry registry', () => {
   it('declares the closed retryable families with complete rules (D2)', () => {
-    expect(AGENT_RETRY_CODES).toEqual(['gaussian-alias-mismatch', 'invalid-tool', 'invalid-arguments', 'authority', 'spatial-authority']);
-    expect(AGENT_RETRY_REGISTRY['gaussian-alias-mismatch']).toEqual({ code: 'gaussian-alias-mismatch', stage: 'provider-terminal-validation', stateless: true, maxAttempts: 1, correctionCode: 'use-gaussian-blur', allowedTool: 'gimpshop.manage_effect' });
+    expect(AGENT_RETRY_CODES).toEqual(['invalid-tool', 'invalid-arguments', 'authority', 'spatial-authority']);
     expect(AGENT_RETRY_REGISTRY['invalid-arguments'].allowedTool).toBe('same-tool');
     expect(AGENT_RETRY_REGISTRY.authority.allowedTool).toBe('same-tool');
     expect(AGENT_RETRY_REGISTRY['invalid-tool'].allowedTool).toBe('any-declared');
@@ -35,7 +34,6 @@ describe('retry registry', () => {
       expect(rejection.correctionInstruction).toBe(AGENT_RETRY_CORRECTIONS_V1[code]);
       expect(rejection.correctionInstruction.length).toBeGreaterThan(40);
     }
-    expect(classifyAgentProviderRejectionV1('gaussian-alias-mismatch').retryable).toBe(true);
     expect(classifyAgentProviderRejectionV1('invalid-arguments').retryable).toBe(true);
     expect(classifyAgentProviderRejectionV1('consent').retryable).toBe(false);
   });

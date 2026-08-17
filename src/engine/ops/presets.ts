@@ -55,6 +55,19 @@ function clonePresetParamValue(value: AdjustmentParamValue): AdjustmentParamValu
   return JSON.parse(JSON.stringify(value)) as AdjustmentParamValue;
 }
 
+function migratedGradientMapParams(params: Record<string, AdjustmentParamValue> | undefined, nodeKey: string): Record<string, AdjustmentParamValue> | undefined {
+  if (!params) return params;
+  const { mix: _mix, shadow, highlight, ...rest } = params;
+  if (rest.gradient || typeof shadow !== 'string' || typeof highlight !== 'string') return rest;
+  return {
+    ...rest,
+    gradient: { stops: [
+      { id: `${nodeKey}-legacy-shadow`, offset: 0, color: shadow, opacity: 1 },
+      { id: `${nodeKey}-legacy-highlight`, offset: 1, color: highlight, opacity: 1 },
+    ] },
+  };
+}
+
 /** Stable for one canonical document revision, so audition and apply produce identical nodes. */
 export function opPresetInstanceKey(
   documentId: string,
@@ -74,13 +87,23 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string):
       const node = createAdjustmentNode(entry.type);
       const params = { ...node.params };
 
-      if (entry.params) {
-        for (const [name, value] of Object.entries(entry.params)) {
+      const rawLegacyGradientMix = entry.params?.['mix'];
+      const entryOpacity = entry.opacity;
+      const legacyGradientMix = entry.type === 'gradient-map' && typeof rawLegacyGradientMix === 'number' && Number.isFinite(rawLegacyGradientMix)
+        ? Math.min(1, Math.max(0, rawLegacyGradientMix)) : 1;
+      const sourceParams = entry.type === 'gradient-map' ? migratedGradientMapParams(entry.params, nodeKey) : entry.params;
+      if (sourceParams) {
+        for (const [name, value] of Object.entries(sourceParams)) {
+          // Older locally saved presets represented Gradient Map strength as a
+          // source-RGB mix. The current operation is exact-map-only, so retain
+          // the visual strength in the node fade rather than carrying an
+          // ignored parameter into a new node.
+          if (entry.type === 'gradient-map' && name === 'mix') continue;
           params[name] = clonePresetParamValue(value);
         }
       }
 
-      if ('seed' in params && !Object.prototype.hasOwnProperty.call(entry.params ?? {}, 'seed')) {
+      if ('seed' in params && !Object.prototype.hasOwnProperty.call(sourceParams ?? {}, 'seed')) {
         params.seed = stablePresetHash(nodeKey + ':seed') % 10000;
       }
 
@@ -88,9 +111,9 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string):
         ...node,
         enabled: typeof entry.enabled === 'boolean' ? entry.enabled : node.enabled,
         id: stablePresetNodeId(nodeKey),
-        opacity: typeof entry.opacity === 'number' && Number.isFinite(entry.opacity)
-          ? Math.min(1, Math.max(0, entry.opacity))
-          : node.opacity,
+        opacity: (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
+          ? Math.min(1, Math.max(0, entryOpacity))
+          : (node.opacity ?? 1)) * legacyGradientMix,
         params,
       };
     });
@@ -176,7 +199,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'vintage',
     label: 'Vintage',
     nodes: [
-      { type: 'gradient-map', params: { shadow: '#241a14', highlight: '#efe2c0', mix: 0.45 } },
+      { type: 'gradient-map', opacity: 0.45, params: { gradient: { stops: [{ id: 'vintage-shadow', offset: 0, color: '#241a14', opacity: 1 }, { id: 'vintage-highlight', offset: 1, color: '#efe2c0', opacity: 1 }] } } },
       { type: 'color-temperature', params: { temperature: 0.25 } },
       { type: 'vignette', params: { amount: -0.4, feather: 0.5 } },
       { type: 'noise-rgb', params: { red: 0.05, green: 0.05, blue: 0.05, alpha: 0, gaussian: true } },

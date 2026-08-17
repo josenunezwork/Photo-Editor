@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Agent Run’s Gemini effect calls are now declaration-compatible** — hosted Agent Run can add a default effect, change its opacity, toggle it, or remove it through Gemini’s compact lifecycle grammar. Detailed effect tuning remains available in the local editor and its existing closed parser; unsupported provider arguments are rejected instead of being silently rewritten.
+
+- **Local tonal controls are more exact and editable** — Gradient Map now preserves a bounded 2–32 stop colour ramp, including each stop’s opacity, when saved and reopened; Curves points can be keyboard-adjusted or deleted without resetting the whole channel; and **Select Luminosity** uses continuous linear-light coverage.
+
 - Primary and destructive actions now use contrast-safe semantic fills without muting a chosen Accent color. Field controls have a clearer boundary in both themes, Curves and Histogram marks remain legible in Light mode, and the canvas now keeps its solid theme surround outside the document while compositing transparency over the checkerboard in linear light.
 
 - Agent Run can now apply exact opacity and visibility edits to a fully transparent canvas without first demanding an impossible pixel measurement or falsely reporting that the document changed. When an image-dependent measurement is genuinely unavailable, the on-device planner stops after one local check with actionable local copy instead of repeating the same review or mentioning a provider.

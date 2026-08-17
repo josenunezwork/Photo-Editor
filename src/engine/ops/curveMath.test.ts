@@ -13,6 +13,7 @@ import {
   gaussianHalf,
   levelsParam,
   numberParam,
+  normalizedPoints,
   orientationCode,
   stringParam,
   tuple3Param,
@@ -29,6 +30,56 @@ const identityLine: CurveControlPoint[] = [
 ];
 
 describe('bakeCurve', () => {
+  it('preserves supplied point identities while sorting a curve', () => {
+    expect(normalizedPoints([
+      { id: 'high', x: 1, y: 1 },
+      { id: 'mid', x: 0.5, y: 0.4 },
+      { id: 'low', x: 0, y: 0 },
+    ]).map((point) => point.id)).toEqual(['low', 'mid', 'high']);
+  });
+
+  it('allocates collision-free stable ids for legacy and duplicate point ids', () => {
+    const ids = normalizedPoints([
+      { id: 'curve-point-0', x: 0, y: 0 },
+      { x: 0.2, y: 0.2 },
+      { id: 'curve-point-0', x: 0.4, y: 0.4 },
+      { id: 'curve-endpoint-high', x: 0.8, y: 0.8 },
+    ]).map((point) => point.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain('curve-point-0');
+    expect(ids).toContain('curve-point-0-1');
+  });
+
+  it('preserves every id at equal x with deterministic strict separation and safe endpoints', () => {
+    const normalized = normalizedPoints([
+      { id: 'low', x: 0, y: 0 },
+      { id: 'selected', x: 0.5, y: 0.4 },
+      { id: 'neighbour', x: 0.5, y: 0.6 },
+      { id: 'high', x: 1, y: 1 },
+    ]);
+    expect(normalized.map((point) => point.id)).toEqual(['low', 'selected', 'neighbour', 'high']);
+    expect(new Set(normalized.map((point) => point.id)).size).toBe(4);
+    expect(normalized.every((point, index) => index === 0 || point.x > normalized[index - 1]!.x)).toBe(true);
+    expect(normalized[0]!.x).toBe(0);
+    expect(normalized[normalized.length - 1]!.x).toBe(1);
+  });
+
+  it.each([
+    ['low boundary', 0],
+    ['high boundary', 1],
+  ])('keeps every id strictly ordered when points collide at the %s', (_label, boundary) => {
+    const normalized = normalizedPoints([
+      { id: 'low', x: 0, y: 0 },
+      { id: 'selected', x: boundary, y: 0.4 },
+      { id: 'neighbour', x: boundary, y: 0.6 },
+      { id: 'high', x: 1, y: 1 },
+    ]);
+    expect(normalized.map((point) => point.id)).toEqual(['low', 'selected', 'neighbour', 'high']);
+    expect(normalized.every((point, index) => index === 0 || point.x > normalized[index - 1]!.x)).toBe(true);
+    expect(normalized[0]!.x).toBe(0);
+    expect(normalized[normalized.length - 1]!.x).toBe(1);
+  });
+
   it('maps an identity control line to an identity LUT', () => {
     const lut = bakeCurve(identityLine);
 

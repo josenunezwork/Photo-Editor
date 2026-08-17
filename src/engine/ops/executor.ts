@@ -1,5 +1,7 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
+import { linearToSrgbChannel } from '@/lib/color';
+import { sampleGradientStops } from '@/tools/paint/gradient';
 
 import type { GLTextureFormats } from '../gl/context';
 import { FboPool } from '../gl/fboPool';
@@ -13,6 +15,7 @@ import {
   buildCurveLut,
   colorParam,
   curveParam,
+  gradientParam,
   desaturateMode,
   floatArrayParam,
   gaussianHalf,
@@ -44,6 +47,7 @@ interface CachedLayerEffects {
 
 
 interface LutCacheEntry {
+  kind: 'curve' | 'gradient-ramp';
   key: string;
   texture: Texture;
 }
@@ -74,6 +78,8 @@ export class OpExecutor {
   /** Insertion order is LRU order: a cache hit re-inserts to mark recency. */
   private readonly layerCache = new Map<string, CachedLayerEffects>();
   private readonly lutCache = new Map<string, LutCacheEntry>();
+  /** Per-node Curve/Gradient LUTs are tiny but may be produced by long edit sessions. */
+  private static readonly MAX_RETAINED_LUTS = 128;
   /** Reused column-major upload buffer for the optional quad clip homography. */
   private readonly homographyScratch = new Float32Array(9);
 
@@ -1195,9 +1201,9 @@ export class OpExecutor {
     program.use();
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uShadow', colorParam(node, 'shadow', '#1b1b3a'));
-    program.setUniform('uHighlight', colorParam(node, 'highlight', '#f3d9a4'));
-    program.setUniform('uMix', numberParam(node, 'mix', 1));
+    const ramp = this.gradientRampLut(node);
+    ramp.bind(1);
+    program.setUniform('uGradientRamp', { kind: 'sampler2D', value: 1 });
     this.quad.drawFullscreen(program);
     return target;
   }
@@ -1557,14 +1563,12 @@ export class OpExecutor {
   private curveLut(node: AdjustmentNode): Texture {
     const curves = curveParam(node.params.curves);
     const key = stableParamHash(curves);
+    const cachedTexture = this.cachedLut(node.id, key, 'curve');
+    if (cachedTexture) return cachedTexture;
     const cached = this.lutCache.get(node.id);
 
-    if (cached && cached.key === key) {
-      return cached.texture;
-    }
-
     const data = buildCurveLut(curves);
-    const texture = cached?.texture ?? new Texture(this.gl, {
+    const texture = cached?.kind === 'curve' ? cached.texture : new Texture(this.gl, {
       width: 256,
       height: 2,
       internalFormat: this.gl.RGBA32F,
@@ -1574,9 +1578,68 @@ export class OpExecutor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     texture.uploadPixels(data, this.gl.RGBA, this.gl.FLOAT);
-    this.lutCache.set(node.id, { key, texture });
+    this.rememberLut(node.id, { kind: 'curve', key, texture });
 
     return texture;
+  }
+
+  /**
+   * Gradient Map samples an encoded perceptual ramp, then converts it to the
+   * linear working space in the shader. The 256 samples exactly mirror the
+   * shared gradient-stop interpolation used by the paint gradient tool.
+   */
+  private gradientRampLut(node: AdjustmentNode): Texture {
+    const ramp = gradientParam(node.params.gradient);
+    const key = stableParamHash(ramp);
+    const cachedTexture = this.cachedLut(node.id, key, 'gradient-ramp');
+    if (cachedTexture) return cachedTexture;
+    const cached = this.lutCache.get(node.id);
+
+    const data = new Uint8Array(256 * 4);
+    for (let index = 0; index < 256; index += 1) {
+      const sample = sampleGradientStops(ramp.stops, index / 255, 'perceptual');
+      const offset = index * 4;
+      // The shared gradient sampler returns linear-light values. The shader
+      // mixes the ramp with perceptual source luma, so upload encoded sRGB
+      // values and perform exactly one decode at its output boundary.
+      data[offset] = Math.round(linearToSrgbChannel(sample.r) * 255);
+      data[offset + 1] = Math.round(linearToSrgbChannel(sample.g) * 255);
+      data[offset + 2] = Math.round(linearToSrgbChannel(sample.b) * 255);
+      data[offset + 3] = Math.round(sample.a * 255);
+    }
+    const texture = cached?.kind === 'gradient-ramp' ? cached.texture : new Texture(this.gl, {
+      width: 256, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    texture.uploadPixels(data, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    this.rememberLut(node.id, { kind: 'gradient-ramp', key, texture });
+    return texture;
+  }
+
+  /** Only an identical LUT family and parameter key can reuse an allocation. */
+  private cachedLut(nodeId: string, key: string, kind: LutCacheEntry['kind']): Texture | null {
+    const cached = this.lutCache.get(nodeId);
+    if (!cached || cached.key !== key || cached.kind !== kind) return null;
+    this.touchLut(nodeId, cached);
+    return cached.texture;
+  }
+
+  private touchLut(nodeId: string, entry: LutCacheEntry): void {
+    this.lutCache.delete(nodeId);
+    this.lutCache.set(nodeId, entry);
+  }
+
+  private rememberLut(nodeId: string, entry: LutCacheEntry): void {
+    const previous = this.lutCache.get(nodeId);
+    this.lutCache.delete(nodeId);
+    if (previous && previous.texture !== entry.texture) previous.texture.destroy();
+    this.lutCache.set(nodeId, entry);
+    while (this.lutCache.size > OpExecutor.MAX_RETAINED_LUTS) {
+      const oldest = this.lutCache.entries().next().value as [string, LutCacheEntry] | undefined;
+      if (!oldest) return;
+      this.lutCache.delete(oldest[0]);
+      oldest[1].texture.destroy();
+    }
   }
 
   private createFramebuffer(width: number, height: number): Framebuffer {

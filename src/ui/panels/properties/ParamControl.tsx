@@ -2,8 +2,10 @@ import {
   HUE_RANGE_LABELS,
   SELECTIVE_COLOR_RANGES,
   defaultCurveMap,
+  defaultGradientRamp,
   defaultLevelsMap,
   isCurveMap,
+  isGradientRamp,
   isLevelsMap,
   type ParamSpec,
 } from '@/engine/ops/registry';
@@ -12,11 +14,13 @@ import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { NumberInput, ScrubValue, Select, Slider } from '@/ui/primitives';
 import { CurvesWidget, LevelsWidget, formatNumber } from './ToneWidgets';
+import { GradientRampWidget } from './GradientRampWidget';
 
 const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
 
 interface ParamControlProps {
   begin: () => void;
+  cancel?: () => void;
   commit: () => void;
   histogram: HistogramData | null;
   node: AdjustmentNode;
@@ -25,7 +29,7 @@ interface ParamControlProps {
   spec: ParamSpec;
 }
 
-export function ParamControl({ begin, commit, histogram, node, preview, setParam, spec }: ParamControlProps) {
+export function ParamControl({ begin, cancel, commit, histogram, node, preview, setParam, spec }: ParamControlProps) {
   const value = node.params[spec.name];
 
   if (spec.kind === 'choice') {
@@ -75,7 +79,11 @@ export function ParamControl({ begin, commit, histogram, node, preview, setParam
   }
 
   if (spec.kind === 'curve') {
-    return <CurvesWidget begin={begin} commit={commit} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} onPreview={(curves) => preview(spec.name, curves)} onSet={(curves) => setParam(spec.name, curves)} />;
+    return <CurvesWidget begin={begin} commit={commit} curves={isCurveMap(value) ? value : defaultCurveMap()} histogram={histogram} onCancel={cancel} onPreview={(curves) => preview(spec.name, curves)} onSet={(curves) => setParam(spec.name, curves)} />;
+  }
+
+  if (spec.kind === 'gradient') {
+    return <GradientRampWidget begin={begin} commit={commit} ramp={isGradientRamp(value) ? value : defaultGradientRamp()} onPreview={(ramp) => preview(spec.name, ramp)} onSet={(ramp) => setParam(spec.name, ramp)} />;
   }
 
   if (Array.isArray(value)) {

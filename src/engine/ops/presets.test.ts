@@ -113,6 +113,16 @@ describe('loadCustomPresets — malformed localStorage input', () => {
 });
 
 describe('persist -> load round-trip', () => {
+  it('materializes a raw legacy Gradient Map preset as an exact ramp with retained fade', () => {
+    writeRaw(JSON.stringify([{ id: 'legacy-map', label: 'Legacy Map', nodes: [{ type: 'gradient-map', opacity: 0.5, params: { shadow: '#102030', highlight: '#e0d0c0', mix: 0.4 } }] }]));
+    const loaded = loadCustomPresets();
+    const [node] = instantiateOpPresetNodes(loaded[0]!, 'legacy-instance');
+    expect(node).toMatchObject({ opacity: 0.2, params: { gradient: { stops: [{ offset: 0, color: '#102030' }, { offset: 1, color: '#e0d0c0' }] } } });
+    expect(node?.params).not.toHaveProperty('mix');
+    expect(node?.params).not.toHaveProperty('shadow');
+    expect(node?.params).not.toHaveProperty('highlight');
+  });
+
   it('round-trips supported presets to structural equality', () => {
     const presets: OpPreset[] = [
       {

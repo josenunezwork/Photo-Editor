@@ -14,11 +14,13 @@ import {
   agentProviderTurnPlanToolDefinitionV1,
   agentProviderTurnToolDefinitionsV1,
   agentProviderTurnToolDefinitionsForGoalV1,
+  validateProviderEffectLifecycleV1,
   runAgentProviderTurnV1,
 } from './agentProviderTurn';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
 import { AGENT_OUTCOME_METRIC_IDS, parseAgentOutcomeExpectationV1 } from './agentOutcomeAssertion';
 import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './agentPolicyFeedbackCopy';
+import { parseAgentManageEffectV1 } from './agentEffect';
 import type { OpenAiResponsesRequest } from '../provider/responsesProtocol';
 
 const hash = 'a'.repeat(64);
@@ -68,6 +70,40 @@ function run(response: unknown, overrides: Partial<Parameters<typeof runAgentPro
 }
 
 describe('agent provider turn v1', () => {
+  it('keeps the live provider effect wire lifecycle-only while the local parser remains exact', () => {
+    const add = { action: 'add', target: 'layer', layer: 'layer-2', op: 'gaussian-blur' };
+    const update = { action: 'update', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur', opacityBps: 7000 };
+    const toggle = { action: 'toggle', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur', enabled: false };
+    const remove = { action: 'remove', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur' };
+    for (const input of [add, update, toggle, remove]) {
+      const lifecycle = validateProviderEffectLifecycleV1(input);
+      expect(lifecycle).toEqual(input);
+      expect(parseAgentManageEffectV1(lifecycle!)).not.toBeNull();
+    }
+    for (const invalid of [
+      { ...add, params: { stdDevX: 2 } },
+      { ...add, edits: [{ name: 'stdDevX', numberValue: 2 }] },
+      { ...add, documentId: 'authority' },
+    ]) expect(validateProviderEffectLifecycleV1(invalid)).toBeNull();
+    const hostile = Object.create(null) as Record<string, unknown>; Object.defineProperty(hostile, 'op', { enumerable: true, get: () => 'gaussian-blur' });
+    expect(validateProviderEffectLifecycleV1(hostile)).toBeNull();
+    // Over-approximate provider vocabulary grants nothing: the canonical parser
+    // is still the fail-closed authority for action-specific combinations.
+    const overApproximation = validateProviderEffectLifecycleV1({ ...add, enabled: true });
+    expect(overApproximation).not.toBeNull();
+    expect(parseAgentManageEffectV1(overApproximation!)).toBeNull();
+    for (const invalidLifecycle of [
+      { action: 'add', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur' },
+      { action: 'update', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur' },
+      { action: 'update', target: 'document', op: 'gaussian-blur', opacityBps: 7000 },
+      { action: 'toggle', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur' },
+      { action: 'remove', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur', opacityBps: 7000 },
+    ]) {
+      const lifecycle = validateProviderEffectLifecycleV1(invalidLifecycle);
+      expect(lifecycle).not.toBeNull();
+      expect(parseAgentManageEffectV1(lifecycle!)).toBeNull();
+    }
+  });
   it('pins the serialized provider-schema wire for every declared function', () => {
     const wire = agentProviderTurnToolDefinitionsV1().map(({ name, parameters }) => ({ name, parameters }));
     expect(JSON.stringify(wire)).toMatchSnapshot();
@@ -144,12 +180,27 @@ describe('agent provider turn v1', () => {
       const patterns = JSON.stringify(definition.parameters).match(/\^layer-[^"]+/g) ?? [];
       for (const pattern of patterns) expect(pattern).toBe('^layer-(?:[1-9]|[1-9][0-9]{0,3})$');
     }
-    for (const name of ['gimpshop_inspect_image', 'gimpshop_add_adjustment', 'gimpshop_transform_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_apply_portable_look', 'gimpshop_add_text_layer', 'gimpshop_manage_effect', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack']) {
+    for (const name of ['gimpshop_inspect_image', 'gimpshop_add_adjustment', 'gimpshop_transform_layer', 'gimpshop_revert_last_agent_change', 'gimpshop_apply_portable_look', 'gimpshop_add_text_layer', 'gimpshop_manage_selection', 'gimpshop_manage_layer_stack']) {
       const schema = JSON.stringify(definitions.find((definition) => definition.name === name)?.parameters);
       expect(schema).not.toContain('anyOf');
       expect(schema).not.toContain('oneOf');
       expect(schema).not.toContain('const');
     }
+    // manage_effect is a compact lifecycle grammar. The local parser retains
+    // exact action and parameter authority after the provider call.
+    const effectSchema = JSON.stringify(definitions.find((definition) => definition.name === 'gimpshop_manage_effect')?.parameters);
+    expect(effectSchema).not.toContain('anyOf');
+    expect(effectSchema).not.toContain('oneOf');
+    // Keep the live declaration small enough for Gemini's function-schema
+    // transport, and prevent unsupported combinators from returning here.
+    expect(Buffer.byteLength(effectSchema, 'utf8')).toBeLessThanOrEqual(4096);
+    expect(effectSchema).not.toMatch(/"(?:oneOf|anyOf|const|params|edits|items)"/);
+    const effectAnyOf = (definitions.find((definition) => definition.name === 'gimpshop_manage_effect')?.parameters as { anyOf?: Array<{ properties?: Record<string, unknown> }> }).anyOf ?? [];
+    expect(effectAnyOf).toHaveLength(0);
+    const effectRootProperties = (definitions.find((definition) => definition.name === 'gimpshop_manage_effect')?.parameters as { properties?: Record<string, unknown> }).properties;
+    expect(effectRootProperties?.intent).toEqual({ maxLength: 280, type: 'string' });
+    expect(effectRootProperties?.expectation).toEqual({ maxLength: 1024, type: 'string' });
+    expect(effectRootProperties?.op).toEqual({ description: 'A known local effect registry id. Unsupported ids are rejected locally.', type: 'string' });
     // D10: resize_canvas states its either/or grammar as far as JSON Schema
     // allows — an anyOf of bare required alternatives plus a described XOR.
     const resize = definitions.find((definition) => definition.name === 'gimpshop_resize_canvas');
@@ -538,47 +589,6 @@ describe('agent provider turn v1', () => {
     const previewSeen: OpenAiResponsesRequest[] = [];
     await run(call('gimpshop_get_status'), { request: previewRequest, responder: async (providerRequest) => { previewSeen.push(structuredClone(providerRequest)); return call('gimpshop_get_status'); } });
     expect(JSON.stringify(previewSeen[0]?.input)).toContain('input_image');
-  });
-
-  it('repairs only an exact Gaussian radius alias from original instruction and preview context', async () => {
-    const seen: OpenAiResponsesRequest[] = [];
-    const gaussianRequest = {
-      ...request,
-      goal: 'Add Gaussian Blur to the active layer with radius 2 pixels.',
-      observation: {
-        ...request.observation,
-        documentGraph: graph,
-        preview: { byteLength: 8, dataUrl: 'data:image/png;base64,iVBORw0KGgo=', height: 1, sha256: hash, width: 1 },
-      },
-    };
-    const result = await run(call('gimpshop_manage_effect', {
-      action: 'add', layer: 'layer-2', op: 'gaussian-blur', params: { radius: 2 }, target: 'layer',
-    }), {
-      request: gaussianRequest,
-      responder: async (providerRequest) => {
-        seen.push(structuredClone(providerRequest));
-        return seen.length === 1
-          ? call('gimpshop_manage_effect', { action: 'add', layer: 'layer-2', op: 'gaussian-blur', params: { radius: 2 }, target: 'layer' })
-          : call('gimpshop_manage_effect', { action: 'add', layer: 'layer-2', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' });
-      },
-    });
-    expect(result.proposal).toEqual({
-      args: { action: 'add', layer: 'layer-2', op: 'gaussian-blur', params: { stdDevX: 2, stdDevY: 2 }, target: 'layer' },
-      kind: 'tool-call', tool: 'gimpshop.manage_effect',
-    });
-    expect(seen).toHaveLength(2);
-    const correction = JSON.stringify(seen[1]);
-    expect(correction).toContain('Fixed final-round correction');
-    expect(correction).toContain(gaussianRequest.goal);
-    expect(correction).toContain('input_image');
-    expect(correction).not.toContain('"radius":2');
-    expect(correction).not.toContain('provider-call');
-    expect(correction).not.toContain('function_call_output');
-    const tools = seen[1]?.tools ?? [];
-    expect(tools).toHaveLength(1);
-    expect(tools[0]?.name).toBe('gimpshop_manage_effect');
-    expect(JSON.stringify(tools[0])).toContain('stdDevX');
-    expect(JSON.stringify(tools[0])).not.toContain('opacityBps');
   });
 
   it.each([
