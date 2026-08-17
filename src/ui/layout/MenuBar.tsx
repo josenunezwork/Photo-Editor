@@ -412,6 +412,7 @@ export function MenuBar() {
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
+  const savedProjectDestination = useEditorStore((state) => state.savedProjectDestination);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
   const addLayer = useEditorStore((state) => state.addLayer);
@@ -3646,7 +3647,7 @@ export function MenuBar() {
 
   const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
   const experienceToggle = experienceModeToggleMeta(experienceMode);
-  const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, zoom);
+  const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, zoom, savedProjectDestination);
   const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
 
   const submitNewDocument = () => {

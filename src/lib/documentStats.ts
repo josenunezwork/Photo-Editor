@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import type { DocumentSaveDestination } from '@/lib/documentTabs';
 import { layerSourceSize } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 
@@ -85,6 +86,7 @@ export function documentSaveStatusText(
   document: Document | null,
   dirty: boolean,
   savedProjectName: string | null,
+  savedProjectDestination: DocumentSaveDestination | null = null,
 ): string {
   if (!document) {
     return 'No document';
@@ -94,7 +96,10 @@ export function documentSaveStatusText(
     return savedProjectName ? 'Unsaved changes' : 'Unsaved document';
   }
 
-  return savedProjectName ? 'Saved project' : 'No unsaved changes';
+  if (!savedProjectName) return 'No unsaved changes';
+  if (savedProjectDestination === 'on-disk') return 'Saved to disk';
+  if (savedProjectDestination === 'downloaded') return 'Downloaded copy';
+  return 'Saved project';
 }
 
 export interface DocumentTopbarStatusMeta {
@@ -119,6 +124,7 @@ export function documentTopbarStatusMeta(
   dirty: boolean,
   savedProjectName: string | null,
   zoom: number,
+  savedProjectDestination: DocumentSaveDestination | null = null,
 ): DocumentTopbarStatusMeta {
   if (!document) {
     return {
@@ -131,7 +137,7 @@ export function documentTopbarStatusMeta(
   const zoomLabel = zoomPercentLabel(zoom);
   const sizeLabel = document.width.toString() + ' x ' + document.height.toString() + ' px';
   const dpiLabel = document.dpi.toString() + ' dpi';
-  const saveStatus = documentSaveStatusText(document, dirty, savedProjectName);
+  const saveStatus = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination);
 
   return {
     ariaLabel: 'Document ' + document.name + ', ' + saveStatus + ', ' + sizeLabel + ', ' + dpiLabel + ', zoom ' + zoomLabel,
@@ -146,6 +152,7 @@ export function documentStatusCopyText(
   savedProjectName: string | null,
   zoom: number,
   history?: HistoryState,
+  savedProjectDestination: DocumentSaveDestination | null = null,
 ): string {
   if (!document) {
     return 'No document open';
@@ -153,7 +160,7 @@ export function documentStatusCopyText(
 
   return [
     'Document: ' + document.name,
-    'Status: ' + documentSaveStatusText(document, dirty, savedProjectName),
+    'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination),
     'Size: ' + document.width.toString() + ' x ' + document.height.toString() + ' px @ ' + document.dpi.toString() + ' dpi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
@@ -165,8 +172,9 @@ export function documentSaveStatusMeta(
   document: Document | null,
   dirty: boolean,
   savedProjectName: string | null,
+  savedProjectDestination: DocumentSaveDestination | null = null,
 ): DocumentStatusMeta {
-  const label = documentSaveStatusText(document, dirty, savedProjectName);
+  const label = documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination);
 
   if (!document) {
     return {
@@ -176,7 +184,13 @@ export function documentSaveStatusMeta(
     };
   }
 
-  const projectDetail = savedProjectName ? 'Project file ' + savedProjectName : 'No project file saved yet';
+  const projectDetail = savedProjectName
+    ? savedProjectDestination === 'on-disk'
+      ? 'Saved to ' + savedProjectName + ' on disk'
+      : savedProjectDestination === 'downloaded'
+        ? 'Downloaded ' + savedProjectName + '; the browser owns the copy'
+        : 'Project file ' + savedProjectName
+    : 'No project file saved yet';
 
   return {
     ariaLabel: 'Document save state: ' + label + '. ' + projectDetail,

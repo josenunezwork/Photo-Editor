@@ -56,6 +56,7 @@ export function StatusBar() {
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
+  const savedProjectDestination = useEditorStore((state) => state.savedProjectDestination);
   const history = useEditorStore((state) => state.history);
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
@@ -95,7 +96,7 @@ export function StatusBar() {
     compareEffectsPeek,
   );
   const documentStructureMeta = documentStructureStatusMeta(document);
-  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName);
+  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination);
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const hintMeta = toolHintStatusMeta(activeTool, {
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type } : null,

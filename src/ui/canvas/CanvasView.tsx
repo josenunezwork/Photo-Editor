@@ -1660,6 +1660,10 @@ export function CanvasView() {
   // Read (and consumed) by captureRecentAsset when the matching open/save records a
   // recent entry, so the Home recents card can reopen the file losslessly later.
   const pendingHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
+  // A writable backing file is bound to a specific live tab, never to a
+  // document archive or recovery payload. Only `.gimpshop` documents opened
+  // through File System Access populate this map.
+  const documentFileHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
   // Stable indirection so the open/save callbacks (defined above snapshotComposite)
   // can trigger recents-card capture without pulling it into their dependency arrays.
   const captureRecentAssetRef = useRef<(name: string, kind: RecentFileKind) => void>(() => {});
@@ -4074,6 +4078,7 @@ export function CanvasView() {
     deferHeavyWorkRef,
     dirtyRef,
     document,
+    documentFileHandlesRef,
     documentTabsRef,
     fileInputRef,
     filePickerModeRef,
@@ -6995,6 +7000,7 @@ export function CanvasView() {
     openOpenRaster: openOpenRasterInDocumentTab,
     openPhotoshop: openPhotoshopInDocumentTab,
     openProject: openProjectInDocumentTab,
+    documentFileHandlesRef,
     pendingHandlesRef,
     remapImportedProjectIds,
     runAsNewDocumentTab,
@@ -7029,7 +7035,7 @@ export function CanvasView() {
       openPhotoshopFile: openPhotoshopInDocumentTab,
       createNewDocument: createNewDocumentInTab,
       createSample: createSampleInTab,
-      saveProject,
+      saveProject: async (fileName) => { await saveProject(fileName); },
       exportOpenRaster,
       exportFlattenedOpenRaster,
       exportPhotoshop,

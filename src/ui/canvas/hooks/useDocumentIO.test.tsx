@@ -49,6 +49,7 @@ function lifecyclePorts(document: NonNullable<ReturnType<typeof useEditorStore.g
       get current() { return useDocumentTabsStore.getState().tabs; },
       set current(tabs) { useDocumentTabsStore.getState().publish(tabs); },
     },
+    documentFileHandlesRef: { current: new Map() },
     fileInputRef: { current: null },
     filePickerModeRef: { current: 'open' },
     inlineTextEditRef: { current: null },
@@ -88,6 +89,7 @@ describe('useDocumentIO', () => {
       assertSnapshotResourcePixels: vi.fn(),
       compositorRef: { current: null },
       documentTabsRef: { current: [] },
+      documentFileHandlesRef: { current: new Map() },
       fileInputRef: { current: null },
       filePickerModeRef: { current: 'open' },
       importProjectArchiveFile: vi.fn().mockResolvedValue(undefined),
@@ -117,6 +119,18 @@ describe('useDocumentIO', () => {
 
 describe('useDocumentLifecycle close ordering', () => {
   beforeEach(resetTabAndEditorStores);
+
+  it('retires an old writable backing handle before replacing its tab document', () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const ports = lifecyclePorts(source);
+    ports.documentFileHandlesRef.current.set('source', { kind: 'file', name: 'source.gimpshop' } as FileSystemFileHandle);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    result.current.setLoadedDocument(createBlankDocument(8, 8, 'Replacement'), { dirty: false, savedProjectName: null });
+
+    expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+  });
 
   it('keeps the active authority while an inactive tab disposal partially fails', async () => {
     const source = createBlankDocument(8, 8, 'Source');
@@ -260,6 +274,34 @@ describe('useDocumentLifecycle save identity', () => {
       dirty: false,
       session: { document: savedObject, dirty: false, savedProjectName: 'saved-a.gimpshop' },
     });
-    expect(ports.showToast).toHaveBeenCalledWith('Saved saved-a.gimpshop', 'success');
+    expect(ports.showToast).toHaveBeenCalledWith('Downloaded saved-a.gimpshop — the browser owns the copy.', 'success');
+  });
+
+  it('writes an opened project handle before moving the on-disk savepoint', async () => {
+    const savedObject = createBlankDocument(8, 8, 'Saved A');
+    useEditorStore.getState().setDocument(savedObject, { dirty: true, savedProjectName: 'opened.gimpshop' });
+    const savingSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', savingSession)], 'source');
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    const write = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+    const handle = {
+      kind: 'file' as const,
+      name: 'opened.gimpshop',
+      getFile: vi.fn(),
+      queryPermission: vi.fn().mockResolvedValue('granted'),
+      createWritable: vi.fn().mockResolvedValue({ write, close }),
+    } as unknown as FileSystemFileHandle;
+    const ports = lifecyclePorts(savedObject, vi.fn());
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    ports.documentFileHandlesRef.current.set('source', handle);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.saveProject()).resolves.toBe(true);
+
+    expect(write).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, saveDestination: 'on-disk' });
+    expect(ports.showToast).toHaveBeenCalledWith('Saved to opened.gimpshop · on disk', 'success');
   });
 });

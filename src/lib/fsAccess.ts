@@ -234,13 +234,27 @@ export async function listOpenableFilesInDirectory(
 export async function ensureReadPermission(
   handle: FileSystemHandle,
 ): Promise<boolean> {
+  return ensurePermission(handle, 'read');
+}
+
+/** Request write permission for an already user-captured file handle. */
+export async function ensureReadWritePermission(
+  handle: FileSystemFileHandle,
+): Promise<boolean> {
+  return ensurePermission(handle, 'readwrite');
+}
+
+async function ensurePermission(
+  handle: FileSystemHandle,
+  mode: 'read' | 'readwrite',
+): Promise<boolean> {
   const query = handle.queryPermission;
 
   if (typeof query !== 'function') {
     return true;
   }
 
-  const descriptor: FileSystemHandlePermissionDescriptor = { mode: 'read' };
+  const descriptor: FileSystemHandlePermissionDescriptor = { mode };
   const current = await query.call(handle, descriptor);
 
   if (current === 'granted') {
@@ -256,6 +270,35 @@ export async function ensureReadPermission(
   const requested = await request.call(handle, descriptor);
 
   return requested === 'granted';
+}
+
+/**
+ * Write a complete archive to an already-authorized file handle. A resolved
+ * return means the stream `close()` resolved; callers still fence the exact
+ * captured tab/document before moving their savepoint.
+ */
+export async function writeFileHandle(handle: FileSystemFileHandle, bytes: Uint8Array): Promise<void> {
+  const createWritable = handle.createWritable;
+
+  if (typeof createWritable !== 'function') {
+    throw new Error('This browser cannot write back to the opened file.');
+  }
+
+  const writable = await createWritable.call(handle);
+  try {
+    // Copy into an ordinary ArrayBuffer. `Uint8Array` may be backed by a
+    // SharedArrayBuffer in the type system, which the File System API correctly
+    // does not accept as a write payload.
+    await writable.write(new Uint8Array(bytes).buffer);
+    await writable.close();
+  } catch (error) {
+    try {
+      await writable.abort?.(error);
+    } catch {
+      // Preserve the initial write/close failure as the actionable signal.
+    }
+    throw error;
+  }
 }
 
 /**

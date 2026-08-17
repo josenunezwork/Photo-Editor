@@ -15,6 +15,7 @@ import { createGuideSlice, type GuideSlice } from './slices/guideSlice';
 import { createAnnotationSlice, type AnnotationSlice } from './slices/annotationSlice';
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
+import type { DocumentSaveDestination } from '@/lib/documentTabs';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
@@ -353,6 +354,7 @@ export interface EditorDocumentSession {
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
+  savedProjectDestination?: DocumentSaveDestination | null;
   viewport: Viewport;
   activeLayerId: string | null;
   selectedLayerIds: string[];
@@ -385,6 +387,7 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
   return left.document === right.document
     && left.dirty === right.dirty
     && left.savedProjectName === right.savedProjectName
+    && left.savedProjectDestination === right.savedProjectDestination
     && left.viewport === right.viewport
     && left.activeLayerId === right.activeLayerId
     && stringListsEqual(left.selectedLayerIds, right.selectedLayerIds)
@@ -1669,6 +1672,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
+  savedProjectDestination: DocumentSaveDestination | null;
   activeLayerId: string | null;
   selectedLayerIds: string[];
   cursor: CursorPosition | null;
@@ -1765,6 +1769,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
     options?: {
       dirty?: boolean;
       savedProjectName?: string | null;
+      savedProjectDestination?: DocumentSaveDestination | null;
       startContext?: DocumentStartContext;
       isolationToken?: DocumentIsolationToken;
       transitionToken?: DocumentTransitionToken;
@@ -1796,7 +1801,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
     options?: CompletedResourceCommandOptions,
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
-  markDocumentSaved: (projectName?: string | null) => void;
+  markDocumentSaved: (projectName?: string | null, destination?: DocumentSaveDestination) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   setActiveLayer: (layerId: string) => void;
@@ -2129,6 +2134,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       document,
       dirty: session.dirty,
       savedProjectName: session.savedProjectName,
+      savedProjectDestination: session.savedProjectDestination ?? null,
       viewport: session.viewport,
       activeLayerId: normalizedLayerState?.activeLayerId ?? null,
       selectedLayerIds: normalizedLayerState?.selectedLayerIds ?? [],
@@ -2893,6 +2899,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     document: null,
     dirty: false,
     savedProjectName: null,
+    savedProjectDestination: null,
     activeLayerId: null,
     selectedLayerIds: [],
     cursor: null,
@@ -2932,6 +2939,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         document: state.document,
         dirty: state.dirty,
         savedProjectName: state.savedProjectName,
+        savedProjectDestination: state.savedProjectDestination,
         viewport: state.viewport,
         activeLayerId: state.activeLayerId,
         selectedLayerIds: state.selectedLayerIds,
@@ -3345,6 +3353,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           document: installedDocument,
           dirty: options?.dirty ?? false,
           savedProjectName: options?.savedProjectName ?? null,
+          savedProjectDestination: options?.savedProjectDestination ?? null,
           activeLayerId: installedDocument?.activeLayerId ?? null,
           selectedLayerIds: installedDocument?.activeLayerId ? [installedDocument.activeLayerId] : [],
           cursor: null,
@@ -3468,11 +3477,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       assertHistoryTransactionIdle();
       bumpCurrentDocument();
     },
-    markDocumentSaved: (projectName) => {
+    markDocumentSaved: (projectName, destination) => {
       assertDocumentMutationAllowed();
       set((state) => ({
         dirty: false,
         savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
+        savedProjectDestination: destination === undefined ? state.savedProjectDestination : destination,
       }));
     },
     newDocument: (width, height) => {

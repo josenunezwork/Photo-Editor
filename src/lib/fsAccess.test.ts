@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   ensureReadPermission,
+  ensureReadWritePermission,
   getHandleFromDataTransferItem,
   isFsAccessAbort,
   listOpenableFilesInDirectory,
@@ -10,6 +11,7 @@ import {
   pickOpenFiles,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
+  writeFileHandle,
 } from './fsAccess';
 
 // ---- fakes (Node vitest env has no DOM; inject structural stand-ins) ---------
@@ -316,6 +318,41 @@ describe('ensureReadPermission', () => {
   it('returns true when the permission API is absent (cannot gate)', async () => {
     const handle = { kind: 'file', name: 'x.png' } as unknown as FileSystemHandle;
     expect(await ensureReadPermission(handle)).toBe(true);
+  });
+});
+
+describe('ensureReadWritePermission / writeFileHandle', () => {
+  it('requests readwrite permission when it is not already granted', async () => {
+    const requestPermission = vi.fn().mockResolvedValue('granted');
+    const handle = {
+      ...fileHandle('draft.gimpshop'),
+      queryPermission: vi.fn().mockResolvedValue('prompt'),
+      requestPermission,
+    };
+
+    await expect(ensureReadWritePermission(handle)).resolves.toBe(true);
+    expect(requestPermission).toHaveBeenCalledWith({ mode: 'readwrite' });
+  });
+
+  it('requires close success before reporting a file write', async () => {
+    const close = vi.fn().mockResolvedValue(undefined);
+    const write = vi.fn().mockResolvedValue(undefined);
+    const handle = { ...fileHandle('draft.gimpshop'), createWritable: vi.fn().mockResolvedValue({ write, close }) };
+
+    await expect(writeFileHandle(handle, new Uint8Array([1, 2]))).resolves.toBeUndefined();
+    expect(new Uint8Array(write.mock.calls[0]?.[0] as ArrayBuffer)).toEqual(new Uint8Array([1, 2]));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('does not hide a writable close failure', async () => {
+    const abort = vi.fn().mockResolvedValue(undefined);
+    const handle = {
+      ...fileHandle('draft.gimpshop'),
+      createWritable: vi.fn().mockResolvedValue({ write: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockRejectedValue(new Error('disk full')), abort }),
+    };
+
+    await expect(writeFileHandle(handle, new Uint8Array([1]))).rejects.toThrow('disk full');
+    expect(abort).toHaveBeenCalledOnce();
   });
 });
 
