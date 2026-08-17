@@ -64,7 +64,7 @@ describe('Creative Council V1', () => {
 
   it('makes exactly three independent preset directions and recomputes their digest provenance', async () => {
     const { directions, candidateDigests, candidates } = await fixture();
-    expect(directions?.map((direction) => direction.presetId)).toEqual(['editorial-focus', 'bold-poster', 'quiet-utility']);
+    expect(directions?.map((direction) => direction.presetId)).toEqual(['editorial-hero', 'asymmetric-poster', 'minimal-quote']);
     expect(new Set(directions?.map((direction) => direction.direction.direction)).size).toBe(3);
     const plan = await createCreativeCouncilTaskPlanV1({ directions: directions!, candidates, brief, brandPolicy: brand, references });
     expect(plan?.graph.tasks).toHaveLength(9);

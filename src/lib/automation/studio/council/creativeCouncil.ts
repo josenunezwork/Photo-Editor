@@ -8,12 +8,16 @@ import {
   type CreativeStudioSessionV1, type ReferenceBoardItemV1, type ReferenceBoardV1, type StudioDigest, type StudioRoleV1, type StudioRuntimeSourceBindingV1, type StudioRuntimeSourceV1, type StudioTaskGraphV1,
 } from '../contracts';
 import { readExactDataRecord } from '../../core/exactData';
+import {
+  CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1,
+  type CreativeStudioSystemPresetIdV1,
+} from '../presets';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);
 export const CREATIVE_COUNCIL_V1 = 'creative-council-v1' as const;
 export const CREATIVE_COUNCIL_ROLES_V1 = freeze(['art-director', 'layout-type', 'image-color', 'brand-accessibility', 'production'] as const satisfies readonly StudioRoleV1[]);
-export const CREATIVE_COUNCIL_PRESET_IDS_V1 = freeze(['editorial-focus', 'bold-poster', 'quiet-utility'] as const);
-export type CreativeCouncilPresetIdV1 = typeof CREATIVE_COUNCIL_PRESET_IDS_V1[number];
+export const CREATIVE_COUNCIL_PRESET_IDS_V1 = CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1;
+export type CreativeCouncilPresetIdV1 = CreativeStudioSystemPresetIdV1;
 export const CREATIVE_COUNCIL_BUDGETS_V1 = freeze({ maxCandidates: 3, maxCritiqueRounds: 2, maxCritiques: CREATIVE_STUDIO_BUDGETS_V1.maxCritiques, maxTaskNodes: CREATIVE_STUDIO_BUDGETS_V1.maxTasks, maxArtifacts: 3, maxLiveSessionsPerSource: 8, maxDirectionRationaleChars: 768, critiqueTimeoutMs: 5_000 });
 
 export type CreativeCouncilBriefClauseV1 = 'brief.objective' | 'brief.audience' | 'brief.deliverable' | 'brief.hierarchy' | 'brief.required-copy' | 'brief.constraints' | 'brief.acceptance-criteria' | 'brand.summary' | 'brand.rules';
@@ -61,9 +65,9 @@ export function createCreativeCouncilRoleInputV1(input: Readonly<{ role: StudioR
 function directionTemplate(presetId: CreativeCouncilPresetIdV1, brief: Pick<CreativeStudioBriefV1, 'objective' | 'audience' | 'deliverable' | 'hierarchy' | 'requiredCopy' | 'constraints' | 'acceptanceCriteria'>): Readonly<{ direction: string; rationale: string; evidence: readonly CreativeCouncilBriefClauseV1[] }> {
   const primary = brief.hierarchy[0] ?? brief.objective; const secondary = brief.hierarchy[1] ?? brief.audience;
   switch (presetId) {
-    case 'editorial-focus': return freeze({ direction: 'Editorial Focus', rationale: `Use a disciplined reading path from “${primary}” to “${secondary}” for ${brief.deliverable}.`, evidence: freeze(['brief.objective', 'brief.audience', 'brief.hierarchy', 'brief.deliverable']) });
-    case 'bold-poster': return freeze({ direction: 'Bold Poster', rationale: `Build a high-contrast focal statement around “${primary}”, then compress supporting information for ${brief.audience}.`, evidence: freeze(['brief.objective', 'brief.audience', 'brief.hierarchy', 'brief.acceptance-criteria']) });
-    case 'quiet-utility': return freeze({ direction: 'Quiet Utility', rationale: `Prioritize calm scanning and legible required copy so “${primary}” stays useful across the stated output.`, evidence: freeze(['brief.required-copy', 'brief.constraints', 'brief.acceptance-criteria', 'brief.deliverable']) });
+    case 'editorial-hero': return freeze({ direction: 'Editorial Signal', rationale: `Use a disciplined reading path from “${primary}” to “${secondary}” for ${brief.deliverable}.`, evidence: freeze(['brief.objective', 'brief.audience', 'brief.hierarchy', 'brief.deliverable']) });
+    case 'asymmetric-poster': return freeze({ direction: 'Expressive Color', rationale: `Build a high-contrast focal statement around “${primary}”, then compress supporting information for ${brief.audience}.`, evidence: freeze(['brief.objective', 'brief.audience', 'brief.hierarchy', 'brief.acceptance-criteria']) });
+    case 'minimal-quote': return freeze({ direction: 'Quiet Precision', rationale: `Prioritize calm scanning and legible required copy so “${primary}” stays useful across the stated output.`, evidence: freeze(['brief.required-copy', 'brief.constraints', 'brief.acceptance-criteria', 'brief.deliverable']) });
   }
 }
 /** Exactly three independent local directions. No direction receives peer output. */
@@ -80,7 +84,7 @@ export async function planCreativeCouncilDirectionsV1(input: Readonly<{ brief: C
   }
   return freeze(output);
 }
-function expectedElementPreset(direction: CreativeCouncilDirectionV1): DesignCandidateSpecV1['elements'][number]['preset'] { return direction.presetId === 'editorial-focus' ? 'editorial' : direction.presetId === 'bold-poster' ? 'bold' : 'minimal'; }
+function expectedElementPreset(direction: CreativeCouncilDirectionV1): DesignCandidateSpecV1['elements'][number]['preset'] { return direction.presetId === 'editorial-hero' ? 'editorial' : direction.presetId === 'asymmetric-poster' ? 'bold' : 'minimal'; }
 async function verifyDirections(directions: readonly CreativeCouncilDirectionV1[], brief: CreativeStudioBriefV1, brandPolicy: BrandPolicyV1 | null, references: ReferenceBoardV1): Promise<readonly StudioDigest[] | null> {
   const expected = await planCreativeCouncilDirectionsV1({ brief, brandPolicy, references });
   if (!expected || directions.length !== 3 || expected.length !== directions.length) return null;
