@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   CREATIVE_STUDIO_V1, canonicalCreativeStudioArtifactV1, digestCreativeStudioArtifactV1,
   parseBrandPolicyV1, parseCreativeDirectionV1, parseCreativeStudioBriefV1,
@@ -8,6 +10,7 @@ import {
 } from './contracts';
 
 const d = (letter: string) => letter.repeat(64);
+const uniqueDigest = (index: number) => index.toString(16).padStart(64, '0');
 const source = { sourceDigest: d('a'), sourceRevision: 4 } as const;
 const brief = { version: CREATIVE_STUDIO_V1, kind: 'creative-studio-brief', objective: 'Launch campaign', audience: 'Photography fans', deliverable: 'Poster', hierarchy: ['Headline'], requiredCopy: ['Studio'], constraints: ['Contrast'], acceptanceCriteria: ['Readable'] } as const;
 const brand = { version: CREATIVE_STUDIO_V1, kind: 'brand-policy', summary: 'Local brand rules', allowedColors: ['#112233'], allowedFontFamilies: ['Inter'], rules: ['Use contrast'] } as const;
@@ -38,7 +41,9 @@ describe('Creative Studio V1 zero-authority grammar', () => {
   it('enforces every top-level maximum and closed candidate vocabulary', () => {
     expect(parseCreativeStudioBriefV1({ ...brief, hierarchy: Array.from({ length: 8 }, (_, i) => `H${i}`) })).not.toBeNull();
     expect(parseCreativeStudioBriefV1({ ...brief, hierarchy: Array.from({ length: 9 }, (_, i) => `H${i}`) })).toBeNull();
-    expect(parseReferenceBoardV1({ ...board, references: Array.from({ length: 24 }, (_, i) => ({ ...board.references[0], digest: d((i % 10).toString()) })) })).toBeNull();
+    const maxReferences = Array.from({ length: 24 }, (_, i) => ({ ...board.references[0], digest: uniqueDigest(i) }));
+    expect(parseReferenceBoardV1({ ...board, references: maxReferences })).not.toBeNull();
+    expect(parseReferenceBoardV1({ ...board, references: [...maxReferences, { ...board.references[0], digest: uniqueDigest(24) }] })).toBeNull();
     expect(parseDesignCandidateSpecV1({ ...candidate, elements: [{ ...candidate.elements[0], role: 'run-command' }] })).toBeNull();
     expect(parseDesignCandidateSpecV1({ ...candidate, elements: Array.from({ length: 33 }, () => candidate.elements[0]) })).toBeNull();
     expect(parseDesignCandidateArtifactV1({ ...artifact, previewByteLength: 1048577 })).toBeNull();
@@ -98,5 +103,15 @@ describe('Creative Studio V1 zero-authority grammar', () => {
     expect(parseDesignCandidateSpecV1({ ...candidate, version: 'creative-studio-v0' })).toBeNull();
     expect(parseDesignCandidateSpecV1({ ...candidate, elements: [{ name: 'x', value: 'y' }] })).toBeNull();
     expect(() => canonicalCreativeStudioArtifactV1({ version: CREATIVE_STUDIO_V1, kind: 'studio-publication-activation' })).toThrow('Invalid Creative Studio V1 artifact.');
+  });
+
+  it('keeps the Studio source import graph narrow and excludes the core barrel and IndexedDB', () => {
+    const sourceText = readFileSync(fileURLToPath(new URL('./contracts.ts', import.meta.url)), 'utf8');
+    expect(sourceText).toContain("from '../core/exactData'");
+    expect(sourceText).toContain("from '../core/canonicalJson'");
+    expect(sourceText).toContain("from '../core/digest'");
+    expect(sourceText).toContain("from '../core/budgets'");
+    expect(sourceText).not.toMatch(/from ['"]\.\.\/core['"]/u);
+    expect(sourceText).not.toContain('../core/idb');
   });
 });

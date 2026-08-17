@@ -3,14 +3,10 @@
  * carries no ports, handles, object identities, paths, preview bytes, provider
  * material, consent, or publication capability.
  */
-import {
-  AUTOMATION_CORE_BUDGETS,
-  canonicalStableJson,
-  digestCanonicalJson,
-  readDenseDataArray,
-  readExactDataRecord,
-  type Sha256Hex,
-} from '../core';
+import { readDenseDataArray, readExactDataRecord } from '../core/exactData';
+import { canonicalStableJson } from '../core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '../core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '../core/budgets';
 
 export const CREATIVE_STUDIO_V1 = 'creative-studio-v1' as const;
 export const CREATIVE_STUDIO_BUDGETS_V1 = Object.freeze({
