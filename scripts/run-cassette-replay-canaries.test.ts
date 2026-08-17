@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +13,14 @@ import {
 } from './run-cassette-replay-canaries';
 
 let root = '';
+
+// This was a real, now-obsolete recording. It must not return as a hand-edited
+// attempt to make the current normalizer green: it represents a different
+// request/response contract. New owner-recorded cassettes remain allowed.
+const RETIRED_AGENT_RUN_FIXTURE_PATH = resolve(
+  CASSETTE_CORPUS_ROOT,
+  'agent-run-gemini-canary/flip-horizontal/000-8416a64ac0cf.json',
+);
 
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'replay-runner-')); });
 afterEach(async () => { await rm(root, { force: true, recursive: true }); });
@@ -36,17 +44,14 @@ function dependencies(
 }
 
 describe('cassette replay runner', () => {
-  it('keeps the shipped corpus empty until an owner records current compatibility evidence', async () => {
-    // The repository intentionally ships no provider cassette. A recorded
-    // exchange is active compatibility evidence for the exact request and
-    // response shape it captured; leaving an obsolete recording here would
-    // make the deterministic replay lane red, while rewriting it locally
-    // would fabricate live-provider evidence. Tests that need recordings own
-    // their temporary corpus explicitly.
-    await expect(readCassetteCorpus(CASSETTE_CORPUS_ROOT)).resolves.toMatchObject({
-      cassettes: [],
-      paths: [],
-    });
+  it('does not restore the retired incompatible Agent Run fixture', async () => {
+    // A recorded exchange is active compatibility evidence for the exact
+    // request and response shape it captured. The fixture below predates the
+    // current contract; rewriting it locally would fabricate live evidence.
+    // This intentionally permits a future fresh --record cassette elsewhere
+    // in the corpus.
+    const corpus = await readCassetteCorpus(CASSETTE_CORPUS_ROOT);
+    expect(corpus.paths).not.toContain(RETIRED_AGENT_RUN_FIXTURE_PATH);
   });
 
   it('skips loudly and exits zero when no cassettes are recorded', async () => {
