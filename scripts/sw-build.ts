@@ -77,6 +77,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // runtime and its model live behind the lazy Automation panel and are what
     // the shipped docs already describe as "downloaded on first use".
     if (isOnDemandLocalSegmentationAssetPath(normalized)) continue;
+    if (isOnDemandLocalSegmentationJavaScriptAssetPath(normalized)) continue;
     // ADR 0024 ships Agent Run's provider-free local planner in a stable,
     // lazy segment. Do not charge every offline install for a workspace the
     // visitor may never open: the worker's same-origin GET handler caches it
@@ -125,6 +126,16 @@ export function isOnDemandLocalSegmentationAssetPath(path: string): boolean {
     normalized.startsWith('litert-wasm/') ||
     normalized.toLowerCase().endsWith('.tflite')
   );
+}
+
+/**
+ * The local segmentation host and LiteRT JavaScript runtime. This exact
+ * top-level root is deliberately separate from the model/WASM predicate:
+ * nested `assets/segmentation-lazy/...` lookalikes remain install-cached.
+ */
+export function isOnDemandLocalSegmentationJavaScriptAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('segmentation-lazy/');
 }
 
 /** Agent Run's shipped, provider-free workspace is runtime-cached on first use. */
@@ -179,7 +190,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -191,5 +202,6 @@ export function standalonePrecachePaths(
     ...(optionalRoots.cull ?? []).map((path) => `cull-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.historyRecorder ?? []).map((path) => `history-recorder-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.creativeStudio ?? []).map((path) => `creative-studio-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.segmentation ?? []).map((path) => `segmentation-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }

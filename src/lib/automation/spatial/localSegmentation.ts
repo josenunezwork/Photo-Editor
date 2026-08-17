@@ -1,5 +1,9 @@
 import { sha256Bytes, type Sha256Hex } from '../core/digest';
 import { SPATIAL_MASK_MAX_COVERAGE, SPATIAL_MASK_MAX_PIXELS } from './spatialMaskStore';
+import {
+  readAcceptedLocalSegmentationAlpha8,
+  registerAcceptedLocalSegmentationMask,
+} from './localSegmentationAcceptedStore';
 
 /** The only bundled model. Keeping its identity literal makes review receipts auditable. */
 export const LOCAL_SEGMENTATION_MODEL = Object.freeze({
@@ -74,16 +78,9 @@ interface CandidateRecord {
   readonly alpha8: Uint8Array;
 }
 interface AcceptanceRecord extends CandidateRecord { readonly candidate: LocalSegmentationCandidate; consumed: boolean; }
-interface AcceptedRecord extends CandidateRecord {
-  readonly candidate: LocalSegmentationCandidate;
-  /** Each downstream authority mint is deliberately single-use. */
-  previewAuthorityMinted: boolean;
-  commitAuthorityMinted: boolean;
-}
 
 const candidates = new WeakMap<LocalSegmentationCandidate, CandidateRecord>();
 const acceptanceTokens = new WeakMap<object, AcceptanceRecord>();
-const acceptedMasks = new WeakMap<AcceptedLocalSegmentationMask, AcceptedRecord>();
 const selectionCandidates = new WeakMap<LocalSegmentationSelectionCandidate, CandidateRecord>();
 const selectionAcceptanceTokens = new WeakMap<object, { readonly record: CandidateRecord; readonly candidate: LocalSegmentationSelectionCandidate; consumed: boolean }>();
 const acceptedSelections = new WeakMap<AcceptedLocalSegmentationSelection, CandidateRecord>();
@@ -288,7 +285,7 @@ export async function consumeLocalSegmentationAcceptanceToken(token: object, can
   // The accepted handle is deliberately opaque.  UI may request defensive
   // staging/preview bytes, but those bytes can never mint V2 authority.
   const accepted = Object.freeze(Object.assign(Object.create(null), { descriptor: candidate.descriptor })) as AcceptedLocalSegmentationMask;
-  acceptedMasks.set(accepted, {
+  registerAcceptedLocalSegmentationMask(accepted, {
     source: record.source,
     candidate,
     alpha8: new Uint8Array(record.alpha8),
@@ -298,58 +295,16 @@ export async function consumeLocalSegmentationAcceptanceToken(token: object, can
   return accepted;
 }
 
-/** Defensive preview/staging read only. It is explicitly non-authorizing. */
-export function readAcceptedLocalSegmentationAlpha8(accepted: AcceptedLocalSegmentationMask): Uint8Array | null {
-  const record = acceptedMasks.get(accepted);
-  return record ? new Uint8Array(record.alpha8) : null;
-}
+export {
+  consumeAcceptedLocalSegmentationBackgroundAuthority,
+  readAcceptedLocalSegmentationAlpha8,
+} from './localSegmentationAcceptedStore';
 
 /**
- * Consumes one of the two exact, opaque Background authority lanes.  This is
- * intentionally exported only for the V2 authority boundary; callers never
- * receive a polarity flag, source binding, or mutable mask from this check.
+ * The opaque Background authority lane remains public from this boundary for
+ * compatibility, while its tiny shared state bridge avoids eagerly loading
+ * candidate/model code into ordinary review and authority flows.
  */
-export async function consumeAcceptedLocalSegmentationBackgroundAuthority(input: {
-  readonly accepted: object;
-  readonly phase: 'preview' | 'commit';
-  readonly source: object;
-  readonly document: object;
-  readonly documentId: string;
-  readonly sourceDigest: string;
-  readonly candidateRevision: number;
-  readonly candidateGeneration: number;
-  readonly width: number;
-  readonly height: number;
-  readonly acceptedProvenanceDigest: string;
-  readonly alpha8: Uint8Array;
-}): Promise<boolean> {
-  const accepted = input.accepted as AcceptedLocalSegmentationMask;
-  const record = acceptedMasks.get(accepted);
-  if (!record || record.candidate.descriptor.candidate !== 'background' || !record.candidate.descriptor.invertStoredSubject) return false;
-  // An attempted mint consumes its lane before any await, preventing races and replay.
-  if (input.phase === 'preview') {
-    if (record.previewAuthorityMinted) return false;
-    record.previewAuthorityMinted = true;
-  } else {
-    if (record.commitAuthorityMinted) return false;
-    record.commitAuthorityMinted = true;
-  }
-  const d = record.candidate.descriptor;
-  if (record.source.source !== input.source || record.source.document !== input.document
-    || d.documentId !== input.documentId || d.sourceDigest !== input.sourceDigest
-    || d.revision !== input.candidateRevision || d.generation !== input.candidateGeneration
-    || d.width !== input.width || d.height !== input.height
-    || d.alpha8Digest !== input.acceptedProvenanceDigest
-    || input.alpha8.length !== record.alpha8.length || !equalAlpha8(input.alpha8, record.alpha8)) return false;
-  return true;
-}
-
-function equalAlpha8(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) if (left[index] !== right[index]) return false;
-  return true;
-}
-
 export function localSegmentationBackgroundInversionAllowed(candidate: LocalSegmentationCandidate, operationFamily: string): boolean {
   return candidate.descriptor.candidate === 'background' && candidate.descriptor.invertStoredSubject && operationFamily === 'regional-gaussian-blur';
 }

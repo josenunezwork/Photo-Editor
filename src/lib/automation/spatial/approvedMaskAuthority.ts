@@ -1,7 +1,8 @@
 import { freezeDto, readExactDataRecord } from '../agent/agentAuthorityProfile';
 import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Bytes } from '../core/index';
 import { SPATIAL_MASK_MAX_DIMENSION, SPATIAL_MASK_MAX_PIXELS } from './spatialMaskStore';
-import { consumeAcceptedLocalSegmentationBackgroundAuthority, type AcceptedLocalSegmentationMask } from './localSegmentation';
+import type { AcceptedLocalSegmentationMask } from './localSegmentation';
+import { consumeAcceptedLocalSegmentationBackgroundAuthority } from './localSegmentationAcceptedStore';
 
 /** Correlation-only descriptor. It cannot prove that a person approved a treatment. */
 export const APPROVED_MASK_AUTHORITY_V1 = 'approved-mask-authority-v1' as const;
