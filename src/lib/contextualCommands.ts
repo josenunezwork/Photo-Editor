@@ -1,4 +1,4 @@
-import type { PaletteCommand } from './commandPalette';
+import type { PaletteCommand } from './commandPaletteCore';
 
 /** The normalized layer kinds the contextual command surface cares about. */
 export type ContextualActiveLayerType = 'adjustment' | 'group' | 'raster' | 'text';

@@ -3,6 +3,11 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
+// This script is also directly runnable. Mark the imported evaluator so it
+// does not execute its own CLI report while the central gate is composing it.
+process.env.COMMAND_PALETTE_BOUNDARY_IMPORTED = '1';
+const { evaluateCommandPaletteArtifact } = await import('./check-command-palette-boundary');
+
 // Bundle-size budget over the STANDALONE production build's JavaScript.
 //
 // vite.config.ts's `chunkSizeWarningLimit: 900` only prints a warning — the
@@ -727,6 +732,7 @@ function run(): void {
         onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
       }),
       ...evaluateAgentCompanionArtifactAbsence(readJavaScriptArtifacts(dist)),
+      ...evaluateCommandPaletteArtifact(dist),
     ];
     const precached = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
     const onDemand = Object.values(report.onDemandChunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);

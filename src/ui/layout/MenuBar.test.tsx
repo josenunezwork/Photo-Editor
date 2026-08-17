@@ -60,7 +60,14 @@ vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
     registerCommands: vi.fn(() => ({ release: vi.fn() })),
   }),
 }));
-vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
+vi.mock('@/ui/layout/CommandPalette', () => ({
+  CommandPalette: ({ onOpenChange, onReturnFocus }: { onOpenChange: (open: boolean) => void; onReturnFocus?: () => void }) => (
+    <div>
+      <input aria-label="Command palette search" autoFocus />
+      <button onClick={() => { onReturnFocus?.(); onOpenChange(false); }} type="button">Close command palette</button>
+    </div>
+  ),
+}));
 vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
 vi.mock('@/ui/canvas/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
@@ -118,6 +125,22 @@ describe('image clipboard scale commands', () => {
       [],
       [0.25],
     ]);
+  });
+});
+
+describe('lazy command palette launcher', () => {
+  it('opens synchronously from Cmd/Ctrl+K, focuses the loaded search, and restores the launcher on close', async () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Palette'), hubOpen: false });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    const search = await screen.findByRole('textbox', { name: 'Command palette search' });
+    expect(document.activeElement).toBe(search);
+
+    await user.click(screen.getByRole('button', { name: 'Close command palette' }));
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(screen.getAllByRole('button', { name: /Open command (palette|center)/ })[1]);
   });
 });
 
