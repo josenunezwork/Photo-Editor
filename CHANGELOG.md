@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Healing now performs one checked, bounded spot per click. Automatic and Alt-click sources both respect the selected Layer/Merged sample space, use only regional readback/upload, and reset source/alignment after the spot.
+
+- Red-eye removal now keeps exact regional tile history; Frequency Separation was removed until its complete checked workflow is ready.
+
 - **Agent Run’s Gemini effect calls are now declaration-compatible** — hosted Agent Run can add a default effect, change its opacity, toggle it, or remove it through Gemini’s compact lifecycle grammar. Detailed effect tuning remains available in the local editor and its existing closed parser; unsupported provider arguments are rejected instead of being silently rewritten.
 
 - **Local tonal controls are more exact and editable** — Gradient Map now preserves a bounded 2–32 stop colour ramp, including each stop’s opacity, when saved and reopened; Curves points can be keyboard-adjusted or deleted without resetting the whole channel; and **Select Luminosity** uses continuous linear-light coverage.

@@ -73,7 +73,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
   }
 
   if (activeTool === 'heal') {
-    if (!canEditRasterLayer(context)) {
+    if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select an unlocked raster layer to heal.';
     }
 
