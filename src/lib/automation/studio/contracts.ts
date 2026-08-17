@@ -57,6 +57,10 @@ export interface StudioDecisionV1 { readonly version: typeof CREATIVE_STUDIO_V1;
 /** A deliberately capability-free publication fact. It contains no document/tab ids, paths or handles. */
 export interface StudioReceiptV1 { readonly version: typeof CREATIVE_STUDIO_V1; readonly kind: 'studio-receipt'; readonly briefDigest: StudioDigest; readonly source: StudioSourceBindingV1; readonly generation: number; readonly candidateDigest: StudioDigest; readonly materializationDigest: StudioDigest; readonly previewDigest: StudioDigest; readonly evidenceDigest: StudioDigest; readonly decisionDigest: StudioDigest; readonly materializerVersion: typeof CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1; readonly mappingVersion: typeof CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1; readonly publicationKind: 'new-unsaved-editable-tab'; readonly revision: 1; readonly outcome: 'selected' | 'published' | 'cancelled' | 'failed'; }
 export interface CreativeStudioSessionV1 { readonly version: typeof CREATIVE_STUDIO_V1; readonly kind: 'creative-studio-session'; readonly phase: StudioSessionPhaseV1; readonly briefDigest: StudioDigest; readonly source: StudioSourceBindingV1; readonly generation: number; readonly candidateDigests: readonly StudioDigest[]; readonly selectedCandidateDigest: StudioDigest | null; readonly publishedReceiptDigest: StudioDigest | null; }
+/** Opaque runtime-only reservation. Only the Studio core mints it, from state proof. */
+export interface StudioPublicationCommitTokenV1 { readonly __studioPublicationCommitToken: unique symbol; }
+/** Opaque runtime-only result. Only the Studio core can mint it from state proof. */
+export interface StudioPublicationWitnessTokenV1 { readonly __studioPublicationWitnessToken: unique symbol; }
 export type StudioPersistableArtifactV1 = CreativeStudioBriefV1 | BrandPolicyV1 | ReferenceBoardV1 | CreativeDirectionV1 | DesignCandidateSpecV1 | DesignCandidateArtifactV1 | DesignCritiqueV1 | StudioTaskGraphV1 | StudioDecisionV1 | StudioReceiptV1 | CreativeStudioSessionV1;
 
 const DIGEST = /^[a-f0-9]{64}$/u;
