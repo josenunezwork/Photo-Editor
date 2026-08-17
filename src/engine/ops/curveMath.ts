@@ -1,7 +1,7 @@
 import { clamp01 } from '@/lib/mathUtils';
-import type { AdjustmentNode, AdjustmentParamValue, CurveControlPoint, CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, AdjustmentParamValue, CurveControlPoint, CurveMap, GradientRamp, LevelsMap } from '@/model/AdjustmentNode';
 
-import { defaultCurveMap, defaultLevelsMap, isCurveMap, isLevelsMap } from './registry';
+import { defaultCurveMap, defaultGradientRamp, defaultLevelsMap, isCurveMap, isGradientRamp, isLevelsMap } from './registry';
 
 export function colorParam(node: AdjustmentNode, name: string, fallback: string): [number, number, number] {
   const raw = node.params[name];
@@ -85,6 +85,10 @@ export function levelsParam(value: AdjustmentParamValue | undefined): LevelsMap 
 
 export function curveParam(value: AdjustmentParamValue | undefined): CurveMap {
   return isCurveMap(value) ? value : defaultCurveMap();
+}
+
+export function gradientParam(value: AdjustmentParamValue | undefined): GradientRamp {
+  return isGradientRamp(value) ? value : defaultGradientRamp();
 }
 
 export function gaussianHalf(sigma: number): number {

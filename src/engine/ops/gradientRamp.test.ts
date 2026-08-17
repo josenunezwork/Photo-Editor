@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+
+import { createAdjustmentNode, defaultGradientRamp, getOpDefinition, isGradientRamp } from './registry';
+import { sampleGradientStops } from '@/tools/paint/gradient';
+
+describe('Gradient Map ramp parameters', () => {
+  it('creates a serializable multi-stop ramp by default', () => {
+    const node = createAdjustmentNode('gradient-map');
+    expect(node.params.gradient).toEqual(defaultGradientRamp());
+    expect(isGradientRamp(node.params.gradient)).toBe(true);
+    expect(getOpDefinition('gradient-map').params.map((spec) => spec.kind)).toEqual(['gradient', 'slider']);
+  });
+
+  it('preserves an intermediate stop in the shared perceptual interpolation', () => {
+    const color = sampleGradientStops([
+      { id: 'black', offset: 0, color: '#000000', opacity: 1 },
+      { id: 'green', offset: 0.5, color: '#00ff00', opacity: 1 },
+      { id: 'white', offset: 1, color: '#ffffff', opacity: 1 },
+    ], 0.5, 'perceptual');
+    expect(color).toEqual({ r: 0, g: 1, b: 0, a: 1 });
+  });
+
+  it('rejects malformed and unbounded ramps', () => {
+    expect(isGradientRamp({ stops: [{ id: 'one', color: '#000000', offset: 0, opacity: 1 }] } as never)).toBe(false);
+    expect(isGradientRamp({ stops: Array.from({ length: 33 }, (_, index) => ({ id: String(index), color: '#000000', offset: 0, opacity: 1 })) } as never)).toBe(false);
+  });
+});

@@ -1,6 +1,6 @@
 import { getOpDefinition, hasOp, opUsesSeed, type OpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import type { OpPreset } from '@/engine/ops/presets';
-import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, GradientRamp, LevelsMap } from '@/model/AdjustmentNode';
 
 import type { AutomationRecipe } from '../recipe/recipes';
 
@@ -198,6 +198,16 @@ function validateLevels(value: unknown): value is LevelsMap {
   });
 }
 
+function validateGradientRamp(value: unknown): value is GradientRamp {
+  if (!isPlainRecord(value) || !hasExactKeys(value, ['stops']) || !isDenseArray(value.stops) || value.stops.length < 2 || value.stops.length > 32) return false;
+  let previousOffset = -1;
+  return value.stops.every((stop) => {
+    if (!isPlainRecord(stop) || !hasExactKeys(stop, ['id', 'offset', 'color', 'opacity']) || typeof stop.id !== 'string' || stop.id.length < 1 || stop.id.length > 128 || !validNumber(stop.offset, 0, 1) || !validNumber(stop.opacity, 0, 1) || typeof stop.color !== 'string' || !HEX_COLOR.test(stop.color) || stop.offset < previousOffset) return false;
+    previousOffset = stop.offset;
+    return true;
+  });
+}
+
 function matchesParamSpec(value: unknown, spec: ParamSpec): value is AdjustmentParamValue {
   switch (spec.kind) {
     case 'checkbox': return typeof value === 'boolean';
@@ -205,6 +215,7 @@ function matchesParamSpec(value: unknown, spec: ParamSpec): value is AdjustmentP
     case 'color': return typeof value === 'string' && HEX_COLOR.test(value);
     case 'curve': return validateCurve(value);
     case 'levels': return validateLevels(value);
+    case 'gradient': return validateGradientRamp(value);
     case 'slider':
     case 'angle':
       if (typeof spec.defaultValue === 'number') return validNumber(value, spec.min, spec.max);
@@ -381,4 +392,3 @@ export function lookPresetSnapshotsCorrelationFingerprint(value: unknown): strin
   for (let index = 0; index < source.length; index += 1) { hash ^= BigInt(source.charCodeAt(index)); hash = BigInt.asUintN(64, hash * 0x100000001b3n); }
   return 'look-preset-correlation-v1:' + hash.toString(16).padStart(16, '0');
 }
-

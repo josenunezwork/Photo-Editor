@@ -5,6 +5,7 @@ import {
   type CurveChannel,
   type CurveControlPoint,
   type CurveMap,
+  type GradientRamp,
   type LevelsChannel,
   type LevelsChannelState,
   type LevelsMap,
@@ -12,7 +13,7 @@ import {
 import { createId } from '@/model/Layer';
 
 export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
-export type ParamKind = 'slider' | 'curve' | 'levels' | 'choice' | 'checkbox' | 'angle' | 'color';
+export type ParamKind = 'slider' | 'curve' | 'levels' | 'gradient' | 'choice' | 'checkbox' | 'angle' | 'color';
 
 interface BaseParamSpec {
   name: string;
@@ -46,12 +47,17 @@ export interface LevelsParamSpec extends BaseParamSpec {
   kind: 'levels';
 }
 
+export interface GradientParamSpec extends BaseParamSpec {
+  kind: 'gradient';
+  defaultValue: GradientRamp;
+}
+
 export interface ColorParamSpec extends BaseParamSpec {
   kind: 'color';
   defaultValue: string;
 }
 
-export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec | ColorParamSpec;
+export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec | GradientParamSpec | ColorParamSpec;
 
 export interface OpDefinition {
   type: AdjustmentOpType;
@@ -101,6 +107,15 @@ export function defaultCurveMap(): CurveMap {
     green: identityCurve(),
     blue: identityCurve(),
     alpha: identityCurve(),
+  };
+}
+
+export function defaultGradientRamp(): GradientRamp {
+  return {
+    stops: [
+      { id: 'ramp-shadow', offset: 0, color: '#1b1b3a', opacity: 1 },
+      { id: 'ramp-highlight', offset: 1, color: '#f3d9a4', opacity: 1 },
+    ],
   };
 }
 
@@ -552,8 +567,7 @@ const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'
     label: 'Gradient Map',
     category: 'Color',
     params: [
-      { name: 'shadow', label: 'Shadow', kind: 'color', defaultValue: '#1b1b3a' },
-      { name: 'highlight', label: 'Highlight', kind: 'color', defaultValue: '#f3d9a4' },
+      { name: 'gradient', label: 'Gradient', kind: 'gradient', defaultValue: defaultGradientRamp() },
       { name: 'mix', label: 'Mix', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
@@ -825,6 +839,13 @@ export function isLevelsMap(value: AdjustmentParamValue | undefined): value is L
   }
 
   return LEVELS_CHANNELS.every((channel) => typeof (value as Partial<LevelsMap>)[channel] === 'object');
+}
+
+export function isGradientRamp(value: AdjustmentParamValue | undefined): value is GradientRamp {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray((value as Partial<GradientRamp>).stops)) return false;
+  const stops = (value as GradientRamp).stops;
+  return stops.length >= 2 && stops.length <= 32 && stops.every((stop) => typeof stop.id === 'string'
+    && typeof stop.color === 'string' && Number.isFinite(stop.offset) && Number.isFinite(stop.opacity));
 }
 
 export function stableParamHash(value: unknown): string {

@@ -1,5 +1,6 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
+import { sampleGradientStops } from '@/tools/paint/gradient';
 
 import type { GLTextureFormats } from '../gl/context';
 import { FboPool } from '../gl/fboPool';
@@ -13,6 +14,7 @@ import {
   buildCurveLut,
   colorParam,
   curveParam,
+  gradientParam,
   desaturateMode,
   floatArrayParam,
   gaussianHalf,
@@ -1195,8 +1197,9 @@ export class OpExecutor {
     program.use();
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uShadow', colorParam(node, 'shadow', '#1b1b3a'));
-    program.setUniform('uHighlight', colorParam(node, 'highlight', '#f3d9a4'));
+    const ramp = this.gradientRampLut(node);
+    ramp.bind(1);
+    program.setUniform('uGradientRamp', { kind: 'sampler2D', value: 1 });
     program.setUniform('uMix', numberParam(node, 'mix', 1));
     this.quad.drawFullscreen(program);
     return target;
@@ -1576,6 +1579,35 @@ export class OpExecutor {
     texture.uploadPixels(data, this.gl.RGBA, this.gl.FLOAT);
     this.lutCache.set(node.id, { key, texture });
 
+    return texture;
+  }
+
+  /**
+   * Gradient Map samples an encoded perceptual ramp, then converts it to the
+   * linear working space in the shader. The 256 samples exactly mirror the
+   * shared gradient-stop interpolation used by the paint gradient tool.
+   */
+  private gradientRampLut(node: AdjustmentNode): Texture {
+    const ramp = gradientParam(node.params.gradient);
+    const key = stableParamHash(ramp);
+    const cached = this.lutCache.get(node.id);
+    if (cached && cached.key === key) return cached.texture;
+
+    const data = new Uint8Array(256 * 4);
+    for (let index = 0; index < 256; index += 1) {
+      const sample = sampleGradientStops(ramp.stops, index / 255, 'perceptual');
+      const offset = index * 4;
+      data[offset] = Math.round(sample.r * 255);
+      data[offset + 1] = Math.round(sample.g * 255);
+      data[offset + 2] = Math.round(sample.b * 255);
+      data[offset + 3] = Math.round(sample.a * 255);
+    }
+    const texture = cached?.texture ?? new Texture(this.gl, {
+      width: 256, height: 1, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    texture.uploadPixels(data, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    this.lutCache.set(node.id, { key, texture });
     return texture;
   }
 

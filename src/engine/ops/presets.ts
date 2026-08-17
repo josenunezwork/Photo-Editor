@@ -176,7 +176,7 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'vintage',
     label: 'Vintage',
     nodes: [
-      { type: 'gradient-map', params: { shadow: '#241a14', highlight: '#efe2c0', mix: 0.45 } },
+      { type: 'gradient-map', params: { gradient: { stops: [{ id: 'vintage-shadow', offset: 0, color: '#241a14', opacity: 1 }, { id: 'vintage-highlight', offset: 1, color: '#efe2c0', opacity: 1 }] }, mix: 0.45 } },
       { type: 'color-temperature', params: { temperature: 0.25 } },
       { type: 'vignette', params: { amount: -0.4, feather: 0.5 } },
       { type: 'noise-rgb', params: { red: 0.05, green: 0.05, blue: 0.05, alpha: 0, gaussian: true } },

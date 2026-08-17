@@ -70,6 +70,11 @@ export interface CurveControlPoint {
 
 export type CurveMap = Record<CurveChannel, CurveControlPoint[]>;
 
+/** A serializable perceptual ramp shared by non-destructive color operations. */
+export interface GradientRamp {
+  stops: Array<{ id: string; offset: number; color: string; opacity: number }>;
+}
+
 export interface LevelsChannelState {
   lowInput: number;
   highInput: number;
@@ -82,7 +87,7 @@ export interface LevelsChannelState {
 
 export type LevelsMap = Record<LevelsChannel, LevelsChannelState>;
 
-export type AdjustmentParamValue = number | number[] | string | boolean | CurveMap | LevelsMap;
+export type AdjustmentParamValue = number | number[] | string | boolean | CurveMap | LevelsMap | GradientRamp;
 
 export interface AdjustmentNode {
   id: string;

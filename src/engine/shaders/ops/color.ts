@@ -336,8 +336,7 @@ precision highp float;
 precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uSource;
-uniform vec3 uShadow;
-uniform vec3 uHighlight;
+uniform sampler2D uGradientRamp;
 uniform float uMix;
 out vec4 outColor;
 ${colorManagementGLSL}
@@ -345,7 +344,7 @@ void main() {
   vec4 src = texture(uSource, vUv);
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
   float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
-  vec3 mapped = mix(uShadow, uHighlight, luma);
+  vec3 mapped = texture(uGradientRamp, vec2(luma, 0.5)).rgb;
   vec3 o = mix(p, mapped, uMix);
   outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
 }`;

@@ -1,6 +1,6 @@
-import { useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 
-import { CHANNEL_LABELS, COLOR_CURVE_CHANNELS } from '@/engine/ops/registry';
+import { CHANNEL_LABELS, CURVE_CHANNELS } from '@/engine/ops/registry';
 import type {
   CurveChannel,
   CurveControlPoint,
@@ -87,6 +87,7 @@ interface CurvesWidgetProps {
 export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSet }: CurvesWidgetProps) {
   const [channel, setChannel] = useState<CurveChannel>('value');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const points = normalizedPoints(curves[channel]);
   const path = curvePath(points);
@@ -103,6 +104,45 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
     } else {
       onSet(nextCurves);
     }
+  };
+
+  const replacePoint = (index: number, patch: Partial<CurveControlPoint>, live: boolean) => {
+    const point = points[index];
+    if (!point) return;
+    updatePoints(points.map((entry, entryIndex) => entryIndex === index ? {
+      x: clampFinite(patch.x ?? entry.x, 0, 1),
+      y: clampFinite(patch.y ?? entry.y, 0, 1),
+    } : entry), live);
+  };
+
+  const deleteSelectedPoint = () => {
+    if (selectedIndex === null || selectedIndex === 0 || selectedIndex === points.length - 1) return;
+    updatePoints(points.filter((_, index) => index !== selectedIndex), false);
+    setSelectedIndex(null);
+  };
+
+  const onPointKeyDown = (event: KeyboardEvent<SVGCircleElement>, index: number) => {
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault();
+      if (index !== 0 && index !== points.length - 1) {
+        updatePoints(points.filter((_, pointIndex) => pointIndex !== index), false);
+        setSelectedIndex(null);
+      }
+      return;
+    }
+
+    const step = event.shiftKey ? 0.05 : 0.01;
+    const point = points[index];
+    if (!point) return;
+    const patch = event.key === 'ArrowLeft' ? { x: point.x - step }
+      : event.key === 'ArrowRight' ? { x: point.x + step }
+        : event.key === 'ArrowDown' ? { y: point.y - step }
+          : event.key === 'ArrowUp' ? { y: point.y + step } : null;
+    if (!patch) return;
+    event.preventDefault();
+    begin();
+    replacePoint(index, patch, true);
+    commit();
   };
 
   const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
@@ -124,8 +164,11 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
         <span className="text-[11px] text-muted">Channel</span>
         <Select
           label="Curve channel"
-          onChange={(next) => setChannel(next as CurveChannel)}
-          options={COLOR_CURVE_CHANNELS.map((entry) => ({ value: entry, label: CHANNEL_LABELS[entry] }))}
+          onChange={(next) => {
+            setChannel(next as CurveChannel);
+            setSelectedIndex(null);
+          }}
+          options={CURVE_CHANNELS.map((entry) => ({ value: entry, label: CHANNEL_LABELS[entry] }))}
           value={channel}
         />
       </div>
@@ -134,6 +177,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
         onDoubleClick={(event) => {
           const point = eventPoint(event);
           updatePoints([...points, point], false);
+          setSelectedIndex(normalizedPoints([...points, point]).findIndex((entry) => entry.x === point.x && entry.y === point.y));
         }}
         onPointerMove={(event) => {
           if (dragIndex === null) {
@@ -166,12 +210,28 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
             onPointerDown={(event) => {
               begin();
               setDragIndex(index);
+              setSelectedIndex(index);
               event.currentTarget.setPointerCapture(event.pointerId);
               event.stopPropagation();
             }}
+            onKeyDown={(event) => onPointKeyDown(event, index)}
+            onFocus={() => setSelectedIndex(index)}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+              if (index !== 0 && index !== points.length - 1) {
+                updatePoints(points.filter((_, pointIndex) => pointIndex !== index), false);
+                setSelectedIndex(null);
+              }
+            }}
+            aria-label={`Curve point ${index + 1}, input ${formatNumber(point.x)}, output ${formatNumber(point.y)}`}
+            aria-valuemax={1}
+            aria-valuemin={0}
+            aria-valuenow={point.y}
+            role="slider"
             r="5"
             stroke={graphStroke}
             strokeWidth="2"
+            tabIndex={0}
           />
         ))}
       </svg>
@@ -187,6 +247,46 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
           {points.length} points
         </div>
       </div>
+      {selectedIndex !== null && points[selectedIndex] ? (
+        <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+          <label className="space-y-1 text-[11px] text-muted">
+            <span>Input</span>
+            <input
+              aria-label="Curve point input"
+              className="numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary focus:outline-none focus:ring-1 focus:ring-accent"
+              max="1"
+              min="0"
+              onChange={(event) => replacePoint(selectedIndex, { x: Number(event.currentTarget.value) }, true)}
+              onBlur={commit}
+              step="0.001"
+              type="number"
+              value={points[selectedIndex].x.toFixed(3)}
+            />
+          </label>
+          <label className="space-y-1 text-[11px] text-muted">
+            <span>Output</span>
+            <input
+              aria-label="Curve point output"
+              className="numeric h-7 w-full rounded border border-control bg-input px-2 text-[11px] text-primary focus:outline-none focus:ring-1 focus:ring-accent"
+              max="1"
+              min="0"
+              onChange={(event) => replacePoint(selectedIndex, { y: Number(event.currentTarget.value) }, true)}
+              onBlur={commit}
+              step="0.001"
+              type="number"
+              value={points[selectedIndex].y.toFixed(3)}
+            />
+          </label>
+          <button
+            className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={selectedIndex === 0 || selectedIndex === points.length - 1}
+            onClick={deleteSelectedPoint}
+            type="button"
+          >
+            Delete
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
