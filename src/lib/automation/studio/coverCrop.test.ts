@@ -37,11 +37,11 @@ describe('Creative Studio pixel preparation primitives', () => {
   it('charges retained pixel buffers but not the non-materialized treatment step', async () => {
     const direction = { version: 'creative-studio-v1', kind: 'creative-direction', direction: 'Editorial Signal', rationale: 'A bounded direction', hierarchy: ['Headline'], referenceDigests: [] } as const;
     const directionDigest = await digestCreativeStudioArtifactV1(direction);
-    const spec = createSystemPresetCandidateSpecV1({ briefDigest: d('a'), brandPolicyDigest: null, referenceBoardDigest: d('b'), source: { sourceDigest: d('c'), sourceRevision: 1 }, directionDigest, preset: 'editorial-hero', canvasWidth: 4_000, canvasHeight: 4_000 });
+    const spec = createSystemPresetCandidateSpecV1({ briefDigest: d('a'), brandPolicyDigest: null, referenceBoardDigest: d('b'), source: { sourceDigest: d('c'), sourceRevision: 1 }, directionDigest, preset: 'editorial-hero', canvasWidth: 2_048, canvasHeight: 2_048 });
     const compiled = await compileExactCreativeStudioCandidateV1(direction, spec);
     expect(compiled).not.toBeNull();
     const planned = plannedStudioCandidateBytesV1(compiled!);
-    expect(planned).toBe(75_832_320);
+    expect(planned).toBe(19_882_752);
     expect(planned).toBeLessThan(STUDIO_PREPARATION_LIMITS_V1.maxPreparedBytes);
   });
 });

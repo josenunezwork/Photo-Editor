@@ -21,6 +21,9 @@ import {
 import { coverCropStudioRgba8V1, type StudioRgba8PixelsV1 } from './coverCrop';
 import { frozenStudioLookV1, mapStudioFrameToPixelsV1 } from './materializationMapping';
 
+const nativeArraySort = Array.prototype.sort;
+const nativeReflectApply = Reflect.apply;
+
 export const CREATIVE_STUDIO_SOURCE_PIXELS_DOMAIN_V1 = 'creative-studio-source-pixels-v1';
 export const CREATIVE_STUDIO_FONT_STACK_V1 = 'Inter, system-ui, sans-serif' as const;
 export const CREATIVE_STUDIO_SYSTEM_BRAND_POLICY_V1 = Object.freeze({
@@ -32,8 +35,9 @@ export const CREATIVE_STUDIO_SYSTEM_BRAND_POLICY_V1 = Object.freeze({
   rules: Object.freeze(['Use only the reviewed system palette', 'Use the reviewed system font stack']),
 });
 export const STUDIO_PREPARATION_LIMITS_V1 = Object.freeze({
-  maxEdge: 8_192,
-  maxPixels: 16_000_000,
+  maxCanvasEdge: 2_048,
+  maxCanvasPixels: 4_194_304,
+  maxSourcePixels: 16_777_216,
   maxSourceBytes: 64 * 1024 * 1024,
   maxPreparedBytes: 96 * 1024 * 1024,
 });
@@ -49,12 +53,16 @@ export interface PreparedStudioLayerV1 {
   readonly height: number;
 }
 
-export interface PreparedStudioCandidateV1 {
+export interface PreparedStudioCandidateV1 { readonly __opaquePreparedStudioCandidateV1?: never }
+
+export interface PreparedStudioCandidateSnapshotV1 {
   readonly document: Document;
   readonly layers: readonly PreparedStudioLayerV1[];
   readonly sourcePixelsDigest: StudioDigest;
   readonly materialization: VerifiedCandidateMaterializationRequestV1;
 }
+
+const preparedCandidates = new WeakMap<object, PreparedStudioCandidateSnapshotV1>();
 
 export function plannedStudioCandidateBytesV1(materialization: VerifiedCandidateMaterializationRequestV1): number | null {
   let plannedBytes = 0;
@@ -193,28 +201,166 @@ function textLayer(
   strong: boolean,
 ): PreparedStudioLayerV1 | null {
   try {
-    const content: TextContent = {
-      content: text,
-      fontFamily: CREATIVE_STUDIO_FONT_STACK_V1,
-      fontSize: Math.max(12, Math.round(frame.height / (strong ? 3 : 4))),
-      color,
-      align: 'left',
-      bold: strong,
-      italic: false,
-      fontWeight: strong ? 700 : 400,
-      fontStretch: 100,
-      letterSpacing: 0,
-      lineHeight: 1.15,
-      x: 0,
-      y: 0,
-      boxWidth: frame.width,
-      boxHeight: frame.height,
-      overflow: 'auto-fit',
-    };
+    const content = studioTextContent(text, frame, color, strong);
     const layer = createRasterLayer({ id: layerId(candidateDigest, role), name: role === 'headline' ? 'Studio Headline' : 'Studio Body', width: frame.width, height: frame.height });
     layer.text = content;
     const pixels = renderTextToPixels(content, frame.width, frame.height);
     return visibleAlpha(pixels) ? Object.freeze({ layer, pixels, width: frame.width, height: frame.height }) : null;
+  } catch { return null; }
+}
+
+function studioTextContent(
+  text: string,
+  frame: { readonly width: number; readonly height: number },
+  color: string,
+  strong: boolean,
+): TextContent {
+  return {
+    content: text,
+    fontFamily: CREATIVE_STUDIO_FONT_STACK_V1,
+    fontSize: Math.max(12, Math.round(frame.height / (strong ? 3 : 4))),
+    color,
+    align: 'left',
+    bold: strong,
+    italic: false,
+    fontWeight: strong ? 700 : 400,
+    fontStretch: 100,
+    letterSpacing: 0,
+    lineHeight: 1.15,
+    x: 0,
+    y: 0,
+    boxWidth: frame.width,
+    boxHeight: frame.height,
+    overflow: 'auto-fit',
+  };
+}
+
+function sameStudioData(left: unknown, right: unknown): boolean {
+  const leftSeen = new Map<object, object>();
+  const rightSeen = new Map<object, object>();
+  let nodes = 0;
+  const compare = (leftValue: unknown, rightValue: unknown, depth: number): boolean => {
+    if (++nodes > 16_384 || depth > 32) return false;
+    if (Object.is(leftValue, rightValue)) return true;
+    if (!leftValue || !rightValue || typeof leftValue !== 'object' || typeof rightValue !== 'object') return false;
+    const knownRight = leftSeen.get(leftValue);
+    const knownLeft = rightSeen.get(rightValue);
+    if (knownRight || knownLeft) return knownRight === rightValue && knownLeft === leftValue;
+    if (Object.getPrototypeOf(leftValue) !== Object.getPrototypeOf(rightValue)
+      || Object.getOwnPropertySymbols(leftValue).length !== 0
+      || Object.getOwnPropertySymbols(rightValue).length !== 0) return false;
+    leftSeen.set(leftValue, rightValue);
+    rightSeen.set(rightValue, leftValue);
+    const leftNames = nativeReflectApply(nativeArraySort, Object.getOwnPropertyNames(leftValue), []) as string[];
+    const rightNames = nativeReflectApply(nativeArraySort, Object.getOwnPropertyNames(rightValue), []) as string[];
+    if (leftNames.length !== rightNames.length) return false;
+    for (let index = 0; index < leftNames.length; index += 1) {
+      const name = leftNames[index]!;
+      if (name !== rightNames[index]) return false;
+      const leftDescriptor = Object.getOwnPropertyDescriptor(leftValue, name);
+      const rightDescriptor = Object.getOwnPropertyDescriptor(rightValue, name);
+      if (!leftDescriptor || !rightDescriptor
+        || !Object.prototype.hasOwnProperty.call(leftDescriptor, 'value')
+        || !Object.prototype.hasOwnProperty.call(rightDescriptor, 'value')
+        || leftDescriptor.enumerable !== rightDescriptor.enumerable
+        || !compare(leftDescriptor.value, rightDescriptor.value, depth + 1)) return false;
+    }
+    return true;
+  };
+  try { return compare(left, right, 0); } catch { return false; }
+}
+
+function expectedStudioLayer(
+  materialization: VerifiedCandidateMaterializationRequestV1,
+  step: VerifiedCandidateMaterializationRequestV1['steps'][number],
+  frame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  brief: CreativeStudioBriefV1,
+  brand: BrandPolicyV1,
+  documentId: string,
+): Layer | null {
+  if (step.kind === 'apply-system-look') return null;
+  if (step.kind === 'embed-source-composite') {
+    const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, 'image'), name: 'Studio Image', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+    const look = materialization.steps.find((candidate) => candidate.kind === 'apply-system-look');
+    if (!look || look.kind !== 'apply-system-look') return null;
+    const preset = frozenStudioLookV1(look.look);
+    layer.effects = instantiateOpPresetNodes(preset, opPresetInstanceKey(documentId, 1, layer.id, preset.id));
+    return layer;
+  }
+  if (step.kind === 'add-editable-shape-slot') {
+    const color = colorFor(step.frame, brand);
+    if (!color) return null;
+    const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, 'shape'), name: 'Studio Shape', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+    layer.vector = rectangleVector(frame.width, frame.height, color, `${layer.id}-path`);
+    return layer;
+  }
+  const text = textFor(step.frame, brief);
+  const color = colorFor(step.frame, brand);
+  if (!text || !color) return null;
+  const role = step.slot;
+  const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, role), name: role === 'headline' ? 'Studio Headline' : 'Studio Body', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+  layer.text = studioTextContent(text, frame, color, step.frame.emphasis === 'strong');
+  return layer;
+}
+
+/**
+ * Burns an opaque preparer-issued capability and releases its exact owned
+ * pixels only after rebuilding the reviewed plan. Callers never receive the
+ * mutable preparation graph before this one-use handoff, so they cannot swap
+ * bytes between validation and Canvas installation.
+ */
+export async function consumePreparedCreativeStudioCandidateV1(
+  prepared: PreparedStudioCandidateV1 | null,
+  requestValue: unknown,
+  briefValue: unknown,
+  brandPolicyValue: unknown | null,
+): Promise<PreparedStudioCandidateSnapshotV1 | null> {
+  try {
+    if (!prepared || typeof prepared !== 'object') return null;
+    const snapshot = preparedCandidates.get(prepared as object);
+    if (!snapshot) return null;
+    preparedCandidates.delete(prepared as object);
+    const [request, actualMaterialization] = await Promise.all([
+      createVerifiedCandidateMaterializationRequestV1(requestValue),
+      createVerifiedCandidateMaterializationRequestV1(snapshot.materialization),
+    ]);
+    const brief = parseCreativeStudioBriefV1(briefValue);
+    const brand = brandPolicyValue === null ? CREATIVE_STUDIO_SYSTEM_BRAND_POLICY_V1 : parseBrandPolicyV1(brandPolicyValue);
+    if (!request || !actualMaterialization || !brief || !brand
+      || !sameStudioData(actualMaterialization, request)
+      || snapshot.sourcePixelsDigest !== request.source.sourceDigest) return null;
+    const documentId = `doc-studio-${request.candidateDigest.slice(0, 24)}`;
+    const expectedLayers: Layer[] = [];
+    const expectedFrames: Array<Readonly<{ x: number; y: number; width: number; height: number }>> = [];
+    for (const step of request.steps) {
+      if (step.kind === 'apply-system-look') continue;
+      const frame = mapStudioFrameToPixelsV1(step.frame, request.canvasWidth, request.canvasHeight);
+      const layer = frame && expectedStudioLayer(request, step, frame, brief, brand, documentId);
+      if (!frame || !layer) return null;
+      expectedFrames.push(frame);
+      expectedLayers.push(layer);
+    }
+    if (snapshot.layers.length !== expectedLayers.length) return null;
+    for (let index = 0; index < expectedLayers.length; index += 1) {
+      const item = snapshot.layers[index];
+      const expectedLayer = expectedLayers[index];
+      const frame = expectedFrames[index];
+      if (!item || !expectedLayer || !frame
+        || item.width !== frame.width || item.height !== frame.height
+        || Object.getPrototypeOf(item.pixels) !== Uint8Array.prototype
+        || item.pixels.byteLength !== frame.width * frame.height * 4
+        || !sameStudioData(item.layer, expectedLayer)) return null;
+    }
+    const expectedDocument = createDocument({
+      id: documentId,
+      name: 'Creative Studio Composition',
+      width: request.canvasWidth,
+      height: request.canvasHeight,
+      layers: expectedLayers,
+      activeLayerId: expectedLayers[expectedLayers.length - 1]?.id ?? null,
+      layoutFrames: [],
+    });
+    return sameStudioData(snapshot.document, expectedDocument) ? snapshot : null;
   } catch { return null; }
 }
 
@@ -251,9 +397,10 @@ export async function prepareCreativeStudioCandidateV1(input: Readonly<{
     || spec.source.sourceDigest !== materialization.source.sourceDigest
     || spec.source.sourceRevision !== materialization.source.sourceRevision
     || !renderBrand.allowedFontFamilies.includes(CREATIVE_STUDIO_FONT_STACK_V1)
-    || materialization.canvasWidth !== safeSource.width || materialization.canvasHeight !== safeSource.height
-    || safeSource.width > STUDIO_PREPARATION_LIMITS_V1.maxEdge || safeSource.height > STUDIO_PREPARATION_LIMITS_V1.maxEdge
-    || safeSource.width * safeSource.height > STUDIO_PREPARATION_LIMITS_V1.maxPixels) return null;
+    || safeSource.width * safeSource.height > STUDIO_PREPARATION_LIMITS_V1.maxSourcePixels
+    || materialization.canvasWidth > STUDIO_PREPARATION_LIMITS_V1.maxCanvasEdge
+    || materialization.canvasHeight > STUDIO_PREPARATION_LIMITS_V1.maxCanvasEdge
+    || materialization.canvasWidth * materialization.canvasHeight > STUDIO_PREPARATION_LIMITS_V1.maxCanvasPixels) return null;
 
   const frames = materialization.steps.map((step) => mapStudioFrameToPixelsV1(step.frame, materialization.canvasWidth, materialization.canvasHeight));
   if (frames.some((frame) => frame === null)) return null;
@@ -315,5 +462,8 @@ export async function prepareCreativeStudioCandidateV1(input: Readonly<{
     activeLayerId: body.layer.id,
     layoutFrames: [],
   });
-  return Object.freeze({ document: documentValue, layers: ordered, sourcePixelsDigest, materialization });
+  const snapshot = Object.freeze({ document: documentValue, layers: ordered, sourcePixelsDigest, materialization });
+  const capability = Object.freeze(Object.create(null)) as PreparedStudioCandidateV1;
+  preparedCandidates.set(capability, snapshot);
+  return capability;
 }

@@ -1,6 +1,12 @@
 /** Deterministic, allocation-bounded RGBA8 cover crop for Studio image layers. */
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color';
 
+const SRGB_BYTE_TO_LINEAR = (() => {
+  const values = new Float32Array(256);
+  for (let value = 0; value < values.length; value += 1) values[value] = srgbToLinearChannel(value / 255);
+  return values;
+})();
+
 export interface StudioRgba8PixelsV1 {
   readonly width: number;
   readonly height: number;
@@ -48,17 +54,24 @@ export function coverCropStudioRgba8V1(
       const upperRight = (y0 * source.width + x1) * 4;
       const lowerLeft = (y1 * source.width + x0) * 4;
       const lowerRight = (y1 * source.width + x1) * 4;
-      const weights = [(1 - xWeight) * (1 - yWeight), xWeight * (1 - yWeight), (1 - xWeight) * yWeight, xWeight * yWeight] as const;
-      const offsets = [upperLeft, upperRight, lowerLeft, lowerRight] as const;
-      let alpha = 0;
-      for (let sample = 0; sample < 4; sample += 1) alpha += (source.pixels[offsets[sample]! + 3]! / 255) * weights[sample]!;
+      const inverseX = 1 - xWeight;
+      const inverseY = 1 - yWeight;
+      const upperLeftWeight = inverseX * inverseY;
+      const upperRightWeight = xWeight * inverseY;
+      const lowerLeftWeight = inverseX * yWeight;
+      const lowerRightWeight = xWeight * yWeight;
+      const upperLeftAlpha = source.pixels[upperLeft + 3]! / 255;
+      const upperRightAlpha = source.pixels[upperRight + 3]! / 255;
+      const lowerLeftAlpha = source.pixels[lowerLeft + 3]! / 255;
+      const lowerRightAlpha = source.pixels[lowerRight + 3]! / 255;
+      const alpha = (upperLeftAlpha * upperLeftWeight) + (upperRightAlpha * upperRightWeight)
+        + (lowerLeftAlpha * lowerLeftWeight) + (lowerRightAlpha * lowerRightWeight);
       output[destination + 3] = Math.round(alpha * 255);
       for (let channel = 0; channel < 3; channel += 1) {
-        let premultiplied = 0;
-        for (let sample = 0; sample < 4; sample += 1) {
-          const sampleAlpha = source.pixels[offsets[sample]! + 3]! / 255;
-          premultiplied += srgbToLinearChannel(source.pixels[offsets[sample]! + channel]! / 255) * sampleAlpha * weights[sample]!;
-        }
+        const premultiplied = (SRGB_BYTE_TO_LINEAR[source.pixels[upperLeft + channel]!]! * upperLeftAlpha * upperLeftWeight)
+          + (SRGB_BYTE_TO_LINEAR[source.pixels[upperRight + channel]!]! * upperRightAlpha * upperRightWeight)
+          + (SRGB_BYTE_TO_LINEAR[source.pixels[lowerLeft + channel]!]! * lowerLeftAlpha * lowerLeftWeight)
+          + (SRGB_BYTE_TO_LINEAR[source.pixels[lowerRight + channel]!]! * lowerRightAlpha * lowerRightWeight);
         const straightLinear = alpha > 0 ? premultiplied / alpha : 0;
         output[destination + channel] = Math.round(Math.min(1, Math.max(0, linearToSrgbChannel(straightLinear))) * 255);
       }

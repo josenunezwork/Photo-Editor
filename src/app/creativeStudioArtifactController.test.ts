@@ -8,6 +8,7 @@ import {
   approveCreativeStudioReviewV1,
   consumeCreativeStudioSelectedIntentV1,
   createCreativeStudioArtifactReviewV1,
+  creativeStudioReviewCanvasSizeV1,
   markCreativeStudioEvidencePresentedV1,
   markCreativeStudioPreviewPresentedV1,
   releaseCreativeStudioReviewV1,
@@ -146,6 +147,12 @@ function fixtureHost(options: Readonly<{
 }
 
 describe('Creative Studio artifact controller', () => {
+  it('bounds high-resolution sources to a 2,048px review canvas without changing aspect ratio', () => {
+    expect(creativeStudioReviewCanvasSizeV1(4_000, 3_000)).toEqual({ width: 2_048, height: 1_536 });
+    expect(creativeStudioReviewCanvasSizeV1(1_200, 800)).toEqual({ width: 1_200, height: 800 });
+    expect(creativeStudioReviewCanvasSizeV1(0, 800)).toBeNull();
+  });
+
   it('builds exactly three verified candidates and burns approval before its async transition', async () => {
     const fixture = fixtureHost();
     const result = await createCreativeStudioArtifactReviewV1({ brief, brandPolicy: brand, references }, fixture.host);

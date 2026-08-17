@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { consumeCreativeStudioSelectedIntentV1, releaseCreativeStudioSelectedMaterialV1 } from '@/app/creativeStudioArtifactController';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { verifyStudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
+import { digestStudioSourcePixelsV1 } from '@/lib/automation/studio/prepareCandidate';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
@@ -10,6 +11,7 @@ import type { HistoryState } from '@/state/history';
 const fixture = vi.hoisted(() => ({
   png: new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWP4z8DwHwAFAAH/e+m+7wAAAABJRU5ErkJggg==', 'base64')),
   prepare: vi.fn(),
+  consume: vi.fn(),
   encode: vi.fn(),
 }));
 
@@ -23,6 +25,7 @@ vi.mock('@/lib/automation/studio/prepareCandidate', async (importOriginal) => {
     ...actual,
     createStudioFontReadinessV1: vi.fn(async () => Object.freeze(Object.create(null))),
     prepareCreativeStudioCandidateV1: fixture.prepare,
+    consumePreparedCreativeStudioCandidateV1: fixture.consume,
   };
 });
 
@@ -80,12 +83,13 @@ function environmentFixture(sampleWidth = 1, sampleHeight = 1) {
 describe('Creative Studio Canvas artifact host', () => {
   beforeEach(() => {
     fixture.encode.mockReset().mockImplementation(async () => new Blob([fixture.png], { type: 'image/png' }));
-    fixture.prepare.mockReset().mockImplementation(async ({ compiled }: { readonly compiled: { readonly candidateDigest: string } }) => {
+    fixture.consume.mockReset().mockImplementation(async (prepared) => prepared);
+    fixture.prepare.mockReset().mockImplementation(async ({ compiled, source }: { readonly compiled: { readonly candidateDigest: string }; readonly source: { readonly width: number; readonly height: number; readonly pixels: Uint8Array } }) => {
       const layer = createRasterLayer({ id: `transient-${compiled.candidateDigest.slice(0, 8)}`, name: 'Transient', width: 1, height: 1 });
       return Object.freeze({
         document: createDocument({ id: `candidate-${compiled.candidateDigest.slice(0, 8)}`, name: 'Candidate', width: 1, height: 1, layers: [layer], layoutFrames: [] }),
         layers: Object.freeze([Object.freeze({ layer, pixels: new Uint8Array([255, 255, 255, 255]), width: 1, height: 1 })]),
-        sourcePixelsDigest: 'f'.repeat(64),
+        sourcePixelsDigest: await digestStudioSourcePixelsV1(source),
         materialization: compiled,
       });
     });
@@ -159,4 +163,26 @@ describe('Creative Studio Canvas artifact host', () => {
     expect(value.disposeLayerResource).toHaveBeenCalledOnce();
     expect(createObjectUrl).not.toHaveBeenCalled();
   });
+
+  it.each(['sourcePixelsDigest', 'materializationDigest', 'canvas'] as const)(
+    'rejects a mismatched prepared %s witness before installing resources',
+    async (mismatch) => {
+      const value = environmentFixture();
+      const normalPrepare = fixture.prepare.getMockImplementation();
+      fixture.consume.mockResolvedValueOnce(null);
+      fixture.prepare.mockImplementationOnce(async (input) => {
+        const prepared = await normalPrepare!(input);
+        if (mismatch === 'sourcePixelsDigest') return Object.freeze({ ...prepared!, sourcePixelsDigest: 'f'.repeat(64) });
+        if (mismatch === 'materializationDigest') return Object.freeze({ ...prepared!, materialization: Object.freeze({ ...prepared!.materialization, materializationDigest: 'e'.repeat(64) }) });
+        return Object.freeze({ ...prepared!, document: createDocument({ id: 'wrong-size', name: 'Wrong', width: 2, height: 1, layers: prepared!.document.layers, layoutFrames: [] }) });
+      });
+      const result = await createCreativeStudioCanvasArtifactReviewV1(
+        { readEnvironment: () => value.environment, createObjectUrl: vi.fn(() => 'blob:must-not-exist'), revokeObjectUrl: vi.fn() },
+        { brief, brandPolicy: null, references },
+      );
+      expect(result.code).toBe('render-failed');
+      expect(value.installLayerPixelsChecked).not.toHaveBeenCalled();
+      expect(value.disposeLayerResource).not.toHaveBeenCalled();
+    },
+  );
 });

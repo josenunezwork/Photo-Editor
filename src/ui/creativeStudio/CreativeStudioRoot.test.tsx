@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +56,7 @@ function makeReview(): CreativeStudioReviewPresentationV1 {
           { role: "current", width: 512, height: 512, byteLength: 4096 },
           { role: "diff", width: 512, height: 512, byteLength: 2048 },
         ],
-        qa: { classes: [{ id: "contrast", status: "pass" }] },
+        qa: { classes: [{ id: "contrast", status: "pass" }, { id: "safe-area", status: "warn" }] },
       },
       preview: { objectUrl: `blob:candidate-${digest}` },
     })),
@@ -114,6 +114,29 @@ describe("CreativeStudioRoot", () => {
     expect(screen.getByDisplayValue("quiet confidence")).toBeTruthy();
   });
 
+  it("exposes required Brief fields and moves focus to each newly selected stage", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    for (const placeholder of [
+      "Describe the audience, feeling, and non-negotiables",
+      "Who should this reach?",
+      "What should be created?",
+      "Exact supporting copy for the design",
+    ]) {
+      const field = screen.getByPlaceholderText(placeholder);
+      expect(field.getAttribute("aria-required")).toBe("true");
+      expect(field.hasAttribute("required")).toBe(true);
+    }
+    expect(screen.getByRole("button", { name: "Continue" }).getAttribute("aria-describedby")).toBe("creative-studio-brief-requirements");
+    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(true);
+
+    await fillBrief(user);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const heading = screen.getByRole("heading", { name: "References" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(false);
+  });
+
   it("carries a brief through generated previews to one explicitly approved exact direction", async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
@@ -132,10 +155,15 @@ describe("CreativeStudioRoot", () => {
     await user.click(screen.getByRole("radio", { name: /Cinematic Atmosphere/ }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(screen.getByRole("heading", { name: "Refine" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Review & Approve" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show Verification Details" }));
     await waitFor(() => expect(actions.markCreativeStudioEvidencePresented).toHaveBeenCalled());
     expect(screen.getByRole("region", { name: "Verification Details" }).textContent).toContain("revision-7");
+    expect(screen.getByRole("region", { name: "Verification Details" }).textContent).toContain("Safe AreaWarning");
+    await user.click(screen.getByRole("button", { name: "Hide Verification Details" }));
+    expect(screen.queryByRole("region", { name: "Verification Details" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show Verification Details" }));
+    expect(actions.markCreativeStudioEvidencePresented).toHaveBeenCalledOnce();
 
     await user.click(screen.getByRole("button", { name: "Approve Exact Direction" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Exact Direction Approved" })).toBeTruthy());
@@ -148,7 +176,8 @@ describe("CreativeStudioRoot", () => {
   it("keeps Agent Run delivery honestly disabled without a checked controller", async () => {
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.click(screen.getAllByRole("button", { name: /^Deliver/ })[0]);
+    await fillBrief(user);
+    await user.click(screen.getAllByRole("button", { name: "Delivery · Unavailable" })[0]);
     expect(screen.getByRole("button", { name: "Review Execution in Agent Run" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText(/Nothing has been sent or changed/)).toBeTruthy();
   });
@@ -165,7 +194,7 @@ describe("CreativeStudioRoot", () => {
 
     await user.click(screen.getAllByRole("button", { name: "Brief" })[0]);
     await user.type(screen.getByPlaceholderText("What should be created?"), " revised");
-    await user.click(screen.getAllByRole("button", { name: "Refine" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Review & Approve" })[0]);
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Generate fresh local previews"));
     await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalled());
     for (const navigation of screen.getAllByRole("navigation", { name: "Creative Studio stages" })) {
@@ -184,7 +213,7 @@ describe("CreativeStudioRoot", () => {
     await user.click(screen.getAllByRole("button", { name: "References" })[0]);
     await user.upload(referenceInput(), webpFile("mood.webp"));
     expect((await screen.findByRole("img", { name: "Reference preview: mood.webp" })).getAttribute("src")).toBe("blob:reference-preview");
-    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Review mood.webp" }));
     expect(await screen.findByRole("dialog", { name: "Review Reference" })).toBeTruthy();
     expect(createObjectURL).toHaveBeenCalledOnce();
   });
@@ -198,7 +227,7 @@ describe("CreativeStudioRoot", () => {
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await user.click(screen.getAllByRole("button", { name: "References" })[0]);
     await user.upload(referenceInput(), webpFile("focus.webp"));
-    const review = await screen.findByRole("button", { name: "Review" });
+    const review = await screen.findByRole("button", { name: "Review focus.webp" });
     await user.click(review);
     const done = await screen.findByRole("button", { name: "Done" });
     await waitFor(() => expect(document.activeElement).toBe(done));
@@ -271,6 +300,39 @@ describe("CreativeStudioRoot", () => {
     expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:original.webp");
   });
 
+  it("serializes overlapping reference admissions before applying count, digest, and byte limits", async () => {
+    const createObjectURL = vi.fn((file: File) => `blob:${file.name}`);
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    stubReferenceImageDecoding();
+    const user = userEvent.setup({ applyAccept: false });
+    render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await fillBrief(user);
+    await user.click(screen.getAllByRole("button", { name: "References" })[0]);
+    const input = referenceInput();
+    const bytes = new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, 1]);
+    const slow = new File([bytes], "first.webp", { type: "image/webp" });
+    let resolveRead: ((value: ArrayBuffer) => void) | null = null;
+    Object.defineProperty(slow, "arrayBuffer", { configurable: true, value: () => new Promise<ArrayBuffer>((resolve) => { resolveRead = resolve; }) });
+    act(() => {
+      Object.defineProperty(input, "files", { configurable: true, value: [slow] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      Object.defineProperty(input, "files", { configurable: true, value: [webpFile("second.webp", 2)] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true));
+    expect(screen.getByText("Wait for local reference verification to finish before continuing.")).toBeTruthy();
+    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(true);
+    if (!resolveRead) throw new Error("Expected the slow reference read to begin");
+    await act(async () => { resolveRead?.(bytes.slice().buffer as ArrayBuffer); await Promise.resolve(); });
+    expect(await screen.findByRole("img", { name: "Reference preview: first.webp" })).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "Reference preview: second.webp" })).toBeNull();
+    expect(screen.getByText(/“second.webp” was not checked because another local reference selection/)).toBeTruthy();
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false));
+    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(false);
+  });
+
   it("revokes removed URLs immediately and surviving URLs only when the workspace unmounts", async () => {
     const createObjectURL = vi.fn((file: File) => `blob:${file.name}`);
     const revokeObjectURL = vi.fn();
@@ -284,6 +346,7 @@ describe("CreativeStudioRoot", () => {
     await screen.findByRole("img", { name: "Reference preview: first.webp" });
     await user.click(screen.getByRole("button", { name: "Remove first.webp" }));
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:first.webp"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Review second.webp" })));
     expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:second.webp");
     view.unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:second.webp");
