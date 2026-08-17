@@ -1157,7 +1157,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const failedSession = useEditorStore.getState().captureDocumentSession();
         const previousLiveTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
         if (failedSession.document && failedSession.document !== documentBefore) {
-          useEditorStore.getState().disposeDocumentSession(failedSession);
+          // The failed document is detached from the transition's captured
+          // rollback session. Its exact token permits this cleanup while the
+          // source tab remains protected from unrelated mutation/disposal.
+          useEditorStore.getState().disposeDocumentSession(failedSession, transitionToken);
         }
         commitDocumentTabState(
           documentTabsRef.current.filter((tab) => tab.id !== nextTabId),
@@ -1372,6 +1375,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let transientSession: EditorDocumentSession | null = null;
     return runTransientDocumentIsolation(lease, {
       acquire: () => {
+        // The transient tab is now fully opened and fenced. Drop its tab
+        // transition before issuing the separate automation-isolation
+        // capability; the two authorities must never overlap.
+        sourceState.releaseDocumentTransition(transitionToken);
+        transitionActive = false;
         isolationToken = useEditorStore.getState().acquireDocumentIsolation(openedDocument.id, {
           mode: options.isolateDocument ? 'strict' : 'permissive',
         });
@@ -1387,8 +1395,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         leaseActive = false;
       },
       work: async (publishedLease) => {
-        sourceState.releaseDocumentTransition(transitionToken);
-        transitionActive = false;
         if (deferHeavyWorkRef.current.size > 0) {
           throw new Error('Canvas work started while the transient document was opening.');
         }
@@ -1464,6 +1470,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       ),
       disposeTransient: () => {
         if (!transientSession) throw new Error('Transient document session was unavailable after release proof.');
+        // The transition was released after the exact source restoration
+        // proof. This cleanup deliberately runs only once no tab-transition
+        // authority remains.
         useEditorStore.getState().disposeDocumentSession(transientSession);
         if (transientRecoveryCheckpointDisposition('succeeded') === 'clear-once') void clearRecoverySession(tabId);
       },
