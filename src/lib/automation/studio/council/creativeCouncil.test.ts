@@ -122,6 +122,25 @@ describe('Creative Council V1', () => {
     expect(result.code).toBe('failed'); expect(calls).toBe(1);
   });
 
+  it('caps distinct live candidate sets per runtime source without reopening tombstones', async () => {
+    const value = await fixture(); const ledgers: NonNullable<Awaited<ReturnType<typeof openCreativeCouncilSessionLedgerV1>>>[] = [];
+    for (let nonce = 0; nonce <= CREATIVE_COUNCIL_BUDGETS_V1.maxLiveSessionsPerSource; nonce += 1) {
+      const candidates = value.candidates.map((candidate, index) => index === 0 ? { ...candidate, canvasWidth: candidate.canvasWidth + nonce + 1 } : candidate);
+      const candidateDigests = await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
+      const session = parseCreativeStudioSessionV1({ ...value.session!, candidateDigests });
+      const live = await registerCreativeCouncilLiveSessionV1({ runtime: value.runtime, session: session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates });
+      if (nonce === CREATIVE_COUNCIL_BUDGETS_V1.maxLiveSessionsPerSource) { expect(live).toBeNull(); continue; }
+      const ledger = live && await openCreativeCouncilSessionLedgerV1({ runtime: value.runtime, liveSession: live, session: session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates });
+      expect(ledger).not.toBeNull(); ledgers.push(ledger!); expect(closeCreativeCouncilSessionLedgerV1(ledger!)).toBe(true);
+    }
+    const firstCandidates = value.candidates.map((candidate, index) => index === 0 ? { ...candidate, canvasWidth: candidate.canvasWidth + 1 } : candidate);
+    const firstDigests = await Promise.all(firstCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
+    const firstSession = parseCreativeStudioSessionV1({ ...value.session!, candidateDigests: firstDigests });
+    const firstLive = await registerCreativeCouncilLiveSessionV1({ runtime: value.runtime, session: firstSession!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: firstCandidates });
+    const reopened = firstLive && await openCreativeCouncilSessionLedgerV1({ runtime: value.runtime, liveSession: firstLive, session: firstSession!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: firstCandidates });
+    expect(reopened).toBe(ledgers[0]); expect(closeCreativeCouncilSessionLedgerV1(reopened!)).toBe(false);
+  });
+
   it('rejects digest and preset substitutions before a read-only critique can run', async () => {
     const value = await fixture(); const { directions, candidates, artifacts } = value; const ledger = await ledgerFor(value); let calls = 0;
     const port = { async critique() { calls += 1; return null; } };
@@ -163,5 +182,6 @@ describe('Creative Council V1', () => {
     expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [blocker, blocker] })).toBeNull();
     expect(() => synthesizeCreativeCouncilV1({ candidateDigests, critiques: [{} as never] })).not.toThrow();
     expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [{} as never] })).toBeNull();
+    expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [{ version: 'creative-council-v1' } as never] })).toBeNull();
   });
 });
