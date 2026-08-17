@@ -6,6 +6,7 @@
  */
 
 import type { Document } from '@/model/Document';
+import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { Viewport } from '@/model/EditorValueTypes';
@@ -420,10 +421,10 @@ export async function loadRecoverySession(tabId = KEY): Promise<StoredSession | 
     const legacy = isLegacyStoredSession(legacyValue) ? legacyValue : null;
 
     if (tiled && legacy) {
-      return tiled.savedAt >= legacy.savedAt ? tiled : legacy;
+      return tiled.savedAt >= legacy.savedAt ? normalizeStoredTiledSession(tiled) : legacy;
     }
 
-    return tiled ?? legacy;
+    return tiled ? normalizeStoredTiledSession(tiled) : legacy;
   } catch {
     return null;
   }
@@ -460,7 +461,8 @@ export async function loadRecoverySessions(): Promise<StoredSession[]> {
       }
     }
 
-    return [...sessionsByTab.values()].sort((a, b) => b.savedAt - a.savedAt);
+    return (await Promise.all([...sessionsByTab.values()].map(async (session) => isTiledRecoverySession(session) ? normalizeStoredTiledSession(session) : session)))
+      .sort((a, b) => b.savedAt - a.savedAt);
   } catch {
     return [];
   }
@@ -589,6 +591,7 @@ function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
         },
       } : {}),
     })),
+    lutAssets: cloneLutAssets(document.lutAssets),
     selection: document.selection
       ? {
           bounds: document.selection.bounds ? { ...document.selection.bounds } : null,
@@ -736,14 +739,18 @@ function estimateTiledSessionBytes(session: StoredTiledSession): number {
 
   pixelBytes += tileReferenceBytes(session.selectionResource);
   const embeddedProfileBytes = session.document.embeddedColorProfile?.byteLength ?? 0;
+  const lutBytes = documentLutAssetBytes(session.document.lutAssets);
   const jsonDocument = { ...session.document, embeddedColorProfile: null };
-  const metadataBytes = new TextEncoder().encode(JSON.stringify({ ...session, document: jsonDocument })).byteLength;
+  const metadataBytes = new TextEncoder().encode(JSON.stringify(
+    { ...session, document: jsonDocument },
+    (_key, value) => ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value,
+  )).byteLength;
 
   if (metadataBytes > MAX_RECOVERY_METADATA_BYTES) {
     return Number.POSITIVE_INFINITY;
   }
 
-  const total = pixelBytes + metadataBytes + embeddedProfileBytes;
+  const total = pixelBytes + metadataBytes + embeddedProfileBytes + lutBytes;
   return Number.isSafeInteger(total) ? total : Number.POSITIVE_INFINITY;
 }
 
@@ -789,6 +796,10 @@ function tiledSessionFromRecord(record: TileDocumentRecord<unknown>): StoredTile
   }
 
   return payload;
+}
+
+async function normalizeStoredTiledSession(session: StoredTiledSession): Promise<StoredTiledSession> {
+  return { ...session, document: await normalizeStoredLutDocument(session.document) };
 }
 
 function isStoredTiledSession(value: unknown): value is StoredTiledSession {

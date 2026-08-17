@@ -44,7 +44,9 @@ export function isSupportedOpPresetNode(value: unknown): value is OpPresetNode {
   }
 
   const type = (value as { type?: unknown }).type;
-  return typeof type === 'string' && hasOp(type);
+  // LUT payloads are document-owned binaries, not portable preset parameters.
+  // A reusable Look cannot faithfully carry one, so it must never capture one.
+  return typeof type === 'string' && type !== '3d-lut' && hasOp(type);
 }
 
 function clonePresetParamValue(value: AdjustmentParamValue): AdjustmentParamValue {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
+import { createAdjustmentNode } from '@/engine/ops/registry';
 import { getTextStylePreset } from '@/lib/textStylePresets';
 import { createBlankDocument, createDocument, replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
@@ -44,6 +45,23 @@ beforeEach(() => {
     resourceBridge: null,
     automationIsolationQuarantine: null,
     savedColors: [],
+  });
+});
+
+describe('unavailable LUT effect controls', () => {
+  it('refuses to re-enable a missing LUT without adding a history entry or revision', () => {
+    const layer = createRasterLayer({ id: 'lut-layer', name: 'LUT', width: 2, height: 2 });
+    const node = createAdjustmentNode('3d-lut');
+    node.enabled = false;
+    node.disabledReason = 'missing-lut-asset';
+    node.params.assetId = 'gone';
+    node.params.digest = 'sha256:' + 'a'.repeat(64);
+    const document = createDocument({ name: 'Unavailable', width: 2, height: 2, layers: [{ ...layer, effects: [node] }], activeLayerId: layer.id });
+    useEditorStore.getState().setDocument(document);
+    const before = useEditorStore.getState().document!;
+    useEditorStore.getState().toggleEffect(layer.id, node.id);
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
 

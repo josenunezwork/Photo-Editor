@@ -16,6 +16,7 @@
  */
 
 import type { Document } from '@/model/Document';
+import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 
@@ -192,7 +193,8 @@ function metadataBytes(document: Document): number {
     ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value
   ));
   const typedArrayBytes = (document.embeddedColorProfile?.byteLength ?? 0)
-    + (document.selection ? document.selection.data.byteLength : 0);
+    + (document.selection ? document.selection.data.byteLength : 0)
+    + documentLutAssetBytes(document.lutAssets);
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
@@ -256,6 +258,9 @@ function normalizedFlattenedDocument(document: Document): Document {
     ...document,
     layers: [layer],
     activeLayerId: layer.id,
+    // Flattened snapshots replace the complete layer graph, so every former
+    // LUT reference is orphaned and must not remain as durable binary baggage.
+    lutAssets: Object.freeze(Object.create(null)),
   };
 }
 
@@ -609,9 +614,10 @@ export async function loadProjectDocumentSnapshotHeader(
   }
 
   const fidelity: SnapshotFidelity = payload.fidelity ?? (completeEditable ? 'editable' : 'flattened');
-  const document = fidelity === 'flattened'
+  const rawDocument = fidelity === 'flattened'
     ? normalizedFlattenedDocument(payload.document)
-    : payload.document;
+    : { ...payload.document, lutAssets: cloneLutAssets(payload.document.lutAssets) };
+  const document = await normalizeStoredLutDocument(rawDocument);
   const layerSourceResourceIds = new Map<string, string>();
   const layerMaskResourceIds = new Map<string, string>();
 

@@ -7,7 +7,7 @@ export class Texture3D {
   readonly size: number;
   readonly manualInterpolation: boolean;
 
-  constructor(gl: WebGL2RenderingContext, size: number, data: Float32Array) {
+  constructor(gl: WebGL2RenderingContext, size: number, data: Float32Array, options: { forceManualInterpolation?: boolean } = {}) {
     assertValidTextureDimensions(size, size, '3D LUT texture');
     if (data.length !== size * size * size * 3) throw new Error('3D LUT texture data has an invalid length.');
     const handle = gl.createTexture();
@@ -17,14 +17,18 @@ export class Texture3D {
     this.size = size;
     this.bind(0);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    this.manualInterpolation = gl.getExtension('OES_texture_float_linear') === null;
+    // Snapshot before upload.  Callers normally receive LutAsset.data through a
+    // defensive getter, but this low-level owner must remain safe when used by
+    // archive/runtime code directly too.
+    const immutableData = data.slice();
+    this.manualInterpolation = options.forceManualInterpolation ?? (gl.getExtension('OES_texture_float_linear') === null);
     const filter = this.manualInterpolation ? gl.NEAREST : gl.LINEAR;
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, filter);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, size, size, size, 0, gl.RGB, gl.FLOAT, data);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, size, size, size, 0, gl.RGB, gl.FLOAT, immutableData);
   }
 
   bind(unit: number): void {

@@ -1,5 +1,5 @@
 import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerStylePresets, type LayerStylePreset } from '@/engine/layerStylePresets';
-import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
+import { getPreset, isSupportedOpPresetNode, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/textStylePresets';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -75,7 +75,12 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
     saveCurrentLayerAsPreset: (label) => {
       const layer = activeLayer(get().document);
       if (!layer || layer.type === 'group' || !layer.effects.length) return;
-      const nodes = layer.effects.map((effect) => ({ type: effect.type, enabled: effect.enabled, opacity: effect.opacity, params: JSON.parse(JSON.stringify(effect.params)) as typeof effect.params }));
+      // A 3D LUT refers to local binary data and cannot be faithfully embedded
+      // in a reusable Look. Keep the remaining procedural effects portable.
+      const nodes = layer.effects
+        .map((effect) => ({ type: effect.type, enabled: effect.enabled, opacity: effect.opacity, params: JSON.parse(JSON.stringify(effect.params)) as typeof effect.params }))
+        .filter(isSupportedOpPresetNode);
+      if (nodes.length === 0) return;
       const currentPresets = get().customPresets;
       const customPresets = [...currentPresets, { id: createId('preset'), label: customPresetLabel(label, currentPresets), nodes }];
       persistCustomPresets(customPresets);

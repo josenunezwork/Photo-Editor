@@ -18,6 +18,9 @@ function writeRaw(value: string): void {
 }
 
 describe('loadCustomPresets — malformed localStorage input', () => {
+  it('excludes document-owned 3D LUT references from reusable Looks', () => {
+    expect(isSupportedOpPresetNode({ type: '3d-lut', params: { assetId: 'lut-a', digest: 'sha256:' + 'a'.repeat(64) } })).toBe(false);
+  });
   it('returns [] when the key is missing', () => {
     expect(loadCustomPresets()).toEqual([]);
   });

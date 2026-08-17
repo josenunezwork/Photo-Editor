@@ -41,6 +41,7 @@ export const AGENT_OPERATION_CLASS_IDS_V1 = Object.freeze([
   'reviewed-bounded-export',
   'reviewed-cross-document-copy',
   'open-save',
+  'local-3d-lut-import',
 ] as const);
 
 export type AgentOperationClassV1 = (typeof AGENT_OPERATION_CLASS_IDS_V1)[number];
