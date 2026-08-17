@@ -85,6 +85,7 @@ describe('hosted local privacy cleanup', () => {
       'gimpshop-agent-run-history',
       'gimpshop-spatial-masks',
       'gimpshop-generated-references',
+      'gimpshop-creative-studio',
     ]);
   });
 
