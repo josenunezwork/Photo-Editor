@@ -29,6 +29,15 @@ export interface StudioUpstreamFreshnessV1 {
   readonly stale: boolean;
   readonly reason: 'fresh' | 'source-digest' | 'source-revision' | 'brief-digest' | 'brand-policy-digest' | 'reference-board-digest' | 'direction-digest';
 }
+const DIGEST = /^[a-f0-9]{64}$/u;
+interface FreshnessInput { readonly source: StudioSourceBindingV1; readonly briefDigest: string; readonly brandPolicyDigest: string | null; readonly referenceBoardDigest: string; readonly directionDigest: string; }
+function parseFreshnessInput(value: unknown): FreshnessInput | null {
+  const record = readExactDataRecord(value, { required: ['source', 'briefDigest', 'brandPolicyDigest', 'referenceBoardDigest', 'directionDigest'] });
+  const source = record && readExactDataRecord(record.source, { required: ['sourceDigest', 'sourceRevision'] });
+  const revision = source?.sourceRevision;
+  if (!record || !source || typeof source.sourceDigest !== 'string' || !DIGEST.test(source.sourceDigest) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 || typeof record.briefDigest !== 'string' || !DIGEST.test(record.briefDigest) || !(record.brandPolicyDigest === null || (typeof record.brandPolicyDigest === 'string' && DIGEST.test(record.brandPolicyDigest))) || typeof record.referenceBoardDigest !== 'string' || !DIGEST.test(record.referenceBoardDigest) || typeof record.directionDigest !== 'string' || !DIGEST.test(record.directionDigest)) return null;
+  return Object.freeze({ source: Object.freeze({ sourceDigest: source.sourceDigest, sourceRevision: revision }), briefDigest: record.briefDigest, brandPolicyDigest: record.brandPolicyDigest, referenceBoardDigest: record.referenceBoardDigest, directionDigest: record.directionDigest });
+}
 
 /** Reject identity/authority-shaped input before artifact parsers inspect it. */
 export function parseCreativeStudioIntakeV1(value: unknown): CreativeStudioIntakeV1 | null {
@@ -51,15 +60,17 @@ export function parseCreativeStudioIntakeV1(value: unknown): CreativeStudioIntak
 
 /** A pure, non-destructive staleness signal; history is intentionally retained. */
 export function studioUpstreamFreshnessV1(
-  expected: Readonly<{ source: StudioSourceBindingV1; briefDigest: string; brandPolicyDigest?: string | null; referenceBoardDigest: string; directionDigest?: string }>,
-  current: Readonly<{ source: StudioSourceBindingV1; briefDigest: string; brandPolicyDigest?: string | null; referenceBoardDigest: string; directionDigest?: string }>,
+  expected: unknown,
+  current: unknown,
 ): StudioUpstreamFreshnessV1 {
-  if (expected.source.sourceDigest !== current.source.sourceDigest) return Object.freeze({ stale: true, reason: 'source-digest' });
-  if (expected.source.sourceRevision !== current.source.sourceRevision) return Object.freeze({ stale: true, reason: 'source-revision' });
-  if (expected.briefDigest !== current.briefDigest) return Object.freeze({ stale: true, reason: 'brief-digest' });
-  if ('brandPolicyDigest' in expected && expected.brandPolicyDigest !== current.brandPolicyDigest) return Object.freeze({ stale: true, reason: 'brand-policy-digest' });
-  if (expected.referenceBoardDigest !== current.referenceBoardDigest) return Object.freeze({ stale: true, reason: 'reference-board-digest' });
-  if ('directionDigest' in expected && expected.directionDigest !== current.directionDigest) return Object.freeze({ stale: true, reason: 'direction-digest' });
+  const left = parseFreshnessInput(expected); const right = parseFreshnessInput(current);
+  if (!left || !right) return Object.freeze({ stale: true, reason: 'source-digest' });
+  if (left.source.sourceDigest !== right.source.sourceDigest) return Object.freeze({ stale: true, reason: 'source-digest' });
+  if (left.source.sourceRevision !== right.source.sourceRevision) return Object.freeze({ stale: true, reason: 'source-revision' });
+  if (left.briefDigest !== right.briefDigest) return Object.freeze({ stale: true, reason: 'brief-digest' });
+  if (left.brandPolicyDigest !== right.brandPolicyDigest) return Object.freeze({ stale: true, reason: 'brand-policy-digest' });
+  if (left.referenceBoardDigest !== right.referenceBoardDigest) return Object.freeze({ stale: true, reason: 'reference-board-digest' });
+  if (left.directionDigest !== right.directionDigest) return Object.freeze({ stale: true, reason: 'direction-digest' });
   return Object.freeze({ stale: false, reason: 'fresh' });
 }
 
