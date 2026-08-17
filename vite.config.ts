@@ -227,7 +227,10 @@ export default defineConfig(({ command }) => {
           // The History recorder is optional editor tooling; retaining its
           // stable root keeps it out of install precache without coupling it
           // to the Agent Run capability surface.
-          if (id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')) return 'history-recipe-recorder';
+          if (
+            id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')
+            || id.endsWith('/src/lib/automation/recipe/historyRecipeRecorder.ts')
+          ) return 'history-recipe-recorder';
           // Keep Agent Run's UI entrypoints in an on-demand segment. Their
           // transitive implementation graph remains owned by Rollup so shared
           // editor/runtime modules retain their existing cache chunks.
