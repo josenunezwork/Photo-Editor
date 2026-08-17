@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseBrandPolicyV1,
-  parseCreativeStudioBriefV1, parseReferenceBoardV1,
+  parseCreativeStudioBriefV1, parseCreativeStudioSessionV1, parseReferenceBoardV1,
   type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type StudioDigest,
 } from '../contracts';
 import {
   CREATIVE_COUNCIL_BUDGETS_V1, createCreativeCouncilRoleInputV1,
   createCreativeCouncilTaskPlanV1, openCreativeCouncilSessionLedgerV1,
   planCreativeCouncilDirectionsV1, runCreativeCouncilCritiqueRoundV1,
-  synthesizeCreativeCouncilV1,
+  synthesizeCreativeCouncilV1, type CreativeCouncilReadOnlyCritiquePortV1,
 } from './creativeCouncil';
 
 const digest = (fill: string): StudioDigest => fill.repeat(64).slice(0, 64) as StudioDigest;
@@ -20,8 +20,9 @@ const references = parseReferenceBoardV1({ version: CREATIVE_STUDIO_V1, kind: 'r
   { digest: digest('2'), role: 'typography', summary: 'Tight display type', width: 120, height: 120 },
   { digest: digest('3'), role: 'palette', summary: 'Quiet blue field', width: 120, height: 120 },
 ] })!;
+let fixtureGeneration = 0;
 
-async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<typeof planCreativeCouncilDirectionsV1>> & {}; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; candidateDigests: readonly StudioDigest[] }>> {
+async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<typeof planCreativeCouncilDirectionsV1>> & {}; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; candidateDigests: readonly StudioDigest[]; session: ReturnType<typeof parseCreativeStudioSessionV1> }>> {
   const directions = await planCreativeCouncilDirectionsV1({ brief, brandPolicy: brand, references });
   if (!directions) throw new Error('directions unavailable');
   const candidates: DesignCandidateSpecV1[] = []; const artifacts: DesignCandidateArtifactV1[] = [];
@@ -34,10 +35,21 @@ async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<type
     const candidateDigest = await digestCreativeStudioArtifactV1(candidate); candidates.push(candidate);
     artifacts.push({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, source, previewDigest: digest(String(index + 4)), previewWidth: 1080, previewHeight: 1080, previewByteLength: 32_000 });
   }
-  return { directions, candidates, artifacts, candidateDigests: await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate))) };
+  const candidateDigests = await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
+  fixtureGeneration += 1;
+  const session = parseCreativeStudioSessionV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: 'review', briefDigest: await digestCreativeStudioArtifactV1(brief), source, generation: fixtureGeneration, candidateDigests, selectedCandidateDigest: null, publishedReceiptDigest: null });
+  return { directions, candidates, artifacts, candidateDigests, session };
 }
 async function critique(input: Readonly<{ role: string; candidate: DesignCandidateSpecV1 }>, disposition: 'support' | 'concern' | 'blocker' = 'support', evidence: readonly string[] = ['brief.hierarchy']) {
   return { version: CREATIVE_STUDIO_V1, kind: 'design-critique' as const, role: input.role as 'art-director', candidateDigest: await digestCreativeStudioArtifactV1(input.candidate), disposition, rationale: 'A bounded local critique.', evidence };
+}
+async function ledgerFor(session: ReturnType<typeof parseCreativeStudioSessionV1>, candidates: readonly DesignCandidateSpecV1[]) {
+  const ledger = await openCreativeCouncilSessionLedgerV1({ session: session!, candidates });
+  if (!ledger) throw new Error('ledger unavailable');
+  return ledger;
+}
+function reviewArgs(value: Awaited<ReturnType<typeof fixture>>, ledger: Awaited<ReturnType<typeof ledgerFor>>, port: CreativeCouncilReadOnlyCritiquePortV1) {
+  return { ledger, session: value.session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: value.candidates, artifacts: value.artifacts, critiquePort: port };
 }
 
 describe('Creative Council V1', () => {
@@ -52,50 +64,67 @@ describe('Creative Council V1', () => {
     const { directions, candidateDigests } = await fixture();
     expect(directions?.map((direction) => direction.presetId)).toEqual(['editorial-focus', 'bold-poster', 'quiet-utility']);
     expect(new Set(directions?.map((direction) => direction.direction.direction)).size).toBe(3);
-    const plan = await createCreativeCouncilTaskPlanV1({ directions: directions!, candidateDigests });
+    const plan = await createCreativeCouncilTaskPlanV1({ directions: directions!, candidateDigests, brief, brandPolicy: brand, references });
     expect(plan?.graph.tasks).toHaveLength(9);
     expect(plan?.graph.tasks.some((task) => task.task === 'publish-candidate')).toBe(false);
     expect(plan?.graph.tasks.length).toBeLessThanOrEqual(CREATIVE_COUNCIL_BUDGETS_V1.maxTaskNodes);
-    await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, directionDigest: digest('f') }, directions![1]!, directions![2]!], candidateDigests })).resolves.toBeNull();
+    await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, directionDigest: digest('f') }, directions![1]!, directions![2]!], candidateDigests, brief, brandPolicy: brand, references })).resolves.toBeNull();
   });
 
   it('ledger prevents repeat rounds and passes a cancellation signal to each port call', async () => {
-    const { directions, candidates, artifacts } = await fixture(); const ledger = openCreativeCouncilSessionLedgerV1(digest('b'));
+    const value = await fixture(); const { directions, candidates, artifacts } = value; const ledger = await ledgerFor(value.session, candidates);
     let observedSignal: AbortSignal | null = null;
     const port = { async critique(input: Parameters<typeof critique>[0] & { signal: AbortSignal }) { observedSignal = input.signal; return critique(input); } };
-    const first = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    const first = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, port) });
     expect(first.code).toBe('completed'); expect(first.critiques).toHaveLength(6); expect(observedSignal).toBeInstanceOf(AbortSignal);
-    const repeat = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    const repeat = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, port) });
     expect(repeat).toEqual({ code: 'budget-exhausted', critiques: [] });
-    const second = await runCreativeCouncilCritiqueRoundV1({ round: 2, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    const second = await runCreativeCouncilCritiqueRoundV1({ round: 2, ...reviewArgs(value, ledger, port) });
     expect(second.code).toBe('completed'); expect(second.critiques).toHaveLength(6);
-    const exhausted = await runCreativeCouncilCritiqueRoundV1({ round: 2, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    const exhausted = await runCreativeCouncilCritiqueRoundV1({ round: 2, ...reviewArgs(value, ledger, port) });
     expect(exhausted.code).toBe('budget-exhausted');
   });
 
+  it('reserves a whole round before dispatch, survives a new-ledger request, and rejects session drift', async () => {
+    const value = await fixture(); const ledger = await ledgerFor(value.session, value.candidates); const sameLedger = await ledgerFor(value.session, value.candidates);
+    expect(sameLedger).toBe(ledger);
+    const controller = new AbortController(); let calls = 0;
+    const port = { async critique(input: Parameters<CreativeCouncilReadOnlyCritiquePortV1['critique']>[0]) { calls += 1; return new Promise<null>((resolve) => input.signal.addEventListener('abort', () => resolve(null), { once: true })); } };
+    const first = runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, port), signal: controller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const concurrent = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, sameLedger, port) });
+    expect(concurrent).toEqual({ code: 'budget-exhausted', critiques: [] }); expect(calls).toBe(1);
+    controller.abort(); await expect(first).resolves.toMatchObject({ code: 'cancelled' });
+    const drifted = parseCreativeStudioSessionV1({ ...value.session!, generation: value.session!.generation + 1 });
+    const wrongSession = await runCreativeCouncilCritiqueRoundV1({ round: 2, ...reviewArgs({ ...value, session: drifted }, ledger, port) });
+    expect(wrongSession.code).toBe('invalid-input');
+  });
+
   it('rejects digest and preset substitutions before a read-only critique can run', async () => {
-    const { directions, candidates, artifacts } = await fixture(); const ledger = openCreativeCouncilSessionLedgerV1(digest('c')); let calls = 0;
+    const value = await fixture(); const { directions, candidates, artifacts } = value; const ledger = await ledgerFor(value.session, candidates); let calls = 0;
     const port = { async critique() { calls += 1; return null; } };
-    const forgedDirection = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: [{ ...directions![0]!, directionDigest: digest('f') }, directions![1]!, directions![2]!], candidates, artifacts, critiquePort: port });
+    const forgedDirection = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs({ ...value, directions: [{ ...directions![0]!, directionDigest: digest('f') }, directions![1]!, directions![2]!] }, ledger, port) });
     expect(forgedDirection.code).toBe('invalid-input');
-    const forgedCandidate = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates: [{ ...candidates[0]!, elements: [{ ...candidates[0]!.elements[0]!, preset: 'soft-photo' }] }, candidates[1]!, candidates[2]!], artifacts, critiquePort: port });
+    const forgedCandidate = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs({ ...value, candidates: [{ ...candidates[0]!, elements: [{ ...candidates[0]!.elements[0]!, preset: 'soft-photo' }] }, candidates[1]!, candidates[2]!] }, ledger, port) });
     expect(forgedCandidate.code).toBe('invalid-input');
-    const forgedArtifact = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts: [{ ...artifacts[0]!, candidateDigest: digest('f') }, artifacts[1]!, artifacts[2]!], critiquePort: port });
+    const forgedBriefLineage = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs({ ...value, candidates: [{ ...candidates[0]!, briefDigest: digest('f') }, candidates[1]!, candidates[2]!] }, ledger, port) });
+    expect(forgedBriefLineage.code).toBe('invalid-input');
+    const forgedRationale = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs({ ...value, directions: [{ ...directions![0]!, direction: { ...directions![0]!.direction, rationale: 'Invented direction rationale.' } }, directions![1]!, directions![2]!] }, ledger, port) });
+    expect(forgedRationale.code).toBe('invalid-input');
+    const forgedArtifact = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs({ ...value, artifacts: [{ ...artifacts[0]!, candidateDigest: digest('f') }, artifacts[1]!, artifacts[2]!] }, ledger, port) });
     expect(forgedArtifact.code).toBe('invalid-input');
-    const staleArtifact = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts: [{ ...artifacts[0]!, source: { ...source, sourceRevision: source.sourceRevision + 1 } }, artifacts[1]!, artifacts[2]!], critiquePort: port });
+    const staleArtifact = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs({ ...value, artifacts: [{ ...artifacts[0]!, source: { ...source, sourceRevision: source.sourceRevision + 1 } }, artifacts[1]!, artifacts[2]!] }, ledger, port) });
     expect(staleArtifact.code).toBe('invalid-input'); expect(calls).toBe(0);
   });
 
   it('keeps only actually supplied recognised evidence and cancels a hung port', async () => {
-    const { directions, candidates, artifacts } = await fixture(); const controller = new AbortController(); const ledger = openCreativeCouncilSessionLedgerV1(digest('d'));
-    const hung = runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts, signal: controller.signal, critiquePort: { async critique(input) { setTimeout(() => controller.abort(), 0); return new Promise((resolve) => input.signal.addEventListener('abort', () => resolve(null), { once: true })); } } });
+    const value = await fixture(); const { directions, candidates } = value; const controller = new AbortController(); const ledger = await ledgerFor(value.session, candidates);
+    const hung = runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, { async critique(input) { setTimeout(() => controller.abort(), 0); return new Promise((resolve) => input.signal.addEventListener('abort', () => resolve(null), { once: true })); } }), signal: controller.signal });
     await expect(hung).resolves.toMatchObject({ code: 'cancelled' });
-    const evidenceLedger = openCreativeCouncilSessionLedgerV1(digest('e'));
-    const result = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger: evidenceLedger, brief, directions: directions!, candidates, artifacts, critiquePort: { async critique(input) { return critique(input, 'support', ['fabricated', 'brief.constraints']); } } });
+    const evidenceLedger = await ledgerFor(value.session, candidates);
+    const result = await runCreativeCouncilCritiqueRoundV1({ round: 2, ...reviewArgs(value, evidenceLedger, { async critique(input) { return critique(input, 'support', ['fabricated', 'brief.constraints']); } }) });
     expect(result.critiques[0]?.evidence).toEqual(['brief.constraints']);
-    const fabricatedLedger = openCreativeCouncilSessionLedgerV1(digest('9'));
-    const fabricated = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger: fabricatedLedger, brief, directions: directions!, candidates, artifacts, critiquePort: { async critique(input) { return critique(input, 'support', ['fabricated']); } } });
-    expect(fabricated.critiques[0]?.evidence).toEqual([]);
+    expect(result.critiques[0]?.evidence).toEqual(['brief.constraints']);
   });
 
   it('does not fake ranks for neutral/equal evidence and blockers cannot be drowned by supports', async () => {
