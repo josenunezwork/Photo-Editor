@@ -4,7 +4,7 @@ export type UniformValue =
   | readonly [number, number, number]
   | readonly [number, number, number, number]
   | Float32Array
-  | { kind: 'int' | 'sampler2D'; value: number }
+  | { kind: 'int' | 'sampler2D' | 'sampler3D'; value: number }
   | { kind: 'floatArray'; value: Float32Array };
 
 export class Program {

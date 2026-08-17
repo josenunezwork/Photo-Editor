@@ -7,6 +7,7 @@ import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { DOCUMENT_LUT_MAX_SIZE, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
@@ -42,6 +43,7 @@ const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
 const SAVED_SELECTION_ASSET_PREFIX = 'selections/';
+const LUT_ASSET_PREFIX = 'luts/';
 
 export interface GimpshopLayerManifest extends Layer {
   rasterAsset: string | null;
@@ -73,6 +75,16 @@ export interface GimpshopSavedSelectionManifest {
   asset: string;
 }
 
+export interface GimpshopLutAssetManifest {
+  id: string;
+  digest: string;
+  title: string | null;
+  size: number;
+  domainMin: [number, number, number];
+  domainMax: [number, number, number];
+  asset: string;
+}
+
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
   version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION;
@@ -99,6 +111,7 @@ export interface GimpshopManifest {
      * selections existed load byte-identically with no version bump.
      */
     savedSelections: GimpshopSavedSelectionManifest[];
+    lutAssets?: GimpshopLutAssetManifest[];
     colorSettings: DocumentColorSettings;
     embeddedColorProfileAsset: string | null;
     /**
@@ -230,6 +243,21 @@ export async function createGimpshopArchive({
     });
   }
 
+  const lutAssets: GimpshopLutAssetManifest[] = [];
+  for (const asset of Object.values(document.lutAssets)) {
+    const lutPath = LUT_ASSET_PREFIX + asset.digest.slice('sha256:'.length) + '.f32';
+    files[lutPath] = new Uint8Array(asset.data.buffer.slice(asset.data.byteOffset, asset.data.byteOffset + asset.data.byteLength));
+    lutAssets.push({
+      id: asset.id,
+      digest: asset.digest,
+      title: asset.title,
+      size: asset.size,
+      domainMin: [...asset.domainMin] as [number, number, number],
+      domainMax: [...asset.domainMax] as [number, number, number],
+      asset: lutPath,
+    });
+  }
+
   const compositeAsset = compositePixels ? 'composite.png' : null;
 
   if (compositePixels && compositeAsset) {
@@ -264,6 +292,7 @@ export async function createGimpshopArchive({
       revision: document.revision,
       selection,
       savedSelections: savedSelectionManifests,
+      ...(lutAssets.length > 0 ? { lutAssets } : {}),
       colorSettings,
       embeddedColorProfileAsset,
       compositeAsset,
@@ -318,6 +347,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     ? colorSettingsWithEmbeddedByteLength(manifest.document.colorSettings, embeddedColorProfile.byteLength)
     : manifest.document.colorSettings;
   const layers = manifest.layers.map(layerManifestToLayer);
+  const lutAssets = await decodeLutAssets(manifest.document.lutAssets ?? [], files);
   const document = createDocument({
     id: manifest.document.id,
     name: manifest.document.name,
@@ -330,6 +360,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     annotations: manifest.document.annotations ?? [],
     layers,
     activeLayerId: manifest.document.activeLayerId,
+    lutAssets,
   });
 
   return {
@@ -344,6 +375,29 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     compositeAsset: manifest.document.compositeAsset,
     savedSelections: decodeSavedSelections(manifest.document.savedSelections, files),
   };
+}
+
+/** Invalid binary entries are intentionally dropped. Referencing nodes become
+ * deterministic identity passes instead of corrupting the rest of a project. */
+async function decodeLutAssets(manifests: readonly GimpshopLutAssetManifest[], files: Record<string, Uint8Array>): Promise<Record<string, LutAsset>> {
+  const assets: Record<string, LutAsset> = {};
+  for (const entry of manifests) {
+    const bytes = files[entry.asset];
+    const expectedBytes = entry.size ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT;
+    if (!bytes || bytes.byteLength !== expectedBytes || bytes.byteOffset % Float32Array.BYTES_PER_ELEMENT !== 0) continue;
+    const raw = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const data = new Float32Array(raw);
+    if (Array.from(data).some((value) => !Number.isFinite(value))) continue;
+    try {
+      if (await lutPayloadDigest(data) !== entry.digest) continue;
+    } catch {
+      // Keep the document readable if secure digest support is unavailable;
+      // the unresolved node is a safe identity pass.
+      continue;
+    }
+    assets[entry.id] = Object.freeze({ ...entry, data });
+  }
+  return assets;
 }
 
 function decodeSavedSelections(
@@ -451,6 +505,7 @@ function parseManifest(value: unknown): GimpshopManifest {
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
       selection: parseSelectionManifest(documentRecord.selection),
       savedSelections: parseSavedSelectionManifests(documentRecord.savedSelections),
+      lutAssets: parseLutAssetManifests(documentRecord.lutAssets),
       colorSettings: normalizeDocumentColorSettings(documentRecord.colorSettings),
       embeddedColorProfileAsset: nullableString(documentRecord.embeddedColorProfileAsset),
       compositeAsset: nullableString(documentRecord.compositeAsset),
@@ -458,6 +513,28 @@ function parseManifest(value: unknown): GimpshopManifest {
     viewport: parseViewport(manifest.viewport),
     layers,
   };
+}
+
+function parseLutAssetManifests(value: unknown): GimpshopLutAssetManifest[] {
+  if (!Array.isArray(value)) return [];
+  const assets: GimpshopLutAssetManifest[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || seen.has(entry.id) || typeof entry.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(entry.digest)) continue;
+    const size = entry.size;
+    const asset = entry.asset;
+    const min = numericTriple(entry.domainMin);
+    const max = numericTriple(entry.domainMax);
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 2 || size > DOCUMENT_LUT_MAX_SIZE || typeof asset !== 'string' || !asset.startsWith(LUT_ASSET_PREFIX) || !min || !max || min.some((item, index) => item >= max[index]!)) continue;
+    seen.add(entry.id);
+    assets.push({ id: entry.id, digest: entry.digest, title: typeof entry.title === 'string' ? entry.title : null, size, domainMin: min, domainMax: max, asset });
+  }
+  return assets;
+}
+
+function numericTriple(value: unknown): [number, number, number] | null {
+  if (!Array.isArray(value) || value.length !== 3 || value.some((item) => typeof item !== 'number' || !Number.isFinite(item))) return null;
+  return [value[0]!, value[1]!, value[2]!];
 }
 
 export function parseGuides(value: unknown, width: number, height: number): Guide[] {

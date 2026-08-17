@@ -1,4 +1,5 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { DocumentLutAssets, LutAsset } from '@/model/LutAsset';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 import { linearToSrgbChannel } from '@/lib/color';
 import { sampleGradientStops } from '@/tools/paint/gradient';
@@ -9,6 +10,7 @@ import { Framebuffer } from '../gl/framebuffer';
 import { Program } from '../gl/program';
 import { FullscreenQuad } from '../gl/quad';
 import { Texture } from '../gl/texture';
+import { Texture3D } from '../gl/texture3d';
 import { fullscreenVertexShader } from '../shaders/common';
 import {
   booleanParam,
@@ -29,7 +31,7 @@ import { gaussianPyramidPlan } from './gaussianPyramid';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
 import { boxBlurFragmentShader, clarityFragmentShader, gaussianFragmentShader, highPassFragmentShader, motionBlurFragmentShader, radialBlurFragmentShader, tiltShiftCompositeFragmentShader, unsharpFragmentShader } from '../shaders/ops/blur';
-import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '../shaders/ops/color';
+import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '../shaders/ops/color';
 import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader, glowCompositeFragmentShader, selectionClipFragmentShader, upsampleFragmentShader } from '../shaders/ops/composite';
 import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorrectionFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '../shaders/ops/distort';
 import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '../shaders/ops/noise';
@@ -50,6 +52,11 @@ interface LutCacheEntry {
   kind: 'curve' | 'gradient-ramp';
   key: string;
   texture: Texture;
+}
+
+interface Lut3dCacheEntry {
+  key: string;
+  texture: Texture3D;
 }
 
 export interface EffectResult {
@@ -80,6 +87,8 @@ export class OpExecutor {
   private readonly lutCache = new Map<string, LutCacheEntry>();
   /** Per-node Curve/Gradient LUTs are tiny but may be produced by long edit sessions. */
   private static readonly MAX_RETAINED_LUTS = 128;
+  private readonly lut3dCache = new Map<string, Lut3dCacheEntry>();
+  private lutAssets: DocumentLutAssets = {};
   /** Reused column-major upload buffer for the optional quad clip homography. */
   private readonly homographyScratch = new Float32Array(9);
 
@@ -88,6 +97,11 @@ export class OpExecutor {
     this.formats = formats;
     this.pool = pool;
     this.quad = quad;
+  }
+
+  /** Called by the compositor for each document render; no global asset registry exists. */
+  setDocumentLutAssets(assets: DocumentLutAssets): void {
+    this.lutAssets = assets;
   }
 
   applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number | string, selectionClip: SelectionClip | null = null): Texture {
@@ -332,6 +346,11 @@ export class OpExecutor {
 
     this.lutCache.clear();
 
+    for (const entry of this.lut3dCache.values()) {
+      entry.texture.destroy();
+    }
+    this.lut3dCache.clear();
+
     for (const program of this.programs.values()) {
       program.destroy();
     }
@@ -421,6 +440,8 @@ export class OpExecutor {
         return this.applyDistort(node, source, width, height, 'polar-coords', polarFragmentShader);
       case 'gradient-map':
         return this.applyGradientMap(node, source, width, height);
+      case '3d-lut':
+        return this.apply3dLut(node, source, width, height);
       case 'tritone':
         return this.applyTritone(node, source, width, height);
       case 'sepia':
@@ -1640,6 +1661,36 @@ export class OpExecutor {
       this.lutCache.delete(oldest[0]);
       oldest[1].texture.destroy();
     }
+  }
+
+  private apply3dLut(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const assetId = stringParam(node, 'assetId', '');
+    const digest = stringParam(node, 'digest', '');
+    const asset = this.lutAssets[assetId];
+    // A stale/missing/corrupt reference is deliberately an identity pass. It
+    // must not guess a replacement color grade or make the document unloadable.
+    if (!asset || asset.digest !== digest) return this.copyToTemp(source, width, height);
+    const target = this.pool.acquire(width, height);
+    const program = this.program('3d-lut', lut3dFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    this.lut3d(asset).bind(1);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uLut', { kind: 'sampler3D', value: 1 });
+    program.setUniform('uDomainMin', asset.domainMin);
+    program.setUniform('uDomainMax', asset.domainMax);
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private lut3d(asset: LutAsset): Texture3D {
+    const cached = this.lut3dCache.get(asset.id);
+    if (cached?.key === asset.digest) return cached.texture;
+    cached?.texture.destroy();
+    const texture = new Texture3D(this.gl, asset.size, asset.data);
+    this.lut3dCache.set(asset.id, { key: asset.digest, texture });
+    return texture;
   }
 
   private createFramebuffer(width: number, height: number): Framebuffer {

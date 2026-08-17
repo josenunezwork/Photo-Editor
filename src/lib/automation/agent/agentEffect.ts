@@ -35,10 +35,14 @@ function supportsParam(spec: ParamSpec): boolean {
 
 /** Registry-derived, frozen public ops: complex maps and procedural hidden seeds stay local. */
 export const AGENT_EFFECT_OPS_V1 = Object.freeze(OP_DEFINITIONS
+  // 3D LUT payloads are local binary assets selected through a browser picker;
+  // a model must never name, upload, or fabricate that asset reference.
   // Gradient Map is a local-authored ramp. The agent may still add, toggle,
   // remove, or set node opacity for the default node; its `gradient` payload
   // remains deliberately unparsable by the generic scalar grammar below.
-  .filter((definition) => !opUsesSeed(definition) && (definition.type === 'gradient-map' || definition.params.every(supportsParam)))
+  .filter((definition) => definition.type !== '3d-lut'
+    && !opUsesSeed(definition)
+    && (definition.type === 'gradient-map' || definition.params.every(supportsParam)))
   .map((definition) => definition.type)) as readonly AdjustmentOpType[];
 export type AgentEffectOpV1 = typeof AGENT_EFFECT_OPS_V1[number];
 const SUPPORTED = new Set<string>(AGENT_EFFECT_OPS_V1);

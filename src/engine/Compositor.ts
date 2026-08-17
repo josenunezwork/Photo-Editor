@@ -835,6 +835,7 @@ export class Compositor {
   }
 
   private compositeVariant(document: Document, variant: CompositeVariant): Framebuffer {
+    this.ops.setDocumentLutAssets(document.lutAssets);
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
 
