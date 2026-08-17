@@ -3,15 +3,16 @@ import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson, readExactDataRecord, type
 import { digestCreativeStudioArtifactV1, parseCreativeStudioSessionV1, parseDesignCandidateArtifactV1, parseDesignCandidateSpecV1, parseStudioDecisionV1, parseStudioReceiptV1, type CreativeStudioSessionV1, type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type StudioDecisionV1, type StudioDigest, type StudioPublicationCommitTokenV1, type StudioPublicationWitnessTokenV1, type StudioPublishPortV1, type StudioRuntimeSourceBindingV1, type StudioRuntimeSourceV1, type StudioSourceBindingV1 } from './contracts';
 
 export const STUDIO_PUBLICATION_ACTIVATION_V1 = 'studio-publication-activation-v1' as const;
-export interface StudioMonotonicClockV1 { now(): number; }
+/** Opaque clock registered by the Studio host; a plain `{ now() {} }` is rejected. */
+export interface StudioMonotonicClockV1 { readonly __studioMonotonicClock: unique symbol; }
 export interface StudioPublicationActivationV1 { readonly version: typeof STUDIO_PUBLICATION_ACTIVATION_V1; readonly kind: 'studio-publication-activation'; readonly source: StudioSourceBindingV1; readonly generation: number; readonly briefDigest: StudioDigest; readonly candidateDigest: StudioDigest; readonly previewDigest: StudioDigest; readonly decisionDigest: StudioDigest; readonly expiresAtMs: number; readonly digest: Sha256Hex; }
 export interface StudioReviewedSelectionTokenV1 { readonly __studioReviewedSelectionToken: unique symbol; }
 export interface StudioPublicationActivationTokenV1 { readonly __studioPublicationActivationToken: unique symbol; }
 interface Reviewed { readonly runtime: StudioRuntimeSourceBindingV1; readonly session: CreativeStudioSessionV1; readonly decision: StudioDecisionV1; readonly decisionDigest: StudioDigest; readonly candidate: DesignCandidateSpecV1; readonly artifact: DesignCandidateArtifactV1; used: boolean; }
 interface Active extends Reviewed { readonly activation: StudioPublicationActivationV1; readonly clock: StudioMonotonicClockV1; used: boolean; }
-interface Commit { readonly active: Active; used: boolean; }
-interface Witness { readonly commit: Commit; readonly receipt: NonNullable<ReturnType<typeof parseStudioReceiptV1>>; readonly receiptDigest: StudioDigest; used: boolean; }
-const selections = new WeakMap<object, Reviewed>(); const active = new WeakMap<object, Active>(); const commits = new WeakMap<object, Commit>(); const witnesses = new WeakMap<object, Witness>();
+interface Commit { readonly active: Active; state: 'offered' | 'claimed' | 'witnessed' | 'revoked'; }
+interface Witness { readonly commit: Commit; readonly receipt: NonNullable<ReturnType<typeof parseStudioReceiptV1>>; readonly receiptDigest: StudioDigest; accepted: boolean; used: boolean; }
+const selections = new WeakMap<object, Reviewed>(); const active = new WeakMap<object, Active>(); const commits = new WeakMap<object, Commit>(); const witnesses = new WeakMap<object, Witness>(); const clocks = new WeakMap<object, { readonly read: () => number; last: number }>();
 const issuedChoices = new WeakMap<object, Set<string>>(); const DIGEST = /^[a-f0-9]{64}$/u;
 const digest = (value: unknown): value is StudioDigest => typeof value === 'string' && DIGEST.test(value);
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
@@ -19,6 +20,8 @@ const sameSource = (left: StudioSourceBindingV1, right: StudioSourceBindingV1) =
 const sameRuntime = (left: StudioRuntimeSourceV1 | null, right: StudioRuntimeSourceV1) => left !== null && left.sourceObject === right.sourceObject && sameSource(left.source, right.source) && left.generation === right.generation;
 const unsigned = (value: Omit<StudioPublicationActivationV1, 'digest' | 'version' | 'kind'>) => ({ ...value, version: STUDIO_PUBLICATION_ACTIVATION_V1, kind: 'studio-publication-activation' as const });
 const choiceKey = (session: CreativeStudioSessionV1, candidate: StudioDigest) => `${session.generation}:${candidate}`;
+export function createStudioMonotonicClockV1(read: () => number = () => globalThis.performance.now()): StudioMonotonicClockV1 { const token = Object.freeze({}) as StudioMonotonicClockV1; clocks.set(token, { read, last: -1 }); return token; }
+function clockNow(clock: StudioMonotonicClockV1): number | null { const state = clocks.get(clock); if (!state) return null; let now: unknown; try { now = state.read(); } catch { return null; } if (!finite(now) || now < state.last) return null; state.last = now; return now; }
 
 /** The caller's human-selection event may mint at most one preview choice per session candidate. */
 export async function mintStudioReviewedSelectionV1(input: Readonly<{ runtime: StudioRuntimeSourceBindingV1; session: CreativeStudioSessionV1; decision: StudioDecisionV1; candidate: DesignCandidateSpecV1; artifact: DesignCandidateArtifactV1 }>): Promise<StudioReviewedSelectionTokenV1 | null> {
@@ -33,12 +36,12 @@ export async function mintStudioReviewedSelectionV1(input: Readonly<{ runtime: S
 
 /** Consumes human preview choice before any asynchronous activation work. */
 export async function createStudioPublicationActivationV1(input: Readonly<{ reviewedSelection: StudioReviewedSelectionTokenV1; clock: StudioMonotonicClockV1; lifetimeMs: number }>): Promise<Readonly<{ activation: StudioPublicationActivationV1; token: StudioPublicationActivationTokenV1 }> | null> {
-  const choice = selections.get(input.reviewedSelection); const now = input.clock.now();
+  const choice = selections.get(input.reviewedSelection); const now = clockNow(input.clock);
   if (!choice || choice.used || !finite(now) || !Number.isSafeInteger(input.lifetimeMs) || input.lifetimeMs < 1 || input.lifetimeMs > 15 * 60_000 || !sameRuntime(choice.runtime.readCurrentSource(), choice.runtime)) return null;
   choice.used = true;
   const base = unsigned({ source: choice.session.source, generation: choice.session.generation, briefDigest: choice.session.briefDigest, candidateDigest: choice.artifact.candidateDigest, previewDigest: choice.artifact.previewDigest, decisionDigest: choice.decisionDigest, expiresAtMs: now + input.lifetimeMs });
   const activation = Object.freeze({ ...base, digest: await digestCanonicalJson(base, AUTOMATION_CORE_BUDGETS.parser, { domain: STUDIO_PUBLICATION_ACTIVATION_V1 }) });
-  if (!sameRuntime(choice.runtime.readCurrentSource(), choice.runtime)) return null;
+  if (clockNow(input.clock) === null || !sameRuntime(choice.runtime.readCurrentSource(), choice.runtime)) return null;
   const token = Object.freeze({}) as StudioPublicationActivationTokenV1; active.set(token, { ...choice, activation, clock: input.clock, used: false }); return Object.freeze({ activation, token });
 }
 
@@ -51,34 +54,39 @@ export function parseStudioPublicationActivationV1(value: unknown): StudioPublic
 export async function verifyStudioPublicationActivationV1(value: unknown): Promise<StudioPublicationActivationV1 | null> { const parsed = parseStudioPublicationActivationV1(value); if (!parsed) return null; const { digest: _digest, version: _version, kind: _kind, ...payload } = parsed; return (await digestCanonicalJson(unsigned(payload), AUTOMATION_CORE_BUDGETS.parser, { domain: STUDIO_PUBLICATION_ACTIVATION_V1 })) === parsed.digest ? parsed : null; }
 
 /** Trusted adapters call this synchronously immediately before their mutation. */
-export function isStudioPublicationCommitCurrentV1(token: StudioPublicationCommitTokenV1): boolean { const commit = commits.get(token); return Boolean(commit && !commit.used && sameRuntime(commit.active.runtime.readCurrentSource(), commit.active.runtime)); }
+/** Atomically claims a commit exactly once; adapters must call this immediately before mutation. */
+export function claimStudioPublicationCommitV1(token: StudioPublicationCommitTokenV1): boolean { const commit = commits.get(token); if (!commit || commit.state !== 'offered' || !sameRuntime(commit.active.runtime.readCurrentSource(), commit.active.runtime)) return false; commit.state = 'claimed'; return true; }
+/** Compatibility predicate is deliberately a claim, never a retained capability check. */
+export const isStudioPublicationCommitCurrentV1 = claimStudioPublicationCommitV1;
 /** Trusted adapters may mint a witness only after creation and store registration. */
 export async function mintStudioPublicationWitnessV1(input: Readonly<{ commit: StudioPublicationCommitTokenV1; sourceObject: object; source: StudioSourceBindingV1; generation: number; newDocumentObject: object; newDocumentRevision: number; newDocumentDirty: true; newDocumentSaved: false; newDocumentEditable: true; documentRegistered: true; receipt: unknown }>): Promise<StudioPublicationWitnessTokenV1 | null> {
   const commit = commits.get(input.commit); const receipt = parseStudioReceiptV1(input.receipt);
-  if (!commit || commit.used || !sameRuntime(commit.active.runtime.readCurrentSource(), commit.active.runtime) || input.sourceObject !== commit.active.runtime.sourceObject || !sameSource(input.source, commit.active.runtime.source) || input.generation !== commit.active.runtime.generation || input.newDocumentObject === input.sourceObject || !Number.isSafeInteger(input.newDocumentRevision) || input.newDocumentRevision < 0 || input.newDocumentDirty !== true || input.newDocumentSaved !== false || input.newDocumentEditable !== true || input.documentRegistered !== true || !receipt || receipt.outcome !== 'published' || receipt.briefDigest !== commit.active.session.briefDigest || !sameSource(receipt.source, commit.active.session.source) || receipt.candidateDigest !== commit.active.artifact.candidateDigest || receipt.previewDigest !== commit.active.artifact.previewDigest || receipt.decisionDigest !== commit.active.decisionDigest) return null;
-  commit.used = true; const receiptDigest = await digestCreativeStudioArtifactV1(receipt); if (!sameRuntime(commit.active.runtime.readCurrentSource(), commit.active.runtime)) return null;
-  const token = Object.freeze({}) as StudioPublicationWitnessTokenV1; witnesses.set(token, { commit, receipt, receiptDigest, used: false }); return token;
+  if (!commit || commit.state !== 'claimed' || !sameRuntime(commit.active.runtime.readCurrentSource(), commit.active.runtime) || input.sourceObject !== commit.active.runtime.sourceObject || !sameSource(input.source, commit.active.runtime.source) || input.generation !== commit.active.runtime.generation || input.newDocumentObject === input.sourceObject || !Number.isSafeInteger(input.newDocumentRevision) || input.newDocumentRevision < 0 || input.newDocumentDirty !== true || input.newDocumentSaved !== false || input.newDocumentEditable !== true || input.documentRegistered !== true || !receipt || receipt.outcome !== 'published' || receipt.briefDigest !== commit.active.session.briefDigest || !sameSource(receipt.source, commit.active.session.source) || receipt.candidateDigest !== commit.active.artifact.candidateDigest || receipt.previewDigest !== commit.active.artifact.previewDigest || receipt.decisionDigest !== commit.active.decisionDigest) return null;
+  commit.state = 'witnessed'; const receiptDigest = await digestCreativeStudioArtifactV1(receipt); if (!sameRuntime(commit.active.runtime.readCurrentSource(), commit.active.runtime)) { commit.state = 'revoked'; return null; }
+  const token = Object.freeze({}) as StudioPublicationWitnessTokenV1; witnesses.set(token, { commit, receipt, receiptDigest, accepted: false, used: false }); return token;
 }
 
 export async function consumeStudioPublicationActivationV1(input: Readonly<{ token: StudioPublicationActivationTokenV1; activation: StudioPublicationActivationV1; publish: StudioPublishPortV1 }>): Promise<Readonly<{ code: 'published'; receipt: NonNullable<ReturnType<typeof parseStudioReceiptV1>>; witness: StudioPublicationWitnessTokenV1 }> | Readonly<{ code: 'activation-invalid' | 'activation-used' | 'activation-expired' | 'source-stale' | 'publish-failed' }>> {
   const capability = active.get(input.token); if (!capability) return Object.freeze({ code: 'activation-invalid' }); if (capability.used) return Object.freeze({ code: 'activation-used' });
-  capability.used = true; const now = capability.clock.now();
+  capability.used = true; const now = clockNow(capability.clock);
   if (!finite(now) || now >= capability.activation.expiresAtMs) return Object.freeze({ code: 'activation-expired' }); if (!sameRuntime(capability.runtime.readCurrentSource(), capability.runtime)) return Object.freeze({ code: 'source-stale' });
   const verified = await verifyStudioPublicationActivationV1(input.activation);
   if (!verified || verified.digest !== capability.activation.digest) return Object.freeze({ code: 'activation-invalid' });
+  const afterVerify = clockNow(capability.clock); if (afterVerify === null || afterVerify >= capability.activation.expiresAtMs) return Object.freeze({ code: 'activation-expired' });
   if (!sameRuntime(capability.runtime.readCurrentSource(), capability.runtime)) return Object.freeze({ code: 'source-stale' });
-  const commit = Object.freeze({}) as StudioPublicationCommitTokenV1; commits.set(commit, { active: capability, used: false });
+  const commit = Object.freeze({}) as StudioPublicationCommitTokenV1; const commitState: Commit = { active: capability, state: 'offered' }; commits.set(commit, commitState);
   try {
     const witness = await input.publish.publishAsNewEditableDocument({ candidate: capability.candidate, artifact: capability.artifact, activationDigest: verified.digest, expectedSource: capability.runtime, commit });
     const result = witness && witnesses.get(witness);
-    if (!result || result.commit.active !== capability || !sameRuntime(capability.runtime.readCurrentSource(), capability.runtime)) return Object.freeze({ code: 'publish-failed' });
+    const afterPublish = clockNow(capability.clock); if (!result || result.commit.active !== capability || afterPublish === null || afterPublish >= capability.activation.expiresAtMs || !sameRuntime(capability.runtime.readCurrentSource(), capability.runtime)) { commitState.state = 'revoked'; if (result) result.accepted = false; return Object.freeze({ code: 'publish-failed' }); }
+    result.accepted = true; commitState.state = 'revoked';
     return Object.freeze({ code: 'published', receipt: result.receipt, witness });
   } catch { return Object.freeze({ code: 'publish-failed' }); }
 }
 
 /** Only this module can promote a checked private witness into a published session. */
 export function completeStudioPublicationSessionV1(session: CreativeStudioSessionV1, witness: StudioPublicationWitnessTokenV1): CreativeStudioSessionV1 | null {
-  const parsed = parseCreativeStudioSessionV1(session); const evidence = witnesses.get(witness); if (!parsed || !evidence || evidence.used || parsed.phase !== 'selected') return null;
+  const parsed = parseCreativeStudioSessionV1(session); const evidence = witnesses.get(witness); if (!parsed || !evidence || !evidence.accepted || evidence.used || parsed.phase !== 'selected') return null;
   const receipt = evidence.receipt; if (parsed.briefDigest !== receipt.briefDigest || !sameSource(parsed.source, receipt.source) || parsed.selectedCandidateDigest !== receipt.candidateDigest || evidence.commit.active.session.generation !== parsed.generation) return null;
   evidence.used = true;
   return parseCreativeStudioSessionV1({ ...parsed, phase: 'published', publishedReceiptDigest: evidence.receiptDigest });

@@ -9,7 +9,7 @@ import {
   parseReferenceBoardV1,
   transitionCreativeStudioSessionV1,
 } from './contracts';
-import { completeStudioPublicationSessionV1, consumeStudioPublicationActivationV1, createStudioPublicationActivationV1, isStudioPublicationCommitCurrentV1, mintStudioPublicationWitnessV1, mintStudioReviewedSelectionV1, parseStudioPublicationActivationV1, verifyStudioPublicationActivationV1 } from './publicationActivation';
+import { completeStudioPublicationSessionV1, consumeStudioPublicationActivationV1, createStudioMonotonicClockV1, createStudioPublicationActivationV1, isStudioPublicationCommitCurrentV1, mintStudioPublicationWitnessV1, mintStudioReviewedSelectionV1, parseStudioPublicationActivationV1, verifyStudioPublicationActivationV1 } from './publicationActivation';
 
 const digest = (letter: string) => letter.repeat(64);
 const source = { sourceDigest: digest('a'), sourceRevision: 4 } as const;
@@ -21,7 +21,8 @@ const candidate = {
   version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest: digest('b'), brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: digest('d'), canvasWidth: 1200, canvasHeight: 1500,
   elements: [{ role: 'headline', x: 60, y: 72, width: 900, height: 180, textSource: 'brief-objective', palette: 'neutral-light', emphasis: 'strong', preset: 'editorial' }],
 } as const;
-const clock = { value: 1_000, now() { return this.value; } };
+let clockValue = 1_000;
+const clock = createStudioMonotonicClockV1(() => clockValue);
 
 describe('Creative Studio V1 contracts', () => {
   it('strictly parses detached data-only artifacts and canonicalizes key order', async () => {
@@ -83,7 +84,7 @@ describe('Creative Studio V1 contracts', () => {
   it('requires an in-memory reviewed selection and a checked new-document witness', async () => {
     const { artifact, selection, runtime, session } = await reviewedFixture();
     expect(selection).not.toBeNull();
-    clock.value = 1_000; const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 60_000 });
+    clockValue = 1_000; const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 60_000 });
     expect(created).not.toBeNull();
     expect(await verifyStudioPublicationActivationV1(created!.activation)).toEqual(created!.activation);
     expect(parseStudioPublicationActivationV1({ ...created!.activation, localHandle: {} })).toBeNull();
@@ -103,12 +104,12 @@ describe('Creative Studio V1 contracts', () => {
 
   it('fails closed for stale source, expiry, tampering, or candidate/preview drift', async () => {
     const { selection } = await reviewedFixture();
-    clock.value = 1_000; const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 1 });
+    clockValue = 1_000; const created = await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 1 });
     const publish = { publishAsNewEditableDocument: async () => null };
     await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: { ...created!.activation, previewDigest: digest('0') }, publish })).resolves.toEqual({ code: 'activation-invalid' });
     await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish })).resolves.toEqual({ code: 'activation-used' });
     expect(await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 1 })).toBeNull();
-    const expiryFixture = await reviewedFixture(); const expired = await createStudioPublicationActivationV1({ reviewedSelection: expiryFixture.selection!, clock, lifetimeMs: 1 }); clock.value = 1_001;
+    const expiryFixture = await reviewedFixture(); const expired = await createStudioPublicationActivationV1({ reviewedSelection: expiryFixture.selection!, clock, lifetimeMs: 1 }); clockValue = 1_001;
     await expect(consumeStudioPublicationActivationV1({ token: expired!.token, activation: expired!.activation, publish })).resolves.toEqual({ code: 'activation-expired' });
   });
 
@@ -120,7 +121,7 @@ describe('Creative Studio V1 contracts', () => {
     const selection = await mintStudioReviewedSelectionV1({ runtime: staleRuntime, session, decision, candidate, artifact });
     live = { sourceObject: {}, source, generation: 8 };
     expect(await createStudioPublicationActivationV1({ reviewedSelection: selection!, clock, lifetimeMs: 1 })).toBeNull();
-    const fresh = await reviewedFixture(); clock.value = 1; const created = await createStudioPublicationActivationV1({ reviewedSelection: fresh.selection!, clock, lifetimeMs: 60_000 });
+    const fresh = await reviewedFixture(); clockValue = 2_000; const created = await createStudioPublicationActivationV1({ reviewedSelection: fresh.selection!, clock, lifetimeMs: 60_000 });
     const arbitrary = { publishAsNewEditableDocument: async () => ({} as never) };
     await expect(consumeStudioPublicationActivationV1({ token: created!.token, activation: created!.activation, publish: arbitrary })).resolves.toEqual({ code: 'publish-failed' });
   });
@@ -137,7 +138,7 @@ describe('Creative Studio V1 contracts', () => {
   });
 
   it('consumes an activation before an asynchronous port can reenter', async () => {
-    const fixture = await reviewedFixture(); clock.value = 50;
+    const fixture = await reviewedFixture(); clockValue = 3_000;
     const created = await createStudioPublicationActivationV1({ reviewedSelection: fixture.selection!, clock, lifetimeMs: 60_000 });
     let resolvePort: ((value: null) => void) | null = null; let enteredResolve: (() => void) | null = null; const entered = new Promise<void>((resolve) => { enteredResolve = resolve; }); let calls = 0;
     const publish = { publishAsNewEditableDocument: async () => { calls += 1; enteredResolve!(); return new Promise<null>((resolve) => { resolvePort = resolve; }); } };
