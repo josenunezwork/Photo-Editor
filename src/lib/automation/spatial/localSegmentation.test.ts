@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   LOCAL_SEGMENTATION_MODEL,
   consumeLocalSegmentationAcceptanceToken,
+  consumeAcceptedLocalSegmentationBackgroundAuthority,
   createAspectFitPreprocess,
   createLocalSegmentationCandidate,
+  createLocalSegmentationSelectionCandidate,
   localSegmentationBackgroundInversionAllowed,
   mintLocalSegmentationAcceptanceToken,
+  mintLocalSegmentationSelectionAcceptanceToken,
   preprocessRgba8ForLocalSegmentation,
   readLocalSegmentationCandidateAlpha8,
   readAcceptedLocalSegmentationAlpha8,
@@ -66,6 +69,23 @@ describe('local segmentation candidate core', () => {
   it('rejects a Background candidate whose stored subject is exactly half, before GPU preview', async () => {
     const { source } = await candidate(); const rgba = new Uint8Array([100, 100, 220, 255, 90, 90, 90, 255]);
     await expect(createLocalSegmentationCandidate({ binding: source, kind: 'background', threshold: 0.55, backend: 'wasm', preprocess: createAspectFitPreprocess(2, 1), logits: logitsForLeftSubject(), rgba })).rejects.toThrow('must leave more than half');
+  });
+
+  it('keeps a full-coverage reviewed selection structurally outside the treatment authority lane', async () => {
+    const source = binding(); const rgba = new Uint8Array([100, 100, 220, 255, 90, 90, 90, 255]);
+    const logits = new Float32Array(256 * 256 * 6);
+    for (let index = 0; index < logits.length; index += 6) { logits[index] = 0; logits[index + 1] = 12; }
+    const selection = await createLocalSegmentationSelectionCandidate({ binding: source, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess: createAspectFitPreprocess(2, 1), logits, rgba });
+    expect(mintLocalSegmentationAcceptanceToken(selection as unknown as Parameters<typeof mintLocalSegmentationAcceptanceToken>[0], source)).toBeNull();
+    const selectionToken = mintLocalSegmentationSelectionAcceptanceToken(selection, source);
+    expect(selectionToken).not.toBeNull();
+    expect(await consumeLocalSegmentationAcceptanceToken(selectionToken!, selection as unknown as Parameters<typeof consumeLocalSegmentationAcceptanceToken>[1], source)).toBeNull();
+    expect(await consumeAcceptedLocalSegmentationBackgroundAuthority({
+      accepted: selection,
+      phase: 'commit', source: source.source, document: source.document, documentId: source.documentId,
+      sourceDigest: source.sourceDigest, candidateRevision: source.revision, candidateGeneration: source.generation,
+      width: source.width, height: source.height, acceptedProvenanceDigest: 'a'.repeat(64), alpha8: new Uint8Array([255, 255]),
+    })).toBe(false);
   });
 
   it('treats every non-background class as subject, not hair alone', async () => {

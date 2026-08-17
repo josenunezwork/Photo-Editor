@@ -4,7 +4,6 @@ import { Dialog } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import {
   consumeLocalSegmentationSelectionAcceptanceToken,
-  createLocalSegmentationSelectionCandidateFromMaskCandidate,
   mintLocalSegmentationSelectionAcceptanceToken,
   readAcceptedLocalSegmentationSelectionAlpha8,
   readLocalSegmentationSelectionCandidateAlpha8,
@@ -59,6 +58,8 @@ export function LocalSegmentationSelectionDialog({
   const runtimeRef = useRef<LocalSegmentationRuntime | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const generateButtonRef = useRef<HTMLButtonElement>(null);
+  const useSelectionButtonRef = useRef<HTMLButtonElement>(null);
   const [kind, setKind] = useState<SelectionKind>(initialKind);
   const [threshold, setThreshold] = useState(0.55);
   const [candidate, setCandidate] = useState<LocalSegmentationSelectionCandidate | null>(null);
@@ -80,6 +81,14 @@ export function LocalSegmentationSelectionDialog({
   useEffect(() => setKind(initialKind), [initialKind]);
 
   useEffect(() => {
+    if (open) requestAnimationFrame(() => generateButtonRef.current?.focus());
+  }, [open]);
+
+  useEffect(() => {
+    if (candidate) requestAnimationFrame(() => useSelectionButtonRef.current?.focus());
+  }, [candidate]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
     const coverage = candidate ? localSegmentationSelectionCoverage(candidate) : null;
     if (!canvas || !coverage) return;
@@ -98,13 +107,16 @@ export function LocalSegmentationSelectionDialog({
       const offset = sourceIndex * 4;
       const destination = (y * width + x) * 4;
       const selected = coverage[sourceIndex] === 255;
-      const red = rgba[offset] ?? 24;
-      const green = rgba[offset + 1] ?? 24;
-      const blue = rgba[offset + 2] ?? 24;
+      const checker = (Math.floor(sourceX / 8) + Math.floor(sourceY / 8)) % 2 === 0 ? 70 : 44;
+      const alpha = (rgba[offset + 3] ?? 255) / 255;
+      const red = Math.round((rgba[offset] ?? 24) * alpha + checker * (1 - alpha));
+      const green = Math.round((rgba[offset + 1] ?? 24) * alpha + checker * (1 - alpha));
+      const blue = Math.round((rgba[offset + 2] ?? 24) * alpha + checker * (1 - alpha));
+      // Composite source over an opaque checkerboard first, then tint the
+      // reviewed selection independently of source transparency.
       image.data[destination] = selected ? Math.round(red * 0.38 + 59 * 0.62) : red;
       image.data[destination + 1] = selected ? Math.round(green * 0.38 + 130 * 0.62) : green;
       image.data[destination + 2] = selected ? Math.round(blue * 0.38 + 246 * 0.62) : blue;
-      // Opaque review backing keeps selection tint visible even over transparent pixels.
       image.data[destination + 3] = 255;
     }
     context.putImageData(image, 0, 0);
@@ -121,9 +133,7 @@ export function LocalSegmentationSelectionDialog({
     try {
       const runtime = runtimeRef.current ?? new LocalSegmentationRuntime();
       runtimeRef.current = runtime;
-      const inferred = await runtime.segment({ binding, rgba, kind, threshold, signal: controller.signal, selectionLane: true });
-      const next = await createLocalSegmentationSelectionCandidateFromMaskCandidate(inferred);
-      if (!next) throw new Error('The local selection candidate is unavailable.');
+      const next = await runtime.segmentSelection({ binding, rgba, kind, threshold, signal: controller.signal });
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       setCandidate(next);
       setMessage(`${labelFor(kind)} candidate ready. Inspect the blue overlay before using it.`);
@@ -136,6 +146,19 @@ export function LocalSegmentationSelectionDialog({
     } finally {
       if (controllerRef.current === controller) setBusy(false);
     }
+  };
+
+  const cancelGeneration = () => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setBusy(false);
+    setMessage('Local candidate generation was cancelled.');
+    requestAnimationFrame(() => generateButtonRef.current?.focus());
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) cancelGeneration();
+    onOpenChange(nextOpen);
   };
 
   const accept = async (next: 'selection' | 'remove-background') => {
@@ -160,7 +183,7 @@ export function LocalSegmentationSelectionDialog({
   return (
     <Dialog
       description="Runs the bundled model only on this device. Review the preview before it becomes an ordinary document selection."
-      onOpenChange={onOpenChange}
+      onOpenChange={handleOpenChange}
       open={open}
       title="Select Subject, Background, or Sky"
     >
@@ -183,10 +206,10 @@ export function LocalSegmentationSelectionDialog({
         {message ? <p aria-live="polite" className="text-[12px] text-secondary" role="status">{message}</p> : null}
       </div>
       <div className={DIALOG_FOOTER_CLASS}>
-        {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => controllerRef.current?.abort()} type="button">Cancel Local Generation</button> : null}
-        <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => onOpenChange(false)} type="button">Cancel</button>
-        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} type="button">Generate Locally</button>
-        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept('selection')} type="button">Use Selection</button>
+        {busy ? <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={cancelGeneration} type="button">Cancel Local Generation</button> : null}
+        <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => handleOpenChange(false)} type="button">Cancel</button>
+        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} ref={generateButtonRef} type="button">Generate Locally</button>
+        <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept('selection')} ref={useSelectionButtonRef} type="button">Use Selection</button>
         <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!candidate || busy || candidate?.selectionDescriptor.candidate !== 'subject'} onClick={() => void accept('remove-background')} type="button">Remove Background…</button>
       </div>
     </Dialog>

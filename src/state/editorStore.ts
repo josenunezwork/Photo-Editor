@@ -5665,8 +5665,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const before = get().document;
       const layer = before ? activeLayer(before) : null;
       const beforeTarget = get().activeEditTarget;
+      const bridge = get().resourceBridge;
 
-      if (!before || !layer || layer.hasMask) {
+      if (!before || !layer || layer.hasMask || !bridge) {
         return;
       }
 
@@ -5692,15 +5693,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
       executeCommand({
         label,
         do: () => {
-          get().resourceBridge?.createMask(layer, fillValue);
-
-          if (fill === 'selection' && before.selection) {
-            const sourceSelection = documentSelectionToSource(before.selection, layer);
-            get().resourceBridge?.uploadMask(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
+          let created = false;
+          try {
+            bridge.createMask(layer, fillValue);
+            created = true;
+            if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the mask.');
+            if (fill === 'selection' && before.selection) {
+              const sourceSelection = documentSelectionToSource(before.selection, layer);
+              bridge.uploadMask(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
+            }
+            if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while uploading the mask.');
+            setDocumentFromCommand(after);
+            set({ activeEditTarget: { kind: 'mask', layerId: layer.id } });
+          } catch (error) {
+            if (created) bridge.deleteMask(layer.id);
+            throw error;
           }
-
-          setDocumentFromCommand(after);
-          set({ activeEditTarget: { kind: 'mask', layerId: layer.id } });
         },
         undo: () => {
           if (layer.type === 'raster') {

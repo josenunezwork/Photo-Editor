@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
+import type { LayerResourceBridge } from '@/state/editorStore';
 
 export interface RemoveBackgroundReviewBinding {
   readonly document: Document;
@@ -8,6 +9,8 @@ export interface RemoveBackgroundReviewBinding {
   readonly canvasGeneration: number;
   readonly layer: Layer;
   readonly selection: Selection;
+  /** Exact live backing bridge that owns the checked mask upload. */
+  readonly resourceBridge: LayerResourceBridge;
 }
 
 export type RemoveBackgroundReviewPreparation =
@@ -23,9 +26,13 @@ export type RemoveBackgroundReviewPreparation =
 export function prepareRemoveBackgroundReview(
   document: Document | null,
   canvasGeneration: number,
+  resourceBridge: LayerResourceBridge | null,
 ): RemoveBackgroundReviewPreparation {
   if (!document?.selection?.bounds) {
     return { status: 'unavailable', reason: 'The reviewed subject selection is no longer available.' };
+  }
+  if (!resourceBridge) {
+    return { status: 'unavailable', reason: 'The canvas backing store is unavailable. Restore the canvas before creating a layer mask.' };
   }
   const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
   if (!layer || layer.type !== 'raster') {
@@ -45,6 +52,7 @@ export function prepareRemoveBackgroundReview(
       canvasGeneration,
       layer,
       selection: document.selection,
+      resourceBridge,
     }),
   };
 }
@@ -54,8 +62,9 @@ export function removeBackgroundReviewIsCurrent(
   binding: RemoveBackgroundReviewBinding,
   document: Document | null,
   canvasGeneration: number,
+  resourceBridge: LayerResourceBridge | null,
 ): boolean {
-  if (document !== binding.document || document?.revision !== binding.revision || canvasGeneration !== binding.canvasGeneration) return false;
+  if (document !== binding.document || document?.revision !== binding.revision || canvasGeneration !== binding.canvasGeneration || resourceBridge !== binding.resourceBridge) return false;
   const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
   return layer === binding.layer
     && layer.type === 'raster'

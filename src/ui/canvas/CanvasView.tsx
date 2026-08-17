@@ -1693,6 +1693,7 @@ export function CanvasView() {
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<LocalSegmentationSelectionRequest | null>(null);
   const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
+  const localSegmentationCaptureSequenceRef = useRef(0);
   useEffect(() => () => {
     for (const entry of reviewedExportsRef.current.values()) if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
     reviewedExportsRef.current.clear();
@@ -1968,11 +1969,14 @@ export function CanvasView() {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
+  const canvasGenerationRef = useRef(canvasGeneration);
   useEffect(() => {
+    canvasGenerationRef.current = canvasGeneration;
+    localSegmentationCaptureSequenceRef.current += 1;
     const request = localSegmentationSelection;
     if (request && (document !== request.binding.document || document?.id !== request.binding.documentId || document.revision !== request.binding.revision || canvasGeneration !== request.binding.generation)) setLocalSegmentationSelection(null);
     const review = removeBackgroundReview;
-    if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration)) setRemoveBackgroundReview(null);
+    if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration, useEditorStore.getState().resourceBridge)) setRemoveBackgroundReview(null);
   }, [canvasGeneration, document, localSegmentationSelection, removeBackgroundReview]);
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
@@ -6631,6 +6635,8 @@ export function CanvasView() {
       showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
       return;
     }
+    const sequence = ++localSegmentationCaptureSequenceRef.current;
+    const capturedGeneration = canvasGenerationRef.current;
     try {
       const pixels = readPixelOnlyDocumentOutput(
         'editor-composite-readback',
@@ -6643,7 +6649,7 @@ export function CanvasView() {
       }
       void sha256Bytes(pixels.data, { domain: 'gimpshop-web:local-selection-source:v1' }).then((sourceDigest) => {
         const live = useEditorStore.getState().document;
-        if (live !== currentDocument || live.revision !== currentDocument.revision) return;
+        if (sequence !== localSegmentationCaptureSequenceRef.current || canvasGenerationRef.current !== capturedGeneration || live !== currentDocument || live.id !== currentDocument.id || live.revision !== currentDocument.revision) return;
         const source = Object.freeze({});
         setLocalSegmentationSelection({
           binding: Object.freeze({
@@ -6651,7 +6657,7 @@ export function CanvasView() {
             document: currentDocument,
             documentId: currentDocument.id,
             revision: currentDocument.revision,
-            generation: canvasGeneration,
+            generation: capturedGeneration,
             sourceDigest,
             width: currentDocument.width,
             height: currentDocument.height,
@@ -6659,11 +6665,13 @@ export function CanvasView() {
           rgba: new Uint8Array(pixels.data),
           initialKind,
         });
-      }).catch(() => showToast('The local selection source could not be prepared.', 'error'));
+      }).catch(() => {
+        if (sequence === localSegmentationCaptureSequenceRef.current && canvasGenerationRef.current === capturedGeneration) showToast('The local selection source could not be prepared.', 'error');
+      });
     } catch {
       showToast('The local selection source is unavailable for this document.', 'error');
     }
-  }, [canvasGeneration, showToast]);
+  }, [showToast]);
 
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {
     setOverlayPreviewSelection(selection);
@@ -8147,7 +8155,7 @@ export function CanvasView() {
               );
               showToast(`${label} applied as an editable selection.`, 'success');
               if (next === 'remove-background') {
-                const prepared = prepareRemoveBackgroundReview(useEditorStore.getState().document, canvasGeneration);
+                const prepared = prepareRemoveBackgroundReview(useEditorStore.getState().document, canvasGeneration, useEditorStore.getState().resourceBridge);
                 if (prepared.status === 'ready') {
                   setRemoveBackgroundReview(prepared.binding);
                 } else {
@@ -8156,7 +8164,7 @@ export function CanvasView() {
               }
               return true;
             }}
-            onOpenChange={(open) => { if (!open) setLocalSegmentationSelection(null); }}
+            onOpenChange={(open) => { if (!open) { localSegmentationCaptureSequenceRef.current += 1; setLocalSegmentationSelection(null); } }}
             open={true}
             rgba={localSegmentationSelection.rgba}
           />
@@ -8176,11 +8184,17 @@ export function CanvasView() {
             onClick={() => {
               const binding = removeBackgroundReview;
               setRemoveBackgroundReview(null);
-              if (!binding || !removeBackgroundReviewIsCurrent(binding, useEditorStore.getState().document, canvasGeneration)) {
+              const state = useEditorStore.getState();
+              if (!binding || !removeBackgroundReviewIsCurrent(binding, state.document, canvasGeneration, state.resourceBridge)) {
                 showToast('The document, active layer, or reviewed selection changed. Generate a fresh Subject candidate.', 'info');
                 return;
               }
-              useEditorStore.getState().addLayerMask('selection');
+              try {
+                state.addLayerMask('selection');
+              } catch {
+                showToast('The canvas backing store changed before the reviewed selection could be turned into a layer mask.', 'error');
+                return;
+              }
               const published = useEditorStore.getState().document;
               if (published?.layers.some((layer) => layer.id === binding.layer.id && layer.hasMask)) {
                 showToast('Added a reversible background-removal mask from the reviewed Subject selection.', 'success');

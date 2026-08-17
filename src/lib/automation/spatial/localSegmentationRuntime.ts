@@ -3,10 +3,12 @@ import { sha256Bytes } from '../core/digest';
 import {
   LOCAL_SEGMENTATION_MODEL,
   createLocalSegmentationCandidate,
+  createLocalSegmentationSelectionCandidate,
   preprocessRgba8ForLocalSegmentation,
   type LocalSegmentationBackend,
   type LocalSegmentationCandidate,
   type LocalSegmentationCandidateKind,
+  type LocalSegmentationSelectionCandidate,
   type LocalSegmentationSourceBinding,
 } from './localSegmentation';
 
@@ -132,7 +134,7 @@ export class LocalSegmentationRuntime {
     return resultDto({ module, backend });
   }
 
-  async segment(input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly kind: LocalSegmentationCandidateKind; readonly threshold?: number; readonly signal?: AbortSignal; readonly selectionLane?: true }): Promise<LocalSegmentationCandidate> {
+  async segment(input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly kind: LocalSegmentationCandidateKind; readonly threshold?: number; readonly signal?: AbortSignal; }): Promise<LocalSegmentationCandidate> {
     throwIfAborted(input.signal); const state = await this.initialize(input.signal); throwIfAborted(input.signal);
     if (!this.compiled || !this.module) throw new Error('Local segmentation model is unavailable.');
     let tensor: Disposable | null = null; let outputs: Tensor[] | null = null;
@@ -155,7 +157,37 @@ export class LocalSegmentationRuntime {
       // is only valid for a host-memory tensor and would fail here.
       const values = await outputs[0]!.data(); throwIfAborted(input.signal);
       if (!(values instanceof Float32Array) || values.length !== 256 * 256 * 6) throw new Error('The local segmentation model returned unexpected logits.');
-      return createLocalSegmentationCandidate({ binding: input.binding, kind: input.kind, threshold: input.threshold ?? 0.55, backend: state.backend, preprocess, logits: values, rgba: input.rgba, skipCoverageLimit: input.selectionLane === true });
+      return createLocalSegmentationCandidate({ binding: input.binding, kind: input.kind, threshold: input.threshold ?? 0.55, backend: state.backend, preprocess, logits: values, rgba: input.rgba });
+    } finally {
+      try { outputs?.forEach((output) => output.delete()); } finally { tensor?.delete(); this.activeRuns -= 1; queue.release?.(); this.releaseCompiledIfIdle(); }
+    }
+  }
+
+  /**
+   * Separate human-selection lane. Its result is constructed directly from
+   * inference logits and is never registered in the treatment-candidate maps.
+   */
+  async segmentSelection(input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly kind: 'subject' | 'background' | 'sky-estimate'; readonly threshold?: number; readonly signal?: AbortSignal; }): Promise<LocalSegmentationSelectionCandidate> {
+    throwIfAborted(input.signal); const state = await this.initialize(input.signal); throwIfAborted(input.signal);
+    if (!this.compiled || !this.module) throw new Error('Local segmentation model is unavailable.');
+    let tensor: Disposable | null = null; let outputs: Tensor[] | null = null;
+    if (this.activeRuns !== 0 && this.queuedRuns !== 0) throw new Error('Local segmentation runtime is busy.');
+    const prior = this.runQueue;
+    const queued = this.activeRuns !== 0;
+    if (queued) this.queuedRuns += 1;
+    const queue = { release: null as (() => void) | null };
+    this.runQueue = new Promise<void>((resolve) => { queue.release = resolve; });
+    try { await raceCallerAbort(prior, input.signal); } catch (error) { if (queued) { void prior.finally(() => { this.queuedRuns -= 1; queue.release?.(); }); } else queue.release?.(); throw error; }
+    if (queued) this.queuedRuns -= 1;
+    try { throwIfAborted(input.signal); if (this.disposed || !this.compiled || !this.module) throw new Error('Local segmentation runtime is disposed.'); } catch (error) { queue.release?.(); throw error; }
+    const { input: tensorInput, preprocess } = preprocessRgba8ForLocalSegmentation(input.rgba, input.binding.width, input.binding.height);
+    this.activeRuns += 1;
+    try {
+      tensor = new this.module.Tensor(tensorInput, [1, 256, 256, 3]); outputs = await this.compiled.run(tensor); throwIfAborted(input.signal);
+      if (outputs.length !== 1) throw new Error('The local segmentation model returned an unexpected output count.');
+      const values = await outputs[0]!.data(); throwIfAborted(input.signal);
+      if (!(values instanceof Float32Array) || values.length !== 256 * 256 * 6) throw new Error('The local segmentation model returned unexpected logits.');
+      return createLocalSegmentationSelectionCandidate({ binding: input.binding, kind: input.kind, threshold: input.threshold ?? 0.55, backend: state.backend, preprocess, logits: values, rgba: input.rgba });
     } finally {
       try { outputs?.forEach((output) => output.delete()); } finally { tensor?.delete(); this.activeRuns -= 1; queue.release?.(); this.releaseCompiledIfIdle(); }
     }

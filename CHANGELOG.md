@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Select Subject, Select Background, and Select Sky** now create an ordinary, editable document selection only after a local on-device preview and explicit **Use Selection** click. The candidate preview composites transparent source pixels over a checkerboard before drawing its blue selection tint. **Remove Background…** follows that reviewed Subject selection with a separate mask confirmation, produces the existing reversible Add Mask from Selection History step, and safely cancels if the document, canvas, layer, selection, or backing store changes.
+
 - Primary and destructive actions now use contrast-safe semantic fills without muting a chosen Accent color. Field controls have a clearer boundary in both themes, Curves and Histogram marks remain legible in Light mode, and the canvas now keeps its solid theme surround outside the document while compositing transparency over the checkerboard in linear light.
 
 - Agent Run can now apply exact opacity and visibility edits to a fully transparent canvas without first demanding an impossible pixel measurement or falsely reporting that the document changed. When an image-dependent measurement is genuinely unavailable, the on-device planner stops after one local check with actionable local copy instead of repeating the same review or mentioning a provider.

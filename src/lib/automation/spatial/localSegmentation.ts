@@ -218,7 +218,7 @@ function skyEstimate(rgba: Uint8Array, backgroundConfidence: Float32Array, prepr
 function selectedCount(alpha8: Uint8Array): number { let count = 0; for (const value of alpha8) if (value === 255) count += 1; return count; }
 
 /** Creates an ephemeral, non-authoritative candidate. It cannot be serialized into execution authority. */
-export async function createLocalSegmentationCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; readonly skipCoverageLimit?: boolean }): Promise<LocalSegmentationCandidate> {
+export async function createLocalSegmentationCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; }): Promise<LocalSegmentationCandidate> {
   if (!validBinding(input.binding) || input.rgba.length !== input.binding.width * input.binding.height * 4) throw new Error('Invalid local segmentation source binding.');
   const classMask = input.kind === 'subject' || input.kind === 'background' ? SUBJECT_CLASS_MASK : input.kind === 'skin' ? SKIN_CLASS_MASK : BACKGROUND_CLASS_MASK;
   const alpha8 = input.kind === 'sky-estimate'
@@ -234,7 +234,7 @@ export async function createLocalSegmentationCandidate(input: { readonly binding
   if (selected === 0) throw new Error('The local segmentation candidate is empty.');
   const invertStoredSubject = input.kind === 'background';
   // The stored form remains the subject, preserving the established ≤50% cap.
-  if (!input.skipCoverageLimit && (selected > alpha8.length * SPATIAL_MASK_MAX_COVERAGE || (input.kind === 'background' && selected * 2 >= alpha8.length))) throw new Error(input.kind === 'background' ? 'The local Background candidate must leave more than half of the document outside the stored subject mask.' : 'The local segmentation candidate exceeds the reviewed mask coverage limit.');
+  if (selected > alpha8.length * SPATIAL_MASK_MAX_COVERAGE || (input.kind === 'background' && selected * 2 >= alpha8.length)) throw new Error(input.kind === 'background' ? 'The local Background candidate must leave more than half of the document outside the stored subject mask.' : 'The local segmentation candidate exceeds the reviewed mask coverage limit.');
   const descriptor = freezeDescriptor({ kind: 'local-segmentation-candidate', version: 1, candidate: input.kind, confidenceThreshold: input.threshold, model: LOCAL_SEGMENTATION_MODEL, backend: input.backend, preprocess: input.preprocess, documentId: input.binding.documentId, revision: input.binding.revision, generation: input.binding.generation, sourceDigest: input.binding.sourceDigest, width: input.binding.width, height: input.binding.height, invertStoredSubject, experimental: input.kind === 'sky-estimate', alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-alpha8:v1' }) });
   const candidate = Object.freeze(Object.assign(Object.create(null), { descriptor })) as LocalSegmentationCandidate; candidates.set(candidate, { source: input.binding, alpha8: new Uint8Array(alpha8) }); return candidate;
 }
@@ -257,17 +257,6 @@ export async function createLocalSegmentationSelectionCandidate(input: { readonl
   const candidate = Object.freeze(Object.assign(Object.create(null), { selectionDescriptor: descriptor })) as LocalSegmentationSelectionCandidate;
   selectionCandidates.set(candidate, { source: input.binding, alpha8: new Uint8Array(alpha8) });
   return candidate;
-}
-
-/** Converts an ephemeral inference result into the separate selection-only lane. */
-export async function createLocalSegmentationSelectionCandidateFromMaskCandidate(candidate: LocalSegmentationCandidate): Promise<LocalSegmentationSelectionCandidate | null> {
-  const record = candidates.get(candidate); if (!record) return null;
-  const raw = record.alpha8;
-  const alpha8 = candidate.descriptor.invertStoredSubject ? Uint8Array.from(raw, (value) => value === 0 ? 255 : 0) : new Uint8Array(raw);
-  if (selectedCount(alpha8) === 0) return null;
-  const descriptor = freezeDescriptor({ ...candidate.descriptor, invertStoredSubject: false, alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-selection-alpha8:v1' }) });
-  const selection = Object.freeze(Object.assign(Object.create(null), { selectionDescriptor: descriptor })) as LocalSegmentationSelectionCandidate;
-  selectionCandidates.set(selection, { source: record.source, alpha8 }); return selection;
 }
 
 export function readLocalSegmentationSelectionCandidateAlpha8(candidate: LocalSegmentationSelectionCandidate): Uint8Array | null { const record = selectionCandidates.get(candidate); return record ? new Uint8Array(record.alpha8) : null; }
