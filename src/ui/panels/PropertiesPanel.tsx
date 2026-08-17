@@ -52,6 +52,9 @@ import type {
   AdjustmentNode,
   AdjustmentParamValue,
 } from '@/model/AdjustmentNode';
+import { createLutAsset } from '@/model/LutAsset';
+import { parseCubeLut3D } from '@/lib/lutCube';
+import { createId } from '@/model/Layer';
 import { LAYER_STYLE_PRESETS, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
 import {
   OP_PRESETS,
@@ -267,6 +270,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const saveCurrentLayerAsPreset = useEditorStore((state) => state.saveCurrentLayerAsPreset);
   const deleteCustomPreset = useEditorStore((state) => state.deleteCustomPreset);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
+  const addLutEffect = useEditorStore((state) => state.addLutEffect);
   const toggleEffect = useEditorStore((state) => state.toggleEffect);
   const duplicateEffect = useEditorStore((state) => state.duplicateEffect);
   const setEffectStackEnabled = useEditorStore((state) => state.setEffectStackEnabled);
@@ -289,8 +293,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
   const hasSelection = Boolean(document?.selection?.bounds);
-  const categories = useMemo(opDefinitionsByCategory, []);
+  const categories = useMemo(
+    () => opDefinitionsByCategory().map((category) => ({ ...category, ops: category.ops.filter((op) => op.type !== '3d-lut') })).filter((category) => category.ops.length > 0),
+    [],
+  );
   const [addPopoverOpen, setAddPopoverOpen] = useState(false);
+  const lutImportInputRef = useRef<HTMLInputElement | null>(null);
   const [opSearch, setOpSearch] = useState('');
   const [lookPresetSearch, setLookPresetSearch] = useState('');
   const [previewingLookPresetId, setPreviewingLookPresetId] = useState<string | null>(null);
@@ -319,6 +327,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const activeVisibleOp = visibleOps.find((op) => op.type === activeOpType) ?? firstVisibleOp;
   const opSearchActive = opSearch.trim().length > 0;
   const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
+
+  const importLut = useCallback(async (file: File | null) => {
+    if (!file) return;
+    try {
+      const cube = parseCubeLut3D(await file.text());
+      addLutEffect(await createLutAsset(createId('lut'), cube));
+      actions?.showToast?.('Imported 3D LUT.', 'success');
+    } catch (error) {
+      actions?.showToast?.(error instanceof Error ? error.message : 'Unable to import 3D LUT.', 'error');
+    }
+  }, [actions, addLutEffect]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
   const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
@@ -824,6 +843,24 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   data-gimpshop-focus-layer="true"
                   sideOffset={6}
                 >
+                  <input
+                    accept=".cube,text/plain"
+                    aria-label="Import 3D LUT"
+                    className="sr-only"
+                    onChange={(event) => {
+                      void importLut(event.currentTarget.files?.[0] ?? null);
+                      event.currentTarget.value = '';
+                    }}
+                    ref={lutImportInputRef}
+                    type="file"
+                  />
+                  <button
+                    className="focus-ring mb-2 h-7 w-full rounded border border-border bg-input px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    onClick={() => lutImportInputRef.current?.click()}
+                    type="button"
+                  >
+                    Import 3D LUT…
+                  </button>
                   <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
                     <input
                       aria-label="Search filters and adjustments"

@@ -1987,7 +1987,9 @@ export function MenuBar() {
     });
 
     const opItemsForCategories = (categories: OpCategory[]): DropdownItem[] => {
-      const groups = opDefinitionsByCategory().filter((group) => categories.includes(group.category) && group.ops.length > 0);
+      const groups = opDefinitionsByCategory()
+        .map((group) => ({ ...group, ops: group.ops.filter((op) => op.type !== '3d-lut') }))
+        .filter((group) => categories.includes(group.category) && group.ops.length > 0);
       const items: DropdownItem[] = [];
 
       groups.forEach((group, index) => {

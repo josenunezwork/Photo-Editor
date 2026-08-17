@@ -177,6 +177,10 @@ const OP_SEARCH_METADATA = {
     description: 'Map shadows and highlights through custom colors for duotone grading.',
     keywords: ['duotone', 'color grade', 'tone map', 'gradient', 'tint'],
   },
+  '3d-lut': {
+    description: 'Apply a locally imported 3D color lookup table non-destructively in the linear working space.',
+    keywords: ['cube', 'lut', 'grade', 'color grade', 'lookup table', 'film look'],
+  },
   tritone: {
     description: 'Map shadows, midtones, and highlights through three ink colors for a tritone print look.',
     keywords: ['tritone', 'duotone', 'quadtone', 'ink', 'print', 'tone map', 'color grade', 'risograph'],

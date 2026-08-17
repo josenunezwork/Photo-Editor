@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType } from '@/model/Layer';
 import { createDocument } from '@/model/Document';
+import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings, MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/colorProfile';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/archiveLimits';
@@ -208,6 +209,27 @@ describe('.gimpshop archive safety', () => {
       styles: [],
       visible: true,
     });
+  });
+});
+
+describe('project local 3D LUT assets', () => {
+  it('round-trips immutable binary LUT data and drops a tampered payload', async () => {
+    const asset = await createLutAsset('lut-1', {
+      title: 'Identity', size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1],
+      data: new Float32Array(24).fill(0.25),
+    });
+    const archive = await createGimpshopArchive({
+      document: createDocument({ name: 'LUT', width: 10, height: 10, layers: [], lutAssets: { [asset.id]: asset } }),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+    });
+    expect((await parseGimpshopProject(projectFile(archive))).document.lutAssets['lut-1']?.digest).toBe(asset.digest);
+    const corrupt = rewriteProjectArchive(archive, (manifest, files) => {
+      const entry = (manifest.document.lutAssets as Array<{ asset: string }>)[0]!;
+      files[entry.asset]![0] ^= 0xff;
+    });
+    expect((await parseGimpshopProject(projectFile(corrupt))).document.lutAssets['lut-1']).toBeUndefined();
   });
 });
 
