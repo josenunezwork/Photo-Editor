@@ -726,6 +726,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.tool.gradient": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.hand": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.heal": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
+  "editor.tool.patch": { tier: "manual-only", rationale: "Human-only Patch source drag; Agent Run and reviewed-local routes cannot choose the required source offset." },
   "editor.tool.lasso": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.liquify": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },
   "editor.tool.magneticlasso": { tier: "reviewed-local", rationale: "Tool activation; AGENT_TOOL_NAMES has no tool-selection verb." },

@@ -145,13 +145,14 @@ export interface TextStyleToggleMeta {
 }
 
 const RAD_TO_DEG = 180 / Math.PI;
-const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
+const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal', 'patch', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
 const PAINT_TOOL_STATUS_LABELS: Partial<Record<ToolId, string>> = {
   brush: 'Brush',
   pencil: 'Pencil',
   eraser: 'Eraser',
   clone: 'Clone',
   heal: 'Heal',
+  patch: 'Patch',
   dodgeBurn: 'Dodge / Burn',
   sponge: 'Sponge',
   blurSharpen: 'Blur / Sharpen',

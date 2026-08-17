@@ -21,6 +21,7 @@ export type ToolId =
   | 'gradient'
   | 'clone'
   | 'heal'
+  | 'patch'
   | 'dodgeBurn'
   | 'sponge'
   | 'blurSharpen'

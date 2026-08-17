@@ -3407,7 +3407,7 @@ describe('editorStore.createFrequencySeparation', () => {
     expect(high?.parentId).toBe(group?.id);
     expect(low?.effects[low.effects.length - 1]?.type).toBe('gaussian-blur');
     expect(high?.effects[high.effects.length - 1]?.type).toBe('high-pass');
-    expect(high?.blendMode).toBe('linear-light');
+    expect(high?.blendMode).toBe('grain-merge');
     expect(document.layers.find((layer) => layer.id === source.id)?.visible).toBe(false);
     expect(duplicateLayer).toHaveBeenCalledTimes(2);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -3432,6 +3432,17 @@ describe('editorStore.createFrequencySeparation', () => {
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(disposeLayer.mock.calls.map(([id]) => id)).toEqual(attempted);
+  });
+
+  it('refuses non-neutral source presentation rather than duplicating masks, styles, or blend state into both children', () => {
+    useEditorStore.getState().newDocument(80, 60, 'white');
+    const source = activeLayer();
+    useEditorStore.getState().setLayerOpacity(source.id, 0.5);
+    const before = useEditorStore.getState().document;
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().createFrequencySeparation();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
   });
 });
 

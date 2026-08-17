@@ -123,7 +123,7 @@ export function ToolOptionsBar() {
     : 'missing';
   const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
-  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
+  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'patch' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const showsPaintBlendMode = activeTool === 'brush' || activeTool === 'pencil';
   const showsSymmetry = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser';
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);

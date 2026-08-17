@@ -213,6 +213,17 @@ export interface ShapeInteraction {
   rect: RectShape;
 }
 
+/** A user-only Patch drag: the existing selection is the target, drag end is the source offset. */
+export interface PatchInteraction {
+  type: 'patch';
+  pointerId: number;
+  documentId: string;
+  revision: number;
+  layerId: string;
+  start: PointShape;
+  current: PointShape;
+}
+
 /**
  * One in-progress Pen path. Anchors are document-space during the gesture and
  * become layer-local at commit (identity transform on the new layer). Handles are
@@ -274,6 +285,7 @@ export type CanvasInteraction =
   | MagneticLassoInteraction
   | GradientInteraction
   | ShapeInteraction
+  | PatchInteraction
   | PenInteraction
   | VectorEditInteraction
   | null;

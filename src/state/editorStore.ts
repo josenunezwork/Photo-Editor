@@ -4101,7 +4101,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // This macro is deliberately narrow: raster pixels only, never a locked
       // layer, group, adjustment, or selected-layer batch.  It has no generic
       // structural authority beyond the exact two clones and one group below.
-      if (!before || !source || source.type !== 'raster' || source.locked) return;
+      // v1 has exact reconstruction only for a neutral standalone raster. A
+      // clipped/masked/styled/effected source would need those presentation
+      // semantics transferred atomically to the group (including a mask GPU
+      // resource); refuse rather than duplicating them onto both children.
+      if (!before || !source || source.type !== 'raster' || source.locked
+        || source.opacity !== 1 || source.blendMode !== 'normal' || source.hasMask
+        || source.effects.length > 0 || source.styles.length > 0 || source.clipToBelow) return;
 
       const sourceIndex = before.layers.findIndex((layer) => layer.id === source.id);
       if (sourceIndex < 0) return;
@@ -4120,15 +4126,31 @@ export const useEditorStore = create<EditorState>((set, get) => {
         id: createId('frequency-low'),
         name: 'Low Frequency',
         parentId: group.id,
-        effects: [...source.effects, { ...lowBlur, params: { ...lowBlur.params, stdDevX: 6, stdDevY: 6 } }],
+        opacity: 1,
+        blendMode: 'normal' as const,
+        hasMask: false,
+        maskEnabled: false,
+        maskLinked: false,
+        effects: [{ ...lowBlur, params: { ...lowBlur.params, stdDevX: 6, stdDevY: 6 } }],
+        styles: [],
+        clipToBelow: false,
       };
       const high = {
         ...source,
         id: createId('frequency-high'),
         name: 'High Frequency',
         parentId: group.id,
-        blendMode: 'linear-light' as const,
-        effects: [...source.effects, { ...highPass, params: { ...highPass.params, radius: 6 } }],
+        opacity: 1,
+        // High Pass is centered at 0.5; Grain Merge is L + (O - L + .5) - .5.
+        // It is the reconstruction pair, unlike Linear Light which doubles
+        // the detail term.
+        blendMode: 'grain-merge' as const,
+        hasMask: false,
+        maskEnabled: false,
+        maskLinked: false,
+        effects: [{ ...highPass, params: { ...highPass.params, radius: 6 } }],
+        styles: [],
+        clipToBelow: false,
       };
       const hiddenSource = { ...source, visible: false };
       const layers = [...before.layers];

@@ -86,6 +86,7 @@ import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { healRegion } from '@/tools/paint/heal';
+import { patchSelection } from '@/tools/paint/patch';
 import { findSpotHealSource } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
@@ -171,6 +172,7 @@ import type {
   PanState,
   PenDraftAnchor,
   PenInteraction,
+  PatchInteraction,
   PinchGesture,
   StrokeSession,
   SmudgeSession,
@@ -198,6 +200,7 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
   'gradient',
   'clone',
   'heal',
+  'patch',
   'dodgeBurn',
   'sponge',
   'blurSharpen',
@@ -1837,8 +1840,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : null;
         if (source) {
           sourcePoint = sourceToDocumentPoint(target.layer, source);
-          cloneSourceRef.current = sourcePoint;
-          cloneAlignedOffsetRef.current = null;
           showToast('Spot Heal source found', 'success');
         }
       }
@@ -3793,6 +3794,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (activeTool === 'patch') {
+      const selection = document.selection;
+      if (!selection?.bounds || selectionValue(selection, docPoint.x, docPoint.y) <= 0.5) {
+        showToast('Make a target selection, then drag from it to the patch source.', 'info');
+        return;
+      }
+      const target = getDrawableTarget();
+      if (!target || target.kind !== 'layer') {
+        showToast('Select an unlocked raster layer to patch.', 'info');
+        return;
+      }
+      setInteraction({ type: 'patch', pointerId: event.pointerId, documentId: document.id, revision: document.revision, layerId: target.layer.id, start: docPoint, current: docPoint });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
     if (activeTool === 'liquify') {
       if (beginLiquify(event, docPoint)) {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -4498,6 +4516,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    if (interaction?.type === 'patch' && interaction.pointerId === event.pointerId) {
+      setInteraction({ ...interaction, current: docPoint });
+      event.preventDefault();
+      return;
+    }
+
     if (interaction?.type === 'vectorEdit' && interaction.pointerId === event.pointerId) {
       const currentDocument = useEditorStore.getState().document;
       const layer = currentDocument?.layers.find((candidate) => candidate.id === interaction.layerId) ?? null;
@@ -4770,6 +4794,55 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       setInteraction(null);
+    } else if (interaction?.type === 'patch') {
+      if (!cancelled && interaction.pointerId === event.pointerId) {
+        const currentDocument = useEditorStore.getState().document;
+        const target = getDrawableTarget();
+        const compositor = compositorRef.current;
+        const selection = currentDocument?.selection;
+        if (!currentDocument || currentDocument.id !== interaction.documentId || currentDocument.revision !== interaction.revision || !target || target.kind !== 'layer' || target.layer.id !== interaction.layerId || !compositor || !selection?.bounds) {
+          showToast('The Patch target changed before it could run.', 'info');
+        } else {
+          const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
+          const start = documentToSourcePoint(target.layer, interaction.start);
+          const end = documentToSourcePoint(target.layer, interaction.current);
+          const localSelection = new Float32Array(target.width * target.height);
+          for (let y = 0; y < target.height; y += 1) for (let x = 0; x < target.width; x += 1) {
+            const point = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
+            localSelection[y * target.width + x] = selectionValue(selection, point.x, point.y);
+          }
+          const result = sourcePixels
+            ? patchSelection(sourcePixels, { width: target.width, height: target.height, data: localSelection }, { x: end.x - start.x, y: end.y - start.y })
+            : null;
+          if (!result) {
+            showToast('Patch source must stay inside the active layer.', 'info');
+          } else {
+            const backupId = createId('patch-backup');
+            copyTarget(target, backupId);
+            applyImage(target, new Uint8Array(result.output), 1);
+            dirtyRef.current = true;
+            const plan = planTileHistory(target, backupId, tileRectsForDirtyRect(result.rect, target.width, target.height));
+            if (plan.status === 'no-op') {
+              useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+            } else if (plan.status === 'tiles') {
+              commitRegionTileCommand('Patch', target, plan.diff, { consumesFreshCanvas: true });
+              useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+            } else {
+              const finalId = createId('patch-final');
+              copyTarget(target, finalId);
+              commitCompletedResourceCommand(
+                'Patch',
+                () => restoreTarget(target, finalId),
+                () => restoreTarget(target, backupId),
+                [finalId, backupId],
+                fullLayerHistoryBytes(target.width, target.height),
+                { consumesFreshCanvas: true },
+              );
+            }
+          }
+        }
+      }
+      setInteraction(null);
     } else if (interaction?.type === 'pen') {
       // The pen gesture survives pointerup: only the handle drag ends here, so the
       // next click keeps extending the same path.
@@ -4938,7 +5011,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
+      if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso' || interaction?.type === 'patch')) {
         if (interaction.type === 'transform' && interaction.mode !== 'scale') {
           // Rotate and every quad drag preview live, so cancelling must replay the
           // pre-drag document; a box-scale drag never published a preview.

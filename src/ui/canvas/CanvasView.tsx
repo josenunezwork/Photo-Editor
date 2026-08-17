@@ -3563,6 +3563,25 @@ export function CanvasView() {
         context.fillStyle = '#3b82f6';
         context.fillRect(start.x - 3, start.y - 3, 6, 6);
         context.fillRect(end.x - 3, end.y - 3, 6, 6);
+      } else if (interaction?.type === 'patch' && document?.selection?.bounds) {
+        const delta = { x: interaction.current.x - interaction.start.x, y: interaction.current.y - interaction.start.y };
+        const sourceRect = {
+          x: document.selection.bounds.x + delta.x,
+          y: document.selection.bounds.y + delta.y,
+          w: document.selection.bounds.w,
+          h: document.selection.bounds.h,
+        };
+        drawRect(document.selection.bounds, 'rgba(236,236,240,0.72)');
+        context.setLineDash([5, 3]);
+        drawRect(sourceRect, '#5a98ff');
+        context.setLineDash([]);
+        const from = toScreen({ x: document.selection.bounds.x + document.selection.bounds.w / 2, y: document.selection.bounds.y + document.selection.bounds.h / 2 });
+        const to = toScreen({ x: sourceRect.x + sourceRect.w / 2, y: sourceRect.y + sourceRect.h / 2 });
+        context.strokeStyle = 'rgba(90,152,255,0.8)';
+        context.beginPath();
+        context.moveTo(from.x, from.y);
+        context.lineTo(to.x, to.y);
+        context.stroke();
       } else if (interaction?.type === 'crop') {
         const cropRect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
 
@@ -5527,6 +5546,15 @@ export function CanvasView() {
       await deferHeavyWork(label, () => {
         assertCanvasMutationActive(options);
         useEditorStore.getState().assertDocumentMutationAuthority(options?.mutationAuthority?.isolationToken);
+        // The source readback happened before the yield. Refuse if any tab,
+        // revision, active layer, or bridge changed before a scoped upload or
+        // History publication can begin.
+        const live = useEditorStore.getState();
+        const liveLayer = activeRasterLayer(live.document);
+        if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== resourceBridge || !liveLayer || liveLayer.id !== layer.id || liveLayer.locked) {
+          noOpReason = 'The active document changed before the operation could begin.';
+          return;
+        }
         const result = fillSelectionRegion(layer, sourcePixels, selection, config, fill);
         if ('skip' in result) {
           showToast(result.skip.message, result.skip.tone);
@@ -6058,7 +6086,10 @@ export function CanvasView() {
 
   const redEyeRemoval = useCallback(() => {
     return runSelectionFill(
-      { margin: () => 0, cap: 512 },
+      // Keep a one-pixel boundary even for a selection that fills its bounds:
+      // fillSelectionRegion requires surrounding pixels for a safe scoped
+      // upload, and the red-eye transform leaves that boundary byte-identical.
+      { margin: () => 1, cap: 512 },
       (region, holeMask) => ({ ...region, data: removeRedEye(region, holeMask) }),
       'Red-eye removal',
       {

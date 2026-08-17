@@ -396,6 +396,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: "Tools", id: "editor.tool.magneticlasso", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Magnetic Lasso" },
   { group: "Tools", id: "editor.tool.marquee", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Marquee" },
   { group: "Tools", id: "editor.tool.move", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Move" },
+  { group: "Tools", id: "editor.tool.patch", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Patch" },
   { group: "Tools", id: "editor.tool.pen", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Pen" },
   { group: "Tools", id: "editor.tool.pencil", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Pencil" },
   { group: "Tools", id: "editor.tool.picker", requiresConfirmation: false, requiresInput: false, sideEffect: "view", title: "Color Picker" },
