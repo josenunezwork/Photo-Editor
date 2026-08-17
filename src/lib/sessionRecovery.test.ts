@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
+import { createLutAsset } from '@/model/LutAsset';
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 
@@ -191,6 +192,22 @@ describe('IndexedDB recovery persistence', () => {
       ? await loadTiledRecoveryPixels(stored, stored.selectionResource)
       : null;
     expect(Array.from(selectionPixels?.data.filter((_, index) => index % 4 === 0) ?? [])).toEqual([255, 128, 64, 0]);
+  });
+
+  it('migrates a tiled checkpoint LUT map into an immutable null-prototype map', async () => {
+    const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2 });
+    const asset = await createLutAsset('lut-recovery', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(0.4) });
+    const document = createDocument({ name: 'LUT checkpoint', width: 2, height: 2, layers: [layer], lutAssets: { [asset.id]: asset } });
+    await saveTiledRecoverySession({
+      document, readLayerPixels: () => ({ width: 2, height: 2, data: new Uint8Array(16) }), readMaskPixels: () => null,
+      tabId: 'tab-lut', viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const stored = await loadRecoverySession('tab-lut');
+    if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
+    expect(Object.getPrototypeOf(stored.document.lutAssets)).toBeNull();
+    const leaked = stored.document.lutAssets['lut-recovery']!.data;
+    leaked[0] = 0;
+    expect(stored.document.lutAssets['lut-recovery']!.data[0]).toBeCloseTo(0.4, 6);
   });
 
   it('skips GPU readback for an unchanged document revision and fingerprints unchanged tiles after a new revision', async () => {

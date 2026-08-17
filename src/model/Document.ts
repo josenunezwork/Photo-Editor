@@ -5,7 +5,7 @@ import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { normalizeLayerQuads } from '@/lib/layerQuad';
-import { assertLutAssetAdmission, cloneLutAssets, type DocumentLutAssets } from './LutAsset';
+import { assertLutAssetAdmission, cloneLutAssets, lutAssetForDigest, type DocumentLutAssets } from './LutAsset';
 
 export interface Document {
   id: string;
@@ -99,14 +99,38 @@ export function bumpRevision(document: Document): Document {
 }
 
 export function withLutAsset(document: Document, asset: import('./LutAsset').LutAsset): Document {
+  const existingDigest = lutAssetForDigest(document.lutAssets, asset.digest);
+  if (existingDigest) return document;
   assertLutAssetAdmission(document.lutAssets, asset);
-  return bumpRevision({ ...document, lutAssets: Object.freeze({ ...document.lutAssets, [asset.id]: asset }) });
+  const assets = Object.assign(Object.create(null), document.lutAssets, { [asset.id]: cloneLutAssets({ [asset.id]: asset })[asset.id]! });
+  return bumpRevision({ ...document, lutAssets: Object.freeze(assets) });
 }
 
 export function withoutLutAsset(document: Document, assetId: string): Document {
   if (!document.lutAssets[assetId]) return document;
-  const { [assetId]: _removed, ...remaining } = document.lutAssets;
+  const remaining = Object.assign(Object.create(null), document.lutAssets);
+  delete remaining[assetId];
   return bumpRevision({ ...document, lutAssets: Object.freeze(remaining) });
+}
+
+/**
+ * LUT bytes are document-owned only while an effect references their exact
+ * local id. This is revision-neutral because callers have already made the
+ * structural effect mutation that owns the one history revision.
+ */
+export function pruneUnreferencedLutAssets(document: Document): Document {
+  const referenced = new Set<string>();
+  for (const layer of document.layers) {
+    for (const effect of layer.effects) {
+      if (effect.type === '3d-lut' && typeof effect.params.assetId === 'string') referenced.add(effect.params.assetId);
+    }
+  }
+  const retained = Object.create(null) as Record<string, import('./LutAsset').LutAsset>;
+  for (const [id, asset] of Object.entries(document.lutAssets)) {
+    if (referenced.has(id)) retained[id] = asset;
+  }
+  if (Object.keys(retained).length === Object.keys(document.lutAssets).length) return document;
+  return { ...document, lutAssets: Object.freeze(retained) };
 }
 
 export function replaceLayers(
@@ -116,11 +140,11 @@ export function replaceLayers(
 ): Document {
   const normalizedLayers = normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers))));
 
-  return bumpRevision({
+  return pruneUnreferencedLutAssets(bumpRevision({
     ...document,
     layers: normalizedLayers,
     activeLayerId: activeLayerId && normalizedLayers.some((layer) => layer.id === activeLayerId) ? activeLayerId : normalizedLayers[normalizedLayers.length - 1]?.id ?? null,
-  });
+  }));
 }
 
 export function addLayer(document: Document, layer: Layer): Document {

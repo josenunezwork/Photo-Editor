@@ -64,6 +64,7 @@ import {
   bumpRevision,
   createBlankDocument,
   getLayerAndDescendantIds,
+  pruneUnreferencedLutAssets,
   replaceLayers,
   setDocumentActiveLayer,
   setDocumentSelection,
@@ -71,7 +72,7 @@ import {
   withLutAsset,
   type Document,
 } from '@/model/Document';
-import type { LutAsset } from '@/model/LutAsset';
+import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
 import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
@@ -1261,13 +1262,13 @@ function setEffectParamValue(
   paramName: string,
   value: AdjustmentParamValue,
 ): Document {
-  return updateEffect(document, layerId, nodeId, (node) => ({
+  return pruneUnreferencedLutAssets(updateEffect(document, layerId, nodeId, (node) => ({
     ...node,
     params: {
       ...node.params,
       [paramName]: value,
     },
-  }));
+  })));
 }
 
 function setEffectOpacityValue(
@@ -1284,7 +1285,7 @@ function setEffectOpacityValue(
 }
 
 function removeEffect(document: Document, layerId: string, nodeId: string): Document {
-  return updateLayer(document, layerId, (layer) => ({ ...layer, effects: layer.effects.filter((effect) => effect.id !== nodeId) }));
+  return pruneUnreferencedLutAssets(updateLayer(document, layerId, (layer) => ({ ...layer, effects: layer.effects.filter((effect) => effect.id !== nodeId) })));
 }
 
 function resetEffectParamsValue(document: Document, layerId: string, nodeId: string): Document {
@@ -1310,7 +1311,7 @@ function resetEffectParamsValue(document: Document, layerId: string, nodeId: str
     return document;
   }
 
-  return updateEffect(document, layerId, nodeId, (effect) => ({ ...effect, opacity: 1, params }));
+  return pruneUnreferencedLutAssets(updateEffect(document, layerId, nodeId, (effect) => ({ ...effect, opacity: 1, params })));
 }
 
 function resetLayerStyleParamsValue(document: Document, layerId: string, styleId: string): Document {
@@ -1375,10 +1376,17 @@ function setEffectStackEnabledValue(document: Document, layerId: string, enabled
   if (!layer || layer.effects.length === 0 || layer.effects.every((effect) => effect.enabled === enabled)) {
     return document;
   }
+  if (enabled && layer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled)) {
+    return document;
+  }
 
   return updateLayer(document, layerId, (current) => ({
     ...current,
-    effects: current.effects.map((effect) => effect.enabled === enabled ? effect : { ...effect, enabled }),
+    effects: current.effects.map((effect) => (
+      effect.enabled === enabled || (enabled && effect.disabledReason === 'missing-lut-asset')
+        ? effect
+        : { ...effect, enabled }
+    )),
   }));
 }
 
@@ -4815,15 +4823,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const before = get().document;
       const layer = before ? activeLayer(before) : null;
       if (!before || before.id !== expected.documentId || before.revision !== expected.revision || !layer || layer.id !== expected.layerId || layer.type === 'group') return false;
+      const canonical = lutAssetForDigest(before.lutAssets, asset.digest) ?? asset;
       const node = createAdjustmentNode('3d-lut');
-      node.params.assetId = asset.id;
-      node.params.digest = asset.digest;
+      node.params.assetId = canonical.id;
+      node.params.digest = canonical.digest;
       const withAsset = withLutAsset(before, asset);
       const after = updateLayer(withAsset, layer.id, (current) => ({ ...current, effects: [...current.effects, node] }));
       executeCommand({
         label: 'Import 3D LUT',
         do: () => { setDocumentFromCommand(after); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
         undo: () => { setDocumentFromCommand(before); set({ selectedEffectId: null, effectSoloTarget: null }); },
+        memoryBytes: canonical === asset ? lutAssetByteLength(asset) : 0,
       });
       return true;
     },
@@ -5541,8 +5551,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     toggleEffect: (layerId, nodeId) => {
+      const document = get().document;
+      const current = document ? findLayerEffect(document, layerId, nodeId) : null;
+      if (current?.disabledReason === 'missing-lut-asset' && !current.enabled) return;
       runDocumentCommand('Toggle effect', (document) =>
-        updateEffect(document, layerId, nodeId, (node) => ({ ...node, enabled: !node.enabled })),
+        updateEffect(document, layerId, nodeId, (node) => (
+          node.disabledReason === 'missing-lut-asset' && !node.enabled
+            ? node
+            : { ...node, enabled: !node.enabled }
+        )),
       );
     },
     duplicateEffect: (layerId, nodeId) => {

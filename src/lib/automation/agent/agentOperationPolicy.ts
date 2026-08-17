@@ -30,7 +30,7 @@ export const AGENT_OPERATION_POLICY_DOCUMENT_VERSION = 'agent-operation-policy-d
 /**
  * Hard ceiling applied to an import BEFORE `JSON.parse`. The largest legal
  * document is one short id plus one short enum value per operation class
- * (22 of them, per AGENT_OPERATION_CLASS_IDS_V1) plus a checksum — well
+ * (23 of them, per AGENT_OPERATION_CLASS_IDS_V1) plus a checksum — well
  * under 2 KiB — so this cap is generous and still refuses a paste that could
  * cost anything to parse.
  */

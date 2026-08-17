@@ -579,4 +579,5 @@ foreground colour. To restyle an existing layer, use **Inspector → Type styles
 - **No custom preset is reachable by an agent.** The audited portable-look and layer-style policies
   are closed lists of built-ins.
 - **A look preset is not a colour-managed LUT.** These are stacks of the editor's own operations
-  evaluated in the renderer's working space. There is no `.cube` / LUT import.
+  evaluated in the renderer's working space. A document-local `.cube` LUT is deliberately excluded
+  when saving a reusable Look because its binary asset cannot travel with that preset.

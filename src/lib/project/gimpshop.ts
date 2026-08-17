@@ -7,7 +7,7 @@ import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
+import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
@@ -248,7 +248,12 @@ export async function createGimpshopArchive({
   }
 
   const lutAssets: GimpshopLutAssetManifest[] = [];
+  const lutDigests = new Set<string>();
   for (const asset of Object.values(document.lutAssets)) {
+    if (!isLutAssetId(asset.id) || lutDigests.has(asset.digest)) {
+      throw new Error('Document contains duplicate or invalid local 3D LUT assets.');
+    }
+    lutDigests.add(asset.digest);
     const lutPath = LUT_ASSET_PREFIX + asset.digest.slice('sha256:'.length) + '.f32';
     files[lutPath] = new Uint8Array(asset.data.buffer.slice(asset.data.byteOffset, asset.data.byteOffset + asset.data.byteLength));
     lutAssets.push({
@@ -392,9 +397,16 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
 /** Invalid binary entries are intentionally dropped. Referencing nodes become
  * deterministic identity passes instead of corrupting the rest of a project. */
 async function decodeLutAssets(manifests: readonly GimpshopLutAssetManifest[], files: Record<string, Uint8Array>): Promise<Record<string, LutAsset>> {
-  const assets: Record<string, LutAsset> = {};
+  const assets = Object.create(null) as Record<string, LutAsset>;
+  const seenIds = new Set<string>();
+  const seenDigests = new Set<string>();
+  const seenPaths = new Set<string>();
   let aggregateBytes = 0;
   for (const entry of manifests) {
+    if (!isLutAssetId(entry.id) || seenIds.has(entry.id) || seenDigests.has(entry.digest) || seenPaths.has(entry.asset)) continue;
+    seenIds.add(entry.id);
+    seenDigests.add(entry.digest);
+    seenPaths.add(entry.asset);
     const bytes = files[entry.asset];
     const expectedBytes = entry.size ** 3 * 3 * Float32Array.BYTES_PER_ELEMENT;
     if (!bytes || bytes.byteLength !== expectedBytes || expectedBytes > MAX_LUT_ARCHIVE_ENTRY_BYTES || aggregateBytes + expectedBytes > DOCUMENT_LUT_MAX_BYTES || bytes.byteOffset % Float32Array.BYTES_PER_ELEMENT !== 0) continue;
@@ -402,13 +414,17 @@ async function decodeLutAssets(manifests: readonly GimpshopLutAssetManifest[], f
     const data = new Float32Array(raw);
     if (Array.from(data).some((value) => !Number.isFinite(value))) continue;
     try {
-      if (await lutPayloadDigest(data) !== entry.digest) continue;
+      if (await lutPayloadDigest(entry.size, entry.domainMin, entry.domainMax, data) !== entry.digest) continue;
     } catch {
       // Keep the document readable if secure digest support is unavailable;
       // the unresolved node is a safe identity pass.
       continue;
     }
-    assets[entry.id] = Object.freeze({ ...entry, data });
+    const admitted = createDocument({ id: 'lut-admission', name: 'LUT admission', width: 1, height: 1, layers: [], lutAssets: {
+      [entry.id]: { ...entry, data },
+    } }).lutAssets[entry.id];
+    if (!admitted) continue;
+    assets[entry.id] = admitted;
     aggregateBytes += expectedBytes;
   }
   return assets;
@@ -532,21 +548,32 @@ function parseManifest(value: unknown): GimpshopManifest {
 function parseLutAssetManifests(value: unknown): GimpshopLutAssetManifest[] {
   if (!Array.isArray(value)) return [];
   const assets: GimpshopLutAssetManifest[] = [];
+  // Identity rows are unique before they are admissible.  Otherwise a forged
+  // first row can evade duplicate detection merely by failing a later shape
+  // check, then make a second row look authoritative.
   const seen = new Set<string>();
   const seenDigests = new Set<string>();
   const seenPaths = new Set<string>();
   for (const entry of value) {
-    if (!isRecord(entry) || typeof entry.id !== 'string' || seen.has(entry.id) || typeof entry.digest !== 'string' || seenDigests.has(entry.digest) || !/^sha256:[a-f0-9]{64}$/.test(entry.digest)) continue;
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === 'string' ? entry.id : null;
+    const digest = typeof entry.digest === 'string' ? entry.digest : null;
+    const path = typeof entry.asset === 'string' ? entry.asset : null;
+    if ((id !== null && seen.has(id)) || (digest !== null && seenDigests.has(digest)) || (path !== null && seenPaths.has(path))) {
+      throw new Error('Project archive declares duplicate 3D LUT asset rows.');
+    }
+    if (id !== null) seen.add(id);
+    if (digest !== null) seenDigests.add(digest);
+    if (path !== null) seenPaths.add(path);
+    if (!isLutAssetId(entry.id) || typeof entry.digest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(entry.digest)) continue;
     const size = entry.size;
     const asset = entry.asset;
     const min = numericTriple(entry.domainMin);
     const max = numericTriple(entry.domainMax);
-    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 2 || size > DOCUMENT_LUT_MAX_SIZE || typeof asset !== 'string' || seenPaths.has(asset) || !asset.startsWith(LUT_ASSET_PREFIX) || !min || !max || min.some((item, index) => item >= max[index]!)) continue;
-    seen.add(entry.id);
-    seenDigests.add(entry.digest);
-    seenPaths.add(asset);
-    if (assets.length >= DOCUMENT_LUT_MAX_ASSETS) break;
-    assets.push({ id: entry.id, digest: entry.digest, title: typeof entry.title === 'string' ? entry.title : null, size, domainMin: min, domainMax: max, asset });
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 2 || size > DOCUMENT_LUT_MAX_SIZE || typeof asset !== 'string' || !asset.startsWith(LUT_ASSET_PREFIX) || !min || !max || min.some((item, index) => item >= max[index]!)) continue;
+    if (assets.length < DOCUMENT_LUT_MAX_ASSETS) {
+      assets.push({ id: entry.id, digest: entry.digest, title: typeof entry.title === 'string' ? entry.title : null, size, domainMin: min, domainMax: max, asset });
+    }
   }
   return assets;
 }

@@ -24,7 +24,7 @@ function padOf(type: AdjustmentOpType, params: Record<string, number> = {}): num
 
 describe('OP_SPATIAL_CLASS exhaustiveness', () => {
   it('classifies every registered op', () => {
-    expect(OP_DEFINITIONS.length).toBe(60);
+    expect(OP_DEFINITIONS.length).toBe(61);
 
     for (const definition of OP_DEFINITIONS) {
       const spatialClass = OP_SPATIAL_CLASS[definition.type];

@@ -134,7 +134,7 @@ function makeHarness(document: Document): Harness {
   compositor.formats = { internalFormat: c.RGBA16F, format: c.RGBA, type: 0x140b };
   compositor.perf = createPerfAccumulator(8);
   compositor.sourceRevisions = new Map<string, number>();
-  compositor.ops = { markLayerStale };
+  compositor.ops = { markLayerStale, setDocumentLutAssets: vi.fn() };
   compositor.contentGeneration = 0;
   compositor.backdropGeneration = 0;
   compositor.pendingDirty = null;
