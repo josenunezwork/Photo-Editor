@@ -11,6 +11,7 @@ import {
   isOnDemandHistoryRecorderAssetPath,
   isOnDemandLocalSegmentationAssetPath,
   isOnDemandLocalSegmentationJavaScriptAssetPath,
+  isOnDemandProjectMissionAssetPath,
   isOnDemandRawDecoderAssetPath,
   rewriteServiceWorkerVersion,
   standalonePrecachePaths,
@@ -147,7 +148,7 @@ describe('buildPrecacheManifest', () => {
         'segmentation-lazy/local-segmentation-abc123.js',
       ]),
     ) as string[];
-    // The specialist RAW decoder (ADR 0011) and the ~54 MB LiteRT
+    // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
     // runtime + model are fetched on first use, not warmed per deploy.
     expect(list).not.toContain('./raw-wasm/libraw-hash.wasm');
     expect(list).not.toContain('./assets/selfie_multiclass_256x256-abc123.tflite');
@@ -191,6 +192,12 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandLocalSegmentationJavaScriptAssetPath('assets/segmentation-lazy-shim.js')).toBe(false);
   });
 
+  it('matches only the reviewed top-level Batch Treatment matcher root', () => {
+    expect(isOnDemandProjectMissionAssetPath('project-mission-lazy/ProjectMissionWorkspace-abc.js')).toBe(true);
+    expect(isOnDemandProjectMissionAssetPath('./project-mission-lazy/ProjectMissionWorkspace-abc.js')).toBe(true);
+    expect(isOnDemandProjectMissionAssetPath('assets/project-mission-lazy/lookalike.js')).toBe(false);
+  });
+
   it('matches only the stable Agent Run path segment', () => {
     expect(isOnDemandAgentRunAssetPath('agent-lazy/agent-run-abc.js')).toBe(true);
     expect(isOnDemandAgentRunAssetPath('./agent-lazy/agent-run-abc.js')).toBe(true);
@@ -229,7 +236,7 @@ describe('standalonePrecachePaths', () => {
       ['agent-run-jkl012.js'],
     );
     expect(a).toBe(b);
-    // The ~16.4 MB model and the ~37 MiB LiteRT runtime set are deliberately
+    // The ~16.4 MB model and the ~18.7 MB reachable LiteRT WASM set are deliberately
     // absent: the fetch handler caches them on first use instead of every
     // client re-downloading them on every deploy.
     expect(JSON.parse(a)).toEqual([
@@ -255,5 +262,13 @@ describe('standalonePrecachePaths', () => {
     )) as string[];
     expect(list).not.toContain('./segmentation-lazy/local-segmentation-abc.js');
     expect(list).toContain('./assets/segmentation-lazy/lookalike.js');
+  });
+
+  it('omits the exact mission chunk without granting nested assets a lookalike exemption', () => {
+    const list = JSON.parse(standalonePrecachePaths(
+      ['app.js', 'project-mission-lazy/lookalike.js'], [], [], { projectMission: ['ProjectMissionWorkspace-abc.js'] },
+    )) as string[];
+    expect(list).not.toContain('./project-mission-lazy/ProjectMissionWorkspace-abc.js');
+    expect(list).toContain('./assets/project-mission-lazy/lookalike.js');
   });
 });

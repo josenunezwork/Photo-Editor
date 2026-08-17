@@ -360,8 +360,8 @@ future agent at once.
   the Project Hub and owns the WebGL2 compositor lifecycle.
 - **A new heavy or optional surface ships on-demand, not eager.** Anything Pro-only, rarely opened,
   or large goes behind an on-demand segment (`PRECACHE_ON_DEMAND_PATH_SEGMENTS`) rather than into
-  an eager import with a raised fence. This is already how the app carries ~11.4 MB gzip of WASM, a
-  ~54 MB LiteRT segmentation model, and Agent Run's ~225 kB at **zero** install-time cost — more
+  an eager import with a raised fence. This is already how the app carries ~5.7 MB gzip of reachable
+  LiteRT WASM plus a 16.4 MB segmentation model, and Agent Run's ~225 kB at **zero** install-time cost — more
   weight than every precached chunk combined. Do NOT exempt a feature category from the budgets
   instead ("Pro does not count"): that is a hole that widens, because every feature eventually
   finds a reason to be optional. Boot-critical is the gate to defend hardest — it is what a user

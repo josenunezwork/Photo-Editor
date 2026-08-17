@@ -74,7 +74,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     // first use. The dedicated segment keeps the policy stable across hashes.
     if (isOnDemandRawDecoderAssetPath(normalized)) continue;
     // Same policy, same reason, far more bytes: the LiteRT local-segmentation
-    // runtime and its model live behind the lazy Automation panel and are what
+    // runtime and its model live behind Local Region Treatment and are what
     // the shipped docs already describe as "downloaded on first use".
     if (isOnDemandLocalSegmentationAssetPath(normalized)) continue;
     if (isOnDemandLocalSegmentationJavaScriptAssetPath(normalized)) continue;
@@ -89,6 +89,7 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandCullAssetPath(normalized)) continue;
     if (isOnDemandHistoryRecorderAssetPath(normalized)) continue;
     if (isOnDemandCreativeStudioAssetPath(normalized)) continue;
+    if (isOnDemandProjectMissionAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -106,9 +107,9 @@ export function isOnDemandRawDecoderAssetPath(path: string): boolean {
  * into `assets/`.
  *
  * These are on-demand for the same reason `raw-wasm/` is, only much larger.
- * Together they are ~54 MB raw / ~28 MB gzip — including the ~16.4 MB model and
- * three runtime variants any given browser can never execute — behind a feature
- * that only loads with the lazy Automation panel. Because `CACHE_VERSION` is
+ * The shipped static set is ~35.6 MB raw — including the ~16.4 MB model and
+ * two runtime pairs of which a device selects exactly one — behind a feature
+ * that only loads through Local Region Treatment. Because `CACHE_VERSION` is
  * per-deploy and the install handler requests every manifest URL with
  * `{cache:'reload'}`, precaching them re-downloaded the whole set for every
  * client on every deploy, whether or not that client ever ran segmentation.
@@ -173,6 +174,11 @@ export function isOnDemandCreativeStudioAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('creative-studio-lazy/');
 }
+/** The explicit Batch Treatment matcher is runtime-cached after first use. */
+export function isOnDemandProjectMissionAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('project-mission-lazy/');
+}
 /**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
@@ -182,15 +188,16 @@ export function isOnDemandCreativeStudioAssetPath(path: string): boolean {
  * surface — the caller still enumerates them so the on-demand classification
  * happens in one place rather than at each call site.
  *
- * `buildPrecacheManifest` then filters the two on-demand classes back out: any
- * future `raw-wasm/` decoder path (ADR 0011) and the LiteRT runtime + `.tflite`
- * model. Everything else in `assets/` is install-time cache surface.
+ * `buildPrecacheManifest` then filters every explicitly reviewed first-use root
+ * back out, including future `raw-wasm/` decoders (ADR 0011), LiteRT assets,
+ * and the local Batch Treatment matcher. Everything else in `assets/` remains
+ * install-time cache surface.
  */
 export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -203,5 +210,6 @@ export function standalonePrecachePaths(
     ...(optionalRoots.historyRecorder ?? []).map((path) => `history-recorder-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.creativeStudio ?? []).map((path) => `creative-studio-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.segmentation ?? []).map((path) => `segmentation-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.projectMission ?? []).map((path) => `project-mission-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }

@@ -354,8 +354,8 @@ The editor ships a web manifest and a service worker, so supporting browsers off
 action. Once installed it launches in its own window and works **with no network connection** — the
 app shell and every code and asset chunk are cached on first visit (stale-while-revalidate). Fitting,
 since the editor never needed a server in the first place. Two specialist payloads are deliberately
-fetched on first use rather than at install: the local-segmentation model and its LiteRT runtime
-(~54 MB, behind the Automation panel) and any future RAW decoder. The worker caches each on that first
+fetched on first use rather than at install: the local-segmentation model and its selected LiteRT runtime
+(about 26 MB raw on a device's first use, behind Local Region Treatment) and any future RAW decoder. The worker caches each on that first
 load, so they too keep working offline afterwards.
 
 The optional commercial hosted build deliberately removes the manifest and replaces the offline

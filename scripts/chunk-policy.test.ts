@@ -6,6 +6,7 @@ import {
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
   LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+  PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
@@ -14,6 +15,7 @@ import {
   isLutPickerOnDemandChunkName,
   isLocalSegmentationOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
+  isProjectMissionOnDemandChunkName,
 } from './chunk-policy';
 
 describe('isAgentRunOnDemandChunkName', () => {
@@ -64,6 +66,13 @@ describe('reviewed non-agent on-demand roots', () => {
     expect(isCreativeStudioOnDemandChunkName('CreativeStudioRoot')).toBe(false);
     expect(isCreativeStudioOnDemandChunkName('creative-studio-controller')).toBe(false);
     expect(isCreativeStudioOnDemandChunkName('assets/creative-studio-root')).toBe(false);
+  });
+
+  it('keeps only the exact Batch Treatment matcher chunk on its first-use root', () => {
+    expect([...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES]).toEqual(['ProjectMissionWorkspace']);
+    expect(isProjectMissionOnDemandChunkName('ProjectMissionWorkspace')).toBe(true);
+    expect(isProjectMissionOnDemandChunkName('ProjectMissionWorkspaceFuture')).toBe(false);
+    expect(isProjectMissionOnDemandChunkName('project-mission')).toBe(false);
   });
 });
 

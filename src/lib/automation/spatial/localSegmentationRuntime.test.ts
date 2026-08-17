@@ -6,10 +6,10 @@ import { mintLocalSegmentationAcceptanceToken, readLocalSegmentationCandidateAlp
 const modelBytes = () => readFile(new URL('../../../assets/models/selfie_multiclass_256x256.tflite', import.meta.url)).then((value) => new Uint8Array(value));
 function source(): LocalSegmentationSourceBinding { return { source: {}, document: {}, documentId: 'doc', revision: 1, generation: 1, sourceDigest: 'a'.repeat(64), width: 2, height: 1 }; }
 function module(webGpu = true, webGpuFails = false) {
-  const deleted: string[] = []; let loadCalls = 0; const output = new Float32Array(256 * 256 * 6); for (let index = 0; index < output.length; index += 6) output[index] = 10; output[(128 * 256 + 64) * 6] = 0; output[(128 * 256 + 64) * 6 + 1] = 10;
-  return { deleted, get loadCalls() { return loadCalls; }, value: {
+  const deleted: string[] = []; const loadArguments: string[][] = []; const output = new Float32Array(256 * 256 * 6); for (let index = 0; index < output.length; index += 6) output[index] = 10; output[(128 * 256 + 64) * 6] = 0; output[(128 * 256 + 64) * 6 + 1] = 10;
+  return { deleted, loadArguments, get loadCalls() { return loadArguments.length; }, value: {
     isWebGPUSupported: () => webGpu,
-    loadLiteRt: async () => { loadCalls += 1; },
+    loadLiteRt: async (path: string) => { loadArguments.push([path]); },
     loadAndCompile: async (_bytes: Uint8Array, options: { accelerator: 'wasm' | 'webgpu' }) => { if (options.accelerator === 'webgpu' && webGpuFails) throw new Error('delegate unavailable'); return { delete: () => deleted.push(`model:${options.accelerator}`), run: async () => [{ delete: () => deleted.push('output'), data: async () => output }] }; },
     Tensor: class { constructor(_data: Float32Array, _shape: readonly number[]) {} delete() { deleted.push('input'); } },
   } };
@@ -60,6 +60,7 @@ describe('LocalSegmentationRuntime', () => {
     const mock = module(false); const first = new LocalSegmentationRuntime({ fetchModel: async () => modelBytes(), loadModule: async () => mock.value });
     const second = new LocalSegmentationRuntime({ fetchModel: async () => modelBytes(), loadModule: async () => mock.value });
     await Promise.all([first.initialize(), second.initialize()]); expect(mock.loadCalls).toBe(1);
+    expect(mock.loadArguments).toEqual([['litert-wasm/']]);
     first.dispose(); first.dispose(); second.dispose();
     expect(mock.deleted.filter((entry) => entry === 'model:wasm')).toHaveLength(2);
   });

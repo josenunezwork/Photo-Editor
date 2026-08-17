@@ -16,6 +16,9 @@ import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
 import type { LibraryDocumentRef, LibraryProject } from "@/lib/library/types";
 import { BatchTreatmentJourney } from "./BatchTreatmentJourney";
 import { formatProjectTargetCriteriaReview } from "./projectTargetCriteriaReview";
+import { normalizeProjectMissionGoal, PROJECT_MISSION_GOAL_MAX_CHARS, projectMissionTextHasUnsafeControls } from "./projectMissionModel";
+
+export { normalizeProjectMissionGoal } from "./projectMissionModel";
 
 // Keep the local-companion client graph out of every production artifact. Vite
 // replaces DEV at build time, allowing Rollup to remove this dynamic branch
@@ -27,10 +30,7 @@ const DevelopmentCriteriaPlanner = import.meta.env.DEV
     })
   : null;
 
-const MAX_MISSION_GOAL_CHARS = 512;
 export const PROJECT_MISSION_TARGET_PAGE_SIZE = 25;
-const UNSAFE_GOAL =
-  /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 
 export interface ProjectMissionHandoff {
   readonly goal: string;
@@ -73,15 +73,6 @@ export function projectMissionPreviewIsAvailable(
   thumbnail: string | null | undefined,
 ): thumbnail is string {
   return isBoundedLocalLibraryThumbnail(thumbnail);
-}
-
-export function normalizeProjectMissionGoal(value: string): string | null {
-  const normalized = value.normalize("NFC").trim();
-  return normalized.length > 0 &&
-    normalized.length <= MAX_MISSION_GOAL_CHARS &&
-    !UNSAFE_GOAL.test(normalized)
-    ? normalized
-    : null;
 }
 
 function projectMissionBlockedReasonFromState(
@@ -298,7 +289,7 @@ const PATH_LIKE_TITLE =
 
 export function projectMissionTitleDraftError(value: string): string | null {
   if (!value) return null;
-  if (value.normalize("NFC").length > 128 || UNSAFE_GOAL.test(value))
+  if (value.normalize("NFC").length > 128 || projectMissionTextHasUnsafeControls(value))
     return "Use a short local title literal.";
   if (PATH_LIKE_TITLE.test(value))
     return "Use local title text, not a path or URL.";
@@ -972,7 +963,7 @@ export function ProjectMissionWorkspace({
           aria-describedby="project-mission-goal-help"
           aria-invalid={goal.length > 0 && !normalizeProjectMissionGoal(goal)}
           className="focus-ring min-h-24 w-full min-w-0 resize-y rounded border border-border bg-input p-2 text-[12px] [overflow-wrap:anywhere]"
-          maxLength={MAX_MISSION_GOAL_CHARS}
+          maxLength={PROJECT_MISSION_GOAL_MAX_CHARS}
           onChange={(event) => {
             setGoalTouched(true);
             setGoal(event.target.value);
