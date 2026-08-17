@@ -80,10 +80,11 @@ export type StudioArtifactReadResult = Readonly<{ status: 'loaded' | 'missing' |
 export interface StudioSessionSnapshotV1 { readonly sessionKey: StudioDigest; readonly version: number; readonly session: CreativeStudioSessionV1; readonly createdAt: number; readonly updatedAt: number; }
 export interface StudioListSessionsResultV1 { readonly status: 'listed' | 'unavailable'; readonly sessions: readonly StudioSessionSnapshotV1[]; readonly corruptCount: number; readonly overflowCount: number; readonly persistence: CreativeStudioPersistence; }
 interface SessionRow extends StudioSessionSnapshotV1 { readonly kind: 'creative-studio-session-row-v2'; }
-interface ArtifactRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly digest: StudioDigest; readonly canonical: string; readonly createdAt: number; }
+interface ArtifactRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly generation: number; readonly digest: StudioDigest; readonly canonical: string; readonly createdAt: number; }
 /** Metadata only. ADR 0035 does not authorize durable reference pixels. */
-interface ReferenceRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly digest: StudioDigest; readonly role: ReferenceBoardItemV1['role']; readonly width: number; readonly height: number; readonly createdAt: number; }
-interface PreviewRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly digest: StudioDigest; readonly metadata: unknown; readonly createdAt: number; }
+interface ReferenceMetadata { readonly digest: StudioDigest; readonly role: ReferenceBoardItemV1['role']; readonly width: number; readonly height: number; }
+interface ReferenceRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly generation: number; readonly digest: StudioDigest; readonly references: readonly ReferenceMetadata[]; readonly createdAt: number; }
+interface PreviewRow { readonly key: [StudioDigest, StudioDigest]; readonly sessionKey: StudioDigest; readonly generation: number; readonly digest: StudioDigest; readonly metadata: unknown; readonly createdAt: number; }
 
 function validKey(value: unknown): value is StudioDigest { return typeof value === 'string' && DIGEST.test(value); }
 function validTime(value: unknown): value is number { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0; }
@@ -94,7 +95,7 @@ function compositeKey(value: unknown, sessionKey: StudioDigest, digest: StudioDi
 function row(value: unknown): SessionRow | null {
   const candidate = readExactDataRecord(value, { required: ['kind', 'sessionKey', 'version', 'session', 'createdAt', 'updatedAt'] });
   const session = candidate && parseCreativeStudioSessionV1(candidate.session);
-  return candidate && candidate.kind === 'creative-studio-session-row-v2' && validKey(candidate.sessionKey) && typeof candidate.version === 'number' && Number.isSafeInteger(candidate.version) && candidate.version >= 1 && validTime(candidate.createdAt) && validTime(candidate.updatedAt) && session
+  return candidate && candidate.kind === 'creative-studio-session-row-v2' && validKey(candidate.sessionKey) && typeof candidate.version === 'number' && Number.isSafeInteger(candidate.version) && candidate.version >= 1 && validTime(candidate.createdAt) && validTime(candidate.updatedAt) && session && session.phase !== 'published'
     ? Object.freeze({ kind: 'creative-studio-session-row-v2', sessionKey: candidate.sessionKey, version: candidate.version, session, createdAt: candidate.createdAt, updatedAt: candidate.updatedAt }) : null;
 }
 /**
@@ -105,32 +106,38 @@ function row(value: unknown): SessionRow | null {
 function artifact(value: unknown): unknown | null {
   for (const project of Object.values(GENERIC_ARTIFACT_FIELD_PROJECTIONS)) {
     const parsed = project(value);
-    if (parsed) return parsed;
+    if (parsed && parseStudioReceiptV1(parsed)?.outcome !== 'published') return parsed;
   }
   return null;
 }
 function storedArtifactRow(value: unknown): ArtifactRow | null {
-  const candidate = readExactDataRecord(value, { required: ['key', 'sessionKey', 'digest', 'canonical', 'createdAt'] });
-  if (!candidate || !validKey(candidate.sessionKey) || !validKey(candidate.digest) || !compositeKey(candidate.key, candidate.sessionKey, candidate.digest) || typeof candidate.canonical !== 'string' || !validTime(candidate.createdAt)) return null;
+  const candidate = readExactDataRecord(value, { required: ['key', 'sessionKey', 'generation', 'digest', 'canonical', 'createdAt'] });
+  if (!candidate || !validKey(candidate.sessionKey) || !validTime(candidate.generation) || !validKey(candidate.digest) || !compositeKey(candidate.key, candidate.sessionKey, candidate.digest) || typeof candidate.canonical !== 'string' || !validTime(candidate.createdAt)) return null;
   try {
     const parsed = JSON.parse(candidate.canonical) as unknown;
     if (!artifact(parsed) || canonicalCreativeStudioArtifactV1(parsed) !== candidate.canonical) return null;
   } catch { return null; }
-  return Object.freeze({ key: [candidate.sessionKey, candidate.digest] as [StudioDigest, StudioDigest], sessionKey: candidate.sessionKey, digest: candidate.digest, canonical: candidate.canonical, createdAt: candidate.createdAt });
+  return Object.freeze({ key: [candidate.sessionKey, candidate.digest] as [StudioDigest, StudioDigest], sessionKey: candidate.sessionKey, generation: candidate.generation, digest: candidate.digest, canonical: candidate.canonical, createdAt: candidate.createdAt });
 }
 function storedReferenceRow(value: unknown): ReferenceRow | null {
-  const candidate = readExactDataRecord(value, { required: ['key', 'sessionKey', 'digest', 'role', 'width', 'height', 'createdAt'] });
-  if (!candidate || !validKey(candidate.sessionKey) || !validKey(candidate.digest) || !compositeKey(candidate.key, candidate.sessionKey, candidate.digest) || !validTime(candidate.createdAt)) return null;
-  const parsed = parseReferenceMetadata({ digest: candidate.digest, role: candidate.role, summary: 'stored locally', width: candidate.width, height: candidate.height });
-  return parsed && canPersistReference(parsed) ? Object.freeze({ key: [candidate.sessionKey, candidate.digest] as [StudioDigest, StudioDigest], sessionKey: candidate.sessionKey, digest: candidate.digest, role: parsed.role, width: parsed.width, height: parsed.height, createdAt: candidate.createdAt }) : null;
+  const candidate = readExactDataRecord(value, { required: ['key', 'sessionKey', 'generation', 'digest', 'references', 'createdAt'] });
+  const values = candidate && readDenseDataArray(candidate.references, CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession);
+  if (!candidate || !validKey(candidate.sessionKey) || !validTime(candidate.generation) || !validKey(candidate.digest) || !compositeKey(candidate.key, candidate.sessionKey, candidate.digest) || !validTime(candidate.createdAt) || !values) return null;
+  const references: ReferenceMetadata[] = [];
+  for (const value of values) {
+    const reference = readExactDataRecord(value, { required: ['digest', 'role', 'width', 'height'] });
+    const parsed = reference && parseReferenceMetadata({ ...reference, summary: 'stored locally' });
+    if (!parsed || references.some((current) => current.digest === parsed.digest)) return null;
+    references.push(Object.freeze({ digest: parsed.digest, role: parsed.role, width: parsed.width, height: parsed.height }));
+  }
+  return Object.freeze({ key: [candidate.sessionKey, candidate.digest] as [StudioDigest, StudioDigest], sessionKey: candidate.sessionKey, generation: candidate.generation, digest: candidate.digest, references: Object.freeze(references), createdAt: candidate.createdAt });
 }
 function storedPreviewRow(value: unknown): PreviewRow | null {
-  const candidate = readExactDataRecord(value, { required: ['key', 'sessionKey', 'digest', 'metadata', 'createdAt'] });
-  if (!candidate || !validKey(candidate.sessionKey) || !validKey(candidate.digest) || !compositeKey(candidate.key, candidate.sessionKey, candidate.digest) || !validTime(candidate.createdAt)) return null;
+  const candidate = readExactDataRecord(value, { required: ['key', 'sessionKey', 'generation', 'digest', 'metadata', 'createdAt'] });
+  if (!candidate || !validKey(candidate.sessionKey) || !validTime(candidate.generation) || !validKey(candidate.digest) || !compositeKey(candidate.key, candidate.sessionKey, candidate.digest) || !validTime(candidate.createdAt)) return null;
   const metadata = parseDesignCandidateArtifactV1(candidate.metadata);
-  return metadata && metadata.previewDigest === candidate.digest ? Object.freeze({ key: [candidate.sessionKey, candidate.digest] as [StudioDigest, StudioDigest], sessionKey: candidate.sessionKey, digest: candidate.digest, metadata, createdAt: candidate.createdAt }) : null;
+  return metadata && metadata.previewDigest === candidate.digest ? Object.freeze({ key: [candidate.sessionKey, candidate.digest] as [StudioDigest, StudioDigest], sessionKey: candidate.sessionKey, generation: candidate.generation, digest: candidate.digest, metadata, createdAt: candidate.createdAt }) : null;
 }
-function canPersistReference(reference: ReferenceBoardItemV1): boolean { return validKey(reference.digest) && reference.width >= 1 && reference.width <= 2_048 && reference.height >= 1 && reference.height <= 2_048; }
 function parseReferenceMetadata(value: unknown): ReferenceBoardItemV1 | null {
   const board = parseReferenceBoardV1({ version: 'creative-studio-v1', kind: 'reference-board', references: [value] });
   return board?.references[0] ?? null;
@@ -141,43 +148,77 @@ function terminal(session: CreativeStudioSessionV1): boolean {
 function sameSource(left: CreativeStudioSessionV1['source'], right: CreativeStudioSessionV1['source']): boolean {
   return left.sourceDigest === right.sourceDigest && left.sourceRevision === right.sourceRevision;
 }
-async function parsedStoredArtifact(value: unknown, digest: StudioDigest): Promise<unknown | null> {
+function parsedStoredArtifact(value: unknown, digest: StudioDigest, generation: number): unknown | null {
   const stored = storedArtifactRow(value);
-  if (!stored || stored.digest !== digest) return null;
+  if (!stored || stored.digest !== digest || stored.generation !== generation) return null;
   try {
-    const parsed = JSON.parse(stored.canonical) as unknown;
-    return await digestCreativeStudioArtifactV1(parsed) === digest ? parsed : null;
+    return JSON.parse(stored.canonical) as unknown;
   } catch { return null; }
 }
 type ReadRelatedRow = (digest: StudioDigest) => Promise<unknown>;
 async function candidateStoredForSession(session: CreativeStudioSessionV1, digest: StudioDigest, readArtifact: ReadRelatedRow): Promise<boolean> {
   if (!session.candidateDigests.includes(digest)) return false;
-  const parsed = parseDesignCandidateSpecV1(await parsedStoredArtifact(await readArtifact(digest), digest));
+  const parsed = parseDesignCandidateSpecV1(parsedStoredArtifact(await readArtifact(digest), digest, session.generation));
   return Boolean(parsed && parsed.briefDigest === session.briefDigest && sameSource(parsed.source, session.source));
+}
+async function candidateDependenciesPersisted(
+  session: CreativeStudioSessionV1,
+  candidate: NonNullable<ReturnType<typeof parseDesignCandidateSpecV1>>,
+  readArtifact: ReadRelatedRow,
+  readReference: ReadRelatedRow,
+): Promise<boolean> {
+  const brief = parseCreativeStudioBriefV1(parsedStoredArtifact(await readArtifact(candidate.briefDigest), candidate.briefDigest, session.generation));
+  const brand = candidate.brandPolicyDigest === null ? null : parseBrandPolicyV1(parsedStoredArtifact(await readArtifact(candidate.brandPolicyDigest), candidate.brandPolicyDigest, session.generation));
+  const direction = parseCreativeDirectionV1(parsedStoredArtifact(await readArtifact(candidate.directionDigest), candidate.directionDigest, session.generation));
+  const references = storedReferenceRow(await readReference(candidate.referenceBoardDigest));
+  return Boolean(brief && (candidate.brandPolicyDigest === null || brand) && direction && references && references.digest === candidate.referenceBoardDigest && references.generation === session.generation && direction.referenceDigests.every((digest) => references.references.some((reference) => reference.digest === digest)));
+}
+async function selectedDependenciesPersisted(
+  session: CreativeStudioSessionV1,
+  readArtifact: ReadRelatedRow,
+  artifactRows: readonly unknown[],
+  previewRows: readonly unknown[],
+): Promise<boolean> {
+  const digest = session.selectedCandidateDigest;
+  if (!digest || !await candidateStoredForSession(session, digest, readArtifact)) return false;
+  let acceptedDecision = false;
+  for (const value of artifactRows) {
+    const stored = storedArtifactRow(value);
+    if (!stored || stored.generation !== session.generation) continue;
+    const decision = parseStudioDecisionV1(parsedStoredArtifact(value, stored.digest, session.generation));
+    if (decision?.candidateDigest === digest && decision.accepted) acceptedDecision = true;
+  }
+  const preview = previewRows.map(storedPreviewRow).find((value) => {
+    if (!value || value.generation !== session.generation) return false;
+    const metadata = parseDesignCandidateArtifactV1(value.metadata);
+    return metadata?.candidateDigest === digest && sameSource(metadata.source, session.source);
+  });
+  return acceptedDecision && Boolean(preview);
 }
 async function artifactMatchesSession(
   session: CreativeStudioSessionV1,
   value: unknown,
   digest: StudioDigest,
   readArtifact: ReadRelatedRow,
+  readReference: ReadRelatedRow,
   readPreview: ReadRelatedRow,
 ): Promise<boolean> {
   const brief = parseCreativeStudioBriefV1(value);
   if (brief) return digest === session.briefDigest;
   const candidate = parseDesignCandidateSpecV1(value);
-  if (candidate) return session.candidateDigests.includes(digest) && candidate.briefDigest === session.briefDigest && sameSource(candidate.source, session.source);
+  if (candidate) return session.candidateDigests.includes(digest) && candidate.briefDigest === session.briefDigest && sameSource(candidate.source, session.source) && await candidateDependenciesPersisted(session, candidate, readArtifact, readReference);
   const critique = parseDesignCritiqueV1(value);
-  if (critique) return session.candidateDigests.includes(critique.candidateDigest);
+  if (critique) return candidateStoredForSession(session, critique.candidateDigest, readArtifact);
   const decision = parseStudioDecisionV1(value);
-  if (decision) return session.candidateDigests.includes(decision.candidateDigest);
+  if (decision) return candidateStoredForSession(session, decision.candidateDigest, readArtifact);
   const receipt = parseStudioReceiptV1(value);
   if (receipt) {
     if (receipt.outcome === 'published' || receipt.briefDigest !== session.briefDigest || !sameSource(receipt.source, session.source) || !await candidateStoredForSession(session, receipt.candidateDigest, readArtifact)) return false;
     if ((receipt.outcome === 'selected' && (session.phase !== 'selected' || session.selectedCandidateDigest !== receipt.candidateDigest)) || (receipt.outcome === 'cancelled' && session.phase !== 'cancelled') || (receipt.outcome === 'failed' && session.phase !== 'failed')) return false;
-    const decisionValue = parseStudioDecisionV1(await parsedStoredArtifact(await readArtifact(receipt.decisionDigest), receipt.decisionDigest));
+    const decisionValue = parseStudioDecisionV1(parsedStoredArtifact(await readArtifact(receipt.decisionDigest), receipt.decisionDigest, session.generation));
     const previewValue = storedPreviewRow(await readPreview(receipt.previewDigest));
     const previewMetadata = previewValue ? parseDesignCandidateArtifactV1(previewValue.metadata) : null;
-    return Boolean(decisionValue && decisionValue.candidateDigest === receipt.candidateDigest && decisionValue.accepted === (receipt.outcome === 'selected') && previewValue && previewValue.digest === receipt.previewDigest && previewMetadata && previewMetadata.candidateDigest === receipt.candidateDigest && sameSource(previewMetadata.source, session.source));
+    return Boolean(decisionValue && decisionValue.candidateDigest === receipt.candidateDigest && decisionValue.accepted === (receipt.outcome === 'selected') && previewValue && previewValue.generation === session.generation && previewValue.digest === receipt.previewDigest && previewMetadata && previewMetadata.candidateDigest === receipt.candidateDigest && sameSource(previewMetadata.source, session.source));
   }
   // Every remaining generic-store kind is a closed field projection with no
   // image-capable value slot, live identity, or execution authority.
@@ -221,53 +262,56 @@ export class CreativeStudioDatabase {
   }
   async saveSession(sessionKey: StudioDigest, expectedVersion: number, session: unknown): Promise<StudioSaveResult> {
     const parsed = parseCreativeStudioSessionV1(session); if (!validKey(sessionKey) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
-    const save = (current: SessionRow | undefined): SessionRow | 'conflict' | 'invalid' => {
+    const save = async (current: SessionRow | undefined, readArtifact: ReadRelatedRow, artifacts: readonly unknown[], previews: readonly unknown[]): Promise<SessionRow | 'conflict' | 'invalid'> => {
       if (!current || current.version !== expectedVersion) return 'conflict';
       if (current.session.source.sourceDigest !== parsed.source.sourceDigest || current.session.source.sourceRevision !== parsed.source.sourceRevision || current.session.briefDigest !== parsed.briefDigest || current.session.generation !== parsed.generation) return 'invalid';
-      return transitionCreativeStudioSessionV1(current.session, parsed.phase, { candidateDigests: parsed.candidateDigests, selectedCandidateDigest: parsed.selectedCandidateDigest, publishedReceiptDigest: parsed.publishedReceiptDigest }) ? Object.freeze({ ...current, version: current.version + 1, session: parsed, updatedAt: this.now }) : 'invalid';
+      if (!transitionCreativeStudioSessionV1(current.session, parsed.phase, { candidateDigests: parsed.candidateDigests, selectedCandidateDigest: parsed.selectedCandidateDigest, publishedReceiptDigest: parsed.publishedReceiptDigest })) return 'invalid';
+      if (parsed.phase === 'selected' && !await selectedDependenciesPersisted(parsed, readArtifact, artifacts, previews)) return 'invalid';
+      return Object.freeze({ ...current, version: current.version + 1, session: parsed, updatedAt: this.now });
     };
-    const persistent = await this.persistent(async (tx) => { const store = tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE); const next = save(row(await this.request(store.get(sessionKey))) ?? undefined); if (next === 'conflict' || next === 'invalid') return next; await this.request(store.put(next)); return 'created' as const; });
+    const persistent = await this.persistent(async (tx) => { const store = tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE); const artifactsStore = tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE); const previewsStore = tx.objectStore(CREATIVE_STUDIO_PREVIEWS_STORE); const artifactRows = parsed.phase === 'selected' ? readDenseDataArray(await this.request(artifactsStore.index('bySessionKey').getAll(sessionKey, CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession + 1)), CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession + 1) : []; const previewRows = parsed.phase === 'selected' ? readDenseDataArray(await this.request(previewsStore.index('bySessionKey').getAll(sessionKey, CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession + 1)), CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession + 1) : []; if (!artifactRows || !previewRows || artifactRows.length > CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession || previewRows.length > CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession) return 'invalid' as const; const next = await save(row(await this.request(store.get(sessionKey))) ?? undefined, async (digest) => this.request(artifactsStore.get([sessionKey, digest])), artifactRows, previewRows); if (next === 'conflict' || next === 'invalid') return next; await this.request(store.put(next)); return 'created' as const; });
     if (persistent) return { status: persistent, persistence: 'persistent' };
-    if (!this.forceEphemeral) return { status: this.lastFailure, persistence: 'persistent' }; const next = save(this.ephemeralSessions.get(sessionKey)); if (next === 'conflict' || next === 'invalid') return { status: next, persistence: 'ephemeral' }; this.ephemeralSessions.set(sessionKey, next); return { status: 'created', persistence: 'ephemeral' };
+    if (!this.forceEphemeral) return { status: this.lastFailure, persistence: 'persistent' }; const next = await save(this.ephemeralSessions.get(sessionKey), async (digest) => this.ephemeralArtifacts.get(this.key(sessionKey, digest)), [...this.ephemeralArtifacts.values()].filter((value) => value.sessionKey === sessionKey), [...this.ephemeralPreviews.values()].filter((value) => value.sessionKey === sessionKey)); if (next === 'conflict' || next === 'invalid') return { status: next, persistence: 'ephemeral' }; this.ephemeralSessions.set(sessionKey, next); return { status: 'created', persistence: 'ephemeral' };
   }
-  async saveArtifact(sessionKey: StudioDigest, value: unknown): Promise<StudioSaveResult> {
-    const parsed = artifact(value); if (!validKey(sessionKey) || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
-    const digest = await digestCreativeStudioArtifactV1(parsed); const canonical = canonicalCreativeStudioArtifactV1(parsed); if (new TextEncoder().encode(canonical).byteLength > CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytes) return { status: 'quota-exceeded', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' }; const candidate: ArtifactRow = Object.freeze({ key: [sessionKey, digest] as [StudioDigest, StudioDigest], sessionKey, digest, canonical, createdAt: this.now });
-    const persistent = await this.persistent(async (tx) => { const stored = row(await this.request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey))); const store = tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE); const previews = tx.objectStore(CREATIVE_STUDIO_PREVIEWS_STORE); if (!stored || !await artifactMatchesSession(stored.session, parsed, digest, async (relatedDigest) => this.request(store.get([sessionKey, relatedDigest])), async (relatedDigest) => this.request(previews.get([sessionKey, relatedDigest])))) return 'invalid' as const; const existing = await this.request(store.get(candidate.key)); if (existing !== undefined) return storedArtifactRow(existing)?.canonical === candidate.canonical ? 'existing' as const : 'conflict' as const; const all = readDenseDataArray(await this.request(store.getAll(undefined, CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts + 1)), CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts + 1); if (!all) return 'invalid' as const; const storedRows = all.map(storedArtifactRow); if (storedRows.some((item) => item === null)) return 'invalid' as const; const totalBytes = storedRows.reduce((sum, item) => sum + new TextEncoder().encode(item!.canonical).byteLength, 0); if (await this.request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts || await this.request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession || totalBytes + new TextEncoder().encode(candidate.canonical).byteLength > CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytesTotal) return 'quota-exceeded' as const; await this.request(store.add(candidate)); return 'created' as const; });
+  async saveArtifact(sessionKey: StudioDigest, expectedGeneration: number, value: unknown): Promise<StudioSaveResult> {
+    const parsed = artifact(value); if (!validKey(sessionKey) || !validTime(expectedGeneration) || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const digest = await digestCreativeStudioArtifactV1(parsed); const canonical = canonicalCreativeStudioArtifactV1(parsed); if (new TextEncoder().encode(canonical).byteLength > CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytes) return { status: 'quota-exceeded', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const persistent = await this.persistent(async (tx) => { const stored = row(await this.request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey))); const store = tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE); const references = tx.objectStore(CREATIVE_STUDIO_REFERENCES_STORE); const previews = tx.objectStore(CREATIVE_STUDIO_PREVIEWS_STORE); if (!stored || stored.session.generation !== expectedGeneration || !await artifactMatchesSession(stored.session, parsed, digest, async (relatedDigest) => this.request(store.get([sessionKey, relatedDigest])), async (relatedDigest) => this.request(references.get([sessionKey, relatedDigest])), async (relatedDigest) => this.request(previews.get([sessionKey, relatedDigest])))) return 'invalid' as const; const candidate: ArtifactRow = Object.freeze({ key: [sessionKey, digest] as [StudioDigest, StudioDigest], sessionKey, generation: expectedGeneration, digest, canonical, createdAt: this.now }); const existing = await this.request(store.get(candidate.key)); if (existing !== undefined) { const prior = storedArtifactRow(existing); return prior?.generation === expectedGeneration && prior.canonical === candidate.canonical ? 'existing' as const : 'conflict' as const; } const all = readDenseDataArray(await this.request(store.getAll(undefined, CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts + 1)), CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts + 1); if (!all) return 'invalid' as const; const storedRows = all.map(storedArtifactRow); if (storedRows.some((item) => item === null)) return 'invalid' as const; const totalBytes = storedRows.reduce((sum, item) => sum + new TextEncoder().encode(item!.canonical).byteLength, 0); if (await this.request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts || await this.request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession || totalBytes + new TextEncoder().encode(candidate.canonical).byteLength > CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytesTotal) return 'quota-exceeded' as const; await this.request(store.add(candidate)); return 'created' as const; });
     if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: this.lastFailure, persistence: 'persistent' };
-    const parent = this.ephemeralSessions.get(sessionKey); if (!parent || !await artifactMatchesSession(parent.session, parsed, digest, async (relatedDigest) => this.ephemeralArtifacts.get(this.key(sessionKey, relatedDigest)), async (relatedDigest) => this.ephemeralPreviews.get(this.key(sessionKey, relatedDigest)))) return { status: 'invalid', persistence: 'ephemeral' }; const key = this.key(sessionKey, digest), existing = this.ephemeralArtifacts.get(key); if (existing) return { status: existing.canonical === candidate.canonical ? 'existing' : 'conflict', persistence: 'ephemeral' }; const candidateBytes = new TextEncoder().encode(candidate.canonical).byteLength; const totalBytes = [...this.ephemeralArtifacts.values()].reduce((sum, item) => sum + new TextEncoder().encode(item.canonical).byteLength, 0); if (this.ephemeralArtifacts.size >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts || [...this.ephemeralArtifacts.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession || totalBytes + candidateBytes > CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytesTotal) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralArtifacts.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
+    const parent = this.ephemeralSessions.get(sessionKey); if (!parent || parent.session.generation !== expectedGeneration || !await artifactMatchesSession(parent.session, parsed, digest, async (relatedDigest) => this.ephemeralArtifacts.get(this.key(sessionKey, relatedDigest)), async (relatedDigest) => this.ephemeralReferences.get(this.key(sessionKey, relatedDigest)), async (relatedDigest) => this.ephemeralPreviews.get(this.key(sessionKey, relatedDigest)))) return { status: 'invalid', persistence: 'ephemeral' }; const candidate: ArtifactRow = Object.freeze({ key: [sessionKey, digest] as [StudioDigest, StudioDigest], sessionKey, generation: expectedGeneration, digest, canonical, createdAt: this.now }); const key = this.key(sessionKey, digest), existing = this.ephemeralArtifacts.get(key); if (existing) return { status: existing.generation === expectedGeneration && existing.canonical === candidate.canonical ? 'existing' : 'conflict', persistence: 'ephemeral' }; const candidateBytes = new TextEncoder().encode(candidate.canonical).byteLength; const totalBytes = [...this.ephemeralArtifacts.values()].reduce((sum, item) => sum + new TextEncoder().encode(item.canonical).byteLength, 0); if (this.ephemeralArtifacts.size >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts || [...this.ephemeralArtifacts.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession || totalBytes + candidateBytes > CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytesTotal) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralArtifacts.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
   }
-  async loadArtifact(sessionKey: StudioDigest, digest: StudioDigest): Promise<StudioArtifactReadResult> {
+  async loadArtifact(sessionKey: StudioDigest, expectedGeneration: number, digest: StudioDigest): Promise<StudioArtifactReadResult> {
     const persistence: CreativeStudioPersistence = this.forceEphemeral ? 'ephemeral' : 'persistent';
-    if (!validKey(sessionKey) || !validKey(digest)) return { status: 'missing', artifact: null, persistence };
+    if (!validKey(sessionKey) || !validTime(expectedGeneration) || !validKey(digest)) return { status: 'missing', artifact: null, persistence };
     const decode = async (value: unknown): Promise<StudioArtifactReadResult> => {
       if (value === undefined) return { status: 'missing', artifact: null, persistence };
       const stored = storedArtifactRow(value);
-      if (!stored || stored.sessionKey !== sessionKey || stored.digest !== digest) return { status: 'corrupt', artifact: null, persistence };
+      if (!stored || stored.sessionKey !== sessionKey || stored.generation !== expectedGeneration || stored.digest !== digest) return { status: 'corrupt', artifact: null, persistence };
       try {
         const parsed = JSON.parse(stored.canonical) as unknown;
         if (await digestCreativeStudioArtifactV1(parsed) !== digest) return { status: 'corrupt', artifact: null, persistence };
         return { status: 'loaded', artifact: parsed, persistence };
       } catch { return { status: 'corrupt', artifact: null, persistence }; }
     };
-    if (this.forceEphemeral) return decode(this.ephemeralArtifacts.get(this.key(sessionKey, digest)));
+    if (this.forceEphemeral) return this.ephemeralSessions.get(sessionKey)?.session.generation === expectedGeneration ? decode(this.ephemeralArtifacts.get(this.key(sessionKey, digest))) : { status: 'missing', artifact: null, persistence };
     try {
-      const value = await this.envelope.transact(CREATIVE_STUDIO_ARTIFACTS_STORE, 'readonly', async (tx) => this.request(tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE).get([sessionKey, digest])));
-      return decode(value);
+      const value = await this.envelope.transact([CREATIVE_STUDIO_SESSIONS_STORE, CREATIVE_STUDIO_ARTIFACTS_STORE], 'readonly', async (tx) => { const parent = row(await this.request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey))); return parent?.session.generation === expectedGeneration ? this.request(tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE).get([sessionKey, digest])) : undefined; });
+      return value === undefined ? { status: 'missing', artifact: null, persistence } : decode(value);
     } catch { return { status: 'unavailable', artifact: null, persistence: 'persistent' }; }
   }
-  async saveReferenceMetadata(sessionKey: StudioDigest, reference: unknown): Promise<StudioSaveResult> {
-    const parsedReference = parseReferenceMetadata(reference);
-    if (!validKey(sessionKey) || !parsedReference || !canPersistReference(parsedReference)) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
-    const candidate: ReferenceRow = Object.freeze({ key: [sessionKey, parsedReference.digest] as [StudioDigest, StudioDigest], sessionKey, digest: parsedReference.digest, role: parsedReference.role, width: parsedReference.width, height: parsedReference.height, createdAt: this.now });
-    const persistent = await this.persistent(async (tx) => { if (!row(await this.request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey)))) return 'invalid' as const; const store = tx.objectStore(CREATIVE_STUDIO_REFERENCES_STORE); const existing = await this.request(store.get(candidate.key)); if (existing !== undefined) { const prior = storedReferenceRow(existing); return prior && prior.role === candidate.role && prior.width === candidate.width && prior.height === candidate.height ? 'existing' as const : 'conflict' as const; } if (await this.request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferences || await this.request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession) return 'quota-exceeded' as const; await this.request(store.add(candidate)); return 'created' as const; });
-    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: this.lastFailure, persistence: 'persistent' }; if (!this.ephemeralSessions.has(sessionKey)) return { status: 'invalid', persistence: 'ephemeral' }; const key = this.key(sessionKey, parsedReference.digest), existing = this.ephemeralReferences.get(key); if (existing) return { status: existing.role === candidate.role && existing.width === candidate.width && existing.height === candidate.height ? 'existing' : 'conflict', persistence: 'ephemeral' }; if (this.ephemeralReferences.size >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferences || [...this.ephemeralReferences.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralReferences.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
+  async saveReferenceMetadata(sessionKey: StudioDigest, expectedGeneration: number, board: unknown): Promise<StudioSaveResult> {
+    const parsed = parseReferenceBoardV1(board);
+    if (!validKey(sessionKey) || !validTime(expectedGeneration) || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const digest = await digestCreativeStudioArtifactV1(parsed);
+    const references = Object.freeze(parsed.references.map((reference) => Object.freeze({ digest: reference.digest, role: reference.role, width: reference.width, height: reference.height })));
+    const makeCandidate = (): ReferenceRow => Object.freeze({ key: [sessionKey, digest] as [StudioDigest, StudioDigest], sessionKey, generation: expectedGeneration, digest, references, createdAt: this.now });
+    const persistent = await this.persistent(async (tx) => { const parent = row(await this.request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey))); if (!parent || parent.session.generation !== expectedGeneration) return 'invalid' as const; const candidate = makeCandidate(); const store = tx.objectStore(CREATIVE_STUDIO_REFERENCES_STORE); const existing = await this.request(store.get(candidate.key)); if (existing !== undefined) { const prior = storedReferenceRow(existing); return prior?.generation === expectedGeneration && JSON.stringify(prior.references) === JSON.stringify(candidate.references) ? 'existing' as const : 'conflict' as const; } const all = readDenseDataArray(await this.request(store.getAll(undefined, CREATIVE_STUDIO_STORAGE_POLICY.maxReferences + 1)), CREATIVE_STUDIO_STORAGE_POLICY.maxReferences + 1); if (!all) return 'invalid' as const; const rows = all.map(storedReferenceRow); if (rows.some((value) => value === null)) return 'invalid' as const; const globalReferences = rows.reduce((sum, value) => sum + value!.references.length, 0); const sessionReferences = rows.filter((value) => value!.sessionKey === sessionKey).reduce((sum, value) => sum + value!.references.length, 0); if (await this.request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferences || await this.request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession || globalReferences + references.length > CREATIVE_STUDIO_STORAGE_POLICY.maxReferences || sessionReferences + references.length > CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession) return 'quota-exceeded' as const; await this.request(store.add(candidate)); return 'created' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: this.lastFailure, persistence: 'persistent' }; const parent = this.ephemeralSessions.get(sessionKey); if (!parent || parent.session.generation !== expectedGeneration) return { status: 'invalid', persistence: 'ephemeral' }; const candidate = makeCandidate(); const key = this.key(sessionKey, digest), existing = this.ephemeralReferences.get(key); if (existing) return { status: existing.generation === expectedGeneration && JSON.stringify(existing.references) === JSON.stringify(candidate.references) ? 'existing' : 'conflict', persistence: 'ephemeral' }; const globalReferences = [...this.ephemeralReferences.values()].reduce((sum, value) => sum + value.references.length, 0); const sessionReferences = [...this.ephemeralReferences.values()].filter((value) => value.sessionKey === sessionKey).reduce((sum, value) => sum + value.references.length, 0); if (this.ephemeralReferences.size >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferences || [...this.ephemeralReferences.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession || globalReferences + references.length > CREATIVE_STUDIO_STORAGE_POLICY.maxReferences || sessionReferences + references.length > CREATIVE_STUDIO_STORAGE_POLICY.maxReferencesPerSession) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralReferences.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
   }
-  async savePreviewMetadata(sessionKey: StudioDigest, value: unknown): Promise<StudioSaveResult> {
-    const parsed = parseDesignCandidateArtifactV1(value); if (!validKey(sessionKey) || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
-    const candidate: PreviewRow = Object.freeze({ key: [sessionKey, parsed.previewDigest] as [StudioDigest, StudioDigest], sessionKey, digest: parsed.previewDigest, metadata: parsed, createdAt: this.now });
-    const persistent = await this.persistent(async (tx) => { const parent = row(await this.request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey))); if (!parent || !sameSource(parsed.source, parent.session.source) || !parent.session.candidateDigests.includes(parsed.candidateDigest)) return 'invalid' as const; const store = tx.objectStore(CREATIVE_STUDIO_PREVIEWS_STORE); const existing = await this.request(store.get(candidate.key)); if (existing !== undefined) { const prior = storedPreviewRow(existing); return prior && canonicalCreativeStudioArtifactV1(prior.metadata) === canonicalCreativeStudioArtifactV1(candidate.metadata) ? 'existing' as const : 'conflict' as const; } if (await this.request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews || await this.request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession) return 'quota-exceeded' as const; await this.request(store.add(candidate)); return 'created' as const; });
-    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: this.lastFailure, persistence: 'persistent' }; const parent = this.ephemeralSessions.get(sessionKey); if (!parent || !sameSource(parsed.source, parent.session.source) || !parent.session.candidateDigests.includes(parsed.candidateDigest)) return { status: 'invalid', persistence: 'ephemeral' }; const key = this.key(sessionKey, parsed.previewDigest), existing = this.ephemeralPreviews.get(key); if (existing) return { status: canonicalCreativeStudioArtifactV1(existing.metadata) === canonicalCreativeStudioArtifactV1(candidate.metadata) ? 'existing' : 'conflict', persistence: 'ephemeral' }; if (this.ephemeralPreviews.size >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews || [...this.ephemeralPreviews.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralPreviews.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
+  async savePreviewMetadata(sessionKey: StudioDigest, expectedGeneration: number, value: unknown): Promise<StudioSaveResult> {
+    const parsed = parseDesignCandidateArtifactV1(value); if (!validKey(sessionKey) || !validTime(expectedGeneration) || !parsed) return { status: 'invalid', persistence: this.forceEphemeral ? 'ephemeral' : 'persistent' };
+    const persistent = await this.persistent(async (tx) => { const parent = row(await this.request(tx.objectStore(CREATIVE_STUDIO_SESSIONS_STORE).get(sessionKey))); const artifacts = tx.objectStore(CREATIVE_STUDIO_ARTIFACTS_STORE); if (!parent || parent.session.generation !== expectedGeneration || !sameSource(parsed.source, parent.session.source) || !await candidateStoredForSession(parent.session, parsed.candidateDigest, async (digest) => this.request(artifacts.get([sessionKey, digest])))) return 'invalid' as const; const candidate: PreviewRow = Object.freeze({ key: [sessionKey, parsed.previewDigest] as [StudioDigest, StudioDigest], sessionKey, generation: expectedGeneration, digest: parsed.previewDigest, metadata: parsed, createdAt: this.now }); const store = tx.objectStore(CREATIVE_STUDIO_PREVIEWS_STORE); const existing = await this.request(store.get(candidate.key)); if (existing !== undefined) { const prior = storedPreviewRow(existing); return prior?.generation === expectedGeneration && canonicalCreativeStudioArtifactV1(prior.metadata) === canonicalCreativeStudioArtifactV1(candidate.metadata) ? 'existing' as const : 'conflict' as const; } if (await this.request(store.count()) >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews || await this.request(store.index('bySessionKey').count(sessionKey)) >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession) return 'quota-exceeded' as const; await this.request(store.add(candidate)); return 'created' as const; });
+    if (persistent) return { status: persistent, persistence: 'persistent' }; if (!this.forceEphemeral) return { status: this.lastFailure, persistence: 'persistent' }; const parent = this.ephemeralSessions.get(sessionKey); if (!parent || parent.session.generation !== expectedGeneration || !sameSource(parsed.source, parent.session.source) || !await candidateStoredForSession(parent.session, parsed.candidateDigest, async (digest) => this.ephemeralArtifacts.get(this.key(sessionKey, digest)))) return { status: 'invalid', persistence: 'ephemeral' }; const candidate: PreviewRow = Object.freeze({ key: [sessionKey, parsed.previewDigest] as [StudioDigest, StudioDigest], sessionKey, generation: expectedGeneration, digest: parsed.previewDigest, metadata: parsed, createdAt: this.now }); const key = this.key(sessionKey, parsed.previewDigest), existing = this.ephemeralPreviews.get(key); if (existing) return { status: existing.generation === expectedGeneration && canonicalCreativeStudioArtifactV1(existing.metadata) === canonicalCreativeStudioArtifactV1(candidate.metadata) ? 'existing' : 'conflict', persistence: 'ephemeral' }; if (this.ephemeralPreviews.size >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews || [...this.ephemeralPreviews.values()].filter((item) => item.sessionKey === sessionKey).length >= CREATIVE_STUDIO_STORAGE_POLICY.maxPreviewsPerSession) return { status: 'quota-exceeded', persistence: 'ephemeral' }; this.ephemeralPreviews.set(key, candidate); return { status: 'created', persistence: 'ephemeral' };
   }
   async listSessions(): Promise<StudioListSessionsResultV1> {
     if (this.forceEphemeral) return this.listEphemeral();

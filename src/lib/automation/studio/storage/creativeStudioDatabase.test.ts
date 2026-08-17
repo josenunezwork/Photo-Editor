@@ -25,14 +25,14 @@ function digestKey(index: number): string {
   return index.toString(16).padStart(64, '0');
 }
 
-function session() {
+function session(generation = 0, briefDigest = d) {
   return {
     version: CREATIVE_STUDIO_V1,
     kind: 'creative-studio-session',
     phase: 'briefing',
-    briefDigest: d,
+    briefDigest,
     source: { sourceDigest: d, sourceRevision: 0 },
-    generation: 0,
+    generation,
     candidateDigests: [],
     selectedCandidateDigest: null,
     publishedReceiptDigest: null,
@@ -64,6 +64,10 @@ function direction(suffix = '') {
   } as const;
 }
 
+function brandPolicy() {
+  return { version: CREATIVE_STUDIO_V1, kind: 'brand-policy', summary: 'Quiet brand', allowedColors: ['#112233'], allowedFontFamilies: ['Inter'], rules: ['Keep contrast'] } as const;
+}
+
 function preview() {
   return {
     version: CREATIVE_STUDIO_V1,
@@ -92,10 +96,37 @@ function candidateSpec() {
   } as const;
 }
 
-async function moveToReview(database: CreativeStudioDatabase, sessionKey: string, candidateDigests: readonly string[]): Promise<void> {
-  expect(await database.saveSession(sessionKey, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
-  expect(await database.saveSession(sessionKey, 2, { ...session(), phase: 'rendering' })).toMatchObject({ status: 'created' });
-  expect(await database.saveSession(sessionKey, 3, { ...session(), phase: 'review', candidateDigests })).toMatchObject({ status: 'created' });
+async function moveToReview(database: CreativeStudioDatabase, sessionKey: string, candidateDigests: readonly string[], base = session()): Promise<void> {
+  expect(await database.saveSession(sessionKey, 1, { ...base, phase: 'directions' })).toMatchObject({ status: 'created' });
+  expect(await database.saveSession(sessionKey, 2, { ...base, phase: 'rendering' })).toMatchObject({ status: 'created' });
+  expect(await database.saveSession(sessionKey, 3, { ...base, phase: 'review', candidateDigests })).toMatchObject({ status: 'created' });
+}
+
+async function candidateGraph(generation = 0, referenceSummary = 'quiet reference', withBrand = false) {
+  const briefValue = brief();
+  const briefDigest = await digestCreativeStudioArtifactV1(briefValue);
+  const board = referenceBoard(referenceSummary);
+  const referenceBoardDigest = await digestCreativeStudioArtifactV1(board);
+  const directionValue = { ...direction('-graph'), referenceDigests: [candidateDigest] };
+  const directionDigest = await digestCreativeStudioArtifactV1(directionValue);
+  const brand = withBrand ? brandPolicy() : null;
+  const brandPolicyDigest = brand ? await digestCreativeStudioArtifactV1(brand) : null;
+  const baseSession = session(generation, briefDigest);
+  const candidate = { ...candidateSpec(), briefDigest, brandPolicyDigest, referenceBoardDigest, directionDigest, source: baseSession.source };
+  const digest = await digestCreativeStudioArtifactV1(candidate);
+  return { briefValue, briefDigest, brand, brandPolicyDigest, board, referenceBoardDigest, directionValue, directionDigest, baseSession, candidate, digest } as const;
+}
+
+async function persistCandidateGraph(database: CreativeStudioDatabase, sessionKey: string, generation = 0, referenceSummary = 'quiet reference') {
+  const graph = await candidateGraph(generation, referenceSummary);
+  expect(await database.createSession(sessionKey, graph.baseSession)).toMatchObject({ status: 'created' });
+  expect(await database.saveArtifact(sessionKey, generation, graph.briefValue)).toMatchObject({ status: 'created' });
+  if (graph.brand) expect(await database.saveArtifact(sessionKey, generation, graph.brand)).toMatchObject({ status: 'created' });
+  expect(await database.saveReferenceMetadata(sessionKey, generation, graph.board)).toMatchObject({ status: 'created' });
+  expect(await database.saveArtifact(sessionKey, generation, graph.directionValue)).toMatchObject({ status: 'created' });
+  await moveToReview(database, sessionKey, [graph.digest], graph.baseSession);
+  expect(await database.saveArtifact(sessionKey, generation, graph.candidate)).toMatchObject({ status: 'created' });
+  return graph;
 }
 
 function referenceBoard(summary: string) {
@@ -356,52 +387,107 @@ describe('Creative Studio local database', () => {
     const factory = new IDBFactory();
     const name = `studio-candidate-lineage-${Math.random()}`;
     const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, now: () => 7 });
-    const candidate = candidateSpec();
-    const digest = await digestCreativeStudioArtifactV1(candidate);
-    await checked.createSession(key, session());
-    await moveToReview(checked, key, [digest]);
-    expect(await checked.saveArtifact(key, candidate)).toMatchObject({ status: 'created' });
-    expect(await checked.saveArtifact(key, { ...candidate, briefDigest: digestKey(42) })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, { ...candidate, source: { ...candidate.source, sourceRevision: 1 } })).toMatchObject({ status: 'invalid' });
-    const unrelated = { ...candidate, directionDigest: digestKey(43) };
-    expect(await checked.saveArtifact(key, unrelated)).toMatchObject({ status: 'invalid' });
+    const graph = await candidateGraph();
+    await checked.createSession(key, graph.baseSession);
+    await moveToReview(checked, key, [graph.digest], graph.baseSession);
+    expect(await checked.saveArtifact(key, 0, graph.candidate)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, graph.briefValue)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, graph.directionValue)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, graph.candidate)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveReferenceMetadata(key, 0, graph.board)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, graph.candidate)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, { ...graph.candidate, briefDigest: digestKey(42) })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, { ...graph.candidate, source: { ...graph.candidate.source, sourceRevision: 1 } })).toMatchObject({ status: 'invalid' });
+    const unrelated = { ...graph.candidate, directionDigest: digestKey(43) };
+    expect(await checked.saveArtifact(key, 0, unrelated)).toMatchObject({ status: 'invalid' });
 
     const rows = await rawGetAll(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE) as Array<Record<string, unknown>>;
-    expect(rows).toEqual([{ key: [key, digest], sessionKey: key, digest, canonical: canonicalCreativeStudioArtifactV1(candidate), createdAt: 7 }]);
+    expect(rows).toContainEqual({ key: [key, graph.digest], sessionKey: key, generation: 0, digest: graph.digest, canonical: canonicalCreativeStudioArtifactV1(graph.candidate), createdAt: 7 });
+  });
+
+  it('requires an exact stored brand and rejects critique, decision, and preview rows until the candidate exists', async () => {
+    const checked = new CreativeStudioDatabase();
+    const graph = await candidateGraph(0, 'quiet reference', true);
+    await checked.createSession(key, graph.baseSession);
+    await checked.saveArtifact(key, 0, graph.briefValue);
+    await checked.saveReferenceMetadata(key, 0, graph.board);
+    await checked.saveArtifact(key, 0, graph.directionValue);
+    await moveToReview(checked, key, [graph.digest], graph.baseSession);
+    const critique = { version: CREATIVE_STUDIO_V1, kind: 'design-critique', role: 'art-director', candidateDigest: graph.digest, disposition: 'support', rationale: 'Looks sound', evidence: ['Hierarchy'] } as const;
+    const decision = { version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: graph.digest, rationale: 'Select it', accepted: true } as const;
+    const previewValue = { ...preview(), candidateDigest: graph.digest };
+    expect(await checked.saveArtifact(key, 0, graph.candidate)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, critique)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, decision)).toMatchObject({ status: 'invalid' });
+    expect(await checked.savePreviewMetadata(key, 0, previewValue)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, graph.brand!)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, graph.candidate)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, critique)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, decision)).toMatchObject({ status: 'created' });
+    expect(await checked.savePreviewMetadata(key, 0, previewValue)).toMatchObject({ status: 'created' });
   });
 
   it('binds preview, decision, and selected receipt metadata to one session lineage and keeps publication unavailable', async () => {
     const checked = new CreativeStudioDatabase();
-    const candidate = candidateSpec();
-    const digest = await digestCreativeStudioArtifactV1(candidate);
-    const previewValue = { ...preview(), candidateDigest: digest };
-    const decision = { version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: digest, rationale: 'Operator selected this direction', accepted: true } as const;
+    const graph = await persistCandidateGraph(checked, key);
+    const previewValue = { ...preview(), candidateDigest: graph.digest };
+    const decision = { version: CREATIVE_STUDIO_V1, kind: 'studio-decision', candidateDigest: graph.digest, rationale: 'Operator selected this direction', accepted: true } as const;
     const decisionDigest = await digestCreativeStudioArtifactV1(decision);
-    const receipt = { version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: d, source: session().source, candidateDigest: digest, previewDigest, decisionDigest, outcome: 'selected' } as const;
-    await checked.createSession(key, session());
-    await moveToReview(checked, key, [digest]);
-    expect(await checked.saveArtifact(key, candidate)).toMatchObject({ status: 'created' });
-    expect(await checked.savePreviewMetadata(key, { ...previewValue, source: { ...previewValue.source, sourceRevision: 1 } })).toMatchObject({ status: 'invalid' });
-    expect(await checked.savePreviewMetadata(key, { ...previewValue, candidateDigest: digestKey(44) })).toMatchObject({ status: 'invalid' });
-    expect(await checked.savePreviewMetadata(key, previewValue)).toMatchObject({ status: 'created' });
-    expect(await checked.saveArtifact(key, { ...decision, candidateDigest: digestKey(44) })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, decision)).toMatchObject({ status: 'created' });
-    expect(await checked.saveArtifact(key, receipt)).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveSession(key, 4, { ...session(), phase: 'selected', candidateDigests: [digest], selectedCandidateDigest: digest })).toMatchObject({ status: 'created' });
-    expect(await checked.saveArtifact(key, { ...receipt, briefDigest: digestKey(45) })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, { ...receipt, source: { ...receipt.source, sourceRevision: 1 } })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, { ...receipt, previewDigest: digestKey(46) })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, { ...receipt, decisionDigest: digestKey(47) })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, { ...receipt, outcome: 'published' })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, receipt)).toMatchObject({ status: 'created' });
-    expect(await checked.saveSession(key, 5, { ...session(), phase: 'published', candidateDigests: [digest], selectedCandidateDigest: digest, publishedReceiptDigest: await digestCreativeStudioArtifactV1(receipt) })).toMatchObject({ status: 'invalid' });
+    const receipt = { version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: graph.briefDigest, source: graph.baseSession.source, candidateDigest: graph.digest, previewDigest, decisionDigest, outcome: 'selected' } as const;
+    expect(await checked.savePreviewMetadata(key, 0, { ...previewValue, source: { ...previewValue.source, sourceRevision: 1 } })).toMatchObject({ status: 'invalid' });
+    expect(await checked.savePreviewMetadata(key, 0, { ...previewValue, candidateDigest: digestKey(44) })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveSession(key, 4, { ...graph.baseSession, phase: 'selected', candidateDigests: [graph.digest], selectedCandidateDigest: graph.digest })).toMatchObject({ status: 'invalid' });
+    expect(await checked.savePreviewMetadata(key, 0, previewValue)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, { ...decision, candidateDigest: digestKey(44) })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveSession(key, 4, { ...graph.baseSession, phase: 'selected', candidateDigests: [graph.digest], selectedCandidateDigest: graph.digest })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, { ...decision, accepted: false, rationale: 'Not yet' })).toMatchObject({ status: 'created' });
+    expect(await checked.saveSession(key, 4, { ...graph.baseSession, phase: 'selected', candidateDigests: [graph.digest], selectedCandidateDigest: graph.digest })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, decision)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, receipt)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveSession(key, 4, { ...graph.baseSession, phase: 'selected', candidateDigests: [graph.digest], selectedCandidateDigest: graph.digest })).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, { ...receipt, briefDigest: digestKey(45) })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, { ...receipt, source: { ...receipt.source, sourceRevision: 1 } })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, { ...receipt, previewDigest: digestKey(46) })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, { ...receipt, decisionDigest: digestKey(47) })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, { ...receipt, outcome: 'published' })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, receipt)).toMatchObject({ status: 'created' });
+    expect(await checked.saveSession(key, 5, { ...graph.baseSession, phase: 'published', candidateDigests: [graph.digest], selectedCandidateDigest: graph.digest, publishedReceiptDigest: await digestCreativeStudioArtifactV1(receipt) })).toMatchObject({ status: 'invalid' });
+  });
+
+  it.each(['persistent', 'ephemeral'] as const)('rejects %s child-write ABA after delete and same-key recreation', async (mode) => {
+    const factory = new IDBFactory();
+    const name = `studio-aba-${mode}-${Math.random()}`;
+    const checked = mode === 'persistent' ? new CreativeStudioDatabase({ indexedDb: factory, databaseName: name }) : new CreativeStudioDatabase();
+    const first = await persistCandidateGraph(checked, key, 1);
+    expect(await checked.savePreviewMetadata(key, 1, { ...preview(), candidateDigest: first.digest })).toMatchObject({ status: 'created' });
+    expect(await checked.deleteSession(key)).toMatchObject({ status: 'deleted' });
+
+    const second = await candidateGraph(2);
+    expect(await checked.createSession(key, second.baseSession)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 1, second.briefValue)).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveReferenceMetadata(key, 1, second.board)).toMatchObject({ status: 'invalid' });
+    expect(await checked.savePreviewMetadata(key, 1, { ...preview(), candidateDigest: second.digest })).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 2, second.briefValue)).toMatchObject({ status: 'created' });
+    expect(await checked.saveReferenceMetadata(key, 2, second.board)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 2, second.directionValue)).toMatchObject({ status: 'created' });
+    await moveToReview(checked, key, [second.digest], second.baseSession);
+    expect(await checked.saveArtifact(key, 2, second.candidate)).toMatchObject({ status: 'created' });
+    expect(await checked.savePreviewMetadata(key, 2, { ...preview(), candidateDigest: second.digest })).toMatchObject({ status: 'created' });
+
+    if (mode === 'persistent') {
+      for (const store of [CREATIVE_STUDIO_ARTIFACTS_STORE, CREATIVE_STUDIO_REFERENCES_STORE, CREATIVE_STUDIO_PREVIEWS_STORE]) {
+        const rows = await rawGetAll(factory, name, store) as Array<Record<string, unknown>>;
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.every((value) => value.generation === 2)).toBe(true);
+      }
+    }
   });
 
   it('uses digest CAS versions, immutable artifact bytes, and atomic deletion', async () => {
     expect(await db.createSession(key, session())).toMatchObject({ status: 'created', persistence: 'persistent' });
     expect(await db.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
     expect(await db.saveSession(key, 1, session())).toMatchObject({ status: 'conflict' });
-    expect(await db.saveArtifact(key, brief())).toMatchObject({ status: 'invalid' });
+    expect(await db.saveArtifact(key, 0, brief())).toMatchObject({ status: 'invalid' });
     expect(await db.deleteSession(key)).toMatchObject({ status: 'deleted' });
     expect(await db.listSessions()).toMatchObject({ status: 'listed', sessions: [] });
   });
@@ -416,21 +502,18 @@ describe('Creative Studio local database', () => {
 
   it('stores reference metadata only and rejects invalid dimensions', async () => {
     await db.createSession(key, session());
-    expect(await db.saveReferenceMetadata(key, { digest: await digestCreativeStudioArtifactV1(brief()), role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'created' });
-    expect(await db.saveReferenceMetadata(key, { digest: d, role: 'mood', summary: 'x', width: 2_049, height: 2 })).toMatchObject({ status: 'invalid' });
+    expect(await db.saveReferenceMetadata(key, 0, referenceBoard('x'))).toMatchObject({ status: 'created' });
+    expect(await db.saveReferenceMetadata(key, 0, { ...referenceBoard('x'), references: [{ ...referenceBoard('x').references[0], width: 2_049 }] })).toMatchObject({ status: 'invalid' });
   });
 
   it('persists exact parsed prose and bounded metadata, never image-shaped payloads, reference summaries, or preview bytes', async () => {
     const factory = new IDBFactory();
     const name = `studio-metadata-only-${Math.random()}`;
     const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, now: () => 10 });
-    await checked.createSession(key, session());
-    await checked.saveSession(key, 1, { ...session(), phase: 'directions' });
-    await checked.saveSession(key, 2, { ...session(), phase: 'rendering' });
-    await checked.saveSession(key, 3, { ...session(), phase: 'review', candidateDigests: [candidateDigest] });
+    const graph = await persistCandidateGraph(checked, key, 0, 'data:image/png;base64,AAAA');
     const legitimateProse = { ...direction('-metadata'), rationale: 'Document the terms data:, base64, and blob: without treating prose as pixels' };
-    expect(await checked.saveArtifact(key, legitimateProse)).toMatchObject({ status: 'created' });
-    expect(await checked.saveArtifact(key, {
+    expect(await checked.saveArtifact(key, 0, legitimateProse)).toMatchObject({ status: 'created' });
+    expect(await checked.saveArtifact(key, 0, {
       version: CREATIVE_STUDIO_V1,
       kind: 'brand-policy',
       summary: 'The documentation may literally say data: and base64',
@@ -438,27 +521,28 @@ describe('Creative Studio local database', () => {
       allowedFontFamilies: ['Inter'],
       rules: ['Quiet'],
     })).toMatchObject({ status: 'created' });
-    expect(await checked.saveArtifact(key, {
+    expect(await checked.saveArtifact(key, 0, {
       ...largeCandidate(700),
       elements: [{ role: 'image', x: 0, y: 0, width: 2, height: 2, values: [{ name: 'source', value: '<svg><image href="data:image/png;base64,AAAA"/></svg>' }] }],
     })).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, referenceBoard('data:image/png;base64,AAAA'))).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, preview())).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveArtifact(key, session())).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'data:image/png;base64,AAAA', width: 2, height: 2 })).toMatchObject({ status: 'created' });
-    await checked.savePreviewMetadata(key, preview());
+    expect(await checked.saveArtifact(key, 0, referenceBoard('data:image/png;base64,AAAA'))).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, preview())).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveArtifact(key, 0, session())).toMatchObject({ status: 'invalid' });
+    expect(await checked.saveReferenceMetadata(key, 0, graph.board)).toMatchObject({ status: 'existing' });
+    const previewValue = { ...preview(), candidateDigest: graph.digest };
+    expect(await checked.savePreviewMetadata(key, 0, previewValue)).toMatchObject({ status: 'created' });
 
     const artifacts = await rawGetAll(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE) as Array<Record<string, unknown>>;
     const references = await rawGetAll(factory, name, CREATIVE_STUDIO_REFERENCES_STORE) as Array<Record<string, unknown>>;
     const previews = await rawGetAll(factory, name, CREATIVE_STUDIO_PREVIEWS_STORE) as Array<Record<string, unknown>>;
-    expect(artifacts).toHaveLength(2);
+    expect(artifacts).toHaveLength(5);
     const canonicals = artifacts.map((item) => item.canonical);
     expect(canonicals).toContain(canonicalCreativeStudioArtifactV1(legitimateProse));
     expect(canonicals.some((canonical) => typeof canonical === 'string' && canonical.includes('<svg'))).toBe(false);
-    expect(references).toEqual([{ key: [key, candidateDigest], sessionKey: key, digest: candidateDigest, role: 'mood', width: 2, height: 2, createdAt: 10 }]);
+    expect(references).toEqual([{ key: [key, graph.referenceBoardDigest], sessionKey: key, generation: 0, digest: graph.referenceBoardDigest, references: [{ digest: candidateDigest, role: 'mood', width: 2, height: 2 }], createdAt: 10 }]);
     expect(previews).toHaveLength(1);
-    expect(Object.keys(previews[0]!).sort()).toEqual(['createdAt', 'digest', 'key', 'metadata', 'sessionKey']);
-    expect(previews[0]!.metadata).toEqual(preview());
+    expect(Object.keys(previews[0]!).sort()).toEqual(['createdAt', 'digest', 'generation', 'key', 'metadata', 'sessionKey']);
+    expect(previews[0]!.metadata).toEqual(previewValue);
     expect(JSON.stringify([...artifacts, ...references, ...previews])).not.toMatch(/data:image|<svg|reference-board/iu);
     expect(JSON.stringify(artifacts)).toContain('data:');
     expect(JSON.stringify(artifacts)).toContain('base64');
@@ -467,19 +551,12 @@ describe('Creative Studio local database', () => {
 
   it('keeps ephemeral reference and preview duplicate semantics identical to durable storage', async () => {
     const checked = new CreativeStudioDatabase();
-    expect(await checked.createSession(key, session())).toMatchObject({ status: 'created', persistence: 'ephemeral' });
-    const reference = { digest: candidateDigest, role: 'mood', summary: 'first summary', width: 2, height: 2 } as const;
-    expect(await checked.saveReferenceMetadata(key, reference)).toMatchObject({ status: 'created' });
-    expect(await checked.saveReferenceMetadata(key, { ...reference, summary: 'scrubbed summary drift' })).toMatchObject({ status: 'existing' });
-    expect(await checked.saveReferenceMetadata(key, { ...reference, role: 'palette' })).toMatchObject({ status: 'conflict' });
-    expect(await checked.saveReferenceMetadata(key, { ...reference, width: 3 })).toMatchObject({ status: 'conflict' });
-
-    expect(await checked.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
-    expect(await checked.saveSession(key, 2, { ...session(), phase: 'rendering' })).toMatchObject({ status: 'created' });
-    expect(await checked.saveSession(key, 3, { ...session(), phase: 'review', candidateDigests: [candidateDigest] })).toMatchObject({ status: 'created' });
-    expect(await checked.savePreviewMetadata(key, preview())).toMatchObject({ status: 'created' });
-    expect(await checked.savePreviewMetadata(key, preview())).toMatchObject({ status: 'existing' });
-    expect(await checked.savePreviewMetadata(key, { ...preview(), previewByteLength: 17 })).toMatchObject({ status: 'conflict' });
+    const graph = await persistCandidateGraph(checked, key);
+    expect(await checked.saveReferenceMetadata(key, 0, graph.board)).toMatchObject({ status: 'existing' });
+    const previewValue = { ...preview(), candidateDigest: graph.digest };
+    expect(await checked.savePreviewMetadata(key, 0, previewValue)).toMatchObject({ status: 'created' });
+    expect(await checked.savePreviewMetadata(key, 0, previewValue)).toMatchObject({ status: 'existing' });
+    expect(await checked.savePreviewMetadata(key, 0, { ...previewValue, previewByteLength: 17 })).toMatchObject({ status: 'conflict' });
   });
 
   it('passes explicit max-plus-one limits to every aggregate getAll materialization', async () => {
@@ -490,7 +567,7 @@ describe('Creative Studio local database', () => {
 
     const artifactSeam = boundedWriteSeam('artifacts');
     const artifactDb = new CreativeStudioDatabase({ idbEnvelope: artifactSeam.envelope, idbRequestResult: artifactSeam.requestResult });
-    expect(await artifactDb.saveArtifact(key, direction('-bounded'))).toMatchObject({ status: 'created' });
+    expect(await artifactDb.saveArtifact(key, 0, direction('-bounded'))).toMatchObject({ status: 'created' });
     expect(artifactSeam.getAllLimits).toEqual([CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts + 1]);
   });
 
@@ -551,10 +628,24 @@ describe('Creative Studio local database', () => {
     const valid = { kind: 'creative-studio-session-row-v2', sessionKey: key, version: 1, session: session(), createdAt: 1, updatedAt: 1 };
     const corrupt = { ...valid, sessionKey: digestKey(9), version: 0 };
     const legacy = { ...valid, sessionKey: digestKey(10), legacyBlob: new Blob(['forbidden']) };
-    const seam = listingSeam([valid, corrupt, legacy, hostile]);
+    const published = { ...valid, sessionKey: digestKey(11), session: { ...session(), phase: 'published', candidateDigests: [candidateDigest], selectedCandidateDigest: candidateDigest, publishedReceiptDigest: digestKey(12) } };
+    const seam = listingSeam([valid, corrupt, legacy, hostile, published]);
     const checked = new CreativeStudioDatabase({ idbEnvelope: seam.envelope, idbRequestResult: seam.requestResult });
-    await expect(checked.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key }], corruptCount: 3 });
+    await expect(checked.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key }], corruptCount: 4 });
     expect(getterCalls).toBe(0);
+  });
+
+  it('quarantines raw-IDB published receipts and published sessions in Phase 1 reads', async () => {
+    const factory = new IDBFactory();
+    const name = `studio-published-quarantine-${Math.random()}`;
+    const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
+    await checked.createSession(key, session());
+    const receipt = { version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: d, source: session().source, candidateDigest, previewDigest, decisionDigest: digestKey(50), outcome: 'published' } as const;
+    const receiptDigest = await digestCreativeStudioArtifactV1(receipt);
+    await rawPut(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE, { key: [key, receiptDigest], sessionKey: key, generation: 0, digest: receiptDigest, canonical: canonicalCreativeStudioArtifactV1(receipt), createdAt: 1 });
+    await expect(checked.loadArtifact(key, 0, receiptDigest)).resolves.toEqual({ status: 'corrupt', artifact: null, persistence: 'persistent' });
+    await rawPut(factory, name, CREATIVE_STUDIO_SESSIONS_STORE, { kind: 'creative-studio-session-row-v2', sessionKey: key, version: 2, session: { ...session(), phase: 'published', candidateDigests: [candidateDigest], selectedCandidateDigest: candidateDigest, publishedReceiptDigest: receiptDigest }, createdAt: 1, updatedAt: 2 });
+    await expect(checked.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [], corruptCount: 1 });
   });
 
   it('fails closed on hostile existing metadata rows without invoking accessors', async () => {
@@ -565,7 +656,7 @@ describe('Creative Studio local database', () => {
     const hostile = Object.create(null) as Record<string, unknown>;
     Object.defineProperty(hostile, 'role', { enumerable: true, get: () => { getterCalls += 1; throw new Error('getter'); } });
     const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(2, hostile) });
-    expect(await checked.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'conflict' });
+    expect(await checked.saveReferenceMetadata(key, 0, referenceBoard('x'))).toMatchObject({ status: 'conflict' });
     expect(getterCalls).toBe(0);
   });
 
@@ -578,7 +669,7 @@ describe('Creative Studio local database', () => {
     for (const sessionKey of keys) expect(await checked.createSession(sessionKey, session())).toMatchObject({ status: 'created' });
     const extra = digestKey(100);
     expect(await checked.createSession(extra, session())).toMatchObject({ status: 'invalid' });
-    expect(await checked.saveReferenceMetadata(keys[0]!, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'created' });
+    expect(await checked.saveReferenceMetadata(keys[0]!, 0, referenceBoard('x'))).toMatchObject({ status: 'created' });
     const unrelatedSessionKey = keys[1]!;
     const evictedRows = Array.from({ length: 65 }, (_, index) => ({ key: [keys[0]!, digestKey(2_000 + index)], sessionKey: keys[0]! }));
     const unrelatedRow = { key: [unrelatedSessionKey, digestKey(3_000)], sessionKey: unrelatedSessionKey };
@@ -597,38 +688,35 @@ describe('Creative Studio local database', () => {
     const factory = new IDBFactory();
     const name = `studio-aggregate-counts-${Math.random()}`;
     const baseline = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
-    await baseline.createSession(key, session());
-    await baseline.saveSession(key, 1, { ...session(), phase: 'directions' });
-    await baseline.saveSession(key, 2, { ...session(), phase: 'rendering' });
-    await baseline.saveSession(key, 3, { ...session(), phase: 'review', candidateDigests: [candidateDigest] });
+    const graph = await persistCandidateGraph(baseline, key);
 
     const cappedArtifact = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(4, CREATIVE_STUDIO_STORAGE_POLICY.maxArtifacts) });
-    expect(await cappedArtifact.saveArtifact(key, direction())).toMatchObject({ status: 'quota-exceeded' });
+    expect(await cappedArtifact.saveArtifact(key, 0, direction())).toMatchObject({ status: 'quota-exceeded' });
 
     const largeCanonical = canonicalCreativeStudioArtifactV1(largeBrief(900));
     const largeBytes = new TextEncoder().encode(largeCanonical).byteLength;
     const largeDigest = await digestCreativeStudioArtifactV1(largeBrief(900));
     const storedRows = Array.from({ length: Math.ceil(CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactCanonicalBytesTotal / largeBytes) }, (_, index) => {
       const sessionKey = digestKey(1_000 + index);
-      return { key: [sessionKey, largeDigest], sessionKey, digest: largeDigest, canonical: largeCanonical, createdAt: index };
+      return { key: [sessionKey, largeDigest], sessionKey, generation: 0, digest: largeDigest, canonical: largeCanonical, createdAt: index };
     });
     const cappedArtifactBytes = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(3, storedRows) });
-    expect(await cappedArtifactBytes.saveArtifact(key, direction('-bytes'))).toMatchObject({ status: 'quota-exceeded' });
+    expect(await cappedArtifactBytes.saveArtifact(key, 0, direction('-bytes'))).toMatchObject({ status: 'quota-exceeded' });
 
-    const cappedReference = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(3, CREATIVE_STUDIO_STORAGE_POLICY.maxReferences) });
-    expect(await cappedReference.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 })).toMatchObject({ status: 'quota-exceeded' });
+    const cappedReference = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(4, CREATIVE_STUDIO_STORAGE_POLICY.maxReferences) });
+    expect(await cappedReference.saveReferenceMetadata(key, 0, referenceBoard('cap'))).toMatchObject({ status: 'quota-exceeded' });
 
-    const cappedPreview = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(3, CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews) });
-    expect(await cappedPreview.savePreviewMetadata(key, preview())).toMatchObject({ status: 'quota-exceeded' });
+    const cappedPreview = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: overrideRequestAt(4, CREATIVE_STUDIO_STORAGE_POLICY.maxPreviews) });
+    expect(await cappedPreview.savePreviewMetadata(key, 0, { ...preview(), candidateDigest: graph.digest })).toMatchObject({ status: 'quota-exceeded' });
   });
 
   it('enforces the per-session artifact cap in ephemeral storage', async () => {
     const checked = new CreativeStudioDatabase();
     expect(await checked.createSession(key, session())).toMatchObject({ status: 'created', persistence: 'ephemeral' });
     for (let index = 0; index < CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession; index += 1) {
-      expect(await checked.saveArtifact(key, largeDirection(index))).toMatchObject({ status: 'created' });
+      expect(await checked.saveArtifact(key, 0, largeDirection(index))).toMatchObject({ status: 'created' });
     }
-    expect(await checked.saveArtifact(key, largeDirection(CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession))).toMatchObject({ status: 'quota-exceeded' });
+    expect(await checked.saveArtifact(key, 0, largeDirection(CREATIVE_STUDIO_STORAGE_POLICY.maxArtifactsPerSession))).toMatchObject({ status: 'quota-exceeded' });
   });
 
   it('uses transaction CAS across two local instances', async () => {
@@ -666,7 +754,7 @@ describe('Creative Studio local database', () => {
     const name = `studio-delete-failure-${Math.random()}`;
     const baseline = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
     await baseline.createSession(key, session());
-    await baseline.saveReferenceMetadata(key, { digest: candidateDigest, role: 'mood', summary: 'x', width: 2, height: 2 });
+    await baseline.saveReferenceMetadata(key, 0, referenceBoard('x'));
     const failing = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name, idbRequestResult: failRequestAt(2) });
     expect(await failing.deleteSession(key)).toEqual({ status: 'unavailable', persistence: 'persistent' });
 
@@ -684,13 +772,13 @@ describe('Creative Studio local database', () => {
     expect(await first.createSession(key, session())).toMatchObject({ status: 'created' });
     const savedArtifact = direction('-durable');
     const savedDigest = await digestCreativeStudioArtifactV1(savedArtifact);
-    expect(await first.saveArtifact(key, savedArtifact)).toMatchObject({ status: 'created' });
+    expect(await first.saveArtifact(key, 0, savedArtifact)).toMatchObject({ status: 'created' });
     const second = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
     await expect(second.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key, version: 1, session: { phase: 'briefing' } }] });
-    await expect(second.loadArtifact(key, savedDigest)).resolves.toEqual({ status: 'loaded', artifact: savedArtifact, persistence: 'persistent' });
+    await expect(second.loadArtifact(key, 0, savedDigest)).resolves.toEqual({ status: 'loaded', artifact: savedArtifact, persistence: 'persistent' });
     expect(await second.saveSession(key, 1, { ...session(), phase: 'directions' })).toMatchObject({ status: 'created' });
     await expect(first.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [{ sessionKey: key, version: 2, session: { phase: 'directions' } }] });
     await rawPut(factory, name, CREATIVE_STUDIO_ARTIFACTS_STORE, { key: [key, savedDigest], sessionKey: key, digest: savedDigest, canonical: canonicalCreativeStudioArtifactV1(direction('-tampered')), createdAt: 1 });
-    await expect(second.loadArtifact(key, savedDigest)).resolves.toEqual({ status: 'corrupt', artifact: null, persistence: 'persistent' });
+    await expect(second.loadArtifact(key, 0, savedDigest)).resolves.toEqual({ status: 'corrupt', artifact: null, persistence: 'persistent' });
   });
 });
