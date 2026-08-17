@@ -1,6 +1,7 @@
 import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import type { ExportFormat } from '@/lib/export/encode';
+import { validateLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 
 import {
   AUTOMATION_BROWSER_API_METHODS,
@@ -57,6 +58,14 @@ export interface AutomationExportStep {
   format: ExportFormat;
   quality?: number;
   scale?: number;
+}
+
+export interface AutomationApplyLookPresetStep {
+  type: 'apply-look-preset';
+  presetId: string;
+  /** Present only for a local history capture; never provider/import input. */
+  snapshot?: LookPresetSnapshotV1;
+  snapshotDigest?: string;
 }
 
 export const AUTOMATION_PHOTO_ACTIONS = [
@@ -151,7 +160,7 @@ export type AutomationMintedRecipeStep =
 
 export type AutomationRecipeStep =
   | { type: 'apply-photo-action'; action: AutomationPhotoActionId }
-  | { type: 'apply-look-preset'; presetId: string }
+  | AutomationApplyLookPresetStep
   | { type: 'apply-layer-style-preset'; presetId: string }
   | { type: 'apply-text-style-preset'; presetId: string }
   | { type: 'add-text-layer'; text: AutomationTextLayerStep }
@@ -318,6 +327,9 @@ export function automationRecipeMintedStepIngestionErrors(value: unknown): strin
         AUTOMATION_MINTED_STEP_INGESTION_ERROR_CODE + ': steps[' + index.toString() + '] uses the reserved step type "'
         + step.type + '". Minted agent-run steps are created only by the local mint from a reviewed interactive run; provider plans and imported recipes cannot carry them.',
       );
+    }
+    if (isRecord(step) && step.type === 'apply-look-preset' && (Object.prototype.hasOwnProperty.call(step, 'snapshot') || Object.prototype.hasOwnProperty.call(step, 'snapshotDigest'))) {
+      errors.push('captured-look-step-not-ingestible: steps[' + index.toString() + '] carries a local history look snapshot. Provider plans and imported recipes cannot supply captured look semantics.');
     }
   });
 
@@ -664,6 +676,19 @@ function validateStep(step: unknown, index: number, errors: string[]): void {
 
   if ((type === 'apply-look-preset' || type === 'apply-layer-style-preset' || type === 'apply-text-style-preset') && !isNonEmptyString(step.presetId)) {
     errors.push(path + '.presetId must be a non-empty string.');
+  }
+
+  if (type === 'apply-look-preset') {
+    validateExactObjectKeys(step, ['type', 'presetId', 'snapshot', 'snapshotDigest'], path, errors);
+    const hasSnapshot = step.snapshot !== undefined || step.snapshotDigest !== undefined;
+    if (hasSnapshot) {
+      if (step.snapshot === undefined || typeof step.snapshotDigest !== 'string' || !/^[a-f0-9]{64}$/.test(step.snapshotDigest)) {
+        errors.push(path + ' captured look snapshots require a snapshot and SHA-256 digest.');
+      } else {
+        const validated = validateLookPresetSnapshotV1(step.snapshot);
+        if (!validated.snapshot || validated.snapshot.id !== step.presetId) errors.push(path + ' captured look snapshot is invalid or does not match presetId.');
+      }
+    }
   }
 
   if (type === 'apply-photo-action' && (typeof step.action !== 'string' || !VALID_PHOTO_ACTIONS.has(step.action))) {
@@ -1406,17 +1431,70 @@ export function loadCustomAutomationRecipes(): AutomationRecipe[] {
 }
 
 export function persistCustomAutomationRecipes(recipes: readonly AutomationRecipe[]): void {
+  persistCustomAutomationRecipesChecked(recipes);
+}
+
+export type CustomAutomationRecipePersistenceResult =
+  | { readonly status: 'saved' }
+  | { readonly status: 'rolled-back' }
+  | { readonly status: 'uncertain' };
+
+/** Returns false for unavailable/quota/security storage; callers can fail closed. */
+export function persistCustomAutomationRecipesChecked(recipes: readonly AutomationRecipe[]): boolean {
+  return persistCustomAutomationRecipesResult(recipes).status === 'saved';
+}
+
+/**
+ * Persists only fully valid detached recipes. A failure either proves that the
+ * exact prior bytes are back (`rolled-back`) or reports `uncertain`; it never
+ * deletes a key whose prior value was not successfully read.
+ */
+export function persistCustomAutomationRecipesResult(recipes: readonly AutomationRecipe[]): CustomAutomationRecipePersistenceResult {
+  let encoded: string;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, JSON.stringify(recipes.map(cloneAutomationRecipe)));
+    const detached = recipes.map((recipe) => cloneAutomationRecipe(recipe));
+    if (detached.some((recipe) => !validateAutomationRecipe(recipe).ok)) return { status: 'rolled-back' };
+    encoded = JSON.stringify(detached);
+  } catch {
+    return { status: 'rolled-back' };
+  }
+
+  let previous: string | null = null;
+  let priorRead = false;
+  try {
+    if (typeof localStorage === 'undefined') return { status: 'uncertain' };
+    previous = localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY);
+    priorRead = true;
+    if (previous === encoded) return { status: 'saved' };
+    localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, encoded);
+    const readBack = localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY);
+    if (readBack === null) throw new Error('Custom recipe storage did not retain the write.');
+    const parsed = JSON.parse(readBack);
+    if (!Array.isArray(parsed)) throw new Error('Custom recipe storage returned a non-array.');
+    const restored = parsed.map((value) => parseStoredAutomationRecipeJson(JSON.stringify(value)).recipe);
+    if (restored.some((recipe) => recipe === null)
+      || JSON.stringify(restored.map((recipe) => cloneAutomationRecipe(recipe!))) !== encoded) {
+      throw new Error('Custom recipe storage changed recipe semantics.');
     }
   } catch {
-    // Ignore storage quota / availability errors.
+    // Restore the exact previously observed bytes; only remove the key when
+    // the key was absent before this failed attempt. Verify the restoration
+    // before returning a failure to the caller.
+    try {
+      if (!priorRead || typeof localStorage === 'undefined') return { status: 'uncertain' };
+      if (typeof localStorage !== 'undefined') {
+        if (previous === null) localStorage.removeItem(CUSTOM_AUTOMATION_RECIPES_KEY);
+        else localStorage.setItem(CUSTOM_AUTOMATION_RECIPES_KEY, previous);
+        if (localStorage.getItem(CUSTOM_AUTOMATION_RECIPES_KEY) !== previous) return { status: 'uncertain' };
+      }
+    } catch { return { status: 'uncertain' }; }
+    return { status: 'rolled-back' };
   }
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT));
   }
+  return { status: 'saved' };
 }
 
 export const AUTOMATION_RECIPE_SCHEMA = {

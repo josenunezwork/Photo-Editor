@@ -19,7 +19,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -70,6 +70,10 @@ import {
   type HistoryPanelEmptyState,
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+const HistoryRecipeRecorderDialog = lazy(async () => {
+  const module = await import('./HistoryRecipeRecorderDialog');
+  return { default: module.HistoryRecipeRecorderDialog };
+});
 import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 
 interface HistoryBookmarkPanelState {
@@ -102,6 +106,7 @@ export function HistoryPanel() {
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const [recipeRecorderOpen, setRecipeRecorderOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
   const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
@@ -353,6 +358,16 @@ export function HistoryPanel() {
           }}
         />
       </div>
+      <Tooltip content={history.undoStack.length > 0 ? 'Preview selected applied history steps as a reusable recipe' : history.redoStack.length > 0 ? 'Redo an edit before recording a recipe' : 'Make an edit before recording a recipe'} side="bottom">
+        <button
+          className="focus-ring h-7 w-full rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={!document || history.undoStack.length === 0}
+          onClick={() => setRecipeRecorderOpen(true)}
+          type="button"
+        >
+          Save These Steps as a Recipe…
+        </button>
+      </Tooltip>
       <SearchInput
         clearLabel="Clear history search"
         countLabel={filtering ? filteredEntries.length.toString() + '/' + entries.length.toString() : undefined}
@@ -489,6 +504,12 @@ export function HistoryPanel() {
         onSubmit={submitBookmarkDialog}
         open={bookmarkDialog !== null}
       />
+      {recipeRecorderOpen ? <Suspense fallback={null}><HistoryRecipeRecorderDialog
+        commands={history.undoStack}
+        onOpenChange={setRecipeRecorderOpen}
+        onSaved={(name) => actions?.showToast('Saved recipe “' + name + '” to this device.', 'success')}
+        open={recipeRecorderOpen}
+      /></Suspense> : null}
     </div>
   );
 }

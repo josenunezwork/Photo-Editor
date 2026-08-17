@@ -3,6 +3,7 @@ import type { OpPreset } from '@/engine/ops/presets';
 import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, GradientRamp, LevelsMap } from '@/model/AdjustmentNode';
 
 import type { AutomationRecipe } from '../recipe/recipes';
+import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
 
 export const LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 2 as const;
 /** Bump whenever the op registry's replay semantics or parameter schemas change. */
@@ -41,6 +42,13 @@ export interface LookPresetSnapshotV1 {
 export interface LookPresetSnapshotValidation {
   snapshots: LookPresetSnapshotV1[] | null;
   errors: string[];
+}
+
+/** Versioned semantic identity used when a local history entry captures a
+ * look. It binds the complete effective node graph, not a mutable preset id. */
+export async function digestLookPresetSnapshotV1(value: unknown): Promise<string> {
+  const snapshot = materializeLookPresetSnapshotV1(value);
+  return digestCanonicalJson(snapshot, AUTOMATION_CORE_BUDGETS.parser, { domain: 'gimpshop:look-preset-snapshot:v1' });
 }
 
 const SNAPSHOT_KEYS = ['schemaVersion', 'opEngineVersion', 'id', 'label', 'nodes'] as const;

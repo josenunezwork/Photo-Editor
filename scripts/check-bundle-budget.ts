@@ -224,7 +224,7 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = ['icons-lazy', 'radix-lazy'] a
 // The worker's stale-while-revalidate fetch handler still caches all three after
 // their first real use, so offline-after-first-use is preserved.
 // `scripts/sw-build.ts` does the filtering; this gate proves it stayed done.
-export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/', 'agent-lazy/'] as const;
+export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = ['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'history-recorder-lazy/'] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 
 /**
