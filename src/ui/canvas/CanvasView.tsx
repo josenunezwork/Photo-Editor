@@ -138,6 +138,11 @@ import {
 } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './quickMaskOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import {
+  prepareRemoveBackgroundReview,
+  removeBackgroundReviewIsCurrent,
+  type RemoveBackgroundReviewBinding,
+} from './localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
 import { blobMatchesExportFormat, canonicalExportFileName, copyImageBlobToClipboard, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { MAX_RGBA8_BUFFER_BYTES, checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
@@ -288,6 +293,9 @@ const CullModeLazy = lazy(() => import('@/ui/projects/CullMode').then((module) =
 // View command + primary click. A type-only result import above keeps all of
 // the inspector's perceptual-analysis code out of the boot-critical path.
 const PixelProvenanceInspectorLazy = lazy(() => import('./PixelProvenanceInspector').then((module) => ({ default: module.PixelProvenanceInspector })));
+// The bundled segmentation runtime is large and strictly local. Keep this
+// dialog (and every automation/spatial import behind it) in an on-demand chunk.
+const LocalSegmentationSelectionDialogLazy = lazy(() => import('./LocalSegmentationSelectionDialog').then((module) => ({ default: module.LocalSegmentationSelectionDialog })));
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -298,6 +306,12 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
 };
 
 type FilePickerMode = 'open' | 'place';
+
+interface LocalSegmentationSelectionRequest {
+  readonly binding: import('@/lib/automation/spatial/localSegmentation').LocalSegmentationSourceBinding;
+  readonly rgba: Uint8Array;
+  readonly initialKind: 'subject' | 'background' | 'sky-estimate';
+}
 
 const RULER_TOP_HEIGHT = 24;
 const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
@@ -1681,6 +1695,9 @@ export function CanvasView() {
     consumed: boolean;
   }>());
   const consumedReviewedExportsRef = useRef(new Set<string>());
+  const [localSegmentationSelection, setLocalSegmentationSelection] = useState<LocalSegmentationSelectionRequest | null>(null);
+  const [removeBackgroundReview, setRemoveBackgroundReview] = useState<RemoveBackgroundReviewBinding | null>(null);
+  const localSegmentationCaptureSequenceRef = useRef(0);
   useEffect(() => () => {
     for (const entry of reviewedExportsRef.current.values()) if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
     reviewedExportsRef.current.clear();
@@ -1956,6 +1973,15 @@ export function CanvasView() {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
+  const canvasGenerationRef = useRef(canvasGeneration);
+  useEffect(() => {
+    canvasGenerationRef.current = canvasGeneration;
+    localSegmentationCaptureSequenceRef.current += 1;
+    const request = localSegmentationSelection;
+    if (request && (document !== request.binding.document || document?.id !== request.binding.documentId || document.revision !== request.binding.revision || canvasGeneration !== request.binding.generation)) setLocalSegmentationSelection(null);
+    const review = removeBackgroundReview;
+    if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration, useEditorStore.getState().resourceBridge)) setRemoveBackgroundReview(null);
+  }, [canvasGeneration, document, localSegmentationSelection, removeBackgroundReview]);
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
@@ -6648,6 +6674,55 @@ export function CanvasView() {
       : null;
   }, []);
 
+  const openLocalSegmentationSelection = useCallback((initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject') => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    if (!compositor || !currentDocument) {
+      showToast('Open or create a document before selecting a subject, background, or sky.', 'info');
+      return;
+    }
+    if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
+      showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
+      return;
+    }
+    const sequence = ++localSegmentationCaptureSequenceRef.current;
+    const capturedGeneration = canvasGenerationRef.current;
+    try {
+      const pixels = readPixelOnlyDocumentOutput(
+        'editor-composite-readback',
+        currentDocument,
+        (target) => compositor.readCompositePixelsSrgb(target),
+      );
+      if (pixels.width !== currentDocument.width || pixels.height !== currentDocument.height) {
+        showToast('The local selection source is unavailable for this document.', 'error');
+        return;
+      }
+      void sha256Bytes(pixels.data, { domain: 'gimpshop-web:local-selection-source:v1' }).then((sourceDigest) => {
+        const live = useEditorStore.getState().document;
+        if (sequence !== localSegmentationCaptureSequenceRef.current || canvasGenerationRef.current !== capturedGeneration || live !== currentDocument || live.id !== currentDocument.id || live.revision !== currentDocument.revision) return;
+        const source = Object.freeze({});
+        setLocalSegmentationSelection({
+          binding: Object.freeze({
+            source,
+            document: currentDocument,
+            documentId: currentDocument.id,
+            revision: currentDocument.revision,
+            generation: capturedGeneration,
+            sourceDigest,
+            width: currentDocument.width,
+            height: currentDocument.height,
+          }),
+          rgba: new Uint8Array(pixels.data),
+          initialKind,
+        });
+      }).catch(() => {
+        if (sequence === localSegmentationCaptureSequenceRef.current && canvasGenerationRef.current === capturedGeneration) showToast('The local selection source could not be prepared.', 'error');
+      });
+    } catch {
+      showToast('The local selection source is unavailable for this document.', 'error');
+    }
+  }, [showToast]);
+
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {
     setOverlayPreviewSelection(selection);
     dirtyRef.current = true;
@@ -7119,6 +7194,7 @@ export function CanvasView() {
       previewLookPreset,
       previewEffectSolo,
       sampleMergedPixels,
+      openLocalSegmentationSelection,
       previewSelectionOverlay,
       cropToSelection,
       stampVisible,
@@ -8096,6 +8172,101 @@ export function CanvasView() {
           <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
+      {localSegmentationSelection ? (
+        <Suspense fallback={null}>
+          <LocalSegmentationSelectionDialogLazy
+            binding={localSegmentationSelection.binding}
+            initialKind={localSegmentationSelection.initialKind}
+            onAccept={(coverage, label, next) => {
+              const live = useEditorStore.getState().document;
+              const expected = localSegmentationSelection.binding;
+              if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
+                showToast('The document changed. Generate and review a fresh local candidate.', 'info');
+                return false;
+              }
+              try {
+                const state = useEditorStore.getState();
+                // Save and tab-switch flows own this exclusive transition gate.
+                // Preflight before attempting the editor mutation so the dialog
+                // stays open and its reviewed candidate can be used once the
+                // transition settles.
+                state.assertDocumentTransitionIdle();
+                state.setSelectionDirect(
+                  createSelectionFromMask(expected.width, expected.height, coverage),
+                  label,
+                );
+              } catch (error) {
+                if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
+                  showToast('A document tab is still loading. Wait before using this reviewed selection.', 'info');
+                } else {
+                  showToast('The selection could not be applied because the editor is busy. Wait and try this reviewed selection again.', 'info');
+                }
+                return false;
+              }
+              showToast(`${label} applied as an editable selection.`, 'success');
+              if (next === 'remove-background') {
+                const prepared = prepareRemoveBackgroundReview(useEditorStore.getState().document, canvasGeneration, useEditorStore.getState().resourceBridge);
+                if (prepared.status === 'ready') {
+                  setRemoveBackgroundReview(prepared.binding);
+                } else {
+                  showToast(prepared.reason, 'info');
+                }
+              }
+              return true;
+            }}
+            onOpenChange={(open) => { if (!open) { localSegmentationCaptureSequenceRef.current += 1; setLocalSegmentationSelection(null); } }}
+            open={true}
+            rgba={localSegmentationSelection.rgba}
+          />
+        </Suspense>
+      ) : null}
+      <Dialog
+        description="This adds a reversible layer mask from the reviewed subject selection. The original pixels stay editable, and Undo restores the layer exactly."
+        onOpenChange={(open) => { if (!open) setRemoveBackgroundReview(null); }}
+        open={removeBackgroundReview !== null}
+        title="Remove Background"
+      >
+        <p className="text-[12px] leading-5 text-secondary">Keep the reviewed Subject visible on the active pixel layer and hide everything outside it with a new layer mask?</p>
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => setRemoveBackgroundReview(null)} type="button">Cancel</button>
+          <button
+            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary hover:bg-action hover:text-white"
+            onClick={() => {
+              const binding = removeBackgroundReview;
+              const state = useEditorStore.getState();
+              if (!binding || !removeBackgroundReviewIsCurrent(binding, state.document, canvasGeneration, state.resourceBridge)) {
+                setRemoveBackgroundReview(null);
+                showToast('The document, active layer, or reviewed selection changed. Generate a fresh Subject candidate.', 'info');
+                return;
+              }
+              try {
+                // A save or tab transition owns the document mutation gate.
+                // Keep this reviewed confirmation available while it settles.
+                state.assertDocumentTransitionIdle();
+                state.addLayerMask('selection');
+              } catch (error) {
+                if (error instanceof Error && error.message === 'A document tab is still loading; wait before changing the editor document.') {
+                  showToast('A document tab is still loading. Wait before turning this reviewed selection into a mask.', 'info');
+                  return;
+                }
+                showToast('The canvas backing store changed before the reviewed selection could be turned into a layer mask.', 'error');
+                return;
+              }
+              const published = useEditorStore.getState().document;
+              if (published?.layers.some((layer) => layer.id === binding.layer.id && layer.hasMask)) {
+                setRemoveBackgroundReview(null);
+                showToast('Added a reversible background-removal mask from the reviewed Subject selection.', 'success');
+              } else {
+                setRemoveBackgroundReview(null);
+                showToast('The reviewed selection could not be turned into a layer mask.', 'error');
+              }
+            }}
+            type="button"
+          >
+            Add Layer Mask
+          </button>
+        </div>
+      </Dialog>
       <CloseDocumentDialog request={closeDocumentRequest} />
       <Dialog
         open={confirmDiscard !== null}

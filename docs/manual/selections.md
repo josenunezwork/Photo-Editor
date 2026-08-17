@@ -49,6 +49,14 @@ Wand live behind the **More tools** menu at the bottom of the toolbar (their key
 still work). In **Pro**, all four are on the toolbar. The selection HUD is drawn at the top-left of
 the canvas in Essentials and at the bottom-left in Pro.
 
+## Local Subject, Background, and Sky selection
+
+The **Select** menu also offers **Select Subject**, **Select Background**, and **Select Sky**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection changes until you inspect the blue overlay and choose **Use Selection**. Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
+
+The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is marked experimental because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary candidate without changing the selection.
+
+After reviewing a **Subject** candidate, **Remove Background…** is available as a separate confirmation. It creates the existing reversible **Add Mask from Selection** layer-mask History step on the current unlocked pixel layer; it does not delete source pixels. The second confirmation is intentionally invalidated if the document, selection, active layer, canvas backing store, or revision changes. Use **Undo** to remove the mask, or edit the mask normally in the Layers panel.
+
 ## The selection tools
 
 All four selection tools share the **Selection mode** toggle and, except for the wand, share the

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime } from './localSegmentationRuntime';
-import type { LocalSegmentationSourceBinding } from './localSegmentation';
+import { mintLocalSegmentationAcceptanceToken, readLocalSegmentationCandidateAlpha8, type LocalSegmentationSourceBinding } from './localSegmentation';
 
 const modelBytes = () => readFile(new URL('../../../assets/models/selfie_multiclass_256x256.tflite', import.meta.url)).then((value) => new Uint8Array(value));
 function source(): LocalSegmentationSourceBinding { return { source: {}, document: {}, documentId: 'doc', revision: 1, generation: 1, sourceDigest: 'a'.repeat(64), width: 2, height: 1 }; }
@@ -26,6 +26,16 @@ describe('LocalSegmentationRuntime', () => {
     const mock = module(true); const runtime = new LocalSegmentationRuntime({ fetchModel: async () => modelBytes(), loadModule: async () => mock.value });
     await expect(runtime.segment({ binding: source(), rgba: new Uint8Array([90, 100, 220, 255, 90, 90, 90, 255]), kind: 'subject' })).resolves.toMatchObject({ descriptor: { backend: 'webgpu' } });
     expect(mock.deleted).toEqual(expect.arrayContaining(['input', 'output']));
+  });
+
+  it('constructs selection results directly without registering a treatment candidate', async () => {
+    const mock = module(false); const binding = source();
+    const runtime = new LocalSegmentationRuntime({ fetchModel: async () => modelBytes(), loadModule: async () => mock.value });
+    const selection = await runtime.segmentSelection({ binding, rgba: new Uint8Array([90, 100, 220, 255, 90, 90, 90, 255]), kind: 'subject' });
+    expect(selection.selectionDescriptor.backend).toBe('wasm');
+    expect(readLocalSegmentationCandidateAlpha8(selection as unknown as Parameters<typeof readLocalSegmentationCandidateAlpha8>[0])).toBeNull();
+    expect(mintLocalSegmentationAcceptanceToken(selection as unknown as Parameters<typeof mintLocalSegmentationAcceptanceToken>[0], binding)).toBeNull();
+    runtime.dispose();
   });
 
   it('falls back to WASM when the optional WebGPU delegate cannot compile', async () => {
