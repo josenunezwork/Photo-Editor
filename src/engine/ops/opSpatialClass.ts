@@ -117,6 +117,7 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   'solarize': POINTWISE,
   'vignette': POINTWISE, // position-dependent gain on the own texel
   'gradient-map': POINTWISE,
+  '3d-lut': POINTWISE,
   'tritone': POINTWISE,
   'sepia': POINTWISE,
   'photo-filter': POINTWISE,

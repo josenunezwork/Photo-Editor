@@ -39,6 +39,7 @@ export type AdjustmentOpType =
   | 'lens-correction'
   | 'polar-coords'
   | 'gradient-map'
+  | '3d-lut'
   | 'tritone'
   | 'sepia'
   | 'photo-filter'

@@ -68,8 +68,10 @@ import {
   setDocumentActiveLayer,
   setDocumentSelection,
   updateLayer,
+  withLutAsset,
   type Document,
 } from '@/model/Document';
+import type { LutAsset } from '@/model/LutAsset';
 import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
@@ -1915,6 +1917,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   rasterizeVectorLayer: (layerId?: string) => void;
   vectorLayerToSelection: (layerId?: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
+  /** Local-file-picker LUT import. Deliberately not exposed to automation. */
+  addLutEffect: (asset: LutAsset) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
@@ -4803,6 +4807,21 @@ export const useEditorStore = create<EditorState>((set, get) => {
           setDocumentFromCommand(before);
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
+      });
+    },
+    addLutEffect: (asset) => {
+      const before = get().document;
+      const layer = before ? activeLayer(before) : null;
+      if (!before || !layer || layer.type === 'group') return;
+      const node = createAdjustmentNode('3d-lut');
+      node.params.assetId = asset.id;
+      node.params.digest = asset.digest;
+      const withAsset = withLutAsset(before, asset);
+      const after = updateLayer(withAsset, layer.id, (current) => ({ ...current, effects: [...current.effects, node] }));
+      executeCommand({
+        label: 'Import 3D LUT',
+        do: () => { setDocumentFromCommand(after); set({ selectedEffectId: node.id, effectSoloTarget: null }); },
+        undo: () => { setDocumentFromCommand(before); set({ selectedEffectId: null, effectSoloTarget: null }); },
       });
     },
     applyPresetDefinition: (preset, options) => {

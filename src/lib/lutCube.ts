@@ -1,5 +1,6 @@
 /** Strict, local-only parser for user-selected Iridas .cube 3D LUT text. */
-export const CUBE_LUT_MAX_SIZE = 64;
+/** Must stay aligned with the document/GPU 3D texture admission ceiling. */
+export const CUBE_LUT_MAX_SIZE = 32;
 export const CUBE_LUT_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface CubeLut3D {

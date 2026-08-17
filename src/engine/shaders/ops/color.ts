@@ -1,5 +1,30 @@
 import { colorManagementGLSL } from '../common';
 
+/**
+ * 3D LUTs declare their domain in encoded `.cube` values. The editor keeps
+ * pixels and LUT payloads linear. Alpha is always passed through.
+ */
+export const lut3dFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'precision highp sampler3D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform sampler3D uLut;',
+  'uniform vec3 uDomainMin;',
+  'uniform vec3 uDomainMax;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 domain = max(uDomainMax - uDomainMin, vec3(1e-6));',
+  '  vec3 coordinate = clamp((source.rgb - uDomainMin) / domain, 0.0, 1.0);',
+  '  vec3 lookedUp = texture(uLut, coordinate).rgb;',
+  '  outColor = vec4(lookedUp, source.a);',
+  '}',
+].join('\n');
+
 export const hueSaturationFragmentShader = [
   '#version 300 es',
   'precision highp float;',

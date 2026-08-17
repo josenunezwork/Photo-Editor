@@ -1974,5 +1974,6 @@ The literature assumes fully-opaque inputs. Layers are not, so GIMPshop Web defi
 | Pencil / Eraser variants | tools/paint + `blend.frag` | GPU | **P2** | Hard-threshold mask / ERASE layer mode. |
 | Gradient/Blend tool | tools/gradient (TS LUT bake) + ops/gradient shader | Hybrid | **P1** | Shape factor on GPU; LUT in chosen blend space; dither. |
 | Lens Correction (§7) | engine/shaders/ops/distort.ts `lens-correction` | GPU | **P1** | Backward remap in pixel space; three per-channel evaluations; brighten in linear-light. |
+| 3D LUT (`.cube`) | engine/shaders/ops/color.ts `lut3dFragmentShader` | GPU | **P1** | Linear RGB domain normalization, hardware trilinear `TEXTURE_3D`; alpha unchanged. |
 | Exposure fusion (§8.1) | lib/exposureFusion.ts + lib/imagePyramid.ts | CPU | **P1** | 2–8 document-space reads; dynamic import only. |
 | Focus stacking (§8.2) | lib/focusStack.ts + lib/imagePyramid.ts | CPU | **P1** | LoG sharpness → smoothed winner-take-all → the §8.3 blend. |

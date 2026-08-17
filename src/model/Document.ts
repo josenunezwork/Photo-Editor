@@ -5,6 +5,7 @@ import type { Annotation } from './Annotation';
 import type { Selection } from './Selection';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 import { normalizeLayerQuads } from '@/lib/layerQuad';
+import { cloneLutAssets, type DocumentLutAssets } from './LutAsset';
 
 export interface Document {
   id: string;
@@ -19,6 +20,8 @@ export interface Document {
   layers: Layer[];
   activeLayerId: string | null;
   selection: Selection | null;
+  /** Local-only immutable 3D LUT payloads referenced by non-destructive nodes. */
+  lutAssets: DocumentLutAssets;
   revision: number;
 }
 
@@ -34,6 +37,7 @@ export interface CreateDocumentOptions {
   annotations?: Annotation[];
   layers?: Layer[];
   activeLayerId?: string | null;
+  lutAssets?: DocumentLutAssets;
 }
 
 export function createDocument({
@@ -48,6 +52,7 @@ export function createDocument({
   annotations = [],
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
+  lutAssets = {},
 }: CreateDocumentOptions): Document {
   const normalizedLayers = normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers))));
 
@@ -71,6 +76,7 @@ export function createDocument({
         ? activeLayerId
         : normalizedLayers[normalizedLayers.length - 1]?.id ?? null,
     selection: null,
+    lutAssets: cloneLutAssets(lutAssets),
     revision: 1,
   };
 }
@@ -90,6 +96,16 @@ export function createBlankDocument(width: number, height: number, name = 'Untit
 
 export function bumpRevision(document: Document): Document {
   return { ...document, revision: document.revision + 1 };
+}
+
+export function withLutAsset(document: Document, asset: import('./LutAsset').LutAsset): Document {
+  return bumpRevision({ ...document, lutAssets: Object.freeze({ ...document.lutAssets, [asset.id]: asset }) });
+}
+
+export function withoutLutAsset(document: Document, assetId: string): Document {
+  if (!document.lutAssets[assetId]) return document;
+  const { [assetId]: _removed, ...remaining } = document.lutAssets;
+  return bumpRevision({ ...document, lutAssets: Object.freeze(remaining) });
 }
 
 export function replaceLayers(
