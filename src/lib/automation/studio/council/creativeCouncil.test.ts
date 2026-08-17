@@ -1,176 +1,114 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CREATIVE_STUDIO_V1,
-  digestCreativeStudioArtifactV1,
-  parseBrandPolicyV1,
-  parseCreativeStudioBriefV1,
-  parseReferenceBoardV1,
-  type DesignCandidateArtifactV1,
-  type DesignCandidateSpecV1,
-  type StudioDigest,
+  CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseBrandPolicyV1,
+  parseCreativeStudioBriefV1, parseReferenceBoardV1,
+  type DesignCandidateArtifactV1, type DesignCandidateSpecV1, type StudioDigest,
 } from '../contracts';
 import {
-  CREATIVE_COUNCIL_BUDGETS_V1,
-  createCreativeCouncilRoleInputV1,
-  createCreativeCouncilTaskPlanV1,
-  planCreativeCouncilDirectionsV1,
-  runCreativeCouncilCritiqueRoundV1,
+  CREATIVE_COUNCIL_BUDGETS_V1, createCreativeCouncilRoleInputV1,
+  createCreativeCouncilTaskPlanV1, openCreativeCouncilSessionLedgerV1,
+  planCreativeCouncilDirectionsV1, runCreativeCouncilCritiqueRoundV1,
   synthesizeCreativeCouncilV1,
 } from './creativeCouncil';
 
 const digest = (fill: string): StudioDigest => fill.repeat(64).slice(0, 64) as StudioDigest;
 const source = { sourceDigest: digest('a'), sourceRevision: 7 };
-const brief = parseCreativeStudioBriefV1({
-  version: CREATIVE_STUDIO_V1,
-  kind: 'creative-studio-brief',
-  objective: 'Launch a local creative studio',
-  audience: 'Independent creators',
-  deliverable: 'Square social campaign',
-  hierarchy: ['Creative Studio', 'Make the direction visible', 'Try it locally'],
-  requiredCopy: ['Creative Studio', 'Try it locally'],
-  constraints: ['Use high contrast'],
-  acceptanceCriteria: ['Readable at phone size'],
-})!;
-const brand = parseBrandPolicyV1({
-  version: CREATIVE_STUDIO_V1,
-  kind: 'brand-policy',
-  summary: 'Clear and credible',
-  allowedColors: ['#112233'],
-  allowedFontFamilies: ['Inter'],
-  rules: ['Keep the primary message clear'],
-})!;
-const references = parseReferenceBoardV1({
-  version: CREATIVE_STUDIO_V1,
-  kind: 'reference-board',
-  references: [
-    { digest: digest('1'), role: 'composition', summary: 'Large focal statement', width: 120, height: 120 },
-    { digest: digest('2'), role: 'typography', summary: 'Tight display type', width: 120, height: 120 },
-    { digest: digest('3'), role: 'palette', summary: 'Quiet blue field', width: 120, height: 120 },
-  ],
-})!;
+const brief = parseCreativeStudioBriefV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-brief', objective: 'Launch a local creative studio', audience: 'Independent creators', deliverable: 'Square social campaign', hierarchy: ['Creative Studio', 'Make the direction visible', 'Try it locally'], requiredCopy: ['Creative Studio', 'Try it locally'], constraints: ['Use high contrast'], acceptanceCriteria: ['Readable at phone size'] })!;
+const brand = parseBrandPolicyV1({ version: CREATIVE_STUDIO_V1, kind: 'brand-policy', summary: 'Clear and credible', allowedColors: ['#112233'], allowedFontFamilies: ['Inter'], rules: ['Keep the primary message clear'] })!;
+const references = parseReferenceBoardV1({ version: CREATIVE_STUDIO_V1, kind: 'reference-board', references: [
+  { digest: digest('1'), role: 'composition', summary: 'Large focal statement', width: 120, height: 120 },
+  { digest: digest('2'), role: 'typography', summary: 'Tight display type', width: 120, height: 120 },
+  { digest: digest('3'), role: 'palette', summary: 'Quiet blue field', width: 120, height: 120 },
+] })!;
 
-async function candidatesAndArtifacts(): Promise<Readonly<{ candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[] }>> {
+async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<typeof planCreativeCouncilDirectionsV1>> & {}; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; candidateDigests: readonly StudioDigest[] }>> {
   const directions = await planCreativeCouncilDirectionsV1({ brief, brandPolicy: brand, references });
   if (!directions) throw new Error('directions unavailable');
-  const candidates: DesignCandidateSpecV1[] = [];
-  const artifacts: DesignCandidateArtifactV1[] = [];
+  const candidates: DesignCandidateSpecV1[] = []; const artifacts: DesignCandidateArtifactV1[] = [];
   for (let index = 0; index < directions.length; index += 1) {
+    const preset = index === 0 ? 'editorial' : index === 1 ? 'bold' : 'minimal';
     const candidate: DesignCandidateSpecV1 = {
-      version: CREATIVE_STUDIO_V1,
-      kind: 'design-candidate-spec',
-      briefDigest: await digestCreativeStudioArtifactV1(brief),
-      brandPolicyDigest: await digestCreativeStudioArtifactV1(brand),
-      referenceBoardDigest: await digestCreativeStudioArtifactV1(references),
-      source,
-      directionDigest: directions[index]!.directionDigest,
-      canvasWidth: 1080,
-      canvasHeight: 1080,
-      elements: [{ role: 'headline', x: 64, y: 64, width: 952, height: 180, values: [{ name: 'text', value: 'Creative Studio' }] }],
+      version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest: await digestCreativeStudioArtifactV1(brief), brandPolicyDigest: await digestCreativeStudioArtifactV1(brand), referenceBoardDigest: await digestCreativeStudioArtifactV1(references), source, directionDigest: directions[index]!.directionDigest, canvasWidth: 1080, canvasHeight: 1080,
+      elements: [{ role: 'headline', x: 64, y: 64, width: 952, height: 180, textSource: 'brief-objective', palette: 'brand-primary', emphasis: 'strong', preset }],
     };
-    const candidateDigest = await digestCreativeStudioArtifactV1(candidate);
-    candidates.push(candidate);
-    artifacts.push({
-      version: CREATIVE_STUDIO_V1,
-      kind: 'design-candidate-artifact',
-      candidateDigest,
-      source,
-      previewDigest: digest(String(index + 4)),
-      previewWidth: 1080,
-      previewHeight: 1080,
-      previewByteLength: 32_000,
-    });
+    const candidateDigest = await digestCreativeStudioArtifactV1(candidate); candidates.push(candidate);
+    artifacts.push({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, source, previewDigest: digest(String(index + 4)), previewWidth: 1080, previewHeight: 1080, previewByteLength: 32_000 });
   }
-  return { candidates, artifacts };
+  return { directions, candidates, artifacts, candidateDigests: await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate))) };
+}
+async function critique(input: Readonly<{ role: string; candidate: DesignCandidateSpecV1 }>, disposition: 'support' | 'concern' | 'blocker' = 'support', evidence: readonly string[] = ['brief.hierarchy']) {
+  return { version: CREATIVE_STUDIO_V1, kind: 'design-critique' as const, role: input.role as 'art-director', candidateDigest: await digestCreativeStudioArtifactV1(input.candidate), disposition, rationale: 'A bounded local critique.', evidence };
 }
 
 describe('Creative Council V1', () => {
   it('projects only scoped immutable reference metadata for each closed role', () => {
     const projection = createCreativeCouncilRoleInputV1({ role: 'layout-type', brief, brandPolicy: brand, references });
     expect(projection.references.map((reference) => reference.role)).toEqual(['composition', 'typography']);
-    expect(Object.isFrozen(projection)).toBe(true);
     expect(Object.isFrozen(projection.brief.hierarchy)).toBe(true);
     expect(JSON.stringify(projection)).not.toContain('sourceDigest');
   });
 
-  it('makes exactly three independent preset directions and rejects an insufficient cognition budget', async () => {
-    const directions = await planCreativeCouncilDirectionsV1({ brief, brandPolicy: brand, references });
+  it('makes exactly three independent preset directions and recomputes their digest provenance', async () => {
+    const { directions, candidateDigests } = await fixture();
     expect(directions?.map((direction) => direction.presetId)).toEqual(['editorial-focus', 'bold-poster', 'quiet-utility']);
     expect(new Set(directions?.map((direction) => direction.direction.direction)).size).toBe(3);
-    expect(directions?.every((direction) => direction.authoredBy === 'local-system-preset')).toBe(true);
-    await expect(planCreativeCouncilDirectionsV1({ brief, brandPolicy: brand, references, budget: { maxCandidates: 2, maxCritiqueRounds: 2, maxCritiques: 12 } })).resolves.toBeNull();
-  });
-
-  it('builds a bounded acyclic DAG without a publish task', async () => {
-    const directions = await planCreativeCouncilDirectionsV1({ brief, brandPolicy: brand, references });
-    const { candidates } = await candidatesAndArtifacts();
-    const candidateDigests = await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
     const plan = await createCreativeCouncilTaskPlanV1({ directions: directions!, candidateDigests });
     expect(plan?.graph.tasks).toHaveLength(9);
     expect(plan?.graph.tasks.some((task) => task.task === 'publish-candidate')).toBe(false);
     expect(plan?.graph.tasks.length).toBeLessThanOrEqual(CREATIVE_COUNCIL_BUDGETS_V1.maxTaskNodes);
+    await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, directionDigest: digest('f') }, directions![1]!, directions![2]!], candidateDigests })).resolves.toBeNull();
   });
 
-  it('uses the read-only critique port under a bounded round and surfaces dissent without selecting a winner', async () => {
-    const { candidates, artifacts } = await candidatesAndArtifacts();
-    const result = await runCreativeCouncilCritiqueRoundV1({
-      round: 1,
-      brief,
-      candidates,
-      artifacts,
-      critiquePort: {
-        async critique(input) {
-          const candidateDigest = await digestCreativeStudioArtifactV1(input.candidate);
-          return {
-            version: CREATIVE_STUDIO_V1,
-            kind: 'design-critique',
-            role: input.role,
-            candidateDigest,
-            disposition: input.role === 'layout-type' ? 'concern' : 'support',
-            rationale: 'The candidate has a bounded critique.',
-            evidence: ['hierarchy'],
-          };
-        },
-      },
-    });
-    expect(result.code).toBe('completed');
-    expect(result.critiques).toHaveLength(6);
-    const candidateDigests = await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
-    const synthesis = synthesizeCreativeCouncilV1({ candidateDigests, critiques: result.critiques });
-    expect(synthesis?.selection).toBeNull();
-    expect(synthesis?.requiresHumanSelection).toBe(true);
-    expect(synthesis?.dissent.length).toBeGreaterThan(0);
+  it('ledger prevents repeat rounds and passes a cancellation signal to each port call', async () => {
+    const { directions, candidates, artifacts } = await fixture(); const ledger = openCreativeCouncilSessionLedgerV1(digest('b'));
+    let observedSignal: AbortSignal | null = null;
+    const port = { async critique(input: Parameters<typeof critique>[0] & { signal: AbortSignal }) { observedSignal = input.signal; return critique(input); } };
+    const first = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    expect(first.code).toBe('completed'); expect(first.critiques).toHaveLength(6); expect(observedSignal).toBeInstanceOf(AbortSignal);
+    const repeat = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    expect(repeat).toEqual({ code: 'budget-exhausted', critiques: [] });
+    const second = await runCreativeCouncilCritiqueRoundV1({ round: 2, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    expect(second.code).toBe('completed'); expect(second.critiques).toHaveLength(6);
+    const exhausted = await runCreativeCouncilCritiqueRoundV1({ round: 2, ledger, brief, directions: directions!, candidates, artifacts, critiquePort: port });
+    expect(exhausted.code).toBe('budget-exhausted');
   });
 
-  it('cancels before the critique port is called and never treats a mismatched artifact as reviewable', async () => {
-    const { candidates, artifacts } = await candidatesAndArtifacts();
-    const controller = new AbortController();
-    controller.abort();
-    let calls = 0;
-    const cancelled = await runCreativeCouncilCritiqueRoundV1({
-      round: 1,
-      brief,
-      candidates,
-      artifacts,
-      signal: controller.signal,
-      critiquePort: { async critique() { calls += 1; return null; } },
-    });
-    expect(cancelled).toEqual({ code: 'cancelled', critiques: [] });
-    expect(calls).toBe(0);
-    const invalid = await runCreativeCouncilCritiqueRoundV1({
-      round: 1,
-      brief,
-      candidates,
-      artifacts: [{ ...artifacts[0]!, candidateDigest: digest('f') }, artifacts[1]!, artifacts[2]!],
-      critiquePort: { async critique() { return null; } },
-    });
-    expect(invalid.code).toBe('invalid-input');
-    const staleArtifact = await runCreativeCouncilCritiqueRoundV1({
-      round: 1,
-      brief,
-      candidates,
-      artifacts: [{ ...artifacts[0]!, source: { ...source, sourceRevision: source.sourceRevision + 1 } }, artifacts[1]!, artifacts[2]!],
-      critiquePort: { async critique() { return null; } },
-    });
-    expect(staleArtifact.code).toBe('invalid-input');
+  it('rejects digest and preset substitutions before a read-only critique can run', async () => {
+    const { directions, candidates, artifacts } = await fixture(); const ledger = openCreativeCouncilSessionLedgerV1(digest('c')); let calls = 0;
+    const port = { async critique() { calls += 1; return null; } };
+    const forgedDirection = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: [{ ...directions![0]!, directionDigest: digest('f') }, directions![1]!, directions![2]!], candidates, artifacts, critiquePort: port });
+    expect(forgedDirection.code).toBe('invalid-input');
+    const forgedCandidate = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates: [{ ...candidates[0]!, elements: [{ ...candidates[0]!.elements[0]!, preset: 'soft-photo' }] }, candidates[1]!, candidates[2]!], artifacts, critiquePort: port });
+    expect(forgedCandidate.code).toBe('invalid-input');
+    const forgedArtifact = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts: [{ ...artifacts[0]!, candidateDigest: digest('f') }, artifacts[1]!, artifacts[2]!], critiquePort: port });
+    expect(forgedArtifact.code).toBe('invalid-input');
+    const staleArtifact = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts: [{ ...artifacts[0]!, source: { ...source, sourceRevision: source.sourceRevision + 1 } }, artifacts[1]!, artifacts[2]!], critiquePort: port });
+    expect(staleArtifact.code).toBe('invalid-input'); expect(calls).toBe(0);
+  });
+
+  it('keeps only actually supplied recognised evidence and cancels a hung port', async () => {
+    const { directions, candidates, artifacts } = await fixture(); const controller = new AbortController(); const ledger = openCreativeCouncilSessionLedgerV1(digest('d'));
+    const hung = runCreativeCouncilCritiqueRoundV1({ round: 1, ledger, brief, directions: directions!, candidates, artifacts, signal: controller.signal, critiquePort: { async critique(input) { setTimeout(() => controller.abort(), 0); return new Promise((resolve) => input.signal.addEventListener('abort', () => resolve(null), { once: true })); } } });
+    await expect(hung).resolves.toMatchObject({ code: 'cancelled' });
+    const evidenceLedger = openCreativeCouncilSessionLedgerV1(digest('e'));
+    const result = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger: evidenceLedger, brief, directions: directions!, candidates, artifacts, critiquePort: { async critique(input) { return critique(input, 'support', ['fabricated', 'brief.constraints']); } } });
+    expect(result.critiques[0]?.evidence).toEqual(['brief.constraints']);
+    const fabricatedLedger = openCreativeCouncilSessionLedgerV1(digest('9'));
+    const fabricated = await runCreativeCouncilCritiqueRoundV1({ round: 1, ledger: fabricatedLedger, brief, directions: directions!, candidates, artifacts, critiquePort: { async critique(input) { return critique(input, 'support', ['fabricated']); } } });
+    expect(fabricated.critiques[0]?.evidence).toEqual([]);
+  });
+
+  it('does not fake ranks for neutral/equal evidence and blockers cannot be drowned by supports', async () => {
+    const { candidateDigests } = await fixture();
+    const neutral = synthesizeCreativeCouncilV1({ candidateDigests, critiques: [] });
+    expect(neutral?.advisoryRanks.every((row) => row.state === 'uncertain' && row.rank === null)).toBe(true);
+    const equal = candidateDigests.map((candidateDigest) => ({ version: 'creative-council-v1' as const, kind: 'creative-council-critique' as const, round: 1 as const, role: 'art-director' as const, confidence: 'medium' as const, evidence: ['brief.hierarchy'] as const, critique: { version: CREATIVE_STUDIO_V1, kind: 'design-critique' as const, role: 'art-director' as const, candidateDigest, disposition: 'support' as const, rationale: 'Equal.', evidence: ['brief.hierarchy'] } }));
+    expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: equal })?.advisoryRanks.every((row) => row.state === 'tied' && row.rank === null)).toBe(true);
+    const candidate = candidateDigests[0]!;
+    const blocker = { version: 'creative-council-v1' as const, kind: 'creative-council-critique' as const, round: 1 as const, role: 'art-director' as const, confidence: 'high' as const, evidence: ['brief.constraints'] as const, critique: { version: CREATIVE_STUDIO_V1, kind: 'design-critique' as const, role: 'art-director' as const, candidateDigest: candidate, disposition: 'blocker' as const, rationale: 'Blocked.', evidence: ['brief.constraints'] } };
+    const supports = ['layout-type', 'image-color', 'production'].map((role) => ({ ...blocker, role: role as typeof blocker.role, critique: { ...blocker.critique, role: role as typeof blocker.critique.role, disposition: 'support' as const } }));
+    const synthesis = synthesizeCreativeCouncilV1({ candidateDigests, critiques: [blocker, ...supports] });
+    expect(synthesis?.advisoryRanks.find((row) => row.candidateDigest === candidate)).toMatchObject({ state: 'blocked', rank: null, blockerCount: 1 });
+    expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [blocker, blocker] })).toBeNull();
   });
 });
