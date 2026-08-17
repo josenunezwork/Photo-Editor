@@ -7,6 +7,10 @@ contract-drift signal that does not need a credential.
 cassette may only come from `--record` against a live key. Nothing here is
 hand-written, synthesized, or copied from a provider's documentation — a
 fabricated cassette would prove the parser accepts a shape nobody ever sent.
+An obsolete recording must be removed rather than rewritten: its request and
+response shape are active compatibility evidence, and changing either without
+a fresh live recording would fabricate that evidence. Tests that need a
+recording create their own temporary corpus.
 
 ## Recording
 

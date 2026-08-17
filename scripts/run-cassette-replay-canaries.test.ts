@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordProviderCassetteV1 } from '../src/lib/automation/provider/providerCassette';
-import { readCassetteCorpus, writeCassetteToCorpus } from './provider-cassette-io';
+import { CASSETTE_CORPUS_ROOT, readCassetteCorpus, writeCassetteToCorpus } from './provider-cassette-io';
 import {
   main,
   runCassetteReplayCanaries,
@@ -36,6 +36,19 @@ function dependencies(
 }
 
 describe('cassette replay runner', () => {
+  it('keeps the shipped corpus empty until an owner records current compatibility evidence', async () => {
+    // The repository intentionally ships no provider cassette. A recorded
+    // exchange is active compatibility evidence for the exact request and
+    // response shape it captured; leaving an obsolete recording here would
+    // make the deterministic replay lane red, while rewriting it locally
+    // would fabricate live-provider evidence. Tests that need recordings own
+    // their temporary corpus explicitly.
+    await expect(readCassetteCorpus(CASSETTE_CORPUS_ROOT)).resolves.toMatchObject({
+      cassettes: [],
+      paths: [],
+    });
+  });
+
   it('skips loudly and exits zero when no cassettes are recorded', async () => {
     const runCanary = vi.fn();
     const out: string[] = [];
