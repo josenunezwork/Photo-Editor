@@ -1741,6 +1741,7 @@ export function CanvasView() {
     cloneAlignedOffsetRef,
     cloneRef,
     cloneSourceRef,
+    convolveRef,
     commitCropRef,
     guideDraft,
     guideDragRef,
@@ -1751,6 +1752,7 @@ export function CanvasView() {
     moveRef,
     pinchRef,
     quickMaskStrokeRef,
+    smudgeRef,
     selectedGuideId,
     setGuideDraft,
     setInteraction,
@@ -2048,6 +2050,9 @@ export function CanvasView() {
   }, []);
   const sourceDocumentEditIsActive = useCallback((): boolean => (
     sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
+    || convolveRef.current !== null
+    || smudgeRef.current !== null
+    || quickMaskStrokeRef.current !== null
     || sourceDocumentDraftIsActive()
   ), [sourceDocumentDraftIsActive]);
   const recoveryCheckedRef = useRef(false);

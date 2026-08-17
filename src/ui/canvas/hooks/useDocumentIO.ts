@@ -1774,8 +1774,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const savingTabId = activeDocumentTabIdRef.current;
     const initialDocument = useEditorStore.getState().document;
 
-    if (!compositor || !initialDocument || sourceDocumentEditIsActive()) {
+    if (!compositor || !initialDocument || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       if (sourceDocumentEditIsActive()) showToast('Finish the active raster edit before saving.', 'info');
+      else if (deferHeavyWorkRef.current.size > 0) showToast('Wait for the pending editor operation before saving.', 'info');
       return false;
     }
     if (expected && (expected.tabId !== savingTabId || expected.document !== initialDocument
