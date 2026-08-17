@@ -3228,7 +3228,7 @@ export function AgentRunWorkspace({
           if (beforePart || diffPart || cropPart) {
             verifyAssembly = assembleAgentVerifyPreviewPartsV1({
               document: { width: observedDocument.width, height: observedDocument.height },
-              after: { width: reviewedPreview.input.width, height: reviewedPreview.input.height },
+              after: reviewedPreview.input,
               before: beforePart,
               diff: diffPart,
               crop: cropPart,

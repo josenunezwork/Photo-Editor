@@ -20,6 +20,7 @@ import {
 import { parseAgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentManageEffectV1 } from './agentEffect';
 import { AUTOMATION_CORE_BUDGETS } from '../core/index';
+import type { AgentPreviewWireOmissionReasonV1 } from '../core/agentTurnWireBudget';
 import { parseAgentLayerTransformV1 } from './agentLayerTransform';
 import { parseAgentManageLayerStackV1 } from './agentLayerStack';
 import { parseAgentManageLayerMaskV1 } from './agentLayerMask';
@@ -151,6 +152,8 @@ export interface AgentPreviewManifestV1 {
   readonly document: Readonly<{ width: number; height: number }>;
   /** Present exactly when a `crop` part is present. */
   readonly cropRect?: Readonly<{ x: number; y: number; width: number; height: number }>;
+  /** Valid optional parts omitted before dispatch, never silently relabeled. */
+  readonly omittedParts?: readonly Readonly<{ role: Exclude<AgentPreviewPartRoleV1, 'current' | 'after'>; reason: AgentPreviewWireOmissionReasonV1 }>[];
 }
 export interface AgentObservationV1 {
   localBinding: AgentLocalBindingV1 | null;
@@ -540,7 +543,7 @@ function boundedRect(value: unknown): Readonly<{ x: number; y: number; width: nu
  */
 export function parseAgentPreviewManifestV1(value: unknown): AgentPreviewManifestV1 | null {
   const r = ownRecord(value);
-  if (!r || !hasRequiredAndOnlyKeys(r, ['parts', 'document'], ['parts', 'document', 'cropRect'])) return null;
+  if (!r || !hasRequiredAndOnlyKeys(r, ['parts', 'document'], ['parts', 'document', 'cropRect', 'omittedParts'])) return null;
   const documentRecord = exact(r.document, ['width', 'height']);
   const documentWidth = documentRecord ? int(documentRecord.width, 1, 100_000) : null;
   const documentHeight = documentRecord ? int(documentRecord.height, 1, 100_000) : null;
@@ -565,7 +568,19 @@ export function parseAgentPreviewManifestV1(value: unknown): AgentPreviewManifes
     cropRect = rect;
   }
   if (hasCropPart !== (cropRect !== undefined)) return null;
-  return freeze({ parts: freeze(parts), document: freeze({ width: documentWidth, height: documentHeight }), ...(cropRect ? { cropRect } : {}) });
+  let omittedParts: AgentPreviewManifestV1['omittedParts'];
+  if (r.omittedParts !== undefined) {
+    if (!denseDataArray(r.omittedParts, MAX_AGENT_PREVIEW_PARTS_V1 - 1) || r.omittedParts.length < 1) return null;
+    const omissions: NonNullable<AgentPreviewManifestV1['omittedParts']>[number][] = [];
+    for (let index = 0; index < r.omittedParts.length; index += 1) {
+      const omission = exact(r.omittedParts[index], ['role', 'reason']);
+      const role = omission ? enumValue(omission.role, ['before', 'diff', 'crop'] as const) : null;
+      if (!omission || !role || omission.reason !== 'aggregate-wire-budget' || parts.some((part) => part.role === role) || omissions.some((part) => part.role === role)) return null;
+      appendArrayItem(omissions, freeze({ role, reason: 'aggregate-wire-budget' }));
+    }
+    omittedParts = freeze(omissions);
+  }
+  return freeze({ parts: freeze(parts), document: freeze({ width: documentWidth, height: documentHeight }), ...(cropRect ? { cropRect } : {}), ...(omittedParts ? { omittedParts } : {}) });
 }
 
 export function normalizeAgentRunBudgetV1(value: unknown): AgentRunBudgetV1 | null {

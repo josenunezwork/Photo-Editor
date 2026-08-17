@@ -1292,6 +1292,41 @@ function goalExplicitlyAllowsLayerStack(
   return hasDirectCommandClause(normalized, ['apply']) && new RegExp(`^\\s*apply\\s+(?:${names})(?:\\s+(?:style(?:\\s+preset)?|preset))?\\s+(?:to|on)\\s+${target}\\s*[.!]?\\s*$`, 'u').test(normalized);
 }
 
+/**
+ * Layer masks are visually consequential even though their edits are
+ * reversible.  Keep their admission grammar deliberately smaller than the
+ * neighbouring stack grammar: a provider may only add the exact named mask
+ * to the explicitly named active layer, or consume the exact pending Plan
+ * Mode step.  In particular, a bare "mask the layer" cannot choose white,
+ * black, or selection-derived semantics on the operator's behalf.
+ */
+function goalExplicitlyAllowsLayerMask(
+  goal: unknown,
+  action: AgentManageLayerMaskV1,
+  activeLayerHandle: string | null | undefined,
+  status: AutomationEditorStatus,
+): boolean {
+  const normalized = normalizedPositiveGoal(goal);
+  if (!normalized || !activeLayerHandle || !status.activeLayer || status.activeLayer.locked
+    || !activeLayerTargetIsExplicit(normalized)) return false;
+  const target = '(?:the\\s+)?(?:active|selected|current)\\s+layer';
+  if (action.operation === 'add-white-mask') {
+    return hasDirectCommandClause(normalized, ['add', 'create'])
+      && new RegExp(`\\b(?:add|create)\\s+(?:a\\s+)?white\\s+(?:layer\\s+)?mask\\s+(?:to|on)\\s+${target}\\b`, 'u').test(normalized);
+  }
+  if (action.operation === 'add-black-mask') {
+    return hasDirectCommandClause(normalized, ['add', 'create'])
+      && new RegExp(`\\b(?:add|create)\\s+(?:a\\s+)?black\\s+(?:layer\\s+)?mask\\s+(?:to|on)\\s+${target}\\b`, 'u').test(normalized);
+  }
+  if (action.operation === 'add-mask-from-selection') {
+    return hasDirectCommandClause(normalized, ['add', 'create'])
+      && new RegExp(`\\b(?:add|create)\\s+(?:a\\s+)?(?:layer\\s+)?mask\\s+from\\s+(?:the\\s+)?(?:active|current)\\s+selection\\s+(?:to|on)\\s+${target}\\b`, 'u').test(normalized);
+  }
+  if (action.operation !== 'set-mask-enabled') return false;
+  return hasDirectCommandClause(normalized, action.enabled ? ['enable'] : ['disable'])
+    && new RegExp(`\\b${action.enabled ? 'enable' : 'disable'}\\s+${target}[^.!?\\u2026\\u2013\\u2014]{0,36}\\bmask\\b`, 'u').test(normalized);
+}
+
 function containsRegionalTerm(value: unknown, depth = 0): boolean {
   const regionTerms = /(?:mask|region|canvas|spatial|content-aware|redact|remove)/i;
   if (typeof value === 'string') return regionTerms.test(value);
@@ -1418,11 +1453,19 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
   if (canonicalName === 'gimpshop.manage_layer_mask') {
     const call = { ...parsed.toolCall, name: canonicalName };
     if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+    // Selection-derived masks are a local spatial treatment.  The deny-only
+    // preflight deliberately runs before plan proof: an approved plan cannot
+    // turn a region-removal goal into provider-selected mask semantics.
+    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
     const action = parseAgentManageLayerMaskV1(call.arguments);
     if (!action) return result('rejected', 'malformed_call', call);
     const fence = checkDocumentFence(options, call); if (fence) return fence;
     const layer = options.status.activeLayer;
     if (!layer || layer.locked || (action.operation !== 'set-mask-enabled' && layer.hasMask) || (action.operation === 'add-mask-from-selection' && !options.status.selection) || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
+    const planProvesMask = approvedPlanStepMatches(options, canonicalName, action.operation, 'active-layer');
+    if (!planProvesMask && !goalExplicitlyAllowsLayerMask(options.goal, action, options.activeLayerHandle, options.status)) {
+      return result('rejected', 'layer_mask_goal_unproven', call);
+    }
     return result('reversible-recipe-auto-executable', 'allowed_layer_mask', call);
   }
   if (canonicalName === 'gimpshop.request_export') {
