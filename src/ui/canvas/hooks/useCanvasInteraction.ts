@@ -86,6 +86,7 @@ import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { healRegion } from '@/tools/paint/heal';
+import { findSpotHealSource } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
 import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
@@ -1817,16 +1818,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const target = getDrawableTarget();
-      const sourcePoint = cloneSourceRef.current;
+      let sourcePoint = cloneSourceRef.current;
 
       if (!compositor || !currentDocument || !target || target.kind !== 'layer') {
         return false;
       }
 
+      // Spot Heal is a local, deterministic convenience over the normal
+      // Healing Brush: only an operator click supplies the target, while this
+      // bounded ring search chooses a source on the active drawable.  The
+      // resulting source still travels through the exact same snapshot-backed
+      // clone/heal transaction as an Alt-click source.
+      if (!sourcePoint && mode === 'heal') {
+        const localTarget = documentToSourcePoint(target.layer, docPoint);
+        const localPixels = compositor.readLayerPixelsSrgb(target.layer);
+        const source = localPixels
+          ? findSpotHealSource(localPixels, localTarget, { radius: Math.max(1, toolOptions.brushSize / 2) })
+          : null;
+        if (source) {
+          sourcePoint = sourceToDocumentPoint(target.layer, source);
+          cloneSourceRef.current = sourcePoint;
+          cloneAlignedOffsetRef.current = null;
+          showToast('Spot Heal source found', 'success');
+        }
+      }
+
       if (!sourcePoint) {
         showToast(
           mode === 'heal'
-            ? 'Alt-click the Healing Brush to set a source point.'
+            ? 'Spot Heal could not find a source here. Alt-click to set one.'
             : 'Alt-click the Clone tool to set a source point.',
           'info',
         );

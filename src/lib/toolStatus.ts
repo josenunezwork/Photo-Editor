@@ -1035,7 +1035,7 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
 
 export function healToolGuideText(options: PaintToolOptions): string {
   return [
-    'Alt-click source',
+    'Auto source',
     options.cloneAligned ? 'Aligned source' : 'Fixed source',
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
     'Blends texture',

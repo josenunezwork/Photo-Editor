@@ -417,6 +417,7 @@ export function MenuBar() {
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
+  const createFrequencySeparation = useEditorStore((state) => state.createFrequencySeparation);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const setActiveLayer = useEditorStore((state) => state.setActiveLayer);
   const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
@@ -2676,6 +2677,8 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
           { label: 'Smooth Fill (Poisson)', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
+          { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
+          { label: 'Frequency Separation', sideEffect: 'destructive', disabled: !canCutPixels, disabledReason: canCutPixels ? undefined : 'Select an unlocked raster layer first', onSelect: createFrequencySeparation },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },
@@ -3421,7 +3424,7 @@ export function MenuBar() {
     }));
   }, [
     actions, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
-    addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
+    addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed, createFrequencySeparation,
     allPanelsExpanded, appearance, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, canAddEffect, canAddLayerMask,
     canAddLayerMaskFromSelection, canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,

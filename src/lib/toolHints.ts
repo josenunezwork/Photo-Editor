@@ -77,7 +77,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
       return 'Select an unlocked raster layer to heal.';
     }
 
-    return 'Alt-click to set the heal source, then drag to blend texture into ' + targetName(context) + '.';
+    return 'Click or drag to auto-find a heal source; Alt-click sets one manually, then blend texture into ' + targetName(context) + '.';
   }
 
   if (activeTool === 'liquify') {

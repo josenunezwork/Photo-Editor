@@ -635,7 +635,7 @@ export function ToolOptionsBar() {
           ) : null}
           {activeTool === 'heal' ? (
             <ToolGuidePill
-              content="Heal recipe: Alt-click sets the source; the brush copies source texture but blends its tone into the surrounding pixels for a seamless repair."
+              content="Spot Heal finds a bounded local source from the click; Alt-click pins a source. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair."
               text={healToolGuideText(options)}
             />
           ) : null}

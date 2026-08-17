@@ -145,6 +145,7 @@ import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
 import { inpaint } from '@/lib/patchMatch';
 import { solveLaplaceFill } from '@/lib/poisson';
+import { removeRedEye } from '@/tools/paint/redEye';
 import { matchColor } from '@/lib/matchColor';
 import { medianCut } from '@/lib/medianCut';
 import { applyWholeLayerFilter, createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
@@ -6055,6 +6056,19 @@ export function CanvasView() {
     );
   }, [runSelectionFill]);
 
+  const redEyeRemoval = useCallback(() => {
+    return runSelectionFill(
+      { margin: () => 0, cap: 512 },
+      (region, holeMask) => ({ ...region, data: removeRedEye(region, holeMask) }),
+      'Red-eye removal',
+      {
+        noLayer: 'Select an unlocked raster layer to correct.',
+        noSelection: 'Make a selection around the eye before removing red-eye.',
+        success: 'Red-eye removal applied',
+      },
+    );
+  }, [runSelectionFill]);
+
   const runWholeLayerPixelOp = useCallback(
     async (
       spec: WholeLayerFilterSpec,
@@ -7062,6 +7076,7 @@ export function CanvasView() {
       regionalGaussianBlurReviewedMask,
       regionalGaussianBlurApprovedMask,
       smoothFill,
+      redEyeRemoval,
       ...wholeLayerFilterActions,
       matchColorToBelow,
       extractImagePalette,

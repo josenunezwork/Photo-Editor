@@ -1822,6 +1822,8 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   addLayer: (options?: NewLayerOptions) => void;
   addGroup: (options?: NewGroupOptions) => void;
   duplicateActiveLayer: (options?: DuplicateLayerOptions, includeSelection?: boolean) => void;
+  /** Creates an editable low/high frequency layer pair in one reversible command. */
+  createFrequencySeparation: () => void;
   deleteActiveLayer: (includeSelection?: boolean) => void;
   moveActiveLayer: (direction: -1 | 1) => void;
   moveActiveLayerToBoundary: (direction: -1 | 1) => void;
@@ -4090,6 +4092,76 @@ export const useEditorStore = create<EditorState>((set, get) => {
         undefined,
         undefined,
         () => selectedCloneIds,
+      );
+    },
+    createFrequencySeparation: () => {
+      const before = get().document;
+      const source = before ? activeLayer(before) : null;
+
+      // This macro is deliberately narrow: raster pixels only, never a locked
+      // layer, group, adjustment, or selected-layer batch.  It has no generic
+      // structural authority beyond the exact two clones and one group below.
+      if (!before || !source || source.type !== 'raster' || source.locked) return;
+
+      const sourceIndex = before.layers.findIndex((layer) => layer.id === source.id);
+      if (sourceIndex < 0) return;
+
+      const group = createGroupLayer({
+        id: createId('frequency-separation'),
+        name: 'Frequency Separation',
+        width: before.width,
+        height: before.height,
+        parentId: source.parentId,
+      });
+      const lowBlur = createAdjustmentNode('gaussian-blur');
+      const highPass = createAdjustmentNode('high-pass');
+      const low = {
+        ...source,
+        id: createId('frequency-low'),
+        name: 'Low Frequency',
+        parentId: group.id,
+        effects: [...source.effects, { ...lowBlur, params: { ...lowBlur.params, stdDevX: 6, stdDevY: 6 } }],
+      };
+      const high = {
+        ...source,
+        id: createId('frequency-high'),
+        name: 'High Frequency',
+        parentId: group.id,
+        blendMode: 'linear-light' as const,
+        effects: [...source.effects, { ...highPass, params: { ...highPass.params, radius: 6 } }],
+      };
+      const hiddenSource = { ...source, visible: false };
+      const layers = [...before.layers];
+      layers.splice(sourceIndex, 1, hiddenSource, group, low, high);
+      const after = replaceLayers({ ...before, activeLayerId: high.id }, layers, high.id);
+
+      if (!admitDocumentGrowthOrWarn(before, after)) return;
+
+      runDocumentCommand(
+        'Frequency separation',
+        () => after,
+        () => {
+          const bridge = get().resourceBridge;
+          const allocated: string[] = [];
+          try {
+            allocated.push(low.id);
+            bridge?.duplicateLayer(source.id, low);
+            allocated.push(high.id);
+            bridge?.duplicateLayer(source.id, high);
+          } catch (error) {
+            for (const id of allocated) bridge?.disposeLayer(id);
+            throw error;
+          }
+        },
+        () => {
+          const bridge = get().resourceBridge;
+          bridge?.disposeLayer(low.id);
+          bridge?.disposeLayer(high.id);
+        },
+        undefined,
+        undefined,
+        undefined,
+        () => [high.id],
       );
     },
     deleteActiveLayer: (includeSelection = true) => {
