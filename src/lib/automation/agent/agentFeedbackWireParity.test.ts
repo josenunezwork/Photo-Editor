@@ -20,6 +20,7 @@ import {
   AGENT_RUN_PROFILE,
   AGENT_RUN_PROTOCOL_VERSION,
   fingerprintAgentResponseCorrelationV2,
+  fingerprintAgentObservationV1,
   parseAgentOutcomeFeedbackV1,
   parseAgentPolicyFeedbackV1,
   parseAgentPreviewManifestV1,
@@ -35,6 +36,13 @@ import { runAgentProviderTurnV1 } from './agentProviderTurn';
 import { GEMINI_AGENT_RUN_MODEL } from '../provider/providerDefaults';
 
 const hash = (character: string) => character.repeat(64);
+const PREVIEW = {
+  byteLength: 70,
+  dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==',
+  height: 1,
+  sha256: hash('e'),
+  width: 1,
+};
 
 const OUTCOME_FEEDBACK: AgentOutcomeFeedbackV1 = {
   verdict: 'fail',
@@ -290,7 +298,7 @@ describe('previewManifest (ADR 0033)', () => {
   const manifest = () => ({
     parts: [
       { role: 'before', width: 1024, height: 768 },
-      { role: 'after', width: 1024, height: 768 },
+      { role: 'after', width: 1, height: 1 },
       { role: 'diff', width: 1024, height: 768 },
     ],
     document: { width: 4096, height: 3072 },
@@ -327,14 +335,18 @@ describe('previewManifest (ADR 0033)', () => {
   it('rides the observation only under the preview consent gate', () => {
     const request = feedbackRequest();
     const observation = request.observation as Record<string, unknown>;
-    observation.previewManifest = manifest();
+    observation.preview = PREVIEW;
+    observation.previewManifest = {
+      document: manifest().document,
+      parts: [{ role: 'after', width: 1, height: 1 }],
+    };
     // Without preview consent (allowPreview=false), a manifest is refused.
     expect(parseAgentTurnRequestV1(request)).toBeNull();
     // Under consent the manifest parses; its document mapping must match the
     // summary when one exists (none here — localBinding is null).
     const parsed = parseAgentTurnRequestV1(request, true);
     expect(parsed).not.toBeNull();
-    expect(parsed!.observation.previewManifest).toEqual(manifest());
+    expect(parsed!.observation.previewManifest).toEqual(observation.previewManifest);
   });
 });
 
@@ -360,6 +372,7 @@ describe('previewParts and the visual-check rect (ADR 0033)', () => {
   const partsRequest = () => {
     const request = feedbackRequest();
     (request.observation as Record<string, unknown>).previewManifest = partManifest();
+    (request.observation as Record<string, unknown>).preview = PREVIEW;
     request.previewParts = [part('before'), part('diff')];
     return request;
   };
@@ -389,11 +402,33 @@ describe('previewParts and the visual-check rect (ADR 0033)', () => {
     duplicated.previewParts = [part('before'), part('before')];
     expect(parseAgentTurnRequestV1(duplicated, true)).toBeNull();
     const overCap = partsRequest();
-    overCap.previewParts = [part('before'), part('after'), part('diff'), part('crop')];
+    overCap.previewParts = [part('before'), part('before'), part('diff'), part('crop')];
     expect(parseAgentTurnRequestV1(overCap, true)).toBeNull();
     const empty = partsRequest();
     empty.previewParts = [];
     expect(parseAgentTurnRequestV1(empty, true)).toBeNull();
+    const missingExtra = partsRequest();
+    missingExtra.previewParts = [part('before')];
+    expect(parseAgentTurnRequestV1(missingExtra, true)).toBeNull();
+    const substitutedPrimary = partsRequest();
+    substitutedPrimary.previewParts = [part('after'), part('diff')];
+    expect(parseAgentTurnRequestV1(substitutedPrimary, true)).toBeNull();
+    const duplicatePrimary = partsRequest();
+    (duplicatePrimary.observation as Record<string, unknown>).previewManifest = {
+      ...partManifest(),
+      parts: [...partManifest().parts, { role: 'current', width: 1, height: 1 }],
+    };
+    expect(parseAgentTurnRequestV1(duplicatePrimary, true)).toBeNull();
+  });
+
+  it('binds each sent extra part metadata into the observation digest', async () => {
+    const parsed = parseAgentTurnRequestV1(partsRequest(), true)!;
+    const first = await fingerprintAgentObservationV1(parsed.observation, parsed.previewParts!);
+    const substitutedDigest = await fingerprintAgentObservationV1(parsed.observation, [
+      { ...parsed.previewParts![0]!, sha256: hash('f') },
+      parsed.previewParts![1]!,
+    ]);
+    expect(substitutedDigest.observationDigest).not.toBe(first.observationDigest);
   });
 
   it('parses the optional visual-check close-up rect and refuses malformed rects', async () => {

@@ -73,7 +73,6 @@ function highEntropyMultipartTurnRequest(): Record<string, unknown> {
     preview: after,
     previewManifest: {
       document: { height: 100, width: 100 },
-      omittedParts: [{ reason: 'aggregate-wire-budget', role: 'diff' }],
       parts: [
         { height: 1024, role: 'before', width: 1024 },
         { height: 1024, role: 'after', width: 1024 },
@@ -194,6 +193,21 @@ describe('requestHostedAgentTurn', () => {
     expect(MAX_HOSTED_AGENT_TURN_REQUEST_BYTES).toBe(2_621_440);
   });
 
+  it('counts Unicode JSON bytes exactly at the cap and one byte over', async () => {
+    const request = { ...turnRequest(), goal: 'é'.repeat(1_000) };
+    const envelope = await proposalEnvelope(request);
+    const measuringFetcher = vi.fn(async () => jsonResponse({ proposal: envelope }));
+    await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: measuringFetcher as unknown as typeof fetch });
+    const [, init] = measuringFetcher.mock.calls[0] as unknown as [string, RequestInit];
+    const exactBytes = new TextEncoder().encode(init.body as string).byteLength;
+    const exactFetcher = vi.fn(async () => jsonResponse({ proposal: envelope }));
+    await requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: exactFetcher as unknown as typeof fetch, maxRequestBytes: exactBytes });
+    const overFetcher = vi.fn();
+    await expect(requestHostedAgentTurn(request, { auth: AUTH, config: CONFIG, fetcher: overFetcher as unknown as typeof fetch, maxRequestBytes: exactBytes - 1 }))
+      .rejects.toMatchObject({ code: 'invalid-request' });
+    expect(overFetcher).not.toHaveBeenCalled();
+  });
+
   it('sends a high-entropy multipart verify turn under the same shared body cap the local companion enforces', async () => {
     const request = highEntropyMultipartTurnRequest();
     const envelope = await proposalEnvelope(request);
@@ -203,9 +217,7 @@ describe('requestHostedAgentTurn', () => {
     expect(new TextEncoder().encode(init.body as string).byteLength).toBeLessThanOrEqual(MAX_HOSTED_AGENT_TURN_REQUEST_BYTES);
     const sent = JSON.parse(init.body as string) as Record<string, unknown>;
     expect(((sent.previewParts as { role: string }[]).map((part) => part.role))).toEqual(['before']);
-    expect((((sent.observation as Record<string, unknown>).previewManifest as { omittedParts: unknown }).omittedParts)).toEqual([
-      { reason: 'aggregate-wire-budget', role: 'diff' },
-    ]);
+    expect('omittedParts' in ((sent.observation as Record<string, unknown>).previewManifest as object)).toBe(false);
   });
 
   it('fails closed as companion-unavailable when the gate is off', async () => {
