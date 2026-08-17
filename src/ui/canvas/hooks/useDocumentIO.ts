@@ -1624,7 +1624,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
     const closeAction = await confirmCloseDocumentTab(closingTab);
     if (closeAction === 'cancel') return;
-    if (closeAction === 'save' && !(await saveProject())) return;
+    if (closeAction === 'save') {
+      const handle = documentFileHandlesRef.current.get(tabId) ?? null;
+      const witnessedDocument = documentFileHandleDocumentsRef.current.get(tabId) ?? null;
+      if (!handle || !witnessedDocument || closingTab.session?.document !== witnessedDocument
+        || !(await saveProject(undefined, { tabId, document: witnessedDocument, handle }))) return;
+    }
 
     if (tabId !== activeDocumentTabIdRef.current) {
       // Remove the inactive tab from authority before touching its resources.
@@ -1761,14 +1766,21 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef.current?.click();
   }, []);
 
-  const saveProject = useCallback(async (requestedFileName?: string): Promise<boolean> => {
+  const saveProject = useCallback(async (
+    requestedFileName?: string,
+    expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
+  ): Promise<boolean> => {
     const compositor = compositorRef.current;
     const savingTabId = activeDocumentTabIdRef.current;
     const initialDocument = useEditorStore.getState().document;
 
-    if (!compositor || !initialDocument) {
+    if (!compositor || !initialDocument || sourceDocumentEditIsActive()) {
+      if (sourceDocumentEditIsActive()) showToast('Finish the active raster edit before saving.', 'info');
       return false;
     }
+    if (expected && (expected.tabId !== savingTabId || expected.document !== initialDocument
+      || documentFileHandlesRef.current.get(savingTabId) !== expected.handle
+      || documentFileHandleDocumentsRef.current.get(savingTabId) !== expected.document)) return false;
 
     if (saveInFlightRef.current.has(savingTabId)) {
       showToast('This document is already saving. Wait for it to finish before saving again.', 'info');
@@ -1780,8 +1792,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const writableHandle = requestedSaveAs ? null : documentFileHandlesRef.current.get(savingTabId) ?? null;
     const writableDocument = requestedSaveAs ? null : documentFileHandleDocumentsRef.current.get(savingTabId) ?? null;
     let transitionToken: DocumentTransitionToken | null = null;
+    let editFenceHeld = false;
 
     try {
+      // Covers pointer/resource mutations as well as document transitions. Set
+      // it before the permission await so pointerup cannot commit mid-save.
+      if (tabOperationBusyRef.current) return false;
+      tabOperationBusyRef.current = true;
+      setDocumentTabsBusy(true);
+      publishDocumentTabsBusyToEditorChrome(true);
+      editFenceHeld = true;
       // Permission is the first asynchronous operation on an in-place save so
       // Chromium can associate the prompt with the Cmd+S/menu user gesture.
       if (writableHandle && writableDocument !== initialDocument) {
@@ -1875,9 +1895,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return false;
     } finally {
       if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
+      if (editFenceHeld) {
+        tabOperationBusyRef.current = false;
+        publishDocumentTabsBusyToEditorChrome(false);
+        setDocumentTabsBusy(false);
+      }
       saveInFlightRef.current.delete(savingTabId);
     }
-  }, [commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef, markDocumentSaved, rememberRecentFile, saveInFlightRef, showToast, syncLiveDocumentTab]);
+  }, [commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef, markDocumentSaved, rememberRecentFile, saveInFlightRef, setDocumentTabsBusy, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
   const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
     const compositor = compositorRef.current;

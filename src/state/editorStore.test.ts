@@ -21,7 +21,7 @@ import {
 import { createHistoryState } from './history';
 
 const EDITOR_DOCUMENT_SESSION_KEYS = [
-  'document', 'dirty', 'savedProjectName', 'viewport', 'activeLayerId', 'selectedLayerIds', 'history', 'layerThumbnails',
+  'document', 'dirty', 'savedProjectName', 'savedProjectDestination', 'viewport', 'activeLayerId', 'selectedLayerIds', 'history', 'layerThumbnails',
   'pendingInitialFit', 'opacityDraft', 'effectDraft', 'selectedEffectId', 'activeEditTarget',
   'lastPickedColor', 'lastPickedColorContext', 'compareEffectsEnabled', 'compareEffectsSplit',
   'compareEffectsPeek', 'effectSoloTarget', 'documentStartContext',

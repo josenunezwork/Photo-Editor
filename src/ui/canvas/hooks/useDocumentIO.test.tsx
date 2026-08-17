@@ -248,6 +248,7 @@ describe('useDocumentLifecycle save identity', () => {
 
     const save = result.current.saveProject('saved-a.gimpshop');
     const divergent = { ...savedObject };
+    expect(ports.tabOperationBusyRef.current).toBe(true);
     expect(() => useEditorStore.getState().setDocument(divergent, { dirty: true }))
       .toThrow('A document tab is still loading');
     finishArchive(new Uint8Array([1, 2, 3]));
