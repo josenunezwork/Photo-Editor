@@ -2680,6 +2680,7 @@ export function MenuBar() {
           { label: '-' },
           { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
           { label: 'Smooth Fill (Poisson)', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
+          { label: 'Remove Red-eye', sideEffect: 'destructive', disabled: !canCutPixels || !hasSelection, disabledReason: !canCutPixels ? 'Select an unlocked raster layer first' : !hasSelection ? 'Make a selection around the eye first' : undefined, onSelect: () => actions?.redEyeRemoval() },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
           { label: '-' },

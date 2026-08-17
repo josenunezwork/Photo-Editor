@@ -422,23 +422,28 @@ A stroke commits as **Clone stamp**.
 
 ## Healing Brush
 
-Healing Brush (`J`) works exactly like Clone — Alt-click to set the source (**Heal source set**),
-then drag — but the pixels it lays down are corrected before they land.
+Healing Brush (`J`) repairs one bounded spot per click. Alt-click to set that spot's explicit source
+(**Heal source set**), then click the target; without an Alt-click source, the tool searches locally
+for one source before applying the spot.
 
 Clone copies the source verbatim. Heal keeps the source's **texture** (its gradients) while blending
 its **tone** into the surrounding destination pixels, so the patch has no visible seam. This is a
 gradient-domain (Poisson) seamless clone: a harmonic correction membrane is solved so the patch's
 boundary matches the destination exactly while its interior gradients are untouched.
 
-Refusal wording is **"Alt-click the Healing Brush to set a source point."** The tool hint is *"Alt-click
-to set the heal source, then drag to blend texture into pixels."* The alignment and sample-source
-toggles are the same pair as Clone (labelled *Heal source alignment* and *Heal sample source*), and
-the guide pill inserts **Blends texture** into the same recipe line.
+The tool hint is *"Click once to repair one bounded spot; Alt-click sets that spot’s source manually."*
+The sample-source control chooses **Layer** or **Merged** before the bounded source is read. A spot
+refuses if its brush boundary, source search, or transformed layer cannot be represented safely.
 
 When sampling **Merged**, Heal still reads the active layer for the destination tone, so the blend
 always targets the layer you are painting on.
 
 A stroke commits as **Healing brush**.
+
+For an automatic spot repair, click without an Alt-click source on brushes up to 32 px. Healing
+searches a bounded ring in the currently selected **Layer** or **Merged** sample space, chooses one
+source for that spot, and clears the source/alignment state before the next spot. Larger brushes
+require an explicit Alt-click source; every source footprint and its Poisson boundary must be opaque.
 
 Because heal corrections are clamped in the ±127 range per channel, it is designed for repairing a
 blemish against similar surrounding tone. Sampling across a hard tonal boundary will not produce a

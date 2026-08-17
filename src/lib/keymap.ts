@@ -947,7 +947,7 @@ export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): 
   if (key === 'e') return 'eraser';
   if (key === 'g') return shiftKey ? 'bucket' : 'gradient';
   if (key === 's' && !shiftKey) return 'clone';
-  if (key === 'j' && !shiftKey) return 'heal';
+  if (key === 'j') return 'heal';
   if (key === 'o') return shiftKey ? 'sponge' : 'dodgeBurn';
   if (key === 'u') return shiftKey ? 'blurSharpen' : 'smudge';
   // Cmd/Ctrl+Shift+P (Project Hub) is claimed by the command branch above, so

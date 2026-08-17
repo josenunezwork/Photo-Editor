@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+
+import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_CANDIDATES } from './spotHeal';
+
+function image(width: number, height: number, fill: (x: number, y: number) => readonly [number, number, number, number]) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const rgba = fill(x, y);
+    data.set(rgba, (y * width + x) * 4);
+  }
+  return { width, height, data };
+}
+
+describe('findSpotHealSource', () => {
+  it('chooses a deterministic non-overlapping source from the closest suitable ring', () => {
+    const pixels = image(25, 25, (x, y) => [x * 4, y * 4, (x + y) * 2, 255]);
+    const first = findSpotHealSource(pixels, { x: 12, y: 12 }, { radius: 3 });
+    const second = findSpotHealSource(pixels, { x: 12, y: 12 }, { radius: 3 });
+    expect(first).toEqual(second);
+    expect(first).not.toBeNull();
+    expect(Math.max(Math.abs(first!.x - 12), Math.abs(first!.y - 12))).toBeGreaterThan(4);
+  });
+
+  it('refuses target points whose comparison ring does not fit the drawable', () => {
+    const pixels = image(8, 8, () => [100, 100, 100, 255]);
+    expect(findSpotHealSource(pixels, { x: 0, y: 0 }, { radius: 3 })).toBeNull();
+  });
+
+  it('refuses when no candidate has an opaque full brush footprint and boundary ring', () => {
+    const pixels = image(20, 20, (x, y) => [120, 120, 120, x > 11 ? 0 : 255]);
+    const result = findSpotHealSource(pixels, { x: 8, y: 10 }, { radius: 2, maxSearchRadius: 8 });
+    expect(result).toBeNull();
+  });
+
+  it('supports the 96px footprint with deterministic bounded work', () => {
+    const pixels = image(620, 620, () => [120, 120, 120, 255]);
+    const started = performance.now();
+    const result = findSpotHealSource(pixels, { x: 310, y: 310 }, { radius: 96, maxSearchRadius: 96 });
+    expect(result).not.toBeNull();
+    // The implementation samples at most this many candidate footprints; the
+    // loose duration ceiling catches an accidental exhaustive-ring regression
+    // without treating CI scheduling jitter as a pixel-correctness failure.
+    expect(SPOT_HEAL_MAX_CANDIDATES).toBe(128);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  it('shares caller/helper search geometry and requires an explicit source above a 32px brush', () => {
+    const plan = spotHealAutomaticSearchPlan(16);
+    expect(SPOT_HEAL_AUTOMATIC_MAX_RADIUS).toBe(16);
+    expect(plan).toMatchObject({ radius: 16, exclusion: 33, maxSearchRadius: 96, searchPad: 116 });
+    expect((plan!.searchPad * 2 + 1) ** 2).toBeLessThanOrEqual(512 * 512);
+    expect(spotHealAutomaticSearchPlan(17)).toBeNull();
+    expect(spotHealAutomaticSearchPlan(96)).toBeNull();
+  });
+
+  it('requires every source and Poisson-boundary pixel to remain opaque', () => {
+    const source = image(5, 5, (x, y) => [1, 2, 3, x === 0 && y === 0 ? 0 : 255]);
+    expect(spotHealSourceRegionIsOpaque(source)).toBe(false);
+    expect(spotHealSourceRegionIsOpaque(image(5, 5, () => [1, 2, 3, 255]))).toBe(true);
+  });
+
+  it('reaches a valid far-annulus source instead of exhausting near rings', () => {
+    const width = 620;
+    const data = new Uint8ClampedArray(width * width * 4);
+    const fillSquare = (cx: number, cy: number, radius: number, alpha: number) => {
+      for (let y = cy - radius; y <= cy + radius; y += 1) for (let x = cx - radius; x <= cx + radius; x += 1) {
+        const offset = (y * width + x) * 4;
+        data[offset] = 80; data[offset + 1] = 90; data[offset + 2] = 100; data[offset + 3] = alpha;
+      }
+    };
+    // target plus the final stratified (192px) candidate and its 40px boundary.
+    fillSquare(310, 310, 40, 255);
+    fillSquare(118, 298, 40, 255);
+    const result = findSpotHealSource({ width, height: width, data }, { x: 310, y: 310 }, { radius: 32, maxSearchRadius: 192 });
+    expect(result).toEqual(expect.objectContaining({ x: 118, y: 298 }));
+  });
+
+  it('rejects a semi-transparent pixel anywhere in the full source boundary square', () => {
+    const pixels = image(60, 60, () => [80, 90, 100, 255]);
+    pixels.data[((10 * 60 + 10) * 4) + 3] = 128;
+    expect(spotHealSourceRegionIsOpaque(pixels)).toBe(false);
+  });
+});

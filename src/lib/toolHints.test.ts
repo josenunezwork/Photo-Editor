@@ -27,6 +27,10 @@ describe('toolHintText', () => {
     expect(toolHintText('clone', rasterContext)).toBe('Alt-click to set the clone source, then drag to paint pixels.');
   });
 
+  it('refuses Healing Brush while editing a mask', () => {
+    expect(toolHintText('heal', { ...rasterContext, editingMask: true })).toBe('Select an unlocked raster layer to heal.');
+  });
+
   it('guides effect brushes to raster-layer pixels', () => {
     expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag over layer pixels to apply the effect; [/] changes brush size.');
     expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select unlocked raster-layer pixels to use this brush.');

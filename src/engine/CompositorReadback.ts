@@ -57,10 +57,38 @@ void main() {
 }
 `;
 
+// Renders only an explicit top-left source rectangle into a tightly packed
+// target. This is intentionally a sibling of the canonical sRGB thumbnail
+// path: regional destructive tools must not allocate a document-sized CPU
+// buffer merely to inspect or verify their bounded upload.
+const regionSampleFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uOrigin;
+uniform vec2 uRegionSize;
+uniform vec2 uSourceSize;
+uniform int uMaskOnly;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec2 sourceUv = vec2(
+    (uOrigin.x + vUv.x * uRegionSize.x) / uSourceSize.x,
+    1.0 - (uOrigin.y + vUv.y * uRegionSize.y) / uSourceSize.y
+  );
+  vec4 source = texture(uSource, sourceUv);
+  outColor = uMaskOnly == 1
+    ? vec4(vec3(source.r), 1.0)
+    : vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
+}
+`;
+
 /** Owns the incidental GPU-to-CPU and Canvas2D encoding boundary. */
 export class CompositorReadback {
   private readonly thumbnailProgram: Program;
   private readonly pixelSampleProgram: Program;
+  private readonly regionSampleProgram: Program;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -68,11 +96,13 @@ export class CompositorReadback {
   ) {
     this.thumbnailProgram = new Program(gl, fullscreenVertexShader, thumbnailFragmentShader);
     this.pixelSampleProgram = new Program(gl, fullscreenVertexShader, pixelSampleFragmentShader);
+    this.regionSampleProgram = new Program(gl, fullscreenVertexShader, regionSampleFragmentShader);
   }
 
   dispose(): void {
     this.thumbnailProgram.destroy();
     this.pixelSampleProgram.destroy();
+    this.regionSampleProgram.destroy();
   }
 
   readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
@@ -89,6 +119,47 @@ export class CompositorReadback {
         this.renderThumbnail(texture, maskOnly);
         this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during texture readback');
+      } finally {
+        target.destroy();
+      }
+    });
+    return { width, height, data };
+  }
+
+  /**
+   * Reads an in-bounds top-left source region through the same sRGB path as a
+   * full readback. The output is tightly packed and allocation-bounded by
+   * `rect.w × rect.h`; callers cannot accidentally obtain a whole document.
+   */
+  readTextureRegionSrgb(
+    texture: Texture,
+    sourceWidth: number,
+    sourceHeight: number,
+    rect: { x: number; y: number; w: number; h: number },
+    maskOnly = false,
+  ): ReadbackPixels | null {
+    const x = Math.floor(rect.x);
+    const y = Math.floor(rect.y);
+    const width = Math.ceil(rect.w);
+    const height = Math.ceil(rect.h);
+    if (!Number.isSafeInteger(sourceWidth) || !Number.isSafeInteger(sourceHeight)
+      || sourceWidth <= 0 || sourceHeight <= 0 || texture.width !== sourceWidth || texture.height !== sourceHeight
+      || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > sourceWidth || y + height > sourceHeight) {
+      return null;
+    }
+    const data = new Uint8Array(checkedRgba8BufferByteLength(width, height, 'Regional readback image'));
+    this.withGlState(() => {
+      this.assertNoGlError('before regional texture readback');
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      const target = Framebuffer.create(this.gl, {
+        width, height, internalFormat: this.gl.RGBA8, format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE, filter: this.gl.NEAREST, wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      try {
+        target.bind();
+        this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly);
+        this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        this.assertNoGlError('during regional texture readback');
       } finally {
         target.destroy();
       }
@@ -244,6 +315,26 @@ export class CompositorReadback {
     this.pixelSampleProgram.setUniform('uSourceSize', [texture.width, texture.height]);
     this.pixelSampleProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
     this.quad.drawFullscreen(this.pixelSampleProgram);
+  }
+
+  private renderRegionSample(
+    texture: Texture,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    sourceWidth: number,
+    sourceHeight: number,
+    maskOnly: boolean,
+  ): void {
+    this.regionSampleProgram.use();
+    texture.bind(0);
+    this.regionSampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.regionSampleProgram.setUniform('uOrigin', [x, y]);
+    this.regionSampleProgram.setUniform('uRegionSize', [width, height]);
+    this.regionSampleProgram.setUniform('uSourceSize', [sourceWidth, sourceHeight]);
+    this.regionSampleProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+    this.quad.drawFullscreen(this.regionSampleProgram);
   }
 
   private assertPixelCoordinate(texture: Texture, x: number, y: number): void {
