@@ -44,9 +44,16 @@ export function findSpotHealSource(
   const radius = Math.max(1, Math.min(64, Math.round(options.radius)));
   const targetX = Math.round(target.x);
   const targetY = Math.round(target.y);
-  const searchLimit = Math.max(radius * 2 + 2, Math.min(256, Math.round(options.maxSearchRadius ?? radius * 6)));
-  const sampleRadius = Math.max(1, Math.min(5, Math.round(radius / 3)));
-  const exclusion = radius + sampleRadius + 1;
+  // The comparison ring sits immediately outside the *full brush footprint*.
+  // Sampling a smaller proxy admits sources that only fit a small centre while
+  // the actual dab later reads off-edge or through transparency.
+  const boundaryMargin = Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+  const sampleRadius = radius + boundaryMargin;
+  // Centre separation needs to exclude the two painted footprints; the extra
+  // comparison boundary must fit in the drawable but does not enlarge either
+  // footprint itself.
+  const exclusion = radius * 2 + 1;
+  const searchLimit = Math.max(exclusion, Math.min(256, Math.round(options.maxSearchRadius ?? radius * 6)));
 
   if (!inBounds(targetX, targetY, image.width, image.height, sampleRadius)) return null;
 
@@ -57,9 +64,9 @@ export function findSpotHealSource(
     let count = 0;
     for (let oy = -sampleRadius; oy <= sampleRadius; oy += 1) {
       for (let ox = -sampleRadius; ox <= sampleRadius; ox += 1) {
-        // The centre is intentionally excluded: evaluate the surrounding tone
-        // and texture, not the defect that prompted this click.
-        if (Math.max(Math.abs(ox), Math.abs(oy)) < sampleRadius) continue;
+        // The painted footprint is intentionally excluded: evaluate only its
+        // surrounding tone/texture, never the defect itself.
+        if (Math.max(Math.abs(ox), Math.abs(oy)) <= radius) continue;
         const targetIndex = ((targetY + oy) * image.width + targetX + ox) * 4;
         const sourceIndex = ((candidateY + oy) * image.width + candidateX + ox) * 4;
         if ((image.data[targetIndex + 3] ?? 0) === 0 || (image.data[sourceIndex + 3] ?? 0) === 0) return null;

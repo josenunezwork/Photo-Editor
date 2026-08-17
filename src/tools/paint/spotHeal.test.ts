@@ -26,10 +26,9 @@ describe('findSpotHealSource', () => {
     expect(findSpotHealSource(pixels, { x: 0, y: 0 }, { radius: 3 })).toBeNull();
   });
 
-  it('rejects transparent candidate sources', () => {
+  it('refuses when no candidate has an opaque full brush footprint and boundary ring', () => {
     const pixels = image(20, 20, (x, y) => [120, 120, 120, x > 11 ? 0 : 255]);
     const result = findSpotHealSource(pixels, { x: 8, y: 10 }, { radius: 2, maxSearchRadius: 8 });
-    expect(result).not.toBeNull();
-    expect(result!.x).toBeLessThanOrEqual(11);
+    expect(result).toBeNull();
   });
 });
