@@ -23,37 +23,65 @@ describe('Creative Studio read-only candidate render', () => {
   it('renders three directions sequentially with fixed 512px/350KB bounds and no authority', async () => {
     const { candidates, compiled } = await fixture();
     const calls: string[] = [];
-    const render = vi.fn(async ({ spec, maxPreviewEdge, maxPreviewBytes }: { spec: typeof candidates[number]; maxPreviewEdge: number; maxPreviewBytes: number }) => {
-      calls.push(spec.directionDigest);
-      const candidateDigest = await digestCreativeStudioArtifactV1(spec);
-      return { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, source, previewDigest: digest(String(calls.length)), previewWidth: maxPreviewEdge, previewHeight: maxPreviewEdge, previewByteLength: maxPreviewBytes } as const;
+    const renderMaterialization = vi.fn(async ({ compiled: plan, maxPreviewEdge, maxPreviewBytes }: { compiled: typeof compiled[number]; maxPreviewEdge: number; maxPreviewBytes: number }) => {
+      calls.push(plan.directionDigest);
+      return { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest: plan.candidateDigest, materializationDigest: plan.materializationDigest, source, previewDigest: digest(String(calls.length)), previewWidth: maxPreviewEdge, previewHeight: maxPreviewEdge, previewByteLength: maxPreviewBytes } as const;
     });
-    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => source, render } });
+    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => source, render: vi.fn(), renderMaterialization } });
     expect(result.code).toBe('rendered');
     expect(calls).toEqual(candidates.map((candidate) => candidate.directionDigest));
-    expect(render).toHaveBeenCalledTimes(3);
-    expect(render.mock.calls.every(([request]) => request.maxPreviewEdge === 512 && request.maxPreviewBytes === 350_000)).toBe(true);
+    expect(renderMaterialization).toHaveBeenCalledTimes(3);
+    expect(renderMaterialization.mock.calls.every(([request]) => request.maxPreviewEdge === 512 && request.maxPreviewBytes === 350_000 && 'compiled' in request && !('spec' in request))).toBe(true);
+    const firstRequest = renderMaterialization.mock.calls[0]![0] as { compiled: typeof compiled[number] };
+    expect(firstRequest.compiled).not.toBe(compiled[0]);
+    expect(firstRequest.compiled.steps.map((step) => step.kind)).toEqual(compiled[0]!.steps.map((step) => step.kind));
   });
 
   it('refuses a stale source or an oversized preview without continuing', async () => {
     const { candidates, compiled } = await fixture();
-    const stale = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => ({ ...source, sourceRevision: 4 }), render: vi.fn() } });
+    const stale = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => ({ ...source, sourceRevision: 4 }), render: vi.fn(), renderMaterialization: vi.fn() } });
     expect(stale).toEqual({ code: 'source-stale' });
-    const render = vi.fn(async ({ spec }: { spec: typeof candidates[number] }) => ({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact' as const, candidateDigest: await digestCreativeStudioArtifactV1(spec), source, previewDigest: digest('f'), previewWidth: 512, previewHeight: 512, previewByteLength: 350_001 }));
-    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => source, render } });
+    const renderMaterialization = vi.fn(async ({ compiled: plan }: { compiled: typeof compiled[number] }) => ({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact' as const, candidateDigest: plan.candidateDigest, materializationDigest: plan.materializationDigest, source, previewDigest: digest('f'), previewWidth: 512, previewHeight: 512, previewByteLength: 350_001 }));
+    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => source, render: vi.fn(), renderMaterialization } });
     expect(result).toEqual({ code: 'preview-over-budget' });
-    expect(render).toHaveBeenCalledTimes(1);
+    expect(renderMaterialization).toHaveBeenCalledTimes(1);
   });
 
   it('detects a source change after a disposable render before another branch may begin', async () => {
     const { candidates, compiled } = await fixture();
     let current: StudioSourceBindingV1 = source;
-    const render = vi.fn(async ({ spec }: { spec: typeof candidates[number] }) => {
+    const renderMaterialization = vi.fn(async ({ compiled: plan }: { compiled: typeof compiled[number] }) => {
       current = { ...source, sourceRevision: 4 };
-      return { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact' as const, candidateDigest: await digestCreativeStudioArtifactV1(spec), source, previewDigest: digest('f'), previewWidth: 512, previewHeight: 512, previewByteLength: 12 };
+      return { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact' as const, candidateDigest: plan.candidateDigest, materializationDigest: plan.materializationDigest, source, previewDigest: digest('f'), previewWidth: 512, previewHeight: 512, previewByteLength: 12 };
     });
-    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => current, render } });
+    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => current, render: vi.fn(), renderMaterialization } });
     expect(result).toEqual({ code: 'restore-mismatch' });
-    expect(render).toHaveBeenCalledTimes(1);
+    expect(renderMaterialization).toHaveBeenCalledTimes(1);
+  });
+
+  it('never dispatches a malformed plan or accepts a preview bound to another plan', async () => {
+    const { candidates, compiled } = await fixture();
+    const renderMaterialization = vi.fn(async ({ compiled: plan }: { compiled: typeof compiled[number] }) => ({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact' as const, candidateDigest: plan.candidateDigest, materializationDigest: digest('e'), source, previewDigest: digest('f'), previewWidth: 512, previewHeight: 512, previewByteLength: 12 }));
+    const malformed = { ...compiled[0]!, command: 'run-anything' };
+    const malformedResult = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [{ compiled: malformed, spec: candidates[0]! }, { compiled: compiled[1]!, spec: candidates[1]! }, { compiled: compiled[2]!, spec: candidates[2]! }] as never, port: { readCurrentSource: () => source, render: vi.fn(), renderMaterialization } });
+    expect(malformedResult).toEqual({ code: 'artifact-invalid' });
+    expect(renderMaterialization).not.toHaveBeenCalled();
+    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [0, 1, 2].map((index) => ({ compiled: compiled[index]!, spec: candidates[index]! })) as never, port: { readCurrentSource: () => source, render: vi.fn(), renderMaterialization } });
+    expect(result).toEqual({ code: 'artifact-invalid' });
+  });
+
+  it('returns only the verified plan when a render port mutates the caller clone during await', async () => {
+    const { candidates, compiled } = await fixture();
+    const callerClone = { ...compiled[0]!, layoutFrames: [...compiled[0]!.layoutFrames], steps: [...compiled[0]!.steps] } as { candidateDigest: StudioDigest } & typeof compiled[number];
+    const renderMaterialization = vi.fn(async ({ compiled: plan }: { compiled: typeof compiled[number] }) => {
+      callerClone.candidateDigest = digest('e');
+      return { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact' as const, candidateDigest: plan.candidateDigest, materializationDigest: plan.materializationDigest, source, previewDigest: digest('f'), previewWidth: 512, previewHeight: 512, previewByteLength: 12 };
+    });
+    const result = await renderCreativeStudioDirectionsReadOnlyV1({ source, candidates: [{ compiled: callerClone, spec: candidates[0]! }, { compiled: compiled[1]!, spec: candidates[1]! }, { compiled: compiled[2]!, spec: candidates[2]! }] as never, port: { readCurrentSource: () => source, render: vi.fn(), renderMaterialization } });
+    expect(result.code).toBe('rendered');
+    if (result.code !== 'rendered') return;
+    expect(result.candidates[0]!.compiled).not.toBe(callerClone);
+    expect(result.candidates[0]!.compiled.candidateDigest).toBe(compiled[0]!.candidateDigest);
+    expect(result.candidates[0]!.compiled.candidateDigest).not.toBe(callerClone.candidateDigest);
   });
 });
