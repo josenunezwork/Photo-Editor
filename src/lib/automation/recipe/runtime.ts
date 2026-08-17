@@ -21,7 +21,7 @@ import {
 } from './recipes';
 import { automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
-import { historyRecipeDigestV1 } from './historyRecipeRecorder';
+import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { isAutomationMintedRecipeStep } from './recipes';
 import {
   isSourceFileContentWitness,

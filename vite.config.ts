@@ -250,7 +250,10 @@ export default defineConfig(({ command }) => {
           // The History recorder is optional editor tooling; retaining its
           // stable root keeps it out of install precache without coupling it
           // to the Agent Run capability surface.
-          if (id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')) return 'history-recipe-recorder';
+          if (
+            id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')
+            || id.endsWith('/src/lib/automation/recipe/historyRecipeRecorder.ts')
+          ) return 'history-recipe-recorder';
           // A LUT asset can be restored and rendered entirely by the regular
           // offline engine. Only parsing a newly person-selected `.cube` file
           // is optional, so this exact module gets a stable first-use root.

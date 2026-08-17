@@ -15,7 +15,7 @@ import {
   type AutomationRecipeStep,
 } from './recipes';
 import { readHistoryRecipeMintWitnessV1, type HistoryRecipeMintLineageV1 } from './historyRecipeMintWitness';
-import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
+export { historyRecipeDigestV1 } from './historyRecipeDigest';
 
 export const HISTORY_RECIPE_MINT_VERSION = 'operator-history-recipe-mint-v1' as const;
 export const HISTORY_RECIPE_MINT_TAG = HISTORY_RECIPE_MINT_VERSION;
@@ -55,12 +55,6 @@ export type HistoryRecipeMintResultV1 = Readonly<{
   readonly receipt: HistoryRecipeMintReceiptV1 | null;
   readonly stepCount: number;
 }>;
-
-/** Stable lineage identity for a fully resolved local recipe. It deliberately
- * excludes UI-only selection state and is recomputed before every replay. */
-export async function historyRecipeDigestV1(recipe: Pick<AutomationRecipe, 'description' | 'id' | 'loop' | 'name' | 'parameters' | 'steps' | 'tags'>): Promise<string> {
-  return digestCanonicalJson(recipe, AUTOMATION_CORE_BUDGETS.parser, { domain: 'gimpshop:history-recipe:v1' });
-}
 
 function recipeStepFromCommand(command: Command): AutomationRecipeStep | null {
   const envelope = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
