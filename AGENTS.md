@@ -98,6 +98,7 @@ src/
       provider/       # browser-safe protocol types and Node/loopback provider transports
       recipe/         # closed recipes, command catalog, runtime, execution gate
       spatial/        # review-gated local region drafts, receipts, and provenance
+      studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
   theme/             # design tokens (CSS vars), tailwind config glue
 ```
 
