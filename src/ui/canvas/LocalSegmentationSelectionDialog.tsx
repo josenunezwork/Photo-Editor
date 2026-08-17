@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import {
-  consumeLocalSegmentationAcceptanceToken,
-  mintLocalSegmentationAcceptanceToken,
-  readAcceptedLocalSegmentationAlpha8,
-  readLocalSegmentationCandidateAlpha8,
-  type LocalSegmentationCandidate,
-  type LocalSegmentationCandidateKind,
+  consumeLocalSegmentationSelectionAcceptanceToken,
+  createLocalSegmentationSelectionCandidateFromMaskCandidate,
+  mintLocalSegmentationSelectionAcceptanceToken,
+  readAcceptedLocalSegmentationSelectionAlpha8,
+  readLocalSegmentationSelectionCandidateAlpha8,
+  type LocalSegmentationSelectionCandidate,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
 import {
@@ -25,23 +25,21 @@ export interface LocalSegmentationSelectionDialogProps {
   readonly onAccept: (mask: Float32Array, label: string, next: 'selection' | 'remove-background') => boolean;
 }
 
-const CANDIDATES: readonly { readonly value: LocalSegmentationCandidateKind; readonly label: string }[] = [
+type SelectionKind = 'subject' | 'background' | 'sky-estimate';
+const CANDIDATES: readonly { readonly value: SelectionKind; readonly label: string }[] = [
   { value: 'subject', label: 'Subject' },
   { value: 'background', label: 'Background' },
   { value: 'sky-estimate', label: 'Sky (Experimental)' },
 ];
 
-function labelFor(kind: LocalSegmentationCandidateKind): string {
+function labelFor(kind: SelectionKind): string {
   return CANDIDATES.find((candidate) => candidate.value === kind)?.label ?? 'Local selection';
 }
 
-export function localSegmentationSelectionCoverage(candidate: LocalSegmentationCandidate): Uint8Array | null {
-  const alpha = readLocalSegmentationCandidateAlpha8(candidate);
+export function localSegmentationSelectionCoverage(candidate: LocalSegmentationSelectionCandidate): Uint8Array | null {
+  const alpha = readLocalSegmentationSelectionCandidateAlpha8(candidate);
   if (!alpha) return null;
-  if (!candidate.descriptor.invertStoredSubject) return alpha;
-  const result = new Uint8Array(alpha.length);
-  for (let index = 0; index < alpha.length; index += 1) result[index] = alpha[index] === 0 ? 255 : 0;
-  return result;
+  return alpha;
 }
 
 /**
@@ -61,9 +59,9 @@ export function LocalSegmentationSelectionDialog({
   const runtimeRef = useRef<LocalSegmentationRuntime | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [kind, setKind] = useState<LocalSegmentationCandidateKind>(initialKind);
+  const [kind, setKind] = useState<SelectionKind>(initialKind);
   const [threshold, setThreshold] = useState(0.55);
-  const [candidate, setCandidate] = useState<LocalSegmentationCandidate | null>(null);
+  const [candidate, setCandidate] = useState<LocalSegmentationSelectionCandidate | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -106,7 +104,8 @@ export function LocalSegmentationSelectionDialog({
       image.data[destination] = selected ? Math.round(red * 0.38 + 59 * 0.62) : red;
       image.data[destination + 1] = selected ? Math.round(green * 0.38 + 130 * 0.62) : green;
       image.data[destination + 2] = selected ? Math.round(blue * 0.38 + 246 * 0.62) : blue;
-      image.data[destination + 3] = rgba[offset + 3] ?? 255;
+      // Opaque review backing keeps selection tint visible even over transparent pixels.
+      image.data[destination + 3] = 255;
     }
     context.putImageData(image, 0, 0);
   }, [binding.height, binding.width, candidate, rgba]);
@@ -122,7 +121,9 @@ export function LocalSegmentationSelectionDialog({
     try {
       const runtime = runtimeRef.current ?? new LocalSegmentationRuntime();
       runtimeRef.current = runtime;
-      const next = await runtime.segment({ binding, rgba, kind, threshold, signal: controller.signal });
+      const inferred = await runtime.segment({ binding, rgba, kind, threshold, signal: controller.signal, selectionLane: true });
+      const next = await createLocalSegmentationSelectionCandidateFromMaskCandidate(inferred);
+      if (!next) throw new Error('The local selection candidate is unavailable.');
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       setCandidate(next);
       setMessage(`${labelFor(kind)} candidate ready. Inspect the blue overlay before using it.`);
@@ -139,23 +140,21 @@ export function LocalSegmentationSelectionDialog({
 
   const accept = async (next: 'selection' | 'remove-background') => {
     if (!candidate || busy) return;
-    const token = mintLocalSegmentationAcceptanceToken(candidate, binding);
+    const token = mintLocalSegmentationSelectionAcceptanceToken(candidate, binding);
     if (!token) {
       setCandidate(null);
       setMessage('The document changed. Generate and review a fresh local candidate.');
       return;
     }
-    const accepted = await consumeLocalSegmentationAcceptanceToken(token, candidate, binding);
-    const alpha = accepted ? readAcceptedLocalSegmentationAlpha8(accepted) : null;
+    const accepted = await consumeLocalSegmentationSelectionAcceptanceToken(token, candidate, binding);
+    const alpha = accepted ? readAcceptedLocalSegmentationSelectionAlpha8(accepted) : null;
     if (!accepted || !alpha) {
       setCandidate(null);
       setMessage('The document changed before this candidate could be accepted. Generate a fresh local candidate.');
       return;
     }
-    const coverage = candidate.descriptor.invertStoredSubject
-      ? Float32Array.from(alpha, (value) => value === 0 ? 1 : 0)
-      : Float32Array.from(alpha, (value) => value / 255);
-    if (onAccept(coverage, `Select ${labelFor(candidate.descriptor.candidate)}`, next)) onOpenChange(false);
+    const coverage = Float32Array.from(alpha, (value) => value / 255);
+    if (onAccept(coverage, `Select ${labelFor(candidate.selectionDescriptor.candidate as SelectionKind)}`, next)) onOpenChange(false);
   };
 
   return (
@@ -170,7 +169,7 @@ export function LocalSegmentationSelectionDialog({
         <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,auto)]">
           <label className="grid gap-1 text-[11px] text-muted">
             Candidate
-            <select aria-label="Local selection candidate" className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" disabled={busy} onChange={(event) => { setKind(event.target.value as LocalSegmentationCandidateKind); setCandidate(null); setMessage('Candidate settings changed. Generate a fresh local candidate.'); }} value={kind}>
+            <select aria-label="Local selection candidate" className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-primary" disabled={busy} onChange={(event) => { setKind(event.target.value as SelectionKind); setCandidate(null); setMessage('Candidate settings changed. Generate a fresh local candidate.'); }} value={kind}>
               {CANDIDATES.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
             </select>
           </label>
@@ -188,7 +187,7 @@ export function LocalSegmentationSelectionDialog({
         <button className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover" onClick={() => onOpenChange(false)} type="button">Cancel</button>
         <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={busy} onClick={() => void generate()} type="button">Generate Locally</button>
         <button className="focus-ring min-h-11 rounded bg-action px-3 text-white hover:bg-action-hover disabled:opacity-45" disabled={!candidate || busy} onClick={() => void accept('selection')} type="button">Use Selection</button>
-        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!candidate || busy || candidate?.descriptor.candidate !== 'subject'} onClick={() => void accept('remove-background')} type="button">Remove Background…</button>
+        <button className="focus-ring min-h-11 rounded border border-accent px-3 hover:bg-accent-surface-strong disabled:opacity-45" disabled={!candidate || busy || candidate?.selectionDescriptor.candidate !== 'subject'} onClick={() => void accept('remove-background')} type="button">Remove Background…</button>
       </div>
     </Dialog>
   );

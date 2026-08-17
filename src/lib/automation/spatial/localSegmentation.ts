@@ -65,6 +65,10 @@ export interface AcceptedLocalSegmentationMask {
   readonly descriptor: LocalSegmentationCandidateDescriptorV1;
 }
 
+/** Separate opaque lane for ordinary human-reviewed document selections. */
+export interface LocalSegmentationSelectionCandidate { readonly selectionDescriptor: LocalSegmentationCandidateDescriptorV1; }
+export interface AcceptedLocalSegmentationSelection { readonly selectionDescriptor: LocalSegmentationCandidateDescriptorV1; }
+
 interface CandidateRecord {
   readonly source: LocalSegmentationSourceBinding;
   readonly alpha8: Uint8Array;
@@ -80,6 +84,9 @@ interface AcceptedRecord extends CandidateRecord {
 const candidates = new WeakMap<LocalSegmentationCandidate, CandidateRecord>();
 const acceptanceTokens = new WeakMap<object, AcceptanceRecord>();
 const acceptedMasks = new WeakMap<AcceptedLocalSegmentationMask, AcceptedRecord>();
+const selectionCandidates = new WeakMap<LocalSegmentationSelectionCandidate, CandidateRecord>();
+const selectionAcceptanceTokens = new WeakMap<object, { readonly record: CandidateRecord; readonly candidate: LocalSegmentationSelectionCandidate; consumed: boolean }>();
+const acceptedSelections = new WeakMap<AcceptedLocalSegmentationSelection, CandidateRecord>();
 const DIGEST = /^[a-f0-9]{64}$/;
 
 function validBinding(binding: LocalSegmentationSourceBinding): boolean {
@@ -211,7 +218,7 @@ function skyEstimate(rgba: Uint8Array, backgroundConfidence: Float32Array, prepr
 function selectedCount(alpha8: Uint8Array): number { let count = 0; for (const value of alpha8) if (value === 255) count += 1; return count; }
 
 /** Creates an ephemeral, non-authoritative candidate. It cannot be serialized into execution authority. */
-export async function createLocalSegmentationCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; }): Promise<LocalSegmentationCandidate> {
+export async function createLocalSegmentationCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; readonly skipCoverageLimit?: boolean }): Promise<LocalSegmentationCandidate> {
   if (!validBinding(input.binding) || input.rgba.length !== input.binding.width * input.binding.height * 4) throw new Error('Invalid local segmentation source binding.');
   const classMask = input.kind === 'subject' || input.kind === 'background' ? SUBJECT_CLASS_MASK : input.kind === 'skin' ? SKIN_CLASS_MASK : BACKGROUND_CLASS_MASK;
   const alpha8 = input.kind === 'sky-estimate'
@@ -227,10 +234,52 @@ export async function createLocalSegmentationCandidate(input: { readonly binding
   if (selected === 0) throw new Error('The local segmentation candidate is empty.');
   const invertStoredSubject = input.kind === 'background';
   // The stored form remains the subject, preserving the established ≤50% cap.
-  if (selected > alpha8.length * SPATIAL_MASK_MAX_COVERAGE || (input.kind === 'background' && selected * 2 >= alpha8.length)) throw new Error(input.kind === 'background' ? 'The local Background candidate must leave more than half of the document outside the stored subject mask.' : 'The local segmentation candidate exceeds the reviewed mask coverage limit.');
+  if (!input.skipCoverageLimit && (selected > alpha8.length * SPATIAL_MASK_MAX_COVERAGE || (input.kind === 'background' && selected * 2 >= alpha8.length))) throw new Error(input.kind === 'background' ? 'The local Background candidate must leave more than half of the document outside the stored subject mask.' : 'The local segmentation candidate exceeds the reviewed mask coverage limit.');
   const descriptor = freezeDescriptor({ kind: 'local-segmentation-candidate', version: 1, candidate: input.kind, confidenceThreshold: input.threshold, model: LOCAL_SEGMENTATION_MODEL, backend: input.backend, preprocess: input.preprocess, documentId: input.binding.documentId, revision: input.binding.revision, generation: input.binding.generation, sourceDigest: input.binding.sourceDigest, width: input.binding.width, height: input.binding.height, invertStoredSubject, experimental: input.kind === 'sky-estimate', alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-alpha8:v1' }) });
   const candidate = Object.freeze(Object.assign(Object.create(null), { descriptor })) as LocalSegmentationCandidate; candidates.set(candidate, { source: input.binding, alpha8: new Uint8Array(alpha8) }); return candidate;
 }
+
+/**
+ * Creates a non-treatment selection candidate. Unlike the treatment-mask lane,
+ * ordinary selections may cover any non-empty portion of the document. Its
+ * distinct opaque handle is intentionally absent from ApprovedMaskAuthority.
+ */
+export async function createLocalSegmentationSelectionCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: 'subject' | 'background' | 'sky-estimate'; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; }): Promise<LocalSegmentationSelectionCandidate> {
+  if (!validBinding(input.binding) || input.rgba.length !== input.binding.width * input.binding.height * 4) throw new Error('Invalid local segmentation source binding.');
+  const subject = input.kind === 'sky-estimate'
+    ? skyEstimate(input.rgba, confidenceMap(input.logits, BACKGROUND_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold)
+    : upscaleProbability(confidenceMap(input.logits, SUBJECT_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold);
+  const alpha8 = input.kind === 'background'
+    ? Uint8Array.from(subject, (value) => value === 0 ? 255 : 0)
+    : subject;
+  if (selectedCount(alpha8) === 0) throw new Error('The local segmentation selection candidate is empty.');
+  const descriptor = freezeDescriptor({ kind: 'local-segmentation-candidate', version: 1, candidate: input.kind, confidenceThreshold: input.threshold, model: LOCAL_SEGMENTATION_MODEL, backend: input.backend, preprocess: input.preprocess, documentId: input.binding.documentId, revision: input.binding.revision, generation: input.binding.generation, sourceDigest: input.binding.sourceDigest, width: input.binding.width, height: input.binding.height, invertStoredSubject: false, experimental: input.kind === 'sky-estimate', alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-selection-alpha8:v1' }) });
+  const candidate = Object.freeze(Object.assign(Object.create(null), { selectionDescriptor: descriptor })) as LocalSegmentationSelectionCandidate;
+  selectionCandidates.set(candidate, { source: input.binding, alpha8: new Uint8Array(alpha8) });
+  return candidate;
+}
+
+/** Converts an ephemeral inference result into the separate selection-only lane. */
+export async function createLocalSegmentationSelectionCandidateFromMaskCandidate(candidate: LocalSegmentationCandidate): Promise<LocalSegmentationSelectionCandidate | null> {
+  const record = candidates.get(candidate); if (!record) return null;
+  const raw = record.alpha8;
+  const alpha8 = candidate.descriptor.invertStoredSubject ? Uint8Array.from(raw, (value) => value === 0 ? 255 : 0) : new Uint8Array(raw);
+  if (selectedCount(alpha8) === 0) return null;
+  const descriptor = freezeDescriptor({ ...candidate.descriptor, invertStoredSubject: false, alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-selection-alpha8:v1' }) });
+  const selection = Object.freeze(Object.assign(Object.create(null), { selectionDescriptor: descriptor })) as LocalSegmentationSelectionCandidate;
+  selectionCandidates.set(selection, { source: record.source, alpha8 }); return selection;
+}
+
+export function readLocalSegmentationSelectionCandidateAlpha8(candidate: LocalSegmentationSelectionCandidate): Uint8Array | null { const record = selectionCandidates.get(candidate); return record ? new Uint8Array(record.alpha8) : null; }
+export function mintLocalSegmentationSelectionAcceptanceToken(candidate: LocalSegmentationSelectionCandidate, current: LocalSegmentationSourceBinding): object | null { const record = selectionCandidates.get(candidate); if (!record || !exactCurrentBinding(record.source, current)) return null; const token = {}; selectionAcceptanceTokens.set(token, { record, candidate, consumed: false }); return token; }
+export async function consumeLocalSegmentationSelectionAcceptanceToken(token: object, candidate: LocalSegmentationSelectionCandidate, current: LocalSegmentationSourceBinding): Promise<AcceptedLocalSegmentationSelection | null> {
+  const entry = selectionAcceptanceTokens.get(token); if (!entry || entry.consumed) return null; entry.consumed = true; selectionAcceptanceTokens.delete(token);
+  if (entry.candidate !== candidate || !exactCurrentBinding(entry.record.source, current)) return null;
+  if (await sha256Bytes(entry.record.alpha8, { domain: 'gimpshop-web:local-segmentation-selection-alpha8:v1' }) !== candidate.selectionDescriptor.alpha8Digest) return null;
+  const accepted = Object.freeze(Object.assign(Object.create(null), { selectionDescriptor: candidate.selectionDescriptor })) as AcceptedLocalSegmentationSelection;
+  acceptedSelections.set(accepted, { source: entry.record.source, alpha8: new Uint8Array(entry.record.alpha8) }); return accepted;
+}
+export function readAcceptedLocalSegmentationSelectionAlpha8(accepted: AcceptedLocalSegmentationSelection): Uint8Array | null { const record = acceptedSelections.get(accepted); return record ? new Uint8Array(record.alpha8) : null; }
 
 /** Returns a defensive clone for an exact local preview; it does not mint authority. */
 export function readLocalSegmentationCandidateAlpha8(candidate: LocalSegmentationCandidate): Uint8Array | null { const record = candidates.get(candidate); return record ? new Uint8Array(record.alpha8) : null; }

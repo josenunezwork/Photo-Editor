@@ -1968,6 +1968,12 @@ export function CanvasView() {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
+  useEffect(() => {
+    const request = localSegmentationSelection;
+    if (request && (document !== request.binding.document || document?.id !== request.binding.documentId || document.revision !== request.binding.revision || canvasGeneration !== request.binding.generation)) setLocalSegmentationSelection(null);
+    const review = removeBackgroundReview;
+    if (review && !removeBackgroundReviewIsCurrent(review, document, canvasGeneration)) setRemoveBackgroundReview(null);
+  }, [canvasGeneration, document, localSegmentationSelection, removeBackgroundReview]);
   const [toasts, setToasts] = useState<EditorNotification[]>([]);
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
