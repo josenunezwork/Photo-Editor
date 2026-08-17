@@ -87,6 +87,7 @@ import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveStroke } from '@/tools/paint/convolve';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { healRegion } from '@/tools/paint/heal';
+import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
 import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
@@ -114,6 +115,7 @@ import {
   type LivewireRegion,
 } from '@/tools/select/livewire';
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
+import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '../boundedRegionPixelOpTransaction';
 
 import type { OpenImageFileOptions, ToastAction, ToastTone } from '../CanvasActionsContext';
 import {
@@ -705,6 +707,8 @@ function clonePixelsFromStroke(
 
 /** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
 const HEAL_SOLVE_CAP = 320;
+/** Maximum bounded readback/search working set for one Spot Heal dab. */
+const SPOT_HEAL_MAX_REGION_PIXELS = 512 * 512;
 /** Extra ring (px) of destination boundary added around the stroke's covered rect for the solve. */
 const HEAL_BOUNDARY_MARGIN = 6;
 
@@ -812,6 +816,18 @@ function healPixelsFromStroke(
 
   return output;
 }
+
+/** Spot Heal admits only translation-only rasters. A scaled, rotated, or
+ * perspective layer needs a document-to-source resampling contract first. */
+function spotHealLayerIsEligible(layer: Layer): boolean {
+  return layer.type === 'raster'
+    && !layer.locked
+    && !layer.quad
+    && layer.rotation === 0
+    && layer.size.w === layer.sourceSize.w
+    && layer.size.h === layer.sourceSize.h;
+}
+
 
 function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
   if (!layer.text || !layerContainsDocumentPoint(layer, point)) return false;
@@ -1822,24 +1838,164 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [quickMaskPaintOptions],
   );
 
+  /**
+   * One bounded Healing/Spot Heal dab. It is intentionally a single-spot
+   * transaction: a drag would need a separate bounded union contract for every
+   * sampled segment. This keeps auto and explicit Alt-click sources equally
+   * reviewable and prevents the old full-layer readback path.
+   */
+  const applyBoundedSpotHeal = useCallback((docPoint: LocalPoint): boolean => {
+    const initial = useEditorStore.getState();
+    const currentDocument = initial.document;
+    const target = getDrawableTarget();
+    const compositor = compositorRef.current;
+    const bridge = initial.resourceBridge;
+    if (!currentDocument || !target || target.kind !== 'layer' || !compositor || !bridge
+      || !bridge.captureDrawableTiles || !bridge.restoreDrawableTilesChecked || !bridge.applyImageRegion || !spotHealLayerIsEligible(target.layer)) {
+      showToast('Healing needs an unlocked, untransformed raster layer.', 'info');
+      return false;
+    }
+    const targetCenter = documentToSourcePoint(target.layer, docPoint);
+    const radius = Math.max(1, Math.min(96, Math.round(toolOptions.brushSize / 2)));
+    const boundary = Math.max(2, Math.min(12, Math.ceil(radius * 0.25)));
+    const targetRect = { x: Math.floor(targetCenter.x - radius - boundary), y: Math.floor(targetCenter.y - radius - boundary), w: (radius + boundary) * 2 + 1, h: (radius + boundary) * 2 + 1 };
+    if (targetRect.x < 0 || targetRect.y < 0 || targetRect.x + targetRect.w > target.width || targetRect.y + targetRect.h > target.height
+      || targetRect.w * targetRect.h > SPOT_HEAL_MAX_REGION_PIXELS) {
+      showToast('Healing spot needs more room around the brush inside the active layer.', 'info');
+      return false;
+    }
+    const sampleMerged = toolOptions.cloneSampleMerged;
+    let sourcePoint = cloneSourceRef.current;
+    if (!sourcePoint) {
+      const searchPlan = spotHealAutomaticSearchPlan(radius);
+      if (!searchPlan) {
+        showToast('For healing brushes above 32 px, Alt-click to set a checked source.', 'info');
+        return false;
+      }
+      const { maxSearchRadius, searchPad } = searchPlan;
+      const searchRect = {
+        x: Math.floor((sampleMerged ? docPoint.x : targetCenter.x) - searchPad),
+        y: Math.floor((sampleMerged ? docPoint.y : targetCenter.y) - searchPad),
+        w: searchPad * 2 + 1,
+        h: searchPad * 2 + 1,
+      };
+      const sourceSize = sampleMerged ? { w: currentDocument.width, h: currentDocument.height } : { w: target.width, h: target.height };
+      if (searchRect.x < 0 || searchRect.y < 0 || searchRect.x + searchRect.w > sourceSize.w || searchRect.y + searchRect.h > sourceSize.h
+        || searchRect.w * searchRect.h > SPOT_HEAL_MAX_REGION_PIXELS) {
+        showToast('Healing spot is too close to an edge for its bounded source search.', 'info');
+        return false;
+      }
+      const searchPixels = sampleMerged
+        ? compositor.readCompositeRegionPixelsSrgb(currentDocument, searchRect)
+        : compositor.readLayerRegionPixelsSrgb(target.layer, searchRect);
+      const searchTarget = sampleMerged ? { x: docPoint.x - searchRect.x, y: docPoint.y - searchRect.y } : { x: targetCenter.x - searchRect.x, y: targetCenter.y - searchRect.y };
+      const found = searchPixels ? findSpotHealSource(searchPixels, searchTarget, { radius, maxSearchRadius }) : null;
+      if (!found) {
+        showToast('Spot Heal could not find a bounded source here. Alt-click to set one.', 'info');
+        return false;
+      }
+      sourcePoint = sampleMerged
+        ? { x: searchRect.x + found.x, y: searchRect.y + found.y }
+        : sourceToDocumentPoint(target.layer, { x: searchRect.x + found.x, y: searchRect.y + found.y });
+      cloneAlignedOffsetRef.current = null;
+    }
+    const sourceCenter = sampleMerged ? sourcePoint : documentToSourcePoint(target.layer, sourcePoint);
+    const sourceRect = { x: Math.floor(sourceCenter.x - radius - boundary), y: Math.floor(sourceCenter.y - radius - boundary), w: targetRect.w, h: targetRect.h };
+    const sourceSize = sampleMerged ? { w: currentDocument.width, h: currentDocument.height } : { w: target.width, h: target.height };
+    if (sourceRect.x < 0 || sourceRect.y < 0 || sourceRect.x + sourceRect.w > sourceSize.w || sourceRect.y + sourceRect.h > sourceSize.h) {
+      showToast(sampleMerged ? 'Healing source is outside the document.' : 'Healing source is outside the active layer.', 'info');
+      return false;
+    }
+    const original = compositor.readLayerRegionPixelsSrgb(target.layer, targetRect);
+    const source = sampleMerged
+      ? compositor.readCompositeRegionPixelsSrgb(currentDocument, sourceRect)
+      : compositor.readLayerRegionPixelsSrgb(target.layer, sourceRect);
+    if (!original || !source) {
+      showToast('Could not read the bounded Healing source and target.', 'error');
+      return false;
+    }
+    if (!spotHealSourceRegionIsOpaque(source)) {
+      showToast('Healing source and its boundary must be fully opaque.', 'info');
+      return false;
+    }
+    const coverage = new Float32Array(targetRect.w * targetRect.h);
+    const hard = Math.max(0, Math.min(1, toolOptions.brushHardness / 100));
+    for (let y = 0; y < targetRect.h; y += 1) for (let x = 0; x < targetRect.w; x += 1) {
+      const dx = targetRect.x + x + 0.5 - targetCenter.x;
+      const dy = targetRect.y + y + 0.5 - targetCenter.y;
+      const distance = Math.hypot(dx, dy);
+      const edge = radius * hard;
+      const brush = distance >= radius ? 0 : distance <= edge || edge >= radius ? 1 : (radius - distance) / (radius - edge);
+      coverage[y * targetRect.w + x] = brush * (toolOptions.brushOpacity / 100) * selectionValue(currentDocument.selection, target.layer.offset.x + targetRect.x + x + 0.5, target.layer.offset.y + targetRect.y + y + 0.5);
+    }
+    const holes = new Uint8Array(coverage.length);
+    for (let i = 0; i < holes.length; i += 1) holes[i] = coverage[i]! > 0 ? 1 : 0;
+    const healed = healRegion(source.data, original.data, holes, targetRect.w, targetRect.h, { cap: 256 });
+    const expectedData = new Uint8Array(original.data);
+    let changed = false;
+    for (let i = 0; i < coverage.length; i += 1) {
+      const weight = coverage[i] ?? 0;
+      if (weight <= 0) continue;
+      for (let c = 0; c < 3; c += 1) {
+        const before = original.data[i * 4 + c] ?? 0;
+        const value = Math.round(before + ((healed[i * 4 + c] ?? before) - before) * weight);
+        expectedData[i * 4 + c] = value;
+        if (value !== before) changed = true;
+      }
+    }
+    if (!changed) { showToast('Healing found no pixel change.', 'info'); return false; }
+    const live = useEditorStore.getState();
+    const liveTarget = getDrawableTarget();
+    if (live.document !== currentDocument || live.document.revision !== currentDocument.revision || live.resourceBridge !== bridge
+      || !liveTarget || liveTarget.kind !== 'layer' || liveTarget.layer.id !== target.layer.id) {
+      showToast('The Healing target changed before pixels could be committed.', 'info');
+      return false;
+    }
+    try {
+      commitBoundedRegionPixelOpTransaction({
+        expectedDocumentId: currentDocument.id, expectedRevision: currentDocument.revision + 1,
+        original, expected: { width: original.width, height: original.height, data: expectedData },
+        rects: regionTileRects(targetRect, target.width, target.height),
+        captureTiles: (rects) => bridge.captureDrawableTiles!(target.layer.id, 'layer', target.layer.id, rects),
+        uploadReplaceRegion: () => bridge.applyImageRegion!(target.layer.id, 'layer', target.layer.id, target.width, target.height, targetRect, expectedData, 1, true),
+        readbackRegion: () => compositor.readLayerRegionPixelsSrgb(target.layer, targetRect),
+        restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(target.layer.id, 'layer', desired, current),
+        commit: (diff) => {
+          commitRegionTileCommand('Healing brush', target, diff, { consumesFreshCanvas: true });
+          const committed = useEditorStore.getState().document;
+          return committed ? { documentId: committed.id, revision: committed.revision } : null;
+        },
+      });
+      dirtyRef.current = true;
+      // A manual source is an explicit single spot in the bounded workflow;
+      // prevent stale alignment/source state from leaking into the next dab.
+      cloneSourceRef.current = null;
+      cloneAlignedOffsetRef.current = null;
+      showToast('Healing applied', 'success');
+      return true;
+    } catch (error) {
+      if (error instanceof BoundedRegionPixelOpIntegrityError) throw error;
+      showToast('Could not apply Healing without changing the layer.', 'error');
+      return false;
+    }
+  }, [commitRegionTileCommand, compositorRef, dirtyRef, getDrawableTarget, showToast, toolOptions]);
+
   const beginClone = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const target = getDrawableTarget();
-      const sourcePoint = cloneSourceRef.current;
+      if (mode === 'heal') {
+        return applyBoundedSpotHeal(docPoint);
+      }
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    const target = getDrawableTarget();
+    let sourcePoint = cloneSourceRef.current;
 
       if (!compositor || !currentDocument || !target || target.kind !== 'layer') {
         return false;
       }
 
       if (!sourcePoint) {
-        showToast(
-          mode === 'heal'
-            ? 'Alt-click the Healing Brush to set a source point.'
-            : 'Alt-click the Clone tool to set a source point.',
-          'info',
-        );
+        showToast('Alt-click the Clone tool to set a source point.', 'info');
         return false;
       }
 
@@ -1857,16 +2013,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return false;
       }
 
-      // Heal blends toward the active layer's own pre-stroke tone, so it always
-      // needs the layer readback as the boundary destination (which equals the
-      // source when sampling the layer rather than the merged composite).
-      const destPixels = mode === 'heal'
-        ? (toolOptions.cloneSampleMerged ? compositor.readLayerPixelsSrgb(target.layer) : sourcePixels)
-        : null;
-
-      if (mode === 'heal' && !destPixels) {
-        return false;
-      }
+      const destPixels = null;
 
       const sourceBufferPoint = toolOptions.cloneSampleMerged
         ? sourcePoint
@@ -1910,9 +2057,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         size: { ...target.layer.size },
         sourceSize: { ...target.layer.sourceSize },
       };
-      const outputPixels = mode === 'heal' && destPixels
-        ? healPixelsFromStroke(stroke, sourcePixels, destPixels, sampleOffset, sampleSpace, layerGeometry)
-        : clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
+      const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
       const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
       cloneRef.current = {
         pointerId: event.pointerId,
@@ -1934,7 +2079,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
       return true;
     },
-    [applyImage, copyTarget, getDrawableTarget, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, copyTarget, getDrawableTarget, showToast, toolOptions],
   );
 
   const continueClone = useCallback(

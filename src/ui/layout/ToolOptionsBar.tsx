@@ -450,10 +450,10 @@ export function ToolOptionsBar() {
 
       {isPaintTool ? (
         <>
-          {activeTool === 'clone' || activeTool === 'heal' ? (
+          {activeTool === 'clone' ? (
             <ToggleGroup
               items={cloneAlignmentToggleItems()}
-              label={activeTool === 'heal' ? 'Heal source alignment' : 'Clone source alignment'}
+              label="Clone source alignment"
               onValueChange={(value) => updateToolOptions({ cloneAligned: value === 'aligned' })}
               value={options.cloneAligned ? 'aligned' : 'fixed'}
             />
@@ -614,19 +614,19 @@ export function ToolOptionsBar() {
             <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />
           )}
           {activeTool !== 'smudge' ? <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} /> : null}
-          {activeTool !== 'smudge' ? <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} /> : null}
-          <CompactNumber
+          {activeTool !== 'smudge' && activeTool !== 'heal' ? <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} /> : null}
+          {activeTool !== 'heal' ? <CompactNumber
             {...compactToolNumberMeta('paint-spacing')}
             max={200}
             min={1}
             onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
             value={options.brushSpacing}
-          />
-          <SliderField
+          /> : null}
+          {activeTool !== 'heal' ? <SliderField
             {...toolSliderMeta('brush-smoothing')}
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
-          />
+          /> : null}
           {activeTool === 'clone' ? (
             <ToolGuidePill
               content="Clone recipe: Alt-click sets the source; Fixed repeats from the original point, Aligned follows brush movement."
@@ -635,7 +635,7 @@ export function ToolOptionsBar() {
           ) : null}
           {activeTool === 'heal' ? (
             <ToolGuidePill
-              content="Heal recipe: Alt-click sets the source; the brush copies source texture but blends its tone into the surrounding pixels for a seamless repair."
+              content="Spot Heal finds a bounded local source from the click; Alt-click pins a source. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair."
               text={healToolGuideText(options)}
             />
           ) : null}

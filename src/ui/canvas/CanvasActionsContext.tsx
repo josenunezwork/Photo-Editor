@@ -252,6 +252,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   regionalGaussianBlurReviewedMask: (request: SpatialRegionalGaussianBlurRequest) => Promise<CanvasActionOutcome>;
   regionalGaussianBlurApprovedMask: (request: SpatialRegionalGaussianBlurApprovedRequest) => Promise<CanvasActionOutcome>;
   smoothFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
+  /** Human-only selected-region red-eye repair; absent from AutomationCanvasActions and command catalogs. */
+  redEyeRemoval: () => Promise<CanvasActionOutcome>;
   adaptiveEqualize: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   dehazeImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   surfaceBlur: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
