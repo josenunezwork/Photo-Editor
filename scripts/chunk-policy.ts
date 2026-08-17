@@ -55,6 +55,10 @@ export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-segmentation',
   'litert-runtime',
 ] as const);
+/** The reviewed Creative Studio workspace entry; shared or future modules stay install-cached. */
+export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([
+  'creative-studio-root',
+] as const);
 
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
@@ -77,6 +81,10 @@ export function isCullOnDemandChunkName(name: string): boolean {
 
 export function isLocalSegmentationOnDemandChunkName(name: string): boolean {
   return (LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+export function isCreativeStudioOnDemandChunkName(name: string): boolean {
+  return (CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
 }
 
 

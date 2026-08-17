@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+  CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
   LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
   PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
@@ -9,6 +10,7 @@ import {
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
   isAgentRunOnDemandChunkName,
+  isCreativeStudioOnDemandChunkName,
   isLutPickerOnDemandChunkName,
   isLocalSegmentationOnDemandChunkName,
   isPixelProvenanceOnDemandChunkName,
@@ -53,6 +55,14 @@ describe('reviewed non-agent on-demand roots', () => {
     expect(isLocalSegmentationOnDemandChunkName('litert-runtime')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation-future')).toBe(false);
     expect(isLocalSegmentationOnDemandChunkName('assets/segmentation-lazy')).toBe(false);
+  });
+
+  it('keeps only the reviewed Creative Studio entry on its first-use root', () => {
+    expect([...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES]).toEqual(['creative-studio-root']);
+    expect(isCreativeStudioOnDemandChunkName('creative-studio-root')).toBe(true);
+    expect(isCreativeStudioOnDemandChunkName('CreativeStudioRoot')).toBe(false);
+    expect(isCreativeStudioOnDemandChunkName('creative-studio-controller')).toBe(false);
+    expect(isCreativeStudioOnDemandChunkName('assets/creative-studio-root')).toBe(false);
   });
 });
 
