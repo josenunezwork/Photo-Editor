@@ -926,7 +926,10 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
       continue;
     }
 
-    const params = isRecord(entry.params) ? (entry.params as Record<string, AdjustmentParamValue>) : {};
+    const rawParams = isRecord(entry.params) ? (entry.params as Record<string, AdjustmentParamValue>) : {};
+    const params = entry.type === 'gradient-map'
+      ? migrateLegacyGradientMapParams(rawParams, entry.id)
+      : rawParams;
 
     effects.push({
       id: entry.id,
@@ -938,6 +941,29 @@ export function parseEffects(value: unknown): AdjustmentNode[] {
   }
 
   return effects;
+}
+
+/**
+ * Pre-ramp projects stored Gradient Map as two named colors. Preserve that
+ * exact two-stop perceptual mapping when loading rather than silently falling
+ * back to the new default ramp. The migration is local and id-derived, so
+ * repeated loads are stable and untrusted manifest values gain no authority.
+ */
+function migrateLegacyGradientMapParams(params: Record<string, AdjustmentParamValue>, nodeId: string): Record<string, AdjustmentParamValue> {
+  if (params.gradient && typeof params.gradient === 'object' && !Array.isArray(params.gradient)) return params;
+  const shadow = typeof params.shadow === 'string' ? params.shadow : null;
+  const highlight = typeof params.highlight === 'string' ? params.highlight : null;
+  if (!shadow || !highlight) return params;
+  const { shadow: _shadow, highlight: _highlight, ...rest } = params;
+  return {
+    ...rest,
+    gradient: {
+      stops: [
+        { id: `${nodeId}-legacy-shadow`, offset: 0, color: shadow, opacity: 1 },
+        { id: `${nodeId}-legacy-highlight`, offset: 1, color: highlight, opacity: 1 },
+      ],
+    },
+  };
 }
 
 function parseLayerType(value: unknown): LayerType {

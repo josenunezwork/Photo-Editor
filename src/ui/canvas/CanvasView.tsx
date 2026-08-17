@@ -2622,6 +2622,8 @@ export function CanvasView() {
         restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
         uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
         applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect) =>
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode, effect),

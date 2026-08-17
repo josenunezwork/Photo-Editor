@@ -1,5 +1,6 @@
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { homographyToColumnMajor, type Homography } from '@/lib/homography';
+import { linearToSrgbChannel } from '@/lib/color';
 import { sampleGradientStops } from '@/tools/paint/gradient';
 
 import type { GLTextureFormats } from '../gl/context';
@@ -1597,9 +1598,12 @@ export class OpExecutor {
     for (let index = 0; index < 256; index += 1) {
       const sample = sampleGradientStops(ramp.stops, index / 255, 'perceptual');
       const offset = index * 4;
-      data[offset] = Math.round(sample.r * 255);
-      data[offset + 1] = Math.round(sample.g * 255);
-      data[offset + 2] = Math.round(sample.b * 255);
+      // The shared gradient sampler returns linear-light values. The shader
+      // mixes the ramp with perceptual source luma, so upload encoded sRGB
+      // values and perform exactly one decode at its output boundary.
+      data[offset] = Math.round(linearToSrgbChannel(sample.r) * 255);
+      data[offset + 1] = Math.round(linearToSrgbChannel(sample.g) * 255);
+      data[offset + 2] = Math.round(linearToSrgbChannel(sample.b) * 255);
       data[offset + 3] = Math.round(sample.a * 255);
     }
     const texture = cached?.texture ?? new Texture(this.gl, {

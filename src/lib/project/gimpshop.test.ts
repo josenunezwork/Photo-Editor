@@ -1024,6 +1024,21 @@ describe('parseEffects', () => {
     expect(out[2].opacity).toBe(0);
   });
 
+  it('migrates legacy two-color Gradient Map nodes to their equivalent ramp', () => {
+    const [node] = parseEffects([
+      { id: 'legacy-gradient', type: 'gradient-map', params: { shadow: '#102030', highlight: '#e0d0c0', mix: 0.4 } },
+    ]);
+    expect(node?.params).toEqual({
+      gradient: {
+        stops: [
+          { id: 'legacy-gradient-legacy-shadow', offset: 0, color: '#102030', opacity: 1 },
+          { id: 'legacy-gradient-legacy-highlight', offset: 1, color: '#e0d0c0', opacity: 1 },
+        ],
+      },
+      mix: 0.4,
+    });
+  });
+
   it('skips malformed nodes instead of dropping the whole list', () => {
     const out = parseEffects([
       { id: 'a', type: 'levels' },

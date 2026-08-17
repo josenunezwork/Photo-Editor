@@ -432,6 +432,9 @@ export function MenuBar() {
   const deleteLayerMask = useEditorStore((state) => state.deleteLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
+  const invertActiveLayerMask = useEditorStore((state) => state.invertActiveLayerMask);
+  const selectFromActiveLayerMask = useEditorStore((state) => state.selectFromActiveLayerMask);
+  const selectLuminosity = useEditorStore((state) => state.selectLuminosity);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const ungroupLayer = useEditorStore((state) => state.ungroupLayer);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
@@ -3139,6 +3142,9 @@ export function MenuBar() {
               maskItem('Add Black Layer Mask', 'black'),
               maskItem('Add Mask from Selection', 'selection'),
               { label: '-' },
+              { label: 'Invert Layer Mask', disabled: !activeLayer?.hasMask, onSelect: invertActiveLayerMask },
+              { label: 'Mask to Selection', disabled: !activeLayer?.hasMask, onSelect: selectFromActiveLayerMask },
+              { label: '-' },
               {
                 commandId: 'editor.layer.toggle-layer-mask',
                 label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
@@ -3157,6 +3163,7 @@ export function MenuBar() {
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
           { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
+          { label: 'Luminosity', disabled: activeLayer?.type !== 'raster', onSelect: selectLuminosity },
           {
             label: 'Color Range…',
             // Declared rather than inferred: the id keys this command's

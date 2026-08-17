@@ -88,6 +88,7 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
   const [channel, setChannel] = useState<CurveChannel>('value');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const numericDraftRef = useRef<CurveMap | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const points = normalizedPoints(curves[channel]);
   const path = curvePath(points);
@@ -143,6 +144,22 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
     begin();
     replacePoint(index, patch, true);
     commit();
+  };
+
+  const beginNumericDraft = () => {
+    numericDraftRef.current = curves;
+    begin();
+  };
+
+  const finishNumericDraft = () => {
+    numericDraftRef.current = null;
+    commit();
+  };
+
+  const cancelNumericDraft = () => {
+    const initial = numericDraftRef.current;
+    numericDraftRef.current = null;
+    if (initial) onPreview(initial);
   };
 
   const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
@@ -257,7 +274,16 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               max="1"
               min="0"
               onChange={(event) => replacePoint(selectedIndex, { x: Number(event.currentTarget.value) }, true)}
-              onBlur={commit}
+              onFocus={beginNumericDraft}
+              onBlur={finishNumericDraft}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  cancelNumericDraft();
+                  event.currentTarget.blur();
+                }
+              }}
               step="0.001"
               type="number"
               value={points[selectedIndex].x.toFixed(3)}
@@ -271,7 +297,16 @@ export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSe
               max="1"
               min="0"
               onChange={(event) => replacePoint(selectedIndex, { y: Number(event.currentTarget.value) }, true)}
-              onBlur={commit}
+              onFocus={beginNumericDraft}
+              onBlur={finishNumericDraft}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  cancelNumericDraft();
+                  event.currentTarget.blur();
+                }
+              }}
               step="0.001"
               type="number"
               value={points[selectedIndex].y.toFixed(3)}

@@ -241,6 +241,10 @@ export interface LayerResourceBridge {
   restoreMask: (sourceId: string, layerId: string) => void;
   replaceMask: (sourceId: string, layerId: string) => void;
   uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
+  /** Canonical top-left source-grid readback for explicit local mask/selection workflows. */
+  readMaskPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
+  /** Canonical top-left source-grid color readback for explicit local selection workflows. */
+  readLayerPixels?: (layer: Layer) => { width: number; height: number; data: Uint8Array } | null;
   applyMask: (layerId: string) => void;
   applyCoverage: (
     layerId: string,
@@ -1929,6 +1933,9 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   deleteLayerMask: (layerId: string) => void;
   toggleLayerMaskEnabled: (layerId: string) => void;
   applyLayerMask: (layerId: string) => void;
+  invertActiveLayerMask: () => void;
+  selectFromActiveLayerMask: () => void;
+  selectLuminosity: () => void;
   groupActiveLayer: (includeSelection?: boolean) => void;
   ungroupLayer: (layerId: string) => void;
 }
@@ -5782,6 +5789,64 @@ export const useEditorStore = create<EditorState>((set, get) => {
         [backupId],
         layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
       );
+    },
+    invertActiveLayerMask: () => {
+      const before = get().document;
+      const layer = before ? activeLayer(before) : null;
+      const bridge = get().resourceBridge;
+      if (!before || !layer?.hasMask || !bridge?.readMaskPixels) return;
+      const readback = bridge.readMaskPixels(layer);
+      if (!readback) return;
+      const backupId = createId('mask-invert-backup');
+      let hasBackup = false;
+      const inverted = new Float32Array(readback.width * readback.height);
+      for (let index = 0; index < inverted.length; index += 1) inverted[index] = 1 - (readback.data[index * 4] ?? 0) / 255;
+      const applyInversion = () => {
+          if (!hasBackup) {
+            bridge.copyMask(layer.id, backupId);
+            hasBackup = true;
+          }
+          bridge.uploadMask(layer.id, readback.width, readback.height, inverted);
+      };
+      applyInversion();
+      get().commitCompletedDocumentResourceCommand(
+        'Invert layer mask',
+        before,
+        bumpRevision(before),
+        applyInversion,
+        () => bridge.restoreMask(backupId, layer.id),
+        [backupId],
+        readback.width * readback.height * 4,
+      );
+    },
+    selectFromActiveLayerMask: () => {
+      const document = get().document;
+      const layer = document ? activeLayer(document) : null;
+      const readback = layer?.hasMask ? get().resourceBridge?.readMaskPixels?.(layer) : null;
+      if (!document || !layer || !readback) return;
+      const data = new Float32Array(readback.width * readback.height);
+      for (let index = 0; index < data.length; index += 1) data[index] = (readback.data[index * 4] ?? 0) / 255;
+      const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
+      get().setSelectionDirect(sourceSelectionToDocument(sourceSelection, layer, document), 'Mask to selection');
+    },
+    selectLuminosity: () => {
+      const document = get().document;
+      const layer = document ? activeLayer(document) : null;
+      const readback = layer?.type === 'raster' ? get().resourceBridge?.readLayerPixels?.(layer) : null;
+      if (!document || !layer || !readback) return;
+      // A continuous luma ramp retains highlight/midtone/shadow coverage; this
+      // is deliberately not a point threshold selection.
+      const data = new Float32Array(readback.width * readback.height);
+      for (let index = 0; index < data.length; index += 1) {
+        const offset = index * 4;
+        const red = (readback.data[offset] ?? 0) / 255;
+        const green = (readback.data[offset + 1] ?? 0) / 255;
+        const blue = (readback.data[offset + 2] ?? 0) / 255;
+        const alpha = (readback.data[offset + 3] ?? 0) / 255;
+        data[index] = (red * 0.2126 + green * 0.7152 + blue * 0.0722) * alpha;
+      }
+      const sourceSelection = createSelectionFromMask(readback.width, readback.height, data);
+      get().setSelectionDirect(sourceSelectionToDocument(sourceSelection, layer, document), 'Select luminosity');
     },
     groupActiveLayer: (includeSelection = true) => {
       const beforeState = get();

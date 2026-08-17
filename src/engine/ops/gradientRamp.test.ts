@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAdjustmentNode, defaultGradientRamp, getOpDefinition, isGradientRamp } from './registry';
 import { sampleGradientStops } from '@/tools/paint/gradient';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color';
 
 describe('Gradient Map ramp parameters', () => {
   it('creates a serializable multi-stop ramp by default', () => {
@@ -18,6 +19,17 @@ describe('Gradient Map ramp parameters', () => {
       { id: 'white', offset: 1, color: '#ffffff', opacity: 1 },
     ], 0.5, 'perceptual');
     expect(color).toEqual({ r: 0, g: 1, b: 0, a: 1 });
+  });
+
+  it('round-trips ramp samples through the encoded 1D texture boundary exactly once', () => {
+    const samples = [0, 0.5, 1].map((ratio) => sampleGradientStops([
+      { id: 'black', offset: 0, color: '#000000', opacity: 1 },
+      { id: 'gray', offset: 0.5, color: '#808080', opacity: 1 },
+      { id: 'white', offset: 1, color: '#ffffff', opacity: 1 },
+    ], ratio, 'perceptual').r);
+    expect(samples[0]).toBe(0);
+    expect(samples[2]).toBe(1);
+    for (const sample of samples) expect(srgbToLinearChannel(linearToSrgbChannel(sample))).toBeCloseTo(sample, 6);
   });
 
   it('rejects malformed and unbounded ramps', () => {
