@@ -179,6 +179,13 @@ describe('Creative Council V1', () => {
     const supports = ['layout-type', 'image-color', 'production'].map((role) => ({ ...blocker, round: (role === 'layout-type' ? 1 : 2) as 1 | 2, role: role as typeof blocker.role, confidence: 'medium' as const, critique: { ...blocker.critique, role: role as typeof blocker.critique.role, disposition: 'support' as const } }));
     const synthesis = synthesizeCreativeCouncilV1({ candidateDigests, critiques: [blocker, ...supports] });
     expect(synthesis?.advisoryRanks.find((row) => row.candidateDigest === candidate)).toMatchObject({ state: 'blocked', rank: null, blockerCount: 1 });
+    const candidateThree = candidateDigests[2]!;
+    const layoutBlocker = { ...blocker, role: 'layout-type' as const, critique: { ...blocker.critique, role: 'layout-type' as const, candidateDigest: candidateThree } };
+    const layoutLaterSupport = { ...layoutBlocker, round: 2 as const, confidence: 'medium' as const, critique: { ...layoutBlocker.critique, disposition: 'support' as const } };
+    const artSupport = { ...layoutLaterSupport, role: 'art-director' as const, critique: { ...layoutLaterSupport.critique, role: 'art-director' as const } };
+    const sticky = synthesizeCreativeCouncilV1({ candidateDigests, critiques: [layoutBlocker, layoutLaterSupport, artSupport] });
+    expect(sticky?.advisoryRanks.find((row) => row.candidateDigest === candidateThree)).toMatchObject({ supportCount: 1, blockerCount: 1, state: 'blocked' });
+    expect(sticky?.dissent.find((row) => row.candidateDigest === candidateThree)).toMatchObject({ supportingRoles: ['art-director'], stickyBlockerRoles: ['layout-type'] });
     expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [blocker, blocker] })).toBeNull();
     expect(() => synthesizeCreativeCouncilV1({ candidateDigests, critiques: [{} as never] })).not.toThrow();
     expect(synthesizeCreativeCouncilV1({ candidateDigests, critiques: [{} as never] })).toBeNull();
