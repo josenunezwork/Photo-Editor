@@ -1391,6 +1391,27 @@ describe('editorStore live document sessions', () => {
     expect(() => useEditorStore.getState().redo()).toThrow('backing store is unavailable');
     expect(activeLayer().hasMask).toBe(false);
   });
+
+  it('fails undo without publishing metadata when deleteMask replaces the live bridge', () => {
+    useEditorStore.getState().newDocument(2, 1, 'transparent');
+    const stable = createResourceBridgeMock();
+    useEditorStore.getState().setResourceBridge(stable);
+    useEditorStore.getState().addLayerMask('white');
+    const maskedDocument = useEditorStore.getState().document;
+    const undoLength = useEditorStore.getState().history.undoStack.length;
+    const redoLength = useEditorStore.getState().history.redoStack.length;
+    const replacement = createResourceBridgeMock();
+    const swapping = createResourceBridgeMock({
+      deleteMask: () => { useEditorStore.getState().setResourceBridge(replacement); },
+    });
+    useEditorStore.getState().setResourceBridge(swapping);
+
+    expect(() => useEditorStore.getState().undo()).toThrow('backing store changed while removing the mask');
+    expect(useEditorStore.getState().document).toBe(maskedDocument);
+    expect(activeLayer().hasMask).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(undoLength);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(redoLength);
+  });
 });
 
 describe('editorStore fresh blank canvas lifecycle', () => {

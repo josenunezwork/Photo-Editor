@@ -5722,6 +5722,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         const bridge = get().resourceBridge;
         if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
         releaseCreatedMask(bridge);
+        if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while removing the mask.');
       };
 
       executeCommand({
