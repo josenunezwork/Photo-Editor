@@ -285,6 +285,9 @@ const CullModeLazy = lazy(() => import('@/ui/projects/CullMode').then((module) =
 // View command + primary click. A type-only result import above keeps all of
 // the inspector's perceptual-analysis code out of the boot-critical path.
 const PixelProvenanceInspectorLazy = lazy(() => import('./PixelProvenanceInspector').then((module) => ({ default: module.PixelProvenanceInspector })));
+// The bundled segmentation runtime is large and strictly local. Keep this
+// dialog (and every automation/spatial import behind it) in an on-demand chunk.
+const LocalSegmentationSelectionDialogLazy = lazy(() => import('./LocalSegmentationSelectionDialog').then((module) => ({ default: module.LocalSegmentationSelectionDialog })));
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -295,6 +298,12 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
 };
 
 type FilePickerMode = 'open' | 'place';
+
+interface LocalSegmentationSelectionRequest {
+  readonly binding: import('@/lib/automation/spatial/localSegmentation').LocalSegmentationSourceBinding;
+  readonly rgba: Uint8Array;
+  readonly initialKind: 'subject' | 'background' | 'sky-estimate';
+}
 
 const RULER_TOP_HEIGHT = 24;
 const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
@@ -1677,6 +1686,7 @@ export function CanvasView() {
     consumed: boolean;
   }>());
   const consumedReviewedExportsRef = useRef(new Set<string>());
+  const [localSegmentationSelection, setLocalSegmentationSelection] = useState<LocalSegmentationSelectionRequest | null>(null);
   useEffect(() => () => {
     for (const entry of reviewedExportsRef.current.values()) if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
     reviewedExportsRef.current.clear();
@@ -6598,6 +6608,51 @@ export function CanvasView() {
       : null;
   }, []);
 
+  const openLocalSegmentationSelection = useCallback((initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject') => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    if (!compositor || !currentDocument) {
+      showToast('Open or create a document before selecting a subject, background, or sky.', 'info');
+      return;
+    }
+    if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
+      showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
+      return;
+    }
+    try {
+      const pixels = readPixelOnlyDocumentOutput(
+        'editor-composite-readback',
+        currentDocument,
+        (target) => compositor.readCompositePixelsSrgb(target),
+      );
+      if (pixels.width !== currentDocument.width || pixels.height !== currentDocument.height) {
+        showToast('The local selection source is unavailable for this document.', 'error');
+        return;
+      }
+      void sha256Bytes(pixels.data, { domain: 'gimpshop-web:local-selection-source:v1' }).then((sourceDigest) => {
+        const live = useEditorStore.getState().document;
+        if (live !== currentDocument || live.revision !== currentDocument.revision) return;
+        const source = Object.freeze({});
+        setLocalSegmentationSelection({
+          binding: Object.freeze({
+            source,
+            document: currentDocument,
+            documentId: currentDocument.id,
+            revision: currentDocument.revision,
+            generation: canvasGeneration,
+            sourceDigest,
+            width: currentDocument.width,
+            height: currentDocument.height,
+          }),
+          rgba: new Uint8Array(pixels.data),
+          initialKind,
+        });
+      }).catch(() => showToast('The local selection source could not be prepared.', 'error'));
+    } catch {
+      showToast('The local selection source is unavailable for this document.', 'error');
+    }
+  }, [canvasGeneration, showToast]);
+
   const previewSelectionOverlay = useCallback((selection: Selection | null) => {
     setOverlayPreviewSelection(selection);
     dirtyRef.current = true;
@@ -7069,6 +7124,7 @@ export function CanvasView() {
       previewLookPreset,
       previewEffectSolo,
       sampleMergedPixels,
+      openLocalSegmentationSelection,
       previewSelectionOverlay,
       cropToSelection,
       stampVisible,
@@ -8061,6 +8117,31 @@ export function CanvasView() {
           <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
+      {localSegmentationSelection ? (
+        <Suspense fallback={null}>
+          <LocalSegmentationSelectionDialogLazy
+            binding={localSegmentationSelection.binding}
+            initialKind={localSegmentationSelection.initialKind}
+            onAccept={(coverage, label) => {
+              const live = useEditorStore.getState().document;
+              const expected = localSegmentationSelection.binding;
+              if (live !== expected.document || live?.id !== expected.documentId || live.revision !== expected.revision || canvasGeneration !== expected.generation) {
+                showToast('The document changed. Generate and review a fresh local candidate.', 'info');
+                return false;
+              }
+              useEditorStore.getState().setSelectionDirect(
+                createSelectionFromMask(expected.width, expected.height, coverage),
+                label,
+              );
+              showToast(`${label} applied as an editable selection.`, 'success');
+              return true;
+            }}
+            onOpenChange={(open) => { if (!open) setLocalSegmentationSelection(null); }}
+            open={true}
+            rgba={localSegmentationSelection.rgba}
+          />
+        </Suspense>
+      ) : null}
       <CloseDocumentDialog request={closeDocumentRequest} />
       <Dialog
         open={confirmDiscard !== null}
