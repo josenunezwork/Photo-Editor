@@ -599,6 +599,82 @@ export function evaluatePrecacheManifest(
 }
 
 /**
+ * STATIC import specifiers only — `import ... from "x"`, bare `import "x"`, and
+ * `export ... from "x"`. Deliberately NOT `import("x")`: a dynamic import of a
+ * first-use root is the whole point of that root existing.
+ */
+export function parseStaticImportSpecifiers(source: string): string[] {
+  const specifiers: string[] = [];
+  // `from"x"` / `from 'x'` covers `import{a}from"x"`, `import*as n from"x"`,
+  // and `export{a}from"x"`. `import"x"` covers the side-effect-only form.
+  // Neither can match `import("x")`, which has a parenthesis where these
+  // patterns require a quote.
+  for (const match of source.matchAll(/\bfrom\s*["']([^"']+)["']/g)) specifiers.push(match[1]);
+  for (const match of source.matchAll(/\bimport\s*["']([^"']+)["']/g)) specifiers.push(match[1]);
+  return specifiers;
+}
+
+/**
+ * The install-precache DEPENDENCY guard.
+ *
+ * `evaluatePrecacheManifest` above proves no first-use root is *listed* in the
+ * manifest. That is necessary but not sufficient: it cannot see a precached
+ * chunk that hard-depends on one. If an install-precached chunk STATICALLY
+ * imports `agent-lazy/…` (or any other on-demand root), the service worker
+ * warms the importer but deliberately never warms the import — so the first
+ * offline use of that surface fails to resolve its own module graph and the
+ * whole precached chunk fails to evaluate. The visitor does not lose one
+ * optional row; they lose the feature that chunk implements.
+ *
+ * Every byte fence stays green through that regression, and so does the
+ * boot-set shape guard, which reads only the entry chunk and the modulepreload
+ * list — a dynamically-imported precached chunk such as CommandPalette-*.js is
+ * in neither set. This guard is the one that sees it. It was written after
+ * turning `commandPaletteAgentOffer.ts`'s debounced `await import()` into a
+ * static import produced exactly this shape with a fully green gate.
+ *
+ * The rule is one-directional and matches how these roots are built: precached
+ * → on-demand static edges are banned; dynamic edges are the intended
+ * mechanism, and on-demand → precached edges are fine (the importer is only
+ * ever fetched after the shell it depends on is already cached).
+ */
+export function evaluatePrecacheStaticImportBoundary(
+  artifacts: Record<string, string>,
+  report: PrecacheReport,
+  policy: PrecachePolicy,
+): string[] {
+  if (!report.offlineArtifact || report.urls === null) return [];
+
+  const normalize = (url: string): string => url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  const precached = new Set(report.urls.map(normalize));
+  const errors: string[] = [];
+
+  for (const [path, source] of Object.entries(artifacts)) {
+    if (!precached.has(path)) continue;
+    const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    for (const specifier of parseStaticImportSpecifiers(source)) {
+      if (!specifier.startsWith('.')) continue;
+      // Resolve the relative specifier against the importer's directory.
+      const segments = directory === '' ? [] : directory.split('/');
+      for (const part of specifier.split('/')) {
+        if (part === '.' || part === '') continue;
+        if (part === '..') segments.pop();
+        else segments.push(part);
+      }
+      const resolved = segments.join('/');
+      const root = policy.onDemandPathSegments.find((candidate) => resolved.startsWith(candidate));
+      if (root !== undefined) {
+        errors.push(
+          `Install-precached ${path} STATICALLY imports ${resolved}, but ${root} is never warmed at install — the first offline use of that surface would fail to resolve this chunk's module graph. Reach it with await import() instead, or the root has stopped being first-use.`,
+        );
+      }
+    }
+  }
+
+  return errors;
+}
+
+/**
  * Pure budget evaluation: given the gzip sizes of each JS chunk and which one
  * is the entry, return a list of human-readable budget violations (empty when
  * everything is within budget).
@@ -917,15 +993,18 @@ function run(): void {
       approvedArtifacts: APPROVED_WASM_ARTIFACTS,
     };
     const precacheReport = readPrecacheReport(dist);
+    const javaScriptArtifacts = readJavaScriptArtifacts(dist);
+    const precachePolicy: PrecachePolicy = {
+      onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
+      onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
+    };
     const errors = [
       ...evaluateBundleBudget(report, budget),
       ...evaluateWasmBudget(wasmReport, wasmBudget),
       ...evaluateLiteRtRuntimeArtifacts(readLiteRtRuntimeArtifacts(dist)),
-      ...evaluatePrecacheManifest(precacheReport, {
-        onDemandPathSegments: PRECACHE_ON_DEMAND_PATH_SEGMENTS,
-        onDemandExtensions: PRECACHE_ON_DEMAND_EXTENSIONS,
-      }),
-      ...evaluateAgentCompanionArtifactAbsence(readJavaScriptArtifacts(dist)),
+      ...evaluatePrecacheManifest(precacheReport, precachePolicy),
+      ...evaluatePrecacheStaticImportBoundary(javaScriptArtifacts, precacheReport, precachePolicy),
+      ...evaluateAgentCompanionArtifactAbsence(javaScriptArtifacts),
       ...evaluateCommandPaletteArtifact(dist),
       ...evaluateSegmentationLazyArtifact(dist),
       ...evaluateProjectMissionLazyArtifact(dist),
@@ -975,7 +1054,7 @@ function run(): void {
           ...PRECACHE_ON_DEMAND_EXTENSIONS,
         ].join(
           ' or ',
-        )} assets — they are fetched on first use and runtime-cached by sw.js.`,
+        )} assets — they are fetched on first use and runtime-cached by sw.js, and no install-precached chunk may STATICALLY import one.`,
       );
       process.exitCode = 1;
     } else {
@@ -996,7 +1075,7 @@ function run(): void {
           ? `Install precache OK: ${(precacheReport.urls ?? []).length.toString()} URLs, no ${[
               ...PRECACHE_ON_DEMAND_PATH_SEGMENTS,
               ...PRECACHE_ON_DEMAND_EXTENSIONS,
-            ].join(' / ')} assets warmed at install.`
+            ].join(' / ')} assets warmed at install, no precached chunk statically importing one.`
           : 'Install precache: not applicable — hosted artifact ships the service-worker kill switch.',
       );
     }

@@ -39,6 +39,18 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-run',
   'agentRunReplay',
   'interactiveRunCheckpoint',
+  // The goal-preflight / planner-lexicon graph. Its only STATIC importers are
+  // `agent-run` and `agentRunReplay` above — both already on-demand — and its
+  // one other consumer is the Command Palette's debounced `await import()`,
+  // fired only after the outcome heuristic has already matched. It sat in
+  // `assets/` (install-precached) purely because this fail-closed exact-name
+  // registry never listed it, contradicting the intent its own consumer
+  // documents: commandPaletteAgentOffer.ts's header already states it "lives
+  // in the on-demand agent graph (ADR 0024)". Listing it makes the build agree
+  // with the reviewed boundary. Guarded by scripts/check-command-palette-boundary.ts,
+  // which bans it from CommandPalette-*.js and from every dist/assets/ chunk —
+  // the entry/boot shape guards cannot see a re-pin arriving via the palette.
+  'agentGoalPreflight',
 ] as const);
 
 /** The reviewed, human-gesture-only local `.cube` picker/parser boundary. */

@@ -34,6 +34,36 @@ export function evaluateCommandPaletteArtifact(
     if (!paletteSources.some((source) => source.endsWith(required))) errors.push('Command palette boundary: ' + paletteFile + ' does not contain expected lazy source ' + required);
   }
 
+  // BAN: the Agent Run goal-preflight graph must stay OUT of install precache.
+  //
+  // `commandPaletteAgentOffer.ts` reaches `agentGoalPreflight` through a
+  // debounced `await import()` precisely so the palette never drags the agent
+  // planner graph into every visitor's install. Turning that one line into a
+  // static import would make Rollup fold ~25 kB gzip back into the precached
+  // CommandPalette chunk while EVERY byte fence stayed green — the boot-set
+  // shape guard reads only the entry chunk and the modulepreload set, and
+  // CommandPalette-*.js is neither. So assert the emitted shape directly: the
+  // palette chunk must not contain the module, and no install-precached
+  // `assets/` chunk may either (it belongs under `agent-lazy/`, which
+  // check-bundle-budget.ts already excludes from the precache manifest).
+  const bannedSource = 'src/lib/automation/agent/agentGoalPreflight.ts';
+  if (paletteSources.some((source) => source.endsWith(bannedSource))) {
+    errors.push(
+      'Command palette boundary: ' + paletteFile + ' statically reaches ' + bannedSource
+        + ' — it must stay behind the debounced dynamic import in src/ui/layout/commandPaletteAgentOffer.ts (ADR 0024)',
+    );
+  }
+  for (const assetMap of readdirSync(assetsPath).filter((file) => file.endsWith('.js.map'))) {
+    const sources = (JSON.parse(readFileSync(resolve(assetsPath, assetMap), 'utf8')) as { sources?: unknown }).sources;
+    if (!Array.isArray(sources)) continue;
+    if (sources.some((source) => typeof source === 'string' && source.endsWith(bannedSource))) {
+      errors.push(
+        'Command palette boundary: install-precached assets/' + assetMap.replace(/\.map$/, '') + ' contains ' + bannedSource
+          + ' — the Agent Run goal-preflight graph belongs under agent-lazy/ (scripts/chunk-policy.ts AGENT_RUN_ON_DEMAND_CHUNK_NAMES)',
+      );
+    }
+  }
+
   const entryMap = readdirSync(assetsPath).find((file) => /^index-[^/]+\.js\.map$/.test(file));
   if (!entryMap) return [...errors, 'Command palette boundary: missing entry sourcemap'];
   const entrySources = (JSON.parse(readFileSync(resolve(assetsPath, entryMap), 'utf8')) as { sources?: unknown }).sources;
