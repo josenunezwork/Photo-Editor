@@ -121,6 +121,21 @@ describe('textLayerCss', () => {
     expect(textLayerCss(bounded, '.bounded')).toContain('  overflow: hidden;');
   });
 
+  it('emits per-run spans and tspans only where a line is genuinely mixed', () => {
+    const mixed: TextContent = { ...text, content: 'Launch Ready', runs: [{ start: 0, end: 6, style: { fontSize: 24, color: '#ff0000' } }] };
+    expect(textLayerHtml(mixed, 'Hero')).toBe('<div class="hero"><span style="font-size: 24px; color: #ff0000;">Launch</span> Ready</div>');
+    expect(textLayerSvg(mixed, 'Hero', 400, 200)).toContain('<tspan x="12.35" dy="0"><tspan font-size="24px" fill="#ff0000">Launch</tspan> Ready</tspan>');
+    // The base rule still carries the layer default; runs only state deltas.
+    expect(textLayerCss(mixed, '.hero')).toContain('  font-size: 48.25px;');
+  });
+
+  it('leaves a run that restates the layer default byte-identical to no runs at all', () => {
+    const restated: TextContent = { ...text, runs: [{ start: 0, end: text.content.length, style: { fontSize: text.fontSize, color: text.color, letterSpacing: text.letterSpacing } }] };
+    expect(textLayerSvg(restated, 'Editable headline text', 1600, 1000)).toBe(textLayerSvg(text, 'Editable headline text', 1600, 1000));
+    expect(textLayerHtml(restated, 'Editable headline text')).toBe(textLayerHtml(text, 'Editable headline text'));
+    expect(textLayerCss(restated, '.hero-title')).toBe(textLayerCss(text, '.hero-title'));
+  });
+
   it('builds clipboard payloads for menu and palette copy actions', () => {
     expect(textLayerClipboardPayload('css', text, 'Editable headline text', 1600, 1000)).toMatchObject({
       successMessage: 'Copied text CSS',

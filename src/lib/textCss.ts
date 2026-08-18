@@ -1,5 +1,5 @@
-import type { TextContent } from '@/model/Layer';
-import { resolveTextLayout } from './text';
+import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
+import { resolveTextEditingLayout, type TextEditingLayout, type TextFragment } from './text';
 
 export type TextLayerClipboardFormat = 'css' | 'html' | 'html-css' | 'svg' | 'text';
 
@@ -17,17 +17,47 @@ function cssNumber(value: number, digits = 2): string {
   return Number(value.toFixed(digits)).toString();
 }
 
-/** Handoff uses the same measurable layout contract as raster text when DOM canvas is present. */
-function handoffTextLayout(text: TextContent) {
-  let fontSize = text.fontSize;
-  const measureText = (value: string) => ({ width: value.length * fontSize * 0.6 } as TextMetrics);
-  if (typeof globalThis.document === 'undefined') return resolveTextLayout(text, { measureText }, (size) => { fontSize = size; });
+/**
+ * Handoff uses the same measurable layout contract as raster text when DOM canvas is present.
+ *
+ * The non-DOM fallback is per-run too: it tracks the style the layout engine is
+ * currently measuring under, so a mixed-size layer no longer estimates every
+ * fragment at the layer default.
+ */
+function handoffTextLayout(text: TextContent): TextEditingLayout {
+  let current = resolveRunStyle(text, undefined);
+  const measureText = (value: string) => ({ width: value.length * current.fontSize * 0.6 } as TextMetrics);
+  const estimate = (style: ResolvedRunStyle) => { current = style; };
+  if (typeof globalThis.document === 'undefined') return resolveTextEditingLayout(text, { measureText }, estimate);
   const context = globalThis.document.createElement('canvas').getContext('2d');
-  if (!context) return resolveTextLayout(text, { measureText }, (size) => { fontSize = size; });
-  const weight = Math.round(text.fontWeight ?? (text.bold ? 700 : 400));
-  const setFont = (size: number) => { context.font = (text.italic ? 'italic ' : '') + weight.toString() + ' ' + size.toString() + 'px ' + text.fontFamily; if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = (text.fontStretch ?? 100).toString() + '%'; };
-  setFont(fontSize);
-  return resolveTextLayout(text, context, setFont);
+  if (!context) return resolveTextEditingLayout(text, { measureText }, estimate);
+  const applyStyle = (style: ResolvedRunStyle) => { current = style; context.font = (style.italic ? 'italic ' : '') + Math.round(style.fontWeight).toString() + ' ' + style.fontSize.toString() + 'px ' + style.fontFamily; if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = style.fontStretch.toString() + '%'; };
+  return resolveTextEditingLayout(text, context, applyStyle);
+}
+
+/** Source text of a wrapped line, separators included, exactly as `TextLayout.lines` reports it. */
+function lineSource(text: TextContent, line: TextEditingLayout['editingLines'][number]): string {
+  return text.content.slice(line.start, line.end);
+}
+
+/**
+ * Per-run overrides for a fragment, relative to the layer default that the base
+ * CSS rule and the `<text>` attributes already carry. Emitted only where a line
+ * is genuinely mixed, so a single-style layer's handoff is byte-identical to the
+ * pre-CS3a output.
+ */
+function fragmentStyleOverrides(text: TextContent, fragment: TextFragment): Array<[string, string]> {
+  const base = resolveRunStyle(text, undefined);
+  const style = fragment.style;
+  const overrides: Array<[string, string]> = [];
+  if (style.fontFamily !== base.fontFamily) overrides.push(['font-family', style.fontFamily]);
+  if (style.fontSize !== base.fontSize) overrides.push(['font-size', cssNumber(style.fontSize) + 'px']);
+  if (style.color !== base.color) overrides.push(['fill', style.color]);
+  if (style.fontWeight !== base.fontWeight) overrides.push(['font-weight', Math.round(style.fontWeight).toString()]);
+  if (style.fontStretch !== base.fontStretch) overrides.push(['font-stretch', cssNumber(style.fontStretch) + '%']);
+  if (style.italic !== base.italic) overrides.push(['font-style', style.italic ? 'italic' : 'normal']);
+  if (style.letterSpacing !== base.letterSpacing) overrides.push(['letter-spacing', cssNumber(style.letterSpacing) + 'px']);
+  return overrides;
 }
 
 export function textLayerCssSelector(layerName: string): string {
@@ -61,7 +91,13 @@ function escapeHtmlAttribute(value: string): string {
 
 export function textLayerHtml(text: TextContent, layerName: string): string {
   const layout = handoffTextLayout(text);
-  return '<div class="' + textLayerCssClassName(layerName) + '">' + escapeHtmlText(layout.lines.slice(0, layout.maxLines).join('\n')) + '</div>';
+  const body = layout.editingLines.slice(0, layout.maxLines).map((line) => (line.uniform
+    ? escapeHtmlText(lineSource(text, line))
+    : line.fragments.map((fragment) => {
+      const overrides = fragmentStyleOverrides(text, fragment).map(([property, value]) => (property === 'fill' ? 'color' : property) + ': ' + value + ';').join(' ');
+      return overrides ? '<span style="' + escapeHtmlAttribute(overrides) + '">' + escapeHtmlText(fragment.text) + '</span>' : escapeHtmlText(fragment.text);
+    }).join('') + escapeHtmlText(text.content.slice(line.paintEnd, line.end)))).join('\n');
+  return '<div class="' + textLayerCssClassName(layerName) + '">' + body + '</div>';
 }
 
 export function textLayerHtmlCss(text: TextContent, layerName: string): string {
@@ -82,9 +118,17 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
   const className = textLayerCssClassName(layerName);
   const textAnchor = text.align === 'center' ? 'middle' : text.align === 'right' ? 'end' : 'start';
   const layout = handoffTextLayout(text);
-  const tspans = layout.lines.slice(0, layout.maxLines).map((line, index) => (
-    '    <tspan x="' + cssNumber(layout.anchorX) + '" dy="' + (index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px') + '">' + escapeHtmlText(line) + '</tspan>'
-  ));
+  // A uniform line keeps its single flat tspan; only a mixed line nests
+  // per-fragment tspans, which inherit everything they do not override.
+  const tspans = layout.editingLines.slice(0, layout.maxLines).map((line, index) => {
+    const open = '    <tspan x="' + cssNumber(layout.anchorX) + '" dy="' + (index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px') + '">';
+    if (line.uniform) return open + escapeHtmlText(lineSource(text, line)) + '</tspan>';
+    const body = line.fragments.map((fragment) => {
+      const overrides = fragmentStyleOverrides(text, fragment).map(([property, value]) => ' ' + property + '="' + escapeHtmlAttribute(value) + '"').join('');
+      return overrides ? '<tspan' + overrides + '>' + escapeHtmlText(fragment.text) + '</tspan>' : escapeHtmlText(fragment.text);
+    }).join('');
+    return open + body + escapeHtmlText(text.content.slice(line.paintEnd, line.end)) + '</tspan>';
+  });
   const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
 

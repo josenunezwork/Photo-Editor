@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ResolvedRunStyle, TextContent } from '@/model/Layer';
+
 import { resolveTextLayout, wrapTextLines } from './text';
 import { resolveTextEditingLayout } from './textEditing';
 
@@ -38,7 +40,7 @@ describe('wrapTextLines', () => {
   it('computes a shared bounded layout with box-relative alignment and auto-fit', () => {
     let fontSize = 20;
     const measure = { measureText: (value: string) => ({ width: value.length * fontSize / 2 } as TextMetrics) };
-    const layout = resolveTextLayout({ content: 'Long title', fontFamily: 'Inter', fontSize: 20, color: '#fff', align: 'center', bold: false, italic: false, letterSpacing: 0, lineHeight: 1, x: 10, y: 4, boxWidth: 40, boxHeight: 12, overflow: 'auto-fit' }, measure, (size) => { fontSize = size; });
+    const layout = resolveTextLayout({ content: 'Long title', fontFamily: 'Inter', fontSize: 20, color: '#fff', align: 'center', bold: false, italic: false, letterSpacing: 0, lineHeight: 1, x: 10, y: 4, boxWidth: 40, boxHeight: 12, overflow: 'auto-fit' }, measure, (style) => { fontSize = style.fontSize; });
     expect(layout).toMatchObject({ anchorX: 30, anchorY: 4, clipped: true });
     expect(layout.effectiveFontSize).toBeGreaterThanOrEqual(6);
     expect(layout.lines.length).toBeGreaterThan(0);
@@ -64,5 +66,108 @@ describe('wrapTextLines', () => {
     expect(line.caretStops[line.caretStops.length - 1]).toMatchObject({ offset: 5, x: 183.109 });
     const tracked = resolveTextEditingLayout({ ...text, letterSpacing: 2 }, kerned).editingLines[0]!;
     expect(tracked.caretStops[tracked.caretStops.length - 1]).toMatchObject({ offset: 5, x: 193.109 });
+  });
+});
+
+describe('run-aware layout', () => {
+  const base: TextContent = { content: 'AB CD', fontFamily: 'Inter', fontSize: 10, color: '#fff', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1, x: 0, y: 0 };
+
+  /** Width scales with the style the engine says it is measuring under. */
+  function styled() {
+    let size = base.fontSize;
+    return {
+      measure: { measureText: (value: string) => ({ width: Array.from(value).length * size } as TextMetrics) },
+      apply: (style: ResolvedRunStyle) => { size = style.fontSize; },
+    };
+  }
+
+  it('renders a whole-string run that restates the layer default identically to no runs at all', () => {
+    const plain = styled();
+    const runs = styled();
+    const bounded = { ...base, content: 'draft that wraps  here\n\nand again', boxWidth: 65, boxHeight: 40, overflow: 'clip' as const, align: 'center' as const, letterSpacing: 1.5 };
+    // `normalizeTextRuns` drops a run whose style states nothing, so the
+    // degenerate case is a run that restates the default field for field.
+    const restated = { ...bounded, runs: [{ start: 0, end: bounded.content.length, style: { fontSize: bounded.fontSize, letterSpacing: bounded.letterSpacing, color: bounded.color, fontFamily: bounded.fontFamily } }] };
+
+    expect(resolveTextEditingLayout(restated, runs.measure, runs.apply)).toEqual(resolveTextEditingLayout(bounded, plain.measure, plain.apply));
+    expect(resolveTextEditingLayout(bounded, plain.measure, plain.apply).editingLines.every((line) => line.uniform)).toBe(true);
+  });
+
+  it('cuts a line into fragments at run boundaries and measures each under its own size', () => {
+    const { measure, apply } = styled();
+    const line = resolveTextEditingLayout({ ...base, runs: [{ start: 3, end: 5, style: { fontSize: 20 } }] }, measure, apply).editingLines[0]!;
+
+    expect(line.fragments.map((fragment) => [fragment.start, fragment.end, fragment.text, fragment.style.fontSize, fragment.x, fragment.width])).toEqual([
+      [0, 3, 'AB ', 10, 0, 30],
+      [3, 5, 'CD', 20, 30, 40],
+    ]);
+    expect(line.width).toBe(70);
+    expect(line.uniform).toBe(false);
+  });
+
+  it('sums caret stops across a style boundary instead of measuring the prefix under one font', () => {
+    const { measure, apply } = styled();
+    const line = resolveTextEditingLayout({ ...base, runs: [{ start: 3, end: 5, style: { fontSize: 20 } }] }, measure, apply).editingLines[0]!;
+
+    // A single-font prefix measurement would report 40 and 50 for the last two
+    // stops; the caret would sit inside the styled word rather than after it.
+    expect(line.caretStops.map((stop) => [stop.offset, stop.x])).toEqual([[0, 0], [1, 10], [2, 20], [3, 30], [4, 50], [5, 70]]);
+  });
+
+  it('measures per-run letter spacing rather than the layer tracking', () => {
+    const { measure, apply } = styled();
+    const line = resolveTextEditingLayout({ ...base, runs: [{ start: 3, end: 5, style: { letterSpacing: 5 } }] }, measure, apply).editingLines[0]!;
+
+    expect(line.fragments.map((fragment) => fragment.width)).toEqual([30, 30]);
+    expect(line.caretStops.map((stop) => stop.x)).toEqual([0, 10, 20, 30, 45, 60]);
+  });
+
+  it('breaks lines on mixed-metric widths, so a larger run wraps sooner', () => {
+    const { measure, apply } = styled();
+    const text = { ...base, content: 'AAA BBB', boxWidth: 75 };
+
+    expect(resolveTextEditingLayout(text, measure, apply).lines).toEqual(['AAA BBB']);
+    expect(resolveTextEditingLayout({ ...text, runs: [{ start: 4, end: 7, style: { fontSize: 20 } }] }, measure, apply).lines).toEqual(['AAA ', 'BBB']);
+  });
+
+  it('auto-fits by a scale applied to every run, not by an absolute size on the default', () => {
+    const { measure, apply } = styled();
+    const layout = resolveTextEditingLayout({ ...base, content: 'HELLO', fontSize: 20, boxWidth: 1000, boxHeight: 30, overflow: 'auto-fit', runs: [{ start: 0, end: 5, style: { fontSize: 40 } }] }, measure, apply);
+
+    // The run is twice the layer size, so the tallest line is 2× the searched
+    // size and the search must stop at 15, not at 30.
+    expect(layout.effectiveFontSize).toBe(15);
+    expect(layout.editingLines[0]!.fragments[0]!.style.fontSize).toBe(30);
+    expect(layout.editingLines[0]!.height).toBe(30);
+  });
+
+  it('gives a mixed line one shared baseline at the maximum ascent and stacks by measured heights', () => {
+    const { measure, apply } = styled();
+    const layout = resolveTextEditingLayout({ ...base, content: 'AB CD\nEF' }, measure, apply);
+    const mixed = resolveTextEditingLayout({ ...base, content: 'AB CD\nEF', runs: [{ start: 3, end: 5, style: { fontSize: 20 } }] }, measure, apply);
+
+    // Uniform stacks keep the exact `index * lineHeight` arithmetic.
+    expect(layout.editingLines.map((line) => [line.top, line.height, line.baseline, line.uniform])).toEqual([[0, 10, 8, true], [10, 10, 18, true]]);
+    // The stub reports no font metrics, so ascent falls back to 0.8em — of the
+    // *largest* fragment on the line, which is the whole point.
+    expect(mixed.editingLines.map((line) => [line.top, line.height, line.baseline, line.uniform])).toEqual([[0, 20, 16, false], [20, 10, 28, true]]);
+  });
+
+  it('derives the wrapped line strings from the same breaker the renderer paints', () => {
+    const context: Pick<CanvasRenderingContext2D, 'measureText'> = { measureText: (value: string) => ({ width: value.length * 10 } as TextMetrics) };
+    for (const [content, width] of [['Design systems matter\nAlways', 70], ['draft  that\texact', 80], ['abcdefgh', 30], ['abcdefgh xy', 30], ['One\nTwo', undefined]] as const) {
+      const text = { ...base, content, boxWidth: width };
+      expect(wrapTextLines(context, content, width, 0)).toEqual(resolveTextEditingLayout(text, context).lines);
+    }
+  });
+
+  it('keeps a wrap separator on the line that caused it, which the two old wrappers disagreed about', () => {
+    const context: Pick<CanvasRenderingContext2D, 'measureText'> = { measureText: (value: string) => ({ width: value.length * 10 } as TextMetrics) };
+    // The pre-CS3a `wrapTextLines` produced ['abc', 'def', 'gh', ' xy'] here —
+    // a leading space its own doc comment promised it would never emit — while
+    // the editing layout that was actually painted produced this. One breaker,
+    // so the fit test and the paint can no longer differ.
+    expect(wrapTextLines(context, 'abcdefgh xy', 30, 0)).toEqual(['abc', 'def', 'gh ', 'xy']);
+    expect(wrapTextLines(context, 'abcdefgh xy', 30, 0).slice(1).every((line) => !line.startsWith(' '))).toBe(true);
   });
 });

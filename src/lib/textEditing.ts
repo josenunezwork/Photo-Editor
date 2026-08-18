@@ -5,4 +5,6 @@ export {
   resolveTextEditingLayout,
   type TextEditingLayout,
   type TextEditingLine,
+  type TextFragment,
+  type TextStyleApplier,
 } from './text';

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
-import type { TextContent } from '@/model/Layer';
+import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/textEditing';
 
 interface Props {
@@ -19,15 +19,19 @@ interface Props {
 function canvasLayout(text: TextContent): TextEditingLayout {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
-  let size = text.fontSize;
-  const fallback = { measureText: (value: string) => ({ width: Array.from(value).length * size * 0.6 } as TextMetrics) };
-  if (!context) return resolveTextEditingLayout(text, fallback, (next) => { size = next; });
-  const setFont = (next: number) => {
-    context.font = (text.italic ? 'italic ' : '') + Math.round(text.fontWeight ?? (text.bold ? 700 : 400)).toString() + ' ' + next.toString() + 'px ' + text.fontFamily;
-    if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = (text.fontStretch ?? 100).toString() + '%';
+  // The measurer must reflect whichever run the layout engine is measuring, not
+  // just the layer default: a caret stop past a style boundary would otherwise
+  // be measured under the wrong font and the caret would land in the wrong place.
+  let current = resolveRunStyle(text, undefined);
+  const fallback = { measureText: (value: string) => ({ width: Array.from(value).length * current.fontSize * 0.6 } as TextMetrics) };
+  const estimate = (style: ResolvedRunStyle) => { current = style; };
+  if (!context) return resolveTextEditingLayout(text, fallback, estimate);
+  const applyStyle = (style: ResolvedRunStyle) => {
+    current = style;
+    context.font = (style.italic ? 'italic ' : '') + Math.round(style.fontWeight).toString() + ' ' + style.fontSize.toString() + 'px ' + style.fontFamily;
+    if ('fontStretch' in context) (context as unknown as { fontStretch: string }).fontStretch = style.fontStretch.toString() + '%';
   };
-  setFont(size);
-  return resolveTextEditingLayout(text, context, (next) => { size = next; setFont(next); });
+  return resolveTextEditingLayout(text, context, applyStyle);
 }
 
 function lineOffsetX(layout: TextEditingLayout, line: TextEditingLayout['editingLines'][number], text: TextContent): number {
