@@ -5467,8 +5467,12 @@ test("runs Color Range, selection mask, then a whole-image effect across reviewe
 
   // Goal 1 — the blank sample document is filled with the background color,
   // so a background-referenced Color Range yields real coverage for the mask.
+  // The mask clause is phrased exactly: 2c180c4 hardened goalExplicitlyAllowsLayerMask
+  // (agentExecutionPolicy.ts) to demand "mask from the active|current selection to|on
+  // the active layer". A looser "from the selection" is refused as layer_mask_goal_unproven,
+  // which is the gate working — the goal must name the selection and the target layer.
   await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
-    "Select a color range from the background color with threshold 24, then add a mask from the selection.",
+    "Select a color range from the background color with threshold 24, then add a mask from the active selection to the active layer.",
   );
   await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
   await consent.check();
