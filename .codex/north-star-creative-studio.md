@@ -131,11 +131,13 @@ Committed but **not** integrated, one branch each:
 1. **The Deliver stage publishes.** A human gesture mints a one-use intent, and a synchronous
    mutation tail under a cross-tab Web Lock installs a **new** unsaved editable tab, leaving the
    source untouched. Rollback and quarantine are implemented and tested.
-2. **`creativeStudioAgentRunHandoff.ts` has no production caller.** It is a fourth unwired module
-   alongside the three named in ADR 0037, and unlike them it carries real side-effect capability
-   (`publishAgentWorkspaceGoalDraft` writes the Agent Run goal mailbox; `openAgentWorkspace` forces
-   focus). It must be wired or removed — an unreachable module with side-effect capability is the
-   exact shape the reviewed-publication chain was deleted for.
+2. ~~**`creativeStudioAgentRunHandoff.ts` has no production caller.**~~ **RESOLVED — wired.** The
+   Delivery stage's placeholder button is now live as "Draft This Direction as an Agent Run Goal",
+   calling `offerCreativeStudioSelectionToAgentRunV1` over a new non-consuming controller read,
+   `readCreativeStudioSelectedDecisionEvidenceV1`. It drafts a goal and starts nothing, and it does
+   not spend the approval — Create Editable Document remains the only document-changing gesture.
+   Proven end to end against a real review in `src/app/creativeStudioAgentRunHandoffWiring.test.ts`;
+   see ADR 0037 for the reasoning and the three asserted properties.
 3. **Three modules survive deliberately unwired and inert:** `storage/creativeStudioDatabase.ts`,
    `storage/studioStorageIntegrity.ts`, `intake/localIntake.ts`. They import only
    contracts/evidence/idb/exactData, never an authority lattice. `studioStorageIntegrity.ts` has

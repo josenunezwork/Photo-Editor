@@ -21,10 +21,13 @@ import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalS
 import {
   AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP,
   publishAgentWorkspaceGoalDraft,
-  setAgentWorkspaceComposerOccupied,
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/agentWorkspaceGoalDraft';
 import { openAgentWorkspace, useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import {
+  readCreativeStudioSelectedDecisionEvidenceV1,
+  type CreativeStudioSelectedIntentV1,
+} from './creativeStudioArtifactController';
 
 export const CREATIVE_STUDIO_AGENT_RUN_DRAFT_CHAR_CAP = AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP;
 
@@ -198,4 +201,27 @@ export async function handoffCreativeStudioDecisionToAgentRunV1(
   }
   try { (runtime.openWorkspace ?? openAgentWorkspace)(); } catch { return Object.freeze({ code: 'draft-published-open-failed', text }); }
   return Object.freeze({ code: 'draft-published', text });
+}
+
+/**
+ * The one production entry point, called by the Creative Studio Delivery
+ * stage's explicit human gesture.
+ *
+ * It **drafts and starts nothing**. The only two effects reachable from here
+ * are `publishAgentWorkspaceGoalDraft` (one text entry in the goal mailbox,
+ * whose module contract is "draft only") and `openAgentWorkspace` (focus). No
+ * run begins, no plan is prepared, no consent is granted, and the approval is
+ * not spent: the intent stays claimable by the separate Create Editable
+ * Document gesture, which is the only path that mutates a document.
+ */
+export async function offerCreativeStudioSelectionToAgentRunV1(
+  intent: CreativeStudioSelectedIntentV1,
+): Promise<CreativeStudioAgentRunHandoffResultV1> {
+  let evidence: Awaited<ReturnType<typeof readCreativeStudioSelectedDecisionEvidenceV1>>;
+  try { evidence = await readCreativeStudioSelectedDecisionEvidenceV1(intent); } catch { return Object.freeze({ code: 'invalid-input' }); }
+  if (!evidence) return Object.freeze({ code: 'evidence-missing' });
+  // The envelope is exact: `readCurrentSource` is runtime, not evidence, and an
+  // extra own property would be refused by `readExactDataRecord`.
+  const { readCurrentSource: readSource, ...envelope } = evidence;
+  return handoffCreativeStudioDecisionToAgentRunV1(envelope, { readCurrentSource: readSource });
 }

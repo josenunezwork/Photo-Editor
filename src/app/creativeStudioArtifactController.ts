@@ -7,6 +7,8 @@
  * private WeakMaps below.
  */
 import {
+  CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1,
+  CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1,
   CREATIVE_STUDIO_V1,
   digestCreativeStudioArtifactV1,
   parseBrandPolicyV1,
@@ -15,6 +17,7 @@ import {
   parseCreativeStudioSessionV1,
   parseReferenceBoardV1,
   parseStudioDecisionV1,
+  parseStudioReceiptV1,
   transitionCreativeStudioSessionV1,
   type BrandPolicyV1,
   type CreativeDirectionV1,
@@ -25,6 +28,7 @@ import {
   type ReferenceBoardV1,
   type StudioDecisionV1,
   type StudioDigest,
+  type StudioReceiptV1,
   type StudioRuntimeSourceBindingV1,
   type StudioRuntimeSourceV1,
 } from '../lib/automation/studio/contracts';
@@ -194,6 +198,27 @@ export interface CreativeStudioSelectedReviewMaterialV1 {
   readonly artifact: DesignCandidateArtifactV1;
   readonly evidence: StudioEvidencePackV1;
   readonly decision: StudioDecisionV1;
+}
+
+/**
+ * The inert half of an approved selection, plus the source-currency reader.
+ *
+ * Deliberately narrower than `CreativeStudioSelectedReviewMaterialV1`: it omits
+ * the source and candidate-set capabilities, the compiled materialization plan,
+ * and the pixels. Everything here is a parsed, frozen record or a predicate
+ * closure, so holding one grants no document, tab, history, storage, or
+ * publication authority — reading it does not spend the one-use intent.
+ */
+export interface CreativeStudioSelectedDecisionEvidenceV1 {
+  readonly session: CreativeStudioSessionV1;
+  readonly brief: CreativeStudioBriefV1;
+  readonly direction: CreativeDirectionV1;
+  readonly candidate: DesignCandidateSpecV1;
+  readonly artifact: DesignCandidateArtifactV1;
+  readonly decision: StudioDecisionV1;
+  readonly receipt: StudioReceiptV1;
+  readonly evidencePack: StudioEvidencePackV1;
+  readonly readCurrentSource: () => StudioRuntimeSourceV1 | null;
 }
 
 interface IntentState {
@@ -535,6 +560,61 @@ export async function approveCreativeStudioReviewV1(
   materialStates.set(material, state);
   state.intent = intent;
   return frozen({ code: 'selected', session, decision, intent });
+}
+
+/**
+ * Non-consuming read of an approved selection's inert evidence.
+ *
+ * The intent stays `open` and the review stays `selected`, so the single
+ * publication path (`consumeCreativeStudioSelectedIntentV1`) is untouched: this
+ * read can never spend, transfer, or invalidate an approval. It refuses once
+ * the intent has been claimed or the captured source is no longer current.
+ *
+ * The `selected` receipt minted here is the contract's own outcome for "this
+ * exact candidate was chosen"; it is an inert fact, carries no capability, and
+ * is never persisted. The publication path mints its own `published` receipt
+ * independently and does not read this one.
+ */
+export async function readCreativeStudioSelectedDecisionEvidenceV1(
+  intent: CreativeStudioSelectedIntentV1,
+): Promise<CreativeStudioSelectedDecisionEvidenceV1 | null> {
+  const state = intentStates.get(intent as object);
+  if (!state || state.status !== 'open') return null;
+  const review = reviewStates.get(state.review as object);
+  if (!review || review.status !== 'selected' || review.intent !== intent) return null;
+  const material = state.material;
+  if (!sourceIsCurrent(review.source)) return null;
+  const decisionDigest = await digestCreativeStudioArtifactV1(material.decision);
+  const receipt = parseStudioReceiptV1({
+    version: CREATIVE_STUDIO_V1,
+    kind: 'studio-receipt',
+    briefDigest: material.session.briefDigest,
+    source: material.session.source,
+    generation: material.session.generation,
+    candidateDigest: material.artifact.candidateDigest,
+    materializationDigest: material.artifact.materializationDigest,
+    previewDigest: material.artifact.previewDigest,
+    evidenceDigest: material.evidence.digest,
+    decisionDigest,
+    materializerVersion: CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1,
+    mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1,
+    publicationKind: 'new-unsaved-editable-tab',
+    revision: 1,
+    outcome: 'selected',
+  });
+  // Re-checked after the await: an intervening release or claim must refuse.
+  if (!receipt || state.status !== 'open' || review.status !== 'selected' || !sourceIsCurrent(review.source)) return null;
+  return frozen({
+    session: material.session,
+    brief: material.brief,
+    direction: material.direction,
+    candidate: material.spec,
+    artifact: material.artifact,
+    decision: material.decision,
+    receipt,
+    evidencePack: material.evidence,
+    readCurrentSource: review.source.runtime.readCurrentSource,
+  });
 }
 
 /** One-use handoff for the later Canvas-owned publication transaction. */

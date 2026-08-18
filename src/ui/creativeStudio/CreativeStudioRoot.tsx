@@ -1,6 +1,10 @@
 import { ArrowLeft, Check, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from "react";
 
+import {
+  offerCreativeStudioSelectionToAgentRunV1,
+  type CreativeStudioAgentRunHandoffResultV1,
+} from "@/app/creativeStudioAgentRunHandoff";
 import type { CreativeStudioReviewPresentationV1, CreativeStudioSelectedIntentV1 } from "@/app/creativeStudioArtifactController";
 import { sha256Bytes } from "@/lib/automation/core/digest";
 import type { StudioDigest, StudioReferenceRoleV1 } from "@/lib/automation/studio/contracts";
@@ -70,6 +74,19 @@ function publicationFailureCopy(code: string, intentRetained: boolean): string {
   return "The editable document could not be created. No Studio result was saved or uploaded; generate and approve fresh previews before trying again.";
 }
 
+/**
+ * Delivery-stage copy for the Agent Run *draft* offer. Every branch says what
+ * did or did not happen; none of them implies that anything started running.
+ */
+function agentRunDraftCopy(code: CreativeStudioAgentRunHandoffResultV1["code"]): string {
+  if (code === "draft-published") return "Agent Run opened with this direction drafted as its goal. Nothing has started — read the goal there and start it yourself.";
+  if (code === "draft-published-open-failed") return "This direction is waiting in the Agent Run goal box, but Agent Run could not be opened. Open it to read the goal. Nothing has started.";
+  if (code === "resume-required") return "Agent Run already holds an unsent goal or a live run. Finish or clear it there, then offer this direction again.";
+  if (code === "source-stale") return "The document changed. Generate and approve fresh local previews before drafting an Agent Run goal.";
+  if (code === "evidence-missing") return "This approval could no longer be verified, so nothing was drafted. Generate and approve fresh local previews.";
+  return "Creative Studio will not forward this brief as a goal: it contains a file name, path, identifier, or similar detail. Nothing was drafted.";
+}
+
 /** Local review workspace with one explicit human-only editable-document publication gesture. */
 export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onPublished }: { active: boolean; focusRequest: number; onClose: () => void; onPause?: () => void; onPublished?: () => void }) {
   const actions = useCanvasActions();
@@ -87,6 +104,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   const [approvedCandidateDigest, setApprovedCandidateDigest] = useState<StudioDigest | null>(null);
   const [publicationRetainedFailure, setPublicationRetainedFailure] = useState(false);
   const [publicationCancelRequested, setPublicationCancelRequested] = useState(false);
+  const [agentRunDraftPending, setAgentRunDraftPending] = useState(false);
   const [generationState, setGenerationState] = useState<GenerationState>("idle");
   const [status, setStatus] = useState<string | null>(null);
   const [review, setReview] = useState<Reference | null>(null);
@@ -135,6 +153,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     preserveReviewOnHideRef.current = false;
     setPublicationRetainedFailure(false);
     setPublicationCancelRequested(false);
+    setAgentRunDraftPending(false);
     if (message) { setGenerationState("error"); setStatus(message); }
     else { setGenerationState("idle"); setStatus(null); }
     if (current && actions) void actions.releaseCreativeStudioReview(current.handle);
@@ -325,6 +344,34 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     publicationAbortRef.current?.abort();
   };
 
+  /**
+   * Drafts the approved direction as an Agent Run goal. This starts nothing:
+   * the handoff writes one goal-composer draft and asks the workspace for
+   * focus, and the approval is deliberately not spent — Create Editable
+   * Document remains the only gesture that changes a document.
+   */
+  const draftAgentRunGoal = async (): Promise<void> => {
+    const intent = selectedIntentRef.current;
+    if (!intent || agentRunDraftPending || publicationInFlightRef.current) return;
+    setAgentRunDraftPending(true);
+    setStatus("Preparing an Agent Run goal draft…");
+    let result: CreativeStudioAgentRunHandoffResultV1;
+    try { result = await offerCreativeStudioSelectionToAgentRunV1(intent); }
+    catch { result = Object.freeze({ code: "invalid-input" as const }); }
+    setAgentRunDraftPending(false);
+    setStatus(agentRunDraftCopy(result.code));
+    if (result.code === "draft-published") {
+      // Creative Studio covers the whole shell and makes the Agent Run column
+      // inert, so a drafted goal is unreadable until this workspace yields.
+      // This is the shipped "Back to Canvas, Keep Approval" path: the review
+      // and the approval both survive, and reopening the Studio resumes here.
+      preserveReviewOnHideRef.current = true;
+      (onPause ?? onClose)();
+      return;
+    }
+    window.requestAnimationFrame(() => publicationStatusRef.current?.focus({ preventScroll: true }));
+  };
+
   const pauseWithApproval = (): void => {
     if (!publicationRetainedFailure || publicationInFlightRef.current) return;
     preserveReviewOnHideRef.current = true;
@@ -364,7 +411,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     {selectedCandidate ? <><p className="text-[13px] text-secondary">Direction: <strong className="text-primary">{selectedCandidate.label}</strong></p><img alt={`Selected local candidate: ${selectedCandidate.label}`} className="mt-4 max-h-80 w-full rounded border border-border bg-canvas object-contain" src={selectedCandidate.preview.objectUrl} /><button aria-controls="creative-studio-verification-details" aria-expanded={evidenceOpen} className="focus-ring mt-4 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary" onClick={() => void toggleEvidence()} type="button">{evidenceOpen ? "Hide Verification Details" : "Show Verification Details"}</button>{evidenceOpen ? <EvidenceDetails candidate={selectedCandidate} /> : null}<button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={approved || generationState === "approving" || !presentedPreviews.has(selectedCandidate.candidateDigest) || !presentedEvidence.has(selectedCandidate.candidateDigest)} onClick={() => void approveSelected()} type="button">{approved ? "Exact Direction Approved" : generationState === "approving" ? "Approving Exact Direction…" : "Approve Exact Direction"}</button></> : <p className="text-[13px] text-secondary">Select a rendered direction before reviewing and approving it.</p>}
     {status ? <p className="mt-3 text-[12px] text-secondary" role="status">{status}</p> : null}
   </section>;
-  else body = <section><p className="text-[13px] text-secondary">{approved ? "This exact local direction is approved. Creating it is a separate, explicit action." : "Approve one exact local preview before reviewing delivery."}</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!approved || selectedIntentRef.current === null || generationState === "publishing"} onClick={() => void createEditableDocument()} ref={createPublicationRef} type="button">{generationState === "publishing" ? "Creating Editable Document…" : "Create Editable Document"}</button>{generationState === "publishing" ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={publicationCancelRequested} onClick={cancelPublicationWait} ref={cancelPublicationRef} type="button">{publicationCancelRequested ? "Cancelling Wait…" : "Cancel Waiting"}</button> : null}{publicationRetainedFailure ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary" onClick={pauseWithApproval} type="button">Back to Canvas, Keep Approval</button> : null}<p className="mt-3 text-[12px] text-secondary">Creates exactly one new local, unsaved editable tab and leaves the source tab unchanged. Nothing is stored, synced, uploaded, or marked recoverable.</p><button className="focus-ring mt-4 min-h-11 rounded border border-border bg-input px-4 text-[13px] text-secondary" disabled type="button">Review Execution in Agent Run</button><p className="mt-3 text-[12px] text-secondary">Agent Run handoff remains unavailable.</p>{status ? <p className="mt-3 text-[12px] text-secondary" ref={publicationStatusRef} role="status" tabIndex={-1}>{status}</p> : null}</section>;
+  else body = <section><p className="text-[13px] text-secondary">{approved ? "This exact local direction is approved. Creating it is a separate, explicit action." : "Approve one exact local preview before reviewing delivery."}</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!approved || selectedIntentRef.current === null || generationState === "publishing"} onClick={() => void createEditableDocument()} ref={createPublicationRef} type="button">{generationState === "publishing" ? "Creating Editable Document…" : "Create Editable Document"}</button>{generationState === "publishing" ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={publicationCancelRequested} onClick={cancelPublicationWait} ref={cancelPublicationRef} type="button">{publicationCancelRequested ? "Cancelling Wait…" : "Cancel Waiting"}</button> : null}{publicationRetainedFailure ? <button className="focus-ring mt-3 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary" onClick={pauseWithApproval} type="button">Back to Canvas, Keep Approval</button> : null}<p className="mt-3 text-[12px] text-secondary">Creates exactly one new local, unsaved editable tab and leaves the source tab unchanged. Nothing is stored, synced, uploaded, or marked recoverable.</p><button className="focus-ring mt-4 min-h-11 rounded border border-control bg-input px-4 text-[13px] text-primary disabled:opacity-50" disabled={!approved || selectedIntentRef.current === null || agentRunDraftPending || generationState === "publishing"} onClick={() => void draftAgentRunGoal()} type="button">{agentRunDraftPending ? "Drafting Agent Run Goal…" : "Draft This Direction as an Agent Run Goal"}</button><p className="mt-3 text-[12px] text-secondary">Writes this direction into the Agent Run goal box and opens Agent Run. It starts nothing, uploads nothing, and does not use up this approval — you decide there whether to run anything.</p>{status ? <p className="mt-3 text-[12px] text-secondary" ref={publicationStatusRef} role="status" tabIndex={-1}>{status}</p> : null}</section>;
 
   return <section aria-hidden={!active} aria-label="Creative Studio" className={active ? "fixed inset-0 z-[60] flex min-h-0 flex-col bg-app" : "hidden"} data-creative-studio-root="true" onKeyDown={containTab} ref={sectionRef}>
     <header className="flex min-h-11 shrink-0 items-center border-b border-strong bg-panel px-2 sm:hidden"><button aria-label="Back to canvas" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === "publishing"} onClick={close} type="button"><ArrowLeft className="mx-auto h-4 w-4" /></button><span className="flex-1 text-center text-[13px] font-semibold text-primary">Creative Studio</span><button aria-label="Close Creative Studio" className="focus-ring min-h-11 min-w-11 rounded text-secondary hover:bg-hover disabled:opacity-50" disabled={generationState === "publishing"} onClick={close} type="button"><X className="mx-auto h-4 w-4" /></button></header>
