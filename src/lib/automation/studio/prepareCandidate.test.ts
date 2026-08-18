@@ -54,7 +54,10 @@ describe('Creative Studio candidate preparation', () => {
     const edge = 64;
     for (const preset of CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1) {
       const value = await fixture(brand, preset, edge);
-      const prepared = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+      // The prepared handle is opaque by design; the readable snapshot comes only
+      // from the one-use consume, which is also what Canvas installation uses.
+      const capability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+      const prepared = await consumePreparedCreativeStudioCandidateV1(capability, value.compiled, brief, brand);
       expect(prepared, preset).not.toBeNull();
       const painted = new Uint8Array(edge * edge);
       for (const item of prepared!.layers) {
