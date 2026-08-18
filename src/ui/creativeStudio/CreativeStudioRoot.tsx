@@ -6,6 +6,7 @@ import {
   type CreativeStudioAgentRunHandoffResultV1,
 } from "@/app/creativeStudioAgentRunHandoff";
 import type { CreativeStudioReviewPresentationV1, CreativeStudioSelectedIntentV1 } from "@/app/creativeStudioArtifactController";
+import { denseList } from "@/lib/automation/core/exactData";
 import { sha256Bytes } from "@/lib/automation/core/digest";
 import type { StudioDigest, StudioReferenceRoleV1 } from "@/lib/automation/studio/contracts";
 import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
@@ -425,11 +426,9 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
  * Evidence collections arrive as prototype-less dense arrays: `studio/evidence.ts`
  * calls `Object.setPrototypeOf(_, null)` on them as a prototype-pollution defence,
  * so `value.map(...)` is `undefined` and rendering them directly crashed the whole
- * editor into the error boundary. Copy through the array-like path instead of
- * weakening the evidence record's prototype.
+ * editor into the error boundary. `denseList` copies through the array-like path
+ * instead of weakening the evidence record's prototype.
  */
-function denseList<T>(values: readonly T[]): readonly T[] { return Array.from(values); }
-
 function EvidenceDetails({ candidate }: { candidate: CreativeStudioReviewPresentationV1["candidates"][number] }) {
   const labels: Readonly<Record<string, string>> = { text: "Text", contrast: "Contrast", palette: "Palette", font: "Font", "safe-area": "Safe Area" };
   const statuses: Readonly<Record<string, string>> = { pass: "Passed", fail: "Needs Review", warn: "Warning", unmeasurable: "Needs Manual Review" };
