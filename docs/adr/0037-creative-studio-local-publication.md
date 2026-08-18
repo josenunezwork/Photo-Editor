@@ -139,3 +139,28 @@ authority.
 Rollback is a normal code revert. Existing selected intents and prepared
 capabilities are process-local and disappear on reload; no data migration or
 backfill is required.
+
+## Superseded parallel design
+
+A second publication design was developed concurrently under this same ADR number,
+`0037-creative-studio-reviewed-publication.md`, backed by
+`studio/publicationAuthority.ts`, `publicationActivation.ts`, `publicationHost.ts`,
+`canvasExecutor.ts`, `preparePublication.ts`, `ui/canvas/studioPublicationIssuer.ts`,
+`studioCandidateMaterializer.ts`, and `state/studioEditorPublicationWitness.ts`.
+
+It was removed rather than merged, because it could not complete:
+`mintStudioCanvasPostconditionCapabilityV1` returned `null` unconditionally, its
+`postconditions` WeakMap was declared and read but never written, and its own tests
+asserted that `null`. The receipt capability and persistence ledger were therefore
+unreachable by construction, not merely uncalled. The parallel activation chain had
+no callers and no tests.
+
+Its preparation limits were also a looser three-field subset of the five enforced by
+`prepareCandidate.ts`, and its `documentFileHandleRegistry` was superseded by the
+Canvas-owned handle maps this design uses. Nothing from it was ported. Its text
+remains in git history; it is not preserved here at a new number because it never
+governed reachable code.
+
+Three capability-free modules from that branch DO survive underneath this design and
+are deliberately unwired: `storage/creativeStudioDatabase.ts`,
+`storage/studioStorageIntegrity.ts`, and `intake/localIntake.ts`.
