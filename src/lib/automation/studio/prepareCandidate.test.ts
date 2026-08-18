@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/text', () => ({ renderTextToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8Array(width * height * 4); pixels.fill(255); return pixels; } }));
 vi.mock('@/lib/vector', () => ({ renderVectorToPixels: (_content: unknown, width: number, height: number) => { const pixels = new Uint8ClampedArray(width * height * 4); pixels.fill(255); return pixels; } }));
 
-import { compileExactCreativeStudioCandidateV1, createSystemPresetCandidateSpecV1 } from './candidates/compiler';
+import { CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1, compileExactCreativeStudioCandidateV1, createSystemPresetCandidateSpecV1, type CreativeStudioSystemPresetIdV1 } from './candidates/compiler';
 import { digestCreativeStudioArtifactV1, type StudioDigest } from './contracts';
 import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1, verifyPreparedCreativeStudioCandidateSnapshotV1, type PreparedStudioCandidateV1 } from './prepareCandidate';
 
@@ -17,14 +17,14 @@ beforeEach(() => {
   Object.defineProperty(document, 'fonts', { configurable: true, value: { status: 'loaded', ready: Promise.resolve(), check: () => true } });
 });
 
-async function fixture(brandPolicy: typeof brand | null = brand) {
+async function fixture(brandPolicy: typeof brand | null = brand, preset: CreativeStudioSystemPresetIdV1 = 'editorial-hero', edge = 32) {
   const [briefDigest, brandPolicyDigest, directionDigest] = await Promise.all([
     digestCreativeStudioArtifactV1(brief),
     brandPolicy ? digestCreativeStudioArtifactV1(brandPolicy) : Promise.resolve(null),
     digestCreativeStudioArtifactV1(direction),
   ]);
-  const source = { width: 32, height: 32, pixels: new Uint8Array(32 * 32 * 4).fill(255) };
-  const spec = createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest, referenceBoardDigest: d('b'), source: { sourceDigest: await digestStudioSourcePixelsV1(source), sourceRevision: 1 }, directionDigest, preset: 'editorial-hero', canvasWidth: 32, canvasHeight: 32 });
+  const source = { width: edge, height: edge, pixels: new Uint8Array(edge * edge * 4).fill(255) };
+  const spec = createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest, referenceBoardDigest: d('b'), source: { sourceDigest: await digestStudioSourcePixelsV1(source), sourceRevision: 1 }, directionDigest, preset, canvasWidth: edge, canvasHeight: edge });
   const compiled = await compileExactCreativeStudioCandidateV1(direction, spec);
   const fontReadiness = await createStudioFontReadinessV1();
   if (!compiled || !fontReadiness) throw new Error('fixture unavailable');
@@ -41,6 +41,31 @@ describe('Creative Studio candidate preparation', () => {
     expect(prepared?.layers.map((item) => item.layer.name)).toEqual(['Studio Image', 'Studio Headline', 'Studio Body']);
     await expect(prepareCreativeStudioCandidateV1({ ...value, brief: { ...brief, objective: 'Cross-wired copy' }, brandPolicy: brand })).resolves.toBeNull();
     await expect(prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: { ...brand, allowedColors: ['#ffffff', '#000000'] } })).resolves.toBeNull();
+  });
+
+  it('paints every pixel of the canvas for every built-in direction', async () => {
+    // There is no background layer anywhere in the pipeline: a document is
+    // exactly image → shape? → headline → body, each sized to its own mapped
+    // frame. So a skeleton whose image does not reach the edges publishes a
+    // partly transparent document, and a re-skeleton can introduce that
+    // silently — CS4a's first attempt at `minimal-quote` did, at 42.6% image
+    // coverage. Only the opaque blocks are counted; text layers are mostly
+    // transparent glyph coverage and must not be able to mask a hole.
+    const edge = 64;
+    for (const preset of CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1) {
+      const value = await fixture(brand, preset, edge);
+      const prepared = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+      expect(prepared, preset).not.toBeNull();
+      const painted = new Uint8Array(edge * edge);
+      for (const item of prepared!.layers) {
+        if (item.layer.name !== 'Studio Image' && item.layer.name !== 'Studio Shape') continue;
+        for (let row = 0; row < item.height; row += 1) {
+          for (let column = 0; column < item.width; column += 1) painted[((item.layer.offset.y + row) * edge) + item.layer.offset.x + column] = 1;
+        }
+      }
+      expect(painted.indexOf(0), `${preset} leaves transparent canvas`).toBe(-1);
+      expect(prepared!.document.width * prepared!.document.height).toBe(edge * edge);
+    }
   });
 
   it('uses the frozen system policy for an explicitly unbranded candidate', async () => {

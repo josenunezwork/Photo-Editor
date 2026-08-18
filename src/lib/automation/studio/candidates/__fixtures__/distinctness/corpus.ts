@@ -122,9 +122,9 @@ export const SCALE_DIAL_STRONG = scaleDial(2_700);
 /* ------------------------------------------------------------------ *
  * Known-collapsed family 3 — decorative crumb.
  * One layout, and the same layout with a 1%-area rectangle bolted on to
- * buy the inventory axis. The materiality floor drops the crumb, so it
- * buys nothing. The material control proves the floor is a floor and not
- * a blanket refusal of the shape role.
+ * buy the panel axis. The materiality floor drops the crumb, so it buys
+ * nothing. The material control proves the floor is a floor and not a
+ * blanket refusal of the shape role.
  * ------------------------------------------------------------------ */
 
 const crumbBase: readonly FrameInput[] = [
@@ -141,8 +141,63 @@ const withPanel = (width: number, height: number): CreativeLayoutV1 => layoutFix
 export const CRUMB_PLAIN = layoutFixture('editorial-contrast', crumbBase);
 /** 1 000 × 1 000 = 1% of the canvas: below the 2% materiality floor. */
 export const CRUMB_DECORATED = withPanel(1_000, 1_000);
-/** 3 000 × 4 000 = 12%: a real panel, which is allowed to fire A1. */
+/** 3 000 × 4 000 = 12%, 3 000 on its short side: a real panel, which fires A1. */
 export const CRUMB_MATERIAL_PANEL = withPanel(3_000, 4_000);
+
+/* ------------------------------------------------------------------ *
+ * Known-collapsed family 3b — hairline rule.
+ * The materiality floor was area-only, and area alone is buyable in a
+ * shape the eye reads as decoration: a full-width rule 2% of the canvas
+ * tall is exactly 2 000 000 permille² and cleared the floor. Bolted onto
+ * a layout with the type slid one band, it bought A1 and therefore a
+ * second axis — two layouts over a byte-identical full-bleed photograph
+ * declared independent because of a hairline. The min-edge condition
+ * drops the rule, so the pair is measured for what it is.
+ * ------------------------------------------------------------------ */
+
+const RULE: FrameInput = { role: 'shape', x: 0, y: 4_900, width: 10_000, height: 200, palette: 'brand-secondary', preset: 'bold' };
+export const HAIRLINE_PLAIN = CRUMB_PLAIN;
+export const HAIRLINE_RULED = layoutFixture('editorial-contrast', [crumbBase[0]!, RULE, ...crumbBase.slice(1)]);
+export const HAIRLINE_RULED_TYPE_SLID = layoutFixture('editorial-contrast', [
+  crumbBase[0]!,
+  RULE,
+  headline(800, 7_000, 8_400, 1_500),
+  body(800, 8_700, 5_600, 700),
+  treatment('high-contrast'),
+]);
+
+/* ------------------------------------------------------------------ *
+ * Known-distinct — a locked full-bleed hero photograph.
+ * The counterweight to the 2-of-3 rule's conjunction property. When a
+ * brief pins the photograph to the whole canvas, A2 is 0.000 on every
+ * pair for good, and the board can only be built if the remaining two
+ * axes have room to move. They do: A1 measures the panel's geometry, so
+ * no panel / an inset card / a side column are three skeletons over one
+ * untouched photograph. This set exists so "the gate is satisfiable
+ * under the most common real constraint" is a measured property.
+ * ------------------------------------------------------------------ */
+
+const FULL_BLEED: FrameInput = { role: 'image', x: 0, y: 0, width: 10_000, height: 10_000, preset: 'soft-photo' };
+export const FIXED_HERO_NO_PANEL = layoutFixture('editorial-contrast', [
+  FULL_BLEED,
+  headline(800, 700, 8_400, 1_500),
+  body(800, 2_400, 5_600, 700),
+  treatment('high-contrast'),
+]);
+export const FIXED_HERO_INSET_CARD = layoutFixture('quiet-monochrome', [
+  FULL_BLEED,
+  { role: 'shape', x: 600, y: 6_600, width: 8_800, height: 2_800, preset: 'minimal' },
+  headline(1_200, 7_000, 7_600, 1_400, { palette: 'neutral-dark', preset: 'minimal' }),
+  body(1_200, 8_600, 6_000, 700, { palette: 'neutral-dark', emphasis: 'muted', preset: 'minimal' }),
+  treatment('minimal'),
+]);
+export const FIXED_HERO_SIDE_COLUMN = layoutFixture('warm-asymmetric', [
+  FULL_BLEED,
+  { role: 'shape', x: 6_200, y: 0, width: 3_800, height: 10_000, palette: 'brand-secondary', preset: 'bold' },
+  headline(6_600, 1_200, 3_000, 2_600, { palette: 'brand-primary', preset: 'bold' }),
+  body(6_600, 4_400, 3_000, 900, { palette: 'brand-primary', preset: 'bold' }),
+  treatment('high-contrast'),
+]);
 
 /* ------------------------------------------------------------------ *
  * Known-collapsed family 4 — inert tokens.
@@ -245,6 +300,20 @@ export const DISTINCTNESS_CORPUS_V1: readonly CorpusSetV1[] = Object.freeze([
     vector: 'bolt on a 1%-area rectangle to buy the inventory axis',
     members: Object.freeze([['plain', CRUMB_PLAIN], ['decorated', CRUMB_DECORATED]] as const),
     expectedSubsetSize: 1,
+  }),
+  Object.freeze({
+    name: 'hairline-rule',
+    verdict: 'collapsed' as const,
+    vector: 'bolt on a 2%-area full-width hairline to clear an area-only materiality floor',
+    members: Object.freeze([['plain', HAIRLINE_PLAIN], ['ruled', HAIRLINE_RULED], ['ruled-type-slid', HAIRLINE_RULED_TYPE_SLID]] as const),
+    expectedSubsetSize: 1,
+  }),
+  Object.freeze({
+    name: 'fixed-hero-panel-variation',
+    verdict: 'distinct' as const,
+    vector: 'counterweight: a brief that locks the photograph full-bleed must still admit three directions',
+    members: Object.freeze([['no-panel', FIXED_HERO_NO_PANEL], ['inset-card', FIXED_HERO_INSET_CARD], ['side-column', FIXED_HERO_SIDE_COLUMN]] as const),
+    expectedSubsetSize: 3,
   }),
   Object.freeze({
     name: 'inert-token',

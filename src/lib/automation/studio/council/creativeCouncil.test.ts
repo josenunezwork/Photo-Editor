@@ -11,6 +11,7 @@ import {
   synthesizeCreativeCouncilV1, type CreativeCouncilReadOnlyCritiquePortV1,
 } from './creativeCouncil';
 import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '../presets';
+import { createSystemPresetCandidateSpecV1 } from '../candidates/compiler';
 
 const digest = (fill: string): StudioDigest => fill.repeat(64).slice(0, 64) as StudioDigest;
 const source = { sourceDigest: digest('a'), sourceRevision: 7 };
@@ -23,17 +24,23 @@ const references = parseReferenceBoardV1({ version: CREATIVE_STUDIO_V1, kind: 'r
 ] })!;
 let fixtureGeneration = 0;
 
+/** Builds a real candidate: pixel elements are the exact projection of the preset layout. */
+async function specFor(direction: Readonly<{ directionDigest: StudioDigest; presetId: keyof typeof CREATIVE_STUDIO_SYSTEM_PRESETS_V1 }>, canvasWidth = 1080): Promise<DesignCandidateSpecV1> {
+  return createSystemPresetCandidateSpecV1({
+    briefDigest: await digestCreativeStudioArtifactV1(brief), brandPolicyDigest: await digestCreativeStudioArtifactV1(brand), referenceBoardDigest: await digestCreativeStudioArtifactV1(references),
+    source, directionDigest: direction.directionDigest, preset: direction.presetId, canvasWidth, canvasHeight: 1080,
+  });
+}
+
 async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<typeof planCreativeCouncilDirectionsV1>> & {}; candidates: readonly DesignCandidateSpecV1[]; artifacts: readonly DesignCandidateArtifactV1[]; candidateDigests: readonly StudioDigest[]; session: ReturnType<typeof parseCreativeStudioSessionV1>; runtime: StudioRuntimeSourceBindingV1 }>> {
   const directions = await planCreativeCouncilDirectionsV1({ brief, brandPolicy: brand, references });
   if (!directions) throw new Error('directions unavailable');
   const candidates: DesignCandidateSpecV1[] = []; const artifacts: DesignCandidateArtifactV1[] = [];
   for (let index = 0; index < directions.length; index += 1) {
-    const preset = index === 0 ? 'editorial' : index === 1 ? 'bold' : 'minimal';
-    const candidate: DesignCandidateSpecV1 = {
-      version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest: await digestCreativeStudioArtifactV1(brief), brandPolicyDigest: await digestCreativeStudioArtifactV1(brand), referenceBoardDigest: await digestCreativeStudioArtifactV1(references), source, directionDigest: directions[index]!.directionDigest, canvasWidth: 1080, canvasHeight: 1080,
-      layout: CREATIVE_STUDIO_SYSTEM_PRESETS_V1[directions[index]!.presetId].layout,
-      elements: [{ role: 'headline', x: 64, y: 64, width: 952, height: 180, textSource: 'brief-objective', palette: 'brand-primary', emphasis: 'strong', preset }],
-    };
+    // A real candidate: its pixel elements are the exact projection of the
+    // layout its direction proposed. The fixture used to carry one invented
+    // headline element unrelated to the layout, which the council accepted.
+    const candidate = await specFor(directions[index]!);
     const candidateDigest = await digestCreativeStudioArtifactV1(candidate); candidates.push(candidate);
     artifacts.push({ version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, materializationDigest: digest(String(index + 7)), source, previewDigest: digest(String(index + 4)), previewWidth: 1080, previewHeight: 1080, previewByteLength: 32_000 });
   }
@@ -82,6 +89,27 @@ describe('Creative Council V1', () => {
     await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, layoutDigest: digest('f') }, directions![1]!, directions![2]!], candidates, brief, brandPolicy: brand, references })).resolves.toBeNull();
     // A direction from an unknown provenance arm is refused, not trusted.
     await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, authoredBy: 'remote-council' as never }, directions![1]!, directions![2]!], candidates, brief, brandPolicy: brand, references })).resolves.toBeNull();
+  });
+
+  it('refuses a candidate whose pixel elements are not the layout it binds', async () => {
+    const { directions, candidates, session, runtime } = await fixture();
+    // Binding the layout by digest constrains `spec.layout` and nothing else.
+    // The council gates the live-session, ledger and critique paths, which have
+    // no compiler behind them and hand the whole candidate — elements included
+    // — to an external critique port, so the projection rule is enforced here
+    // from the same shared definition the compiler verifies.
+    const forgedElements: DesignCandidateSpecV1 = {
+      ...candidates[0]!,
+      elements: [{ role: 'headline', x: 64, y: 64, width: 952, height: 180, textSource: 'brief-objective', palette: 'brand-primary', emphasis: 'strong', preset: 'bold' }],
+    };
+    expect(await digestCreativeStudioArtifactV1(forgedElements.layout)).toBe(directions[0]!.layoutDigest);
+    const forged = [forgedElements, candidates[1]!, candidates[2]!];
+    await expect(createCreativeCouncilTaskPlanV1({ directions, candidates: forged, brief, brandPolicy: brand, references })).resolves.toBeNull();
+    const forgedSession = parseCreativeStudioSessionV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: 'review', briefDigest: session!.briefDigest, source, generation: session!.generation, candidateDigests: await Promise.all(forged.map((candidate) => digestCreativeStudioArtifactV1(candidate))), selectedCandidateDigest: null, publishedReceiptDigest: null });
+    await expect(registerCreativeCouncilLiveSessionV1({ runtime, session: forgedSession!, brief, brandPolicy: brand, references, directions, candidates: forged })).resolves.toBeNull();
+    // The unforged set is accepted on the same paths, so this is a projection
+    // refusal and not the fixture failing for some unrelated reason.
+    await expect(createCreativeCouncilTaskPlanV1({ directions, candidates, brief, brandPolicy: brand, references })).resolves.not.toBeNull();
   });
 
   it('ledger prevents repeat rounds and passes a cancellation signal to each port call', async () => {
@@ -168,7 +196,10 @@ describe('Creative Council V1', () => {
   it('caps distinct live candidate sets per runtime source without reopening tombstones', async () => {
     const value = await fixture(); const ledgers: NonNullable<Awaited<ReturnType<typeof openCreativeCouncilSessionLedgerV1>>>[] = [];
     for (let nonce = 0; nonce <= CREATIVE_COUNCIL_BUDGETS_V1.maxLiveSessionsPerSource; nonce += 1) {
-      const candidates = value.candidates.map((candidate, index) => index === 0 ? { ...candidate, canvasWidth: candidate.canvasWidth + nonce + 1 } : candidate);
+      // Distinct candidate sets, each still a valid projection: the first
+      // candidate is re-authored at a different canvas rather than having its
+      // canvas field edited underneath already-mapped elements.
+      const candidates = await Promise.all(value.directions!.map((direction, index) => specFor(direction, index === 0 ? 1080 + nonce + 1 : 1080)));
       const candidateDigests = await Promise.all(candidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
       const session = parseCreativeStudioSessionV1({ ...value.session!, candidateDigests });
       const live = await registerCreativeCouncilLiveSessionV1({ runtime: value.runtime, session: session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates });
@@ -176,7 +207,7 @@ describe('Creative Council V1', () => {
       const ledger = live && await openCreativeCouncilSessionLedgerV1({ runtime: value.runtime, liveSession: live, session: session!, brief, brandPolicy: brand, references, directions: value.directions!, candidates });
       expect(ledger).not.toBeNull(); ledgers.push(ledger!); expect(closeCreativeCouncilSessionLedgerV1(ledger!)).toBe(true);
     }
-    const firstCandidates = value.candidates.map((candidate, index) => index === 0 ? { ...candidate, canvasWidth: candidate.canvasWidth + 1 } : candidate);
+    const firstCandidates = await Promise.all(value.directions!.map((direction, index) => specFor(direction, index === 0 ? 1081 : 1080)));
     const firstDigests = await Promise.all(firstCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
     const firstSession = parseCreativeStudioSessionV1({ ...value.session!, candidateDigests: firstDigests });
     const firstLive = await registerCreativeCouncilLiveSessionV1({ runtime: value.runtime, session: firstSession!, brief, brandPolicy: brand, references, directions: value.directions!, candidates: firstCandidates });

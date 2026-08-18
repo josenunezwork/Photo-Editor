@@ -33,6 +33,8 @@ import {
   type CreativeStudioSystemPresetIdV1,
 } from '../presets';
 import { mapStudioFrameToPixelsV1 } from '../frameMapping';
+import { projectedCreativeLayoutV1 } from '../layoutProjection';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '../preparationLimits';
 import { assessCreativeLayoutSetDistinctnessV1 } from './distinctness';
 
 export { CREATIVE_STUDIO_CANDIDATE_COUNT_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1, CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '../presets';
@@ -95,28 +97,38 @@ function sameSource(left: DesignCandidateSpecV1['source'], right: DesignCandidat
   return left.sourceDigest === right.sourceDigest && left.sourceRevision === right.sourceRevision;
 }
 
-function matchesFrame(element: DesignCandidateSpecV1['elements'][number], frame: CreativeStudioLayoutFrameV1, width: number, height: number): boolean {
-  const mapped = mapStudioFrameToPixelsV1(frame, width, height);
-  if (!mapped) return false;
-  return element.role === frame.role
-    && element.textSource === frame.textSource && element.palette === frame.palette && element.emphasis === frame.emphasis && element.preset === frame.preset
-    && element.x === mapped.x
-    && element.y === mapped.y
-    && element.width === mapped.width
-    && element.height === mapped.height;
-}
-
 /**
  * The one verification rule: the candidate's authored layout must survive the
  * closed grammar, and its pixel elements must be exactly what the single shared
  * mapping produces from that layout. Authoring and verification therefore
  * cannot drift, because verification is recompute-and-require-equality — never
- * a tolerance, never a repair.
+ * a tolerance, never a repair. It is shared with the Creative Council, which
+ * gates the paths that have no compile behind them.
  */
-function layoutFor(spec: DesignCandidateSpecV1): CreativeLayoutV1 | null {
-  const layout = parseCreativeLayoutV1(spec.layout);
-  if (!layout || layout.frames.length !== spec.elements.length) return null;
-  return layout.frames.every((frame, index) => matchesFrame(spec.elements[index]!, frame, spec.canvasWidth, spec.canvasHeight)) ? layout : null;
+const layoutFor = projectedCreativeLayoutV1;
+
+/**
+ * What this layout will cost the preparer, in exact RGBA bytes, at this exact
+ * canvas. The treatment frame is skipped because the look it carries is an
+ * effect chain on the image layer and allocates nothing of its own — the same
+ * accounting `plannedStudioCandidateBytesV1` performs downstream.
+ *
+ * The byte budget is part of what a layout may say. Without this, the grammar
+ * admits layouts — a full-bleed photograph under a full-bleed panel, say — that
+ * the preparer must then refuse, and the caller is told the render failed when
+ * the truthful answer is that the layout is not supported.
+ */
+function plannedLayoutBytesV1(layout: CreativeLayoutV1, canvasWidth: number, canvasHeight: number): number | null {
+  let total = 0;
+  for (const frame of layout.frames) {
+    if (frame.role === 'treatment') continue;
+    const mapped = mapStudioFrameToPixelsV1(frame, canvasWidth, canvasHeight);
+    if (!mapped) return null;
+    const bytes = mapped.width * mapped.height * 4;
+    if (!Number.isSafeInteger(bytes) || !Number.isSafeInteger(total + bytes)) return null;
+    total += bytes;
+  }
+  return total;
 }
 /** Detached value snapshots; canonical JSON deliberately rejects object aliases. */
 function detachedLayout(layout: CreativeLayoutV1): unknown {
@@ -134,6 +146,8 @@ function stepForFrame(frame: CreativeStudioLayoutFrameV1, look: CreativeLayoutV1
 async function compileOne(input: Readonly<{ direction: CreativeDirectionV1; spec: DesignCandidateSpecV1 }>): Promise<CompiledDesignCandidateV1 | null> {
   const layout = layoutFor(input.spec);
   if (!layout) return null;
+  const plannedBytes = plannedLayoutBytesV1(layout, input.spec.canvasWidth, input.spec.canvasHeight);
+  if (plannedBytes === null || plannedBytes > STUDIO_PREPARATION_LIMITS_V1.maxPreparedBytes) return null;
   const mapped = layout.frames.map((frame) => stepForFrame(frame, layout.look));
   if (mapped.some((step) => step === null)) return null;
   const steps = Object.freeze(mapped as CompiledCandidateStepV1[]);
@@ -241,10 +255,10 @@ export async function createVerifiedCandidateMaterializationRequestV1(value: unk
 }
 
 /** Reads one own data property without invoking a caller-supplied getter. */
-function ownValue(value: unknown, key: string): unknown {
-  if (value === null || typeof value !== 'object') return undefined;
+function ownDataDescriptor(value: unknown, key: string): PropertyDescriptor | null {
+  if (value === null || typeof value !== 'object') return null;
   const descriptor = Object.getOwnPropertyDescriptor(value, key);
-  return descriptor && descriptor.enumerable && Object.prototype.hasOwnProperty.call(descriptor, 'value') ? descriptor.value : undefined;
+  return descriptor && descriptor.enumerable && Object.prototype.hasOwnProperty.call(descriptor, 'value') ? descriptor : null;
 }
 
 /**
@@ -268,9 +282,15 @@ export async function compileCreativeStudioDirectionsV1(input: Readonly<{
   if (input.directions.length !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1 || input.candidates.length !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1) return Object.freeze({ code: 'wrong-candidate-count' });
   const directions = input.directions.map(parseCreativeDirectionV1);
   const specs = input.candidates.map(parseDesignCandidateSpecV1);
-  // A candidate whose authored layout fails the layout grammar is refused as an
-  // unsupported layout; anything else malformed is plain invalid input.
-  if (specs.some((value, index) => value === null && parseCreativeLayoutV1(ownValue(input.candidates[index], 'layout')) === null)) return Object.freeze({ code: 'unsupported-layout' });
+  // A candidate that actually *carries* a layout the grammar refuses is an
+  // unsupported layout. A candidate that is not a record, or carries no layout
+  // at all, is plain invalid input — routing that to `unsupported-layout` too
+  // would make `invalid-input` unreachable and mislead whoever reads the code.
+  if (specs.some((value, index) => {
+    if (value !== null) return false;
+    const descriptor = ownDataDescriptor(input.candidates[index], 'layout');
+    return descriptor !== null && parseCreativeLayoutV1(descriptor.value) === null;
+  })) return Object.freeze({ code: 'unsupported-layout' });
   if (directions.some((value) => value === null) || specs.some((value) => value === null)) return Object.freeze({ code: 'invalid-input' });
   const parsedDirections = directions as CreativeDirectionV1[];
   const parsedSpecs = specs as DesignCandidateSpecV1[];
