@@ -345,7 +345,8 @@ export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 /**
  * ADR 0024: the shipped Agent Run is local-planner-only. The companion's
  * route, provider endpoint, and model identity must not survive production
- * tree-shaking in any emitted JavaScript artifact.
+ * tree-shaking in any emitted JavaScript artifact — and neither may any other
+ * dev-only provider endpoint the repo learns to speak.
  */
 // Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
 // does: a gate that spelled the model out would itself be an offender against
@@ -356,6 +357,12 @@ export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
   '/__gimpshop/local-ai/agent',
   'generativelanguage.googleapis.com',
   AGENT_RUN_MODEL_LITERAL,
+  // DT5: the Anthropic Messages transport is a Node/loopback concern like the
+  // Gemini one, so its endpoint must not survive tree-shaking either. Listing
+  // it here makes "the council transport is not reachable from the shipped
+  // build" a build failure rather than a claim someone has to re-verify by
+  // reading imports.
+  'api.anthropic.com',
 ] as const;
 
 export function evaluateAgentCompanionArtifactAbsence(

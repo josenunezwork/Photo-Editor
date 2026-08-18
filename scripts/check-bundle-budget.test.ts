@@ -49,7 +49,9 @@ describe('evaluateAgentCompanionArtifactAbsence', () => {
     const errors = evaluateAgentCompanionArtifactAbsence({
       'assets/AgentRun-seeded-violation.js': AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS.join('\n'),
     });
-    expect(errors).toHaveLength(3);
+    // Counted from the registry rather than pinned to a number: a new forbidden
+    // literal that nothing reported would otherwise slip past this test.
+    expect(errors).toHaveLength(AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS.length);
     for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS)
       expect(errors.join('\n')).toContain(literal);
   });
