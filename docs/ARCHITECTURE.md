@@ -39,7 +39,10 @@ The document model lives under src/model/.
   readback/export code never receives overlay pixels.
 - Layer: raster/group/adjustment layer metadata, visibility, lock state, opacity, blend mode, transform, mask state,
   effect stack, style stack, text content, group parent/collapsed state, clipping membership, explicit adjustment scope,
-  and optional immutable raster-source provenance.
+  and optional immutable raster-source provenance. Text content carries one layer-level default style plus optional
+  per-character `runs` — sorted, non-overlapping spans in UTF-16 code units, each overriding some of the eight
+  character-level fields; an absent `runs` key is exactly the pre-rich-text document
+  ([ADR 0039](./adr/0039-rich-text-run-project-format.md)).
 - AdjustmentNode: a non-destructive operation with type, params, and enabled.
 - Selection: document-wide mask data and bounds, with helpers for combine, feather, grow, shrink, invert, and border operations.
 - HistogramData: histogram readback data used by panels and auto-enhance actions.
@@ -674,6 +677,10 @@ File and project IO lives under src/lib/.
   locally persisted presets. Canvas scoped capture supports the exact document, feathered-selection bounds, and
   active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
 - project/gimpshop.ts: native `.gimpshop` ZIP format with manifest, image assets, source/display geometry, and ICC data.
+  The manifest version is bumped conditionally: version 2 for a document whose text layers carry no per-character
+  style runs (the whole pre-rich-text corpus, so those archives stay byte-identical), version 3 the moment one does.
+  Rationale, refusal messages, and the reader's deliberate refusal to gate on the number:
+  [ADR 0039](./adr/0039-rich-text-run-project-format.md).
 - project/openRaster.ts: OpenRaster 0.0.6 layered interchange, required merged image/thumbnail, hierarchy,
   common blend mappings, an explicit one-layer flattened export, and structured fidelity/compatibility warnings.
 - project/photoshop.ts: lazily imported `ag-psd` adapter for the documented common PSD subset, with size/decode bounds,

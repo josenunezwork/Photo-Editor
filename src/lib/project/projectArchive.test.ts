@@ -184,6 +184,35 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     expect(manifest.excluded).toEqual([]);
   });
 
+  it('carries rich text runs through the nested .gimpshop entry of a portable archive', async () => {
+    // A portable project nests a real `.gimpshop` per snapshot document, so the
+    // text sidecar crosses the writer/reader seam twice. This surface had zero
+    // text coverage before CS3a.
+    const snapshot = oneLayerSnapshot('Sunset');
+    const headline = {
+      align: 'left' as const, bold: false, color: '#101010', content: 'Launch the thing now',
+      fontFamily: 'Inter', fontSize: 24, fontStretch: 100, fontWeight: 400, italic: false,
+      letterSpacing: 0, lineHeight: 1.25, overflow: 'visible' as const, x: 1, y: 1,
+      runs: [
+        { start: 0, end: 6, style: { bold: true, fontSize: 48 } },
+        { start: 11, end: 16, style: { color: '#ff0044' } },
+      ],
+    };
+    snapshot.document.layers[0]!.text = headline;
+
+    const archive = await buildProjectArchive(
+      makeProject({ documents: [snapshotRef()] }),
+      { ...buildDeps(), loadSnapshot: () => Promise.resolve(snapshot) },
+    );
+    const nested = parseProjectArchive(archive).files['documents/ref-snap.gimpshop'];
+
+    expect(nested).toBeInstanceOf(Uint8Array);
+
+    const restored: SyncArchiveSnapshot = await syncArchiveToSnapshot(nested!, { decodePng: fakeDecode });
+
+    expect(restored.document.layers[0]!.text).toEqual(headline);
+  });
+
   it('excludes placeholder documents and records them in manifest.excluded', async () => {
     const project = makeProject({
       documents: [

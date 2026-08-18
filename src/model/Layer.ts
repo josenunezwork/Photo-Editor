@@ -189,42 +189,43 @@ export function resolveRunStyle(text: TextContent, style: TextRunStyle | undefin
 }
 
 /**
- * The run covering `offset`, or `undefined` when the layer default applies
- * there. Runs are sorted and non-overlapping after `normalizeTextRuns`, so this
- * is a binary search.
+ * Grapheme-cluster start offsets of `value`, ascending, always beginning at 0.
+ *
+ * One segmentation policy with two callers that have to agree: this decides
+ * where `normalizeTextRuns` may place a run boundary, and it decides where
+ * `src/lib/text.ts` may chop an unbreakable token. Two copies of the rule would
+ * drift, and the symptom would be a run boundary the layout engine does not
+ * consider a boundary.
+ *
+ * `byGrapheme: false` falls back to code points, which the source-mode line
+ * breaker needs to reproduce the pre-CS3a `wrapTextLines` chop exactly.
  */
-export function textRunAt(runs: readonly TextRun[] | undefined, offset: number): TextRun | undefined {
-  if (!runs || runs.length === 0) {
-    return undefined;
+export function graphemeStarts(value: string, byGrapheme = true): number[] {
+  type Segment = { readonly segment: string; readonly index: number };
+  type Segmenter = { segment(value: string): Iterable<Segment> };
+  type SegmenterConstructor = new (locales?: string | string[], options?: { granularity: 'grapheme' }) => Segmenter;
+  const Segmenter = byGrapheme ? (Intl as unknown as { Segmenter?: SegmenterConstructor }).Segmenter : undefined;
+
+  if (Segmenter) {
+    return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(value), (entry) => entry.index);
   }
 
-  let low = 0;
-  let high = runs.length - 1;
+  const starts: number[] = [];
+  let offset = 0;
 
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    const run = runs[mid]!;
-
-    if (offset < run.start) {
-      high = mid - 1;
-    } else if (offset >= run.end) {
-      low = mid + 1;
-    } else {
-      return run;
-    }
+  for (const codePoint of value) {
+    starts.push(offset);
+    offset += codePoint.length;
   }
 
-  return undefined;
-}
-
-/** The effective style of the character at `offset` — the renderer's entry point. */
-export function resolveTextStyleAt(text: TextContent, offset: number): ResolvedRunStyle {
-  return resolveRunStyle(text, textRunAt(text.runs, offset)?.style);
+  return starts;
 }
 
 /**
  * Sorts by `start`; drops runs that are empty, inverted, out of range, or whose
- * style resolves to no override; clips overlaps by truncating the later run;
+ * style resolves to no override; snaps every boundary outward to a grapheme
+ * cluster edge, so a run can never cut a cluster in half;
+ * clips overlaps by truncating the later run;
  * merges adjacent runs with equal styles; caps the count at
  * `MAX_TEXT_RUNS_PER_LAYER`; returns `undefined` when nothing survives, so a
  * single-style layer carries no `runs` key at all.
@@ -238,6 +239,16 @@ export function normalizeTextRuns(content: string, runs: unknown): readonly Text
 
   const limit = content.length;
   const candidates: TextRun[] = [];
+  // Run offsets are UTF-16 code units — the same index space as `caretStops`
+  // and the hidden textarea's `selectionStart` — but a boundary is only
+  // *meaningful* on a cluster edge. Splitting `👍👍` at offset 1 cuts a surrogate
+  // pair: the layout engine slices there, so the line paints two replacement
+  // glyphs instead of one emoji, and `caretStops` gains a stop inside the pair
+  // that `InlineTextEditor` hands straight to `setSelectionRange`.
+  const boundaries = new Set<number>(graphemeStarts(content));
+  boundaries.add(limit);
+  const snapDown = (offset: number): number => { let value = offset; while (value > 0 && !boundaries.has(value)) value -= 1; return value; };
+  const snapUp = (offset: number): number => { let value = offset; while (value < limit && !boundaries.has(value)) value += 1; return value; };
 
   for (const entry of runs) {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -253,8 +264,11 @@ export function normalizeTextRuns(content: string, runs: unknown): readonly Text
       continue;
     }
 
-    const start = Math.max(0, Math.floor(rawStart));
-    const end = Math.min(limit, Math.floor(rawEnd));
+    // Snap outward, never inward: a styled cluster stays whole rather than
+    // shrinking to nothing, and a run that already sits on cluster edges is
+    // untouched.
+    const start = snapDown(Math.max(0, Math.floor(rawStart)));
+    const end = snapUp(Math.min(limit, Math.floor(rawEnd)));
 
     if (start >= end) {
       continue;
@@ -303,7 +317,7 @@ export function normalizeTextRuns(content: string, runs: unknown): readonly Text
 }
 
 /** Deep-clones runs so a checkpoint never shares an array with the live document. */
-export function cloneTextRuns(runs: readonly TextRun[] | undefined): TextRun[] | undefined {
+function cloneTextRuns(runs: readonly TextRun[] | undefined): TextRun[] | undefined {
   return runs ? runs.map((run) => ({ start: run.start, end: run.end, style: { ...run.style } })) : undefined;
 }
 

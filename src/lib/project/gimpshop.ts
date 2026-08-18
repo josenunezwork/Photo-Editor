@@ -50,7 +50,16 @@ const LEGACY_PROJECT_VERSION = 1;
  * and indistinguishable from a rendering bug. Writing V3 only when a run is
  * actually present puts the clean refusal exactly where it is needed and leaves
  * the entire existing corpus byte-identical at V2.
- * See `.codex/cs3a-rich-text-runs.md` §5.3.
+ * See `.codex/cs3a-rich-text-runs.md` §5.3 and `docs/adr/0039-rich-text-run-project-format.md`.
+ *
+ * The bump is a *writer* rule, not a reader invariant: "version 2 implies no
+ * runs" is not true and must not be assumed. `sessionRecovery` and
+ * `projectDocuments` structured-clone `Document` in and out of IndexedDB with no
+ * manifest and no version, so a pre-CS3a build can carry a run-styled document
+ * out of storage and spread it into a V2 archive. The reader therefore parses
+ * `runs` at every accepted version rather than gating on the number — losing
+ * runs because a file "should not" have had them would be exactly the silent
+ * loss this bump exists to prevent.
  */
 const RICH_TEXT_PROJECT_VERSION = 3;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
@@ -536,10 +545,20 @@ function parseManifest(value: unknown): GimpshopManifest {
   const layersValue = manifest.layers;
 
   if (manifest.format !== PROJECT_FORMAT || typeof manifest.version !== 'number' || !SUPPORTED_PROJECT_VERSIONS.has(manifest.version)) {
-    // This app self-updates through a service worker, so "an old build" is
-    // usually a stale cache rather than a distributed install. Name the cause
-    // and the remedy instead of leaving the user at a dead end.
-    throw new Error('Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.');
+    // Two different failures, two different stories. A version *above* the
+    // highest this build knows is the forward-compatibility refusal, and since
+    // the app self-updates through a service worker "an old build" is usually a
+    // stale cache rather than a distributed install — so name the remedy rather
+    // than leaving the user at a dead end. A version of 0, a negative, a
+    // non-number, or a foreign `format` is not that; telling that user to
+    // reload sends them to fix the wrong thing.
+    const forward = manifest.format === PROJECT_FORMAT
+      && typeof manifest.version === 'number'
+      && manifest.version > RICH_TEXT_PROJECT_VERSION;
+
+    throw new Error(forward
+      ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
+      : 'Unsupported .gimpshop project version. This file does not declare a .gimpshop format version this build can read, so it may be corrupt or not a GIMPshop project.');
   }
 
   if (!Array.isArray(layersValue)) {

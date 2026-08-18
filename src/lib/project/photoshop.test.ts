@@ -545,42 +545,85 @@ describe('Photoshop PSD import', () => {
     }
   });
 
-  it('imports every PSD character style run instead of keeping only the first', async () => {
+  /**
+   * The exact shape ag-psd's reader emits, captured from a real
+   * `writePsdUint8Array` → `readPsd` round-trip of a three-run Inter headline.
+   *
+   * The important detail is what is NOT on the runs. `deduplicateValues`
+   * (ag-psd `dist/text.js`) hoists every attribute identical across all runs onto
+   * `text.style` and `delete`s it from each run, so `font`, `autoKerning` and
+   * `kerning` live only on the base. A fixture that hand-writes `font` onto every
+   * run is a shape the reader never produces, and it hides a family-loss bug.
+   */
+  const hoistedTextLayerPsd = (overrides: Record<string, unknown> = {}) => ({
+    children: [{
+      id: 40,
+      imageData: { data: new Uint8Array(4 * 3 * 4).fill(200), height: 3, width: 4 },
+      left: 0,
+      name: 'Mixed headline',
+      text: {
+        style: { autoKerning: true, font: { name: 'Inter', script: 0, synthetic: 0, type: 0 }, kerning: 0 },
+        styleRuns: [
+          { length: 6, style: { fauxBold: true, fillColor: { b: 0, g: 0, r: 0 }, fontSize: 48 } },
+          { length: 5, style: { fillColor: { b: 0, g: 0, r: 0 }, fontSize: 16 } },
+          { length: 9, style: { fillColor: { b: 68, g: 0, r: 255 }, fontSize: 16, tracking: 100 } },
+        ],
+        text: 'Launch the thing now',
+        transform: [1, 0, 0, 1, 0, 0],
+        ...overrides,
+      },
+      top: 0,
+    }],
+    height: 3,
+    width: 4,
+  } as unknown as Psd);
+
+  it('imports every PSD character style run, resolving each over the attributes ag-psd hoisted', async () => {
     const bytes = sourcePsd();
-    const mockedPsd = {
-      children: [{
-        id: 40,
-        imageData: { data: new Uint8Array(4 * 3 * 4).fill(200), height: 3, width: 4 },
-        left: 0,
-        name: 'Mixed headline',
-        text: {
-          style: { fillColor: { r: 255, g: 255, b: 255 }, font: { name: 'Inter' }, fontSize: 16 },
-          styleRuns: [
-            { length: 6, style: { fauxBold: true, fillColor: { r: 255, g: 255, b: 255 }, font: { name: 'Inter' }, fontSize: 48 } },
-            { length: 5, style: { fillColor: { r: 255, g: 255, b: 255 }, font: { name: 'Inter' }, fontSize: 16 } },
-            { length: 9, style: { fillColor: { r: 255, g: 0, b: 68 }, font: { name: 'Inter' }, fontSize: 16, tracking: 100 } },
-          ],
-          text: 'Launch the thing now',
-          transform: [1, 0, 0, 1, 0, 0],
-        },
-        top: 0,
-      }],
-      height: 3,
-      width: 4,
-    } as unknown as Psd;
-    const module = await importPhotoshopWithAgPsd({ readPsd: () => mockedPsd });
+    const module = await importPhotoshopWithAgPsd({ readPsd: () => hoistedTextLayerPsd() });
 
     try {
-      const text = module.parsePhotoshopBuffer(bytes).document.layers[0]?.text;
+      const result = module.parsePhotoshopBuffer(bytes);
+      const text = result.document.layers[0]?.text;
 
-      // The layer default still comes from styleRuns[0], so the pre-CS3a
-      // single-style reading of this PSD is unchanged.
-      expect(text).toMatchObject({ bold: true, color: '#ffffff', fontSize: 48, fontWeight: 700 });
+      // `font` appears on no run at all. Reading `run.style` alone reports
+      // Arial for a PSD that says Inter.
+      expect(text?.fontFamily).toBe('Inter, sans-serif');
+      expect(text).toMatchObject({ bold: true, color: '#000000', fontSize: 48, fontWeight: 700 });
       // Run 0 matches the default and earns no override; runs 1 and 2 do.
       expect(text?.runs).toEqual([
         { start: 6, end: 11, style: { bold: false, fontSize: 16, fontWeight: 400 } },
         { start: 11, end: 20, style: { bold: false, color: '#ff0044', fontSize: 16, fontWeight: 400, letterSpacing: 1.6 } },
       ]);
+      // `autoKerning` and `kerning` are unmapped, but every run agrees on them,
+      // so nothing was lost that the layer default did not already lose.
+      expect(warningCodes(result.warnings)).not.toContain('mixed-text-styles-approximated');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
+  it('reports character runs that differ only in an attribute this editor cannot represent', async () => {
+    const bytes = sourcePsd();
+    const module = await importPhotoshopWithAgPsd({
+      readPsd: () => hoistedTextLayerPsd({
+        style: { fillColor: { b: 0, g: 0, r: 0 }, font: { name: 'Inter' }, fontSize: 20 },
+        styleRuns: [
+          { length: 6, style: { underline: true } },
+          { length: 14, style: {} },
+        ],
+      }),
+    });
+
+    try {
+      const result = module.parsePhotoshopBuffer(bytes);
+      const text = result.document.layers[0]?.text;
+
+      // Nothing mappable differs, so there is no run to author — but the
+      // difference was real and the import is genuinely lossy.
+      expect(text?.runs).toBeUndefined();
+      expect(text).toMatchObject({ color: '#000000', fontFamily: 'Inter, sans-serif', fontSize: 20 });
+      expect(warningCodes(result.warnings)).toContain('mixed-text-styles-approximated');
     } finally {
       restoreAgPsdModule();
     }

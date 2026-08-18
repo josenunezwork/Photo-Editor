@@ -35,9 +35,24 @@ function handoffTextLayout(text: TextContent): TextEditingLayout {
   return resolveTextEditingLayout(text, context, applyStyle);
 }
 
-/** Source text of a wrapped line, separators included, exactly as `TextLayout.lines` reports it. */
-function lineSource(text: TextContent, line: TextEditingLayout['editingLines'][number]): string {
-  return text.content.slice(line.start, line.end);
+type HandoffLine = { readonly source: string; readonly line?: TextEditingLayout['editingLines'][number] };
+
+/**
+ * The lines a handoff emits.
+ *
+ * A run-free layer takes `TextLayout.lines` — the source wrapper's output, which
+ * is exactly what the pre-CS3a handoff emitted — so its HTML and SVG stay
+ * byte-identical to the build before CS3a. The two wrappers do not always agree
+ * (see `BreakMode` in `text.ts`), so this is a real choice and not a shortcut.
+ * Only a layer that genuinely carries runs switches to the painted lines,
+ * because only those carry fragments to style.
+ */
+function handoffLines(text: TextContent, layout: TextEditingLayout): HandoffLine[] {
+  if (!text.runs || text.runs.length === 0) {
+    return layout.lines.slice(0, layout.maxLines).map((source) => ({ source }));
+  }
+
+  return layout.editingLines.slice(0, layout.maxLines).map((line) => ({ source: text.content.slice(line.start, line.end), line }));
 }
 
 /**
@@ -91,8 +106,8 @@ function escapeHtmlAttribute(value: string): string {
 
 export function textLayerHtml(text: TextContent, layerName: string): string {
   const layout = handoffTextLayout(text);
-  const body = layout.editingLines.slice(0, layout.maxLines).map((line) => (line.uniform
-    ? escapeHtmlText(lineSource(text, line))
+  const body = handoffLines(text, layout).map(({ source, line }) => (!line || line.uniform
+    ? escapeHtmlText(source)
     : line.fragments.map((fragment) => {
       const overrides = fragmentStyleOverrides(text, fragment).map(([property, value]) => (property === 'fill' ? 'color' : property) + ': ' + value + ';').join(' ');
       return overrides ? '<span style="' + escapeHtmlAttribute(overrides) + '">' + escapeHtmlText(fragment.text) + '</span>' : escapeHtmlText(fragment.text);
@@ -120,9 +135,9 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
   const layout = handoffTextLayout(text);
   // A uniform line keeps its single flat tspan; only a mixed line nests
   // per-fragment tspans, which inherit everything they do not override.
-  const tspans = layout.editingLines.slice(0, layout.maxLines).map((line, index) => {
+  const tspans = handoffLines(text, layout).map(({ source, line }, index) => {
     const open = '    <tspan x="' + cssNumber(layout.anchorX) + '" dy="' + (index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px') + '">';
-    if (line.uniform) return open + escapeHtmlText(lineSource(text, line)) + '</tspan>';
+    if (!line || line.uniform) return open + escapeHtmlText(source) + '</tspan>';
     const body = line.fragments.map((fragment) => {
       const overrides = fragmentStyleOverrides(text, fragment).map(([property, value]) => ' ' + property + '="' + escapeHtmlAttribute(value) + '"').join('');
       return overrides ? '<tspan' + overrides + '>' + escapeHtmlText(fragment.text) + '</tspan>' : escapeHtmlText(fragment.text);

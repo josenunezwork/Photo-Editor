@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ResolvedRunStyle, TextContent } from '@/model/Layer';
+import { normalizeTextRuns, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 
-import { resolveTextLayout, wrapTextLines } from './text';
 import { resolveTextEditingLayout } from './textEditing';
+
+/**
+ * `TextLayout.lines` as plain strings — what the pre-CS3a `wrapTextLines`
+ * returned. It is no longer its own export (`src/lib/text.ts` is on the install
+ * path and it had no production consumer left), but it is still the surface
+ * these cases pin.
+ */
+function wrapTextLines(ctx: Pick<CanvasRenderingContext2D, 'measureText'>, content: string, boxWidth: number | undefined, letterSpacing: number): string[] {
+  return resolveTextEditingLayout(
+    { content, fontFamily: 'Inter', fontSize: 20, color: '#fff', align: 'left', bold: false, italic: false, letterSpacing, lineHeight: 1, x: 0, y: 0, ...(boxWidth === undefined ? {} : { boxWidth }) },
+    ctx,
+  ).lines;
+}
 
 describe('wrapTextLines', () => {
   const context: Pick<CanvasRenderingContext2D, 'measureText'> = {
@@ -40,7 +52,7 @@ describe('wrapTextLines', () => {
   it('computes a shared bounded layout with box-relative alignment and auto-fit', () => {
     let fontSize = 20;
     const measure = { measureText: (value: string) => ({ width: value.length * fontSize / 2 } as TextMetrics) };
-    const layout = resolveTextLayout({ content: 'Long title', fontFamily: 'Inter', fontSize: 20, color: '#fff', align: 'center', bold: false, italic: false, letterSpacing: 0, lineHeight: 1, x: 10, y: 4, boxWidth: 40, boxHeight: 12, overflow: 'auto-fit' }, measure, (style) => { fontSize = style.fontSize; });
+    const layout = resolveTextEditingLayout({ content: 'Long title', fontFamily: 'Inter', fontSize: 20, color: '#fff', align: 'center', bold: false, italic: false, letterSpacing: 0, lineHeight: 1, x: 10, y: 4, boxWidth: 40, boxHeight: 12, overflow: 'auto-fit' }, measure, (style) => { fontSize = style.fontSize; });
     expect(layout).toMatchObject({ anchorX: 30, anchorY: 4, clipped: true });
     expect(layout.effectiveFontSize).toBeGreaterThanOrEqual(6);
     expect(layout.lines.length).toBeGreaterThan(0);
@@ -161,13 +173,39 @@ describe('run-aware layout', () => {
     }
   });
 
-  it('keeps a wrap separator on the line that caused it, which the two old wrappers disagreed about', () => {
+  it('keeps caret stops on grapheme boundaries when a run lands inside a cluster', () => {
     const context: Pick<CanvasRenderingContext2D, 'measureText'> = { measureText: (value: string) => ({ width: value.length * 10 } as TextMetrics) };
-    // The pre-CS3a `wrapTextLines` produced ['abc', 'def', 'gh', ' xy'] here —
-    // a leading space its own doc comment promised it would never emit — while
-    // the editing layout that was actually painted produced this. One breaker,
-    // so the fit test and the paint can no longer differ.
-    expect(wrapTextLines(context, 'abcdefgh xy', 30, 0)).toEqual(['abc', 'def', 'gh ', 'xy']);
-    expect(wrapTextLines(context, 'abcdefgh xy', 30, 0).slice(1).every((line) => !line.startsWith(' '))).toBe(true);
+    const content = '\u{1F44D}\u{1F44D}';
+    const plain = { ...base, content };
+    // Offsets are UTF-16 code units, so `{ start: 0, end: 1 }` is expressible —
+    // and would cut a surrogate pair, splitting the fragment mid-cluster and
+    // handing `InlineTextEditor` a caret stop inside the pair.
+    const runs = normalizeTextRuns(content, [{ start: 0, end: 1, style: { color: '#ff0044' } }]);
+    const stops = (text: TextContent) => resolveTextEditingLayout(text, context).editingLines[0]!.caretStops.map((stop) => stop.offset);
+
+    expect(stops({ ...plain, runs })).toEqual(stops(plain));
+    expect(stops(plain)).toEqual([0, 2, 4]);
+  });
+
+  it('pins the surviving divergence between the source wrapper and the painted lines', () => {
+    const context: Pick<CanvasRenderingContext2D, 'measureText'> = { measureText: (value: string) => ({ width: value.length * 10 } as TextMetrics) };
+    const text = { ...base, content: 'abcdefgh xy', boxWidth: 30 };
+
+    // Two wrappers, two behaviours, both pre-CS3a and both still live.
+    //
+    // `wrapTextLines` chops the overlong token and resumes from an empty line,
+    // which leaves ' xy' carrying a leading space its own doc comment promised
+    // it would never emit. The painted lines keep the tail of the chopped token
+    // open, so the space is consumed as a separator instead.
+    //
+    // This wart is deliberately preserved, not fixed: `TextLayout.lines` is what
+    // the auto-fit binary search counts, so "correcting" it changes the searched
+    // font size on every layer holding a word wider than its box — which breaks
+    // the §5.1 migration guarantee that a pre-CS3a document renders unchanged.
+    // `text.legacyParity.test.ts` proves both halves against the frozen old
+    // module. CS3b owns wrapping and should converge them on that data.
+    expect(wrapTextLines(context, 'abcdefgh xy', 30, 0)).toEqual(['abc', 'def', 'gh', ' xy']);
+    expect(resolveTextEditingLayout(text, context).editingLines.map((line) => line.text)).toEqual(['abc', 'def', 'gh', 'xy']);
+    expect(resolveTextEditingLayout(text, context).editingLines.slice(1).every((line) => !line.text.startsWith(' '))).toBe(true);
   });
 });

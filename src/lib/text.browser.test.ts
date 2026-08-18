@@ -71,29 +71,79 @@ describe('browser text raster layout parity', () => {
       }
     } finally { await browser.close(); }
   });
+  it('renders a run-free layer byte-identically to the pre-CS3a renderer', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage(); await page.goto(origin);
+      const result = await page.evaluate(async () => {
+        // The A/B that matters is old build versus new build. A same-build A/B —
+        // a run-free layer against the same layer carrying a whole-string run —
+        // is a tautology: `normalizeTextRuns` never sees it, `buildStyleSegments`
+        // emits one segment, `resolveRunStyle` returns the layer default, and
+        // both arms execute the identical lines of the identical function. It
+        // stayed green while the auto-fit fit test was choosing a different font
+        // size than the pre-CS3a build. So the old module is frozen in
+        // `text.legacy.fixture.ts` and both renderers run here, on one page,
+        // over one corpus, with the same fonts.
+        const module = await (0, eval)('import("/src/lib/text.ts")') as typeof import('./text');
+        const legacy = await (0, eval)('import("/src/lib/text.legacy.fixture.ts")') as typeof import('./text.legacy.fixture');
+        const base = { fontFamily: 'Arial', fontSize: 28, color: '#ffffff', align: 'left' as const, bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 14, y: 10 };
+        const corpus: Array<{ name: string; text: TextContent }> = [
+          { name: 'point text', text: { ...base, content: 'Point text' } },
+          { name: 'point text centered', text: { ...base, content: 'Point text', align: 'center' } },
+          { name: 'point text right', text: { ...base, content: 'Point text', align: 'right' } },
+          { name: 'tracked point text', text: { ...base, content: 'Tracked point text', letterSpacing: 2.5 } },
+          { name: 'negative tracking', text: { ...base, content: 'Tight tracking here', letterSpacing: -1.2 } },
+          { name: 'bounded clip', text: { ...base, content: 'A bounded title that wraps', boxWidth: 120, boxHeight: 70, overflow: 'clip' } },
+          { name: 'bounded auto-fit centered', text: { ...base, content: 'A bounded title that wraps', boxWidth: 120, boxHeight: 40, overflow: 'auto-fit', align: 'center' } },
+          { name: 'bounded visible right', text: { ...base, content: 'A bounded title that wraps', boxWidth: 120, boxHeight: 70, overflow: 'visible', align: 'right' } },
+          { name: 'multi paragraph tracked', text: { ...base, content: 'First paragraph\n\nThird paragraph', boxWidth: 150, boxHeight: 90, overflow: 'clip', letterSpacing: 1 } },
+          { name: 'bold italic stretched', text: { ...base, content: 'Bold italic sample', bold: true, italic: true, fontWeight: 650, fontStretch: 87 } },
+          // The four cases that falsified the guarantee: an unbreakable token,
+          // arriving after other text, inside an auto-fit box. Every Studio
+          // text layer is `overflow: 'auto-fit'` over brief-supplied copy, so
+          // one URL or hashtag in a headline lands here.
+          { name: 'unbreakable after text, auto-fit', text: { ...base, content: 'Hi supercalifragilisticexpialidocious', boxWidth: 100, boxHeight: 120, overflow: 'auto-fit' } },
+          { name: 'url after text, auto-fit', text: { ...base, content: 'Read https://example.com/a/very/long/path/indeed now', boxWidth: 110, boxHeight: 140, overflow: 'auto-fit' } },
+          { name: 'hashtag headline, auto-fit', text: { ...base, content: 'Launch #TheLongestHashtagWeCouldPossiblyShip today', boxWidth: 96, boxHeight: 120, overflow: 'auto-fit', align: 'center' } },
+          { name: 'unbreakable after text, clip', text: { ...base, content: 'Hi supercalifragilisticexpialidocious', boxWidth: 100, boxHeight: 120, overflow: 'clip' } },
+          // A word wider than its box is not exotic — it is the ordinary case
+          // that made the two pre-CS3a wrappers disagree.
+          { name: 'long word in narrow box, auto-fit', text: { ...base, content: 'A bounded title that wraps', boxWidth: 46, boxHeight: 120, overflow: 'auto-fit' } },
+        ];
+        return corpus.map(({ name, text }) => {
+          const next = module.renderTextToPixels(text, 220, 160);
+          const before = legacy.renderTextToPixels(text, 220, 160);
+          let differing = 0; let ink = 0;
+          for (let i = 0; i < before.length; i += 1) if (before[i] !== next[i]) differing += 1;
+          for (let i = 3; i < before.length; i += 4) if (before[i]! > 0) ink += 1;
+          return { name, differing, ink };
+        });
+      });
+      expect(result.length).toBeGreaterThan(0);
+      for (const entry of result) {
+        expect({ name: entry.name, differing: entry.differing }).toEqual({ name: entry.name, differing: 0 });
+        expect(entry.ink).toBeGreaterThan(0);
+      }
+    } finally { await browser.close(); }
+  });
+
   it('renders a run-free layer byte-identically to the same layer carrying a whole-string run', async () => {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage(); await page.goto(origin);
       const result = await page.evaluate(async () => {
+        // Weaker than the old-vs-new comparison above and kept only for what it
+        // does prove: that a restated whole-string run collapses back to the
+        // layer default rather than becoming a second style.
         const module = await (0, eval)('import("/src/lib/text.ts")') as typeof import('./text');
         const base = { fontFamily: 'Arial', fontSize: 28, color: '#ffffff', align: 'left' as const, bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 14, y: 10 };
         const corpus: TextContent[] = [
           { ...base, content: 'Point text' },
-          { ...base, content: 'Point text', align: 'center' as const },
-          { ...base, content: 'Point text', align: 'right' as const },
-          { ...base, content: 'Tracked point text', letterSpacing: 2.5 },
-          { ...base, content: 'A bounded title that wraps', boxWidth: 120, boxHeight: 70, overflow: 'clip' as const },
           { ...base, content: 'A bounded title that wraps', boxWidth: 120, boxHeight: 40, overflow: 'auto-fit' as const, align: 'center' as const },
-          { ...base, content: 'A bounded title that wraps', boxWidth: 120, boxHeight: 70, overflow: 'visible' as const, align: 'right' as const },
-          { ...base, content: 'First paragraph\n\nThird paragraph', boxWidth: 150, boxHeight: 90, overflow: 'clip' as const, letterSpacing: 1 },
           { ...base, content: 'Bold italic sample', bold: true, italic: true, fontWeight: 650, fontStretch: 87 },
         ];
         return corpus.map((text, index) => {
-          // A run that restates every default field resolves to the layer style
-          // exactly, so the renderer must take the same uniform path and emit
-          // the same bytes. Anything else means the restructure changed the
-          // pre-CS3a raster.
           const restated = { ...text, runs: [{ start: 0, end: text.content.length, style: { fontFamily: text.fontFamily, fontSize: text.fontSize, color: text.color, bold: text.bold, italic: text.italic, letterSpacing: text.letterSpacing, ...(text.fontWeight === undefined ? {} : { fontWeight: text.fontWeight }), ...(text.fontStretch === undefined ? {} : { fontStretch: text.fontStretch }) } }] };
           const plain = module.renderTextToPixels(text, 200, 120);
           const withRun = module.renderTextToPixels(restated, 200, 120);
@@ -134,6 +184,35 @@ describe('browser text raster layout parity', () => {
       expect(result.columns.max).toBeGreaterThan(result.columns.min);
       expect(Math.abs(result.large - result.small)).toBeLessThanOrEqual(1);
       expect(result.large).toBeGreaterThan(result.uniform);
+    } finally { await browser.close(); }
+  });
+
+  it('keeps one vertical rhythm when only some lines of a layer are mixed', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage(); await page.goto(origin);
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text.ts")') as typeof import('./text');
+        const width = 300; const height = 200;
+        const text = { content: 'Hn\nHn', fontFamily: 'Arial', fontSize: 32, color: '#ffffff', align: 'left' as const, bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 10, y: 10 };
+        const lineTops = (pixels: Uint8Array) => {
+          const rows: number[] = [];
+          for (let y = 0; y < height; y += 1) { let hit = false; for (let x = 0; x < width; x += 1) if (pixels[(y * width + x) * 4 + 3]! > 0) { hit = true; break; } if (hit) rows.push(y); }
+          const tops: number[] = [];
+          for (const [index, row] of rows.entries()) if (index === 0 || row !== rows[index - 1]! + 1) tops.push(row);
+          return tops;
+        };
+        // A run that changes nothing but the COLOUR of one character on line 1.
+        // Routed per line, that alone dropped line 1 by fontSize / 8 relative to
+        // line 2 and broke the layer's rhythm.
+        const mixed = { ...text, runs: [{ start: 0, end: 1, style: { color: '#ff0044' } }] };
+        return { plain: lineTops(module.renderTextToPixels(text, width, height)), mixed: lineTops(module.renderTextToPixels(mixed, width, height)) };
+      });
+      expect(result.plain.length).toBe(2);
+      expect(result.mixed.length).toBe(2);
+      // 32px at lineHeight 1.25 → a 40px advance, on both lines, in both cases.
+      expect(result.plain[1]! - result.plain[0]!).toBe(40);
+      expect(result.mixed[1]! - result.mixed[0]!).toBe(40);
     } finally { await browser.close(); }
   });
 

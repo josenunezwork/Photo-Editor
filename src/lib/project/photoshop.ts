@@ -138,7 +138,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Groups', import: 'full', export: 'full', note: 'Nested order, visibility, opacity, collapse state, and pass-through/isolation blend mode.' },
   { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
-  { area: 'Text', import: 'partial', export: 'none', note: 'Character style runs import as editable per-character runs over one layer-level default, alongside the PSD raster preview. Paragraph style runs are still reduced to the first. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
+  { area: 'Text', import: 'partial', export: 'none', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, colour, weight, italic, stretch, and tracking; underline, strikethrough, baseline shift, caps, vertical scale, kerning, per-run leading, and stroke are dropped and reported as lossy. Paragraph style runs are still reduced to the first. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'none', export: 'none', note: 'Photoshop effects are reported, not silently approximated.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
@@ -922,6 +922,67 @@ function psdCharacterStyleFields(
 }
 
 /**
+ * The `TextStyle` keys `psdCharacterStyleFields` actually maps. ag-psd's
+ * `TextStyle` has far more than these; everything absent here is dropped, which
+ * is what `reportUnmappedRunStyles` exists to say out loud.
+ */
+const MAPPED_PSD_STYLE_KEYS: ReadonlySet<string> = new Set([
+  'font', 'fontSize', 'fauxBold', 'fauxItalic', 'fillColor', 'horizontalScale', 'tracking',
+]);
+
+/**
+ * ag-psd's reader hoists every attribute identical across all runs onto
+ * `text.style` and `delete`s it from each run (`deduplicateValues`, its
+ * `dist/text.js`). A three-run Inter headline therefore reports
+ * `text.style.font = Inter` and **no** `font` on any run. Reading `run.style`
+ * alone silently loses the family, the colour, and anything else the runs agree
+ * on — the importer would report Arial for a PSD that says Inter.
+ *
+ * So the effective style of a run is `{ ...text.style, ...run.style }`, and this
+ * is the only place that composition is spelled.
+ */
+function mergePsdRunStyle(base: PsdTextStyle | undefined, style: PsdTextStyle | undefined): PsdTextStyle {
+  return { ...(base ?? {}), ...(style ?? {}) };
+}
+
+/**
+ * Warns when character runs differ in an attribute the importer cannot carry.
+ *
+ * Only eight PSD character attributes map onto `TextRunStyle`; `underline`,
+ * `strikethrough`, `baselineShift`, `fontCaps`, `verticalScale`, `kerning`,
+ * `leading` and `strokeColor` among others are dropped. Runs that agree on such
+ * an attribute lose nothing the layer default did not already lose, so the
+ * signal is *divergence*: two runs that differ in an unmapped attribute import
+ * looking identical, and the user is entitled to know.
+ */
+function reportUnmappedRunStyles(
+  styleRuns: readonly { length: number; style: PsdTextStyle }[],
+  base: PsdTextStyle | undefined,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): void {
+  const merged = styleRuns.map((run) => mergePsdRunStyle(base, run.style) as Record<string, unknown>);
+  const keys = new Set<string>();
+
+  for (const style of merged) {
+    for (const key of Object.keys(style)) {
+      if (!MAPPED_PSD_STYLE_KEYS.has(key)) {
+        keys.add(key);
+      }
+    }
+  }
+
+  for (const key of keys) {
+    const first = JSON.stringify(merged[0]![key] ?? null);
+
+    if (merged.some((style) => JSON.stringify(style[key] ?? null) !== first)) {
+      addWarning(warnings, 'mixed-text-styles-approximated', 'Photoshop character runs differ in attributes this editor cannot represent (such as underline, baseline shift, or per-run leading); those differences were dropped and the imported bitmap remains the visual reference.', 'lossy', layer);
+      return;
+    }
+  }
+}
+
+/**
  * Walks ag-psd's sequential character style runs into `TextRun[]`, storing only
  * the fields that differ from the layer default. A PSD whose runs all resolve
  * to the default therefore imports with no `runs` key at all — byte-identical
@@ -929,6 +990,7 @@ function psdCharacterStyleFields(
  */
 function importTextStyleRuns(
   styleRuns: readonly { length: number; style: PsdTextStyle }[] | undefined,
+  hoisted: PsdTextStyle | undefined,
   content: string,
   base: PsdCharacterStyleFields,
   warnings: PhotoshopWarning[],
@@ -952,7 +1014,7 @@ function importTextStyleRuns(
       continue;
     }
 
-    const fields = psdCharacterStyleFields(run.style ?? {}, base.fontSize, warnings, layer);
+    const fields = psdCharacterStyleFields(mergePsdRunStyle(hoisted, run.style), base.fontSize, warnings, layer);
     const style: { -readonly [K in keyof TextRunStyle]: TextRunStyle[K] } = {};
 
     if (fields.fontFamily !== base.fontFamily) style.fontFamily = fields.fontFamily;
@@ -981,7 +1043,9 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
     throw new Error('Internal PSD text import invariant failed.');
   }
 
-  const style = text.styleRuns?.[0]?.style ?? text.style ?? {};
+  // The layer default is the first run resolved over the hoisted base, not the
+  // first run alone: ag-psd deletes from every run whatever all runs agree on.
+  const style = mergePsdRunStyle(text.style, text.styleRuns?.[0]?.style);
   const paragraph = text.paragraphStyleRuns?.[0]?.style ?? text.paragraphStyle;
   const base = psdCharacterStyleFields(style, Math.max(12, Math.round(layer.size.h / 3)), warnings, layer);
   const fontSize = base.fontSize;
@@ -992,7 +1056,11 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
   const align = importTextAlignment(paragraph?.justification);
   const content = text.text || '';
   const lineHeight = style.leading && style.leading > 0 ? style.leading / fontSize : 1.25;
-  const runs = importTextStyleRuns(text.styleRuns, content, base, warnings, layer);
+  const runs = importTextStyleRuns(text.styleRuns, text.style, content, base, warnings, layer);
+
+  if ((text.styleRuns?.length ?? 0) > 1) {
+    reportUnmappedRunStyles(text.styleRuns!, text.style, warnings, layer);
+  }
 
   if ((text.paragraphStyleRuns?.length ?? 0) > 1) {
     addWarning(warnings, 'mixed-text-styles-approximated', 'Mixed Photoshop paragraph runs were reduced to the first editable alignment; the imported bitmap remains the visual reference.', 'lossy', layer);
