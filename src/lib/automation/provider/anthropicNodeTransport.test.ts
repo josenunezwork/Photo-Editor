@@ -162,6 +162,36 @@ describe('anthropic request translation', () => {
     }))).toThrow('tool call history is malformed');
   });
 
+  /**
+   * Silent drops are repair by another name.
+   *
+   * The transport already refused a non-data image URL on the grounds that
+   * removing a visual part changes what the model was asked. Every other
+   * unrecognised item used to be skipped, so a transcript carrying an assistant
+   * text turn — or any item the internal wire grows later — reached the provider
+   * quietly shorter than the caller assembled it, and the caller had no way to
+   * see that its question had changed.
+   */
+  it.each([
+    ['an assistant text turn', { content: [{ text: 'Sure.', type: 'output_text' }], role: 'assistant' }],
+    ['a reasoning item', { type: 'reasoning', summary: [] }],
+    ['an item that is not a record', 'just a string'],
+    ['an unknown item type', { type: 'web_search_call', id: 'ws_1' }],
+  ])('refuses %s rather than dropping it', (_label, item) => {
+    expect(() => anthropicMessagesRequestBody(request({
+      input: [openAiAutomationUserInput('Warm the highlights'), item],
+    }))).toThrow('does not translate');
+  });
+
+  it('refuses an unrecognised user content part rather than dropping it', () => {
+    expect(() => anthropicMessagesRequestBody(request({
+      input: [{ content: [{ text: 'Hi', type: 'input_text' }, { type: 'input_file', file_id: 'f_1' }], role: 'user' }],
+    }))).toThrow('does not translate');
+    expect(() => anthropicMessagesRequestBody(request({
+      input: [{ content: ['not a part'], role: 'user' }],
+    }))).toThrow('does not translate');
+  });
+
   it('merges adjacent same-role parts and requires the transcript to open with a user turn', () => {
     const body = anthropicMessagesRequestBody(request({
       input: [openAiAutomationUserInput('First'), openAiAutomationUserInput('Second')],

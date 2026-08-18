@@ -86,15 +86,29 @@ export const PROVIDER_CASSETTE_MAX_RESPONSE_BYTES = 512 * 1024;
  * silently missed a second copy.
  *
  * Google API keys are `AIza` + 35 URL-safe characters; Anthropic keys are
- * `sk-ant-…`; OpenAI keys are `sk-…`. The `sk-` shapes need a literal hyphen
- * immediately after `sk`, which standard base64 (the alphabet every inline
- * image in these bodies uses) cannot produce — so an embedded screenshot cannot
- * trip them by accident.
+ * `sk-ant-…`; OpenAI keys are `sk-…`.
+ *
+ * The `sk-` shapes need two guards, and the second one was learned the hard way.
+ * A naive /sk-[0-9A-Za-z_-]{20,}/ also matches ordinary hyphenated English,
+ * because `-` is in its own character class: "risk-based-approach-for-the-brand"
+ * contains `sk-` followed by twenty-odd word and hyphen characters. That is not
+ * a hypothetical body — a design brief is exactly the kind of text that says
+ * "risk-averse" — and refusing to record it would be a real regression on the
+ * pre-existing recording path. So:
+ *
+ *   1. The `sk` must start a token (`^` or a non-word, non-hyphen character
+ *      before it), which alone kills every `…sk-` buried inside a word.
+ *   2. The tail must contain an unbroken run of 16+ alphanumerics. Real keys
+ *      are long base64url blobs and always have one; prose, which breaks every
+ *      few characters on a hyphen or a space, never does.
+ *
+ * Guard 2 also subsumes the old base64 argument: an inline image's alphabet
+ * cannot produce the literal hyphen after `sk` in the first place.
  */
 const CREDENTIAL_SENTINELS: readonly RegExp[] = Object.freeze([
   /AIza[0-9A-Za-z_-]{35}/u,
-  /sk-ant-[0-9A-Za-z_-]{8,}/u,
-  /sk-[0-9A-Za-z_-]{20,}/u,
+  /(?:^|[^0-9A-Za-z_-])sk-ant-[0-9A-Za-z_-]*[0-9A-Za-z]{16,}/u,
+  /(?:^|[^0-9A-Za-z_-])sk-[0-9A-Za-z_-]*[0-9A-Za-z]{16,}/u,
   /x-goog-api-key/iu,
   /x-api-key/iu,
 ]);

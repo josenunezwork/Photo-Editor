@@ -82,23 +82,63 @@ describe('contrast', () => {
     expect(metric(findings, 'apca-lightness-contrast', 'headline')?.severity).toBe('advisory');
   });
 
-  it('carries the strictest applicable target on the composition-wide minimum', () => {
+  /**
+   * The composition-wide finding must describe ONE element.
+   *
+   * It previously paired the minimum observed ratio with the strictest target
+   * across all elements, which lets the two numbers come from different pieces
+   * of text: a large headline at 454 reported against a body element's 450
+   * threshold. Here that happened to read as a pass; with a large element at
+   * 320 it reads as `pass` next to a window showing a 130bp shortfall — a
+   * finding that contradicts its own verdict. Both numbers now come from the
+   * element with the smallest margin against the target IT was held to, and the
+   * finding is grounded on that element's id.
+   */
+  it('reports one element whole on the composition-wide minimum', () => {
+    const subFrame = frame(1_000, 5_000, 8_000, 2_000);
     const spec = buildDesignSpecV2({
       elements: [
         textElement('headline', HEADLINE_FRAME),
-        textElement('sub', frame(1_000, 5_000, 8_000, 2_000), { runs: [textRun({ step: 'body' })] }),
+        textElement('sub', subFrame, { runs: [textRun({ step: 'body' })] }),
       ],
       rationale: { direction: 'Display over body', hierarchy: ['headline', 'sub'], risks: [] },
     });
     const fixture = createRenderFixtureV1(200, 200, '#ffffff');
+    // Large display type, grey on white: 4.54:1 against ITS target of 3:1.
     fixture.paintFrameRows(HEADLINE_FRAME, '#767676', 10);
-    fixture.paintFrameRows(frame(1_000, 5_000, 8_000, 2_000), '#000000', 10);
+    // Body copy, black on white: 21:1 against its target of 4.5:1.
+    fixture.paintFrameRows(subFrame, '#000000', 10);
     const findings = evaluate('contrast', spec, fixture.sample());
-    // One large element (target 300) and one body element (target 450): the
-    // composition is held to 450, and the minimum is the 454 of the grey pair.
-    expect(metric(findings, 'min-text-contrast')).toMatchObject({
-      observedBp: 454, targetLoBp: 450, severity: 'pass',
+
+    const composite = metric(findings, 'min-text-contrast', 'headline');
+    // The headline has the smaller margin (154bp vs 1650bp), so it is the
+    // subject — reported against 300, the threshold large type actually has.
+    expect(composite).toMatchObject({ observedBp: 454, targetLoBp: 300, severity: 'pass' });
+    // The invariant the old shape could break: a `pass` never shows a shortfall.
+    expect(composite!.observedBp).toBeGreaterThanOrEqual(composite!.targetLoBp!);
+    // And it matches the per-element finding for that same element exactly.
+    expect(metric(findings, 'wcag-contrast-ratio', 'headline')).toMatchObject({
+      observedBp: composite!.observedBp, targetLoBp: composite!.targetLoBp,
     });
+  });
+
+  it('makes the worst element the subject even when another is held to more', () => {
+    const subFrame = frame(1_000, 5_000, 8_000, 2_000);
+    const spec = buildDesignSpecV2({
+      elements: [
+        textElement('headline', HEADLINE_FRAME),
+        textElement('sub', subFrame, { runs: [textRun({ step: 'body' })] }),
+      ],
+      rationale: { direction: 'Display over body', hierarchy: ['headline', 'sub'], risks: [] },
+    });
+    const fixture = createRenderFixtureV1(200, 200, '#ffffff');
+    // Large type that only just clears its own 3:1 bar.
+    fixture.paintFrameRows(HEADLINE_FRAME, '#949494', 10);
+    fixture.paintFrameRows(subFrame, '#000000', 10);
+    const findings = evaluate('contrast', spec, fixture.sample());
+    const composite = findings.find((finding) => finding.metric === 'min-text-contrast');
+    expect(composite?.elementId).toBe('headline');
+    expect(composite!.observedBp).toBeGreaterThanOrEqual(composite!.targetLoBp!);
   });
 
   it('measures nothing for a frame it cannot separate into ink and ground', () => {
@@ -204,6 +244,38 @@ describe('image-subject-conflict', () => {
       'text-over-subject-area', 'headline',
     );
     expect(finding).toMatchObject({ observedBp: 0, severity: 'pass' });
+  });
+
+  /**
+   * The sliver case, and the reason this evaluator measures exact geometry
+   * rather than coverage cells.
+   *
+   * The text frame overlaps the photograph by 10 permille — a tenth of one
+   * cell of the 1%-resolution coverage grid. The grid saw nothing, the finding
+   * rounded to zero, and zero was reported as `pass`: text sitting on an image
+   * graded as "no conflict" because the instrument could not resolve it. A
+   * `pass` must mean "we looked and it is clear", never "we could not see it".
+   */
+  it('does not report a sub-cell overlap as no overlap', () => {
+    const spec = buildDesignSpecV2({
+      elements: [
+        imageElement('photo', frame(0, 0, 10_000, 4_000)),
+        // Starts 10 permille above the photograph's bottom edge: real overlap,
+        // far below what a 100x100 coverage grid can resolve.
+        textElement('headline', frame(1_000, 3_990, 8_000, 2_000)),
+      ],
+      rationale: { direction: 'Type kissing the photograph', hierarchy: ['headline'], risks: [] },
+    });
+    const fixture = createRenderFixtureV1(200, 200, '#ffffff');
+    fixture.paintFrameBands(frame(0, 0, 10_000, 4_000), '#000000', '#ffffff', 16);
+    const finding = metric(
+      evaluate('image-subject-conflict', spec, fixture.sample()),
+      'text-over-subject-area', 'headline',
+    );
+    // The quantity may honestly round to a very small number; the VERDICT may
+    // not say the text is clear of the image, because it is not.
+    expect(finding?.severity).not.toBe('pass');
+    expect(finding?.observedBp).toBeLessThan(100);
   });
 });
 

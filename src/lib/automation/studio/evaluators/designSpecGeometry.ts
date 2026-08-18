@@ -158,3 +158,34 @@ export function designFrameIntersectionV1(a: DesignFrameV2, b: DesignFrameV2): D
   if (right <= x || bottom <= y) return null;
   return Object.freeze({ x, y, width: right - x, height: bottom - y });
 }
+
+/**
+ * Exact union area of axis-aligned permille rectangles, in permille squared.
+ *
+ * The coverage grid these evaluators use elsewhere quantises to 1% cells, which
+ * is fine for "roughly how much of the canvas" questions and wrong for "is
+ * there any overlap at all": a text frame sitting on a narrow image produces a
+ * real intersection that rounds to zero cells, and a zero there reads as "no
+ * conflict" when the truth is "we could not see it". Frames are integers, so
+ * the exact answer is available for the asking — coordinate-compress the edges
+ * and sum the covered sub-rectangles. Rect counts here are bounded by the
+ * spec's 32-element cap, so the quadratic sweep is trivially small.
+ */
+export function designExactUnionAreaV1(rects: readonly DesignFrameV2[]): number {
+  if (rects.length === 0) return 0;
+  const xs = [...new Set(rects.flatMap((rect) => [rect.x, rect.x + rect.width]))].sort((a, b) => a - b);
+  const ys = [...new Set(rects.flatMap((rect) => [rect.y, rect.y + rect.height]))].sort((a, b) => a - b);
+  let area = 0;
+  for (let i = 0; i + 1 < xs.length; i += 1) {
+    const x0 = xs[i]!;
+    const x1 = xs[i + 1]!;
+    for (let j = 0; j + 1 < ys.length; j += 1) {
+      const y0 = ys[j]!;
+      const y1 = ys[j + 1]!;
+      const covered = rects.some((rect) => rect.x <= x0 && x1 <= rect.x + rect.width
+        && rect.y <= y0 && y1 <= rect.y + rect.height);
+      if (covered) area += (x1 - x0) * (y1 - y0);
+    }
+  }
+  return area;
+}

@@ -194,4 +194,26 @@ describe('provider cassette codec', () => {
     await expect(recordProviderCassetteV1(exchange({ requestBody: inlineImage })))
       .resolves.toMatchObject({ transport: 'generate-content' });
   });
+
+  /**
+   * The regression the sentinel's first shape actually caused. `-` is inside the
+   * key character class, so /sk-[0-9A-Za-z_-]{20,}/ matches ordinary hyphenated
+   * English the moment a word ending in "sk" is followed by enough hyphenated
+   * words — and a design brief is precisely the body that says "risk-averse".
+   * These are the exchanges the Designer Team council has to be able to record.
+   */
+  it.each([
+    ['a hyphenated design brief', '{"goal":"a risk-averse-but-confident-brand-identity for a client"}'],
+    ['a compound noun run', '{"note":"desk-side-support-team-hand-off-checklist-for-the-week"}'],
+    ['a hyphenated sentence', '{"copy":"Ask-first, then task-oriented-follow-up-with-the-design-team"}'],
+  ])('records %s instead of mistaking it for a credential', async (_label, requestBody) => {
+    await expect(recordProviderCassetteV1(exchange({ requestBody })))
+      .resolves.toMatchObject({ transport: 'generate-content' });
+  });
+
+  it('still refuses a real key that begins a token mid-body', async () => {
+    const body = '{"note":"use ' + 'sk-' + 'A1b2C3d4E5f6G7h8i9J0' + ' now"}';
+    await expect(recordProviderCassetteV1(exchange({ requestBody: body })))
+      .rejects.toMatchObject({ code: 'cassette-redaction-refused' });
+  });
 });

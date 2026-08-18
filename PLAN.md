@@ -7950,3 +7950,133 @@ Spec: `.codex/dt0-foundation.md`. Pins every shared surface the eight lanes code
 **Verified:** `tsc --noEmit` clean · new suites **72 passed** (35 grammar, 20 evaluator port, 17
 reference facts) · `chunk-policy` 19 · `check-bundle-budget` 54 · full battery and bundle gate below.
 The V2 grammar has **no production importer** — inert by design until DT1.
+
+### DT1–DT5 — wave one ✅ (2026-08-18)
+
+Four lanes built in parallel isolated worktrees, each spec-first with the full gate battery run
+in-lane, then each put through an **adversarial verifier** whose only job was to falsify the lane's
+own report. All four came back `sound-with-defects`; none overclaimed outright. The verifiers
+falsified **12 claims** and evidenced **10 defects** (3 major, 7 minor), every one of which was
+fixed on the integration branch before this reached `main`, each with a regression test.
+
+**The adversarial pass earned its cost.** Two of the three majors were the same failure this whole
+program exists to delete — *a number that reports success about something visibly broken* — and both
+would have shipped as "measured".
+
+#### DT1 — Design Spec V2 compiler and renderer (`dt1-design-grammar`)
+
+A `DesignCandidateSpecV2` now becomes real editor layers. `compileDesignCandidateV2` produces a
+bounded, validated materialization plan with 17 closed refusal codes, each carrying the element id
+it is about; every colour, font and line of copy is resolved against *this* context or the whole
+compile is refused. `prepareDesignCandidateV2` builds the stack in authored z-order: a **background
+layer** (V1 has none, which is why every V1 preset needed a full-bleed photograph), cover/contain
+images with a focal-aware crop, shapes as live editable `VectorContent` with corner radii, gradient
+and solid fills and strokes, text as real `TextContent` with ADR 0039 per-run styling driven by a
+genuine type scale, and the treatment as a document-wide adjustment layer. Each text element returns
+a typed `DesignTextRenderV2` record — the measured line boxes DT3's typography evaluators are
+blocked on. `distinctnessV2` generalises V1's A1–A3 from "one rect per role" to "the union of the
+rects of a kind" and adds type-scale, palette and element-count distance, importing V1's threshold
+object so the gate is provably no weaker.
+
+Defects found and fixed:
+- **major** `compilerV2.ts` sized the `maxLines` box with `Math.round`. The renderer fits whole line
+  boxes by floor division, so a box a fraction of a pixel short of N line boxes holds N−1: "at most
+  3 lines" painted 2 and reported the missing line as a clip the author never asked for. Now
+  `Math.ceil`, with the frame clamp still the hard bound.
+- **major** `prepareV2.ts` reported the element **frame** as the text's box and measured overflow
+  against it rather than against the box the text was laid out and clipped to. `overflowYPx` read
+  0 px while lines were being dropped — a number saying "it fits" about text that does not, fed
+  straight to DT3's copy-fit evaluator. Now both come from the layout box.
+
+Both regression tests were checked by reverting each fix **independently** and confirming the
+matching test fails — reverting both together masked the first, which is exactly how a
+self-fulfilling test hides.
+
+#### DT3 — Design evaluators (`dt3-design-evaluators`)
+
+The four hard-coded `pass` results are gone. Shipped and registered: contrast (WCAG 2.2 SC 1.4.3
+ratio **and** APCA Lc, measured against the actual rendered pixels behind each text frame, via Otsu
+ink/ground separation), layout-alignment, spacing-rhythm, grid-conformance, safe-area (replacing the
+5 % inset), brand-palette (CIEDE2000, reusing the shipped `agentColorDifference`), hierarchy,
+colour-vision, small-size-legibility, image-subject-conflict. `typography` and `copy-fit` stay
+**pending on purpose** with a written reason pointing at DT1's render record — synthesising them
+from `maxLines` would be a guess wearing a number.
+
+Defects found and fixed:
+- The composition-wide `min-text-contrast` finding paired the **minimum observed ratio** with the
+  **strictest target across elements**, so the two numbers could describe different pieces of text —
+  producing a finding marked `pass` whose own window showed a shortfall. It now reports the element
+  with the smallest margin against the target *it* was held to, grounded on that element's id.
+- `image-subject-conflict` measured overlap on a 1 %-resolution coverage grid, so a real overlap
+  narrower than one cell rounded to zero and was reported as `pass` — a pass that means "we did not
+  look", the precise failure the lane exists to delete. Overlap is now exact geometry
+  (`designExactUnionAreaV1`, coordinate-compressed union), and severity keys off whether overlap
+  *exists*, not off the rounded number.
+- The pending-table comment claimed a compile-time guarantee in both directions. Only one direction
+  is the compiler's; the other is a runtime parity test. The comment now says which is which.
+
+#### DT4 — Brand kit, reference facts and taste memory (`dt4-brand-memory`)
+
+`studioStorageIntegrity.ts` finally has a test file — ADR 0042 made wiring it conditional on exactly
+that, since its sign/verify path had never had an assertion run against it. A `BrandKit` grammar with
+index-addressable colour and font slots (because `DesignColorSourceV2` names `{source:'brand',
+index}`), producing `BrandKitFactsV1` for the evaluators. `computeReferenceFactsV1` derives a
+deterministic ranked palette, luminance percentiles, contrast class, warmth and chroma from pixels
+locally, satisfying DT0's parser. Kits, reference facts and taste events persist with integrity tags;
+taste memory records which bounded option won and summarises into closed preference facts.
+
+Defects found and fixed:
+- **major** The taste-event cap counted **expired** rows and nothing ever pruned them. Every reader
+  filters expired events, so once 128 choices were recorded the store was simultaneously full and
+  empty: `recordTasteEvent` returned `quota-exceeded` forever while `listTasteEvents` returned
+  nothing — and the symptom, "no preferences learned", is invisible. Expiry is now enforced by the
+  writer that owns the cap, pruning inside the same transaction that counts, for both the
+  IndexedDB and the no-IndexedDB paths. A store with no retention window is never pruned.
+- `meanChromaBp` is an upper-trimmed mean (a deliberate, correct choice — a plain mean legitimately
+  exceeds its own p95 on a near-monochrome image with one saturated accent, and clamping would be
+  repair). But DT0's model-facing legend described a plain mean, so a council prompt could be told a
+  reference is desaturated when it is not. The legend and the rendered description now name it.
+- A test called "keeps durable assets when the session that used them is deleted" never created or
+  deleted a session — it asserted that acquiring a capability for a session that never existed
+  returns null, which is true and proves nothing. It now creates a real session, deletes it, and
+  checks the durable rows survive.
+
+#### DT5 — Provider layer and Anthropic (`dt5-providers`)
+
+An Anthropic Messages transport translating the internal Responses-shaped wire both ways (system,
+messages, tools, `tool_use`/`tool_result`, stop reasons, usage, images), `AutomationProvider`
+extended to three vendors with mismatch refusals, a council-shaped parallel dispatch with per-call
+budgets and honest partial success, structured-output enforcement that refuses rather than coerces,
+and cassette coverage for all three vendors. **Scoped out deliberately:** the hosted Supabase proxy
+and the vendored hosted core (they need a deno toolchain and an ADR 0029 amendment).
+
+Defects found and fixed:
+- **major** The new credential sentinel `/sk-[0-9A-Za-z_-]{20,}/` false-positived on ordinary
+  hyphenated English, because `-` is inside its own character class: `"risk-averse-but-confident-
+  brand-identity"` contains `sk-` followed by twenty-odd word and hyphen characters. That refused to
+  record legitimate exchanges carrying a design brief — a regression on the **pre-existing** Gemini
+  recording path, and design briefs are exactly the bodies the council must record. The sentinel now
+  requires the `sk` to start a token and the tail to contain an unbroken 16+ alphanumeric run, which
+  prose never has.
+- `anthropicMessages` silently dropped unrecognised transcript items and content parts, sending a
+  quietly different question than the caller assembled — while the same function refused a non-data
+  image URL on exactly the grounds that dropping a part is "repair by another name". Every arm now
+  refuses.
+
+**Verifier claims that were themselves wrong, checked rather than accepted:** DT4's verifier reported
+a full-suite failure in `scripts/ai-treatment-run.test.ts` (a Playwright 180 s timeout in a file the
+diff does not touch). It did **not** reproduce on the merged tree across two full runs. It was
+contention from eight agents sharing one machine, not a defect — recorded here so a future reader
+does not go hunting for it.
+
+**Verified on the merged tree:** `tsc --noEmit` clean · Vitest **9,959 passed / 3 skipped across 783
+files** (+358 since DT0) · `docs:check` (85 Markdown files) · `automation:artifacts:check` ·
+`agent:parity:check` (416 decisions · 198 Agent Run · 135 reviewed-local · 83 manual-only) ·
+`ui:contract:check` (7 rules) · `hosted:check` (19 artifacts) · `privacy:inspect:dist` ·
+production build · **bundle gate green**: entry 293.00 / 340, boot 508.20 / 520, install-precached
+1090.21 / 1115, on-demand Agent Run 271.91 / 300, non-Agent on-demand 213.36 / 220 kB gzip. No fence
+was touched; the five reserved `design-*-lazy` roots emit nothing yet because every module in these
+four lanes is still inert by design.
+
+**Still inert:** nothing in the UI imports the V2 grammar, the compiler, the evaluators, the brand
+store or the Anthropic transport. Wiring is DT2 (council), DT6 (substrate), DT7 (delivery).

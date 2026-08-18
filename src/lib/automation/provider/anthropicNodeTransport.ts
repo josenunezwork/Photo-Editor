@@ -48,6 +48,8 @@ const ANTHROPIC_REQUEST_TEXT_ERROR = 'Anthropic text input must be a non-empty s
 const ANTHROPIC_REQUEST_TOOL_CALL_ERROR = 'Anthropic tool call history is malformed.';
 const ANTHROPIC_REQUEST_TOOL_RESULT_ERROR = 'Anthropic tool result does not match a prior tool call.';
 const ANTHROPIC_REQUEST_TRANSCRIPT_ERROR = 'Anthropic requests must begin with a user message.';
+const ANTHROPIC_REQUEST_ITEM_ERROR = 'Anthropic transcript carries an item this transport does not translate.';
+const ANTHROPIC_REQUEST_PART_ERROR = 'Anthropic user content carries a part this transport does not translate.';
 const ANTHROPIC_REQUEST_BUDGET_ERROR = 'Anthropic max_tokens must be a positive bounded integer.';
 const ANTHROPIC_REQUEST_TOOL_CHOICE_ERROR = 'Anthropic tool choice “required” needs at least one declared tool.';
 const ANTHROPIC_REQUEST_OUTPUT_FORMAT_ERROR = 'Anthropic requests carry either declared tools or a JSON output format, never both.';
@@ -258,15 +260,23 @@ function anthropicMessages(request: OpenAiResponsesRequest): AnthropicRequestMes
     messages.push({ content: [...content], role });
   };
 
+  // Every item must translate or the request is refused.
+  //
+  // Skipping an item this transport does not recognise sends a transcript that
+  // is quietly different from the one the caller assembled — the model answers
+  // a question nobody asked, and the caller has no way to tell. That is repair
+  // by another name, and this file already refuses a non-data image URL for
+  // exactly the same reason; the discipline has to apply to every arm, not just
+  // the visible one.
   for (const item of request.input) {
     const input = record(item);
-    if (!input) continue;
+    if (!input) throw new Error(ANTHROPIC_REQUEST_ITEM_ERROR);
 
     if (input.role === 'user' && Array.isArray(input.content)) {
       const content: AnthropicRequestContent[] = [];
       for (const value of input.content) {
         const part = record(value);
-        if (!part) continue;
+        if (!part) throw new Error(ANTHROPIC_REQUEST_PART_ERROR);
         if (part.type === 'input_text') {
           if (typeof part.text !== 'string' || part.text.trim().length === 0) {
             throw new Error(ANTHROPIC_REQUEST_TEXT_ERROR);
@@ -276,7 +286,9 @@ function anthropicMessages(request: OpenAiResponsesRequest): AnthropicRequestMes
         }
         if (part.type === 'input_image') {
           content.push(anthropicImagePart(part.image_url));
+          continue;
         }
+        throw new Error(ANTHROPIC_REQUEST_PART_ERROR);
       }
       push('user', content);
       continue;
@@ -303,7 +315,13 @@ function anthropicMessages(request: OpenAiResponsesRequest): AnthropicRequestMes
         throw new Error(ANTHROPIC_REQUEST_TOOL_RESULT_ERROR);
       }
       push('user', [{ content: input.output, tool_use_id: callId, type: 'tool_result' }]);
+      continue;
     }
+
+    // An assistant text turn, a reasoning item, or anything else the internal
+    // wire grows later: refused loudly rather than dropped silently, so the
+    // gap shows up as a failing request instead of a subtly wrong answer.
+    throw new Error(ANTHROPIC_REQUEST_ITEM_ERROR);
   }
 
   if (messages.length === 0 || messages[0].role !== 'user') {

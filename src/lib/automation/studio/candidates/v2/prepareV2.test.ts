@@ -101,6 +101,86 @@ async function prepared(spec: unknown = fixtureDesignSpecV2()): Promise<Prepared
   return result.prepared;
 }
 
+/**
+ * The two defects an adversarial read of this lane found, pinned so they cannot
+ * come back. Both were the same class of failure: a number that reported
+ * success about text that was visibly being dropped. DT3's copy-fit evaluator
+ * consumes exactly these fields, so a lying record here becomes a lying
+ * "measured" verdict downstream.
+ */
+/** The fixture is deliberately untyped data; this is the one typed view of it. */
+type FixtureTextElementV2 = {
+  kind: 'text'; id: string; maxLines: number | null; wrap: string;
+  frame: { x: number; y: number; width: number; height: number };
+  runs: Array<Record<string, unknown>>;
+};
+function fixtureTextElement(spec: Record<string, unknown>): FixtureTextElementV2 {
+  const elements = spec.elements as Array<Record<string, unknown>>;
+  const found = elements.find((element) => element.kind === 'text') as FixtureTextElementV2 | undefined;
+  if (!found) throw new Error('fixture must carry a text element');
+  return found;
+}
+
+describe('Design Spec V2 measured text record', () => {
+  /**
+   * The compiler's box, tested through the PLAN rather than the render record,
+   * so this assertion cannot be rescued by the record reporting something else.
+   *
+   * The fixture canvas is 128x160, so the `display` step (1200pm of the 128px
+   * min edge, 1.05 leading) gives a 16.128px line box. Three of those is
+   * 48.384px: `Math.round` yields 48, one line box short once the renderer
+   * floor-divides, so "at most 3 lines" paints 2 and calls the third a clip.
+   * `Math.ceil` yields 49, which holds all three.
+   */
+  it('gives a maxLines element room for every line it allows', async () => {
+    const spec = fixtureDesignSpecV2();
+    const text = fixtureTextElement(spec);
+    text.maxLines = 3;
+    text.wrap = 'box';
+    // A frame tall enough that the frame clamp is not what decides the box. The
+    // clamp is correct behaviour — an authored frame is a hard bound — so it has
+    // to be out of the way for this to be about rounding rather than clamping.
+    text.frame = { ...text.frame, y: 0, height: 4_000 };
+
+    const plan = await planFor(spec);
+    const planned = plan.elements.find((element) => element.kind === 'text' && element.id === text.id);
+    if (!planned || planned.kind !== 'text') throw new Error('expected the text element to compile');
+    const lineBoxPx = planned.fontSizePx * planned.lineHeight;
+    // Guard the guard: if the line box were a whole number, rounding and
+    // ceiling would agree and this test would prove nothing.
+    expect(lineBoxPx % 1).toBeGreaterThan(0);
+    expect(planned.boxHeightPx).not.toBeNull();
+    expect(planned.boxHeightPx!).toBeGreaterThanOrEqual(3 * lineBoxPx);
+    expect(Math.floor(planned.boxHeightPx! / lineBoxPx)).toBe(3);
+  });
+
+  /**
+   * The record must describe the box the text was laid out and clipped to. For
+   * a `maxLines` element that box is SHORTER than the authored frame — one line
+   * box of 16.128px inside a 28.8px frame — and reporting the frame made
+   * `overflowYPx` read 0 while lines were being dropped.
+   */
+  it('reports the layout box, not the frame, and measures overflow against it', async () => {
+    const spec = fixtureDesignSpecV2();
+    const text = fixtureTextElement(spec);
+    text.maxLines = 1;
+    text.wrap = 'box';
+    text.runs = [{ ...text.runs[0]!, textSource: 'authored', authoredText: 'x'.repeat(240) }];
+
+    const value = await prepared(spec);
+    const record = value.textRenders.find((entry) => entry.elementId === text.id);
+    expect(record).toBeDefined();
+    // Clipping is happening...
+    expect(record!.clippedLineCount).toBeGreaterThan(0);
+    expect(record!.overflow).toBe(true);
+    // ...so the reported box must be the one-line box the lines were fitted
+    // into, not the taller frame that would make the overflow look smaller.
+    expect(record!.boxHeightPx).toBeLessThanOrEqual(Math.ceil(record!.lineHeightPx));
+    expect(record!.overflowYPx).toBe(record!.measuredHeightPx - record!.boxHeightPx);
+    expect(record!.overflowYPx).toBeGreaterThan(0);
+  });
+});
+
 describe('Design Spec V2 preparation', () => {
   it('builds the whole stack bottom to top, with a ground under it', async () => {
     const value = await prepared();
