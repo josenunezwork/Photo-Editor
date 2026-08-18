@@ -160,7 +160,7 @@ import {
   agentRunBudgetForProposalV1,
   waitForAgentRunDispatchSlot,
 } from "@/lib/automation/agent/agentRunBudget";
-import { sha256Blob } from "@/lib/automation/core/index";
+import { denseList, sha256Blob } from "@/lib/automation/core/index";
 import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
 import {
   AGENT_RUN_RECEIPT_FILENAME,
@@ -2277,10 +2277,7 @@ export function AgentRunWorkspace({
         proposal.tool === "gimpshop.inspect_rect"
           ? {
               metrics: Array.isArray(rawInspectionMetrics)
-                ? Array.from(
-                    { length: rawInspectionMetrics.length },
-                    (_, index) => rawInspectionMetrics[index],
-                  )
+                ? denseList(rawInspectionMetrics)
                 : rawInspectionMetrics,
               scope: proposal.args.scope,
               ...(proposal.tool === "gimpshop.inspect_rect"
@@ -3740,7 +3737,12 @@ export function AgentRunWorkspace({
               // directions. A local shipped preset takes precedence over its
               // local side-channel row; provider plans receive empty rows so
               // the card never attributes harness-authored copy to Gemini.
-              response.proposal.steps.map((_, index) =>
+              // `inertWire`/`agentCompanionWire` hand every provider array back
+              // with a null prototype, so `steps.map` is `undefined` on a real
+              // hosted or companion turn even though `tsc` sees `readonly
+              // AgentPlanStepV1[]`. Only the local planner's own envelope keeps
+              // Array.prototype, which is why the fixtures hid this.
+              denseList(response.proposal.steps).map((_, index) =>
                 runSourceRef.current === "local-planner"
                   ? presetAdmission.resolutions[index]?.expectationTemplate ??
                     localPlanPredictionRows[index] ?? []

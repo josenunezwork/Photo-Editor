@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUTOMATION_CORE_BUDGETS, AutomationCoreValidationError, canonicalStableJson, digestCanonicalJson, readDenseDataArray, readExactDataRecord, sha256Bytes, sha256Text } from './index';
+import { AUTOMATION_CORE_BUDGETS, AutomationCoreValidationError, canonicalStableJson, denseList, digestCanonicalJson, readDenseDataArray, readExactDataRecord, sha256Bytes, sha256Text } from './index';
 
 describe('automation core exact data readers', () => {
   it('returns detached frozen descriptor data and rejects hostile shapes', () => {
@@ -21,6 +21,28 @@ describe('automation core exact data readers', () => {
     const hostile = ['one'];
     Object.setPrototypeOf(hostile, { poisoned: true });
     expect(readDenseDataArray(hostile, 2)).toBeNull();
+  });
+
+  it('copies a detached dense array back onto Array.prototype without touching the source', () => {
+    const detached = ['one', 'two'];
+    Object.setPrototypeOf(detached, null);
+    // The precondition this helper exists for: instance methods and iteration
+    // are genuinely absent, so a consumer that reaches for one throws.
+    expect((detached as { map?: unknown }).map).toBeUndefined();
+    expect(() => [...(detached as unknown as Iterable<string>)]).toThrow(TypeError);
+
+    const copied = denseList(detached);
+    expect(copied).toEqual(['one', 'two']);
+    expect(Object.getPrototypeOf(copied)).toBe(Array.prototype);
+    expect(copied.map((value) => value.toUpperCase())).toEqual(['ONE', 'TWO']);
+    // A copy, not a re-prototyped alias: the producer's defence stays intact.
+    expect(copied).not.toBe(detached as unknown as readonly string[]);
+    expect(Object.getPrototypeOf(detached)).toBeNull();
+
+    // Ordinary arrays pass straight through, so call sites need no branch.
+    const ordinary = ['a', 'b'];
+    expect(denseList(ordinary)).toEqual(ordinary);
+    expect(denseList(ordinary)).not.toBe(ordinary);
   });
 });
 

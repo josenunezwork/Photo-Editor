@@ -21,6 +21,7 @@
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { detachWireArrays } from "@/test/agentWireFixture";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -106,7 +107,7 @@ function responseFor(
     basedOnObservationDigest: request.observation.observationDigest,
     model: "gemini-3.6-flash",
     profile: "interactive-s",
-    proposal,
+    proposal: detachWireArrays(proposal),
     runId: request.runId,
     turn: request.turn,
     version: "agent-run-v1",

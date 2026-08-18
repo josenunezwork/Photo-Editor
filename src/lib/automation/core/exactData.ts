@@ -43,6 +43,26 @@ export function readExactDataRecord(value: unknown, shape: ExactDataRecordShape)
   } catch { return null; }
 }
 
+/**
+ * Copies an already-validated dense array into an ordinary, iterable one.
+ *
+ * Several automation producers deliberately hand out `Object.setPrototypeOf(_,
+ * null)` arrays as a prototype-pollution defence (`studio/evidence.ts`, the
+ * provider transports' `inertWire`, the V2/V3 procedure IR). On those values
+ * `.map`, `.filter`, spread and `for…of` are all `undefined` — a consumer that
+ * reaches for one throws `TypeError` at runtime while `tsc` sees a plain
+ * `readonly T[]` and stays silent. Rendering an evidence manifest that way took
+ * the whole editor to its error boundary once already.
+ *
+ * `Array.from` is the fix rather than a spread because it falls back to the
+ * array-like (length + index) path exactly when `@@iterator` is missing, which
+ * is the detached case. Use this at the consumer, never by re-attaching
+ * `Array.prototype` to the producer's value.
+ */
+export function denseList<T>(values: readonly T[]): readonly T[] {
+  return Array.from(values);
+}
+
 /** Wave-0 fail-closed placeholder for bounded, dense array validation. */
 export function readDenseDataArray(value: unknown, maxLength: number): readonly unknown[] | null {
   try {
