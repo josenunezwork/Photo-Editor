@@ -1,0 +1,723 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { CreativeStudioSelectedIntentV1 } from '@/app/creativeStudioArtifactController';
+import type { DocumentResourceResidencyWitnessV1, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
+import type { StudioDigest, StudioReceiptV1, CreativeStudioSessionV1 } from '@/lib/automation/studio/contracts';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { useCreativeStudioLayoutStore } from '@/lib/creativeStudioLayout';
+import { estimateDocumentRetainedBytes, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES } from '@/lib/documentTabs';
+import { createDocument, type Document as EditorDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore, type DocumentTransitionToken } from '@/state/editorStore';
+
+const host = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  claim: vi.fn(),
+  seal: vi.fn(),
+  complete: vi.fn(),
+  release: vi.fn(),
+}));
+
+vi.mock('./creativeStudioCanvasArtifactHost', () => ({
+  prepareCreativeStudioCanvasPublicationV1: host.prepare,
+  claimCreativeStudioCanvasPublicationV1: host.claim,
+  sealCreativeStudioCanvasPublicationV1: host.seal,
+  completeCreativeStudioCanvasPublicationV1: host.complete,
+  releaseCreativeStudioCanvasPublicationV1: host.release,
+}));
+
+import { publishCreativeStudioCanvasSelectionV1 } from './creativeStudioCanvasPublication';
+import type { ClaimedCreativeStudioCanvasPublicationV1, CreativeStudioCanvasEnvironmentV1 } from './creativeStudioCanvasArtifactHost';
+
+const digest = (value: string): StudioDigest => value.repeat(64) as StudioDigest;
+const intent = Object.freeze(Object.create(null)) as CreativeStudioSelectedIntentV1;
+const capability = Object.freeze(Object.create(null));
+
+function fixture() {
+  const source = createDocument({ id: 'source-document', name: 'Source', width: 1, height: 1, layers: [], layoutFrames: [] });
+  useEditorStore.getState().setDocument(source, { dirty: true });
+  const resourceBridge = Object.freeze({ bridge: true });
+  useEditorStore.getState().setResourceBridge(resourceBridge as never);
+  const sourceSession = useEditorStore.getState().captureDocumentSession();
+  useDocumentTabsStore.setState({
+    tabs: [{ id: 'source-tab', title: 'Source', kind: 'document', dirty: true, memoryBytes: 0, session: sourceSession }],
+    activeTabId: 'source-tab',
+    busy: false,
+    transitioning: false,
+    automationLease: null,
+    automationIsolation: null,
+    savedDocumentByTabId: new Map(),
+  });
+
+  const first = createRasterLayer({ id: 'studio-runtime-a-image', name: 'Image', width: 1, height: 1 });
+  const second = createRasterLayer({ id: 'studio-runtime-a-body', name: 'Body', width: 1, height: 1 });
+  const document = createDocument({
+    id: 'studio-document-a',
+    name: 'Creative Studio Composition',
+    width: 1,
+    height: 1,
+    layers: [first, second],
+    activeLayerId: second.id,
+    layoutFrames: [],
+  });
+  const resident = new Map<string, Readonly<{ width: number; height: number }>>();
+  let failInstallAt = Number.POSITIVE_INFINITY;
+  let candidateResourceDrift = false;
+  let installs = 0;
+  const compositor = {
+    captureCompositeSample: vi.fn(),
+    captureDocumentResourceWitness: vi.fn(() => Object.freeze(Object.create(null)) as DocumentResourceResidencyWitnessV1),
+    captureLayerResourceWitness: vi.fn((id: string) => resident.has(id)
+      ? Object.freeze({ id }) as unknown as LayerResourceResidencyWitnessV1
+      : null),
+    disposeLayerResource: vi.fn((id: string) => { resident.delete(id); }),
+    documentResourceWitnessMatches: vi.fn(() => true),
+    installLayerPixelsChecked: vi.fn((layer: typeof first, width: number, height: number) => {
+      installs += 1;
+      if (installs === failInstallAt) return false;
+      resident.set(layer.id, { width, height });
+      return true;
+    }),
+    isContextLost: vi.fn(() => false),
+    layerResourceAbsent: vi.fn((id: string) => !resident.has(id)),
+    layerResourceMatches: vi.fn((id: string, width: number, height: number) => {
+      const entry = resident.get(id);
+      return entry?.width === width && entry.height === height;
+    }),
+    layerResourceWitnessMatches: vi.fn((witness: LayerResourceResidencyWitnessV1) => !candidateResourceDrift && resident.has((witness as unknown as { readonly id: string }).id)),
+    readCompositePixelsSrgb: vi.fn(),
+  };
+  const environment: CreativeStudioCanvasEnvironmentV1 = {
+    document: source,
+    history: sourceSession.history,
+    resourceBridge,
+    compositor,
+    activeTabId: 'source-tab',
+    documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch,
+    canvasGeneration: 7,
+  };
+  const receipt = Object.freeze({
+    version: 'creative-studio-v1', kind: 'studio-receipt', briefDigest: digest('a'),
+    source: Object.freeze({ sourceDigest: digest('b'), sourceRevision: 1 }), generation: 1,
+    candidateDigest: digest('c'), materializationDigest: digest('d'), previewDigest: digest('e'),
+    evidenceDigest: digest('f'), decisionDigest: digest('1'), materializerVersion: 'creative-studio-materializer-v1',
+    mappingVersion: 'creative-studio-materialization-mapping-v1', publicationKind: 'new-unsaved-editable-tab', revision: 1, outcome: 'published',
+  }) as StudioReceiptV1;
+  const session = Object.freeze({
+    version: 'creative-studio-v1', kind: 'creative-studio-session', phase: 'published', briefDigest: digest('a'),
+    source: receipt.source, generation: 1, candidateDigests: Object.freeze([digest('c')]), selectedCandidateDigest: digest('c'),
+    publishedReceiptDigest: digest('2'),
+  }) as CreativeStudioSessionV1;
+  const claimed: ClaimedCreativeStudioCanvasPublicationV1 = Object.freeze({
+    document,
+    layers: Object.freeze([
+      Object.freeze({ layer: first, width: 1, height: 1, pixels: new Uint8Array([1, 2, 3, 255]) }),
+      Object.freeze({ layer: second, width: 1, height: 1, pixels: new Uint8Array([4, 5, 6, 255]) }),
+    ]),
+    sourceEnvironment: environment,
+    sourceRevision: source.revision,
+  });
+  const documentFileHandles = new Map<string, FileSystemFileHandle>();
+  const documentFileHandleDocuments = new Map<string, EditorDocument>();
+  const input = {
+    intent,
+    dependencies: {
+      readEnvironment: () => {
+        const editor = useEditorStore.getState();
+        const tabs = useDocumentTabsStore.getState();
+        return editor.document === source && editor.history === sourceSession.history && tabs.activeTabId === 'source-tab'
+          ? environment
+          : null;
+      },
+    },
+    documentFileHandles,
+    documentFileHandleDocuments,
+  };
+  return {
+    source, sourceSession, document, first, second, resident, compositor, claimed, receipt, session, input,
+    failAt: (ordinal: number) => { failInstallAt = ordinal; },
+    driftCandidateResource: () => { candidateResourceDrift = true; },
+  };
+}
+
+describe('Creative Studio Canvas publication', () => {
+  beforeEach(() => {
+    useDocumentTabsStore.setState({
+      tabs: [], activeTabId: null, busy: false, transitioning: false,
+      automationLease: null, automationIsolation: null, savedDocumentByTabId: new Map(),
+    });
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.getState().setResourceBridge(null);
+    host.prepare.mockReset().mockResolvedValue({ code: 'prepared', capability });
+    host.claim.mockReset();
+    host.seal.mockReset().mockReturnValue(true);
+    host.complete.mockReset();
+    host.release.mockReset().mockReturnValue(true);
+  });
+
+  it('publishes exactly one dirty unsaved revision-1 tab and retains the exact source session', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    const sourceHandle = Object.freeze({ name: 'source.gimpshop' }) as unknown as FileSystemFileHandle;
+    value.input.documentFileHandles.set('source-tab', sourceHandle);
+    value.input.documentFileHandleDocuments.set('source-tab', value.source);
+
+    const result = await publishCreativeStudioCanvasSelectionV1(value.input);
+
+    expect(result).toMatchObject({ code: 'published', persistence: 'not-attempted', intentRetained: false });
+    const tabs = useDocumentTabsStore.getState();
+    expect(tabs.tabs).toHaveLength(2);
+    expect(tabs.activeTabId).toBe(result.code === 'published' ? result.tabId : null);
+    expect(tabs.busy).toBe(false);
+    expect(tabs.transitioning).toBe(false);
+    expect(tabs.tabs[0]?.session?.document).toBe(value.source);
+    expect(tabs.tabs[0]?.session?.history).toBe(value.sourceSession.history);
+    expect(tabs.tabs[1]).toMatchObject({ kind: 'document', dirty: true });
+    expect(tabs.tabs[1]?.session?.document).toBe(value.document);
+    expect(tabs.tabs[1]?.session?.history.undoStack).toEqual([]);
+    expect(tabs.tabs[1]?.session?.history.redoStack).toEqual([]);
+    expect(tabs.savedDocumentByTabId.size).toBe(0);
+    expect(value.input.documentFileHandles).toEqual(new Map([['source-tab', sourceHandle]]));
+    expect(value.input.documentFileHandleDocuments).toEqual(new Map([['source-tab', value.source]]));
+    expect(useEditorStore.getState()).toMatchObject({ document: value.document, dirty: true, savedProjectName: null, savedProjectDestination: null });
+    expect(value.document.revision).toBe(1);
+    expect(value.document.layoutFrames).toEqual([]);
+    expect(value.resident.size).toBe(2);
+    expect(value.compositor.disposeLayerResource).not.toHaveBeenCalled();
+    expect(host.release).toHaveBeenCalledOnce();
+    if (result.code === 'published') {
+      expect(JSON.stringify({ receipt: result.receipt, session: result.session }))
+        .not.toMatch(/studio-tab|studio-document|studio-runtime|layer-/);
+    }
+  });
+
+  it('rejects source drift after asynchronous preparation before any GPU install', async () => {
+    const value = fixture();
+    host.prepare.mockImplementationOnce(async () => {
+      value.source.revision += 1;
+      return { code: 'prepared', capability };
+    });
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+      code: 'source-stale', intentRetained: false,
+    });
+    expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    expect(host.release).toHaveBeenCalledOnce();
+  });
+
+  it('rejects source GPU resource drift after transition acquisition before any candidate install', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    value.compositor.documentResourceWitnessMatches.mockReturnValueOnce(false);
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+      code: 'publication-failed', intentRetained: false,
+    });
+    expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    expect(useEditorStore.getState().studioPublicationTransitionQuarantine).toBeNull();
+  });
+
+  it('disposes every successful partial install and restores the exact source tab', async () => {
+    const value = fixture();
+    value.failAt(2);
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({ code: 'publication-failed', intentRetained: false });
+
+    expect(value.compositor.installLayerPixelsChecked).toHaveBeenCalledTimes(2);
+    expect(value.compositor.disposeLayerResource).toHaveBeenCalledExactlyOnceWith(value.first.id);
+    expect(value.resident.size).toBe(0);
+    expect(useEditorStore.getState().document).toBe(value.source);
+    expect(useEditorStore.getState().history).toBe(value.sourceSession.history);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    expect(useDocumentTabsStore.getState().activeTabId).toBe('source-tab');
+    expect(useDocumentTabsStore.getState().busy).toBe(false);
+    expect(useDocumentTabsStore.getState().transitioning).toBe(false);
+  });
+
+  it('records a successful allocation before its residency witness and disposes it on witness failure', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    value.compositor.captureLayerResourceWitness.mockReturnValueOnce(null);
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+      code: 'publication-failed', intentRetained: false,
+    });
+
+    expect(value.compositor.installLayerPixelsChecked).toHaveBeenCalledOnce();
+    expect(value.compositor.disposeLayerResource).toHaveBeenCalledExactlyOnceWith(value.first.id);
+    expect(value.resident.size).toBe(0);
+    expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    expect(useEditorStore.getState().studioPublicationTransitionQuarantine).toBeNull();
+  });
+
+  it('retains the selected intent when the tab-count gate rejects before preparation', async () => {
+    const value = fixture();
+    const sourceTab = useDocumentTabsStore.getState().tabs[0]!;
+    useDocumentTabsStore.setState({
+      tabs: [sourceTab, ...Array.from({ length: 23 }, (_, index) => ({
+        id: `other-${index}`, title: `Other ${index}`, kind: 'empty' as const, dirty: false, memoryBytes: 0, session: null,
+      }))],
+    });
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toEqual(expect.objectContaining({
+      code: 'tab-capacity-exceeded', intentRetained: true,
+    }));
+    expect(host.prepare).not.toHaveBeenCalled();
+    expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+  });
+
+  it('cancels while queued for the shared lock without consuming or preparing the intent', async () => {
+    const value = fixture();
+    let release!: () => void;
+    let acquired!: () => void;
+    const acquiredLock = new Promise<void>((resolve) => { acquired = resolve; });
+    const held = automationExecutionGate.runExclusive(() => new Promise<void>((resolve) => {
+      release = resolve;
+      acquired();
+    }));
+    await acquiredLock;
+    const controller = new AbortController();
+    const pending = publishCreativeStudioCanvasSelectionV1({ ...value.input, signal: controller.signal });
+    controller.abort();
+    await expect(pending).resolves.toEqual(expect.objectContaining({ code: 'cancelled', intentRetained: true }));
+    expect(host.prepare).not.toHaveBeenCalled();
+    expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+    release();
+    await held;
+  });
+
+  it('rejects an active-tab baseline bound to a different document before any candidate allocation', async () => {
+    const value = fixture();
+    const active = useDocumentTabsStore.getState().tabs[0]!;
+    const otherDocument = createDocument({ id: 'other-document', name: 'Other', width: 1, height: 1, layers: [] });
+    useDocumentTabsStore.setState({
+      tabs: [{
+        ...active,
+        session: active.session && { ...active.session, document: otherDocument },
+      }],
+    });
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+      code: 'source-stale', intentRetained: false,
+    });
+    expect(useDocumentTabsStore.getState().tabs[0]?.memoryBytes).toBe(0);
+    expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+  });
+
+  it('canonicalizes an ordinarily stale active-tab mirror before publishing', async () => {
+    const value = fixture();
+    const active = useDocumentTabsStore.getState().tabs[0]!;
+    useDocumentTabsStore.setState({
+      tabs: [{
+        ...active,
+        title: 'Stale title',
+        dirty: false,
+        memoryBytes: 0,
+        session: active.session && {
+          ...active.session,
+          viewport: { ...active.session.viewport, zoom: active.session.viewport.zoom + 0.25 },
+          selectedLayerIds: ['stale-selection'],
+        },
+      }],
+    });
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+      code: 'published', intentRetained: false,
+    });
+    expect(useDocumentTabsStore.getState().tabs[0]?.session?.viewport).toBe(value.sourceSession.viewport);
+    expect(useDocumentTabsStore.getState().tabs[0]?.session?.selectedLayerIds).toBe(value.sourceSession.selectedLayerIds);
+  });
+
+  it('uses the refreshed source-tab memory in the aggregate admission gate', async () => {
+    const value = fixture();
+    value.source.layers.push(createRasterLayer({ id: 'canonical-source-layer', name: 'Canonical source', width: 1, height: 1 }));
+    const canonicalSourceMemory = estimateDocumentSessionBytes(value.sourceSession);
+    const sourceTab = { ...useDocumentTabsStore.getState().tabs[0]!, memoryBytes: canonicalSourceMemory };
+    const candidateMemory = estimateDocumentRetainedBytes(value.document);
+    const otherMemory = MAX_DOCUMENT_TABS_SESSION_BYTES - canonicalSourceMemory - candidateMemory + 1;
+    useDocumentTabsStore.setState({
+      tabs: [sourceTab, {
+        id: 'large-other', title: 'Large other', kind: 'empty', dirty: false,
+        memoryBytes: otherMemory, session: null,
+      }],
+    });
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+
+    await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+      code: 'memory-capacity-exceeded', intentRetained: false,
+    });
+    expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+  });
+
+  it('rolls back a lease injected by a pending-tab subscriber before installing resources', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    const rogueLease = Object.freeze({ kind: 'rogue-lease' });
+    let injected = false;
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!injected && state.tabs.length === 2 && state.busy && state.transitioning) {
+        injected = true;
+        useDocumentTabsStore.setState({ automationLease: rogueLease as never });
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'publication-failed', intentRetained: false,
+      });
+      expect(injected).toBe(true);
+      expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+      expect(useDocumentTabsStore.getState().automationLease).toBeNull();
+      expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('keeps private pending-tab expectations when a subscriber mutates inactive metadata and order', async () => {
+    const value = fixture();
+    const sourceTab = useDocumentTabsStore.getState().tabs[0]!;
+    useDocumentTabsStore.setState({
+      tabs: [sourceTab, {
+        id: 'inactive-tab', title: 'Inactive', kind: 'empty', dirty: false,
+        memoryBytes: 17, session: null, saveDestination: 'downloaded',
+      }],
+    });
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    let mutated = false;
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!mutated && state.tabs.length === 3 && state.busy && state.transitioning) {
+        mutated = true;
+        const inactive = state.tabs.find((tab) => tab.id === 'inactive-tab');
+        if (!inactive) throw new Error('Expected inactive tab.');
+        inactive.title = 'Subscriber-mutated inactive';
+        inactive.dirty = true;
+        inactive.memoryBytes = 99;
+        state.tabs.reverse();
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'publication-failed', intentRetained: false,
+      });
+      expect(mutated).toBe(true);
+      expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+      expect(useDocumentTabsStore.getState().tabs.map((tab) => ({
+        id: tab.id, title: tab.title, dirty: tab.dirty, memoryBytes: tab.memoryBytes,
+      }))).toEqual([
+        { id: 'source-tab', title: 'Source', dirty: true, memoryBytes: 0 },
+        { id: 'inactive-tab', title: 'Inactive', dirty: false, memoryBytes: 17 },
+      ]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('rejects collapsing the source selection list onto an equal history-array alias', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    let injected = false;
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!injected && state.tabs.length === 2 && state.busy && state.transitioning) {
+        const sourceTab = state.tabs[0];
+        if (!sourceTab?.session) return;
+        injected = true;
+        useDocumentTabsStore.setState({
+          tabs: [{
+            ...sourceTab,
+            session: {
+              ...sourceTab.session,
+              selectedLayerIds: sourceTab.session.history.undoStack as unknown as string[],
+            },
+          }, state.tabs[1]!],
+        });
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'publication-failed', intentRetained: false,
+      });
+      expect(injected).toBe(true);
+      expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+      expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('rejects same-object source mask or selection generation drift before installing candidates', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    let injected = false;
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!injected && state.tabs.length === 2 && state.busy && state.transitioning) {
+        injected = true;
+        value.compositor.documentResourceWitnessMatches.mockReturnValueOnce(false).mockReturnValue(true);
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'publication-failed', intentRetained: false,
+      });
+      expect(injected).toBe(true);
+      expect(value.compositor.installLayerPixelsChecked).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('rejects an unexpected candidate mask/resource mutation after final tab publication', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    const originalAcquire = useEditorStore.getState().acquireDocumentTransition;
+    let transitionToken: DocumentTransitionToken | null = null;
+    useEditorStore.setState({
+      acquireDocumentTransition: () => {
+        transitionToken = originalAcquire();
+        return transitionToken;
+      },
+    });
+    let injected = false;
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!injected && state.tabs.length === 2 && !state.busy && !state.transitioning) {
+        injected = true;
+        value.driftCandidateResource();
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'recovery-required', intentRetained: false,
+      });
+      expect(injected).toBe(true);
+      expect(value.resident.size).toBe(0);
+      expect(value.compositor.disposeLayerResource).toHaveBeenCalledTimes(2);
+      expect(transitionToken).not.toBeNull();
+      useEditorStore.getState().recoverStudioPublicationTransition(transitionToken!);
+    } finally {
+      useEditorStore.setState({ acquireDocumentTransition: originalAcquire });
+      unsubscribe();
+    }
+  });
+
+  it('rejects a duplicate tab pushed into the live final array without poisoning its private expectation', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    const originalAcquire = useEditorStore.getState().acquireDocumentTransition;
+    let transitionToken: DocumentTransitionToken | null = null;
+    let mutated = false;
+    useEditorStore.setState({
+      acquireDocumentTransition: () => {
+        transitionToken = originalAcquire();
+        return transitionToken;
+      },
+    });
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!mutated && state.tabs.length === 2 && !state.busy && !state.transitioning) {
+        mutated = true;
+        state.tabs.push({ ...state.tabs[1]! });
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'recovery-required', intentRetained: false,
+      });
+      expect(mutated).toBe(true);
+      expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source-tab']);
+      expect(value.resident.size).toBe(0);
+      expect(host.seal).not.toHaveBeenCalled();
+      expect(host.complete).not.toHaveBeenCalled();
+      expect(transitionToken).not.toBeNull();
+      useEditorStore.getState().recoverStudioPublicationTransition(transitionToken!);
+    } finally {
+      useEditorStore.setState({ acquireDocumentTransition: originalAcquire });
+      unsubscribe();
+    }
+  });
+
+  it('rejects live final-tab metadata and order mutation without self-comparing aliases', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    const originalAcquire = useEditorStore.getState().acquireDocumentTransition;
+    let transitionToken: DocumentTransitionToken | null = null;
+    let mutated = false;
+    useEditorStore.setState({
+      acquireDocumentTransition: () => {
+        transitionToken = originalAcquire();
+        return transitionToken;
+      },
+    });
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!mutated && state.tabs.length === 2 && !state.busy && !state.transitioning) {
+        mutated = true;
+        state.tabs[1]!.title = 'Subscriber-mutated title';
+        state.tabs[1]!.memoryBytes += 4096;
+        state.tabs.reverse();
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'recovery-required', intentRetained: false,
+      });
+      expect(mutated).toBe(true);
+      expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source-tab']);
+      expect(value.resident.size).toBe(0);
+      expect(host.seal).not.toHaveBeenCalled();
+      expect(host.complete).not.toHaveBeenCalled();
+      expect(transitionToken).not.toBeNull();
+      useEditorStore.getState().recoverStudioPublicationTransition(transitionToken!);
+    } finally {
+      useEditorStore.setState({ acquireDocumentTransition: originalAcquire });
+      unsubscribe();
+    }
+  });
+
+  it('rejects a prepared document graph mutated by a synchronous editor subscriber', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    const originalAcquire = useEditorStore.getState().acquireDocumentTransition;
+    let transitionToken: DocumentTransitionToken | null = null;
+    let mutated = false;
+    useEditorStore.setState({
+      acquireDocumentTransition: () => {
+        transitionToken = originalAcquire();
+        return transitionToken;
+      },
+    });
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (!mutated && state.document === value.document) {
+        mutated = true;
+        state.document.layers[0]!.name = 'Subscriber-mutated candidate';
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'recovery-required', intentRetained: false,
+      });
+      expect(mutated).toBe(true);
+      expect(value.resident.size).toBe(0);
+      expect(value.compositor.disposeLayerResource).toHaveBeenCalledTimes(2);
+      expect(host.seal).not.toHaveBeenCalled();
+      expect(host.complete).not.toHaveBeenCalled();
+      expect(transitionToken).not.toBeNull();
+      useEditorStore.getState().recoverStudioPublicationTransition(transitionToken!);
+    } finally {
+      useEditorStore.setState({ acquireDocumentTransition: originalAcquire });
+      unsubscribe();
+    }
+  });
+
+  it('keeps the first-mutation tail synchronous and out of automation authority surfaces', () => {
+    const source = readFileSync(resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), 'utf8');
+    const body = source.slice(source.indexOf('function commitCreativeStudioPublicationSync('), source.indexOf('/**\n * Enters the shared browser Web Lock'));
+    expect(body).not.toMatch(/\basync\b|\bawait\b|\.then\s*\(|\bPromise\b/);
+    for (const relative of [
+      '../../lib/automation/agent/canvasPort.ts',
+      '../../lib/automation/recipe/commandManifest.ts',
+    ]) {
+      expect(readFileSync(resolve(import.meta.dirname, relative), 'utf8')).not.toContain('publishCreativeStudioSelection');
+    }
+  });
+
+  it('accepts a tab subscriber throw only when the exact final state was already published', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    let threw = false;
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!threw && state.tabs.length === 2 && !state.busy && !state.transitioning) {
+        threw = true;
+        throw new Error('observer-failed-after-publication');
+      }
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'published', intentRetained: false,
+      });
+      expect(threw).toBe(true);
+      expect(useDocumentTabsStore.getState().activeTabId).not.toBe('source-tab');
+      expect(useEditorStore.getState().studioPublicationTransitionQuarantine).toBeNull();
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('quarantines an in-place final-document drift without disposing resources re-published by a rollback subscriber', async () => {
+    const value = fixture();
+    host.claim.mockReturnValue(value.claimed);
+    host.complete.mockReturnValue({ receipt: value.receipt, session: value.session });
+    let drifted = false;
+    let republished = false;
+    let layoutNotificationAttempts = 0;
+    let publishedTabs: ReturnType<typeof useDocumentTabsStore.getState>['tabs'] | null = null;
+    let publishedTabId: string | null = null;
+    const unsubscribe = useDocumentTabsStore.subscribe((state) => {
+      if (!drifted && state.tabs.length === 2 && !state.busy && !state.transitioning) {
+        drifted = true;
+        publishedTabs = state.tabs;
+        publishedTabId = state.activeTabId;
+        value.document.name = 'Subscriber-mutated composition';
+      } else if (drifted && !republished && state.tabs.length === 1 && state.activeTabId === 'source-tab'
+        && publishedTabs && publishedTabId) {
+        republished = true;
+        useDocumentTabsStore.setState({
+          tabs: publishedTabs,
+          activeTabId: publishedTabId,
+          busy: false,
+          transitioning: false,
+          automationLease: null,
+          automationIsolation: null,
+        });
+      }
+    });
+    const unsubscribeLayout = useCreativeStudioLayoutStore.subscribe(() => {
+      layoutNotificationAttempts += 1;
+      throw new Error('studio-recovery-layout-observer-failed');
+    });
+    try {
+      await expect(publishCreativeStudioCanvasSelectionV1(value.input)).resolves.toMatchObject({
+        code: 'recovery-required', intentRetained: false,
+      });
+      expect(drifted).toBe(true);
+      expect(republished).toBe(true);
+      expect(useEditorStore.getState().document).toBe(value.source);
+      expect(useEditorStore.getState().history).toBe(value.sourceSession.history);
+      expect(useEditorStore.getState().studioPublicationTransitionQuarantine).toMatchObject({
+        kind: 'studio-publication', phase: 'restoring', reason: 'restore-integrity-failed',
+      });
+      expect(layoutNotificationAttempts).toBe(1);
+      expect(useDocumentTabsStore.getState().tabs.some((tab) => tab.session?.document === value.document)).toBe(true);
+      expect(value.resident.size).toBe(2);
+      expect(value.compositor.disposeLayerResource).not.toHaveBeenCalled();
+    } finally {
+      unsubscribeLayout();
+      unsubscribe();
+    }
+  });
+});

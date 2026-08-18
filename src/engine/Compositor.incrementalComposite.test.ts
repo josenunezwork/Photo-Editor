@@ -130,7 +130,7 @@ function makeHarness(document: Document): Harness {
   const markLayerStale = vi.fn();
   const compositor = Object.create(Compositor.prototype) as Harness['compositor'] & Record<string, unknown>;
 
-  compositor.gl = gl.gl;
+  Reflect.set(compositor, 'gl', gl.gl);
   compositor.formats = { internalFormat: c.RGBA16F, format: c.RGBA, type: 0x140b };
   compositor.perf = createPerfAccumulator(8);
   compositor.sourceRevisions = new Map<string, number>();
@@ -395,7 +395,7 @@ describe('scissor space-discipline helpers', () => {
       copyTexture: (source: Texture, destination: Texture) => void;
     };
     const seen: boolean[] = [];
-    compositor.gl = gl;
+    Reflect.set(compositor, 'gl', gl);
     compositor.copyProgram = { use: vi.fn(), setUniform: vi.fn() };
     compositor.quad = { drawFullscreen: vi.fn(() => { seen.push((gl as unknown as { isEnabled: (cap: number) => boolean }).isEnabled(c.SCISSOR_TEST)); }) };
 
@@ -486,14 +486,14 @@ describe('renderComparison immutable-input identity', () => {
       ) => void;
       syncSelection: ReturnType<typeof vi.fn>;
     };
-    compositor.gl = {
+    Reflect.set(compositor, 'gl', {
       drawingBufferHeight: 80,
       drawingBufferWidth: 100,
       READ_FRAMEBUFFER: 0x8ca8,
       TEXTURE_2D: c.TEXTURE_2D,
       bindFramebuffer: vi.fn(),
       copyTexSubImage2D: vi.fn(),
-    } as unknown as WebGL2RenderingContext;
+    } as unknown as WebGL2RenderingContext);
     compositor.perf = createPerfAccumulator(8);
     compositor.contentGeneration = 0;
     compositor.backdropGeneration = 0;

@@ -3,9 +3,19 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import type { Compositor } from './Compositor';
+
 const source = readFileSync(resolve(import.meta.dirname, 'Compositor.ts'), 'utf8');
 
 describe('Compositor checked Agent text installation', () => {
+  it('keeps the raw WebGL context outside ordinary compositor callers', () => {
+    const readRawContext = (compositor: Compositor) => {
+      // @ts-expect-error The raw context is private; callers use checked Compositor methods.
+      void compositor.gl;
+    };
+    void readRawContext;
+    expect(source).toContain('private readonly gl: WebGL2RenderingContext;');
+  });
   it('fails closed for unavailable context, invalid exact bytes, stale resources, and cleans partial work', () => {
     const method = source.slice(source.indexOf('installLayerPixelsChecked('), source.indexOf('duplicateLayerTexture('));
     expect(method).toContain('this.gl.isContextLost()');
@@ -25,6 +35,27 @@ describe('Compositor checked Agent text installation', () => {
     expect(method).toContain('this.textureMatchesRgba8(installed, width, height, pixels)');
     expect(method).toContain('return true;');
     expect(method).toContain('return false;');
+  });
+
+  it('exposes only a bounded read-only residency witness', () => {
+    const witness = source.slice(source.indexOf('layerResourceMatches('), source.indexOf('duplicateLayerTexture('));
+    expect(witness).toContain('this.resources.getTexture(layerId)');
+    expect(witness).toContain('texture.width === width');
+    expect(witness).toContain('texture.height === height');
+    expect(witness).toContain('this.gl.isContextLost()');
+    expect(witness).toContain('texture === record.texture');
+    expect(witness).toContain('texture.storageMutationGeneration === record.textureStorageMutationGeneration');
+    expect(witness).toContain('(record.mask?.storageMutationGeneration ?? null) === record.maskStorageMutationGeneration');
+    expect(witness).toContain('(this.sourceRevisions.get(record.layerId) ?? 0) === record.sourceRevision');
+    expect(witness).toContain('return this.resources.getTexture(layerId) === null');
+    expect(witness).toContain('captureDocumentResourceWitness(document: Document)');
+    expect(witness).toContain('this.resources.getMask(layer.id)');
+    expect(witness).toContain('this.resources.getMaskGeneration(layer.id)');
+    expect(witness).toContain('textureStorageMutationGeneration: this.resources.getTexture(layer.id)?.storageMutationGeneration ?? null');
+    expect(witness).toContain('maskStorageMutationGeneration: this.resources.getMask(layer.id)?.storageMutationGeneration ?? null');
+    expect(witness).toContain('The paired exact model witness binds selection id and bytes.');
+    expect(witness).not.toContain('this.resources.getSelectionTexture()');
+    expect(witness).toContain('documentResourceWitnessMatches(witness: DocumentResourceResidencyWitnessV1)');
   });
 
   it('keeps checked copies transactional and restores full GL scissor state in finally', () => {

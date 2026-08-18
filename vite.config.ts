@@ -279,7 +279,10 @@ export default defineConfig(({ command }) => {
           // until their source and authority boundary is reviewed.
           if (id.endsWith('/src/ui/creativeStudio/CreativeStudioRoot.tsx')) return 'creative-studio-root';
           if (
-            id.endsWith('/src/ui/canvas/creativeStudioCanvasArtifactHost.ts')
+            id.endsWith('/src/ui/canvas/creativeStudioCanvasArtifacts.ts')
+            || id.endsWith('/src/ui/canvas/creativeStudioCanvasArtifactHost.ts')
+            || id.endsWith('/src/ui/canvas/creativeStudioCanvasExactWitness.ts')
+            || id.endsWith('/src/ui/canvas/creativeStudioCanvasPublication.ts')
             || id.endsWith('/src/app/creativeStudioArtifactController.ts')
             || id.endsWith('/src/lib/automation/studio/contracts.ts')
             || id.endsWith('/src/lib/automation/studio/evidence.ts')

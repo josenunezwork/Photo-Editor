@@ -4,7 +4,7 @@ import { collectBrowserErrors, getStatus, openFreshEditor, openLayeredSample, se
 
 test.use({ viewport: { height: 720, width: 390 } });
 
-test('Creative Studio renders and approves three local candidates without changing the source document', async ({ page }) => {
+test('Creative Studio approves locally then creates one unsaved editable tab without changing the source', async ({ page }) => {
   test.setTimeout(120_000);
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
@@ -67,8 +67,23 @@ test('Creative Studio renders and approves three local candidates without changi
   const after = await getStatus(page);
   expect(after).toEqual(before);
 
-  await studio.getByRole('button', { name: 'Close Creative Studio' }).click();
+  await studio.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Delivery' })).toBeFocused();
+  await expect(studio.getByText(/Nothing is stored, synced, uploaded, or marked recoverable/)).toBeVisible();
+  await studio.getByRole('button', { name: 'Create Editable Document' }).click();
   await expect(studio).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Window', exact: true })).toBeFocused();
+  await expect(page.locator('#canvas-workspace')).toBeFocused();
+  const publishedTab = page.getByRole('tab', { name: 'Creative Studio Composition, unsaved changes' });
+  await expect(publishedTab).toBeVisible();
+  await expect(publishedTab).toHaveAttribute('aria-selected', 'true');
+  const published = await getStatus(page);
+  expect(published.document).toMatchObject({ name: 'Creative Studio Composition', revision: 1 });
+  expect(published.history).toEqual({ redoCount: 0, undoCount: 0 });
+  expect(published.structure.layerCount).toBeGreaterThanOrEqual(3);
+
+  const sourceTab = page.getByRole('tab', { name: new RegExp(`^${before.document?.name ?? 'Layered Sample'}`) });
+  await sourceTab.click();
+  await settleRender(page);
+  expect(await getStatus(page)).toEqual(before);
   browserErrors.assertClean();
 });

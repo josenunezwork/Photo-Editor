@@ -88,7 +88,7 @@ describe('Compositor GPU checked-copy guards', () => {
   it('disables inherited scissor for a full-frame copy and restores it after the draw', () => {
     const { gl, source, state } = compositorGl();
     const compositor = Object.create(Compositor.prototype) as { gl: WebGL2RenderingContext; copyProgram: { setUniform: ReturnType<typeof vi.fn>; use: ReturnType<typeof vi.fn> }; quad: { drawFullscreen: ReturnType<typeof vi.fn> }; copyTexture: (a: Texture, b: Texture) => void };
-    compositor.gl = gl;
+    Reflect.set(compositor, 'gl', gl);
     compositor.copyProgram = { setUniform: vi.fn(), use: vi.fn() };
     compositor.quad = { drawFullscreen: vi.fn(() => expect(state().scissorEnabled).toBe(false)) };
 
@@ -100,7 +100,7 @@ describe('Compositor GPU checked-copy guards', () => {
   it('rejects different native float carriers even when an sRGB8 thumbnail could quantize them together', () => {
     const { gl, source } = compositorGl();
     const compositor = Object.create(Compositor.prototype) as { gl: WebGL2RenderingContext; textureStorageMatches: (a: Texture, b: Texture) => boolean };
-    compositor.gl = gl;
+    Reflect.set(compositor, 'gl', gl);
 
     expect(compositor.textureStorageMatches(source, texture('destination'))).toBe(false);
   });
@@ -118,7 +118,7 @@ describe('Compositor GPU checked-copy guards', () => {
       sampleCompositePixel: (document: { width: number; height: number }, x: number, y: number) => unknown;
       sampleCompositePixelSrgb16: (document: { width: number; height: number }, x: number, y: number) => unknown;
     };
-    compositor.gl = gl;
+    Reflect.set(compositor, 'gl', gl);
     compositor.caps = { colorBufferFloat: true };
     compositor.composite = vi.fn(() => ({ texture: source }));
     compositor.readback = {

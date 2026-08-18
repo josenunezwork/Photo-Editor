@@ -6,7 +6,7 @@ vi.mock('@/lib/vector', () => ({ renderVectorToPixels: (_content: unknown, width
 
 import { compileExactCreativeStudioCandidateV1, createSystemPresetCandidateSpecV1 } from './candidates/compiler';
 import { digestCreativeStudioArtifactV1, type StudioDigest } from './contracts';
-import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1, type PreparedStudioCandidateV1 } from './prepareCandidate';
+import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1, verifyPreparedCreativeStudioCandidateSnapshotV1, type PreparedStudioCandidateV1 } from './prepareCandidate';
 
 const d = (value: string): StudioDigest => value.repeat(64) as StudioDigest;
 const brief = { version: 'creative-studio-v1', kind: 'creative-studio-brief', objective: 'Launch', audience: 'Readers', deliverable: 'Poster', hierarchy: ['Launch'], requiredCopy: ['Read locally'], constraints: ['Keep editable'], acceptanceCriteria: ['Legible'] } as const;
@@ -66,6 +66,48 @@ describe('Creative Studio candidate preparation', () => {
     const alteredRequest = Object.freeze({ ...value.compiled, steps: Object.freeze([]) });
     await expect(consumePreparedCreativeStudioCandidateV1(mismatchedCapability, alteredRequest, brief, brand)).resolves.toBeNull();
     await expect(consumePreparedCreativeStudioCandidateV1(mismatchedCapability, value.compiled, brief, brand)).resolves.toBeNull();
+  });
+
+  it('gives repeated preparations disjoint document, layer, and effect identities', async () => {
+    const value = await fixture();
+    const firstCapability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    const secondCapability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    const [first, second] = await Promise.all([
+      consumePreparedCreativeStudioCandidateV1(firstCapability, value.compiled, brief, brand),
+      consumePreparedCreativeStudioCandidateV1(secondCapability, value.compiled, brief, brand),
+    ]);
+    expect(first?.document.id).toMatch(/^studio-document-/u);
+    expect(second?.document.id).toMatch(/^studio-document-/u);
+    expect(first?.document.id).not.toBe(second?.document.id);
+    expect(first?.document.layers.map((layer) => layer.id)).not.toEqual(second?.document.layers.map((layer) => layer.id));
+    expect(first?.document.layers[0]?.effects.map((effect) => effect.id)).not.toEqual(second?.document.layers[0]?.effects.map((effect) => effect.id));
+  });
+
+  it('independently rejects plan, document, and layer-graph substitutions after capability consumption', async () => {
+    const value = await fixture();
+    const capability = await prepareCreativeStudioCandidateV1({ ...value, brief, brandPolicy: brand });
+    const prepared = await consumePreparedCreativeStudioCandidateV1(capability, value.compiled, brief, brand);
+    expect(prepared).not.toBeNull();
+    if (!prepared) return;
+    await expect(verifyPreparedCreativeStudioCandidateSnapshotV1(prepared, value.compiled, brief, brand)).resolves.not.toBeNull();
+
+    const planSubstitution = Object.freeze({
+      ...prepared,
+      materialization: Object.freeze({ ...prepared.materialization, steps: Object.freeze([]) }),
+    });
+    await expect(verifyPreparedCreativeStudioCandidateSnapshotV1(planSubstitution, value.compiled, brief, brand)).resolves.toBeNull();
+
+    const documentSubstitution = Object.freeze({
+      ...prepared,
+      document: Object.freeze({ ...prepared.document, layers: Object.freeze([]) }),
+    });
+    await expect(verifyPreparedCreativeStudioCandidateSnapshotV1(documentSubstitution, value.compiled, brief, brand)).resolves.toBeNull();
+
+    const layerSubstitution = Object.freeze({
+      ...prepared,
+      layers: Object.freeze([...prepared.layers].reverse()),
+    });
+    await expect(verifyPreparedCreativeStudioCandidateSnapshotV1(layerSubstitution, value.compiled, brief, brand)).resolves.toBeNull();
   });
 
   it('copies one exact source observation before the first await and never executes accessors', async () => {

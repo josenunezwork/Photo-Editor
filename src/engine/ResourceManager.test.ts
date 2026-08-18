@@ -6,7 +6,10 @@ import {
   assertValidResourceManagerSnapshot,
   type ResourceManagerSnapshot,
 } from './ResourceManager';
+import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 
 interface FakeGlHarness {
   gl: WebGL2RenderingContext;
@@ -133,6 +136,7 @@ function fakeGlHarness(): FakeGlHarness {
         texturePixels.set(texture, data instanceof Uint8Array ? data.slice() : new Uint8Array(valueLength));
       }
     }),
+    texSubImage2D: vi.fn(),
     texParameteri: vi.fn(),
     pixelStorei: vi.fn(),
     viewport: vi.fn((x: number, y: number, width: number, height: number) => {
@@ -191,6 +195,52 @@ describe('ResourceManager raw recovery snapshots', () => {
     manager.updateSelectionTexture(3, 2, new Float32Array([0, 0.25, 0.5, 0.75, 0.875, 1]));
     expect((harness.gl.pixelStorei as ReturnType<typeof vi.fn>).mock.calls).toContainEqual([harness.gl.UNPACK_ALIGNMENT, 1]);
     expect((harness.gl.pixelStorei as ReturnType<typeof vi.fn>).mock.calls).toContainEqual([harness.gl.UNPACK_ALIGNMENT, 4]);
+  });
+
+  it('advances the exact mask generation on a same-texture upload', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.createLayerTexture('layer', 2, 1);
+    manager.uploadMaskData('layer', 2, 1, new Float32Array([0, 1]));
+    const mask = manager.getMask('layer');
+    const maskGeneration = manager.getMaskGeneration('layer');
+    manager.uploadMaskData('layer', 2, 1, new Float32Array([1, 0]));
+    expect(manager.getMask('layer')).toBe(mask);
+    expect(manager.getMaskGeneration('layer')).toBeGreaterThan(maskGeneration);
+
+  });
+
+  it('invalidates real layer and document witnesses after direct public texture uploads', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 1, height: 1, hasMask: true });
+    const texture = manager.createLayerSourceTexture(layer);
+    texture.uploadPixels(new Float32Array([0, 0, 0, 1]), harness.gl.RGBA, harness.gl.FLOAT);
+    manager.uploadMaskData(layer.id, 1, 1, new Float32Array([1]));
+    const document = createDocument({ id: 'document', name: 'Document', width: 1, height: 1, layers: [layer] });
+    const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
+      gl: harness.gl,
+      resources: manager,
+      sourceRevisions: new Map<string, number>(),
+      layerResourceWitnesses: new WeakMap<object, object>(),
+      documentResourceWitnesses: new WeakMap<object, object>(),
+    }) as unknown as Compositor;
+
+    const layerBeforeSource = compositor.captureLayerResourceWitness(layer.id, 1, 1);
+    const documentBeforeSource = compositor.captureDocumentResourceWitness(document);
+    expect(layerBeforeSource).not.toBeNull();
+    expect(documentBeforeSource).not.toBeNull();
+    manager.getTexture(layer.id)!.uploadPixels(new Float32Array([1, 0, 0, 1]), harness.gl.RGBA, harness.gl.FLOAT);
+    expect(compositor.layerResourceWitnessMatches(layerBeforeSource!)).toBe(false);
+    expect(compositor.documentResourceWitnessMatches(documentBeforeSource!)).toBe(false);
+
+    const layerBeforeMask = compositor.captureLayerResourceWitness(layer.id, 1, 1);
+    const documentBeforeMask = compositor.captureDocumentResourceWitness(document);
+    expect(layerBeforeMask).not.toBeNull();
+    expect(documentBeforeMask).not.toBeNull();
+    manager.getMask(layer.id)!.uploadSubPixels(0, 0, 1, 1, new Uint8Array([0, 0, 0, 255]), harness.gl.RGBA, harness.gl.UNSIGNED_BYTE);
+    expect(compositor.layerResourceWitnessMatches(layerBeforeMask!)).toBe(false);
+    expect(compositor.documentResourceWitnessMatches(documentBeforeMask!)).toBe(false);
   });
 
   it('checked layer restores read back exact source and mask bytes before replacing the prior resource', () => {

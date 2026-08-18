@@ -1,0 +1,141 @@
+# ADR 0037: Creative Studio Local Publication
+
+## Status
+
+Accepted for the pre-release V1 local workflow.
+
+## Context
+
+Creative Studio can capture one exact editor source, render three local previews,
+verify their evidence, and mint a one-use selected intent after explicit human
+approval. That intent is not itself document-mutation authority. The editor
+still needs a checked way to turn the selected material into editable layers
+without replacing the source document, reusing transient resource identities,
+or implying that the result was saved or uploaded.
+
+The existing generic new-tab helper accepts an asynchronous callback. It is too
+broad for this boundary: publication must be the only operation, must install a
+closed prepared layer set, and must have no awaited gap after its first editor or
+GPU mutation.
+
+## Decision
+
+### 1. Human-only authority
+
+**Approve Exact Direction** and **Create Editable Document** are separate human
+gestures. The latter is exposed only through the UI `CanvasActions` context. It
+is absent from `AutomationCanvasActions`, command catalogs, Agent Run, provider
+tools, recipes, and the public Studio barrel.
+
+The action accepts only the opaque selected intent minted by the mounted review.
+It consumes that intent synchronously before its first preparation await. A
+second call, forged object, stale source, closed review, or already transferred
+selection is refused. Closing or changing an untransferred review revokes it.
+
+### 2. Preparation before mutation
+
+The Canvas-owned lazy Studio host retains the exact detached source pixels,
+font-readiness witness, candidate plan, brief, brand policy, references,
+artifact, evidence, and decision behind private WeakMaps. Publication reruns the
+closed candidate preparer for only the selected candidate and consumes its
+one-use result before entering the mutation tail.
+
+Preparation verifies the canonical candidate, source, materialization, preview,
+evidence, and decision lineage. It also precomputes the capability-free V1
+receipt, its canonical digest, and the selected-to-published session transition.
+Those inert records are not exposed unless the Canvas transaction succeeds.
+The first reviewed preparation records a domain-separated digest of every
+prepared RGBA8 layer. Publication must reproduce that exact ID-neutral byte
+witness and independently rebuild the complete compiled plan, document, and
+layer graph; a self-consistent plan with different pixels cannot inherit the
+reviewed preview digest.
+
+Every publication mints a fresh bounded document identity. Layer, vector, and
+effect identities derive from that document identity, not only from the
+candidate digest. Re-publishing the same reviewed design therefore cannot alias
+resources or effect caches owned by another open tab. Compiler layout frames
+become layer geometry only; the published `Document.layoutFrames` remains an
+empty array.
+
+### 3. Exclusive zero-await mutation tail
+
+All asynchronous parsing, hashing, font checks, raster preparation, and Web Lock
+waiting finish before the first mutation. Inside the shared cross-tab execution
+gate, Canvas rechecks the exact source document, history object, revision,
+generation, replacement epoch, active tab, compositor, resource bridge, context,
+editor-draft state, tab state, count limit, and retained-memory limit.
+
+Canvas then acquires the opaque `DocumentTransitionToken`. From the first GPU
+install through the final postcondition audit, the tail is synchronous and
+contains no promise, callback, provider, storage, encoding, or browser dialog.
+It:
+
+1. marks the tab transition busy;
+2. installs every exact prepared raster through
+   `installLayerPixelsChecked`;
+3. publishes one fresh dirty, unsaved revision-1 document with an empty History;
+4. appends and activates exactly one new document tab;
+5. proves the source tab and every pre-existing tab remain present and unchanged;
+6. proves the source document's exact texture, mask, selection, and resource
+   revision witnesses still match;
+7. proves the new tab, document, History, installed texture identities, save
+   metadata, and memory accounting match the prepared result; and
+8. privately seals the receipt fact, clears busy state, and releases the
+   transition token last before returning that fact to the UI.
+
+Waiting for the shared Web Lock remains cancellable without consuming the
+selected intent. Once the callback owns the lock, cancellation is intentionally
+ignored and the bounded preparation/commit finishes under the exclusive gate.
+When a pre-consumption tab-capacity check refuses publication, Studio can hide
+while retaining that exact approval so the user can close another tab; all
+post-consumption failures require a fresh preview and approval.
+
+The result is an in-memory editable tab. It is not a disk save, Library record,
+recovery checkpoint, Cloud backup, upload, or durable Studio settlement.
+
+### 4. Rollback and quarantine
+
+Before mutation, every refusal is a no-op. After a partial install or publication
+failure, Canvas attempts every inverse operation: restore the exact source
+session and tab timeline, dispose only newly installed resources, clear the tab
+busy state, and audit the complete rollback.
+
+Candidate resources are disposed only after the restored tab timeline proves
+that no live tab still references the candidate document. A reentrant subscriber
+that republishes the candidate during rollback therefore forces quarantine while
+retaining those resources for reload, rather than destroying pixels under a
+still-visible tab.
+
+If that audit succeeds, the transition token is released and the user is told
+that no editable document was created. If any store notification, resource
+cleanup, restoration, or postcondition is ambiguous, Canvas retains the exact
+token and enters `studioPublicationTransitionQuarantine`. No receipt is issued,
+mutation remains blocked, and the UI truthfully requires a reload. Uncertainty is
+never converted into success or an automatic replay. A closure-held terminal UI
+witness complements the store quarantine so a subscriber cannot hide the reload
+boundary by clearing a publicly writable Zustand field.
+
+### 5. Receipt meaning
+
+The V1 `StudioReceiptV1` is a capability-free fact about the exact successful
+Canvas publication. It declares `new-unsaved-editable-tab`, revision `1`, the
+fixed materializer and mapping versions, and exact brief/source/generation/
+candidate/materialization/preview/evidence/decision lineage. It contains no tab
+id, document id, handle, path, bytes, or mutation capability.
+
+Publication does not persist the receipt in this slice. A future storage change
+must require a separately reviewed process-local capability and compare the
+exact receipt; parsing or possessing this inert record can never authorize a
+document mutation or storage transition.
+
+## Consequences
+
+Creative Studio gains one local, explicit path from reviewed preview to editable
+layers while preserving the original source tab. Failures are either exact
+no-ops, proven rollbacks, or terminal recovery-required states. The workflow
+adds no provider, hosted, filesystem, upload, generic automation, or storage
+authority.
+
+Rollback is a normal code revert. Existing selected intents and prepared
+capabilities are process-local and disappear on reload; no data migration or
+backfill is required.

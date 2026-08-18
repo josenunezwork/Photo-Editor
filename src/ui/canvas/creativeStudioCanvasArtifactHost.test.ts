@@ -6,12 +6,14 @@ import { verifyStudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 import { digestStudioSourcePixelsV1 } from '@/lib/automation/studio/prepareCandidate';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 
 const fixture = vi.hoisted(() => ({
   png: new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWP4z8DwHwAFAAH/e+m+7wAAAABJRU5ErkJggg==', 'base64')),
   prepare: vi.fn(),
   consume: vi.fn(),
+  verify: vi.fn(),
   encode: vi.fn(),
 }));
 
@@ -26,14 +28,20 @@ vi.mock('@/lib/automation/studio/prepareCandidate', async (importOriginal) => {
     createStudioFontReadinessV1: vi.fn(async () => Object.freeze(Object.create(null))),
     prepareCreativeStudioCandidateV1: fixture.prepare,
     consumePreparedCreativeStudioCandidateV1: fixture.consume,
+    verifyPreparedCreativeStudioCandidateSnapshotV1: fixture.verify,
   };
 });
 
 import {
   approveCreativeStudioCanvasReviewV1,
+  claimCreativeStudioCanvasPublicationV1,
   createCreativeStudioCanvasArtifactReviewV1,
   markCreativeStudioCanvasEvidencePresentedV1,
   markCreativeStudioCanvasPreviewPresentedV1,
+  prepareCreativeStudioCanvasPublicationV1,
+  sealCreativeStudioCanvasPublicationV1,
+  completeCreativeStudioCanvasPublicationV1,
+  releaseCreativeStudioCanvasPublicationV1,
   releaseCreativeStudioCanvasReviewV1,
   type CreativeStudioCanvasEnvironmentV1,
 } from './creativeStudioCanvasArtifactHost';
@@ -54,7 +62,7 @@ const references = Object.freeze({ version: 'creative-studio-v1', kind: 'referen
 function environmentFixture(sampleWidth = 1, sampleHeight = 1) {
   const source = createDocument({ id: 'source-doc', name: 'Source', width: 1, height: 1, layers: [] });
   const sourceLayers = source.layers;
-  const history = Object.freeze({ history: true }) as unknown as HistoryState;
+  const history = { marker: 1 } as unknown as HistoryState;
   const resourceBridge = Object.freeze({ bridge: true });
   const sourcePixels = new Uint8Array([10, 20, 30, 255]);
   const samplePixels = new Uint8Array(sampleWidth * sampleHeight * 4).fill(255);
@@ -63,9 +71,15 @@ function environmentFixture(sampleWidth = 1, sampleHeight = 1) {
   const captureCompositeSample = vi.fn(() => ({ width: sampleWidth, height: sampleHeight, data: samplePixels }));
   const compositor = {
     captureCompositeSample,
+    captureDocumentResourceWitness: vi.fn(() => Object.freeze(Object.create(null))),
+    captureLayerResourceWitness: vi.fn(() => Object.freeze(Object.create(null))),
     disposeLayerResource,
+    documentResourceWitnessMatches: vi.fn(() => true),
     installLayerPixelsChecked,
     isContextLost: vi.fn(() => false),
+    layerResourceAbsent: vi.fn(() => true),
+    layerResourceMatches: vi.fn(() => true),
+    layerResourceWitnessMatches: vi.fn(() => true),
     readCompositePixelsSrgb: vi.fn(() => ({ width: 1, height: 1, data: sourcePixels })),
   };
   const environment: CreativeStudioCanvasEnvironmentV1 = {
@@ -84,6 +98,7 @@ describe('Creative Studio Canvas artifact host', () => {
   beforeEach(() => {
     fixture.encode.mockReset().mockImplementation(async () => new Blob([fixture.png], { type: 'image/png' }));
     fixture.consume.mockReset().mockImplementation(async (prepared) => prepared);
+    fixture.verify.mockReset().mockImplementation(async (prepared) => prepared);
     fixture.prepare.mockReset().mockImplementation(async ({ compiled, source }: { readonly compiled: { readonly candidateDigest: string }; readonly source: { readonly width: number; readonly height: number; readonly pixels: Uint8Array } }) => {
       const layer = createRasterLayer({ id: `transient-${compiled.candidateDigest.slice(0, 8)}`, name: 'Transient', width: 1, height: 1 });
       return Object.freeze({
@@ -133,6 +148,186 @@ describe('Creative Studio Canvas artifact host', () => {
     expect(material && releaseCreativeStudioSelectedMaterialV1(material)).toBe(true);
     expect(revokeObjectUrl.mock.calls.map(([url]) => url)).toEqual(['blob:studio-1', 'blob:studio-2', 'blob:studio-3']);
     current = null;
+  });
+
+  it('keeps a selected source exact while rendering three selection-free transient candidates', async () => {
+    const value = environmentFixture();
+    const selection = createSelectionFromMask(1, 1, new Float32Array([0.75]), 2);
+    value.source.selection = selection;
+    const originalBytes = new Float32Array(selection.data);
+    const result = await createCreativeStudioCanvasArtifactReviewV1(
+      {
+        readEnvironment: () => value.environment,
+        createObjectUrl: vi.fn((_blob: Blob) => `blob:studio-${crypto.randomUUID()}`),
+        revokeObjectUrl: vi.fn(),
+      },
+      { brief, brandPolicy: null, references },
+    );
+    expect(result.code).toBe('review-ready');
+    expect(value.source.selection).toBe(selection);
+    expect(Array.from(selection.data)).toEqual(Array.from(originalBytes));
+    expect(fixture.prepare).toHaveBeenCalledTimes(3);
+    expect(value.compositor.documentResourceWitnessMatches).toHaveBeenCalled();
+    if (result.code === 'review-ready') expect(releaseCreativeStudioCanvasReviewV1(result.review.handle)).toBe(true);
+  });
+
+  it('re-prepares one selected review behind a one-use publication claim and canonical receipt', async () => {
+    const value = environmentFixture();
+    const revokeObjectUrl = vi.fn();
+    const dependencies = {
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn((_blob: Blob) => `blob:studio-${crypto.randomUUID()}`),
+      revokeObjectUrl,
+    };
+    const result = await createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references });
+    expect(result.code).toBe('review-ready');
+    if (result.code !== 'review-ready') return;
+    const selected = result.review.candidates[0]!;
+    expect(markCreativeStudioCanvasPreviewPresentedV1(result.review.handle, selected.candidateDigest, {
+      currentSrc: selected.preview.objectUrl,
+      naturalWidth: 1,
+      naturalHeight: 1,
+    })).toBe(true);
+    expect(markCreativeStudioCanvasEvidencePresentedV1(result.review.handle, selected.candidateDigest, selected.evidence.digest)).toBe(true);
+    const approval = await approveCreativeStudioCanvasReviewV1(result.review.handle, selected.candidateDigest, 'Reviewed exact local preview');
+    expect(approval.code).toBe('selected');
+    if (approval.code !== 'selected') return;
+
+    const prepared = await prepareCreativeStudioCanvasPublicationV1(dependencies, approval.intent);
+    expect(prepared.code).toBe('prepared');
+    if (prepared.code !== 'prepared') return;
+    expect(consumeCreativeStudioSelectedIntentV1(approval.intent)).toBeNull();
+    const claimed = claimCreativeStudioCanvasPublicationV1(prepared.capability);
+    expect(claimed).not.toBeNull();
+    expect(claimed).toMatchObject({ document: expect.any(Object), layers: expect.any(Array) });
+    expect(claimed && 'receipt' in claimed).toBe(false);
+    expect(claimed && 'session' in claimed).toBe(false);
+    expect(claimCreativeStudioCanvasPublicationV1(prepared.capability)).toBeNull();
+    expect(sealCreativeStudioCanvasPublicationV1(prepared.capability, 'unpublished-tab')).toBe(false);
+    expect(completeCreativeStudioCanvasPublicationV1(prepared.capability)).toBeNull();
+    expect(releaseCreativeStudioCanvasPublicationV1(prepared.capability)).toBe(true);
+    expect(releaseCreativeStudioCanvasPublicationV1(prepared.capability)).toBe(false);
+    expect(revokeObjectUrl).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects publication when fresh prepared bytes differ from the exact reviewed preview', async () => {
+    const value = environmentFixture();
+    const dependencies = {
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn((_blob: Blob) => `blob:studio-${crypto.randomUUID()}`),
+      revokeObjectUrl: vi.fn(),
+    };
+    const result = await createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references });
+    expect(result.code).toBe('review-ready');
+    if (result.code !== 'review-ready') return;
+    const selected = result.review.candidates[0]!;
+    expect(markCreativeStudioCanvasPreviewPresentedV1(result.review.handle, selected.candidateDigest, {
+      currentSrc: selected.preview.objectUrl,
+      naturalWidth: 1,
+      naturalHeight: 1,
+    })).toBe(true);
+    expect(markCreativeStudioCanvasEvidencePresentedV1(result.review.handle, selected.candidateDigest, selected.evidence.digest)).toBe(true);
+    const approval = await approveCreativeStudioCanvasReviewV1(result.review.handle, selected.candidateDigest, 'Reviewed exact local preview');
+    expect(approval.code).toBe('selected');
+    if (approval.code !== 'selected') return;
+
+    const reviewedPrepare = fixture.prepare.getMockImplementation();
+    fixture.prepare.mockImplementation(async (input) => {
+      const prepared = await reviewedPrepare!(input);
+      const first = prepared!.layers[0]!;
+      return Object.freeze({
+        ...prepared!,
+        layers: Object.freeze([Object.freeze({ ...first, pixels: new Uint8Array([0, 1, 2, 255]) })]),
+      });
+    });
+
+    await expect(prepareCreativeStudioCanvasPublicationV1(dependencies, approval.intent)).resolves.toMatchObject({
+      code: 'preparation-failed',
+    });
+    expect(value.installLayerPixelsChecked).toHaveBeenCalledTimes(3);
+    expect(value.disposeLayerResource).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['model', 'history', 'resource', 'selection-bytes'] as const)(
+    'rejects in-place source %s drift during asynchronous publication preparation',
+    async (drift) => {
+      const value = environmentFixture();
+      if (drift === 'selection-bytes') {
+        value.source.selection = createSelectionFromMask(1, 1, new Float32Array([0.25]));
+      }
+      const dependencies = {
+        readEnvironment: () => value.environment,
+        createObjectUrl: vi.fn((_blob: Blob) => `blob:studio-${crypto.randomUUID()}`),
+        revokeObjectUrl: vi.fn(),
+      };
+      const result = await createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references });
+      expect(result.code).toBe('review-ready');
+      if (result.code !== 'review-ready') return;
+      const selected = result.review.candidates[0]!;
+      expect(markCreativeStudioCanvasPreviewPresentedV1(result.review.handle, selected.candidateDigest, {
+        currentSrc: selected.preview.objectUrl,
+        naturalWidth: 1,
+        naturalHeight: 1,
+      })).toBe(true);
+      expect(markCreativeStudioCanvasEvidencePresentedV1(result.review.handle, selected.candidateDigest, selected.evidence.digest)).toBe(true);
+      const approval = await approveCreativeStudioCanvasReviewV1(result.review.handle, selected.candidateDigest, 'Reviewed exact local preview');
+      expect(approval.code).toBe('selected');
+      if (approval.code !== 'selected') return;
+
+      const normalPrepare = fixture.prepare.getMockImplementation();
+      let resume!: () => void;
+      let started!: () => void;
+      const preparationStarted = new Promise<void>((resolve) => { started = resolve; });
+      const preparationResume = new Promise<void>((resolve) => { resume = resolve; });
+      fixture.prepare.mockImplementationOnce(async (input) => {
+        started();
+        await preparationResume;
+        return normalPrepare!(input);
+      });
+      const pending = prepareCreativeStudioCanvasPublicationV1(dependencies, approval.intent);
+      await preparationStarted;
+      if (drift === 'model') value.source.name = 'Mutated without revision';
+      if (drift === 'history') (value.environment.history as unknown as { marker: number }).marker = 2;
+      if (drift === 'resource') value.compositor.documentResourceWitnessMatches.mockReturnValue(false);
+      if (drift === 'selection-bytes') value.source.selection!.data[0] = 0.75;
+      resume();
+
+      await expect(pending).resolves.toMatchObject({ code: 'source-stale' });
+      expect(claimCreativeStudioCanvasPublicationV1(Object.freeze(Object.create(null)))).toBeNull();
+    },
+  );
+
+  it('admits only one concurrent publication preparation for the same selected intent', async () => {
+    const value = environmentFixture();
+    const dependencies = {
+      readEnvironment: () => value.environment,
+      createObjectUrl: vi.fn((_blob: Blob) => `blob:studio-${crypto.randomUUID()}`),
+      revokeObjectUrl: vi.fn(),
+    };
+    const result = await createCreativeStudioCanvasArtifactReviewV1(dependencies, { brief, brandPolicy: null, references });
+    expect(result.code).toBe('review-ready');
+    if (result.code !== 'review-ready') return;
+    const selected = result.review.candidates[0]!;
+    expect(markCreativeStudioCanvasPreviewPresentedV1(result.review.handle, selected.candidateDigest, {
+      currentSrc: selected.preview.objectUrl,
+      naturalWidth: 1,
+      naturalHeight: 1,
+    })).toBe(true);
+    expect(markCreativeStudioCanvasEvidencePresentedV1(result.review.handle, selected.candidateDigest, selected.evidence.digest)).toBe(true);
+    const approval = await approveCreativeStudioCanvasReviewV1(result.review.handle, selected.candidateDigest, 'Reviewed exact local preview');
+    expect(approval.code).toBe('selected');
+    if (approval.code !== 'selected') return;
+
+    const attempts = await Promise.all([
+      prepareCreativeStudioCanvasPublicationV1(dependencies, approval.intent),
+      prepareCreativeStudioCanvasPublicationV1(dependencies, approval.intent),
+    ]);
+    expect(attempts.map((attempt) => attempt.code).sort()).toEqual(['invalid-intent', 'prepared']);
+    const prepared = attempts.find((attempt) => attempt.code === 'prepared');
+    expect(prepared?.code).toBe('prepared');
+    if (prepared?.code !== 'prepared') return;
+    expect(claimCreativeStudioCanvasPublicationV1(prepared.capability)).not.toBeNull();
+    expect(releaseCreativeStudioCanvasPublicationV1(prepared.capability)).toBe(true);
   });
 
   it('rejects dimension-mismatched PNG evidence and disposes every transient install', async () => {

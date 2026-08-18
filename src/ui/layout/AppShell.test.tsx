@@ -98,6 +98,10 @@ import {
   dispatchAutomationPanelCommand,
 } from "@/lib/panelDock";
 import { useAgentWorkspaceStore } from "@/lib/agentWorkspaceLayout";
+import {
+  requireCreativeStudioPublicationRecovery,
+  useCreativeStudioLayoutStore,
+} from "@/lib/creativeStudioLayout";
 import { useEditorStore } from "@/state/editorStore";
 
 function setViewportWidth(width: number): void {
@@ -113,6 +117,7 @@ afterEach(() => {
   useEditorStore.setState({
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
+    studioPublicationTransitionQuarantine: null,
     hubOpen: false,
     zenMode: false,
   });
@@ -606,5 +611,49 @@ describe("AppShell accessibility helpers", () => {
     );
     expect(confirmation.textContent).toContain("Stay Blocked");
     expect(document.body.contains(recovery)).toBe(true);
+  });
+
+  it("shows a non-dismissable Creative Studio recovery boundary with no false save claim", async () => {
+    useEditorStore.setState({
+      automationDocumentIsolationActive: false,
+      automationIsolationQuarantine: null,
+      studioPublicationTransitionQuarantine: {
+        kind: "studio-publication",
+        phase: "restoring",
+        reason: "restore-integrity-failed",
+        documentId: "studio-document",
+        documentReplacementEpoch: 9,
+      },
+      hubOpen: false,
+      showPanels: false,
+      zenMode: false,
+    });
+    render(<AppShell />);
+
+    const recovery = await screen.findByRole("alertdialog", {
+      name: "Creative Studio Recovery Required",
+    });
+    expect(recovery.textContent).toContain("Editing remains blocked");
+    expect(recovery.textContent).toContain("Reloading is the only available recovery action");
+    expect(recovery.textContent).not.toContain("Studio result was saved");
+    expect(screen.queryByLabelText("Agent Run")).toBeNull();
+  });
+
+  it("keeps the Studio recovery boundary after visible Zustand quarantine signals are cleared", async () => {
+    useEditorStore.setState({
+      studioPublicationTransitionQuarantine: null,
+      hubOpen: false,
+      showPanels: false,
+      zenMode: false,
+    });
+    requireCreativeStudioPublicationRecovery();
+    useCreativeStudioLayoutStore.setState({ publicationRecoveryRequired: false });
+    render(<AppShell />);
+
+    const recovery = await screen.findByRole("alertdialog", {
+      name: "Creative Studio Recovery Required",
+    });
+    expect(recovery.textContent).toContain("Editing remains blocked");
+    expect(screen.queryByLabelText("Agent Run")).toBeNull();
   });
 });

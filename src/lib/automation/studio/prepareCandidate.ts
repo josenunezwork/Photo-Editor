@@ -2,7 +2,7 @@ import { instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/pres
 import { renderTextToPixels } from '@/lib/text';
 import { renderVectorToPixels } from '@/lib/vector';
 import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
+import { createId, createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import { sha256Bytes, type Sha256Hex } from '../core/digest';
 import {
@@ -188,12 +188,21 @@ function visibleAlpha(pixels: Uint8Array | Uint8ClampedArray): boolean {
   return false;
 }
 
-function layerId(candidateDigest: StudioDigest, role: string): string {
-  return `layer-studio-${candidateDigest.slice(0, 20)}-${role}`;
+function studioDocumentId(value: unknown): string | null {
+  return typeof value === 'string'
+    && value.length >= 20
+    && value.length <= 96
+    && /^studio-document-[a-z0-9-]+$/u.test(value)
+    ? value
+    : null;
+}
+
+function layerId(documentId: string, role: string): string {
+  return `${documentId}-layer-${role}`;
 }
 
 function textLayer(
-  candidateDigest: StudioDigest,
+  documentId: string,
   role: 'headline' | 'body',
   text: string,
   frame: { readonly width: number; readonly height: number },
@@ -202,7 +211,7 @@ function textLayer(
 ): PreparedStudioLayerV1 | null {
   try {
     const content = studioTextContent(text, frame, color, strong);
-    const layer = createRasterLayer({ id: layerId(candidateDigest, role), name: role === 'headline' ? 'Studio Headline' : 'Studio Body', width: frame.width, height: frame.height });
+    const layer = createRasterLayer({ id: layerId(documentId, role), name: role === 'headline' ? 'Studio Headline' : 'Studio Body', width: frame.width, height: frame.height });
     layer.text = content;
     const pixels = renderTextToPixels(content, frame.width, frame.height);
     return visibleAlpha(pixels) ? Object.freeze({ layer, pixels, width: frame.width, height: frame.height }) : null;
@@ -280,7 +289,7 @@ function expectedStudioLayer(
 ): Layer | null {
   if (step.kind === 'apply-system-look') return null;
   if (step.kind === 'embed-source-composite') {
-    const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, 'image'), name: 'Studio Image', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+    const layer = createRasterLayer({ id: layerId(documentId, 'image'), name: 'Studio Image', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
     const look = materialization.steps.find((candidate) => candidate.kind === 'apply-system-look');
     if (!look || look.kind !== 'apply-system-look') return null;
     const preset = frozenStudioLookV1(look.look);
@@ -290,7 +299,7 @@ function expectedStudioLayer(
   if (step.kind === 'add-editable-shape-slot') {
     const color = colorFor(step.frame, brand);
     if (!color) return null;
-    const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, 'shape'), name: 'Studio Shape', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+    const layer = createRasterLayer({ id: layerId(documentId, 'shape'), name: 'Studio Shape', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
     layer.vector = rectangleVector(frame.width, frame.height, color, `${layer.id}-path`);
     return layer;
   }
@@ -298,28 +307,40 @@ function expectedStudioLayer(
   const color = colorFor(step.frame, brand);
   if (!text || !color) return null;
   const role = step.slot;
-  const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, role), name: role === 'headline' ? 'Studio Headline' : 'Studio Body', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+  const layer = createRasterLayer({ id: layerId(documentId, role), name: role === 'headline' ? 'Studio Headline' : 'Studio Body', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
   layer.text = studioTextContent(text, frame, color, step.frame.emphasis === 'strong');
   return layer;
 }
 
-/**
- * Burns an opaque preparer-issued capability and releases its exact owned
- * pixels only after rebuilding the reviewed plan. Callers never receive the
- * mutable preparation graph before this one-use handoff, so they cannot swap
- * bytes between validation and Canvas installation.
- */
-export async function consumePreparedCreativeStudioCandidateV1(
-  prepared: PreparedStudioCandidateV1 | null,
+/** Independently rebuilds the complete plan/document/layer structural witness. */
+export async function verifyPreparedCreativeStudioCandidateSnapshotV1(
+  snapshotValue: unknown,
   requestValue: unknown,
   briefValue: unknown,
   brandPolicyValue: unknown | null,
 ): Promise<PreparedStudioCandidateSnapshotV1 | null> {
   try {
-    if (!prepared || typeof prepared !== 'object') return null;
-    const snapshot = preparedCandidates.get(prepared as object);
-    if (!snapshot) return null;
-    preparedCandidates.delete(prepared as object);
+    if (!snapshotValue || typeof snapshotValue !== 'object'
+      || Object.getPrototypeOf(snapshotValue) !== Object.prototype
+      || Object.getOwnPropertySymbols(snapshotValue).length !== 0) return null;
+    const names = nativeReflectApply(nativeArraySort, Object.getOwnPropertyNames(snapshotValue), []) as string[];
+    if (names.length !== 4 || names[0] !== 'document' || names[1] !== 'layers'
+      || names[2] !== 'materialization' || names[3] !== 'sourcePixelsDigest') return null;
+    const documentDescriptor = Object.getOwnPropertyDescriptor(snapshotValue, 'document');
+    const layersDescriptor = Object.getOwnPropertyDescriptor(snapshotValue, 'layers');
+    const sourceDescriptor = Object.getOwnPropertyDescriptor(snapshotValue, 'sourcePixelsDigest');
+    const materializationDescriptor = Object.getOwnPropertyDescriptor(snapshotValue, 'materialization');
+    if (!documentDescriptor || !layersDescriptor || !sourceDescriptor || !materializationDescriptor
+      || !Object.prototype.hasOwnProperty.call(documentDescriptor, 'value')
+      || !Object.prototype.hasOwnProperty.call(layersDescriptor, 'value')
+      || !Object.prototype.hasOwnProperty.call(sourceDescriptor, 'value')
+      || !Object.prototype.hasOwnProperty.call(materializationDescriptor, 'value')) return null;
+    const snapshot = Object.freeze({
+      document: documentDescriptor.value,
+      layers: layersDescriptor.value,
+      sourcePixelsDigest: sourceDescriptor.value,
+      materialization: materializationDescriptor.value,
+    }) as PreparedStudioCandidateSnapshotV1;
     const [request, actualMaterialization] = await Promise.all([
       createVerifiedCandidateMaterializationRequestV1(requestValue),
       createVerifiedCandidateMaterializationRequestV1(snapshot.materialization),
@@ -329,7 +350,8 @@ export async function consumePreparedCreativeStudioCandidateV1(
     if (!request || !actualMaterialization || !brief || !brand
       || !sameStudioData(actualMaterialization, request)
       || snapshot.sourcePixelsDigest !== request.source.sourceDigest) return null;
-    const documentId = `doc-studio-${request.candidateDigest.slice(0, 24)}`;
+    const documentId = studioDocumentId(snapshot.document.id);
+    if (!documentId) return null;
     const expectedLayers: Layer[] = [];
     const expectedFrames: Array<Readonly<{ x: number; y: number; width: number; height: number }>> = [];
     for (const step of request.steps) {
@@ -365,6 +387,27 @@ export async function consumePreparedCreativeStudioCandidateV1(
 }
 
 /**
+ * Burns an opaque preparer-issued capability and releases its exact owned
+ * pixels only after rebuilding the reviewed plan. Callers never receive the
+ * mutable preparation graph before this one-use handoff, so they cannot swap
+ * bytes between validation and Canvas installation.
+ */
+export async function consumePreparedCreativeStudioCandidateV1(
+  prepared: PreparedStudioCandidateV1 | null,
+  requestValue: unknown,
+  briefValue: unknown,
+  brandPolicyValue: unknown | null,
+): Promise<PreparedStudioCandidateSnapshotV1 | null> {
+  try {
+    if (!prepared || typeof prepared !== 'object') return null;
+    const snapshot = preparedCandidates.get(prepared as object);
+    if (!snapshot) return null;
+    preparedCandidates.delete(prepared as object);
+    return verifyPreparedCreativeStudioCandidateSnapshotV1(snapshot, requestValue, briefValue, brandPolicyValue);
+  } catch { return null; }
+}
+
+/**
  * Creates editable layer models plus exact source pixels. It owns no GPU,
  * document-tab, history, storage, publication, provider, or network authority.
  */
@@ -376,12 +419,13 @@ export async function prepareCreativeStudioCandidateV1(input: Readonly<{
   readonly source: StudioRgba8PixelsV1;
   readonly fontReadiness: StudioFontReadinessV1;
 }>): Promise<PreparedStudioCandidateV1 | null> {
+  const documentId = createId('studio-document');
   const safeSource = snapshotRgba8(input.source);
   const record = fontRecord(input.fontReadiness);
   const spec = parseDesignCandidateSpecV1(input.spec);
   const brief = parseCreativeStudioBriefV1(input.brief);
   const brand = input.brandPolicy === null ? null : parseBrandPolicyV1(input.brandPolicy);
-  if (!safeSource || !record || !spec || !brief || (input.brandPolicy !== null && !brand) || !fontsAreReady(record)) return null;
+  if (!studioDocumentId(documentId) || !safeSource || !record || !spec || !brief || (input.brandPolicy !== null && !brand) || !fontsAreReady(record)) return null;
   const [materialization, sourcePixelsDigest, candidateDigest, briefDigest, brandDigest] = await Promise.all([
     createVerifiedCandidateMaterializationRequestV1(input.compiled),
     digestStudioSourcePixelsV1(safeSource),
@@ -408,7 +452,6 @@ export async function prepareCreativeStudioCandidateV1(input: Readonly<{
   if (plannedBytes === null) return null;
   if (plannedBytes > STUDIO_PREPARATION_LIMITS_V1.maxPreparedBytes) return null;
 
-  const documentId = `doc-studio-${materialization.candidateDigest.slice(0, 24)}`;
   const look = materialization.steps.find((step) => step.kind === 'apply-system-look');
   if (!look || look.kind !== 'apply-system-look') return null;
   const prepared: PreparedStudioLayerV1[] = [];
@@ -419,15 +462,15 @@ export async function prepareCreativeStudioCandidateV1(input: Readonly<{
     if (step.kind === 'embed-source-composite') {
       const pixels = coverCropStudioRgba8V1(safeSource, frame.width, frame.height, STUDIO_PREPARATION_LIMITS_V1.maxPreparedBytes);
       if (!pixels || !visibleAlpha(pixels)) return null;
-      const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, 'image'), name: 'Studio Image', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+      const layer = createRasterLayer({ id: layerId(documentId, 'image'), name: 'Studio Image', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
       const preset = frozenStudioLookV1(look.look);
       layer.effects = instantiateOpPresetNodes(preset, opPresetInstanceKey(documentId, 1, layer.id, preset.id));
       prepared.push(Object.freeze({ layer, pixels, width: frame.width, height: frame.height }));
     } else if (step.kind === 'add-editable-shape-slot') {
       const color = colorFor(step.frame, renderBrand);
       if (!color) return null;
-      const vector = rectangleVector(frame.width, frame.height, color, `${layerId(materialization.candidateDigest, 'shape')}-path`);
-      const layer = createRasterLayer({ id: layerId(materialization.candidateDigest, 'shape'), name: 'Studio Shape', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
+      const vector = rectangleVector(frame.width, frame.height, color, `${layerId(documentId, 'shape')}-path`);
+      const layer = createRasterLayer({ id: layerId(documentId, 'shape'), name: 'Studio Shape', width: frame.width, height: frame.height, offset: { x: frame.x, y: frame.y } });
       layer.vector = vector;
       const pixels = new Uint8Array(renderVectorToPixels(vector, frame.width, frame.height));
       if (!visibleAlpha(pixels)) return null;
@@ -435,7 +478,7 @@ export async function prepareCreativeStudioCandidateV1(input: Readonly<{
     } else if (step.kind === 'add-editable-text-slot') {
       const text = textFor(step.frame, brief);
       const color = colorFor(step.frame, renderBrand);
-      const item = text && color ? textLayer(materialization.candidateDigest, step.slot, text, frame, color, step.frame.emphasis === 'strong') : null;
+      const item = text && color ? textLayer(documentId, step.slot, text, frame, color, step.frame.emphasis === 'strong') : null;
       if (!item) return null;
       item.layer.offset = { x: frame.x, y: frame.y };
       prepared.push(item);

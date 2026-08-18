@@ -1,14 +1,18 @@
 /** Canvas-owned, transient WebGL host for local Creative Studio review artifacts. */
-import type { Compositor } from '@/engine/Compositor';
+import type { Compositor, DocumentResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import { encodePixelsToBlob } from '@/lib/export/encode';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { Document } from '@/model/Document';
+import { editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { HistoryState } from '@/state/history';
 import {
   approveCreativeStudioReviewV1,
+  consumeCreativeStudioSelectedIntentV1,
   createCreativeStudioArtifactReviewV1,
   markCreativeStudioEvidencePresentedV1,
   markCreativeStudioPreviewPresentedV1,
+  releaseCreativeStudioSelectedMaterialV1,
   releaseCreativeStudioReviewV1,
   type ApproveCreativeStudioReviewResultV1,
   type CreateCreativeStudioReviewResultV1,
@@ -18,23 +22,35 @@ import {
   type CreativeStudioHostCandidateSetCapabilityV1,
   type CreativeStudioHostSourceCapabilityV1,
   type CreativeStudioReviewHandleV1,
+  type CreativeStudioSelectedIntentV1,
+  type CreativeStudioSelectedReviewMaterialV1,
 } from '@/app/creativeStudioArtifactController';
-import { sha256Bytes } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson, sha256Bytes } from '@/lib/automation/core/digest';
 import {
   CREATIVE_STUDIO_V1,
+  CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1,
+  CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1,
+  digestCreativeStudioArtifactV1,
   parseDesignCandidateArtifactV1,
+  parseStudioReceiptV1,
+  transitionCreativeStudioSessionV1,
   type BrandPolicyV1,
   type CreativeStudioBriefV1,
   type DesignCandidateSpecV1,
   type ReferenceBoardV1,
   type StudioDigest,
+  type StudioReceiptV1,
   type StudioRuntimeSourceBindingV1,
+  type CreativeStudioSessionV1,
 } from '@/lib/automation/studio/contracts';
 import type { CompiledDesignCandidateV1, VerifiedCandidateMaterializationRequestV1 } from '@/lib/automation/studio/candidates/compiler';
 import type { CreativeCouncilDirectionV1 } from '@/lib/automation/studio/council/creativeCouncil';
 import { buildStudioEvidencePackV1, createStudioEvidenceCaptureV1, verifyStudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 import { coverCropStudioRgba8V1 } from '@/lib/automation/studio/coverCrop';
-import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1 } from '@/lib/automation/studio/prepareCandidate';
+import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1, verifyPreparedCreativeStudioCandidateSnapshotV1 } from '@/lib/automation/studio/prepareCandidate';
+
+import { captureExactDataWitness, exactDataWitnessMatches, type ExactDataWitness } from './creativeStudioCanvasExactWitness';
 
 const MAX_SOURCE_PIXELS = 16_777_216;
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
@@ -46,7 +62,7 @@ export interface CreativeStudioCanvasEnvironmentV1 {
   readonly document: Document;
   readonly history: HistoryState;
   readonly resourceBridge: object;
-  readonly compositor: Pick<Compositor, 'captureCompositeSample' | 'disposeLayerResource' | 'installLayerPixelsChecked' | 'isContextLost' | 'readCompositePixelsSrgb'>;
+  readonly compositor: Pick<Compositor, 'captureCompositeSample' | 'captureDocumentResourceWitness' | 'captureLayerResourceWitness' | 'disposeLayerResource' | 'documentResourceWitnessMatches' | 'installLayerPixelsChecked' | 'isContextLost' | 'layerResourceAbsent' | 'layerResourceMatches' | 'layerResourceWitnessMatches' | 'readCompositePixelsSrgb'>;
   readonly activeTabId: string;
   readonly documentReplacementEpoch: number;
   readonly canvasGeneration: number;
@@ -61,6 +77,8 @@ export interface CreativeStudioCanvasArtifactDependenciesV1 {
 interface SourceState {
   readonly environment: CreativeStudioCanvasEnvironmentV1;
   readonly revision: number;
+  readonly modelWitness: ExactDataWitness;
+  readonly resourceWitness: DocumentResourceResidencyWitnessV1;
   readonly pixels: Uint8Array;
   readonly width: number;
   readonly height: number;
@@ -71,6 +89,7 @@ interface SourceState {
 interface StoredReview {
   readonly artifact: NonNullable<ReturnType<typeof parseDesignCandidateArtifactV1>>;
   readonly evidence: NonNullable<Awaited<ReturnType<typeof verifyStudioEvidencePackV1>>>;
+  readonly preparedPixelsDigest: StudioDigest;
   readonly blob: Blob;
   objectUrl: string | null;
 }
@@ -86,15 +105,50 @@ interface CandidateSetState {
   readonly fontReadiness: NonNullable<Awaited<ReturnType<typeof createStudioFontReadinessV1>>>;
   readonly reviews: Map<StudioDigest, StoredReview>;
   readonly rendered: Set<StudioDigest>;
+  publicationClaimed: boolean;
   state: 'open' | 'released';
+}
+
+export interface PreparedCreativeStudioCanvasPublicationV1 { readonly __preparedCreativeStudioCanvasPublicationV1?: never }
+
+export interface ClaimedCreativeStudioCanvasPublicationV1 {
+  readonly document: Document;
+  readonly layers: NonNullable<Awaited<ReturnType<typeof consumePreparedCreativeStudioCandidateV1>>>['layers'];
+  readonly sourceEnvironment: CreativeStudioCanvasEnvironmentV1;
+  readonly sourceRevision: number;
+}
+
+export interface CompletedCreativeStudioCanvasPublicationV1 {
+  readonly receipt: StudioReceiptV1;
+  readonly session: CreativeStudioSessionV1;
+}
+
+export type PrepareCreativeStudioCanvasPublicationResultV1 =
+  | Readonly<{ readonly code: 'prepared'; readonly capability: PreparedCreativeStudioCanvasPublicationV1 }>
+  | Readonly<{ readonly code: 'invalid-intent' | 'source-stale' | 'preparation-failed' | 'receipt-invalid' }>;
+
+interface PublicationState extends ClaimedCreativeStudioCanvasPublicationV1 {
+  readonly documentWitness: ExactDataWitness;
+  readonly receipt: StudioReceiptV1;
+  readonly receiptDigest: StudioDigest;
+  readonly session: CreativeStudioSessionV1;
+  readonly dependencies: CreativeStudioCanvasArtifactDependenciesV1;
+  readonly material: CreativeStudioSelectedReviewMaterialV1;
+  readonly source: SourceState;
+  sealedTabId: string | null;
+  state: 'open' | 'claimed' | 'sealed' | 'completed' | 'released';
 }
 
 const sources = new WeakMap<object, SourceState>();
 const candidateSets = new WeakMap<object, CandidateSetState>();
+const publications = new WeakMap<object, PublicationState>();
 let nextGeneration = 0;
 
 function opaque<T extends object>(): T { return Object.freeze(Object.create(null)) as T; }
 function frozen<T extends object>(value: T): Readonly<T> { return Object.freeze(value); }
+function internalOutcome<T extends object>(value: T): Readonly<T> {
+  return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>;
+}
 
 function sameEnvironment(left: CreativeStudioCanvasEnvironmentV1 | null, right: SourceState): left is CreativeStudioCanvasEnvironmentV1 {
   return left !== null
@@ -110,7 +164,13 @@ function sameEnvironment(left: CreativeStudioCanvasEnvironmentV1 | null, right: 
 }
 
 function sourceCurrent(dependencies: CreativeStudioCanvasArtifactDependenciesV1, state: SourceState): boolean {
-  try { return state.state !== 'released' && sameEnvironment(dependencies.readEnvironment(), state); } catch { return false; }
+  try {
+    const environment = dependencies.readEnvironment();
+    return state.state !== 'released'
+      && sameEnvironment(environment, state)
+      && exactDataWitnessMatches({ document: environment.document, history: environment.history }, state.modelWitness)
+      && environment.compositor.documentResourceWitnessMatches(state.resourceWitness);
+  } catch { return false; }
 }
 
 function copyReadback(data: Uint8Array, expectedBytes: number): Uint8Array | null {
@@ -128,6 +188,22 @@ function diffPixels(before: Uint8Array, after: Uint8Array): Uint8Array | null {
     output[index + 3] = 255;
   }
   return output;
+}
+
+async function digestPreparedLayerPixels(
+  layers: NonNullable<Awaited<ReturnType<typeof consumePreparedCreativeStudioCandidateV1>>>['layers'],
+): Promise<StudioDigest> {
+  const entries: Array<Readonly<{ ordinal: number; width: number; height: number; pixelsDigest: StudioDigest }>> = [];
+  for (let ordinal = 0; ordinal < layers.length; ordinal += 1) {
+    const item = layers[ordinal]!;
+    const pixelsDigest = await sha256Bytes(item.pixels, { domain: 'creative-studio-prepared-layer-rgba8-v1' });
+    entries.push(Object.freeze({ ordinal, width: item.width, height: item.height, pixelsDigest }));
+  }
+  return digestCanonicalJson(Object.freeze({
+    version: CREATIVE_STUDIO_V1,
+    kind: 'studio-prepared-layer-witness',
+    layers: Object.freeze(entries),
+  }), AUTOMATION_CORE_BUDGETS.parser, { domain: 'creative-studio-prepared-layer-witness-v1' });
 }
 
 async function pngBytes(width: number, height: number, data: Uint8Array): Promise<Readonly<{ blob: Blob; bytes: Uint8Array }>> {
@@ -158,6 +234,8 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
         const environment = dependencies.readEnvironment();
         if (!environment || environment.compositor.isContextLost()) return null;
         const { document } = environment;
+        const modelWitness = captureExactDataWitness({ document, history: environment.history });
+        if (!modelWitness) return null;
         const pixelCount = document.width * document.height;
         const byteLength = pixelCount * 4;
         if (!Number.isSafeInteger(pixelCount) || pixelCount < 1 || pixelCount > MAX_SOURCE_PIXELS
@@ -165,6 +243,8 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
         const readback = readPixelOnlyDocumentOutput('creative-studio-source', document, (target) => environment.compositor.readCompositePixelsSrgb(target));
         if (readback.width !== document.width || readback.height !== document.height) return null;
         const pixels = copyReadback(readback.data, byteLength); if (!pixels) return null;
+        const resourceWitness = environment.compositor.captureDocumentResourceWitness(document);
+        if (!resourceWitness) return null;
         const sourceDigest = await digestStudioSourcePixelsV1(frozen({ width: document.width, height: document.height, pixels }));
         const generation = ++nextGeneration;
         const source = frozen({ sourceDigest, sourceRevision: document.revision });
@@ -177,7 +257,7 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
           documentReplacementEpoch: environment.documentReplacementEpoch,
           readCurrentSource: () => sourceCurrent(dependencies, state) ? frozen({ sourceObject: document, sourceHistoryObject: environment.history, source, generation, documentReplacementEpoch: environment.documentReplacementEpoch }) : null,
         });
-        Object.assign(state, { environment, revision: document.revision, pixels, width: document.width, height: document.height, runtime, state: 'captured' as const });
+        Object.assign(state, { environment, revision: document.revision, modelWitness, resourceWitness, pixels, width: document.width, height: document.height, runtime, state: 'captured' as const });
         if (!sourceCurrent(dependencies, state)) return null;
         const capability = opaque<CreativeStudioHostSourceCapabilityV1>();
         sources.set(capability, state);
@@ -199,7 +279,7 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
       const fontReadiness = await createStudioFontReadinessV1();
       if (!fontReadiness || !sourceCurrent(dependencies, source)) return null;
       const capability = opaque<CreativeStudioHostCandidateSetCapabilityV1>();
-      candidateSets.set(capability, { source, brief: input.brief, brandPolicy: input.brandPolicy, references: input.references, directions: input.directions, specs: input.specs, compiled: input.compiled, fontReadiness, reviews: new Map(), rendered: new Set(), state: 'open' });
+      candidateSets.set(capability, { source, brief: input.brief, brandPolicy: input.brandPolicy, references: input.references, directions: input.directions, specs: input.specs, compiled: input.compiled, fontReadiness, reviews: new Map(), rendered: new Set(), publicationClaimed: false, state: 'open' });
       source.state = 'prepared';
       return capability;
     },
@@ -210,8 +290,11 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
       const index = set.compiled.findIndex((candidate) => candidate.candidateDigest === request.compiled.candidateDigest);
       if (index < 0 || request.expectedSource.sourceDigest !== set.source.runtime.source.sourceDigest || request.expectedSource.sourceRevision !== set.source.runtime.source.sourceRevision) return null;
       const preparedCapability = await prepareCreativeStudioCandidateV1({ compiled: set.compiled[index], spec: set.specs[index], brief: set.brief, brandPolicy: set.brandPolicy, source: frozen({ width: set.source.width, height: set.source.height, pixels: set.source.pixels }), fontReadiness: set.fontReadiness });
-      const prepared = await consumePreparedCreativeStudioCandidateV1(preparedCapability, request.compiled, set.brief, set.brandPolicy);
+      const consumed = await consumePreparedCreativeStudioCandidateV1(preparedCapability, request.compiled, set.brief, set.brandPolicy);
+      const prepared = consumed && await verifyPreparedCreativeStudioCandidateSnapshotV1(consumed, request.compiled, set.brief, set.brandPolicy);
       if (!prepared || !sourceCurrent(dependencies, set.source)) return null;
+      const preparedPixelsDigest = await digestPreparedLayerPixels(prepared.layers);
+      if (!sourceCurrent(dependencies, set.source)) return null;
       const installed: string[] = [];
       try {
         for (const item of prepared.layers) {
@@ -249,7 +332,7 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
           });
           const verified = evidence && await verifyStudioEvidencePackV1(evidence);
           if (!verified || !sourceCurrent(dependencies, set.source)) return null;
-          set.reviews.set(artifact.candidateDigest, { artifact, evidence: verified, blob: encodedFull.blob, objectUrl: null });
+          set.reviews.set(artifact.candidateDigest, { artifact, evidence: verified, preparedPixelsDigest, blob: encodedFull.blob, objectUrl: null });
           set.rendered.add(artifact.candidateDigest);
           return artifact;
         }
@@ -282,6 +365,252 @@ export function createCreativeStudioCanvasArtifactReviewV1(
   input: Parameters<typeof createCreativeStudioArtifactReviewV1>[0],
 ): Promise<CreateCreativeStudioReviewResultV1> {
   return createCreativeStudioArtifactReviewV1(input, createHost(dependencies));
+}
+
+function selectedMaterialMatchesSet(
+  material: CreativeStudioSelectedReviewMaterialV1,
+  set: CandidateSetState,
+): number {
+  const index = set.compiled.findIndex((candidate) => candidate === material.compiled);
+  const stored = set.reviews.get(material.artifact.candidateDigest);
+  const expectedDirection = index >= 0 ? set.directions[index] : undefined;
+  if (index < 0 || !stored
+    || set.state !== 'open' || set.publicationClaimed
+    || set.source !== sources.get(material.source.capability as object)
+    || set.brief !== material.brief
+    || set.brandPolicy !== material.brandPolicy
+    || set.references !== material.references
+    || set.specs[index] !== material.spec
+    || expectedDirection?.direction !== material.direction
+    || material.session.briefDigest !== material.spec.briefDigest
+    || material.session.source.sourceDigest !== material.spec.source.sourceDigest
+    || material.session.source.sourceRevision !== material.spec.source.sourceRevision
+    || material.session.generation !== set.source.runtime.generation
+    || material.artifact.source.sourceDigest !== material.spec.source.sourceDigest
+    || material.artifact.source.sourceRevision !== material.spec.source.sourceRevision
+    || material.compiled.candidateDigest !== material.artifact.candidateDigest
+    || material.compiled.materializationDigest !== material.artifact.materializationDigest
+    || material.compiled.directionDigest !== material.spec.directionDigest
+    || expectedDirection.directionDigest !== material.spec.directionDigest
+    || material.session.phase !== 'selected'
+    || material.session.selectedCandidateDigest !== material.artifact.candidateDigest
+    || material.session.candidateDigests.length !== set.compiled.length
+    || material.session.candidateDigests.some((digest, ordinal) => digest !== set.compiled[ordinal]?.candidateDigest)
+    || material.decision.accepted !== true
+    || material.decision.candidateDigest !== material.artifact.candidateDigest
+    || material.decision.materializationDigest !== material.artifact.materializationDigest
+    || material.decision.previewDigest !== material.artifact.previewDigest
+    || material.decision.evidenceDigest !== material.evidence.digest
+    || material.evidence.sourceDigest !== material.spec.source.sourceDigest
+    || material.evidence.sourceRevision !== material.spec.source.sourceRevision
+    || material.evidence.briefDigest !== material.spec.briefDigest
+    || material.evidence.brandDigest !== material.spec.brandPolicyDigest
+    || material.evidence.referenceDigest !== material.spec.referenceBoardDigest
+    || material.evidence.directionDigest !== material.spec.directionDigest
+    || material.evidence.candidateDigest !== material.artifact.candidateDigest
+    || material.evidence.materializationDigest !== material.artifact.materializationDigest
+    || material.evidence.previewDigest !== material.artifact.previewDigest
+    || stored.artifact.candidateDigest !== material.artifact.candidateDigest
+    || stored.artifact.materializationDigest !== material.artifact.materializationDigest
+    || stored.artifact.previewDigest !== material.artifact.previewDigest
+    || stored.evidence.digest !== material.evidence.digest) return -1;
+  return index;
+}
+
+/**
+ * Burns one exact human-selected intent before its first preparation await and
+ * keeps the resulting editable pixels behind a second one-use Canvas claim.
+ */
+export async function prepareCreativeStudioCanvasPublicationV1(
+  dependencies: CreativeStudioCanvasArtifactDependenciesV1,
+  intent: CreativeStudioSelectedIntentV1,
+): Promise<PrepareCreativeStudioCanvasPublicationResultV1> {
+  const material = consumeCreativeStudioSelectedIntentV1(intent);
+  if (!material) return internalOutcome({ code: 'invalid-intent' as const });
+  let retained = false;
+  try {
+    const set = candidateSets.get(material.candidateSet as object);
+    if (!set || selectedMaterialMatchesSet(material, set) < 0) {
+      return internalOutcome({ code: 'invalid-intent' as const });
+    }
+    const storedReview = set.reviews.get(material.artifact.candidateDigest);
+    if (!storedReview) return internalOutcome({ code: 'invalid-intent' as const });
+    set.publicationClaimed = true;
+    if (!sourceCurrent(dependencies, set.source)) return internalOutcome({ code: 'source-stale' as const });
+    const preparedCapability = await prepareCreativeStudioCandidateV1({
+      compiled: material.compiled,
+      spec: material.spec,
+      brief: material.brief,
+      brandPolicy: material.brandPolicy,
+      source: frozen({ width: set.source.width, height: set.source.height, pixels: set.source.pixels }),
+      fontReadiness: set.fontReadiness,
+    });
+    if (!sourceCurrent(dependencies, set.source)) return internalOutcome({ code: 'source-stale' as const });
+    const consumed = await consumePreparedCreativeStudioCandidateV1(
+      preparedCapability,
+      material.compiled,
+      material.brief,
+      material.brandPolicy,
+    );
+    const prepared = consumed && await verifyPreparedCreativeStudioCandidateSnapshotV1(
+      consumed,
+      material.compiled,
+      material.brief,
+      material.brandPolicy,
+    );
+    const preparedPixelsDigest = prepared ? await digestPreparedLayerPixels(prepared.layers) : null;
+    if (!prepared || !sourceCurrent(dependencies, set.source)
+      || preparedPixelsDigest !== storedReview.preparedPixelsDigest
+      || prepared.sourcePixelsDigest !== material.artifact.source.sourceDigest
+      || prepared.materialization.candidateDigest !== material.artifact.candidateDigest
+      || prepared.materialization.materializationDigest !== material.artifact.materializationDigest
+      || prepared.document.revision !== 1
+      || prepared.document.layoutFrames.length !== 0) {
+      return internalOutcome({ code: sourceCurrent(dependencies, set.source) ? 'preparation-failed' as const : 'source-stale' as const });
+    }
+    const decisionDigest = await digestCreativeStudioArtifactV1(material.decision);
+    if (!sourceCurrent(dependencies, set.source)) return internalOutcome({ code: 'source-stale' as const });
+    const receipt = parseStudioReceiptV1({
+      version: CREATIVE_STUDIO_V1,
+      kind: 'studio-receipt',
+      briefDigest: material.session.briefDigest,
+      source: material.session.source,
+      generation: material.session.generation,
+      candidateDigest: material.artifact.candidateDigest,
+      materializationDigest: material.artifact.materializationDigest,
+      previewDigest: material.artifact.previewDigest,
+      evidenceDigest: material.evidence.digest,
+      decisionDigest,
+      materializerVersion: CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1,
+      mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1,
+      publicationKind: 'new-unsaved-editable-tab',
+      revision: 1,
+      outcome: 'published',
+    });
+    if (!receipt) return internalOutcome({ code: 'receipt-invalid' as const });
+    const receiptDigest = await digestCreativeStudioArtifactV1(receipt);
+    if (!sourceCurrent(dependencies, set.source)) return internalOutcome({ code: 'source-stale' as const });
+    const session = await transitionCreativeStudioSessionV1(material.session, 'published', {
+      publicationReceipt: receipt,
+      publishedReceiptDigest: receiptDigest,
+    });
+    if (!session || !sourceCurrent(dependencies, set.source)) {
+      return internalOutcome({ code: sourceCurrent(dependencies, set.source) ? 'receipt-invalid' as const : 'source-stale' as const });
+    }
+    const documentWitness = captureExactDataWitness(prepared.document);
+    if (!documentWitness || !exactDataWitnessMatches(prepared.document, documentWitness)) {
+      return internalOutcome({ code: 'preparation-failed' as const });
+    }
+    const capability = opaque<PreparedCreativeStudioCanvasPublicationV1>();
+    publications.set(capability, {
+      document: prepared.document,
+      documentWitness,
+      layers: prepared.layers,
+      receipt,
+      receiptDigest,
+      session,
+      material,
+      source: set.source,
+      sourceEnvironment: set.source.environment,
+      sourceRevision: set.source.revision,
+      dependencies,
+      sealedTabId: null,
+      state: 'open',
+    });
+    retained = true;
+    return internalOutcome({ code: 'prepared' as const, capability });
+  } catch {
+    return internalOutcome({ code: 'preparation-failed' as const });
+  } finally {
+    if (!retained) releaseCreativeStudioSelectedMaterialV1(material);
+  }
+}
+
+/** Synchronous, one-use exposure for the Canvas transaction's no-await tail. */
+export function claimCreativeStudioCanvasPublicationV1(
+  capability: PreparedCreativeStudioCanvasPublicationV1,
+): ClaimedCreativeStudioCanvasPublicationV1 | null {
+  const state = publications.get(capability as object);
+  if (!state || state.state !== 'open'
+    || !exactDataWitnessMatches(state.document, state.documentWitness)) return null;
+  if (!sourceCurrent(state.dependencies, state.source)) {
+    state.state = 'released';
+    releaseCreativeStudioSelectedMaterialV1(state.material);
+    return null;
+  }
+  state.state = 'claimed';
+  return frozen({
+    document: state.document,
+    layers: state.layers,
+    sourceEnvironment: state.sourceEnvironment,
+    sourceRevision: state.sourceRevision,
+  });
+}
+
+function exactPublishedCanvasState(state: PublicationState, tabId: string): boolean {
+  try {
+    const editor = useEditorStore.getState();
+    const session = editor.captureDocumentSession();
+    const tabs = useDocumentTabsStore.getState();
+    const active = tabs.tabs.find((tab) => tab.id === tabId);
+    const source = tabs.tabs.find((tab) => tab.id === state.sourceEnvironment.activeTabId);
+    return session.document === state.document
+      && exactDataWitnessMatches(state.document, state.documentWitness)
+      && session.document.revision === 1
+      && session.document.layoutFrames.length === 0
+      && session.dirty
+      && session.savedProjectName === null
+      && (session.savedProjectDestination ?? null) === null
+      && session.history.undoStack.length === 0
+      && session.history.redoStack.length === 0
+      && session.history.estimatedMemoryBytes === 0
+      && tabs.activeTabId === tabId
+      && !tabs.busy
+      && !tabs.transitioning
+      && tabs.automationLease === null
+      && tabs.automationIsolation === null
+      && active?.kind === 'document'
+      && active.dirty
+      && active.saveDestination === undefined
+      && active.session !== null
+      && editorDocumentSessionsEqual(active.session, session)
+      && !tabs.savedDocumentByTabId.has(tabId)
+      && source?.session?.document === state.sourceEnvironment.document
+      && source.session.history === state.sourceEnvironment.history;
+  } catch { return false; }
+}
+
+/** @internal Seals exact postconditions while the Canvas transition token is still held. */
+export function sealCreativeStudioCanvasPublicationV1(
+  capability: PreparedCreativeStudioCanvasPublicationV1,
+  tabId: string,
+): boolean {
+  const state = publications.get(capability as object);
+  if (!state || state.state !== 'claimed' || !exactPublishedCanvasState(state, tabId)) return false;
+  state.sealedTabId = tabId;
+  state.state = 'sealed';
+  return true;
+}
+
+/** @internal Finalizes private receipt facts while the exact transition is still held. */
+export function completeCreativeStudioCanvasPublicationV1(
+  capability: PreparedCreativeStudioCanvasPublicationV1,
+): CompletedCreativeStudioCanvasPublicationV1 | null {
+  const state = publications.get(capability as object);
+  if (!state || state.state !== 'sealed' || state.sealedTabId === null
+    || !exactPublishedCanvasState(state, state.sealedTabId)) return null;
+  state.state = 'completed';
+  return frozen({ receipt: state.receipt, session: state.session });
+}
+
+/** Terminal cleanup after either a committed publication or a proven failure. */
+export function releaseCreativeStudioCanvasPublicationV1(
+  capability: PreparedCreativeStudioCanvasPublicationV1,
+): boolean {
+  const state = publications.get(capability as object);
+  if (!state || state.state === 'released') return false;
+  state.state = 'released';
+  return releaseCreativeStudioSelectedMaterialV1(state.material);
 }
 
 export const markCreativeStudioCanvasPreviewPresentedV1 = markCreativeStudioPreviewPresentedV1;

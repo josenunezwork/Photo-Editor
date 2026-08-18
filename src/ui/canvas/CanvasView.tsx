@@ -361,7 +361,7 @@ const InlineTextEditorLazy = lazy(() => import('./InlineTextEditor').then((modul
 const ProjectArchiveResultDialogLazy = lazy(() => import('@/ui/projects/ProjectArchiveResultDialog').then((module) => ({ default: module.ProjectArchiveResultDialog })));
 const AnnotationOverlayLazy = lazy(() => import('./AnnotationOverlay').then((module) => ({ default: module.AnnotationOverlay })));
 const NotificationCenterLazy = lazy(() => import('./NotificationCenter').then((module) => ({ default: module.NotificationCenter })));
-const loadCreativeStudioCanvasArtifactHost = () => import('./creativeStudioCanvasArtifactHost');
+const loadCreativeStudioCanvasArtifacts = () => import('./creativeStudioCanvasArtifacts');
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -1704,7 +1704,7 @@ function assertCanvasMutationActive(options?: CanvasMutationOptions): void {
 
 /** Returns only a healthy live compositor; callers retain its identity locally. */
 export function agentRasterTransformLiveRuntime(compositor: Compositor | null): Compositor | null {
-  return compositor && !compositor.gl.isContextLost() ? compositor : null;
+  return compositor && !compositor.isContextLost() ? compositor : null;
 }
 
 /**
@@ -5341,7 +5341,7 @@ export function CanvasView() {
 
       const layer = observed.layers.find((current) => current.id === resolvedLayerId) ?? null;
       const runtime = compositorRef.current;
-      if (!layer || !runtime || runtime.gl.isContextLost()) return Object.freeze({ code: 'capability' });
+      if (!layer || !runtime || runtime.isContextLost()) return Object.freeze({ code: 'capability' });
 
       const maxSnapshotBytes = 64 * 1024 * 1024;
       const sourceSize = layerSourceSize(layer);
@@ -5359,7 +5359,7 @@ export function CanvasView() {
       });
       const stableRuntime = (): Compositor | null => {
         const current = compositorRef.current;
-        return current === runtime && !current.gl.isContextLost() ? current : null;
+        return current === runtime && !current.isContextLost() ? current : null;
       };
       const liveRuntime = (): Compositor | null => agentRasterTransformLiveRuntime(compositorRef.current);
       const captureChecked = (compositor: Compositor | null, label: string): LayerResourceSnapshot => {
@@ -5428,7 +5428,7 @@ export function CanvasView() {
           // instance may be retired by undo/redo time.
           restoreChecked: (_plan, snapshot: LayerResourceSnapshot) => {
             const compositor = compositorRef.current;
-            if (!compositor || compositor.gl.isContextLost()) throw new Error('The raster renderer is unavailable.');
+            if (!compositor || compositor.isContextLost()) throw new Error('The raster renderer is unavailable.');
             compositor.restoreLayerResourceSnapshotChecked(snapshot, maxSnapshotBytes);
           },
           snapshotsEqual: (left: LayerResourceSnapshot, right: LayerResourceSnapshot) => agentLayerResourceSnapshotsEqual(left, right, maxSnapshotBytes),
@@ -5454,7 +5454,7 @@ export function CanvasView() {
         if (!compositor || !state.resourceBridge || state.document !== expectedDocument || !renderPrecision) {
           return 'capability-unavailable';
         }
-        if (compositor.gl.isContextLost()) return 'capability-unavailable';
+        if (compositor.isContextLost()) return 'capability-unavailable';
         const estimate = estimateAgentCanvasCapability({
           document: expectedDocument,
           action: request.kind === 'resize'
@@ -7425,21 +7425,34 @@ export function CanvasView() {
 
   const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {
     try {
-      const studio = await loadCreativeStudioCanvasArtifactHost();
+      const studio = await loadCreativeStudioCanvasArtifacts();
       return await studio.createCreativeStudioCanvasArtifactReviewV1({ readEnvironment: readCreativeStudioEnvironment }, input);
     } catch { return Object.freeze({ code: 'source-unavailable' as const }); }
   }, [readCreativeStudioEnvironment]);
   const markCreativeStudioPreviewPresented: AgentCanvasGatewayCommands['markCreativeStudioPreviewPresented'] = useCallback(async (handle, candidateDigest, observation) => {
-    try { return (await loadCreativeStudioCanvasArtifactHost()).markCreativeStudioCanvasPreviewPresentedV1(handle, candidateDigest, observation); } catch { return false; }
+    try { return (await loadCreativeStudioCanvasArtifacts()).markCreativeStudioCanvasPreviewPresentedV1(handle, candidateDigest, observation); } catch { return false; }
   }, []);
   const markCreativeStudioEvidencePresented: AgentCanvasGatewayCommands['markCreativeStudioEvidencePresented'] = useCallback(async (handle, candidateDigest, evidenceDigest) => {
-    try { return (await loadCreativeStudioCanvasArtifactHost()).markCreativeStudioCanvasEvidencePresentedV1(handle, candidateDigest, evidenceDigest); } catch { return false; }
+    try { return (await loadCreativeStudioCanvasArtifacts()).markCreativeStudioCanvasEvidencePresentedV1(handle, candidateDigest, evidenceDigest); } catch { return false; }
   }, []);
   const approveCreativeStudioReview: AgentCanvasGatewayCommands['approveCreativeStudioReview'] = useCallback(async (handle, candidateDigest, rationale) => {
-    try { return await (await loadCreativeStudioCanvasArtifactHost()).approveCreativeStudioCanvasReviewV1(handle, candidateDigest, rationale); } catch { return Object.freeze({ code: 'invalid-review' as const }); }
+    try { return await (await loadCreativeStudioCanvasArtifacts()).approveCreativeStudioCanvasReviewV1(handle, candidateDigest, rationale); } catch { return Object.freeze({ code: 'invalid-review' as const }); }
   }, []);
+  const publishCreativeStudioSelection: AgentCanvasGatewayCommands['publishCreativeStudioSelection'] = useCallback(async (intent, options) => {
+    try {
+      return await (await loadCreativeStudioCanvasArtifacts()).publishCreativeStudioCanvasSelectionV1({
+        intent,
+        dependencies: { readEnvironment: readCreativeStudioEnvironment },
+        documentFileHandles: documentFileHandlesRef.current,
+        documentFileHandleDocuments: documentFileHandleDocumentsRef.current,
+        signal: options?.signal,
+      });
+    } catch {
+      return Object.freeze(Object.assign(Object.create(null), { code: 'publication-failed' as const, intentRetained: false as const }));
+    }
+  }, [readCreativeStudioEnvironment]);
   const releaseCreativeStudioReview: AgentCanvasGatewayCommands['releaseCreativeStudioReview'] = useCallback(async (handle) => {
-    try { return (await loadCreativeStudioCanvasArtifactHost()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
+    try { return (await loadCreativeStudioCanvasArtifacts()).releaseCreativeStudioCanvasReviewV1(handle); } catch { return false; }
   }, []);
 
   useAgentCanvasGateway({
@@ -7453,6 +7466,7 @@ export function CanvasView() {
       markCreativeStudioPreviewPresented,
       markCreativeStudioEvidencePresented,
       approveCreativeStudioReview,
+      publishCreativeStudioSelection,
       releaseCreativeStudioReview,
       switchDocumentTab,
       closeDocumentTab,

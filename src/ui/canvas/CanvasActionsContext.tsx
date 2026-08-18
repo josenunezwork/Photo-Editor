@@ -21,8 +21,10 @@ import type {
   CreateCreativeStudioArtifactReviewInputV1,
   CreateCreativeStudioReviewResultV1,
   CreativeStudioReviewHandleV1,
+  CreativeStudioSelectedIntentV1,
 } from '@/app/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
+import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudioCanvasPublication';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
@@ -162,6 +164,11 @@ export interface CanvasActions extends AutomationCanvasActions {
   ) => Promise<boolean>;
   markCreativeStudioEvidencePresented: (handle: CreativeStudioReviewHandleV1, candidateDigest: StudioDigest, evidenceDigest: StudioDigest) => Promise<boolean>;
   approveCreativeStudioReview: (handle: CreativeStudioReviewHandleV1, candidateDigest: StudioDigest, rationale: string) => Promise<ApproveCreativeStudioReviewResultV1>;
+  /** Human-only local publication; absent from AutomationCanvasActions and provider surfaces. */
+  publishCreativeStudioSelection: (
+    intent: CreativeStudioSelectedIntentV1,
+    options?: Readonly<{ readonly signal?: AbortSignal }>,
+  ) => Promise<CreativeStudioCanvasPublicationResultV1>;
   releaseCreativeStudioReview: (handle: CreativeStudioReviewHandleV1) => Promise<boolean>;
   switchDocumentTab: (tabId: string) => Promise<void>;
   closeDocumentTab: (tabId: string) => Promise<void>;
