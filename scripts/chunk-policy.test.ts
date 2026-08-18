@@ -24,16 +24,21 @@ describe('isAgentRunOnDemandChunkName', () => {
       'agent-run',
       'agentRunReplay',
       'interactiveRunCheckpoint',
+      'agentGoalPreflight',
     ]);
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
     expect(isAgentRunOnDemandChunkName('agentRunReplay')).toBe(true);
     expect(isAgentRunOnDemandChunkName('interactiveRunCheckpoint')).toBe(true);
+    // Its only static importers are the two Agent Run roots above; the Command
+    // Palette reaches it through a debounced await import().
+    expect(isAgentRunOnDemandChunkName('agentGoalPreflight')).toBe(true);
   });
 
   it('fails closed for shared or future agent-like names', () => {
     expect(isAgentRunOnDemandChunkName('agentRunLimits')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agentRunFutureFeature')).toBe(false);
     expect(isAgentRunOnDemandChunkName('agent-run-extra')).toBe(false);
+    expect(isAgentRunOnDemandChunkName('agentGoalPreflightExtra')).toBe(false);
   });
 });
 

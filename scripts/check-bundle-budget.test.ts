@@ -28,6 +28,8 @@ import {
   evaluateAgentCompanionArtifactAbsence,
   evaluateLiteRtRuntimeArtifacts,
   evaluatePrecacheManifest,
+  evaluatePrecacheStaticImportBoundary,
+  parseStaticImportSpecifiers,
   evaluateWasmBudget,
   findUnmeasuredJavaScriptOutputs,
   isRawDecoderWasmPath,
@@ -659,3 +661,66 @@ describe('evaluatePrecacheManifest', () => {
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
 });
+
+describe('evaluatePrecacheStaticImportBoundary', () => {
+  const shell = ['./', './index.html'];
+
+  it('allows a precached chunk to DYNAMICALLY import a first-use root', () => {
+    // This is the intended mechanism, not a violation: the palette reaches the
+    // Agent Run goal-preflight graph behind a debounced await import().
+    const errors = evaluatePrecacheStaticImportBoundary(
+      {
+        'assets/CommandPalette-abc.js': 'const f=()=>import("../agent-lazy/agentGoalPreflight-xyz.js");',
+      },
+      { offlineArtifact: true, urls: [...shell, './assets/CommandPalette-abc.js'] },
+      precachePolicy,
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it('fails when a precached chunk STATICALLY imports a first-use root', () => {
+    // The regression this guard exists for. Turning the palette's dynamic
+    // import into a static one leaves every byte fence green and the boot-set
+    // shape guard blind (CommandPalette is neither the entry chunk nor a
+    // modulepreload), while breaking the first offline use of the palette.
+    const errors = evaluatePrecacheStaticImportBoundary(
+      {
+        'assets/CommandPalette-abc.js': 'import{a}from"../agent-lazy/agentGoalPreflight-xyz.js";',
+      },
+      { offlineArtifact: true, urls: [...shell, './assets/CommandPalette-abc.js'] },
+      precachePolicy,
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('assets/CommandPalette-abc.js');
+    expect(errors[0]).toContain('agent-lazy/agentGoalPreflight-xyz.js');
+    expect(errors[0]).toContain('never warmed at install');
+  });
+
+  it('allows an on-demand chunk to statically import a precached one', () => {
+    // The edge is only banned in one direction: an agent-lazy chunk is fetched
+    // long after the precached shell it depends on is already cached.
+    const errors = evaluatePrecacheStaticImportBoundary(
+      { 'agent-lazy/agent-run-abc.js': 'import{a}from"../assets/vendor-xyz.js";' },
+      { offlineArtifact: true, urls: [...shell, './assets/vendor-xyz.js'] },
+      precachePolicy,
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it('does not police the hosted artifact, which ships the kill switch instead', () => {
+    const errors = evaluatePrecacheStaticImportBoundary(
+      { 'assets/CommandPalette-abc.js': 'import{a}from"../agent-lazy/x-xyz.js";' },
+      { offlineArtifact: false, urls: null },
+      precachePolicy,
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it('parses static import forms without matching dynamic import()', () => {
+    expect(parseStaticImportSpecifiers('import{a as b}from"./x.js";')).toEqual(['./x.js']);
+    expect(parseStaticImportSpecifiers('export{a}from"./y.js";')).toEqual(['./y.js']);
+    expect(parseStaticImportSpecifiers('import"./side-effect.js";')).toEqual(['./side-effect.js']);
+    expect(parseStaticImportSpecifiers('const p=import("./lazy.js");')).toEqual([]);
+  });
+});
+
