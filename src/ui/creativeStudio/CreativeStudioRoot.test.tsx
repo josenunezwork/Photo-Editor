@@ -39,6 +39,17 @@ function Harness({ actions = null, children }: { actions?: StudioActions | null;
   );
 }
 
+/**
+ * `studio/evidence.ts` hands the UI prototype-less dense arrays (a
+ * prototype-pollution defence). A plain-array fixture hid a crash that took the
+ * whole editor to its error boundary, so the fixture matches production exactly.
+ */
+function dense<T>(values: readonly T[]): readonly T[] {
+  const copy = values.slice();
+  Object.setPrototypeOf(copy, null);
+  return Object.freeze(copy);
+}
+
 const candidateDigests = ["digest-editorial", "digest-cinematic", "digest-graphic"] as const;
 
 function makeReview(): CreativeStudioReviewPresentationV1 {
@@ -55,11 +66,11 @@ function makeReview(): CreativeStudioReviewPresentationV1 {
       evidence: {
         digest: `evidence-${digest}`,
         sourceRevision: "revision-7",
-        images: [
+        images: dense([
           { role: "current", width: 512, height: 512, byteLength: 4096 },
           { role: "diff", width: 512, height: 512, byteLength: 2048 },
-        ],
-        qa: { classes: [{ id: "contrast", status: "pass" }, { id: "safe-area", status: "warn" }] },
+        ]),
+        qa: { classes: dense([{ id: "contrast", status: "pass" }, { id: "safe-area", status: "warn" }]) },
       },
       preview: { objectUrl: `blob:candidate-${digest}` },
     })),
