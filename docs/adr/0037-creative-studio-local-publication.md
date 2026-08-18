@@ -27,6 +27,21 @@ gestures. The latter is exposed only through the UI `CanvasActions` context. It
 is absent from `AutomationCanvasActions`, command catalogs, Agent Run, provider
 tools, recipes, and the public Studio barrel.
 
+The two review preconditions — preview presented, verification details
+presented — are **caller-attested, and this ADR says so rather than implying
+verification**. Each compares only against values the controller already holds,
+so a holder of the review handle can satisfy them without rendering an `<img>`.
+No stronger runtime check exists: inside one JavaScript realm every candidate
+(taking the real `HTMLImageElement`, demanding laid-out visibility) is
+satisfiable by that same caller, and the visibility variants would additionally
+refuse honest reviewers whose preview is scrolled out of view. Containment is
+therefore the fence, not the comparison: these actions live only on
+`CanvasActions`, are absent from `AutomationCanvasActions`, and are named
+nowhere under `src/lib` or `src/ui/automation`. That fence was previously true
+but untested; `src/app/creativeStudioReviewFence.test.ts` now pins it both at
+runtime and at compile time. If it ever falls, the two gates stop meaning
+anything and must be redesigned rather than patched.
+
 The action accepts only the opaque selected intent minted by the mounted review.
 It consumes that intent synchronously before its first preparation await. A
 second call, forged object, stale source, closed review, or already transferred
@@ -82,6 +97,19 @@ It:
    metadata, and memory accounting match the prepared result; and
 8. privately seals the receipt fact, clears busy state, and releases the
    transition token last before returning that fact to the UI.
+
+The zero-await property is enforced across the whole **transitive callee
+closure**, not just the tail function's own text. `captureBaseline`,
+`rollbackPublication`, the two `exactDataWitnessMatches`, `tabStateMatches`, the
+seal/complete pair, `requireCreativeStudioPublicationRecovery` and the tab/byte
+estimators are all reached by a static call-graph walk in
+`creativeStudioCanvasPublication.test.ts`, which fails closed on any callee it
+cannot resolve to a declaration. The injected boundaries the walk cannot follow
+— the `Pick<Compositor, …>` on the environment and the editor-store transition
+members — are checked by their declared member types instead, with the
+compositor list read out of the environment type rather than hand-copied. A
+regex over one function body would have stayed green while any one of these
+became `async`, reopening an awaited gap after the first GPU install.
 
 Waiting for the shared Web Lock remains cancellable without consuming the
 selected intent. Once the callback owns the lock, cancellation is intentionally

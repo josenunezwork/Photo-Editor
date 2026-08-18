@@ -123,6 +123,36 @@ describe('Creative Studio V1 zero-authority grammar', () => {
     await expect(digestCreativeStudioArtifactV1(review)).resolves.toBe('47a856557d3c4a0fd8bfdfaed661773701faa4c1a0fd2a21310671f9442dcd65');
   });
 
+  /*
+   * `readDenseDataArray` deliberately admits a null-prototype dense array — the
+   * Studio producers hand those out as a prototype-pollution defence — so every
+   * array consumer in this file reads through `Array.prototype.X.call`. The
+   * publication branch of `transitionCreativeStudioSessionV1` used bare
+   * `candidates.every(...)` / `candidates.includes(...)` on the caller's own
+   * update array, which `safeSessionUpdate` validates but does not copy. A
+   * null-prototype array therefore threw `TypeError: candidates.every is not a
+   * function` instead of deciding, which is the opposite of fail-closed: a
+   * parser that throws refuses nothing, it just moves the failure to whichever
+   * caller forgot a try/catch.
+   */
+  it('decides rather than throwing for a null-prototype dense candidateDigests update', async () => {
+    const nullProto = <T>(values: readonly T[]): readonly T[] => Object.setPrototypeOf(values.slice(), null) as readonly T[];
+    const receiptDigest = await digestCreativeStudioArtifactV1(receipt);
+    const update = { publishedReceiptDigest: receiptDigest, publicationReceipt: receipt };
+
+    // Admitted, and normalized on the way out — the result is an ordinary frozen array.
+    const published = await transitionCreativeStudioSessionV1(selected, 'published', { ...update, candidateDigests: nullProto([d('f')]) });
+    expect(published?.phase).toBe('published');
+    expect(Object.getPrototypeOf(published!.candidateDigests)).toBe(Array.prototype);
+    expect(Object.isFrozen(published!.candidateDigests)).toBe(true);
+
+    // Refused, by returning null rather than by throwing: the candidate-set
+    // equality and membership checks still run through the same array.
+    await expect(transitionCreativeStudioSessionV1(selected, 'published', { ...update, candidateDigests: nullProto([d('0')]) })).resolves.toBeNull();
+    await expect(transitionCreativeStudioSessionV1(selected, 'published', { ...update, candidateDigests: nullProto([d('f'), d('0')]) })).resolves.toBeNull();
+    await expect(transitionCreativeStudioSessionV1(selected, 'published', { ...update, candidateDigests: nullProto([]) })).resolves.toBeNull();
+  });
+
   it('has the full forward-only session adjacency and protects omitted versus null updates', async () => {
     const valid: ReadonlyArray<readonly [CreativeStudioSessionV1, Parameters<typeof transitionCreativeStudioSessionV1>[1], object]> = [
       [briefing, 'directions', {}], [review, 'rendering', {}], [review, 'selected', { selectedCandidateDigest: d('f') }],
