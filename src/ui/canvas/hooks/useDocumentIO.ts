@@ -1059,6 +1059,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     dirtyRef.current = true;
   }, [setDocument]);
 
+  // A refused tab change must name the edit that blocks it. The wide fence
+  // below is one predicate, so the copy is selected inside it: a draft
+  // (opacity/effect/move/transform/inline text) is finished *or cancelled*
+  // from its own control, while a raster session must be finished at the
+  // canvas. Reporting only the raster copy strands a user holding a draft.
+  const documentTabChangeBlockedMessage = useCallback((): string => (
+    sourceDocumentDraftIsActive()
+      ? 'Finish or cancel the active edit before changing document tabs.'
+      : 'Finish the active raster edit before changing document tabs.'
+  ), [sourceDocumentDraftIsActive]);
+
   const runAsNewDocumentTab = useCallback(async (
     suggestedTitle: string,
     operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
@@ -1074,7 +1085,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return false;
     }
     if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-      showToast('Finish the active raster edit before changing document tabs.', 'info');
+      showToast(documentTabChangeBlockedMessage(), 'info');
       return false;
     }
 
@@ -1086,7 +1097,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return false;
       }
       if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-        showToast('Finish the active raster edit before changing document tabs.', 'info');
+        showToast(documentTabChangeBlockedMessage(), 'info');
         return false;
       }
       // The token must exist before reading/capturing the source document. A
@@ -1206,7 +1217,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
       return false;
     }
-  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive]);
+  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, documentTabChangeBlockedMessage, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -1597,7 +1608,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return;
     }
     if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-      showToast('Finish the active raster edit before changing document tabs.', 'info');
+      showToast(documentTabChangeBlockedMessage(), 'info');
       return;
     }
 
@@ -1631,7 +1642,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     } finally {
       releaseTabBusy();
     }
-  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+  }, [acquireTabBusy, captureLiveDocumentTab, commitDocumentTabState, documentTabChangeBlockedMessage, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
 
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<
     | { action: 'cancel' | 'discard' }
@@ -1691,7 +1702,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       return;
     }
     if (sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
-      showToast('Finish the active raster edit before changing document tabs.', 'info');
+      showToast(documentTabChangeBlockedMessage(), 'info');
       return;
     }
 
@@ -1834,7 +1845,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   // `saveProject` is declared below; it is intentionally read from this
   // callback's closure, not its dependency array, to avoid a temporal-dead
   // zone during hook construction.
-  }, [acquireTabBusy, commitDocumentTabState, confirmCloseDocumentTab, documentFileHandleDocumentsRef, documentFileHandlesRef, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
+  }, [acquireTabBusy, commitDocumentTabState, confirmCloseDocumentTab, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabChangeBlockedMessage, releaseTabBusy, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
