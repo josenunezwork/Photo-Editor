@@ -74,7 +74,7 @@ export interface AiTreatmentRunnerArgs {
   mock: boolean;
   model?: string;
   outDir: string;
-  provider?: AutomationProvider;
+  provider?: 'gemini' | 'openai';
   references: string[];
   targets: string[];
   task?: string;
@@ -214,7 +214,21 @@ function assetDataUrl(assets: ReadonlyMap<string, PreparedAiTreatmentAsset>, pat
   if (!value) throw new Error('Preflight did not prepare declared image “' + path + '”.');
   return value.dataUrl;
 }
-function selectedProvider(args: Args): AutomationProvider { return args.provider ?? 'gemini'; }
+/**
+ * The AI Treatment canary is deliberately a two-vendor runner. `AutomationProvider`
+ * grew a third arm in DT5 for the Designer Team council; widening this canary
+ * with it would add an unrehearsed live path to a script whose whole job is
+ * reproducible evidence. Narrowing here keeps the union honest: the ternary
+ * that used to dispatch these two is now a switch over a union that provably
+ * has exactly these two members, so a fourth vendor cannot silently route to
+ * whichever arm the `else` happened to be.
+ */
+type AiTreatmentProvider = Extract<AutomationProvider, 'gemini' | 'openai'>;
+const AI_TREATMENT_PROVIDER_LABELS: Readonly<Record<AiTreatmentProvider, string>> = Object.freeze({
+  gemini: 'Gemini',
+  openai: 'OpenAI',
+});
+function selectedProvider(args: Args): AiTreatmentProvider { return args.provider ?? 'gemini'; }
 export function mockApprovedRolloutResponder(): (request: OpenAiResponsesRequest) => Promise<unknown> {
   return async () => ({
     id: 'mock-ai-treatment-rollout',
@@ -231,7 +245,17 @@ export function mockApprovedRolloutResponder(): (request: OpenAiResponsesRequest
     }],
   });
 }
-function responder(args: Args, provider: AutomationProvider, signal?: AbortSignal) { if (args.mock) return mockApprovedRolloutResponder(); return provider === 'gemini' ? geminiNodeResponder({ apiKey: resolveGeminiApiKey(process.env), signal }) : openAiNodeResponder({ apiKey: process.env.OPENAI_API_KEY, signal }); }
+function responder(args: Args, provider: AiTreatmentProvider, signal?: AbortSignal) {
+  if (args.mock) return mockApprovedRolloutResponder();
+  switch (provider) {
+    case 'gemini': return geminiNodeResponder({ apiKey: resolveGeminiApiKey(process.env), signal });
+    case 'openai': return openAiNodeResponder({ apiKey: process.env.OPENAI_API_KEY, signal });
+    default: {
+      const exhaustive: never = provider;
+      throw new Error('Unsupported AI Treatment provider: ' + String(exhaustive));
+    }
+  }
+}
 
 /**
  * Bounds the complete live planning attempt, including every provider round
@@ -1083,7 +1107,7 @@ async function runCanary(args: Args): Promise<number> {
           goal: plan.goal,
           model,
           page,
-          providerLabel: args.live ? (provider === 'gemini' ? 'Gemini' : 'OpenAI') : 'Local mock',
+          providerLabel: args.live ? AI_TREATMENT_PROVIDER_LABELS[provider] : 'Local mock',
           respond: async (request) => {
             plannerInvocationCount += 1;
             if (args.live) providerRequestCount += 1;
