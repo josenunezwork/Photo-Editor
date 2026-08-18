@@ -20,6 +20,7 @@ import {
 } from './candidates/compiler';
 import { coverCropStudioRgba8V1, type StudioRgba8PixelsV1 } from './coverCrop';
 import { frozenStudioLookV1, mapStudioFrameToPixelsV1 } from './materializationMapping';
+import { STUDIO_PREPARATION_LIMITS_V1 } from './preparationLimits';
 
 const nativeArraySort = Array.prototype.sort;
 const nativeReflectApply = Reflect.apply;
@@ -34,13 +35,8 @@ export const CREATIVE_STUDIO_SYSTEM_BRAND_POLICY_V1 = Object.freeze({
   allowedFontFamilies: Object.freeze([CREATIVE_STUDIO_FONT_STACK_V1]),
   rules: Object.freeze(['Use only the reviewed system palette', 'Use the reviewed system font stack']),
 });
-export const STUDIO_PREPARATION_LIMITS_V1 = Object.freeze({
-  maxCanvasEdge: 2_048,
-  maxCanvasPixels: 4_194_304,
-  maxSourcePixels: 16_777_216,
-  maxSourceBytes: 64 * 1024 * 1024,
-  maxPreparedBytes: 96 * 1024 * 1024,
-});
+/** Re-exported so the public preparation surface keeps its established path. */
+export { STUDIO_PREPARATION_LIMITS_V1 } from './preparationLimits';
 
 export interface StudioFontReadinessV1 { readonly __opaqueStudioFontReadinessV1?: never }
 interface FontReadinessRecord { readonly fonts: FontFaceSet; readonly stack: typeof CREATIVE_STUDIO_FONT_STACK_V1 }

@@ -5,12 +5,15 @@ import {
   CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1,
   CREATIVE_STUDIO_MATERIALIZER_VERSION_V1,
   compileCreativeStudioDirectionsV1,
+  compileExactCreativeStudioCandidateV1,
   createCreativeStudioCandidateSpecV1,
   createSystemPresetCandidateSpecV1,
   verifyCompiledCandidateMaterializationDigestV1,
   validateCompiledCandidatePlanV1,
 } from './compiler';
-import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseCreativeLayoutV1, type CreativeDirectionV1, type StudioDigest } from '../contracts';
+import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseCreativeLayoutV1, type CreativeDirectionV1, type DesignCandidateSpecV1, type StudioDigest } from '../contracts';
+import { STUDIO_PREPARATION_LIMITS_V1 } from '../preparationLimits';
+import { mapStudioFrameToPixelsV1 } from '../frameMapping';
 import { assessCreativeLayoutSetDistinctnessV1 } from './distinctness';
 
 const frame = (role: string, x: number, y: number, width: number, height: number, textSource: string, preset: string, fit: string | null = null, shape: string | null = null) => ({ role, x, y, width, height, textSource, palette: 'neutral-light', emphasis: 'normal', preset, fit, shape });
@@ -28,6 +31,14 @@ const novelLayout = { version: CREATIVE_STUDIO_V1, kind: 'creative-layout', look
   frame('body', 5_200, 4_200, 3_600, 800, 'brief-required-copy-1', 'minimal'),
   frame('treatment', 0, 0, 10_000, 10_000, 'none', 'minimal'),
 ] } as const;
+
+/** The preparer's own accounting, restated in the test so the budget claim is checked and not assumed. */
+const plannedStudioCandidateBytesLikeV1 = (spec: DesignCandidateSpecV1): number => spec.layout.frames
+  .filter((item) => item.role !== 'treatment')
+  .reduce((total, item) => {
+    const mapped = mapStudioFrameToPixelsV1(item, spec.canvasWidth, spec.canvasHeight)!;
+    return total + (mapped.width * mapped.height * 4);
+  }, 0);
 
 const digest = (char: string) => char.repeat(64) as StudioDigest;
 const source = { sourceDigest: digest('a'), sourceRevision: 7 } as const;
@@ -57,16 +68,17 @@ describe('Creative Studio fixed candidate compiler', () => {
   it('pins the three built-in layouts to golden digests and keeps their frames byte-identical', async () => {
     // The preset trio is authored data now, and these digests are the anchor any
     // re-skeleton has to move on purpose, in a reviewed diff. Exactly one of
-    // them moved in CS4a: `minimal-quote` was re-skeletoned from a full-bleed
-    // photograph into an inset image window, because as shipped it was
-    // `editorial-hero` with the type slid down and failed the distinctness gate
-    // this milestone introduces. `editorial-hero` and `asymmetric-poster` are
-    // byte-identical to their pre-CS4a selves, which is what makes the third
-    // digest's movement legible rather than lost in churn.
+    // them moved in CS4a: `minimal-quote` was re-skeletoned, because as shipped
+    // it was `editorial-hero` with the type slid down and failed the
+    // distinctness gate this milestone introduces. It keeps the photograph
+    // full-bleed and earns its independence on panel placement instead.
+    // `editorial-hero` and `asymmetric-poster` are byte-identical to their
+    // pre-CS4a selves, which is what makes the third digest's movement legible
+    // rather than lost in churn.
     await expect(Promise.all(CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1.map((id) => digestCreativeStudioArtifactV1(CREATIVE_STUDIO_SYSTEM_PRESETS_V1[id].layout)))).resolves.toEqual([
       '13fcd404a216cea233990bfdd11c9aef7d2582543200d03126041717883b910a',
       '541d6e6de1ef7cb2fe2cfc64f86ada7e4af8cabc400e6862715add18151b8c7e',
-      '112f7cc66052b7bbac8ae403a8c30f0aecfeb85538f7efda283dc25812af20f7',
+      'dd3e9829add7b4b02fd9433cd5460b2b89be9009f76ccf118e230c7207d4ecb7',
     ]);
     expect(CREATIVE_STUDIO_SYSTEM_PRESETS_V1['editorial-hero'].frames).toEqual([
       { role: 'image', x: 0, y: 0, width: 10_000, height: 10_000, textSource: 'none', palette: 'neutral-light', emphasis: 'normal', preset: 'soft-photo', fit: 'cover', shape: null },
@@ -152,9 +164,55 @@ describe('Creative Studio fixed candidate compiler', () => {
     await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [changedValues, candidates[1]!, candidates[2]!] })).resolves.toEqual({ code: 'unsupported-layout' });
     const shifted = { ...candidates[0]!, elements: [{ ...candidates[0]!.elements[0]!, x: 1 }, ...candidates[0]!.elements.slice(1)] };
     await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [shifted, candidates[1]!, candidates[2]!] })).resolves.toEqual({ code: 'unsupported-layout' });
-    const maxCanvas = (['editorial-hero', 'asymmetric-poster', 'minimal-quote'] as const).map((preset, index) => createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[index]!.directionDigest, preset, canvasWidth: 100_000, canvasHeight: 100_000 }));
-    const maxDrift = { ...maxCanvas[0]!, elements: [{ ...maxCanvas[0]!.elements[0]!, x: maxCanvas[0]!.elements[0]!.x + 1 }, ...maxCanvas[0]!.elements.slice(1)] };
-    await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [maxDrift, maxCanvas[1]!, maxCanvas[2]!] })).resolves.toEqual({ code: 'unsupported-layout' });
+    // A one-pixel drift is still a drift at the largest canvas the pipeline can
+    // actually prepare — 16 MP, the `maxPixels` ceiling — where the permille
+    // quantum is worth four pixels and a rounding tolerance would hide it.
+    const largeCanvas = (['editorial-hero', 'asymmetric-poster', 'minimal-quote'] as const).map((preset, index) => createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[index]!.directionDigest, preset, canvasWidth: 4_000, canvasHeight: 4_000 }));
+    await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: largeCanvas })).resolves.toMatchObject({ code: 'compiled' });
+    const largeDrift = { ...largeCanvas[0]!, elements: [{ ...largeCanvas[0]!.elements[0]!, x: largeCanvas[0]!.elements[0]!.x + 1 }, ...largeCanvas[0]!.elements.slice(1)] };
+    await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [largeDrift, largeCanvas[1]!, largeCanvas[2]!] })).resolves.toEqual({ code: 'unsupported-layout' });
+  });
+
+  it('refuses a layout the preparer could never allocate, as an unsupported layout', async () => {
+    const { directions, candidates } = await fixture();
+    // The grammar bounds the canvas at 100 000 per side and the preparer bounds
+    // prepared RGBA at 96 MiB. Nothing reconciled the two, so the compiler
+    // admitted layouts the preparer had to refuse — and the caller was told the
+    // render failed when the truthful answer is that the layout is not
+    // supported at that canvas. A full-bleed photograph under a full-bleed
+    // panel is the smallest honest example: two full-canvas RGBA buffers.
+    const overBudgetLayout = {
+      version: CREATIVE_STUDIO_V1, kind: 'creative-layout', look: 'editorial-contrast', frames: [
+        frame('image', 0, 0, 10_000, 10_000, 'none', 'soft-photo', 'cover'),
+        frame('shape', 0, 0, 10_000, 10_000, 'none', 'bold', null, 'rectangle'),
+        frame('headline', 800, 700, 8_400, 1_500, 'brief-objective', 'editorial'),
+        frame('body', 800, 2_400, 5_600, 700, 'brief-required-copy-1', 'editorial'),
+        frame('treatment', 0, 0, 10_000, 10_000, 'none', 'high-contrast'),
+      ],
+    };
+    expect(parseCreativeLayoutV1(overBudgetLayout)).not.toBeNull();
+    const overBudget = createCreativeStudioCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[0]!.directionDigest, layout: overBudgetLayout, canvasWidth: 3_600, canvasHeight: 3_600 });
+    expect(plannedStudioCandidateBytesLikeV1(overBudget)).toBeGreaterThan(STUDIO_PREPARATION_LIMITS_V1.maxPreparedBytes);
+    await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [overBudget, candidates[1]!, candidates[2]!] })).resolves.toEqual({ code: 'unsupported-layout' });
+    await expect(compileExactCreativeStudioCandidateV1(directions[0]!, overBudget)).resolves.toBeNull();
+    // The same layout at a canvas the preparer can hold compiles normally, so
+    // this is a budget refusal and not a refusal of the shape.
+    const withinBudget = createCreativeStudioCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[0]!.directionDigest, layout: overBudgetLayout, canvasWidth: 2_400, canvasHeight: 2_400 });
+    await expect(compileExactCreativeStudioCandidateV1(directions[0]!, withinBudget)).resolves.not.toBeNull();
+  });
+
+  it('keeps invalid input and unsupported layouts as two reachable codes', async () => {
+    const { directions, candidates } = await fixture();
+    // A candidate that carries a layout the grammar refuses is an unsupported
+    // layout. A candidate that is not a record, or carries no layout at all, is
+    // plain invalid input — routing those to `unsupported-layout` too made
+    // `invalid-input` unreachable through the candidates array.
+    for (const broken of [null, undefined, 'nope', 42, {}, { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec' }]) {
+      await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [broken, candidates[1]!, candidates[2]!] }), String(broken)).resolves.toEqual({ code: 'invalid-input' });
+    }
+    for (const layout of [null, 'editorial-hero', { command: 'editor.file.save' }, { ...novelLayout, look: 'cinematic' }]) {
+      await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [{ ...candidates[0]!, layout }, candidates[1]!, candidates[2]!] }), String(JSON.stringify(layout))).resolves.toEqual({ code: 'unsupported-layout' });
+    }
   });
 
   it('fails descriptor-hostile compiled envelopes and steps without evaluating getters', async () => {

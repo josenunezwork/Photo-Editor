@@ -29,13 +29,19 @@
  *
  * Three *structural* axes can confer distinctness:
  *
- * - **A1 element inventory** — the set of `role` over material frames. Boolean:
- *   it fires iff the inventories differ. The Sørensen–Dice distance is also
- *   computed and reported, but never thresholded: the grammar caps every role
- *   at one and requires image/headline/body/treatment, so the only degree of
- *   freedom is the optional `shape` panel and the Dice value can only ever be
- *   0 or 1/9 ≈ 0.111. A numeric threshold over a two-valued quantity would be
- *   theatre, so A1 is one bit and says so.
+ * - **A1 panel placement** — `1 − IoU` over the optional `shape` panel, with an
+ *   absent panel treated as disjoint from a present one. Fires at ≥ 0.25, the
+ *   same bar as A2, because it is the same measurement over the composition's
+ *   other geometric block. It strictly generalizes the element-inventory bit it
+ *   replaced: the grammar caps every role at one and requires
+ *   image/headline/body/treatment, so `shape` is the only inventory freedom
+ *   there is, and "exactly one side has a panel" is just the extreme case of
+ *   this distance. The Sørensen–Dice inventory distance is still computed and
+ *   reported for the compare board, and is never thresholded — it can only ever
+ *   be 0 or 1/9 ≈ 0.111, and a threshold over a two-valued quantity is theatre.
+ *   Measuring the panel's geometry rather than its mere presence closes a real
+ *   blind spot: a left-hand column and a bottom band are two compositions, and
+ *   the inventory bit called them one.
  * - **A2 image framing** — `1 − IoU` over the `image` rect. Fires at ≥ 0.25:
  *   a full-bleed photograph versus one that surrenders a quarter of the canvas.
  * - **A3 type zoning** — the union of the `headline` and `body` rects, measured
@@ -69,6 +75,29 @@
  * The scalar `advisory` is emitted for the compare board and for breaking clique
  * ties, and is never the gate. There is deliberately no "…unless one axis is
  * very large" override: that is the knob that gets tuned to green later.
+ *
+ * ## What 2-of-3 means when an axis has no room to move
+ *
+ * Requiring two axes means that when a brief pins one of them, the remaining two
+ * become a conjunction. This is a real property and worth stating plainly rather
+ * than discovering: two layouts over a byte-identical image rect must differ in
+ * *both* panel placement and type zone to be independent directions, and two
+ * layouts with identical panel geometry must differ in both image framing and
+ * type zone.
+ *
+ * That is the intended reading and not an accident. A board whose directions
+ * share one photograph at one framing and one panel geometry, and move only the
+ * type, is a type study — it is the "Subtle / Proposed / Strong" board this
+ * module exists to refuse, and a maximal A3 does not change what it is.
+ *
+ * What matters is that the way out is real. A locked full-bleed hero photograph
+ * does *not* make a three-direction board impossible: panel geometry is a live
+ * axis under a fixed image, so no panel / an inset card / a side column give
+ * three mutually distinct skeletons over one untouched photograph. The corpus
+ * pins exactly that set (`fixed-hero-panel-variation`), because "the gate is
+ * satisfiable under this constraint" is a property, not a hope. Before A1
+ * measured panel geometry it genuinely was impossible, since a one-bit
+ * inventory axis cannot separate three layouts pairwise.
  */
 import { CREATIVE_STUDIO_LAYOUT_UNITS_V1, type CreativeLayoutV1, type CreativeStudioLayoutFrameV1 } from '../contracts';
 
@@ -84,19 +113,29 @@ export const CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 = Object.freeze({
   /**
    * Materiality floor: 2% of the 10 000 × 10 000 permille canvas. Frames below
    * it are dropped before any axis is computed, which closes the "add a
-   * decorative crumb to bump the inventory axis" vector.
+   * decorative crumb to bump the panel axis" vector.
    */
   materialArea: 2_000_000,
+  /**
+   * Materiality also has a shape, not just a size: 5% of the permille edge.
+   * Area alone admits a hairline — a full-width rule 2% of the canvas tall
+   * clears 2% of the area exactly — and a rule is decoration, not a
+   * compositional block. Both conditions must hold. Every built-in and corpus
+   * text block clears this comfortably; the thinnest is 700 units.
+   */
+  materialMinEdge: 500,
+  /** A1 fires at or above this `1 − IoU` over the panel rect. */
+  panelPlacement: 0.25,
   /** A2 fires at or above this `1 − IoU` over the image rect. */
   imageFraming: 0.25,
   /** A3 fires at or above this total variation over the 3×3 type-zone grid. */
   typeZoning: 0.35,
   /** Structural axes that must fire for a pair to be distinct. */
   requiredAxes: 2,
-  /** Corpus margin guard band around `imageFraming` and `typeZoning`. */
+  /** Corpus margin guard band around `panelPlacement`, `imageFraming` and `typeZoning`. */
   margin: 0.02,
   /** Advisory scalar weights; reported, never the gate. */
-  weights: Object.freeze({ inventory: 0.25, imageFraming: 0.25, typeZoning: 0.25, colourRole: 0.15, look: 0.1 }),
+  weights: Object.freeze({ panel: 0.25, imageFraming: 0.25, typeZoning: 0.25, colourRole: 0.15, look: 0.1 }),
 });
 
 /**
@@ -166,9 +205,16 @@ function totalVariation(left: readonly number[], right: readonly number[]): numb
   return Math.min(1, sum / 2);
 }
 
-/** Frames big enough to be part of the composition rather than decoration. */
+/**
+ * Frames big enough *and* solid enough to be part of the composition rather
+ * than decoration. Area alone is not enough: a full-width hairline rule 2% of
+ * the canvas tall meets the area floor exactly while being a rule, so a frame
+ * must also be at least `materialMinEdge` on its short side.
+ */
 function materialFrames(layout: CreativeLayoutV1): readonly CreativeStudioLayoutFrameV1[] {
-  return layout.frames.filter((frame) => frame.width * frame.height >= CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1.materialArea);
+  const thresholds = CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1;
+  return layout.frames.filter((frame) => frame.width * frame.height >= thresholds.materialArea
+    && Math.min(frame.width, frame.height) >= thresholds.materialMinEdge);
 }
 
 function inventoryOf(frames: readonly CreativeStudioLayoutFrameV1[]): readonly CreativeStudioLayoutFrameV1['role'][] {
@@ -184,10 +230,15 @@ function inventoryDistance(left: readonly string[], right: readonly string[]): n
   return total === 0 ? 0 : 1 - ((2 * shared) / total);
 }
 
-/** A2: `1 − IoU` over the image rect, with an absent image treated as disjoint. */
-function imageFramingDistance(left: readonly CreativeStudioLayoutFrameV1[], right: readonly CreativeStudioLayoutFrameV1[]): number {
-  const a = left.find((frame) => frame.role === 'image');
-  const b = right.find((frame) => frame.role === 'image');
+/**
+ * `1 − IoU` over one role's rect. Absent on both sides is 0 — two layouts that
+ * both decline a panel place it identically — and absent on exactly one side is
+ * 1, the honest reading of a block that exists in one composition and not the
+ * other. A1 and A2 are the same measurement over the two geometric blocks.
+ */
+function rectDistance(left: readonly CreativeStudioLayoutFrameV1[], right: readonly CreativeStudioLayoutFrameV1[], role: CreativeStudioLayoutFrameV1['role']): number {
+  const a = left.find((frame) => frame.role === role);
+  const b = right.find((frame) => frame.role === role);
   if (!a && !b) return 0;
   if (!a || !b) return 1;
   const first = scaled(a);
@@ -213,15 +264,17 @@ function colourRoleVector(frames: readonly CreativeStudioLayoutFrameV1[]): reado
 }
 
 export interface CreativeLayoutAxesV1 {
-  readonly inventory: boolean;
+  readonly panel: boolean;
   readonly imageFraming: boolean;
   readonly typeZoning: boolean;
 }
 
 export interface CreativeLayoutDistanceV1 {
   readonly version: typeof CREATIVE_STUDIO_LAYOUT_DISTINCTNESS_V1;
-  /** A1 Sørensen–Dice distance. Reported for the compare board; never thresholded. */
+  /** Sørensen–Dice inventory distance. Reported for the compare board; never thresholded. */
   readonly inventory: number;
+  /** A1 `1 − IoU` over the panel rect. */
+  readonly panelPlacement: number;
   /** A2 `1 − IoU` over the image rect. */
   readonly imageFraming: number;
   /** A3 total variation over the 3×3 type-zone grid. */
@@ -244,21 +297,21 @@ export function measureCreativeLayoutDistanceV1(left: CreativeLayoutV1, right: C
   const leftInventory = inventoryOf(leftFrames);
   const rightInventory = inventoryOf(rightFrames);
   const inventory = inventoryDistance(leftInventory, rightInventory);
-  const imageFraming = imageFramingDistance(leftFrames, rightFrames);
+  const panelPlacement = rectDistance(leftFrames, rightFrames, 'shape');
+  const imageFraming = rectDistance(leftFrames, rightFrames, 'image');
   const typeZoning = totalVariation(typeZoneVector(leftFrames), typeZoneVector(rightFrames));
   const colourRole = totalVariation(colourRoleVector(leftFrames), colourRoleVector(rightFrames));
   const look = left.look === right.look ? 0 : 1;
   const thresholds = CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1;
   const axes: CreativeLayoutAxesV1 = Object.freeze({
-    // A1 is one bit: the inventories differ, or they do not.
-    inventory: leftInventory.length !== rightInventory.length || leftInventory.some((role, index) => role !== rightInventory[index]),
+    panel: panelPlacement >= thresholds.panelPlacement,
     imageFraming: imageFraming >= thresholds.imageFraming,
     typeZoning: typeZoning >= thresholds.typeZoning,
   });
-  const axesFired = [axes.inventory, axes.imageFraming, axes.typeZoning].filter(Boolean).length;
+  const axesFired = [axes.panel, axes.imageFraming, axes.typeZoning].filter(Boolean).length;
   const weights = thresholds.weights;
-  const advisory = (weights.inventory * inventory) + (weights.imageFraming * imageFraming) + (weights.typeZoning * typeZoning) + (weights.colourRole * colourRole) + (weights.look * look);
-  return Object.freeze({ version: CREATIVE_STUDIO_LAYOUT_DISTINCTNESS_V1, inventory, imageFraming, typeZoning, colourRole, look, axes, axesFired, advisory, distinct: axesFired >= thresholds.requiredAxes });
+  const advisory = (weights.panel * panelPlacement) + (weights.imageFraming * imageFraming) + (weights.typeZoning * typeZoning) + (weights.colourRole * colourRole) + (weights.look * look);
+  return Object.freeze({ version: CREATIVE_STUDIO_LAYOUT_DISTINCTNESS_V1, inventory, panelPlacement, imageFraming, typeZoning, colourRole, look, axes, axesFired, advisory, distinct: axesFired >= thresholds.requiredAxes });
 }
 
 export interface CreativeLayoutSetEntryV1 {
@@ -294,6 +347,24 @@ export type CreativeLayoutSetAssessmentV1 =
 /** Bounded so the exhaustive clique search stays trivially cheap and total. */
 const MAX_SET = 8;
 
+/**
+ * `measureCreativeLayoutDistanceV1` is typed against parser output, and the
+ * compiler only ever hands it parser output. This export is general-purpose
+ * though, and its contract says it returns `null` for an unusable entry list
+ * rather than guessing — so it has to actually be total. Checking `frames` is
+ * an array is not enough: a `null` frame inside it used to reach the geometry
+ * and throw a `TypeError` past a documented `null` return.
+ */
+function isMeasurableLayout(value: unknown): value is CreativeLayoutV1 {
+  if (!value || typeof value !== 'object') return false;
+  const layout = value as Partial<CreativeLayoutV1>;
+  if (typeof layout.look !== 'string' || !Array.isArray(layout.frames)) return false;
+  return layout.frames.every((frame) => frame !== null && typeof frame === 'object'
+    && ROLE_ORDER.includes((frame as CreativeStudioLayoutFrameV1).role)
+    && typeof (frame as CreativeStudioLayoutFrameV1).palette === 'string'
+    && (['x', 'y', 'width', 'height'] as const).every((key) => Number.isFinite((frame as CreativeStudioLayoutFrameV1)[key])));
+}
+
 /** Final clique tie-break. Explicit, because subset-enumeration order is not it. */
 function lexicographicallyBefore(left: readonly string[], right: readonly string[]): boolean {
   for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
@@ -304,20 +375,29 @@ function lexicographicallyBefore(left: readonly string[], right: readonly string
 }
 
 const AXIS_PHRASE: Readonly<Record<keyof CreativeLayoutAxesV1, string>> = Object.freeze({
-  inventory: 'the same element inventory',
+  panel: 'the same panel placement',
   imageFraming: 'the same image framing',
   typeZoning: 'type in the same zone',
 });
 
+/**
+ * The reason must survive being read next to the layouts it describes. It
+ * therefore names exactly the axes the collapsed pairs share and claims nothing
+ * beyond them: an earlier wording asserted the pairs "repeat one composition",
+ * which reads as a falsehood when the shared axes are the image and the panel
+ * and the type has moved clear across the canvas. Sharing two of three
+ * structural axes makes a pair a variation of one composition, and that is
+ * precisely what this now says.
+ */
 function collapseReason(total: number, kept: number, collapsed: readonly CreativeLayoutPairDistanceV1[]): string {
-  const shared = (['inventory', 'imageFraming', 'typeZoning'] as const).filter((axis) => collapsed.some((pair) => !pair.axes[axis]));
+  const shared = (['panel', 'imageFraming', 'typeZoning'] as const).filter((axis) => collapsed.some((pair) => !pair.axes[axis]));
   const phrases = shared.map((axis) => AXIS_PHRASE[axis]);
   const listed = phrases.length <= 1 ? (phrases[0] ?? 'the same structure') : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]!}`;
-  const pairs = collapsed.length === 1 ? 'One pair of directions repeats one composition' : `${collapsed.length} pairs of directions repeat one composition`;
+  const pairs = collapsed.length === 1 ? 'One pair of directions shares' : `${collapsed.length} pairs of directions share`;
   const independent = kept === 1 ? 'Only 1 of' : `Only ${kept} of`;
   const verb = kept === 1 ? 'is' : 'are';
   // No substitution, no top-up: the board is shown short and says why.
-  return `${pairs}: they share ${listed}. ${independent} ${total} directions ${verb} structurally independent, so the board is shown short rather than padded back to ${total}.`;
+  return `${pairs} ${listed}, so they are variations of one composition rather than independent directions. ${independent} ${total} directions ${verb} structurally independent, so the board is shown short rather than padded back to ${total}.`;
 }
 
 /**
@@ -337,7 +417,7 @@ export function assessCreativeLayoutSetDistinctnessV1(entries: readonly Creative
   if (!Array.isArray(entries) || entries.length === 0 || entries.length > MAX_SET) return null;
   const ids = entries.map((entry) => entry.id);
   if (ids.some((id) => typeof id !== 'string' || id.length === 0) || new Set(ids).size !== ids.length) return null;
-  if (entries.some((entry) => !entry.layout || !Array.isArray(entry.layout.frames))) return null;
+  if (entries.some((entry) => !isMeasurableLayout(entry.layout))) return null;
 
   const pairs: CreativeLayoutPairDistanceV1[] = [];
   for (let first = 0; first < entries.length; first += 1) {

@@ -135,6 +135,14 @@ function layoutFrame(value: unknown): CreativeStudioLayoutFrameV1 | null {
  * exactly one image (cover), headline, body and treatment frame, at most one
  * rectangle panel, and the canonical stacking order. Incoherent input is
  * refused whole — never reordered, deduplicated, clamped, or defaulted.
+ *
+ * Coherent is not the same as tasteful, and this parser deliberately does not
+ * police composition. The canonical order is a stacking order, so a panel sits
+ * over the image and a full-canvas panel hides the photograph entirely; that is
+ * an authored choice the grammar has no standing to refuse. What *is* bounded
+ * elsewhere: `candidates/compiler.ts` refuses a layout whose frames exceed the
+ * preparer's byte budget at the requested canvas, and `candidates/distinctness`
+ * refuses a set of layouts that is one composition repeated.
  */
 export function parseCreativeLayoutV1(value: unknown): CreativeLayoutV1 | null {
   const r = base(value, 'creative-layout', ['look', 'frames']);

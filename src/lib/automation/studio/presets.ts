@@ -53,13 +53,23 @@ const PRESETS = Object.assign(Object.create(null) as Record<CreativeStudioSystem
   // slid down and the filter changed: the same role bag over a byte-identical
   // full-bleed image frame, which the distinctness metric measures as one
   // composition shown twice (A1 same, A2 0.000 — recorded in the corpus as
-  // `shipped-v0-trio-pair`). An inset image window with a generous margin makes
-  // it a third skeleton, so the fallback tier passes the gate CS4a introduces
-  // instead of being exempted from it.
+  // `shipped-v0-trio-pair`). The third skeleton is a quiet plinth: the
+  // photograph keeps the whole canvas, and a calm light card inset in the lower
+  // third carries the type.
+  //
+  // The plinth is load-bearing in two ways. It is what separates this direction
+  // from `editorial-hero` — under a byte-identical full-bleed image, panel
+  // placement is the only structural axis left with room to move, and A1
+  // measures panel geometry precisely so a locked hero photograph stays
+  // workable. And there is no background layer anywhere in the pipeline
+  // (`prepareCandidate` composes exactly image → shape? → headline → body), so
+  // an inset image window would publish a document that is mostly transparent
+  // canvas. Full bleed plus an opaque panel keeps every pixel painted.
   'minimal-quote': preset('minimal-quote', 'Quiet Precision', layout('quiet-monochrome', [
-    frame('image', 1_200, 1_200, 7_600, 5_600, 'none', 'neutral-light', 'normal', 'soft-photo', 'cover'),
-    frame('headline', 1_200, 7_200, 7_600, 1_500, 'brief-objective', 'neutral-dark', 'strong', 'minimal'),
-    frame('body', 1_200, 8_900, 5_200, 700, 'brief-required-copy-1', 'neutral-dark', 'muted', 'minimal'),
+    frame('image', 0, 0, 10_000, 10_000, 'none', 'neutral-light', 'normal', 'soft-photo', 'cover'),
+    frame('shape', 600, 6_600, 8_800, 2_800, 'none', 'neutral-light', 'normal', 'minimal', null, 'rectangle'),
+    frame('headline', 1_200, 7_000, 7_600, 1_400, 'brief-objective', 'neutral-dark', 'strong', 'minimal'),
+    frame('body', 1_200, 8_600, 6_000, 700, 'brief-required-copy-1', 'neutral-dark', 'muted', 'minimal'),
     frame('treatment', 0, 0, 10_000, 10_000, 'none', 'neutral-light', 'normal', 'minimal'),
   ])),
 });

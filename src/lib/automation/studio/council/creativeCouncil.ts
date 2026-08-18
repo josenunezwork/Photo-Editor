@@ -8,6 +8,7 @@ import {
   type CreativeStudioSessionV1, type ReferenceBoardItemV1, type ReferenceBoardV1, type StudioDigest, type StudioRoleV1, type StudioRuntimeSourceBindingV1, type StudioRuntimeSourceV1, type StudioTaskGraphV1,
 } from '../contracts';
 import { readExactDataRecord } from '../../core/exactData';
+import { projectedCreativeLayoutV1 } from '../layoutProjection';
 import { digestCanonicalJson } from '../../core/digest';
 import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
 import {
@@ -105,6 +106,19 @@ function candidateBindsDirectionLayout(direction: CreativeCouncilDirectionV1, ca
   return typeof direction.layoutDigest === 'string' && direction.layoutDigest === candidateLayoutDigest;
 }
 /**
+ * The other half of that binding: the candidate's pixel elements must be the
+ * exact projection of the layout it carries.
+ *
+ * Binding the layout by digest alone leaves `spec.elements` unconstrained here,
+ * and the council gates paths — live session, ledger, critique rounds — that
+ * have no compiler behind them and that hand `material.candidates[index]`,
+ * elements included, to an external critique port. So the same projection rule
+ * the compiler verifies is applied here, from the one shared definition.
+ */
+function candidateElementsProjectItsLayout(candidate: DesignCandidateSpecV1): boolean {
+  return projectedCreativeLayoutV1(candidate) !== null;
+}
+/**
  * Refuses a forged direction set.
  *
  * Verification is per provenance arm. Exactly one arm exists today —
@@ -145,7 +159,7 @@ async function validateCouncilMaterialV1(input: Readonly<{ session: CreativeStud
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate));
   if (candidates.some((candidate) => candidate === null)) return null;
   const parsed = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const layoutDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate.layout))); const briefDigest = await digestCreativeStudioArtifactV1(brief); const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = await digestCreativeStudioArtifactV1(references);
-  if (session.briefDigest !== briefDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || !candidateBindsDirectionLayout(input.directions[index]!, layoutDigests[index]!))) return null;
+  if (session.briefDigest !== briefDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || !candidateBindsDirectionLayout(input.directions[index]!, layoutDigests[index]!) || !candidateElementsProjectItsLayout(candidate))) return null;
   return freeze({ session, brief, brand, references, directions: freeze([...input.directions]), candidates: freeze(parsed), candidateDigests: freeze(candidateDigests), candidateSetDigest: await candidateSetDigestV1(candidateDigests), sessionDigest: await digestCreativeStudioArtifactV1(session) });
 }
 /** Registers the host's exact live source capability. No public token constructor exists. */
@@ -188,7 +202,7 @@ export async function createCreativeCouncilTaskPlanV1(input: Readonly<{ directio
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate)); const briefDigest = brief ? await digestCreativeStudioArtifactV1(brief) : null; const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = references ? await digestCreativeStudioArtifactV1(references) : null;
   if (!directionDigests || !briefDigest || !referenceDigest || (input.brandPolicy !== null && brand === null) || candidates.some((candidate) => candidate === null)) return null;
   const parsedCandidates = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const planLayoutDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate.layout)));
-  if (new Set(candidateDigests).size !== 3 || parsedCandidates.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.directionDigest !== directionDigests[index] || !candidateBindsDirectionLayout(input.directions[index]!, planLayoutDigests[index]!))) return null;
+  if (new Set(candidateDigests).size !== 3 || parsedCandidates.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.directionDigest !== directionDigests[index] || !candidateBindsDirectionLayout(input.directions[index]!, planLayoutDigests[index]!) || !candidateElementsProjectItsLayout(candidate))) return null;
   const taskRows = await Promise.all(input.directions.flatMap((direction, index) => [
     Promise.resolve({ task: 'draft-direction' as const, status: 'pending' as const, subjectDigest: direction.directionDigest, dependsOn: [] as StudioDigest[] }),
     Promise.resolve({ task: 'render-candidate' as const, status: 'pending' as const, subjectDigest: candidateDigests[index]!, dependsOn: [direction.directionDigest] }),
