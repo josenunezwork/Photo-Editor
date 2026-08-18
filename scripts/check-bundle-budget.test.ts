@@ -413,6 +413,8 @@ describe('evaluateBundleBudget', () => {
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
       'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'agent-lazy', 'lut-lazy', 'provenance-lazy',
       'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy',
+      // Designer Team (DT0): one first-use root per lane family.
+      'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy',
     ]);
   });
 });
@@ -655,8 +657,8 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/']);
+    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy']);
     expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(220 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });

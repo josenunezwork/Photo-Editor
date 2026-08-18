@@ -7864,3 +7864,89 @@ codebase has already flagged as ADR-gated — the Automation panel's precached l
 (~312 kB, ~27% of the fence, named in the gate's own comment) and `photoshop-vendor` (88.38 kB,
 whose deferral means PSD open stops working offline before first use). Both trade an offline
 promise for kilobytes. That trade wants an ADR, not another eviction.
+
+## Designer Team (DT0–DT8) — from a pair of hands to a design team (2026-08-18) 🔵
+
+North star: **`.codex/north-star-designer-team.md`**. The program that turns the harness from a
+superb pair of hands plus a fixed-skeleton poster generator into something that can do a designer's
+job: a brief in, several genuinely independent model-authored directions out, each **measured**
+rather than eyeballed, critiqued on those measurements, chosen by the person, delivered as editable
+artboards and a production package, and remembered so the next brief starts better.
+
+Grounded in three code-level audits (2026-08-18) of the Agent Run harness, the Creative Studio and
+the editor substrate. The five walls the program exists to remove:
+
+1. **It may not author design.** Agent Run's invariant is enforced by regex goal-proving
+   (`agentExecutionPolicy.ts:742-758`); `add_text_layer` takes no coordinates, fonts are a 4-item
+   enum, colours a 9-name map. The lawful escape — ADR 0035 zero-authority specs — is a grammar of
+   five frames, one rectangle, one image and derived typography.
+2. **No model is ever consulted about design.** The council is three frozen presets
+   (`creativeCouncil.ts:80-146`); the critique port has no implementation; references become
+   `{digest, filename}`; the UI passes `brandPolicy: null`.
+3. **It cannot measure design.** Four of five Studio evaluators are hard-coded `pass`
+   (`creativeStudioCanvasArtifactHost.ts:215-225`); the evidence ladder always executes 0 cases; no
+   contrast, typography, alignment or brand metric exists anywhere.
+4. **The substrate is a photo editor's.** No artboards, no layout/baseline grid, no distribute,
+   solid-only vector fills, no gradients on shapes, one Studio font stack, no embedded fonts, no SVG
+   export, RGB-only PDF.
+5. **It remembers nothing, and it is single-model.** No brand, references or taste persist or reach
+   a model; Agent Run is Gemini-only.
+
+**Capability ladder:** L0 skeleton generator (today) → L1 authored directions (DT1, DT2) → L2
+measured critique (DT3) → L3 personal designer (DT4, DT5) → L4 production studio (DT6, DT7) → L5
+team with a track record (DT8).
+
+**Standing invariants, unchanged by any lane:** Agent Run's "a value the operator never typed can
+never execute"; design values are authored only inside zero-authority specs (ADR 0035) and reach a
+document only through human selection + one-use activation + the checked executor (ADR 0037);
+provider output that fails the grammar is refused, never repaired; findings are harness-computed and
+not model-writable; itemised consent for any pixels that leave the browser (ADR 0023); bundle
+budgets are never hand-tuned to green.
+
+| Lane | Branch | Weight | Depends on |
+| --- | --- | --- | --- |
+| DT0 foundation | `main` (inert) | S–M | — |
+| DT1 grammar v2 compiler + renderer | `dt1-design-grammar` | L | DT0 |
+| DT2 real council | `dt2-real-council` | L | DT0, DT5 (transport), DT3 (findings, soft) |
+| DT3 design evaluators | `dt3-design-evaluators` | M–L | DT0 |
+| DT4 brand + reference + taste memory | `dt4-brand-memory` | M | DT0 |
+| DT5 providers incl. Anthropic | `dt5-providers` | M | DT0 |
+| DT6a–d designer substrate | `dt6-*` | L / M / XL / M | DT0 |
+| DT7 delivery matrix | `dt7-delivery-matrix` | M–L | DT1 |
+| DT8 quality lab | `dt8-quality-lab` | M | DT3, DT2 |
+
+### DT0 — foundation ✅ (2026-08-18)
+
+Spec: `.codex/dt0-foundation.md`. Pins every shared surface the eight lanes code against and adds
+**zero** runtime behaviour — no authority, no provider call, no compiler/renderer/UI change.
+
+- **ADR 0040 — Design Spec Grammar v2.** `DesignCandidateSpecV2` beside V1 (V1 untouched, cassettes
+  valid). Palette tokens, a real type scale, explicit z-order, gradients, strokes, multiple images,
+  rich text runs, a grid, artboards, and a stated rationale. The load-bearing rule is **values are
+  referenced, never invented**: colour resolves only through a brand-kit slot, a rank in a reference
+  image's locally extracted palette, or one of twelve frozen system colours; font only through a
+  brand slot or one of the 15 shipped `fontCatalog` ids. A model chooses *which source*, never
+  *what value* — the ADR 0034 shipped-preset channel generalised to design tokens, enforced by the
+  parser rather than by a downstream check. Every element carries a stable id so findings and
+  critiques ground on marks, not prose. Authored copy is admitted but must declare itself.
+- **ADR 0041 — Council provider authority is propose-only.** A council call may return a spec and a
+  critique and nothing else: executes nothing, publishes nothing, writes no storage, authors no
+  value, grades nothing. Grammar-invalid output is refused, never repaired; egress is itemised;
+  budgets are cost, not authority.
+- **ADR 0042 — Brand Kit and Reference Board are first-class local assets.** Human-written,
+  locally persisted, integrity-tagged; `ReferenceFactsV1` is what a council sees instead of pixels.
+  Wiring `studioStorageIntegrity.ts` is made conditional on it finally getting a test file.
+- **Modules:** `studio/grammar/designSpecV2.ts` (types, parser, canonical digest),
+  `studio/evaluators/evaluatorPort.ts` (closed evaluator/metric/unit ids, unit legend, fail-closed
+  registry, bounds-checked finding constructor, DT0 ships zero implementations with a written
+  pending reason for each), `studio/references/referenceFacts.ts` (closed local description of a
+  reference image plus its deterministic text form).
+- **Bundle:** five reserved first-use roots — `design-grammar`, `design-council`,
+  `design-evaluators`, `design-substrate`, `design-delivery` — registered in the chunk policy, the
+  Vite output router, and all three budget lists (boot-forbidden, precache-on-demand,
+  non-Agent on-demand). Separate roots so the auditor can attribute a move to a *lane*. No fence
+  number changed: nothing is emitted into them yet.
+
+**Verified:** `tsc --noEmit` clean · new suites **72 passed** (35 grammar, 20 evaluator port, 17
+reference facts) · `chunk-policy` 19 · `check-bundle-budget` 54 · full battery and bundle gate below.
+The V2 grammar has **no production importer** — inert by design until DT1.

@@ -262,6 +262,11 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'creative-studio-lazy',
   'segmentation-lazy',
   'project-mission-lazy',
+  'design-grammar-lazy',
+  'design-council-lazy',
+  'design-evaluators-lazy',
+  'design-substrate-lazy',
+  'design-delivery-lazy',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -304,6 +309,13 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'creative-studio-lazy/',
   'segmentation-lazy/',
   'project-mission-lazy/',
+  // Designer Team (DT0). Reserved before the lanes emit anything, so a
+  // lane's first heavy module cannot reach install precache by default.
+  'design-grammar-lazy/',
+  'design-council-lazy/',
+  'design-evaluators-lazy/',
+  'design-substrate-lazy/',
+  'design-delivery-lazy/',
 ] as const;
 
 /**
@@ -322,6 +334,11 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'creative-studio-lazy',
   'segmentation-lazy',
   'project-mission-lazy',
+  'design-grammar-lazy',
+  'design-council-lazy',
+  'design-evaluators-lazy',
+  'design-substrate-lazy',
+  'design-delivery-lazy',
 ] as const;
 export const PRECACHE_ON_DEMAND_EXTENSIONS = ['.tflite'] as const;
 

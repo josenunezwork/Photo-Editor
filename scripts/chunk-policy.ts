@@ -75,6 +75,31 @@ export const CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 /** Explicit human-opened Batch Treatment matcher; shared automation stays precached. */
 export const PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['ProjectMissionWorkspace'] as const);
 
+/**
+ * Designer Team (DT0) first-use roots, one per lane family.
+ *
+ * These are opened before the lanes that fill them, deliberately. Eight lanes
+ * land in parallel, and the default failure mode for a new heavy module is not
+ * a blown fence — it is landing in `assets/`, where it joins the install
+ * precache silently and nobody notices until the next audit. Naming the roots
+ * up front means a lane's bytes are attributable to that lane from its first
+ * commit, and `readBundleReport` still rejects any `*-lazy/` directory that is
+ * not on this list, so a typo cannot invent an unmeasured exemption.
+ *
+ * They are separate roots rather than one shared `design-lazy/` so the bundle
+ * auditor can say WHICH lane moved the aggregate, which is the question that
+ * actually gets asked when the non-Agent on-demand fence tightens.
+ */
+export const DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES = Object.freeze([
+  'design-grammar',
+  'design-council',
+  'design-evaluators',
+  'design-substrate',
+  'design-delivery',
+] as const);
+
+export type DesignerTeamOnDemandChunkName = (typeof DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES)[number];
+
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
@@ -104,6 +129,19 @@ export function isCreativeStudioOnDemandChunkName(name: string): boolean {
 
 export function isProjectMissionOnDemandChunkName(name: string): boolean {
   return (PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+export function isDesignerTeamOnDemandChunkName(name: string): boolean {
+  return (DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * The emitted directory for a Designer Team chunk, or null when the name is not
+ * one. Fail-closed by construction: an unlisted name gets no root and therefore
+ * falls through to the caller's default, where the existing guards see it.
+ */
+export function designerTeamOnDemandChunkRoot(name: string): string | null {
+  return isDesignerTeamOnDemandChunkName(name) ? `${name}-lazy` : null;
 }
 
 
