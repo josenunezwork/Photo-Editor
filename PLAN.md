@@ -7611,30 +7611,156 @@ threaded runtimes and retunes this class to a 192.12 kB baseline, which fixes it
 **Browser suites:** `privacy:inspect:dist` passes and the `chromium-desktop` editor canary is
 **20/20** on `codex/studio-finish`.
 
-### ⚠️ Agent Run browser suite is substantially red on `main` (found 2026-08-17)
+### ⚠️ Agent Run browser suite is red on `main` — cause established (2026-08-17)
 
-`npm run test:e2e:agent-run` produced **23 failing specs on `main`**. This is *not* Studio debt and
-not the reconciliation's: three specs were checked individually and fail identically on `main`, on
-the stack baseline `bab6445`, and on `codex/studio-finish`. PLAN's last recorded agent-suite state
-(IMP47, 81/0 on 2026-08-13) is therefore stale.
+`npm run test:e2e:agent-run` fails on `main`. **21 failures were reproduced and attributed**; an
+earlier entry here said 23 with no cause, and both the count and the attribution below supersede it.
 
-The failures are varied — 36 `toContainText` mismatches, 5 element-not-found, 4 visibility, 2
-120s timeouts. **The cause was not established.** A sampled `toContainText` failure was not copy
-drift: the expected string never appears because the feedback-send flow does not reach that state.
-Whether that is genuine product/test drift or an environment dependency of the local-AI companion
-endpoints this config requires is undetermined, so no cause is claimed here.
+**This entry has been wrong twice; both corrections are recorded rather than overwritten.**
+(1) It first claimed PLAN's last recorded agent-suite state (IMP47, **81/0 on 2026-08-13**) was
+"stale". Wrong — that record was *true when written*, and later work simply was never re-run against
+this suite. (2) It then blamed `92f6bf2`, from a `git bisect`. Also wrong, and bisect is why: it
+finds the commit where a symptom *starts failing*, which is not the commit that *introduced the
+mechanism*.
 
-One concrete finding worth keeping: the shared helper `approvePendingAgentProposal`
-(`tests/e2e/agent-run.browser.spec.ts`) asserts `toHaveCount(0)` over *every* Approve control after
-clicking one. In a multi-step goal the next proposal — with its own Approve — can appear
-immediately, so a correctly consumed one-use authority is indistinguishable from a leaked one. It
-was verified from the failure snapshot that the authority *is* consumed correctly (an
-"Applied — Review Result" card is present), so this is an over-strict assertion, not a safety
-defect. The durable fix is to bind the exact Approve element before spending it and require that
-element to detach. That change was trialled and moved `runs Color Range, selection mask…` past the
-false failure onto a real one (`activeLayerHasMask: false`, plausibly the `2c180c4` mask-policy
-hardening), but it was **reverted unapplied**: with 23 specs red there is no clean baseline to
-validate a shared helper against. Apply it deliberately once the suite has one.
+**Owner: `d7e02ca` "wip(agent-ux): IMP30 lane A container + region slots (checkpoint)"**
+(2026-08-12). `git log -S` places every piece of the portal machinery in that one commit —
+`data-agent-run-ledger` in `AgentRunRegion.tsx`, `useAgentRunLedgerHost` in
+`AgentWorkspaceShell.tsx`, and both `AgentRunLedgerRegion` wrappers in `AgentRunWorkspace.tsx` — with
+no later commit touching any of them. And `git show 92f6bf2^:src/ui/layout/AppShell.tsx:449` already
+reads `agentWorkspaceActive && AgentWorkspaceShell ?`, so the shell was **already** the mount before
+`92f6bf2`. This is **not** Studio debt, **not** the reconciliation's, and **not** `2c180c4` /
+`0d902b9`.
+
+**The drawer is intentional, designed, and documented — it is not a regression.** Four independent
+sources, checked directly: `AgentRunRegion.tsx:1-23` names the surface as three stacked regions
+"plus a full-width ledger drawer" and documents the portal and its rationale at length;
+`.codex/imp30-agent-ux-foundation.md:46` carries it as a named lane in the layout diagram;
+`agentWorkspaceLayout.ts:83` states the default-closed choice outright — *"The ledger drawer is
+closed until asked for: it is history, not the run."* — so `raw === 'true'` is a considered default,
+not an accident; and `docs/manual/agent-run.md:89` documents the toggle, its tooltips, and that the
+drawer starts closed. `AgentWorkspaceShell.tsx:581-595` even explains why the host stays mounted and
+hidden with `display:none` rather than unmounting: *if it unmounted, the portal would lose its target
+and a closed drawer would show the very thing it is meant to put away* — which is precisely the
+failure mode the specs were tripping over. Adapting the specs is therefore correct; changing the
+product would have been the error.
+
+**Cluster A — 20 failures, one mechanism.** Every failing assertion targets content that
+`AgentRunLedgerRegion` (`src/ui/automation/runWorkspace/AgentRunRegion.tsx:123`) React-portals *out
+of* `region "Interactive Agent Run"` and *into* the shell's sibling `region "Run ledger"` drawer,
+which is additionally collapsed by default (`loadAgentWorkspaceLedgerOpen()` returns
+`raw === 'true'`, and a fresh Playwright profile has no `localStorage` entry). The specs scope every
+locator to `page.getByRole("region", { name: "Interactive Agent Run", exact: true })`, and a
+workspace-scoped locator cannot cross a portal's DOM boundary. This single mechanism explains all
+three symptom shapes: `toContainText` mismatches on timeline detail copy, element-not-found on
+`list "Full bounded Agent Run journal"` and `button "Copy Run Receipt"`, and the 120 s timeout on
+`getByTestId("agent-run-history")`. The elements exist on the page under their exact accessible
+names — this is the **role/DOM-boundary** synthetic-input blind spot, a spec bug, not a product
+defect.
+
+**Cluster B — 1 failure** (`runs Color Range, selection mask, then a whole-image effect across
+reviewed goals`). The shared helper `approvePendingAgentProposal`
+(`tests/e2e/agent-run.browser.spec.ts:330`) asserts `toHaveCount(0)` over *every* Approve control
+after clicking one. In a multi-step goal the successor proposal — with its own Approve — appears
+immediately, so a correctly consumed one-use authority is indistinguishable from a leaked one. The
+authority *is* consumed correctly (an "Applied — Review Result" card is present in the failure
+snapshot), so this is an over-strict assertion, not a safety defect: the **transient-publish
+identity-watcher** blind spot. The durable fix binds the exact Approve element before spending it
+and requires that element to detach. It was trialled earlier and reverted unapplied because a
+23-red baseline could not validate a shared helper; with the cause now known, it can be applied
+deliberately.
+
+**Repair landed** on `codex/cs1-browser-suite-repair` (worktree `/private/tmp/gimpshop-cs1-browserfix`,
+branched from `main`), two commits kept separate so they revert apart: `c83481a` (Cluster B) and
+`f2b092d` (Cluster A). 165 insertions / 51 deletions in `tests/e2e/agent-run.browser.spec.ts` only;
+`waitForTimeout` count 0; typecheck green with a verified 0-delta on the spec's own diagnostics.
+
+Cluster A was fixed with two shared helpers (`openAgentRunLedger` / `closeAgentRunLedger`) rather
+than 20 copy-pasted edits, driving the **real labelled "Ledger" button** and reading its published
+`aria-expanded` first so a persisted open state cannot invert the toggle — never `localStorage`,
+because driving the control is what proves the control works. No string, count, role, testid, or
+click changed; only the locator root moved to the drawer that now contains the node.
+
+Two hazards the triage had not seen. Six specs failed on a *status-copy* assertion, not a ledger
+locator: the workspace WATCH region renders only the **current** status and had already advanced, so
+the historic line survives only in the portalled timeline — same boundary, different symptom. And
+two specs compare canvas pixels across a run; the drawer is a grid participant, so holding it open
+resized the canvas between captures (239 px vs 318 px) and the artifact check failed on
+**dimensions, not pixels**. Fixed by opening the drawer only around those specs' ledger assertions.
+
+**Verified: 8 passed / 1 failed** across a 6-spec sample spanning all three Cluster A symptom shapes
+plus the Cluster B spec, and a 3-spec collateral probe of unmodified specs that call the rewritten
+shared helper (which ~28 tests use). **The remaining ~15 failures were not run and are unproven** —
+the pattern generalises but "the suite is green" has not been earned.
+
+**One spec is left red on purpose, and it is an owner call.** `runs Color Range, selection mask,
+then a whole-image effect across reviewed goals` now advances past the false Cluster B failure onto a
+**real product refusal**: the journal records `gimpshop.manage_layer_mask · rejected ·
+no-safe-action · validation-failed` and `activeLayerHasMask` stays false. `2c180c4` added
+`goalExplicitlyAllowsLayerMask` at `agentExecutionPolicy.ts:1319` as a pure insertion, demanding
+`add|create … mask from the active|current selection to|on <target>`; the spec's goal says only
+*"…then add a mask from the selection."* So the over-strict helper had been **hiding** a pre-existing
+product/spec mismatch, and repairing the helper unmasked it. Either widen the grammar to admit that
+phrasing when a selection is live and the layer is already active, or re-author the goal. It was not
+massaged to green and the helper was not re-loosened to re-bury it.
+
+Cluster B's fix **strengthens** the safety property. `toHaveCount(0)` over every Approve control
+could not answer the question per-proposal — `AgentConversationThread` renders one section whose
+heading is the literal constant "Agent Run Conversation", and the workspace renders exactly one
+thread at a time, so a successor's fresh Approve is indistinguishable from a leaked one by role or
+name. The repair binds the exact element handle before spending it and polls that *that node*
+detached, which is the actual consent property and stays fail-closed. Known dependency: React must
+unmount the button between proposals (the observed proposal → "Applied — Review Result" → successor
+path does). The durable fix is to stamp `data-agent-proposal-action-id` from the turn's existing
+`actionId` so identity comes from the proposal rather than the DOM; that is unimplemented.
+
+### ✅ CS0 — publication reconciliation (2026-08-17)
+
+Two publication designs existed under the same ADR number 0037, built concurrently on diverged
+branches. `codex/cs0-reconcile` keeps exactly one.
+
+**Winner: the local-publication design** — `ui/canvas/creativeStudioCanvasPublication.ts` and its
+Canvas / `CreativeStudioRoot` / `AppShell` wiring, landed by the peer session as `1964252`. It is a
+complete call graph from a human gesture to a synchronous mutation tail under a cross-tab Web Lock,
+with rollback, quarantine, and postcondition audits.
+
+**Deleted: the reviewed-publication chain, 13 files.** It was not merely unwired — it was
+*unreachable by construction*. `mintStudioCanvasPostconditionCapabilityV1` was
+`void reservation; return null;`, its `postconditions` WeakMap was declared and read but never
+written anywhere in the tree, and `publicationAuthority.test.ts` asserted that `null` twice. The
+receipt capability, the persistence ledger, and `completeReservedStudioPublicationV1` could
+therefore never execute. The parallel activation chain had zero callers and zero tests, and
+`studioCandidateMaterializer.ts` was a two-line re-export whose only referent was the file it
+re-exported. **Rule applied: the caller is canonical; a chain with no caller is not a design, it is
+a draft.**
+
+Nothing was ported. `preparePublication.ts` went because `prepareCandidate.ts` already enforces five
+limit fields against its looser three; `documentFileHandleRegistry` went because its only importer
+was itself being deleted and the winner uses Canvas-owned handle maps.
+
+**Surviving and deliberately unwired — inert by design, not mystery dead code:**
+`storage/creativeStudioDatabase.ts`, `storage/studioStorageIntegrity.ts`, `intake/localIntake.ts`.
+They import only contracts/evidence/idb/exactData, never the authority lattice. Note that `5824152`
+claimed durable rows "carry an HMAC tag"; `studioStorageIntegrity` has no importers, so none do.
+
+**ADR:** the losing document was removed rather than renumbered — it never governed reachable code,
+and placing it after 0038 would misrepresent it as a later decision. Its reasoning and fate are
+recorded in a "Superseded parallel design" section of the surviving ADR; its text remains in git
+history.
+
+Both merges were **conflict-free**: the two committed sides touched strictly disjoint file sets
+(20 files vs 46, empty intersection), and `contracts.ts` was the only contended file.
+
+**Gates on `codex/cs0-reconcile`:** `tsc` clean · Vitest **9352 passed / 3 skipped across 746 files**
+· bundle **GREEN** (entry 304.06/340, boot 517.39/520, install-precached 1111.98/1115, Agent
+on-demand 246.87/300, non-Agent on-demand 207.89/220; WASM and install-precache clean) · `docs:check`
+(81 files, 45 tokens, 61 ops) · `ui:contract:check` · `automation:artifacts:check` ·
+`agent:parity:check` (416 decisions) · `hosted:check` (19 artifacts) · `privacy:inspect:dist` ·
+Agent Run browser suite **87/87**.
+
+The bundle gate is worth a note: it was **red on both input branches and green on the merge**,
+because the peer's `b27d39d` tightened the fences (non-Agent on-demand 320 → 220 kB, WASM
+38,500/11,800 → 19,100/5,850 kB) rather than relaxing them. No budget constant was hand-tuned.
 
 **Quality claim:** none. The evidence ladder proves contracts, bounds, and refusals. It does not
 prove taste, brand fidelity, or client readiness, and no blinded professional review has been run.
