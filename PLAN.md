@@ -7506,3 +7506,135 @@ precached **1102.44/1115**, Agent Run on-demand **243.75/300 kB gzip**. The focu
 journey passed **1/1** at its final 390×720 save/review state, asserting explicit naming, 44 px
 targets, no overflow, no mutation on save, selected-tab focus, empty binding, and disabled preview/
 execution. Independent correctness and UX reviews found no remaining blocker.
+
+---
+
+## Theme contrast and canvas presentation (2026-08-15) ✅
+
+`e9ca1a4`. A contrast and presentation pass over the shell and canvas, with the manual, user
+guide, accessibility and colour-management pages, and the shipped screenshots re-taken to match.
+`AGENTS.md` design tokens updated in the same commit, so the token table stays authoritative.
+
+## Agent Run wire hardening — the P0 pair (2026-08-17) ✅
+
+Two source-level defects raised by the harness audit, closed on `main` before any further authority
+was added.
+
+- **Mask and preview wire policy (`2c180c4`).** `gimpshop.manage_layer_mask` no longer reaches
+  auto-execution on parse, revision, and target state alone; the policy now proves the goal
+  requires it and that it matches an approved plan step. Alongside it, one shared **aggregate**
+  outbound wire budget in `agentTurnWireBudget.ts`: individually valid preview images could each
+  pass their own 1 MiB cap and still exceed the 2,621,440-byte transport ceiling in combination,
+  so a detailed verify turn could pass protocol validation and fail before dispatch. The budget is
+  now computed across the whole body, with deterministic prioritization.
+- **Multipart preview evidence (`0d902b9`).** A manifest must state exactly one primary part
+  (`current` or `after`) whose dimensions match the attached preview, and every extra part must
+  arrive at exactly its stated dimensions. Both ambiguities now refuse the turn. The prior
+  behaviour — skip the part that cannot be bound — is gone, because skipping is how a mislabel
+  happens. `omittedParts` was removed from the manifest grammar.
+- **Cassette replay (`60501e2`, `74f20f0`).** The stale `flip-horizontal` cassette that had drifted
+  from the transport contract was removed, and the canary test now permits future recordings
+  instead of pinning to a recorded past.
+
+**Test debt from the pair, closed same day.** The hardening landed without updating the suite that
+asserted the old behaviour, so `agentProviderTurn.test.ts` — "labels extra previewParts in manifest
+order…" — was red on `main`. It now asserts the refusals instead of the removed skip, and its name
+no longer promises skipping. `main` verifies green: **8,937 passing across 693 files**.
+
+## Creative Studio — the design surface (2026-08-17) 🔵
+
+Spec: **`.codex/north-star-creative-studio.md`** (written retroactively — the program was built
+without one, contrary to `CLAUDE.md`; that is recorded as a process failure, not excused).
+
+A separate local workspace that supplies what Agent Run structurally lacks — a brief, several
+genuine directions, visible verification, explicit human selection — while Agent Run stays the
+protected transaction kernel underneath. The load-bearing rule (**ADR 0035**): the model may author
+exact design values, but only inside zero-authority candidate specifications that cannot mutate a
+document. Specs are compiled and rendered locally into disposable artifacts; the person sees the
+exact preview and its evidence; only then may a one-use activation reach the checked executor.
+
+**Assembled on `codex/creative-studio-integration`** — 41 commits, 240 files, +15,643 / −1,095 vs
+`main`. Contracts and artifact grammar; the creative council (three directions, each candidate
+validated against its direction's bounded preset set); the candidate compiler and renderer sharing
+one percentage-to-pixel mapping with verification so the two cannot drift; the artifact controller
+and its canvas host; the five-stage workspace reached from `AppShell`/`MenuBar`; bounded creative
+evidence and its ladder. Alongside it the editor lanes that shipped in the same wave: editable
+layout frames and bounded text, local 3D LUT assets (**ADR 0038**), tonal controls, checked heal,
+checked local segmentation, exact in-place saving (**ADR 0036**), the exact recipe recorder, and
+first-use-only bundle boundaries for the workspace and segmentation.
+
+**Committed but not integrated**, one branch each: publication capability boundary
+(`codex/studio-contracts` `729f405`), reviewed publication authority and **ADR 0037**
+(`codex/studio-publication-authority` `fcd154d`), integrity-tagged storage
+(`codex/studio-storage-rebase` `c71978b`), publication preparation
+(`codex/studio-materializer-final` `aa0a2c3`), the evidence ladder (`codex/studio-evidence`
+`26ed828`), brief intake (`codex/studio-brief` `46bae8c`), the coordinator
+(`codex/studio-candidates` `88166f1`), and an alternate workspace UI (`codex/studio-ui` `c667d23`).
+
+**Reconciled on `codex/studio-finish`** (forked from the integration tip, so the lanes could be
+merged without disturbing a concurrently active worktree). The publication chain — activation,
+authority, host, witness, issuer, canvas executor, materializer, preparation, integrity-tagged
+storage — now compiles and tests together on one branch, alongside brief intake. Three ambiguities
+were decided rather than deferred: `publicationActivation` had three versions and the 114-line
+contracts-lane copy is canonical; the duplicated cover crop resolves to the stack's
+`coverCropStudioRgba8V1`, which samples bilinearly through the linear/sRGB conversion where the
+lane's copy did not; and `ui/creativeStudio/CreativeStudioRoot.tsx` is the front door, with the
+`codex/studio-ui` alternate dropped.
+
+**Why this is 🔵 and not ✅:**
+
+1. **Nothing calls the publication chain.** Wiring it is the step that grants new authority, so it
+   needs ADR 0037 review before, not after.
+2. The **coordinator** (`codex/studio-candidates`) is deliberately not integrated: it wants
+   `publicationActivation` re-exported from the studio barrel, which was deliberately removed so
+   the inert grammar cannot drag publication authority into an ordinary workbench, and it expects a
+   `render` port and `activationLifetimeMs` budget that no longer exist.
+3. The **evidence restructure** (`codex/studio-evidence`) is deferred — genuine new capability, but
+   it restructures working code another session is actively building on.
+4. The Deliver stage is honestly disabled and says so — the Studio does not publish yet.
+5. **The bundle byte budget is red** (below).
+
+**Verified on `codex/studio-finish`:** `tsc` clean; full Vitest **9,296 passing / 3 skipped across
+746 files**; `docs:check` (81 Markdown files, 45 mirrored tokens, 61 ops); `ui:contract:check`;
+`automation:artifacts:check`; `agent:parity:check` (**416 decisions · 198 Agent Run · 135
+reviewed-local · 83 manual-only**); `hosted:check` (19 artifacts); production build clean. Two
+suites red since the hardening landed were repaired (`bab6445`).
+
+**Bundle gate red, and it is the program's own debt — not the reconciliation's.** `main` is green
+(install-precached 1104.05/1115.00). The stack is over on two classes, and the numbers are the same
+before and after the reconciliation: install-precached 1115.04 → **1115.06** kB, and non-Agent
+on-demand **340.63 / 320.00** kB, unchanged. The whole publication merge costs **0.02 kB gzip**. The
+overage arrives with the `creative-studio-lazy` class the Studio program introduced. It should not
+be papered over by editing the constants: the in-flight LiteRT lane drops the unreachable JSPI and
+threaded runtimes and retunes this class to a 192.12 kB baseline, which fixes it honestly.
+
+**Browser suites:** `privacy:inspect:dist` passes and the `chromium-desktop` editor canary is
+**20/20** on `codex/studio-finish`.
+
+### ⚠️ Agent Run browser suite is substantially red on `main` (found 2026-08-17)
+
+`npm run test:e2e:agent-run` produced **23 failing specs on `main`**. This is *not* Studio debt and
+not the reconciliation's: three specs were checked individually and fail identically on `main`, on
+the stack baseline `bab6445`, and on `codex/studio-finish`. PLAN's last recorded agent-suite state
+(IMP47, 81/0 on 2026-08-13) is therefore stale.
+
+The failures are varied — 36 `toContainText` mismatches, 5 element-not-found, 4 visibility, 2
+120s timeouts. **The cause was not established.** A sampled `toContainText` failure was not copy
+drift: the expected string never appears because the feedback-send flow does not reach that state.
+Whether that is genuine product/test drift or an environment dependency of the local-AI companion
+endpoints this config requires is undetermined, so no cause is claimed here.
+
+One concrete finding worth keeping: the shared helper `approvePendingAgentProposal`
+(`tests/e2e/agent-run.browser.spec.ts`) asserts `toHaveCount(0)` over *every* Approve control after
+clicking one. In a multi-step goal the next proposal — with its own Approve — can appear
+immediately, so a correctly consumed one-use authority is indistinguishable from a leaked one. It
+was verified from the failure snapshot that the authority *is* consumed correctly (an
+"Applied — Review Result" card is present), so this is an over-strict assertion, not a safety
+defect. The durable fix is to bind the exact Approve element before spending it and require that
+element to detach. That change was trialled and moved `runs Color Range, selection mask…` past the
+false failure onto a real one (`activeLayerHasMask: false`, plausibly the `2c180c4` mask-policy
+hardening), but it was **reverted unapplied**: with 23 specs red there is no clean baseline to
+validate a shared helper against. Apply it deliberately once the suite has one.
+
+**Quality claim:** none. The evidence ladder proves contracts, bounds, and refusals. It does not
+prove taste, brand fidelity, or client readiness, and no blinded professional review has been run.
