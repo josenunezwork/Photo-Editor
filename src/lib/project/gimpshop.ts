@@ -8,7 +8,7 @@ import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
-import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, normalizeTextRuns, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { SelectionBounds } from '@/model/Selection';
@@ -40,6 +40,24 @@ const PROJECT_FORMAT = 'gimpshop-web';
 /** V2 makes Gradient Map's exact-ramp semantics explicit to old readers. */
 const PROJECT_VERSION = 2;
 const LEGACY_PROJECT_VERSION = 1;
+/**
+ * V3 marks an archive whose text layers carry per-character style runs.
+ *
+ * The bump is conditional, not unconditional: `parseTextContent` rebuilds
+ * `TextContent` field by field and drops every key it does not name, so a
+ * pre-CS3a build that opened a run-styled archive would paint the whole string
+ * in the layer default and destroy the runs on its next save — silent, lossy,
+ * and indistinguishable from a rendering bug. Writing V3 only when a run is
+ * actually present puts the clean refusal exactly where it is needed and leaves
+ * the entire existing corpus byte-identical at V2.
+ * See `.codex/cs3a-rich-text-runs.md` §5.3.
+ */
+const RICH_TEXT_PROJECT_VERSION = 3;
+const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
+  LEGACY_PROJECT_VERSION,
+  PROJECT_VERSION,
+  RICH_TEXT_PROJECT_VERSION,
+]);
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
@@ -89,7 +107,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -297,9 +315,13 @@ export async function createGimpshopArchive({
     : document.colorSettings;
 
   const annotations = document.annotations.length > 0 ? document.annotations : undefined;
+  // Conditional bump: V2 for the entire pre-CS3a corpus (byte-identical
+  // archives, old builds keep working), V3 the moment any text layer carries a
+  // run that an old reader would silently discard.
+  const carriesTextRuns = document.layers.some((layer) => (layer.text?.runs?.length ?? 0) > 0);
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
+    version: carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: new Date().toISOString(),
     document: {
       id: document.id,
@@ -513,8 +535,11 @@ function parseManifest(value: unknown): GimpshopManifest {
   const documentRecord = expectRecord(manifest.document, 'manifest.document');
   const layersValue = manifest.layers;
 
-  if (manifest.format !== PROJECT_FORMAT || (manifest.version !== LEGACY_PROJECT_VERSION && manifest.version !== PROJECT_VERSION)) {
-    throw new Error('Unsupported .gimpshop project version.');
+  if (manifest.format !== PROJECT_FORMAT || typeof manifest.version !== 'number' || !SUPPORTED_PROJECT_VERSIONS.has(manifest.version)) {
+    // This app self-updates through a service worker, so "an old build" is
+    // usually a stale cache rather than a distributed install. Name the cause
+    // and the remedy instead of leaving the user at a dead end.
+    throw new Error('Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.');
   }
 
   if (!Array.isArray(layersValue)) {
@@ -535,7 +560,10 @@ function parseManifest(value: unknown): GimpshopManifest {
 
   return {
     format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
+    // Report the version actually read, not a constant: a V3 archive must not
+    // claim to be V2. V1 normalizes up to V2 because the V1→V2 difference is a
+    // parse-time default the reader has already applied.
+    version: manifest.version === RICH_TEXT_PROJECT_VERSION ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: stringValue(manifest.savedAt, new Date().toISOString()),
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
@@ -1020,6 +1048,7 @@ export function parseTextContent(value: unknown): TextContent | undefined {
   }
 
   const align = value.align === 'center' || value.align === 'right' ? value.align : 'left';
+  const runs = normalizeTextRuns(value.content, value.runs);
   return {
     content: value.content,
     fontFamily: typeof value.fontFamily === 'string' ? value.fontFamily : 'Inter, system-ui, sans-serif',
@@ -1041,6 +1070,12 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     ...(typeof value.boxWidth === 'number' && Number.isFinite(value.boxWidth) && value.boxWidth > 0 ? { boxWidth: value.boxWidth } : {}),
     ...(typeof value.boxHeight === 'number' && Number.isFinite(value.boxHeight) && value.boxHeight > 0 ? { boxHeight: value.boxHeight } : {}),
     overflow: value.overflow === 'clip' || value.overflow === 'auto-fit' ? value.overflow : 'visible',
+    // Omitted when nothing survives normalization: an absent key is the
+    // pre-CS3a document exactly, and an empty array is not. Malformed runs
+    // normalize away here rather than dropping the whole text sidecar — a
+    // dropped run is a hole in the glyph stream, which is worse than the
+    // degraded-but-coherent rule the adjustment parsers follow.
+    ...(runs ? { runs } : {}),
   };
 }
 

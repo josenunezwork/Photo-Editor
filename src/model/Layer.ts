@@ -2,8 +2,63 @@ import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
 import type { VectorContent } from './VectorContent';
 
+/**
+ * Per-run style overrides. Every field is optional; an absent field inherits the
+ * layer-level default on `TextContent`. There is no cascade and no nesting: a run
+ * either states a value or takes the layer's.
+ *
+ * `align`, `lineHeight`, `x`, `y`, `boxWidth`, `boxHeight`, and `overflow` are
+ * deliberately absent — they are paragraph/box level and never run-scoped.
+ * See `.codex/cs3a-rich-text-runs.md` §2.
+ */
+export interface TextRunStyle {
+  readonly fontFamily?: string;
+  readonly fontSize?: number;
+  readonly color?: string;
+  readonly bold?: boolean;
+  readonly italic?: boolean;
+  /** Numeric CSS weight; variable fonts use this as their `wght` axis. */
+  readonly fontWeight?: number;
+  /** CSS width percentage; variable fonts use this as their `wdth` axis. */
+  readonly fontStretch?: number;
+  readonly letterSpacing?: number;
+}
+
+/**
+ * A contiguous span of `content`, in UTF-16 code units — the same index space as
+ * `TextEditingLine.start/end/paintEnd`, `caretStops[].offset`, and the hidden
+ * textarea's `selectionStart`/`selectionEnd`.
+ */
+export interface TextRun {
+  /** Inclusive. */
+  readonly start: number;
+  /** Exclusive; `start < end <= content.length`. */
+  readonly end: number;
+  readonly style: TextRunStyle;
+}
+
+/**
+ * A run style merged over the layer default: every field is present, and the
+ * `bold`/`fontWeight` precedence has already been applied. This is what the
+ * renderer measures and paints a fragment with.
+ */
+export interface ResolvedRunStyle {
+  readonly fontFamily: string;
+  readonly fontSize: number;
+  readonly color: string;
+  readonly bold: boolean;
+  readonly italic: boolean;
+  /** Always concrete: an explicit numeric weight supersedes `bold`. */
+  readonly fontWeight: number;
+  readonly fontStretch: number;
+  readonly letterSpacing: number;
+}
+
 export interface TextContent {
   content: string;
+
+  // --- Layer-level DEFAULT style. Every run inherits from these; a layer with
+  //     no `runs` is byte-for-byte the pre-CS3a document. ---
   fontFamily: string;
   fontSize: number;
   color: string;
@@ -24,6 +79,238 @@ export interface TextContent {
   boxHeight?: number;
   /** Clip keeps a fixed type scale; auto-fit reduces it deterministically. */
   overflow?: 'visible' | 'clip' | 'auto-fit';
+
+  /**
+   * Sorted, non-overlapping, non-empty spans within `[0, content.length)`. Gaps
+   * are legal and mean "the layer default". ABSENT means the whole string uses
+   * the layer default — never serialize an empty array, omit the key.
+   */
+  runs?: readonly TextRun[];
+}
+
+/**
+ * Per-layer run cap, in the `MAX_SAVED_SELECTIONS_PER_DOCUMENT` /
+ * `DOCUMENT_LUT_MAX_ASSETS` tradition.
+ *
+ * Measured, not rounded: a fully-specified run serializes to 195 JSON bytes
+ * (all eight override fields, five-digit offsets) and a typical one-field run
+ * to 57. At 256 runs a worst-case layer costs 48.8 kB, and twenty such layers
+ * cost 0.95 MB — under a quarter of `MAX_RECOVERY_METADATA_BYTES` (4 MB), which
+ * leaves the rest of the session metadata its room. 512 would spend 1.90 MB of
+ * that same budget, and `estimateTiledSessionBytes` reports the overrun only as
+ * "Not protected", with no cause.
+ */
+export const MAX_TEXT_RUNS_PER_LAYER = 256;
+
+const TEXT_RUN_STYLE_FIELDS = [
+  'fontFamily', 'fontSize', 'color', 'bold', 'italic', 'fontWeight', 'fontStretch', 'letterSpacing',
+] as const satisfies readonly (keyof TextRunStyle)[];
+
+function clampNumeric(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Keeps only the eight run-scoped fields, applying the same bounds
+ * `parseTextContent` applies to the layer default. Returns `undefined` when the
+ * record states no usable override, so an empty style can never become a run.
+ */
+function sanitizeTextRunStyle(value: unknown): TextRunStyle | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined;
+  }
+
+  const source = value as Record<string, unknown>;
+  const style: {
+    -readonly [K in keyof TextRunStyle]: TextRunStyle[K];
+  } = {};
+
+  if (typeof source.fontFamily === 'string' && source.fontFamily.trim().length > 0) {
+    style.fontFamily = source.fontFamily;
+  }
+  if (typeof source.fontSize === 'number' && Number.isFinite(source.fontSize) && source.fontSize > 0) {
+    style.fontSize = source.fontSize;
+  }
+  if (typeof source.color === 'string' && source.color.trim().length > 0) {
+    style.color = source.color;
+  }
+  if (typeof source.bold === 'boolean') {
+    style.bold = source.bold;
+  }
+  if (typeof source.italic === 'boolean') {
+    style.italic = source.italic;
+  }
+  if (typeof source.fontWeight === 'number' && Number.isFinite(source.fontWeight)) {
+    style.fontWeight = clampNumeric(source.fontWeight, 1, 1000);
+  }
+  if (typeof source.fontStretch === 'number' && Number.isFinite(source.fontStretch)) {
+    style.fontStretch = clampNumeric(source.fontStretch, 50, 200);
+  }
+  if (typeof source.letterSpacing === 'number' && Number.isFinite(source.letterSpacing)) {
+    style.letterSpacing = source.letterSpacing;
+  }
+
+  return Object.keys(style).length > 0 ? style : undefined;
+}
+
+function textRunStylesEqual(a: TextRunStyle, b: TextRunStyle): boolean {
+  return TEXT_RUN_STYLE_FIELDS.every((field) => a[field] === b[field]);
+}
+
+/**
+ * Single-level merge of a run style over the layer default. This is the ONLY
+ * composition rule; there is no cascade and no run nesting.
+ *
+ * The `bold`/`fontWeight` precedence is applied *after* the merge, exactly as
+ * `renderTextToPixels` applies it at layer level today: an explicit numeric
+ * weight supersedes `bold`, and only an absent weight falls back to 700/400.
+ */
+export function resolveRunStyle(text: TextContent, style: TextRunStyle | undefined): ResolvedRunStyle {
+  const fontSize = style?.fontSize ?? text.fontSize;
+  const bold = style?.bold ?? text.bold;
+  const mergedWeight = style?.fontWeight ?? text.fontWeight;
+  const mergedStretch = style?.fontStretch ?? text.fontStretch;
+  const letterSpacing = style?.letterSpacing ?? text.letterSpacing;
+
+  return {
+    fontFamily: style?.fontFamily ?? text.fontFamily,
+    fontSize: Number.isFinite(fontSize) ? fontSize : 48,
+    color: style?.color ?? text.color,
+    bold,
+    italic: style?.italic ?? text.italic,
+    fontWeight: typeof mergedWeight === 'number' && Number.isFinite(mergedWeight)
+      ? clampNumeric(mergedWeight, 1, 1000)
+      : bold ? 700 : 400,
+    fontStretch: typeof mergedStretch === 'number' && Number.isFinite(mergedStretch) && mergedStretch !== 0
+      ? clampNumeric(mergedStretch, 50, 200)
+      : 100,
+    letterSpacing: Number.isFinite(letterSpacing) ? letterSpacing : 0,
+  };
+}
+
+/**
+ * The run covering `offset`, or `undefined` when the layer default applies
+ * there. Runs are sorted and non-overlapping after `normalizeTextRuns`, so this
+ * is a binary search.
+ */
+export function textRunAt(runs: readonly TextRun[] | undefined, offset: number): TextRun | undefined {
+  if (!runs || runs.length === 0) {
+    return undefined;
+  }
+
+  let low = 0;
+  let high = runs.length - 1;
+
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const run = runs[mid]!;
+
+    if (offset < run.start) {
+      high = mid - 1;
+    } else if (offset >= run.end) {
+      low = mid + 1;
+    } else {
+      return run;
+    }
+  }
+
+  return undefined;
+}
+
+/** The effective style of the character at `offset` — the renderer's entry point. */
+export function resolveTextStyleAt(text: TextContent, offset: number): ResolvedRunStyle {
+  return resolveRunStyle(text, textRunAt(text.runs, offset)?.style);
+}
+
+/**
+ * Sorts by `start`; drops runs that are empty, inverted, out of range, or whose
+ * style resolves to no override; clips overlaps by truncating the later run;
+ * merges adjacent runs with equal styles; caps the count at
+ * `MAX_TEXT_RUNS_PER_LAYER`; returns `undefined` when nothing survives, so a
+ * single-style layer carries no `runs` key at all.
+ *
+ * Idempotent by construction: `normalize(normalize(x))` equals `normalize(x)`.
+ */
+export function normalizeTextRuns(content: string, runs: unknown): readonly TextRun[] | undefined {
+  if (!Array.isArray(runs) || runs.length === 0) {
+    return undefined;
+  }
+
+  const limit = content.length;
+  const candidates: TextRun[] = [];
+
+  for (const entry of runs) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue;
+    }
+
+    const record = entry as Record<string, unknown>;
+    const rawStart = record.start;
+    const rawEnd = record.end;
+
+    if (typeof rawStart !== 'number' || typeof rawEnd !== 'number'
+      || !Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) {
+      continue;
+    }
+
+    const start = Math.max(0, Math.floor(rawStart));
+    const end = Math.min(limit, Math.floor(rawEnd));
+
+    if (start >= end) {
+      continue;
+    }
+
+    const style = sanitizeTextRunStyle(record.style);
+
+    if (!style) {
+      continue;
+    }
+
+    candidates.push({ start, end, style });
+  }
+
+  if (candidates.length === 0) {
+    return undefined;
+  }
+
+  candidates.sort((a, b) => (a.start - b.start) || (a.end - b.end));
+
+  const resolved: TextRun[] = [];
+
+  for (const candidate of candidates) {
+    const previous = resolved[resolved.length - 1];
+    // Overlaps are clipped by truncating the later run: the earlier run wins the
+    // contested characters, so the array stays a partition of disjoint spans.
+    const start = previous ? Math.max(candidate.start, previous.end) : candidate.start;
+
+    if (start >= candidate.end) {
+      continue;
+    }
+
+    if (previous && previous.end === start && textRunStylesEqual(previous.style, candidate.style)) {
+      resolved[resolved.length - 1] = { start: previous.start, end: candidate.end, style: previous.style };
+      continue;
+    }
+
+    resolved.push(start === candidate.start ? candidate : { start, end: candidate.end, style: candidate.style });
+
+    if (resolved.length >= MAX_TEXT_RUNS_PER_LAYER) {
+      break;
+    }
+  }
+
+  return resolved.length > 0 ? resolved : undefined;
+}
+
+/** Deep-clones runs so a checkpoint never shares an array with the live document. */
+export function cloneTextRuns(runs: readonly TextRun[] | undefined): TextRun[] | undefined {
+  return runs ? runs.map((run) => ({ start: run.start, end: run.end, style: { ...run.style } })) : undefined;
+}
+
+/** Deep-clones a `TextContent`, including its runs. */
+export function cloneTextContent(text: TextContent): TextContent {
+  const runs = cloneTextRuns(text.runs);
+  return runs ? { ...text, runs } : { ...text };
 }
 
 /**
@@ -373,6 +660,29 @@ export function layerSourceSize(layer: Pick<Layer, 'size' | 'sourceSize' | 'type
     w: finiteSourceDimension(layer.sourceSize?.w, layer.size.w),
     h: finiteSourceDimension(layer.sourceSize?.h, layer.size.h),
   };
+}
+
+/**
+ * Re-validates every layer's text runs, for the two persistence surfaces that
+ * structured-clone `Document` straight in and out of IndexedDB with no manifest
+ * and no version to bump. Identity-preserving for run-free layers — which is
+ * every pre-CS3a document — so a restore does not churn the layer array.
+ */
+export function normalizeLayerTextRuns(layers: readonly Layer[]): Layer[] {
+  return layers.map((layer) => {
+    if (!layer.text) {
+      return layer;
+    }
+
+    const runs = normalizeTextRuns(layer.text.content, layer.text.runs);
+
+    if (runs === layer.text.runs) {
+      return layer;
+    }
+
+    const { runs: _discarded, ...rest } = layer.text;
+    return { ...layer, text: runs ? { ...rest, runs } : rest };
+  });
 }
 
 /** Adds canonical raster source geometry to legacy layers without changing display geometry. */

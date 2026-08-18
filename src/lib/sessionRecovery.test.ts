@@ -218,6 +218,67 @@ describe('IndexedDB recovery persistence', () => {
     expect(Array.from(selectionPixels?.data.filter((_, index) => index % 4 === 0) ?? [])).toEqual([255, 128, 64, 0]);
   });
 
+  it('deep-clones text runs into the checkpoint and re-normalizes them on restore', async () => {
+    const layer = createRasterLayer({ name: 'Headline', width: 2, height: 2 });
+    layer.text = {
+      align: 'left',
+      bold: false,
+      color: '#ffffff',
+      content: 'Launch the thing now',
+      fontFamily: 'Inter',
+      fontSize: 16,
+      italic: false,
+      letterSpacing: 0,
+      lineHeight: 1.25,
+      runs: [{ start: 0, end: 6, style: { bold: true, fontSize: 48 } }],
+      x: 0,
+      y: 0,
+    };
+    const document = createDocument({ activeLayerId: layer.id, height: 2, layers: [layer], name: 'Runs', width: 2 });
+
+    await expect(saveTiledRecoverySession({
+      document,
+      readLayerPixels: () => ({ data: new Uint8Array(16), height: 2, width: 2 }),
+      readMaskPixels: () => null,
+      tabId: 'tab-runs',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    })).resolves.toMatchObject({ status: 'saved' });
+
+    // A post-checkpoint edit must not reach into the record that claims to
+    // describe the moment before it.
+    (layer.text.runs as unknown as Array<{ start: number }>)[0]!.start = 99;
+
+    const stored = await loadRecoverySession('tab-runs');
+    if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
+
+    expect(stored.document.layers[0]?.text?.runs).toEqual([{ start: 0, end: 6, style: { bold: true, fontSize: 48 } }]);
+    expect(migrateRecoveryDocumentMetadata(stored.document).layers[0]?.text?.runs)
+      .toEqual([{ start: 0, end: 6, style: { bold: true, fontSize: 48 } }]);
+  });
+
+  it('repairs malformed restored runs without dropping the text sidecar', () => {
+    const layer = createRasterLayer({ name: 'Headline', width: 2, height: 2 });
+    layer.text = {
+      align: 'left',
+      bold: false,
+      color: '#ffffff',
+      content: 'Launch',
+      fontFamily: 'Inter',
+      fontSize: 16,
+      italic: false,
+      letterSpacing: 0,
+      lineHeight: 1.25,
+      runs: [{ start: 4, end: 900, style: { bold: true } }, { start: 0, end: 2, style: {} }],
+      x: 0,
+      y: 0,
+    };
+    const document = createDocument({ height: 2, layers: [layer], name: 'Runs', width: 2 });
+    const migrated = migrateRecoveryDocumentMetadata({ ...document, selection: null });
+
+    expect(migrated.layers[0]?.text?.content).toBe('Launch');
+    expect(migrated.layers[0]?.text?.runs).toEqual([{ start: 4, end: 6, style: { bold: true } }]);
+  });
+
   it('migrates a tiled checkpoint LUT map into an immutable null-prototype map', async () => {
     const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2 });
     const asset = await createLutAsset('lut-recovery', { title: null, size: 2, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data: new Float32Array(24).fill(0.4) });

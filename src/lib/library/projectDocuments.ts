@@ -17,7 +17,7 @@
 
 import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
-import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { createId, createRasterLayer, layerSourceSize, normalizeLayerTextRuns, type Layer } from '@/model/Layer';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 
@@ -620,6 +620,9 @@ export async function loadProjectDocumentSnapshotHeader(
     : { ...payload.document, lutAssets: cloneLutAssets(payload.document.lutAssets) };
   const document = await normalizeStoredLutDocument({
     ...rawDocument,
+    // Library snapshots are structured-cloned with no manifest and no version,
+    // so this is the only gate a stored text run passes through on reopen.
+    layers: normalizeLayerTextRuns(rawDocument.layers),
     layoutFrames: normalizeLayoutFrames(rawDocument.layoutFrames, {
       w: rawDocument.width,
       h: rawDocument.height,
