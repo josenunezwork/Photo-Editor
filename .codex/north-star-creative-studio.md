@@ -16,7 +16,9 @@ Binding, in order:
 2. `CLAUDE.md`
 3. `PLAN.md` — the Creative Studio program entry
 4. `docs/adr/0035-creative-studio-zero-authority-candidates.md` — the load-bearing authority ADR
-5. `docs/adr/0037-creative-studio-reviewed-publication.md` — publication (lane `codex/studio-publication-authority`, unmerged)
+5. `docs/adr/0037-creative-studio-local-publication.md` — publication (SHIPPED and wired). The
+   earlier `0037-creative-studio-reviewed-publication.md` was deleted with its unreachable chain;
+   see that ADR's "Superseded parallel design" section.
 6. `docs/adr/0036-user-initiated-file-system-access-write-back.md`
 7. `docs/ARCHITECTURE.md` — Agent Run's authority boundary, which this must not widen
 
@@ -119,21 +121,32 @@ Committed but **not** integrated, one branch each:
   `codex/studio-ui` alternate is dropped, not merged.
 - **Intake integrated.** Storage integrated with its HMAC integrity tag.
 
-## Known open work
+## Known open work (updated 2026-08-17, after the CS0 reconciliation)
 
-1. **The coordinator is deliberately not integrated** (`codex/studio-candidates`). It imports
-   `publicationActivation` through the studio barrel, which deliberately stopped re-exporting it so
-   the inert grammar cannot drag publication authority into an ordinary workbench; and it expects a
-   `render` port and an `activationLifetimeMs` budget that no longer exist. Making it compile means
-   deciding the publication orchestration design, not finishing existing work.
-2. **Nothing calls the publication chain.** That is the next real step, and it is the step that
-   grants new authority — it needs ADR 0037 review before wiring, not after.
-3. **The Studio does not yet publish.** The Deliver stage is honestly disabled and says so.
-4. **The evidence lane's restructure is deferred.** `codex/studio-evidence` splits `evidence.ts`
-   into `evidence/{builder,qa,rubric,types}` and adds an evaluation corpus and a runnable ladder
-   script. That is genuine new capability, but it restructures working code that another session is
-   actively building on, so it stays on its lane.
-5. **The bundle gate is red on the stack** — see below. It must go green before this lands.
+> The five items previously listed here are resolved or obsolete. The reconciliation deleted the
+> unreachable reviewed-publication chain and the peer's local-publication design shipped wired, so
+> "nothing calls the publication chain" and "the Studio does not yet publish" are no longer true.
+> `publicationActivation.ts` no longer exists. What follows is what is actually open.
+
+1. **The Deliver stage publishes.** A human gesture mints a one-use intent, and a synchronous
+   mutation tail under a cross-tab Web Lock installs a **new** unsaved editable tab, leaving the
+   source untouched. Rollback and quarantine are implemented and tested.
+2. **`creativeStudioAgentRunHandoff.ts` has no production caller.** It is a fourth unwired module
+   alongside the three named in ADR 0037, and unlike them it carries real side-effect capability
+   (`publishAgentWorkspaceGoalDraft` writes the Agent Run goal mailbox; `openAgentWorkspace` forces
+   focus). It must be wired or removed — an unreachable module with side-effect capability is the
+   exact shape the reviewed-publication chain was deleted for.
+3. **Three modules survive deliberately unwired and inert:** `storage/creativeStudioDatabase.ts`,
+   `storage/studioStorageIntegrity.ts`, `intake/localIntake.ts`. They import only
+   contracts/evidence/idb/exactData, never an authority lattice. `studioStorageIntegrity.ts` has
+   **no test file** — its sign/verify path has never had an assertion run against it, which must be
+   fixed before anything adopts it.
+4. **The coordinator lane (`codex/studio-candidates`) is still unresolved.**
+5. **The evidence lane's restructure is deferred** (`codex/studio-evidence`).
+6. **The council is still deterministic local presets.** CS4a makes a layout a parsed, digested
+   artifact rather than a preset whitelist entry, but `verifyDirections` still requires byte-identity
+   with a locally regenerated set, so only regenerable local provenance is admitted. Genuine
+   independent directions are CS4b.
 
 ## Verification (branch `codex/studio-finish`)
 

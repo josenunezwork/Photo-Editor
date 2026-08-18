@@ -163,4 +163,16 @@ governed reachable code.
 
 Three capability-free modules from that branch DO survive underneath this design and
 are deliberately unwired: `storage/creativeStudioDatabase.ts`,
-`storage/studioStorageIntegrity.ts`, and `intake/localIntake.ts`.
+`storage/studioStorageIntegrity.ts`, and `intake/localIntake.ts`. Note that
+`storage/studioStorageIntegrity.ts` currently has **no test file**, so its sign/verify
+path has never had an assertion run against it; that must be fixed before any slice
+adopts it.
+
+A **fourth** module is also unwired, and it is not capability-free:
+`src/app/creativeStudioAgentRunHandoff.ts` has no production caller, yet
+`handoffCreativeStudioDecisionToAgentRunV1` writes the Agent Run goal mailbox via
+`publishAgentWorkspaceGoalDraft` and forces workspace focus via `openAgentWorkspace`.
+Nothing in the shipped UI reaches it, so no authority is live — but an unreachable
+module holding side-effect capability is precisely the shape the reviewed-publication
+chain was deleted for. It must be wired behind a human gesture or removed; it should
+not sit here indefinitely as governed-looking dead code.
