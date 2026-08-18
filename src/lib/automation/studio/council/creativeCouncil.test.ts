@@ -10,6 +10,7 @@ import {
   planCreativeCouncilDirectionsV1, runCreativeCouncilCritiqueRoundV1,
   synthesizeCreativeCouncilV1, type CreativeCouncilReadOnlyCritiquePortV1,
 } from './creativeCouncil';
+import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '../presets';
 
 const digest = (fill: string): StudioDigest => fill.repeat(64).slice(0, 64) as StudioDigest;
 const source = { sourceDigest: digest('a'), sourceRevision: 7 };
@@ -30,6 +31,7 @@ async function fixture(): Promise<Readonly<{ directions: Awaited<ReturnType<type
     const preset = index === 0 ? 'editorial' : index === 1 ? 'bold' : 'minimal';
     const candidate: DesignCandidateSpecV1 = {
       version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest: await digestCreativeStudioArtifactV1(brief), brandPolicyDigest: await digestCreativeStudioArtifactV1(brand), referenceBoardDigest: await digestCreativeStudioArtifactV1(references), source, directionDigest: directions[index]!.directionDigest, canvasWidth: 1080, canvasHeight: 1080,
+      layout: CREATIVE_STUDIO_SYSTEM_PRESETS_V1[directions[index]!.presetId].layout,
       elements: [{ role: 'headline', x: 64, y: 64, width: 952, height: 180, textSource: 'brief-objective', palette: 'brand-primary', emphasis: 'strong', preset }],
     };
     const candidateDigest = await digestCreativeStudioArtifactV1(candidate); candidates.push(candidate);
@@ -71,6 +73,15 @@ describe('Creative Council V1', () => {
     expect(plan?.graph.tasks.some((task) => task.task === 'publish-candidate')).toBe(false);
     expect(plan?.graph.tasks.length).toBeLessThanOrEqual(CREATIVE_COUNCIL_BUDGETS_V1.maxTaskNodes);
     await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, directionDigest: digest('f') }, directions![1]!, directions![2]!], candidates, brief, brandPolicy: brand, references })).resolves.toBeNull();
+    // Each direction proposes exactly one layout, recorded by digest, and a
+    // candidate may carry no other. This replaced the look-token allowlist,
+    // which could not survive authored layouts, with a strictly stronger bind.
+    expect(directions?.map((direction) => direction.layoutDigest)).toEqual(await Promise.all(CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1.map((id) => digestCreativeStudioArtifactV1(CREATIVE_STUDIO_SYSTEM_PRESETS_V1[id].layout))));
+    const foreign = { ...candidates[0]!, layout: CREATIVE_STUDIO_SYSTEM_PRESETS_V1['minimal-quote'].layout };
+    await expect(createCreativeCouncilTaskPlanV1({ directions: directions!, candidates: [foreign, candidates[1]!, candidates[2]!], brief, brandPolicy: brand, references })).resolves.toBeNull();
+    await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, layoutDigest: digest('f') }, directions![1]!, directions![2]!], candidates, brief, brandPolicy: brand, references })).resolves.toBeNull();
+    // A direction from an unknown provenance arm is refused, not trusted.
+    await expect(createCreativeCouncilTaskPlanV1({ directions: [{ ...directions![0]!, authoredBy: 'remote-council' as never }, directions![1]!, directions![2]!], candidates, brief, brandPolicy: brand, references })).resolves.toBeNull();
   });
 
   it('ledger prevents repeat rounds and passes a cancellation signal to each port call', async () => {

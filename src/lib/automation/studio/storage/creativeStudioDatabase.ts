@@ -46,7 +46,7 @@ export const CREATIVE_STUDIO_STORAGE_KIND_ADMISSION_V1 = Object.freeze({
   'brand-policy': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'summary', 'allowedColors', 'allowedFontFamilies', 'rules']) }),
   'reference-board': Object.freeze({ store: 'references', fields: Object.freeze(['digest', 'role', 'summary', 'width', 'height']) }),
   'creative-direction': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'direction', 'rationale', 'hierarchy', 'referenceDigests']) }),
-  'design-candidate-spec': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'briefDigest', 'brandPolicyDigest', 'referenceBoardDigest', 'source', 'directionDigest', 'canvasWidth', 'canvasHeight', 'elements']) }),
+  'design-candidate-spec': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'briefDigest', 'brandPolicyDigest', 'referenceBoardDigest', 'source', 'directionDigest', 'canvasWidth', 'canvasHeight', 'layout', 'elements']) }),
   'design-candidate-artifact': Object.freeze({ store: 'previews', fields: Object.freeze(['version', 'kind', 'candidateDigest', 'materializationDigest', 'source', 'previewDigest', 'previewWidth', 'previewHeight', 'previewByteLength']) }),
   'design-critique': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'role', 'candidateDigest', 'disposition', 'rationale', 'evidence']) }),
   'studio-task-graph': Object.freeze({ store: 'artifacts', fields: Object.freeze(['version', 'kind', 'tasks']) }),

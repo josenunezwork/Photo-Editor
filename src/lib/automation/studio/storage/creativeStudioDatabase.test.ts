@@ -164,6 +164,20 @@ function receiptFor(graph: Awaited<ReturnType<typeof candidateGraph>>, decisionD
   return { version: CREATIVE_STUDIO_V1, kind: 'studio-receipt', briefDigest: graph.briefDigest, source: graph.baseSession.source, generation: graph.baseSession.generation, candidateDigest: graph.digest, materializationDigest: graph.artifact.materializationDigest, previewDigest: graph.artifact.previewDigest, evidenceDigest: graph.evidence.digest, decisionDigest, materializerVersion: CREATIVE_STUDIO_CANVAS_MATERIALIZER_V1, mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1, publicationKind: 'new-unsaved-editable-tab', revision: 1, outcome } as const;
 }
 
+function candidateLayout() {
+  return {
+    version: CREATIVE_STUDIO_V1,
+    kind: 'creative-layout',
+    look: 'editorial-contrast',
+    frames: [
+      { role: 'image', x: 0, y: 0, width: 10_000, height: 10_000, textSource: 'none', palette: 'neutral-light', emphasis: 'normal', preset: 'soft-photo', fit: 'cover', shape: null },
+      { role: 'headline', x: 600, y: 680, width: 8_800, height: 1_600, textSource: 'brief-objective', palette: 'neutral-light', emphasis: 'strong', preset: 'editorial', fit: null, shape: null },
+      { role: 'body', x: 600, y: 2_520, width: 5_800, height: 760, textSource: 'brief-required-copy-1', palette: 'neutral-light', emphasis: 'normal', preset: 'editorial', fit: null, shape: null },
+      { role: 'treatment', x: 0, y: 0, width: 10_000, height: 10_000, textSource: 'none', palette: 'neutral-light', emphasis: 'normal', preset: 'high-contrast', fit: null, shape: null },
+    ],
+  } as const;
+}
+
 function candidateSpec() {
   return {
     version: CREATIVE_STUDIO_V1,
@@ -175,6 +189,7 @@ function candidateSpec() {
     directionDigest: digestKey(41),
     canvasWidth: 1_080,
     canvasHeight: 1_080,
+    layout: candidateLayout(),
     elements: [{ role: 'headline', x: 80, y: 80, width: 920, height: 180, textSource: 'brief-objective', palette: 'neutral-light', emphasis: 'strong', preset: 'editorial' }],
   } as const;
 }
@@ -233,6 +248,7 @@ function largeCandidate(seed: number) {
     directionDigest: d,
     canvasWidth: 1_000,
     canvasHeight: 1_000,
+    layout: candidateLayout(),
     elements: Array.from({ length: 20 }, (_, element) => ({
       role: 'shape' as const,
       x: element,
@@ -433,7 +449,7 @@ describe('Creative Studio local database', () => {
       'brand-policy': { store: 'artifacts', fields: ['version', 'kind', 'summary', 'allowedColors', 'allowedFontFamilies', 'rules'] },
       'reference-board': { store: 'references', fields: ['digest', 'role', 'summary', 'width', 'height'] },
       'creative-direction': { store: 'artifacts', fields: ['version', 'kind', 'direction', 'rationale', 'hierarchy', 'referenceDigests'] },
-      'design-candidate-spec': { store: 'artifacts', fields: ['version', 'kind', 'briefDigest', 'brandPolicyDigest', 'referenceBoardDigest', 'source', 'directionDigest', 'canvasWidth', 'canvasHeight', 'elements'] },
+      'design-candidate-spec': { store: 'artifacts', fields: ['version', 'kind', 'briefDigest', 'brandPolicyDigest', 'referenceBoardDigest', 'source', 'directionDigest', 'canvasWidth', 'canvasHeight', 'layout', 'elements'] },
       'design-candidate-artifact': { store: 'previews', fields: ['version', 'kind', 'candidateDigest', 'materializationDigest', 'source', 'previewDigest', 'previewWidth', 'previewHeight', 'previewByteLength'] },
       'design-critique': { store: 'artifacts', fields: ['version', 'kind', 'role', 'candidateDigest', 'disposition', 'rationale', 'evidence'] },
       'studio-task-graph': { store: 'artifacts', fields: ['version', 'kind', 'tasks'] },

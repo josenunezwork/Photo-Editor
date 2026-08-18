@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { digestCreativeStudioArtifactV1, CREATIVE_STUDIO_V1 } from '@/lib/automation/studio/contracts';
+import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '@/lib/automation/studio/presets';
 import { STUDIO_EVIDENCE_V1 } from '@/lib/automation/studio/evidence';
 import { useAgentWorkspaceGoalDraftStore } from '@/lib/agentWorkspaceGoalDraft';
 import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
@@ -19,7 +20,7 @@ async function fixture() {
   const brief = { version: CREATIVE_STUDIO_V1, kind: 'creative-studio-brief', objective: 'Introduce a quiet spring collection', audience: 'Returning customers', deliverable: 'A launch hero and social crop', hierarchy: ['Lead with the collection name'], requiredCopy: ['New spring collection'], constraints: ['Avoid hard sell language'], acceptanceCriteria: ['The collection name is legible', 'The call to action is clear'] } as const;
   const direction = { version: CREATIVE_STUDIO_V1, kind: 'creative-direction', direction: 'Soft editorial arrival', rationale: 'Use a calm, generous composition with one clear focal point', hierarchy: ['Collection name first'], referenceDigests: [] } as const;
   const briefDigest = await digestCreativeStudioArtifactV1(brief); const directionDigest = await digestCreativeStudioArtifactV1(direction);
-  const candidate = { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest, brandPolicyDigest: null, referenceBoardDigest: h('b'), source, directionDigest, canvasWidth: 1600, canvasHeight: 900, elements: [] } as const;
+  const candidate = { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest, brandPolicyDigest: null, referenceBoardDigest: h('b'), source, directionDigest, canvasWidth: 1600, canvasHeight: 900, layout: CREATIVE_STUDIO_SYSTEM_PRESETS_V1['editorial-hero'].layout, elements: [] } as const;
   const candidateDigest = await digestCreativeStudioArtifactV1(candidate); const materializationDigest = h('d'); const previewDigest = h('c');
   const artifact = { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest, materializationDigest, source, previewDigest, previewWidth: 400, previewHeight: 225, previewByteLength: 1_000 } as const;
   const unsignedEvidence = { version: STUDIO_EVIDENCE_V1, sourceDigest: source.sourceDigest, sourceRevision: source.sourceRevision, briefDigest, brandDigest: null, referenceDigest: h('b'), directionDigest, candidateDigest, materializationDigest, previewDigest, images: [{ role: 'full', cropOrdinal: null, digest: h('1'), width: 400, height: 225, byteLength: 1 }, { role: 'before', cropOrdinal: null, digest: h('2'), width: 400, height: 225, byteLength: 1 }, { role: 'diff', cropOrdinal: null, digest: h('3'), width: 400, height: 225, byteLength: 1 }], qa: { classes: [{ id: 'text', complete: true, status: 'pass' }, { id: 'contrast', complete: true, status: 'pass' }, { id: 'palette', complete: true, status: 'pass' }, { id: 'font', complete: true, status: 'pass' }, { id: 'safe-area', complete: true, status: 'pass' }] }, authority: 'read-only' as const };

@@ -1,4 +1,4 @@
-import type { CreativeStudioPresetFrameV1 } from './presets';
+import type { CreativeStudioLayoutFrameV1 } from './contracts';
 
 export interface StudioPixelFrameV1 {
   readonly x: number;
@@ -11,7 +11,7 @@ const rounded = (unit: number, total: number): number => Math.round((unit * tota
 
 /** Shared compiler/materializer edge rounding for normalized Studio frames. */
 export function mapStudioFrameToPixelsV1(
-  frame: CreativeStudioPresetFrameV1,
+  frame: CreativeStudioLayoutFrameV1,
   canvasWidth: number,
   canvasHeight: number,
 ): StudioPixelFrameV1 | null {

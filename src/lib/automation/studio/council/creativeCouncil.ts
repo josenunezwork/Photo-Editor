@@ -11,6 +11,7 @@ import { readExactDataRecord } from '../../core/exactData';
 import { digestCanonicalJson } from '../../core/digest';
 import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
 import {
+  CREATIVE_STUDIO_SYSTEM_PRESETS_V1,
   CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1,
   type CreativeStudioSystemPresetIdV1,
 } from '../presets';
@@ -32,7 +33,9 @@ export interface CreativeCouncilRoleInputV1 {
   /** Metadata only: no pixels, branch, source, path, or handle. */
   readonly references: readonly Readonly<Pick<ReferenceBoardItemV1, 'digest' | 'role' | 'summary' | 'width' | 'height'>>[];
 }
-export interface CreativeCouncilDirectionV1 { readonly version: typeof CREATIVE_COUNCIL_V1; readonly kind: 'creative-council-direction'; readonly presetId: CreativeCouncilPresetIdV1; readonly authoredBy: 'local-system-preset'; readonly direction: CreativeDirectionV1; readonly directionDigest: StudioDigest; readonly evidence: readonly CreativeCouncilBriefClauseV1[]; }
+/** Closed provenance union; CS4b adds an arm rather than weakening this one. */
+export type CreativeCouncilAuthorshipV1 = 'local-system-preset';
+export interface CreativeCouncilDirectionV1 { readonly version: typeof CREATIVE_COUNCIL_V1; readonly kind: 'creative-council-direction'; readonly presetId: CreativeCouncilPresetIdV1; readonly authoredBy: CreativeCouncilAuthorshipV1; /** The exact layout this direction proposes; a candidate may carry no other. */ readonly layoutDigest: StudioDigest; readonly direction: CreativeDirectionV1; readonly directionDigest: StudioDigest; readonly evidence: readonly CreativeCouncilBriefClauseV1[]; }
 export interface CreativeCouncilCritiqueV1 { readonly version: typeof CREATIVE_COUNCIL_V1; readonly kind: 'creative-council-critique'; readonly round: 1 | 2; readonly role: StudioRoleV1; readonly critique: DesignCritiqueV1; readonly confidence: CreativeCouncilConfidenceV1; /** Only recognised clauses supplied by the critique are retained. */ readonly evidence: readonly CreativeCouncilBriefClauseV1[]; }
 export interface CreativeCouncilAdvisoryRankV1 { readonly candidateDigest: StudioDigest; /** Null means tied, uncertain, or blocked—not a fake deterministic order. */ readonly rank: number | null; readonly state: CreativeCouncilAdvisoryStateV1; readonly supportCount: number; readonly concernCount: number; readonly blockerCount: number; }
 export interface CreativeCouncilDissentV1 { readonly candidateDigest: StudioDigest; readonly supportingRoles: readonly StudioRoleV1[]; readonly opposingRoles: readonly StudioRoleV1[]; /** Sticky blockers remain provenance, not a second current opinion. */ readonly stickyBlockerRoles: readonly StudioRoleV1[]; }
@@ -82,27 +85,48 @@ export async function planCreativeCouncilDirectionsV1(input: Readonly<{ brief: C
     const template = directionTemplate(presetId, input.brief);
     const direction = parseCreativeDirectionV1({ version: CREATIVE_STUDIO_V1, kind: 'creative-direction', direction: template.direction, rationale: template.rationale, hierarchy: projection.brief.hierarchy, referenceDigests: projection.references.map((reference) => reference.digest) });
     if (!direction || template.rationale.length > CREATIVE_COUNCIL_BUDGETS_V1.maxDirectionRationaleChars) return null;
-    output.push(freeze({ version: CREATIVE_COUNCIL_V1, kind: 'creative-council-direction', presetId, authoredBy: 'local-system-preset', direction, directionDigest: await digestCreativeStudioArtifactV1(direction), evidence: template.evidence }));
+    const layoutDigest = await digestCreativeStudioArtifactV1(CREATIVE_STUDIO_SYSTEM_PRESETS_V1[presetId].layout);
+    output.push(freeze({ version: CREATIVE_COUNCIL_V1, kind: 'creative-council-direction', presetId, authoredBy: 'local-system-preset', layoutDigest, direction, directionDigest: await digestCreativeStudioArtifactV1(direction), evidence: template.evidence }));
   }
   return freeze(output);
 }
-function candidateUsesOnlyDirectionPresets(direction: CreativeCouncilDirectionV1, candidate: DesignCandidateSpecV1): boolean {
-  const allowed: Readonly<Record<CreativeCouncilPresetIdV1, readonly DesignCandidateSpecV1['elements'][number]['preset'][]>> = {
-    'editorial-hero': ['soft-photo', 'editorial', 'high-contrast'],
-    'asymmetric-poster': ['soft-photo', 'bold', 'high-contrast'],
-    'minimal-quote': ['soft-photo', 'minimal'],
-  };
-  const expectedPrimary = direction.presetId === 'editorial-hero' ? 'editorial' : direction.presetId === 'asymmetric-poster' ? 'bold' : 'minimal';
-  return candidate.elements.some((element) => element.preset === expectedPrimary)
-    && candidate.elements.every((element) => allowed[direction.presetId].includes(element.preset));
+/**
+ * Anti-forgery binding between a direction and its candidate.
+ *
+ * This replaces the former per-direction allowlist over the element look-token
+ * vocabulary. That allowlist could not survive authored layouts — it pinned the
+ * admissible tokens to a built-in preset id, so any layout that was not one of
+ * the three was refused here even after the compiler admitted it. What it was
+ * really buying is preserved and strengthened: a candidate must carry exactly
+ * the layout its direction proposed, checked by digest over parsed data, so a
+ * layout cannot be swapped in behind a direction's rationale.
+ */
+function candidateBindsDirectionLayout(direction: CreativeCouncilDirectionV1, candidateLayoutDigest: StudioDigest): boolean {
+  return typeof direction.layoutDigest === 'string' && direction.layoutDigest === candidateLayoutDigest;
 }
+/**
+ * Refuses a forged direction set.
+ *
+ * Verification is per provenance arm. Exactly one arm exists today —
+ * `local-system-preset` — and it is regenerable by construction, so the arm
+ * verifies by regenerating the set locally and requiring exact equality,
+ * including the proposed `layoutDigest`. Widening this gate is CS4b's job and
+ * needs a second, independently validated arm; loosening it here would remove
+ * the only thing standing between a caller-supplied direction and the board.
+ */
 async function verifyDirections(directions: readonly CreativeCouncilDirectionV1[], brief: CreativeStudioBriefV1, brandPolicy: BrandPolicyV1 | null, references: ReferenceBoardV1): Promise<readonly StudioDigest[] | null> {
   const expected = await planCreativeCouncilDirectionsV1({ brief, brandPolicy, references });
   if (!expected || directions.length !== 3 || expected.length !== directions.length) return null;
   for (let index = 0; index < expected.length; index += 1) {
     const actual = directions[index]!; const local = expected[index]!;
-    const wrapper = readExactDataRecord(actual, { required: ['version', 'kind', 'presetId', 'authoredBy', 'direction', 'directionDigest', 'evidence'] });
-    if (!wrapper || actual.version !== CREATIVE_COUNCIL_V1 || actual.kind !== 'creative-council-direction' || actual.presetId !== local.presetId || actual.authoredBy !== 'local-system-preset' || actual.directionDigest !== local.directionDigest || JSON.stringify(actual.direction) !== JSON.stringify(local.direction) || JSON.stringify(actual.evidence) !== JSON.stringify(local.evidence) || await digestCreativeStudioArtifactV1(actual.direction) !== local.directionDigest) return null;
+    const wrapper = readExactDataRecord(actual, { required: ['version', 'kind', 'presetId', 'authoredBy', 'layoutDigest', 'direction', 'directionDigest', 'evidence'] });
+    if (!wrapper || actual.version !== CREATIVE_COUNCIL_V1 || actual.kind !== 'creative-council-direction') return null;
+    switch (actual.authoredBy) {
+      case 'local-system-preset':
+        if (actual.presetId !== local.presetId || actual.layoutDigest !== local.layoutDigest || actual.directionDigest !== local.directionDigest || JSON.stringify(actual.direction) !== JSON.stringify(local.direction) || JSON.stringify(actual.evidence) !== JSON.stringify(local.evidence) || await digestCreativeStudioArtifactV1(actual.direction) !== local.directionDigest) return null;
+        break;
+      default: return null;
+    }
   }
   return freeze(expected.map((direction) => direction.directionDigest));
 }
@@ -120,8 +144,8 @@ async function validateCouncilMaterialV1(input: Readonly<{ session: CreativeStud
   const directionDigests = await verifyDirections(input.directions, brief, brand, references); if (!directionDigests) return null;
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate));
   if (candidates.some((candidate) => candidate === null)) return null;
-  const parsed = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const briefDigest = await digestCreativeStudioArtifactV1(brief); const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = await digestCreativeStudioArtifactV1(references);
-  if (session.briefDigest !== briefDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || !candidateUsesOnlyDirectionPresets(input.directions[index]!, candidate))) return null;
+  const parsed = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const layoutDigests = await Promise.all(parsed.map((candidate) => digestCreativeStudioArtifactV1(candidate.layout))); const briefDigest = await digestCreativeStudioArtifactV1(brief); const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = await digestCreativeStudioArtifactV1(references);
+  if (session.briefDigest !== briefDigest || candidateDigests.some((digest, index) => digest !== session.candidateDigests[index]) || parsed.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.source.sourceDigest !== session.source.sourceDigest || candidate.source.sourceRevision !== session.source.sourceRevision || candidate.directionDigest !== directionDigests[index] || !candidateBindsDirectionLayout(input.directions[index]!, layoutDigests[index]!))) return null;
   return freeze({ session, brief, brand, references, directions: freeze([...input.directions]), candidates: freeze(parsed), candidateDigests: freeze(candidateDigests), candidateSetDigest: await candidateSetDigestV1(candidateDigests), sessionDigest: await digestCreativeStudioArtifactV1(session) });
 }
 /** Registers the host's exact live source capability. No public token constructor exists. */
@@ -163,8 +187,8 @@ export async function createCreativeCouncilTaskPlanV1(input: Readonly<{ directio
   const directionDigests = brief && references ? await verifyDirections(input.directions, brief, brand, references) : null;
   const candidates = input.candidates.map((candidate) => parseDesignCandidateSpecV1(candidate)); const briefDigest = brief ? await digestCreativeStudioArtifactV1(brief) : null; const brandDigest = brand === null ? null : await digestCreativeStudioArtifactV1(brand); const referenceDigest = references ? await digestCreativeStudioArtifactV1(references) : null;
   if (!directionDigests || !briefDigest || !referenceDigest || (input.brandPolicy !== null && brand === null) || candidates.some((candidate) => candidate === null)) return null;
-  const parsedCandidates = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate)));
-  if (new Set(candidateDigests).size !== 3 || parsedCandidates.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.directionDigest !== directionDigests[index] || !candidateUsesOnlyDirectionPresets(input.directions[index]!, candidate))) return null;
+  const parsedCandidates = candidates as DesignCandidateSpecV1[]; const candidateDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate))); const planLayoutDigests = await Promise.all(parsedCandidates.map((candidate) => digestCreativeStudioArtifactV1(candidate.layout)));
+  if (new Set(candidateDigests).size !== 3 || parsedCandidates.some((candidate, index) => candidate.briefDigest !== briefDigest || candidate.brandPolicyDigest !== brandDigest || candidate.referenceBoardDigest !== referenceDigest || candidate.directionDigest !== directionDigests[index] || !candidateBindsDirectionLayout(input.directions[index]!, planLayoutDigests[index]!))) return null;
   const taskRows = await Promise.all(input.directions.flatMap((direction, index) => [
     Promise.resolve({ task: 'draft-direction' as const, status: 'pending' as const, subjectDigest: direction.directionDigest, dependsOn: [] as StudioDigest[] }),
     Promise.resolve({ task: 'render-candidate' as const, status: 'pending' as const, subjectDigest: candidateDigests[index]!, dependsOn: [direction.directionDigest] }),

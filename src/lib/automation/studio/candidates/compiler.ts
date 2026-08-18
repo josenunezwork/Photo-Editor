@@ -1,11 +1,14 @@
 /**
- * Closed Creative Studio V1 candidate compiler.
+ * Creative Studio V1 candidate compiler.
  *
  * Candidate specs are intentionally permissive data contracts: they can be
- * produced by a future local authoring surface without acquiring execution
- * authority. This compiler is the much narrower bridge to the renderer. It
- * recognizes only the built-in, human-audited layout presets below and emits
- * inert internal steps. Nothing in this module is an editor command.
+ * produced by a local authoring surface without acquiring execution authority.
+ * This compiler is the narrow bridge to the renderer. It admits any candidate
+ * whose authored `CreativeLayoutV1` survives the closed layout grammar and
+ * whose pixel elements are the exact projection of that layout through the one
+ * shared `mapStudioFrameToPixelsV1`, and emits inert internal steps. Widening
+ * what a layout may *say* grants it nothing: nothing in this module is an
+ * editor command, and no parsed value reaches execution from here.
  */
 import {
   CREATIVE_STUDIO_V1,
@@ -13,8 +16,11 @@ import {
   CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1,
   digestCreativeStudioArtifactV1,
   parseCreativeDirectionV1,
+  parseCreativeLayoutV1,
   parseDesignCandidateSpecV1,
   type CreativeDirectionV1,
+  type CreativeLayoutV1,
+  type CreativeStudioLayoutFrameV1,
   type DesignCandidateSpecV1,
   type StudioDigest,
 } from '../contracts';
@@ -23,11 +29,8 @@ import { digestCanonicalJson } from '../../core/digest';
 import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
 import {
   CREATIVE_STUDIO_CANDIDATE_COUNT_V1,
-  CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1,
   CREATIVE_STUDIO_SYSTEM_PRESETS_V1,
-  type CreativeStudioPresetFrameV1,
   type CreativeStudioSystemPresetIdV1,
-  type CreativeStudioSystemPresetV1,
 } from '../presets';
 import { mapStudioFrameToPixelsV1 } from '../frameMapping';
 
@@ -43,10 +46,10 @@ export const CREATIVE_STUDIO_MATERIALIZER_VERSION_V1 = CREATIVE_STUDIO_CANVAS_MA
 export const CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1 = CREATIVE_STUDIO_MATERIALIZATION_MAPPING_V1;
 
 export type CompiledCandidateStepV1 =
-  | Readonly<{ kind: 'embed-source-composite'; frame: CreativeStudioPresetFrameV1; fit: 'cover' }>
-  | Readonly<{ kind: 'apply-system-look'; look: CreativeStudioSystemPresetV1['look']; frame: CreativeStudioPresetFrameV1 }>
-  | Readonly<{ kind: 'add-editable-text-slot'; slot: 'headline' | 'body'; frame: CreativeStudioPresetFrameV1 }>
-  | Readonly<{ kind: 'add-editable-shape-slot'; shape: 'rectangle'; frame: CreativeStudioPresetFrameV1 }>;
+  | Readonly<{ kind: 'embed-source-composite'; frame: CreativeStudioLayoutFrameV1; fit: 'cover' }>
+  | Readonly<{ kind: 'apply-system-look'; look: CreativeLayoutV1['look']; frame: CreativeStudioLayoutFrameV1 }>
+  | Readonly<{ kind: 'add-editable-text-slot'; slot: 'headline' | 'body'; frame: CreativeStudioLayoutFrameV1 }>
+  | Readonly<{ kind: 'add-editable-shape-slot'; shape: 'rectangle'; frame: CreativeStudioLayoutFrameV1 }>;
 
 export interface CompiledDesignCandidateV1 {
   readonly version: typeof CREATIVE_STUDIO_CANDIDATE_COMPILER_V1;
@@ -56,11 +59,12 @@ export interface CompiledDesignCandidateV1 {
   readonly materializerVersion: typeof CREATIVE_STUDIO_MATERIALIZER_VERSION_V1;
   readonly mappingVersion: typeof CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1;
   readonly directionDigest: StudioDigest;
-  readonly preset: CreativeStudioSystemPresetIdV1;
+  /** Layout identity is a digest of parsed data, never a preset table position. */
+  readonly layoutDigest: StudioDigest;
+  readonly layout: CreativeLayoutV1;
   readonly source: DesignCandidateSpecV1['source'];
   readonly canvasWidth: number;
   readonly canvasHeight: number;
-  readonly layoutFrames: readonly CreativeStudioPresetFrameV1[];
   readonly steps: readonly CompiledCandidateStepV1[];
 }
 export type VerifiedCandidateMaterializationRequestV1 = CompiledDesignCandidateV1;
@@ -73,7 +77,7 @@ function sameSource(left: DesignCandidateSpecV1['source'], right: DesignCandidat
   return left.sourceDigest === right.sourceDigest && left.sourceRevision === right.sourceRevision;
 }
 
-function matchesFrame(element: DesignCandidateSpecV1['elements'][number], frame: CreativeStudioPresetFrameV1, width: number, height: number): boolean {
+function matchesFrame(element: DesignCandidateSpecV1['elements'][number], frame: CreativeStudioLayoutFrameV1, width: number, height: number): boolean {
   const mapped = mapStudioFrameToPixelsV1(frame, width, height);
   if (!mapped) return false;
   return element.role === frame.role
@@ -84,35 +88,45 @@ function matchesFrame(element: DesignCandidateSpecV1['elements'][number], frame:
     && element.height === mapped.height;
 }
 
-function presetFor(spec: DesignCandidateSpecV1): CreativeStudioSystemPresetV1 | null {
-  for (const id of CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1) {
-    const preset = CREATIVE_STUDIO_SYSTEM_PRESETS_V1[id];
-    if (preset.frames.length !== spec.elements.length) continue;
-    if (preset.frames.every((frame, index) => matchesFrame(spec.elements[index]!, frame, spec.canvasWidth, spec.canvasHeight))) return preset;
-  }
-  return null;
+/**
+ * The one verification rule: the candidate's authored layout must survive the
+ * closed grammar, and its pixel elements must be exactly what the single shared
+ * mapping produces from that layout. Authoring and verification therefore
+ * cannot drift, because verification is recompute-and-require-equality — never
+ * a tolerance, never a repair.
+ */
+function layoutFor(spec: DesignCandidateSpecV1): CreativeLayoutV1 | null {
+  const layout = parseCreativeLayoutV1(spec.layout);
+  if (!layout || layout.frames.length !== spec.elements.length) return null;
+  return layout.frames.every((frame, index) => matchesFrame(spec.elements[index]!, frame, spec.canvasWidth, spec.canvasHeight)) ? layout : null;
+}
+/** Detached value snapshots; canonical JSON deliberately rejects object aliases. */
+function detachedLayout(layout: CreativeLayoutV1): unknown {
+  return { version: layout.version, kind: layout.kind, look: layout.look, frames: layout.frames.map((frame) => ({ ...frame })) };
+}
+
+/** The one role-to-step mapping; presets and authored layouts both go through it. */
+function stepForFrame(frame: CreativeStudioLayoutFrameV1, look: CreativeLayoutV1['look']): CompiledCandidateStepV1 | null {
+  if (frame.role === 'image') return frame.fit === 'cover' ? Object.freeze({ kind: 'embed-source-composite', frame, fit: frame.fit }) : null;
+  if (frame.role === 'treatment') return Object.freeze({ kind: 'apply-system-look', look, frame });
+  if (frame.role === 'headline' || frame.role === 'body') return Object.freeze({ kind: 'add-editable-text-slot', slot: frame.role, frame });
+  return frame.shape === 'rectangle' ? Object.freeze({ kind: 'add-editable-shape-slot', shape: frame.shape, frame }) : null;
 }
 
 async function compileOne(input: Readonly<{ direction: CreativeDirectionV1; spec: DesignCandidateSpecV1 }>): Promise<CompiledDesignCandidateV1 | null> {
-  const preset = presetFor(input.spec);
-  if (!preset) return null;
-  const stepFor = (frame: CreativeStudioPresetFrameV1): CompiledCandidateStepV1 | null => {
-    if (frame.role === 'image') return frame.fit === 'cover' ? Object.freeze({ kind: 'embed-source-composite', frame, fit: frame.fit }) : null;
-    if (frame.role === 'treatment') return Object.freeze({ kind: 'apply-system-look', look: preset.look, frame });
-    if (frame.role === 'headline' || frame.role === 'body') return Object.freeze({ kind: 'add-editable-text-slot', slot: frame.role, frame });
-    return frame.shape === 'rectangle' ? Object.freeze({ kind: 'add-editable-shape-slot', shape: frame.shape, frame }) : null;
-  };
-  const mapped = preset.frames.map(stepFor);
+  const layout = layoutFor(input.spec);
+  if (!layout) return null;
+  const mapped = layout.frames.map((frame) => stepForFrame(frame, layout.look));
   if (mapped.some((step) => step === null)) return null;
   const steps = Object.freeze(mapped as CompiledCandidateStepV1[]);
   const candidateDigest = await digestCreativeStudioArtifactV1(input.spec);
   const directionDigest = await digestCreativeStudioArtifactV1(input.direction);
+  const layoutDigest = await digestCreativeStudioArtifactV1(layout);
   // Canonical JSON deliberately rejects object aliases. The executable plan
   // keeps shared frozen frame identities for runtime validation, while its
   // digest uses detached value snapshots to bind those same exact values.
-  const digestFrames = preset.frames.map((frame) => ({ ...frame }));
   const digestSteps = steps.map((step) => ({ ...step, frame: { ...step.frame } }));
-  const materializationDigest = await digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1, mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1, kind: 'compiled-materialization-plan', candidateDigest, directionDigest, preset: preset.id, source: input.spec.source, canvasWidth: input.spec.canvasWidth, canvasHeight: input.spec.canvasHeight, layoutFrames: digestFrames, steps: digestSteps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 });
+  const materializationDigest = await digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1, mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1, kind: 'compiled-materialization-plan', candidateDigest, directionDigest, layoutDigest, source: input.spec.source, canvasWidth: input.spec.canvasWidth, canvasHeight: input.spec.canvasHeight, layout: detachedLayout(layout), steps: digestSteps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 });
   const compiled = Object.freeze({
     version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1,
     kind: 'compiled-design-candidate',
@@ -121,11 +135,11 @@ async function compileOne(input: Readonly<{ direction: CreativeDirectionV1; spec
     materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1,
     mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1,
     directionDigest,
-    preset: preset.id,
+    layoutDigest,
+    layout,
     source: input.spec.source,
     canvasWidth: input.spec.canvasWidth,
     canvasHeight: input.spec.canvasHeight,
-    layoutFrames: preset.frames,
     steps,
   });
   return validateCompiledCandidatePlanV1(compiled) ? compiled : null;
@@ -141,20 +155,15 @@ export async function compileExactCreativeStudioCandidateV1(directionValue: unkn
   return compileOne({ direction, spec });
 }
 
-function canonicalSteps(preset: CreativeStudioSystemPresetV1): readonly CompiledCandidateStepV1[] {
-  const steps = preset.frames.map((frame): CompiledCandidateStepV1 | null => {
-    if (frame.role === 'image') return frame.fit === 'cover' ? Object.freeze({ kind: 'embed-source-composite', frame, fit: frame.fit }) : null;
-    if (frame.role === 'treatment') return Object.freeze({ kind: 'apply-system-look', look: preset.look, frame });
-    if (frame.role === 'headline' || frame.role === 'body') return Object.freeze({ kind: 'add-editable-text-slot', slot: frame.role, frame });
-    return frame.shape === 'rectangle' ? Object.freeze({ kind: 'add-editable-shape-slot', shape: frame.shape, frame }) : null;
-  });
-  if (steps.some((step) => step === null)) throw new TypeError('Invalid built-in Creative Studio preset.');
+function canonicalSteps(layout: CreativeLayoutV1): readonly CompiledCandidateStepV1[] {
+  const steps = layout.frames.map((frame) => stepForFrame(frame, layout.look));
+  if (steps.some((step) => step === null)) throw new TypeError('Invalid Creative Studio layout.');
   return Object.freeze(steps as CompiledCandidateStepV1[]);
 }
 
 /** Rejects reordered, missing, duplicate, or foreign steps before rendering. */
 const HASH = /^[0-9a-f]{64}$/;
-function sameFrameValue(value: unknown, frame: CreativeStudioPresetFrameV1): boolean {
+function sameFrameValue(value: unknown, frame: CreativeStudioLayoutFrameV1): boolean {
   const r = readExactDataRecord(value, { required: ['role', 'x', 'y', 'width', 'height', 'textSource', 'palette', 'emphasis', 'preset', 'fit', 'shape'] });
   return r !== null && r.role === frame.role && r.x === frame.x && r.y === frame.y && r.width === frame.width && r.height === frame.height && r.textSource === frame.textSource && r.palette === frame.palette && r.emphasis === frame.emphasis && r.preset === frame.preset && r.fit === frame.fit && r.shape === frame.shape;
 }
@@ -163,21 +172,25 @@ function validSourceValue(value: unknown): boolean {
   return r !== null && typeof r.sourceDigest === 'string' && HASH.test(r.sourceDigest) && typeof r.sourceRevision === 'number' && Number.isSafeInteger(r.sourceRevision) && r.sourceRevision >= 0;
 }
 
-/** Descriptor-safe validator for the only execution description a renderer may receive. */
+/**
+ * Descriptor-safe validator for the only execution description a renderer may
+ * receive. The layout is re-parsed out of the plan itself rather than looked up
+ * in a preset table, so one code path serves preset and authored layouts alike.
+ */
+const PLAN_KEYS = ['version', 'kind', 'candidateDigest', 'materializationDigest', 'materializerVersion', 'mappingVersion', 'directionDigest', 'layoutDigest', 'layout', 'source', 'canvasWidth', 'canvasHeight', 'steps'] as const;
 export function validateCompiledCandidatePlanV1(value: unknown): value is CompiledDesignCandidateV1 {
   try {
-    const r = readExactDataRecord(value, { required: ['version', 'kind', 'candidateDigest', 'materializationDigest', 'materializerVersion', 'mappingVersion', 'directionDigest', 'preset', 'source', 'canvasWidth', 'canvasHeight', 'layoutFrames', 'steps'] });
-    if (!r || r.version !== CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 || r.kind !== 'compiled-design-candidate' || r.materializerVersion !== CREATIVE_STUDIO_MATERIALIZER_VERSION_V1 || r.mappingVersion !== CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1 || typeof r.preset !== 'string' || !Object.prototype.hasOwnProperty.call(CREATIVE_STUDIO_SYSTEM_PRESETS_V1, r.preset) || typeof r.candidateDigest !== 'string' || !HASH.test(r.candidateDigest) || typeof r.materializationDigest !== 'string' || !HASH.test(r.materializationDigest) || typeof r.directionDigest !== 'string' || !HASH.test(r.directionDigest) || typeof r.canvasWidth !== 'number' || typeof r.canvasHeight !== 'number' || !Number.isSafeInteger(r.canvasWidth) || !Number.isSafeInteger(r.canvasHeight) || r.canvasWidth < 1 || r.canvasHeight < 1 || r.canvasWidth > 100_000 || r.canvasHeight > 100_000) return false;
-    const preset = CREATIVE_STUDIO_SYSTEM_PRESETS_V1[r.preset as CreativeStudioSystemPresetIdV1];
-    if (!validSourceValue(r.source)) return false;
-    const frames = readDenseDataArray(r.layoutFrames, preset.frames.length); const steps = readDenseDataArray(r.steps, preset.frames.length);
-    if (!frames || !steps || frames.length !== preset.frames.length || steps.length !== preset.frames.length) return false;
-    return preset.frames.every((frame, index) => {
-      if (!sameFrameValue(frames[index], frame)) return false;
+    const r = readExactDataRecord(value, { required: PLAN_KEYS });
+    if (!r || r.version !== CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 || r.kind !== 'compiled-design-candidate' || r.materializerVersion !== CREATIVE_STUDIO_MATERIALIZER_VERSION_V1 || r.mappingVersion !== CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1 || typeof r.candidateDigest !== 'string' || !HASH.test(r.candidateDigest) || typeof r.materializationDigest !== 'string' || !HASH.test(r.materializationDigest) || typeof r.directionDigest !== 'string' || !HASH.test(r.directionDigest) || typeof r.layoutDigest !== 'string' || !HASH.test(r.layoutDigest) || typeof r.canvasWidth !== 'number' || typeof r.canvasHeight !== 'number' || !Number.isSafeInteger(r.canvasWidth) || !Number.isSafeInteger(r.canvasHeight) || r.canvasWidth < 1 || r.canvasHeight < 1 || r.canvasWidth > 100_000 || r.canvasHeight > 100_000) return false;
+    const layout = parseCreativeLayoutV1(r.layout);
+    if (!layout || !validSourceValue(r.source)) return false;
+    const steps = readDenseDataArray(r.steps, layout.frames.length);
+    if (!steps || steps.length !== layout.frames.length) return false;
+    return layout.frames.every((frame, index) => {
       const step = readExactDataRecord(steps[index], { required: frame.role === 'image' ? ['kind', 'frame', 'fit'] : frame.role === 'treatment' ? ['kind', 'look', 'frame'] : frame.role === 'shape' ? ['kind', 'shape', 'frame'] : ['kind', 'slot', 'frame'] });
       if (!step || !sameFrameValue(step.frame, frame)) return false;
       if (frame.role === 'image') return step.kind === 'embed-source-composite' && step.fit === 'cover';
-      if (frame.role === 'treatment') return step.kind === 'apply-system-look' && step.look === preset.look;
+      if (frame.role === 'treatment') return step.kind === 'apply-system-look' && step.look === layout.look;
       if (frame.role === 'headline' || frame.role === 'body') return step.kind === 'add-editable-text-slot' && step.slot === frame.role;
       return step.kind === 'add-editable-shape-slot' && step.shape === 'rectangle';
     });
@@ -193,21 +206,32 @@ export async function verifyCompiledCandidateMaterializationDigestV1(value: unkn
 export async function createVerifiedCandidateMaterializationRequestV1(value: unknown): Promise<VerifiedCandidateMaterializationRequestV1 | null> {
   try {
     if (!validateCompiledCandidatePlanV1(value)) return null;
-    const r = readExactDataRecord(value, { required: ['version', 'kind', 'candidateDigest', 'materializationDigest', 'materializerVersion', 'mappingVersion', 'directionDigest', 'preset', 'source', 'canvasWidth', 'canvasHeight', 'layoutFrames', 'steps'] });
+    const r = readExactDataRecord(value, { required: PLAN_KEYS });
     const source = r && readExactDataRecord(r.source, { required: ['sourceDigest', 'sourceRevision'] });
-    if (!r || !source || typeof r.preset !== 'string' || !Object.prototype.hasOwnProperty.call(CREATIVE_STUDIO_SYSTEM_PRESETS_V1, r.preset) || typeof r.candidateDigest !== 'string' || typeof r.materializationDigest !== 'string' || typeof r.directionDigest !== 'string' || typeof r.canvasWidth !== 'number' || typeof r.canvasHeight !== 'number' || typeof source.sourceDigest !== 'string' || typeof source.sourceRevision !== 'number') return null;
-    const preset = CREATIVE_STUDIO_SYSTEM_PRESETS_V1[r.preset as CreativeStudioSystemPresetIdV1];
-    const request: VerifiedCandidateMaterializationRequestV1 = Object.freeze({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, kind: 'compiled-design-candidate', candidateDigest: r.candidateDigest as StudioDigest, materializationDigest: r.materializationDigest as StudioDigest, materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1, mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1, directionDigest: r.directionDigest as StudioDigest, preset: preset.id, source: Object.freeze({ sourceDigest: source.sourceDigest as StudioDigest, sourceRevision: source.sourceRevision }), canvasWidth: r.canvasWidth, canvasHeight: r.canvasHeight, layoutFrames: preset.frames, steps: canonicalSteps(preset) });
-    const layoutFrames = request.layoutFrames.map((frame) => ({ ...frame }));
+    // Re-parsed here, never trusted from the caller object: the rebuilt plan is
+    // made of parser output only, and both digests must then agree with it.
+    const layout = r && parseCreativeLayoutV1(r.layout);
+    if (!r || !source || !layout || typeof r.candidateDigest !== 'string' || typeof r.materializationDigest !== 'string' || typeof r.directionDigest !== 'string' || typeof r.layoutDigest !== 'string' || typeof r.canvasWidth !== 'number' || typeof r.canvasHeight !== 'number' || typeof source.sourceDigest !== 'string' || typeof source.sourceRevision !== 'number') return null;
+    const request: VerifiedCandidateMaterializationRequestV1 = Object.freeze({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, kind: 'compiled-design-candidate', candidateDigest: r.candidateDigest as StudioDigest, materializationDigest: r.materializationDigest as StudioDigest, materializerVersion: CREATIVE_STUDIO_MATERIALIZER_VERSION_V1, mappingVersion: CREATIVE_STUDIO_MATERIALIZATION_MAPPING_VERSION_V1, directionDigest: r.directionDigest as StudioDigest, layoutDigest: r.layoutDigest as StudioDigest, layout, source: Object.freeze({ sourceDigest: source.sourceDigest as StudioDigest, sourceRevision: source.sourceRevision }), canvasWidth: r.canvasWidth, canvasHeight: r.canvasHeight, steps: canonicalSteps(layout) });
     const steps = request.steps.map((step) => ({ ...step, frame: { ...step.frame } }));
-    const digest = await digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, materializerVersion: request.materializerVersion, mappingVersion: request.mappingVersion, kind: 'compiled-materialization-plan', candidateDigest: request.candidateDigest, directionDigest: request.directionDigest, preset: request.preset, source: request.source, canvasWidth: request.canvasWidth, canvasHeight: request.canvasHeight, layoutFrames, steps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 });
-    return digest === request.materializationDigest ? request : null;
+    const [digest, layoutDigest] = await Promise.all([
+      digestCanonicalJson({ version: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1, materializerVersion: request.materializerVersion, mappingVersion: request.mappingVersion, kind: 'compiled-materialization-plan', candidateDigest: request.candidateDigest, directionDigest: request.directionDigest, layoutDigest: request.layoutDigest, source: request.source, canvasWidth: request.canvasWidth, canvasHeight: request.canvasHeight, layout: detachedLayout(layout), steps }, AUTOMATION_CORE_BUDGETS.parser, { domain: CREATIVE_STUDIO_CANDIDATE_COMPILER_V1 }),
+      digestCreativeStudioArtifactV1(layout),
+    ]);
+    return digest === request.materializationDigest && layoutDigest === request.layoutDigest ? request : null;
   } catch { return null; }
+}
+
+/** Reads one own data property without invoking a caller-supplied getter. */
+function ownValue(value: unknown, key: string): unknown {
+  if (value === null || typeof value !== 'object') return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  return descriptor && descriptor.enumerable && Object.prototype.hasOwnProperty.call(descriptor, 'value') ? descriptor.value : undefined;
 }
 
 /**
  * Compiles exactly three independently-authored directions. Ordering is kept
- * for a stable compare board; identical direction/candidate/preset work is
+ * for a stable compare board; identical direction/candidate/layout work is
  * rejected rather than silently deduplicated.
  */
 export async function compileCreativeStudioDirectionsV1(input: Readonly<{
@@ -219,6 +243,9 @@ export async function compileCreativeStudioDirectionsV1(input: Readonly<{
   if (input.directions.length !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1 || input.candidates.length !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1) return Object.freeze({ code: 'wrong-candidate-count' });
   const directions = input.directions.map(parseCreativeDirectionV1);
   const specs = input.candidates.map(parseDesignCandidateSpecV1);
+  // A candidate whose authored layout fails the layout grammar is refused as an
+  // unsupported layout; anything else malformed is plain invalid input.
+  if (specs.some((value, index) => value === null && parseCreativeLayoutV1(ownValue(input.candidates[index], 'layout')) === null)) return Object.freeze({ code: 'unsupported-layout' });
   if (directions.some((value) => value === null) || specs.some((value) => value === null)) return Object.freeze({ code: 'invalid-input' });
   const parsedDirections = directions as CreativeDirectionV1[];
   const parsedSpecs = specs as DesignCandidateSpecV1[];
@@ -230,11 +257,51 @@ export async function compileCreativeStudioDirectionsV1(input: Readonly<{
   const compiled = await Promise.all(parsedSpecs.map((spec, index) => compileOne({ direction: parsedDirections[index]!, spec })));
   if (compiled.some((value) => value === null)) return Object.freeze({ code: 'unsupported-layout' });
   const candidates = compiled as CompiledDesignCandidateV1[];
-  if (new Set(candidates.map((candidate) => candidate.candidateDigest)).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1 || new Set(candidates.map((candidate) => candidate.preset)).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1) return Object.freeze({ code: 'duplicate-candidate' });
+  if (new Set(candidates.map((candidate) => candidate.candidateDigest)).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1 || new Set(candidates.map((candidate) => candidate.layoutDigest)).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1) return Object.freeze({ code: 'duplicate-candidate' });
   const tuple: readonly [CompiledDesignCandidateV1, CompiledDesignCandidateV1, CompiledDesignCandidateV1] = Object.freeze([candidates[0]!, candidates[1]!, candidates[2]!]);
   return Object.freeze({ code: 'compiled' as const, candidates: tuple });
 }
 
+/**
+ * Derives the pixel elements of a candidate from an authored layout. Callers
+ * never author pixels: there is exactly one percentage-to-pixel mapping, and
+ * both this builder and the compiler's verification use it.
+ */
+export function createCreativeStudioCandidateSpecV1(input: Readonly<{
+  readonly briefDigest: StudioDigest;
+  readonly brandPolicyDigest: StudioDigest | null;
+  readonly referenceBoardDigest: StudioDigest;
+  readonly source: DesignCandidateSpecV1['source'];
+  readonly directionDigest: StudioDigest;
+  readonly layout: unknown;
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+}>): DesignCandidateSpecV1 {
+  const layout = parseCreativeLayoutV1(input.layout);
+  if (!layout) throw new TypeError('Invalid Creative Studio layout.');
+  const element = (frame: CreativeStudioLayoutFrameV1) => {
+    const mapped = mapStudioFrameToPixelsV1(frame, input.canvasWidth, input.canvasHeight);
+    if (!mapped) throw new TypeError('Invalid Creative Studio canvas dimensions.');
+    return Object.freeze({ role: frame.role, ...mapped, textSource: frame.textSource, palette: frame.palette, emphasis: frame.emphasis, preset: frame.preset });
+  };
+  const spec = parseDesignCandidateSpecV1({
+    version: CREATIVE_STUDIO_V1,
+    kind: 'design-candidate-spec',
+    briefDigest: input.briefDigest,
+    brandPolicyDigest: input.brandPolicyDigest,
+    referenceBoardDigest: input.referenceBoardDigest,
+    source: { sourceDigest: input.source.sourceDigest, sourceRevision: input.source.sourceRevision },
+    directionDigest: input.directionDigest,
+    canvasWidth: input.canvasWidth,
+    canvasHeight: input.canvasHeight,
+    layout: { version: layout.version, kind: layout.kind, look: layout.look, frames: layout.frames.map((frame) => ({ ...frame })) },
+    elements: layout.frames.map(element),
+  });
+  if (!spec) throw new TypeError('Invalid Creative Studio candidate specification.');
+  return spec;
+}
+
+/** The local fallback tier is one authored layout among others, not a fast path. */
 export function createSystemPresetCandidateSpecV1(input: Readonly<{
   readonly briefDigest: StudioDigest;
   readonly brandPolicyDigest: StudioDigest | null;
@@ -245,22 +312,5 @@ export function createSystemPresetCandidateSpecV1(input: Readonly<{
   readonly canvasWidth: number;
   readonly canvasHeight: number;
 }>): DesignCandidateSpecV1 {
-  const preset = CREATIVE_STUDIO_SYSTEM_PRESETS_V1[input.preset];
-  const element = (frame: CreativeStudioPresetFrameV1) => {
-    const mapped = mapStudioFrameToPixelsV1(frame, input.canvasWidth, input.canvasHeight);
-    if (!mapped) throw new TypeError('Invalid Creative Studio canvas dimensions.');
-    return Object.freeze({ role: frame.role, ...mapped, textSource: frame.textSource, palette: frame.palette, emphasis: frame.emphasis, preset: frame.preset });
-  };
-  return Object.freeze({
-    version: CREATIVE_STUDIO_V1,
-    kind: 'design-candidate-spec',
-    briefDigest: input.briefDigest,
-    brandPolicyDigest: input.brandPolicyDigest,
-    referenceBoardDigest: input.referenceBoardDigest,
-    source: Object.freeze({ ...input.source }),
-    directionDigest: input.directionDigest,
-    canvasWidth: input.canvasWidth,
-    canvasHeight: input.canvasHeight,
-    elements: Object.freeze(preset.frames.map(element)),
-  });
+  return createCreativeStudioCandidateSpecV1({ ...input, layout: CREATIVE_STUDIO_SYSTEM_PRESETS_V1[input.preset].layout });
 }
