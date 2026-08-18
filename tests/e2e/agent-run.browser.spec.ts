@@ -1,4 +1,10 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test";
 
 import {
   AGENT_RUN_DEFAULT_BUDGET_V1,
@@ -250,6 +256,68 @@ async function openAgentRun(
   await expect(workspace).toBeVisible();
 }
 
+/**
+ * The Agent workspace's LEDGER drawer, opened through its real header control.
+ *
+ * IMP30 renders this run's receipt handoff, its full bounded step journal, and
+ * Run History from inside `AgentRunWorkspace`, but `AgentRunLedgerRegion`
+ * *portals* them out of the `Interactive Agent Run` region and into the shell's
+ * full-width `Run ledger` drawer — the drawer is app chrome that spans the
+ * canvas as well as the column, so the shell owns it. A workspace-scoped
+ * locator cannot cross a portal's DOM boundary, so every assertion about
+ * receipt / journal / history content addresses this locator instead. Same
+ * content, same order, same assertions; only the mount point moved.
+ *
+ * The drawer starts closed by design ("it is history, not the run",
+ * `loadAgentWorkspaceLedgerOpen`), so this opens it the way a person does: by
+ * clicking the labelled `Ledger` header button. Driving it through the real
+ * control is also what proves that control works.
+ *
+ * Call it on quiet ground — right after `openAgentRun`, before the run starts —
+ * rather than mid-run: the drawer is a grid participant, so opening it resizes
+ * the canvas, and a spec that captures canvas artifacts on both sides of the
+ * click would compare two different viewports.
+ *
+ * The open state persists to `localStorage`, so the toggle's published
+ * `aria-expanded` is read before it is touched and clicked only when it must
+ * change; an unconditional second click would close the drawer again.
+ */
+async function openAgentRunLedger(
+  page: Page,
+  root: Locator | Page = page,
+): Promise<Locator> {
+  const toggle = root.getByRole("button", { exact: true, name: "Ledger" });
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true")
+    await toggle.click();
+  const ledger = root.getByRole("region", { exact: true, name: "Run ledger" });
+  await expect(ledger).toHaveAttribute("data-agent-workspace-ledger", "open");
+  return ledger;
+}
+
+/**
+ * Put the ledger drawer away again, through the same real control.
+ *
+ * Needed by the specs that compare canvas pixels across a run. The drawer is a
+ * grid participant whose height tracks its own contents (empty before the run,
+ * receipts + journal after it, empty again once the run is cleared), so holding
+ * it open resizes the canvas *between* captures and `canvasArtifact` comparisons
+ * fail on differing dimensions rather than on pixels. Those specs open the
+ * drawer only around the ledger assertions and close it before the next
+ * capture — which is also how a person uses it.
+ */
+async function closeAgentRunLedger(
+  page: Page,
+  root: Locator | Page = page,
+): Promise<void> {
+  const toggle = root.getByRole("button", { exact: true, name: "Ledger" });
+  if ((await toggle.getAttribute("aria-expanded")) === "true")
+    await toggle.click();
+  await expect(
+    root.getByRole("region", { exact: true, name: "Run ledger" }),
+  ).toHaveAttribute("data-agent-workspace-ledger", "closed");
+}
+
 function primaryAgentAction(workspace: ReturnType<Page["getByRole"]>) {
   // The primary action has a stable contract because its accessible name
   // changes with the run stage and it shares labels with other controls.
@@ -308,9 +376,19 @@ async function approvePendingAgentProposal(
   });
   await expect(conversation).toHaveCount(1);
   await expect(conversation).toBeVisible();
-  await expect(
-    conversation.getByRole("button", { name: "Approve" }),
-  ).toBeVisible();
+  const approve = conversation.getByRole("button", { name: "Approve" });
+  await expect(approve).toBeVisible();
+  // Bind the exact control *before* it is spent. Counting "no Approve button
+  // remains" cannot express one-use authority here: the workspace renders one
+  // conversation thread at a time from `pendingProposalReview`, and its
+  // container carries the same role and the same accessible name for every
+  // proposal, so a legitimate successor proposal's own freshly mounted Approve
+  // button is indistinguishable from the spent one by locator alone. An
+  // element handle is the identity the DOM does not otherwise publish.
+  const approveNode = await approve.elementHandle();
+  // Never fall back to a default here: a null handle must fail loudly rather
+  // than let the detach proof below pass without ever having held the control.
+  expect(approveNode).not.toBeNull();
   const beforeClick = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
@@ -321,13 +399,16 @@ async function approvePendingAgentProposal(
   });
   // The provider may not create a mutation merely by returning a proposal.
   expect(beforeClick).toEqual(beforeApproval);
-  await conversation.getByRole("button", { name: "Approve" }).click();
+  await approve.click();
   // Execution may immediately replace the proposal card with a result-review
-  // card. The one-use authority is the disappearing Approve control, not the
-  // conversational presentation container.
-  await expect(
-    conversation.getByRole("button", { name: "Approve" }),
-  ).toHaveCount(0);
+  // card, and a multi-step goal may follow it with the next proposal. The
+  // one-use authority is *this* control being destroyed — the button the human
+  // spent must be gone from the document and cannot be clicked a second time —
+  // not the absence of every Approve control on the surface.
+  await expect
+    .poll(async () => approveNode?.evaluate((element) => element.isConnected))
+    .toBe(false);
+  await approveNode?.dispose();
 }
 
 async function prepareAndRunAgentGoal(
@@ -2193,6 +2274,7 @@ test("adds one explicit non-destructive adjustment and pauses on an unchecked fr
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
 
   await prepareAndRunAgentGoal(
     page,
@@ -2255,7 +2337,7 @@ test("adds one explicit non-destructive adjustment and pauses on an unchecked fr
     ),
   ).toBeVisible();
   await expect(
-    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+    ledger.getByRole("list", { name: "Full bounded Agent Run journal" }),
   ).toBeVisible();
   expect(requestCount()).toBe(1);
 
@@ -2395,6 +2477,9 @@ test("flips the layered sample active raster through the checked resource bridge
     exact: true,
     name: "Interactive Agent Run",
   });
+  // This spec compares canvas pixels across the run, so the drawer is opened
+  // only around the ledger assertions below and closed again before the next
+  // capture; see closeAgentRunLedger.
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Flip the active layer horizontally.");
@@ -2435,11 +2520,12 @@ test("flips the layered sample active raster through the checked resource bridge
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
+  const ledger = await openAgentRunLedger(page);
 
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Flipped the active raster layer horizontally. Undo is available.",
   );
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -2475,7 +2561,7 @@ test("flips the layered sample active raster through the checked resource bridge
     revision: 2,
   });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await workspace.getByRole("button", { name: "Copy Run Receipt" }).click();
+  await ledger.getByRole("button", { name: "Copy Run Receipt" }).click();
   const receiptValue = JSON.parse(
     await page.evaluate(() => navigator.clipboard.readText()),
   ) as unknown;
@@ -2503,6 +2589,7 @@ test("flips the layered sample active raster through the checked resource bridge
     visualCount: 2,
   });
 
+  await closeAgentRunLedger(page);
   await settleRender(page);
   const after = await canvasArtifact(page, testInfo, "agent-raster-after");
   const beforeCompositePixelHash = sha256(before.pixels);
@@ -2654,6 +2741,7 @@ test("adds a visible text layer through the local WebGL bridge with one undoable
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
 
   await prepareAndRunAgentGoal(
     page,
@@ -2664,7 +2752,7 @@ test("adds a visible text layer through the local WebGL bridge with one undoable
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -2764,6 +2852,7 @@ test("reverts the exact preceding Agent mutation and pauses for a fresh review",
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   await prepareAndRunAgentGoal(
     page,
     workspace,
@@ -2799,10 +2888,10 @@ test("reverts the exact preceding Agent mutation and pauses for a fresh review",
   expect(state.undo).toBe(0);
   expect(state.redo).toBe(1);
   await expect(
-    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+    ledger.getByRole("list", { name: "Full bounded Agent Run journal" }),
   ).toContainText("revision 1 → 2");
   await expect(
-    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+    ledger.getByRole("list", { name: "Full bounded Agent Run journal" }),
   ).toContainText("revision 2 → 1");
   browserErrors.assertClean();
 });
@@ -2841,6 +2930,9 @@ test("restores a resource-backed Agent photo action into a local-only final revi
     exact: true,
     name: "Interactive Agent Run",
   });
+  // This spec compares canvas pixels across the resource revert, so the
+  // drawer is opened only around the ledger assertions below and closed again
+  // before the next capture; see closeAgentRunLedger.
 
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
@@ -2939,13 +3031,14 @@ test("restores a resource-backed Agent photo action into a local-only final revi
   await expect(
     workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
   ).toHaveCount(0);
+  const ledger = await openAgentRunLedger(page);
   await expect(
-    workspace.getByRole("button", { name: "Copy Run Receipt" }),
+    ledger.getByRole("button", { name: "Copy Run Receipt" }),
   ).toBeVisible();
   await expect(
-    workspace.getByRole("button", { name: "Download Run Receipt" }),
+    ledger.getByRole("button", { name: "Download Run Receipt" }),
   ).toBeVisible();
-  const journal = workspace.getByRole("list", {
+  const journal = ledger.getByRole("list", {
     name: "Full bounded Agent Run journal",
   });
   await expect(journal).toContainText("ok · mutation · revision 1 → 2");
@@ -2963,6 +3056,7 @@ test("restores a resource-backed Agent photo action into a local-only final revi
     };
   });
   expect(restored).toEqual({ redo: 1, revision: 3, undo: 0 });
+  await closeAgentRunLedger(page);
   await settleRender(page);
   const reverted = await canvasArtifact(
     page,
@@ -3440,6 +3534,7 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill(
@@ -3516,7 +3611,7 @@ test("keeps an in-flight post-commit capture as an exact local-only Stop review"
   });
   expect(state).toEqual({ effects: 1, revision: 2, undo: 1 });
   await expect(
-    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+    ledger.getByRole("list", { name: "Full bounded Agent Run journal" }),
   ).toContainText("visual-observation · revision 2 → 2 · review-required");
   await workspace.getByRole("button", { name: "Clear Run & Receipts" }).click();
   await expect(workspace).toContainText("Run cleared.");
@@ -3565,6 +3660,7 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   const localLayerPreflight = await page.evaluate(async () => {
     const graphModule =
       await import("/src/lib/automation/agent/agentDocumentGraph.ts");
@@ -3655,10 +3751,10 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.",
   );
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -3667,7 +3763,7 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   await expect(consent).not.toBeChecked();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(consent).not.toBeChecked();
@@ -3795,6 +3891,7 @@ test("pauses after the first confirmed mutation instead of dispatching an unrevi
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Set the active layer opacity to 42%, then hide the active layer.");
@@ -3810,7 +3907,7 @@ test("pauses after the first confirmed mutation instead of dispatching an unrevi
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -3882,6 +3979,7 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Set the active layer opacity to 42%.");
@@ -3904,7 +4002,7 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
     await approvePendingAgentProposal(page, workspace);
   }
 
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -3938,6 +4036,7 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   const consent = workspace.getByRole("checkbox", {
     name: AGENT_CONSENT,
   });
@@ -3951,8 +4050,8 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
-  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText("Applied Denoise. Undo is available.");
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -3961,7 +4060,7 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   await expect(consent).not.toBeChecked();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(consent).not.toBeChecked();
@@ -3993,6 +4092,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   const consent = workspace.getByRole("checkbox", {
     name: AGENT_CONSENT,
   });
@@ -4007,8 +4107,13 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
-  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText("Applied Denoise. Undo is available.");
+  // The workspace's WATCH line carries one live status at a time, and this is
+  // the one spec that deliberately waits for an *asynchronous* Jobs checkpoint
+  // whose own status supersedes it. The requirement itself is proven twice
+  // over: verbatim in the ledger's durable timeline here, and structurally by
+  // the paused stage plus the unchecked consent checkbox asserted below.
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -4031,10 +4136,10 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   await expect(workspace).toContainText(
     "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
   );
-  const receiptHandoff = workspace.getByRole("region", {
+  const receiptHandoff = ledger.getByRole("region", {
     name: "Run receipt handoff",
   });
-  const fullJournal = workspace.getByRole("list", {
+  const fullJournal = ledger.getByRole("list", {
     name: "Full bounded Agent Run journal",
   });
   const receiptBeforeCheckpointIdle = await receiptHandoff.textContent();
@@ -4076,7 +4181,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
     "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
   );
   await expect(
-    workspace.getByRole("region", { name: "Run receipt handoff" }),
+    ledger.getByRole("region", { name: "Run receipt handoff" }),
   ).toHaveCount(0);
   await expect(
     workspace.getByRole("region", { name: "Agent Run Conversation" }),
@@ -4113,6 +4218,7 @@ test("sends exactly one numeric checkpoint diff after native commit and fresh co
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
@@ -4124,7 +4230,7 @@ test("sends exactly one numeric checkpoint diff after native commit and fresh co
   await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
-  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(ledger).toContainText("Applied Denoise. Undo is available.");
   await expect(
     workspace.getByRole("button", { name: "Review & Continue" }),
   ).toBeVisible();
@@ -4193,6 +4299,7 @@ test("prepares an exact local-only review when a provider turn fails after a con
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   const consent = workspace.getByRole("checkbox", {
     name: AGENT_CONSENT,
   });
@@ -4207,8 +4314,8 @@ test("prepares an exact local-only review when a provider turn fails after a con
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
-  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText("Applied Denoise. Undo is available.");
+  await expect(ledger).toContainText(
     "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
   );
   await expect(
@@ -4270,6 +4377,7 @@ for (const terminal of [
       exact: true,
       name: "Interactive Agent Run",
     });
+    const ledger = await openAgentRunLedger(page);
     const consent = workspace.getByRole("checkbox", {
       name: AGENT_CONSENT,
     });
@@ -4284,10 +4392,10 @@ for (const terminal of [
     await primaryAgentAction(workspace).click();
     await approvePendingAgentProposal(page, workspace);
 
-    await expect(workspace).toContainText(
+    await expect(ledger).toContainText(
       "Applied Denoise. Undo is available.",
     );
-    await expect(workspace).toContainText(
+    await expect(ledger).toContainText(
       "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
     );
     await expect(
@@ -4805,13 +4913,14 @@ test("auto-undoes a milestone-deferred mutation whose expectation failed and sur
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   await prepareAndRunAgentGoal(
     page,
     workspace,
     "Set the active layer opacity to 42%, then hide the active layer.",
   );
   // The first mutation committed and paused for its exact result review.
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.",
   );
   await expect(
@@ -5096,6 +5205,7 @@ test("reviews a committed result through the visual comparator with wipe and hea
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Reduce noise across the whole photo.");
@@ -5127,7 +5237,7 @@ test("reviews a committed result through the visual comparator with wipe and hea
 
   // The result review renders the interactive comparator with the exact
   // contract alt texts instead of a static two-up.
-  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(ledger).toContainText("Applied Denoise. Undo is available.");
   await expect(
     conversation.getByRole("img", { name: "Before local edit" }),
   ).toBeVisible();
@@ -5179,6 +5289,7 @@ test("steps the wipe divider comparator with real arrow keys", async ({
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   await prepareAndRunAgentGoal(
     page,
     workspace,
@@ -5188,7 +5299,7 @@ test("steps the wipe divider comparator with real arrow keys", async ({
     exact: true,
     name: "Agent Run Conversation",
   });
-  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(ledger).toContainText("Applied Denoise. Undo is available.");
   await conversation
     .getByRole("group", { name: "Comparison mode" })
     .getByRole("button", { name: "Wipe" })
@@ -5238,6 +5349,7 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
     exact: true,
     name: "Interactive Agent Run",
   });
+  const ledger = await openAgentRunLedger(page);
   const storedGoal =
     "Inspect the overall image contrast before deciding whether any adjustment is needed.";
   await prepareAndRunAgentGoal(page, workspace, storedGoal);
@@ -5249,11 +5361,11 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
 
   // The terminal run landed in the local-only IndexedDB ledger. The panel
   // snapshots its list on mount (before this run ended), so refresh it.
-  await workspace
+  await ledger
     .getByTestId("agent-run-history")
     .locator(":scope > summary")
     .click();
-  const historyPanel = workspace.getByRole("region", {
+  const historyPanel = ledger.getByRole("region", {
     name: "Agent Run History",
   });
   const storedRuns = historyPanel.getByRole("list", {
@@ -5272,7 +5384,7 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
   await expect(storedRow).toContainText("Inspect the overall image contrast");
 
   await storedRow.click();
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Your goal (stored on this device only)",
   );
 
@@ -5280,7 +5392,7 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
   // consent, no run.
   const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
   await goal.fill("Draft placeholder goal.");
-  await workspace.getByRole("button", { name: "Use as New Goal" }).click();
+  await ledger.getByRole("button", { name: "Use as New Goal" }).click();
   await expect(goal).toHaveValue(storedGoal);
   await expect(goal).toBeFocused();
   await expect(
@@ -5289,12 +5401,12 @@ test("stores a terminal run in history, drafts Use as New Goal without starting 
   expect(requestCount()).toBe(2);
 
   // Delete is confirmed, real, and leaves the calm empty state.
-  await workspace.getByRole("button", { name: "Delete Stored Run" }).click();
+  await ledger.getByRole("button", { name: "Delete Stored Run" }).click();
   await page.getByRole("button", { name: "Delete Run" }).click();
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Deleted the stored run, including its goal text.",
   );
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "No stored runs yet. Finished Agent Runs are kept here, on this device, for later review.",
   );
   await expect(storedRuns).toHaveCount(0);
@@ -5350,12 +5462,17 @@ test("runs Color Range, selection mask, then a whole-image effect across reviewe
   await openAgentRun(page, "Color Range mask adjustment proof");
   const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
   const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
-  const journal = workspace.getByRole("list", { name: "Full bounded Agent Run journal" });
+  const ledger = await openAgentRunLedger(page);
+  const journal = ledger.getByRole("list", { name: "Full bounded Agent Run journal" });
 
   // Goal 1 — the blank sample document is filled with the background color,
   // so a background-referenced Color Range yields real coverage for the mask.
+  // The mask clause is phrased exactly: 2c180c4 hardened goalExplicitlyAllowsLayerMask
+  // (agentExecutionPolicy.ts) to demand "mask from the active|current selection to|on
+  // the active layer". A looser "from the selection" is refused as layer_mask_goal_unproven,
+  // which is the gate working — the goal must name the selection and the target layer.
   await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(
-    "Select a color range from the background color with threshold 24, then add a mask from the selection.",
+    "Select a color range from the background color with threshold 24, then add a mask from the active selection to the active layer.",
   );
   await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
   await consent.check();
@@ -5450,6 +5567,7 @@ test("authors an adjustment layer, applies clarity-pop, and renders a closed ref
   await openAgentRun(page, "Adjustment layer and clarity proof", true);
   targetHandle = await activeAgentLayerHandle(page);
   const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
+  const ledger = await openAgentRunLedger(page);
   const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
   const before = await agentRunDocumentFacts(page);
 
@@ -5475,7 +5593,7 @@ test("authors an adjustment layer, applies clarity-pop, and renders a closed ref
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(/could not safely complete|unsupported/i);
-  await expect(workspace.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("unsupported-command");
+  await expect(ledger.getByRole("list", { name: "Full bounded Agent Run journal" })).toContainText("unsupported-command");
   expect(requestCount()).toBe(3);
   browserErrors.assertClean();
 });
