@@ -167,11 +167,22 @@ export const DESIGN_METRIC_UNIT_LEGEND_V1: Readonly<Record<DesignMetricUnitV1, s
  *
  * DT0 shipped this as a full `Record<DesignEvaluatorIdV1, string>` because
  * nothing was implemented yet. DT3 narrowed it to an exact record over the ids
- * that are STILL pending, so the compiler — not a reviewer's memory — is what
- * catches an evaluator being registered while its "not built yet" excuse is left
- * on the page. Registering `typography` without deleting its entry here fails to
- * build; deleting an entry without registering the evaluator fails the registry
- * parity test. The table cannot drift in either direction.
+ * that are STILL pending.
+ *
+ * What that narrowing does and does not buy, stated precisely — an earlier
+ * version of this comment claimed the compiler catches both directions, and it
+ * does not:
+ *
+ *   - Deleting an entry here without registering the evaluator is caught by the
+ *     COMPILER, because `DesignPendingEvaluatorIdV1` no longer covers the
+ *     record's keys.
+ *   - Registering an evaluator while leaving its excuse on the page compiles
+ *     cleanly. Nothing types the registry against this table. It is caught at
+ *     RUN TIME by the parity assertion in `designEvaluation.test.ts`, which
+ *     requires `registry.pending` to equal this table's keys exactly.
+ *
+ * Both directions are covered; only one of them is covered by the type system.
+ * Saying otherwise would leave a reader trusting a guarantee that is not there.
  */
 export type DesignPendingEvaluatorIdV1 = 'typography' | 'copy-fit';
 

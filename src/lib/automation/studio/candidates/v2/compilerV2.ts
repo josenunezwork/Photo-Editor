@@ -605,9 +605,16 @@ function compileText(
   }
 
   const lineBoxPx = first.sizePx * first.lineHeight;
+  // CEIL, not round. The renderer fits whole line boxes into the box by floor
+  // division, so a box even a fraction of a pixel short of N line boxes holds
+  // N-1 lines. `Math.round` produces exactly that whenever N x lineBox has a
+  // fractional part below .5 — "at most 3 lines" silently painting 2, and
+  // reporting the missing line as a clip the author never asked for. Ceiling
+  // the box keeps `maxLines` an upper bound the renderer can actually reach;
+  // the frame clamp below still stops it exceeding the authored frame.
   const boxHeightPx = !boxed ? null
     : element.maxLines === null ? frame.height
-      : Math.max(1, Math.min(frame.height, Math.round(element.maxLines * lineBoxPx)));
+      : Math.max(1, Math.min(frame.height, Math.ceil(element.maxLines * lineBoxPx)));
   const xPx = boxed ? 0 : element.align === 'center' ? frame.width / 2 : element.align === 'right' ? frame.width : 0;
 
   return Object.freeze({

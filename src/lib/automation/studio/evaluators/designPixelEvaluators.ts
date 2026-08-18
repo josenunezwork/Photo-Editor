@@ -16,7 +16,7 @@
  * another's pixels.
  */
 import { deltaE2000Srgb8 } from '../../agent/agentColorDifference';
-import type { DesignTextElementV2 } from '../grammar/designSpecV2';
+import type { DesignFrameV2, DesignTextElementV2 } from '../grammar/designSpecV2';
 import {
   createDesignFindingV1, type DesignEvaluatorInputV1, type DesignEvaluatorRegistrationV1,
   type DesignFindingSeverityV1, type DesignFindingV1, type DesignRenderSampleV1,
@@ -32,7 +32,7 @@ import {
   splitDesignRegionByOtsuV1, type DesignRegionSplitV1,
 } from './designRenderSampling';
 import {
-  designFrameIntersectionV1, designImageElementsV1, designTextElementsV1,
+  designExactUnionAreaV1, designFrameIntersectionV1, designImageElementsV1, designTextElementsV1,
   designTextIsLargeScaleV1, designTextSizeV1,
 } from './designSpecGeometry';
 
@@ -134,16 +134,25 @@ const contrast: DesignEvaluatorRegistrationV1 = {
     const measured = measureTextElements(input);
     if (measured.length === 0) return Object.freeze([]);
     const findings: DesignFindingV1[] = [];
-    let worstObserved = Number.POSITIVE_INFINITY;
-    let strictestTarget = DESIGN_WCAG_LARGE_CONTRAST_BP_V1;
-    let worstSeverity: DesignFindingSeverityV1 = 'pass';
+    // The composition-wide finding reports ONE element's numbers, not a mix.
+    // Tracking the minimum observed ratio and the strictest target separately
+    // lets them come from different elements, which produces a finding marked
+    // `pass` whose own target window shows a shortfall — a number that
+    // contradicts its own verdict. The element with the smallest margin against
+    // its OWN target is the honest subject, so it is carried whole.
+    let worst: Readonly<{ id: string; ratioBp: number; target: number; severity: DesignFindingSeverityV1; margin: number }> | null = null;
     for (const item of measured) {
       const target = item.large ? DESIGN_WCAG_LARGE_CONTRAST_BP_V1 : DESIGN_WCAG_BODY_CONTRAST_BP_V1;
       const ratioBp = Math.round(designWcagContrastRatioV1(item.split.ink, item.split.ground) * 100);
       const severity = wcagSeverity(ratioBp, target);
-      if (ratioBp < worstObserved) worstObserved = ratioBp;
-      if (target > strictestTarget) strictestTarget = target;
-      if (rankSeverity(severity) > rankSeverity(worstSeverity)) worstSeverity = severity;
+      const margin = ratioBp - target;
+      // Severity outranks margin: a blocker with a small shortfall is worse
+      // news than an advisory with a large one.
+      if (worst === null
+        || rankSeverity(severity) > rankSeverity(worst.severity)
+        || (rankSeverity(severity) === rankSeverity(worst.severity) && margin < worst.margin)) {
+        worst = { id: item.element.id, ratioBp, target, severity, margin };
+      }
       findings.push(createDesignFindingV1({
         evaluator: 'contrast', metric: 'wcag-contrast-ratio', elementId: item.element.id,
         severity, observedBp: ratioBp, targetLoBp: target, targetHiBp: null, unit: 'contrast-ratio-bp',
@@ -158,14 +167,18 @@ const contrast: DesignEvaluatorRegistrationV1 = {
         observedBp: lcBp, targetLoBp: apcaTarget, targetHiBp: null, unit: 'apca-lc-bp',
       }));
     }
-    // The composition-wide number carries the STRICTEST target any measured
-    // element was held to, so a poster of nothing but large type is not judged
-    // against a body-copy threshold it never had to meet.
-    findings.push(createDesignFindingV1({
-      evaluator: 'contrast', metric: 'min-text-contrast', elementId: null,
-      severity: worstSeverity, observedBp: worstObserved,
-      targetLoBp: strictestTarget, targetHiBp: null, unit: 'contrast-ratio-bp',
-    }));
+    // The weakest element, reported whole: its ratio against the target IT was
+    // held to, grounded on its own id so a reader can go and look at it. A
+    // poster of nothing but large type is therefore never judged against a
+    // body-copy threshold it never had to meet, and the observed number and the
+    // window always describe the same piece of text.
+    if (worst) {
+      findings.push(createDesignFindingV1({
+        evaluator: 'contrast', metric: 'min-text-contrast', elementId: worst.id,
+        severity: worst.severity, observedBp: worst.ratioBp,
+        targetLoBp: worst.target, targetHiBp: null, unit: 'contrast-ratio-bp',
+      }));
+    }
     return Object.freeze(findings);
   },
 };
@@ -295,23 +308,30 @@ const imageSubjectConflict: DesignEvaluatorRegistrationV1 = {
     if (images.length === 0) return Object.freeze([]);
     const findings: DesignFindingV1[] = [];
     for (const element of designTextElementsV1(input.spec)) {
-      const frameGrid = createDesignCoverageGridV1();
-      markDesignCoverageV1(frameGrid, element.frame);
-      const frameCells = designCoverageBpV1(frameGrid);
-      if (frameCells === 0) continue;
-      const overlapGrid = createDesignCoverageGridV1();
+      const frameArea = element.frame.width * element.frame.height;
+      if (frameArea === 0) continue;
+      const overlaps: DesignFrameV2[] = [];
       let busy = false;
       for (const image of images) {
         const intersection = designFrameIntersectionV1(element.frame, image.frame);
         if (!intersection) continue;
-        markDesignCoverageV1(overlapGrid, intersection);
+        overlaps.push(intersection);
         if (!busy && regionIsBusy(input, image.frame)) busy = true;
       }
-      const observedBp = Math.round((designCoverageBpV1(overlapGrid) / frameCells) * 10_000);
+      // Exact area, not grid cells. A sliver of overlap narrower than one 1%
+      // cell used to round to zero and be reported as `pass` — a pass that
+      // means "we did not look", which is precisely the failure this whole
+      // evaluator set exists to delete.
+      const overlapArea = designExactUnionAreaV1(overlaps);
+      const observedBp = Math.round((overlapArea / frameArea) * 10_000);
+      // Severity keys off whether overlap EXISTS, not off the rounded number.
+      // A real sliver can still round to 0 bp; it is reported as 0 bp and as an
+      // advisory, which says "there is overlap and it is very small" rather
+      // than the false "there is none".
       findings.push(createDesignFindingV1({
         evaluator: 'image-subject-conflict', metric: 'text-over-subject-area',
         elementId: element.id,
-        severity: observedBp === 0 ? 'pass' : busy ? 'concern' : 'advisory',
+        severity: overlapArea === 0 ? 'pass' : busy ? 'concern' : 'advisory',
         observedBp, targetLoBp: null, targetHiBp: 0, unit: 'bp-fraction',
       }));
     }

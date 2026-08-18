@@ -1,9 +1,10 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
 import { BRAND_KIT_V1, digestBrandKitV1, type BrandKitV1 } from '../brand/brandKit';
+import { CREATIVE_STUDIO_V1 } from '../contracts';
 import { computeReferenceFactsV1 } from '../references/computeReferenceFacts';
 import { digestReferenceFactsV1, type ReferenceFactsV1 } from '../references/referenceFacts';
-import { createTasteEventV1, type TasteEventV1 } from '../memory/tasteMemory';
+import { TASTE_MEMORY_RETENTION_MS, createTasteEventV1, type TasteEventV1 } from '../memory/tasteMemory';
 import { createStudioStorageIntegrity, type StudioStorageIntegrity } from './studioStorageIntegrity';
 import {
   CREATIVE_STUDIO_BRAND_KITS_STORE,
@@ -262,11 +263,93 @@ describe('Creative Studio durable assets', () => {
 
     // A brand outlives the brief it was first used on; that is the whole point
     // of ADR 0042, and it is why these rows carry no session key.
+    //
+    // This has to delete a REAL session to mean anything. An earlier version of
+    // this test asserted that acquiring a capability for a session that was
+    // never created returns null, which is true and proves nothing: it would
+    // still pass if a future change made session deletion cascade into the
+    // durable stores, which is the exact regression the test is named for.
     const sessionKey = 'd'.repeat(64);
+    expect(await store.createSession(sessionKey, {
+      version: CREATIVE_STUDIO_V1, kind: 'creative-studio-session', phase: 'briefing',
+      briefDigest: 'e'.repeat(64), source: { sourceDigest: 'f'.repeat(64), sourceRevision: 1 },
+      generation: 0, candidateDigests: [], selectedCandidateDigest: null, publishedReceiptDigest: null,
+    })).toMatchObject({ status: 'created' });
+
     const capability = await store.acquireSessionWriteCapability(sessionKey);
-    expect(capability).toBeNull();
+    expect(capability).not.toBeNull();
+    await expect(store.deleteSession(capability!)).resolves.toMatchObject({ status: 'deleted' });
+    await expect(store.listSessions()).resolves.toMatchObject({ sessions: [] });
 
     await expect(store.loadBrandKit(digest)).resolves.toMatchObject({ status: 'loaded' });
+    await expect(store.listTasteEvents()).resolves.toMatchObject({ status: 'listed' });
+  });
+
+  /**
+   * The store must not be able to be full and empty at the same time.
+   *
+   * Taste events are the only durable rows with a retention window. Every
+   * reader filters expired events out, so once the cap is reached the store
+   * would report `quota-exceeded` on every write while listing nothing at all —
+   * taste memory jams permanently after the 128th choice a person makes, and
+   * the failure is invisible because the symptom is "no preferences learned".
+   * Expiry is therefore enforced by the writer that owns the cap.
+   */
+  it('prunes expired taste events instead of jamming at the cap', async () => {
+    const factory = new IDBFactory();
+    let clock = NOW;
+    const store = database(factory, `durable-taste-retention-${Math.random()}`, undefined, () => clock);
+
+    for (let index = 0; index < CREATIVE_STUDIO_DURABLE_POLICY.maxTasteEvents; index += 1) {
+      await expect(store.recordTasteEvent(await tasteEvent(index))).resolves
+        .toEqual({ status: 'created', persistence: 'persistent' });
+    }
+    // Full, and honestly so: nothing has expired yet, so nothing is evicted.
+    await expect(store.recordTasteEvent(await tasteEvent(9_000)))
+      .resolves.toEqual({ status: 'quota-exceeded', persistence: 'persistent' });
+    expect((await store.listTasteEvents()).entries).toHaveLength(CREATIVE_STUDIO_DURABLE_POLICY.maxTasteEvents);
+
+    clock = NOW + TASTE_MEMORY_RETENTION_MS + 1;
+
+    // Every stored row is now past its window, so it occupies no slot and
+    // appears in no listing.
+    const listedAfter = await store.listTasteEvents();
+    expect(listedAfter.entries).toHaveLength(0);
+    // Expired is not corrupt; `corruptCount` reports tampering and must stay 0.
+    expect(listedAfter.corruptCount).toBe(0);
+
+    await expect(store.recordTasteEvent(await tasteEvent(9_001)))
+      .resolves.toEqual({ status: 'created', persistence: 'persistent' });
+    expect((await store.listTasteEvents()).entries).toHaveLength(1);
+  });
+
+  it('prunes expired taste events with no IndexedDB at all', async () => {
+    let clock = NOW;
+    const store = database(undefined, `durable-taste-retention-ephemeral-${Math.random()}`, undefined, () => clock);
+
+    for (let index = 0; index < CREATIVE_STUDIO_DURABLE_POLICY.maxTasteEvents; index += 1) {
+      await expect(store.recordTasteEvent(await tasteEvent(index))).resolves
+        .toEqual({ status: 'created', persistence: 'ephemeral' });
+    }
+    await expect(store.recordTasteEvent(await tasteEvent(9_000)))
+      .resolves.toEqual({ status: 'quota-exceeded', persistence: 'ephemeral' });
+
+    clock = NOW + TASTE_MEMORY_RETENTION_MS + 1;
+    await expect(store.recordTasteEvent(await tasteEvent(9_001)))
+      .resolves.toEqual({ status: 'created', persistence: 'ephemeral' });
+    expect((await store.listTasteEvents()).entries).toHaveLength(1);
+  });
+
+  it('does not prune a store whose grammar has no retention window', async () => {
+    let clock = NOW;
+    const store = database(new IDBFactory(), `durable-nonexpiring-${Math.random()}`, undefined, () => clock);
+    const digest = await digestBrandKitV1(kitValue());
+    await expect(store.saveBrandKit(kitValue())).resolves.toMatchObject({ status: 'created' });
+
+    // A brand kit has no window, so no amount of elapsed time may drop it.
+    clock = NOW + TASTE_MEMORY_RETENTION_MS * 10;
+    await expect(store.loadBrandKit(digest)).resolves.toMatchObject({ status: 'loaded' });
+    expect((await store.listBrandKits()).entries).toHaveLength(1);
   });
 
   it('behaves the same way with no IndexedDB at all', async () => {

@@ -35,7 +35,7 @@ import {
   parseReferenceFactsV1,
   type ReferenceFactsV1,
 } from '../references/referenceFacts';
-import { canonicalTasteEventV1, verifyTasteEventV1, type TasteEventV1 } from '../memory/tasteMemory';
+import { TASTE_MEMORY_RETENTION_MS, canonicalTasteEventV1, verifyTasteEventV1, type TasteEventV1 } from '../memory/tasteMemory';
 
 export const CREATIVE_STUDIO_DB_NAME = 'gimpshop-creative-studio';
 /**
@@ -146,6 +146,17 @@ interface DurableAssetDescriptor<T> {
   readonly admit: (value: unknown) => Promise<T | null>;
   readonly canonical: (value: T) => string;
   readonly identify: (value: T) => Promise<StudioDigest>;
+  /**
+   * How long a row of this kind stays live, when the grammar has a retention
+   * window at all. Present only for taste events today.
+   *
+   * Without this, a retained-but-expired row is invisible to every reader and
+   * still occupies a slot against `limit`, so the store ends up simultaneously
+   * full and empty: `recordTasteEvent` returns `quota-exceeded` forever while
+   * `listTasteEvents` returns nothing. Expiry has to be enforced by the writer
+   * that owns the cap, not only by the reader that filters.
+   */
+  readonly retentionMs?: number;
 }
 export interface StudioDurableEntryV1<T> { readonly digest: StudioDigest; readonly value: T; readonly createdAt: number; }
 export type StudioDurableReadResultV1<T> = Readonly<{ status: 'loaded' | 'missing' | 'corrupt' | 'unavailable'; value: T | null; persistence: CreativeStudioPersistence }>;
@@ -183,6 +194,7 @@ const TASTE_ASSET_V1: DurableAssetDescriptor<TasteEventV1> = Object.freeze({
   admit: verifyTasteEventV1,
   canonical: canonicalTasteEventV1,
   identify: async (value: TasteEventV1) => value.eventDigest,
+  retentionMs: TASTE_MEMORY_RETENTION_MS,
 });
 
 function durableRow(value: unknown): DurableAssetRow | null {
@@ -638,6 +650,12 @@ export class CreativeStudioDatabase {
         // Re-read and compare structurally: the preflight decided this key was
         // free, and anything that arrived since is another writer's row.
         if (JSON.stringify(await this.request(store.get(digest)) ?? null) !== JSON.stringify(preflight.value ?? null)) return 'conflict' as const;
+        // Expired rows are dropped before the cap is measured. This is NOT the
+        // eviction the next comment refuses: an expired row is already invisible
+        // to every reader, so removing it frees a slot that was holding nothing.
+        // Pruning here, in the same transaction that counts, is what keeps the
+        // store from being full and empty at the same time.
+        await this.durablePruneExpired(descriptor, store, createdAt);
         // Refused, not evicted: an asset a person typed is never dropped to
         // make room for another one.
         if (await this.request(store.count()) >= descriptor.limit) return 'quota-exceeded' as const;
@@ -646,9 +664,36 @@ export class CreativeStudioDatabase {
       });
       return persistent ? { status: persistent, persistence: 'persistent' } : { status: this.lastFailure, persistence: 'persistent' };
     }
+    this.durablePruneExpiredEphemeral(descriptor, createdAt);
     if (this.durableEphemeralRows(descriptor).length >= descriptor.limit) return { status: 'quota-exceeded', persistence: 'ephemeral' };
     this.ephemeralDurable.set(this.durableKey(descriptor, digest), candidate);
     return { status: 'created', persistence: 'ephemeral' };
+  }
+  /**
+   * True when this row is past the window its grammar promised. Computed from
+   * `createdAt` plus the descriptor's constant rather than read out of the
+   * record, so pruning stays synchronous IndexedDB work: awaiting a parse (or
+   * WebCrypto) here would let the transaction deactivate mid-prune.
+   */
+  private durableExpired<T>(descriptor: DurableAssetDescriptor<T>, row: DurableAssetRow, now: number): boolean {
+    return descriptor.retentionMs !== undefined && row.createdAt + descriptor.retentionMs <= now;
+  }
+  private async durablePruneExpired<T>(descriptor: DurableAssetDescriptor<T>, store: IDBObjectStore, now: number): Promise<void> {
+    if (descriptor.retentionMs === undefined) return;
+    const raw = await this.request(store.getAll()) as unknown;
+    const values = readDenseDataArray(raw, descriptor.limit);
+    if (!values) return;
+    for (const value of values) {
+      const row = durableRow(value);
+      if (row && this.durableExpired(descriptor, row, now)) await this.request(store.delete(row.digest));
+    }
+  }
+  private durablePruneExpiredEphemeral<T>(descriptor: DurableAssetDescriptor<T>, now: number): void {
+    if (descriptor.retentionMs === undefined) return;
+    const prefix = `${descriptor.store}:`;
+    for (const [key, row] of [...this.ephemeralDurable.entries()]) {
+      if (key.startsWith(prefix) && this.durableExpired(descriptor, row, now)) this.ephemeralDurable.delete(key);
+    }
   }
   private durableEphemeralRows<T>(descriptor: DurableAssetDescriptor<T>): readonly DurableAssetRow[] {
     const prefix = `${descriptor.store}:`;
@@ -676,6 +721,10 @@ export class CreativeStudioDatabase {
       let corruptCount = 0;
       for (const value of values) {
         const row = durableRow(value);
+        // An expired row is neither live nor corrupt — it is simply over. It is
+        // skipped without inflating `corruptCount`, which exists to report
+        // tampering and would otherwise cry wolf every time a window lapsed.
+        if (row && this.durableExpired(descriptor, row, this.now)) continue;
         const verified = row && await this.durableVerify(descriptor, row);
         if (row && verified) entries.push(Object.freeze({ digest: row.digest, value: verified, createdAt: row.createdAt }));
         else corruptCount += 1;

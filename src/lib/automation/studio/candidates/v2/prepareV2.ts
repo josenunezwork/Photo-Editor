@@ -286,8 +286,16 @@ function prepareText(
 
   const content = textContentFor(element, valignOffsetPx);
   const pixels = renderTextToPixels(content, element.frame.width, element.frame.height);
-  const overflowXPx = Math.max(0, measuredWidthPx - element.frame.width);
-  const overflowYPx = Math.max(0, measuredHeightPx - element.frame.height);
+  // Overflow is measured against the box the text was actually laid out and
+  // clipped to, NOT the authored frame. For a `maxLines` element the two
+  // differ: the box is N line boxes tall inside a taller frame, so measuring
+  // against the frame reports overflowYPx = 0 while lines are being dropped —
+  // a number that says "it fits" about text that visibly does not. The whole
+  // point of this record is that DT3's copy-fit evaluator can trust it.
+  const layoutBoxWidthPx = element.boxWidthPx ?? element.frame.width;
+  const layoutBoxHeightPx = element.boxHeightPx ?? element.frame.height;
+  const overflowXPx = Math.max(0, measuredWidthPx - layoutBoxWidthPx);
+  const overflowYPx = Math.max(0, measuredHeightPx - layoutBoxHeightPx);
   return Object.freeze({
     pixels,
     content,
@@ -303,8 +311,8 @@ function prepareText(
       measuredWidthPx,
       measuredHeightPx,
       paintedHeightPx,
-      boxWidthPx: element.frame.width,
-      boxHeightPx: element.frame.height,
+      boxWidthPx: layoutBoxWidthPx,
+      boxHeightPx: layoutBoxHeightPx,
       overflowXPx,
       overflowYPx,
       overflow: overflowXPx > 0 || overflowYPx > 0 || lines.length > renderedLineCount,

@@ -52,6 +52,17 @@ export interface ReferenceLuminanceV1 {
 }
 
 export interface ReferenceSaturationV1 {
+  /**
+   * Mean chroma over the samples at or below `p95ChromaBp` — an upper-trimmed
+   * mean, not a plain one. The trim is not a convenience: this record refuses
+   * `meanChromaBp > p95ChromaBp`, and a plain mean legitimately exceeds its own
+   * 95th percentile on a near-monochrome image carrying one saturated accent,
+   * which is an entirely ordinary reference-board image. Clamping a plain mean
+   * would be repair, which this program bans; trimming satisfies the invariant
+   * by construction. The legend and the model-facing description both name it
+   * as trimmed, because a number described as something it is not is worse than
+   * no number at all.
+   */
   readonly meanChromaBp: number;
   readonly p95ChromaBp: number;
 }
@@ -93,7 +104,7 @@ export const REFERENCE_FACTS_LEGEND_V1 = Object.freeze({
   coverageBp: 'share of sampled pixels, 10000 = 100%',
   luminanceBp: 'relative luminance x 10000; 0 = black, 10000 = white',
   warmthBp: 'signed warm/cool ratio x 10000; positive = warmer than neutral',
-  chromaBp: 'chroma x 10000 on the same scale as luminance',
+  chromaBp: 'chroma x 10000 on the same scale as luminance; the mean is upper-trimmed at p95',
   saliency: 'permille box of the canvas; 10000 = the full edge',
 });
 
@@ -214,7 +225,7 @@ export function describeReferenceFactsV1(facts: ReferenceFactsV1): string {
     `palette=[${palette}]`,
     `luminanceBp mean=${facts.luminance.meanBp} p05=${facts.luminance.p05Bp} p50=${facts.luminance.p50Bp} p95=${facts.luminance.p95Bp}`,
     `contrast=${facts.contrastClass} warmthBp=${facts.warmthBp}`,
-    `chromaBp mean=${facts.saturation.meanChromaBp} p95=${facts.saturation.p95ChromaBp}`,
+    `chromaBp trimmedMean=${facts.saturation.meanChromaBp} p95=${facts.saturation.p95ChromaBp}`,
     `saliency=${box}`,
   ].join(' | ');
 }
