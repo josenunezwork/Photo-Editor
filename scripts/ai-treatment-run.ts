@@ -250,15 +250,42 @@ export async function runAiTreatmentPlanningAttempt<T>(
     deadline.clear();
   }
 }
-async function waitForApp(url: string): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+/**
+ * Cold-start budget for the local editor this runner drives.
+ *
+ * The runner talks to a *dev* server, so the first navigation pays for Vite's
+ * on-demand transform of the whole application. The numbers this replaced were
+ * quiet-machine numbers — 15 s for the dev server's URL banner, 10 s for the
+ * first HTTP 200, and Playwright's 30 s default for `goto`/`waitForFunction`.
+ * With several builds competing for the same cores they are routinely exceeded,
+ * and the runner then returns a generic non-zero exit code that reads exactly
+ * like a real regression. Being generous only makes a genuinely dead editor
+ * slower to report; being tight manufactures failures that never happened.
+ *
+ * `GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS` retunes all three together for a
+ * constrained or unusually fast environment.
+ */
+export function runnerStartupBudgetMs(): number {
+  const override = Number.parseInt(process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS ?? '', 10);
+  return Number.isSafeInteger(override) && override > 0 ? override : 180_000;
+}
+
+async function waitForApp(url: string, budgetMs: number = runnerStartupBudgetMs()): Promise<void> {
+  const deadline = Date.now() + budgetMs;
+  let lastFailure = 'the dev server never answered';
+  do {
     try {
       const response = await fetch(url, { redirect: 'manual' });
       if (response.ok && response.url === url) return;
-    } catch { /* startup */ }
+      lastFailure = 'the dev server answered ' + response.status.toString() + ' at ' + response.url;
+    } catch (error) { lastFailure = error instanceof Error ? error.message : 'the fetch failed'; }
     await new Promise((resolveWait) => setTimeout(resolveWait, 200));
-  }
-  throw new Error('Timed out waiting for Vite at ' + url);
+  } while (Date.now() < deadline);
+  // Name the budget and the last observed reason. A bare "timed out" cannot be
+  // told apart from a broken app by whoever reads the failure report.
+  throw new Error(
+    'Timed out waiting for Vite at ' + url + ' after ' + budgetMs.toString() + ' ms; ' + lastFailure + '.',
+  );
 }
 export function assertRunnerAppUrl(value: string): string {
   let url: URL;
@@ -406,7 +433,14 @@ export async function startViteOnPort(port: number, options: ViteStartupOptions 
     const onData = (chunk: Buffer) => { output += chunk.toString(); if (output.includes(url)) ready(); };
     const onExit = () => fail('GIMPshop dev server exited before it claimed its strict loopback port.');
     const onError = () => settleFailure('Could not spawn the GIMPshop dev server.', false);
-    startupTimer = setTimeout(() => fail('Timed out waiting for the spawned GIMPshop dev server to claim its loopback port.'), options.startupTimeoutMs ?? 15_000);
+    const startupBudgetMs = options.startupTimeoutMs ?? runnerStartupBudgetMs();
+    startupTimer = setTimeout(
+      () => fail(
+        'Timed out waiting for the spawned GIMPshop dev server to claim its loopback port after '
+        + startupBudgetMs.toString() + ' ms.',
+      ),
+      startupBudgetMs,
+    );
     child.stdout?.on('data', onData); child.stderr?.on('data', onData); child.once('exit', onExit); child.once('error', onError);
   });
   return { child, url };
@@ -896,11 +930,15 @@ async function replayAiTreatmentArtifactTarget(input: {
 
 async function openTrustedEditorPage(browser: Browser, appUrl: string): Promise<Page> {
   const page = await browser.newPage();
+  // The first navigation drives Vite's on-demand transform of the whole app.
+  // Playwright's 30 s default is a quiet-machine number for that work; see
+  // `runnerStartupBudgetMs`.
+  const startupBudgetMs = runnerStartupBudgetMs();
   const guard = await installRunnerPageTrustGuard(page, appUrl);
   try {
-    await page.goto(appUrl, { waitUntil: 'networkidle' });
+    await page.goto(appUrl, { timeout: startupBudgetMs, waitUntil: 'networkidle' });
     guard.assertTrusted();
-    await page.waitForFunction(() => Boolean(window.gimpshopAutomation));
+    await page.waitForFunction(() => Boolean(window.gimpshopAutomation), undefined, { timeout: startupBudgetMs });
     guard.assertTrusted();
     const expectedApp = await page.evaluate(() => (
       Boolean(window.gimpshopAutomation)

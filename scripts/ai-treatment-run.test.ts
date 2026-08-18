@@ -32,6 +32,7 @@ import {
   prepareDeclaredTargetContexts,
   runAiTreatmentPlanningAttempt,
   runAiTreatmentRunner,
+  runnerStartupBudgetMs,
   shouldContinueApprovedRollout,
   shouldStopAfterTargetRecipe,
   startViteOnPort,
@@ -48,6 +49,29 @@ import {
   type AiTreatmentApprovalEvidenceWitness,
   type AiTreatmentRunApprovalArtifact,
 } from '../src/lib/automation/project/aiTreatmentRunApproval';
+
+/**
+ * Pairs a runner exit code with the reason the runner itself recorded.
+ *
+ * `runCanary`/`runApprovedRollout` catch every failure, record it in the run's
+ * `report.json` as `failure.message`, and return 1. Asserting the bare exit code
+ * therefore reduces a browser timeout, a dead dev server and a genuine
+ * regression to the same opaque "expected 1 to be 0". This carries the recorded
+ * reason into the assertion so contention names itself, while the exit code
+ * stays an asserted property in its own right.
+ */
+function runnerOutcome(outputRoot: string, code: number): { code: number; failureMessage: string | null } {
+  try {
+    const runDirectory = join(outputRoot, readdirSync(outputRoot)[0]!);
+    const report = JSON.parse(readFileSync(join(runDirectory, 'report.json'), 'utf8')) as { failure?: { message?: unknown } };
+    const message = report.failure?.message;
+    return { code, failureMessage: typeof message === 'string' ? message : null };
+  } catch (error) {
+    // No report at all is itself the diagnosis: the runner failed before it
+    // could create a run directory.
+    return { code, failureMessage: 'no report.json was written: ' + (error instanceof Error ? error.message : 'unknown') };
+  }
+}
 
 const temporaryDirectories: string[] = [];
 afterEach(() => {
@@ -745,6 +769,26 @@ describe('AI treatment external runner guards', () => {
     });
   });
 
+  it('keeps the cold-start budget generous by default and lets the environment retune it', () => {
+    const original = process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS;
+    try {
+      delete process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS;
+      // The default must stay well clear of the quiet-machine numbers it
+      // replaced (15 s dev-server banner, 10 s first HTTP 200, Playwright's 30 s
+      // default) or contention starts manufacturing runner failures again.
+      expect(runnerStartupBudgetMs()).toBeGreaterThan(60_000);
+      process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS = '45000';
+      expect(runnerStartupBudgetMs()).toBe(45_000);
+      for (const invalid of ['0', '-1', 'soon', '']) {
+        process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS = invalid;
+        expect(runnerStartupBudgetMs()).toBeGreaterThan(60_000);
+      }
+    } finally {
+      if (original === undefined) delete process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS;
+      else process.env.GIMPSHOP_RUNNER_STARTUP_TIMEOUT_MS = original;
+    }
+  });
+
   it('runs a mock canary and two-target zero-provider rollout with bounded pages and privacy-safe reports', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-e2e-'));
     temporaryDirectories.push(directory);
@@ -764,7 +808,7 @@ describe('AI treatment external runner guards', () => {
         '--out-dir', canaryOutput,
         '--headless',
       ]);
-      expect(canaryCode).toBe(0);
+      expect(runnerOutcome(canaryOutput, canaryCode)).toEqual({ code: 0, failureMessage: null });
       const canaryRun = join(canaryOutput, readdirSync(canaryOutput)[0]!);
       const canaryReportText = readFileSync(join(canaryRun, 'report.json'), 'utf8');
       const canaryReport = JSON.parse(canaryReportText) as {
@@ -808,8 +852,9 @@ describe('AI treatment external runner guards', () => {
         selectedTargetCount: number;
         targets: Array<{ target: { path: string } }>;
       };
-      expect({ code: rolloutCode, report: rolloutReport }).toMatchObject({
+      expect({ ...runnerOutcome(rolloutOutput, rolloutCode), report: rolloutReport }).toMatchObject({
         code: 0,
+        failureMessage: null,
         report: {
           canaryReplayPerformed: false,
           provider: null,
@@ -830,7 +875,12 @@ describe('AI treatment external runner guards', () => {
     } finally {
       vite.child.kill('SIGTERM');
     }
-  }, 120_000);
+    // Headroom for the cold-start budget in `runnerStartupBudgetMs`. This case
+    // drives a real dev server and a real headless browser; on a machine that is
+    // also building something else the first transform dominates the run. The
+    // ceiling exists to stop a hang, not to police throughput, so it must sit
+    // above the budgets the runner itself allows rather than below them.
+  }, 420_000);
 
   it('routes approved artifacts past canary/provider setup and skips target ordinal 1', async () => {
     let canaryOrCredentialCalls = 0;
