@@ -210,14 +210,30 @@ describe("CreativeStudioRoot", () => {
     expect(actions.showToast).toHaveBeenCalledWith("Creative Studio created a new local, unsaved editable document.", "success");
   });
 
-  it("keeps Agent Run delivery honestly disabled and publication unavailable before approval", async () => {
+  it("keeps the Agent Run goal draft and publication disabled before approval", async () => {
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
     await user.click(screen.getAllByRole("button", { name: "Delivery" })[0]);
-    expect(screen.getByRole("button", { name: "Review Execution in Agent Run" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Draft This Direction as an Agent Run Goal" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(/Agent Run handoff remains unavailable/)).toBeTruthy();
+    expect(screen.getByText(/It starts nothing, uploads nothing, and does not use up this approval/)).toBeTruthy();
+  });
+
+  /**
+   * Deliberately unmocked. `CreativeStudioRoot.agentRunDraft.test.tsx` doubles
+   * the handoff to exercise every result code; this case proves the button is
+   * bound to the real module, by feeding it a stub intent the real controller
+   * has never issued and requiring the real refusal.
+   */
+  it("routes the Delivery gesture into the real handoff, which refuses an intent it never issued", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={vi.fn()} /></Harness>);
+    await reachApprovedDelivery(user);
+    await user.click(screen.getByRole("button", { name: "Draft This Direction as an Agent Run Goal" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("could no longer be verified"));
+    expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
   });
 
   it("admits one Create gesture while publication is pending and keeps a focused Cancel action", async () => {

@@ -343,6 +343,7 @@ export default defineConfig(({ command }) => {
             || id.endsWith('/src/ui/canvas/creativeStudioCanvasExactWitness.ts')
             || id.endsWith('/src/ui/canvas/creativeStudioCanvasPublication.ts')
             || id.endsWith('/src/app/creativeStudioArtifactController.ts')
+            || id.endsWith('/src/app/creativeStudioAgentRunHandoff.ts')
             || id.endsWith('/src/lib/automation/studio/contracts.ts')
             || id.endsWith('/src/lib/automation/studio/evidence.ts')
             || id.endsWith('/src/lib/automation/studio/presets.ts')

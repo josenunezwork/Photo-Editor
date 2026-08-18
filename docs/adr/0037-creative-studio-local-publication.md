@@ -168,11 +168,39 @@ are deliberately unwired: `storage/creativeStudioDatabase.ts`,
 path has never had an assertion run against it; that must be fixed before any slice
 adopts it.
 
-A **fourth** module is also unwired, and it is not capability-free:
-`src/app/creativeStudioAgentRunHandoff.ts` has no production caller, yet
+A **fourth** module was also unwired, and it was not capability-free:
+`src/app/creativeStudioAgentRunHandoff.ts` had no production caller, yet
 `handoffCreativeStudioDecisionToAgentRunV1` writes the Agent Run goal mailbox via
 `publishAgentWorkspaceGoalDraft` and forces workspace focus via `openAgentWorkspace`.
-Nothing in the shipped UI reaches it, so no authority is live — but an unreachable
-module holding side-effect capability is precisely the shape the reviewed-publication
-chain was deleted for. It must be wired behind a human gesture or removed; it should
-not sit here indefinitely as governed-looking dead code.
+An unreachable module holding side-effect capability is precisely the shape the
+reviewed-publication chain was deleted for, so it had to be wired behind a human
+gesture or removed.
+
+**It is now wired**, because the gesture already existed: the Delivery stage shipped
+a disabled placeholder button, and the command palette's "Plan this with the agent…"
+row had already established the draft-only pattern against the same mailbox. The
+Delivery stage's button now reads **"Draft This Direction as an Agent Run Goal"** and
+calls `offerCreativeStudioSelectionToAgentRunV1`, which composes the boundary over
+`readCreativeStudioSelectedDecisionEvidenceV1` — a non-consuming controller read that
+returns only parsed records plus the source-currency predicate, mints the contract's
+own `outcome: 'selected'` receipt, and hands no source capability, candidate set,
+pixels, or compiled plan across the seam.
+
+Three properties are load-bearing and asserted, not asserted-by-comment:
+
+1. **It drafts and starts nothing.** One text entry in the goal mailbox and one focus
+   request; `liveRunGuard`, the editor document, the history, and the document
+   replacement epoch are all unchanged.
+2. **It spends nothing.** The one-use intent stays `open`, so Create Editable Document
+   remains the only path that changes a document. Reading is repeatable; it starts
+   refusing the moment the intent is claimed, the review is released, or the source drifts.
+3. **The draft carries no lineage.** No digest, id, blob URL, brand policy, or image
+   material reaches the goal text; the boundary's existing safety screens reject an
+   unsafe brief rather than redacting it.
+
+`src/app/creativeStudioAgentRunHandoffWiring.test.ts` proves 1–3 against a **real**
+review and approval rather than a hand-built evidence set, which is the only way to
+prove that the controller can actually produce a set the boundary accepts. Creative
+Studio inerts the Agent Run column while it is open, so a successful draft hands the
+shell back through the already-shipped "keep the approval" pause path; otherwise the
+focus request would land on an inert surface.
