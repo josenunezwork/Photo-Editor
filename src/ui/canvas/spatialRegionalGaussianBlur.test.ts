@@ -185,7 +185,7 @@ describe('reviewed Regional Blur canvas safety', () => {
       readTextureSrgb: ReturnType<typeof vi.fn>;
       regionalGaussianBlurReviewedMask: (layer: ReturnType<typeof createRasterLayer>, alpha8: Uint8Array, width: number, height: number, invertStoredMask?: boolean) => unknown;
     };
-    compositor.gl = gl;
+    Reflect.set(compositor, 'gl', gl);
     compositor.resources = { getTexture: vi.fn(() => source) };
     compositor.ops = { applyFixedRegionalGaussianBlur, release };
     compositor.readTextureSrgb = vi.fn(() => ({ width: 3, height: 2, data: new Uint8Array(24) }));

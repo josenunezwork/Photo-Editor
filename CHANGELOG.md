@@ -16,7 +16,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - **Batch Treatment** now downloads its local project matcher only after **Start Batch Treatment** is chosen, then retains it in the browser runtime cache for later offline use. A cold-offline first open fails inside AI Treatment with retry/back controls and cannot freeze a match set, contact a provider, or change a document or job.
 
-- **Creative Studio** adds a full-stage local planning workspace for a brief, local-only references, three explicit visual directions, refinement approval, and an honestly locked delivery step. It preserves the canvas and Agent Run underneath; no reference bytes, publishing request, or document mutation leaves this UI.
+- **Creative Studio** adds a full-stage local planning workspace for a brief, local-only references, three explicit visual directions, exact preview approval, and a separate **Create Editable Document** action. That human-only action creates one fresh dirty, unsaved editable tab with empty History while retaining the source tab; nothing is stored, synced, uploaded, or exposed to Agent Run.
 
 - Local segmentation now distributes only the two LiteRT runtime pairs the app can actually select. Compat and default-browser behavior are unchanged, while the unused threaded and JSPI payloads are removed from the shipped artifact and its emitted-JavaScript budget; a device's selected first-use download is unchanged.
 

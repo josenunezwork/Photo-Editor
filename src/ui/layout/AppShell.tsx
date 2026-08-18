@@ -56,10 +56,11 @@ import {
 } from "@/lib/swUpdate";
 import { isAutomationWorkspaceTarget } from "@/lib/keymap";
 import { useAutomationJobCoordinatorPublished } from "@/app/automationJobCoordinatorStore";
-import { useCreativeStudioLayoutStore } from "@/lib/creativeStudioLayout";
+import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from "@/lib/creativeStudioLayout";
 import {
   useEditorStore,
   type AutomationIsolationQuarantine,
+  type StudioPublicationTransitionQuarantine,
 } from "@/state/editorStore";
 
 const AutomationWorkspaceHost = lazy(async () => ({
@@ -380,6 +381,9 @@ export function AppShell() {
   const automationIsolationQuarantine = useEditorStore(
     (state) => state.automationIsolationQuarantine,
   );
+  const studioPublicationTransitionQuarantine = useEditorStore(
+    (state) => state.studioPublicationTransitionQuarantine,
+  );
   const showPanels = useEditorStore((state) => state.showPanels);
   const panelWidth = useEditorStore((state) => state.panelWidth);
   const setPanelWidth = useEditorStore((state) => state.setPanelWidth);
@@ -398,11 +402,21 @@ export function AppShell() {
   const creativeStudioOpen = useCreativeStudioLayoutStore((state) => state.open);
   const creativeStudioFocusRequest = useCreativeStudioLayoutStore((state) => state.focusRequest);
   const creativeStudioReturnFocus = useCreativeStudioLayoutStore((state) => state.returnFocus);
+  const studioPublicationRecoverySignal = useCreativeStudioLayoutStore((state) => state.publicationRecoveryRequired);
+  const studioPublicationRecoveryRequired = studioPublicationRecoverySignal || isCreativeStudioPublicationRecoveryRequired();
   const closeCreativeStudio = useCreativeStudioLayoutStore((state) => state.closeWorkspace);
   const [creativeStudioMounted, setCreativeStudioMounted] = useState(false);
   const agentWorkspaceWidth = useAgentWorkspaceStore((state) => state.width);
   const setAgentWorkspaceWidth = useAgentWorkspaceStore((state) => state.setWidth);
   const closeAgentWorkspace = useAgentWorkspaceStore((state) => state.closeWorkspace);
+  const effectiveStudioPublicationQuarantine: StudioPublicationTransitionQuarantine | null = studioPublicationTransitionQuarantine
+    ?? (studioPublicationRecoveryRequired ? Object.freeze({
+      kind: "studio-publication" as const,
+      phase: "restoring" as const,
+      reason: "publication-integrity-failed" as const,
+      documentId: null,
+      documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch,
+    }) : null);
   const narrowAgentViewport = useNarrowAgentViewport();
   const agentWorkspaceMounted =
     AgentWorkspaceShell !== null && agentWorkspaceOpen;
@@ -590,6 +604,10 @@ export function AppShell() {
   const closeCreativeStudioAndRestoreFocus = (): void => {
     closeCreativeStudio();
     window.requestAnimationFrame(() => creativeStudioReturnFocus?.focus({ preventScroll: true }));
+  };
+  const closeCreativeStudioToPublishedCanvas = (): void => {
+    closeCreativeStudio();
+    window.requestAnimationFrame(() => document.getElementById("canvas-workspace")?.focus({ preventScroll: true }));
   };
 
   useEffect(() => {
@@ -790,12 +808,20 @@ export function AppShell() {
             <AutomationRecoveryGuard
               quarantine={automationIsolationQuarantine}
             />
+            <AutomationRecoveryGuard
+              confirmBody="Reloading may discard unsaved work in this browser session. If you stay, this session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not save or recover the unpublished Studio result."
+              description="GIMPshop Web could not verify that Creative Studio publication rolled back safely. Editing remains blocked to protect this session."
+              quarantine={effectiveStudioPublicationQuarantine}
+              title="Creative Studio Recovery Required"
+            />
             {creativeStudioMounted ? (
               <Suspense fallback={creativeStudioOpen ? <div className="fixed inset-0 z-50 grid place-items-center bg-app text-secondary" role="status">Loading Creative Studio…</div> : null}>
                 <CreativeStudioRoot
                   active={creativeStudioOpen}
                   focusRequest={creativeStudioFocusRequest}
                   onClose={closeCreativeStudioAndRestoreFocus}
+                  onPause={closeCreativeStudioToPublishedCanvas}
+                  onPublished={closeCreativeStudioToPublishedCanvas}
                 />
               </Suspense>
             ) : null}
@@ -807,7 +833,7 @@ export function AppShell() {
             throw on a missing coordinator, taking the tree down through
             `AppErrorBoundary`.
           */}
-          {automationIsolationQuarantine || !automationCoordinatorPublished ? null : (
+          {automationIsolationQuarantine || effectiveStudioPublicationQuarantine || !automationCoordinatorPublished ? null : (
             <div aria-hidden={creativeStudioOpen || undefined} ref={externalAutomationHostRef}>
               <Suspense fallback={null}>
                 <AutomationWorkspaceHost />
@@ -822,8 +848,14 @@ export function AppShell() {
 
 function AutomationRecoveryGuard({
   quarantine,
+  title = "Automation Recovery Required",
+  description = "GIMPshop Web could not verify that the automation restored safely. Editing remains blocked to protect this session.",
+  confirmBody = "Reloading may discard unsaved work in this browser session. If you stay, this browser session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not recover the automation.",
 }: {
-  quarantine: AutomationIsolationQuarantine | null;
+  quarantine: AutomationIsolationQuarantine | StudioPublicationTransitionQuarantine | null;
+  title?: string;
+  description?: string;
+  confirmBody?: string;
 }) {
   const [confirmReload, setConfirmReload] = useState(false);
   const reloadButtonRef = useRef<HTMLButtonElement>(null);
@@ -874,7 +906,7 @@ function AutomationRecoveryGuard({
   return (
     <>
       <Dialog
-        description="GIMPshop Web could not verify that the automation restored safely. Editing remains blocked to protect this session."
+        description={description}
         dismissable={false}
         initialFocusRef={reloadButtonRef}
         onOpenChange={() => undefined}
@@ -884,7 +916,7 @@ function AutomationRecoveryGuard({
         showCloseButton={false}
         surfaceClassName="z-[100]"
         surfaceStyle={surfaceStyle}
-        title="Automation Recovery Required"
+        title={title}
       >
         <p className="mt-2 text-[12px] leading-5 text-muted">
           Reloading is the only available recovery action and may discard
@@ -900,7 +932,7 @@ function AutomationRecoveryGuard({
         </button>
       </Dialog>
       <ConfirmDialog
-        body="Reloading may discard unsaved work in this browser session. If you stay, this browser session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not recover the automation."
+        body={confirmBody}
         cancelLabel="Stay Blocked"
         confirmLabel="Reload GIMPshop Web"
         onConfirm={reloadRecoveryPage}

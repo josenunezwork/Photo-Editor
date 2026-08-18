@@ -53,9 +53,9 @@ describe('Canvas Agent raster transform gateway', () => {
   });
 
   it('uses a replacement healthy runtime for post-publication rehome while rejecting a lost runtime', () => {
-    const original = { gl: { isContextLost: () => false } } as unknown as Compositor;
-    const replacement = { gl: { isContextLost: () => false } } as unknown as Compositor;
-    const lost = { gl: { isContextLost: () => true } } as unknown as Compositor;
+    const original = { isContextLost: () => false } as unknown as Compositor;
+    const replacement = { isContextLost: () => false } as unknown as Compositor;
+    const lost = { isContextLost: () => true } as unknown as Compositor;
     expect(agentRasterTransformLiveRuntime(original)).toBe(original);
     expect(agentRasterTransformLiveRuntime(replacement)).toBe(replacement);
     expect(agentRasterTransformLiveRuntime(lost)).toBeNull();

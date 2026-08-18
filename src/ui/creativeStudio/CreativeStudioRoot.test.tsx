@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CreativeStudioRoot } from "./CreativeStudioRoot";
 import type { CreativeStudioReviewPresentationV1 } from "@/app/creativeStudioArtifactController";
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from "@/ui/canvas/CanvasActionsContext";
+import type { CreativeStudioCanvasPublicationResultV1 } from "@/ui/canvas/creativeStudioCanvasPublication";
 import { TooltipProvider } from "@/ui/primitives";
 
 type StudioActions = Pick<
@@ -15,7 +16,9 @@ type StudioActions = Pick<
   | "markCreativeStudioPreviewPresented"
   | "markCreativeStudioEvidencePresented"
   | "approveCreativeStudioReview"
+  | "publishCreativeStudioSelection"
   | "releaseCreativeStudioReview"
+  | "showToast"
 >;
 
 /** Installs stub Studio actions into the registry; without them `useCanvasActions()` stays null. */
@@ -64,12 +67,15 @@ function makeReview(): CreativeStudioReviewPresentationV1 {
 }
 
 function makeStudioActions(review = makeReview()) {
+  const selectedIntent = Object.freeze(Object.create(null));
   return {
     createCreativeStudioReview: vi.fn(async () => ({ code: "review-ready", review })),
     markCreativeStudioPreviewPresented: vi.fn(async () => true),
     markCreativeStudioEvidencePresented: vi.fn(async () => true),
-    approveCreativeStudioReview: vi.fn(async () => ({ code: "selected", session: {}, decision: {}, intent: {} })),
+    approveCreativeStudioReview: vi.fn(async () => ({ code: "selected", session: {}, decision: {}, intent: selectedIntent })),
+    publishCreativeStudioSelection: vi.fn(async () => ({ code: "published", tabId: "studio-tab", receipt: {}, session: {}, persistence: "not-attempted", intentRetained: false })),
     releaseCreativeStudioReview: vi.fn(async () => true),
+    showToast: vi.fn(),
   } as unknown as StudioActions;
 }
 
@@ -78,6 +84,21 @@ async function fillBrief(user: ReturnType<typeof userEvent.setup>): Promise<void
   await user.type(screen.getByPlaceholderText("Who should this reach?"), "Returning customers");
   await user.type(screen.getByPlaceholderText("What should be created?"), "Launch poster");
   await user.type(screen.getByPlaceholderText("Exact supporting copy for the design"), "Now shipping");
+}
+
+async function reachApprovedDelivery(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await fillBrief(user);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Generate Three Local Previews" }));
+  const preview = await screen.findByRole("img", { name: "Local candidate preview: Editorial Clarity" });
+  fireEvent.load(preview);
+  await user.click(screen.getByRole("radio", { name: /Editorial Clarity/ }));
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Show Verification Details" }));
+  await user.click(screen.getByRole("button", { name: "Approve Exact Direction" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Exact Direction Approved" })).toBeTruthy());
+  await user.click(screen.getByRole("button", { name: "Continue" }));
 }
 
 function stubReferenceImageDecoding(): void {
@@ -140,7 +161,8 @@ describe("CreativeStudioRoot", () => {
   it("carries a brief through generated previews to one explicitly approved exact direction", async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
-    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    const onPublished = vi.fn();
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPublished={onPublished} /></Harness>);
     await fillBrief(user);
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(screen.getByRole("heading", { name: "References" })).toBeTruthy();
@@ -170,16 +192,103 @@ describe("CreativeStudioRoot", () => {
     expect(actions.approveCreativeStudioReview).toHaveBeenCalledOnce();
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByText(/Publication and Agent Run handoff are not integrated/)).toBeTruthy();
+    expect(screen.getByText(/one new local, unsaved editable tab/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
+    await waitFor(() => expect(actions.publishCreativeStudioSelection).toHaveBeenCalledOnce());
+    expect(onPublished).toHaveBeenCalledOnce();
+    expect(actions.showToast).toHaveBeenCalledWith("Creative Studio created a new local, unsaved editable document.", "success");
   });
 
-  it("keeps Agent Run delivery honestly disabled without a checked controller", async () => {
+  it("keeps Agent Run delivery honestly disabled and publication unavailable before approval", async () => {
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
-    await user.click(screen.getAllByRole("button", { name: "Delivery · Unavailable" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Delivery" })[0]);
     expect(screen.getByRole("button", { name: "Review Execution in Agent Run" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(/Nothing has been sent or changed/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/Agent Run handoff remains unavailable/)).toBeTruthy();
+  });
+
+  it("admits one Create gesture while publication is pending and keeps a focused Cancel action", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    let finish: ((value: CreativeStudioCanvasPublicationResultV1) => void) | null = null;
+    actions.publishCreativeStudioSelection = vi.fn(() => new Promise<CreativeStudioCanvasPublicationResultV1>((resolve) => { finish = resolve; })) as never;
+    const onClose = vi.fn();
+    const onPublished = vi.fn();
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={onClose} onPublished={onPublished} /></Harness>);
+    await reachApprovedDelivery(user);
+
+    const create = screen.getByRole("button", { name: "Create Editable Document" });
+    fireEvent.click(create);
+    fireEvent.click(create);
+    await waitFor(() => expect(actions.publishCreativeStudioSelection).toHaveBeenCalledOnce());
+    expect(screen.getByRole("button", { name: "Creating Editable Document…" }).hasAttribute("disabled")).toBe(true);
+    const cancel = screen.getByRole("button", { name: "Cancel Waiting" });
+    expect(cancel.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    for (const close of screen.getAllByRole("button", { name: "Close Creative Studio" })) expect(close.hasAttribute("disabled")).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    if (!finish) throw new Error("Expected pending publication");
+    act(() => finish?.({ code: "published", tabId: "studio-tab", receipt: {}, session: {}, persistence: "not-attempted", intentRetained: false } as never));
+    await waitFor(() => expect(onPublished).toHaveBeenCalledOnce());
+  });
+
+  it("preserves approval only for a pre-consumption capacity failure", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    const onPause = vi.fn();
+    actions.publishCreativeStudioSelection = vi.fn(async () => ({ code: "tab-capacity-exceeded", intentRetained: true })) as never;
+    const onClose = vi.fn();
+    const view = render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={onClose} onPause={onPause} /></Harness>);
+    await reachApprovedDelivery(user);
+
+    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Close an inactive document tab without switching"));
+    const retryCreate = screen.getByRole("button", { name: "Create Editable Document" });
+    expect(retryCreate.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(retryCreate));
+    expect(screen.getByText(/This exact local direction is approved/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Back to Canvas, Keep Approval" }));
+    expect(onPause).toHaveBeenCalledOnce();
+    view.rerender(<Harness actions={actions}><CreativeStudioRoot active={false} focusRequest={1} onClose={onClose} onPause={onPause} /></Harness>);
+    view.rerender(<Harness actions={actions}><CreativeStudioRoot active focusRequest={2} onClose={onClose} onPause={onPause} /></Harness>);
+    expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(false);
+    expect(actions.releaseCreativeStudioReview).not.toHaveBeenCalled();
+  });
+
+  it("cancels a queued publication without consuming the exact approval", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    actions.publishCreativeStudioSelection = vi.fn((_intent, options) => new Promise<CreativeStudioCanvasPublicationResultV1>((resolve) => {
+      options?.signal?.addEventListener("abort", () => resolve({ code: "cancelled", intentRetained: true }), { once: true });
+    })) as never;
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await reachApprovedDelivery(user);
+
+    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel Waiting" }));
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("cancelled before it started"));
+    const retryCreate = screen.getByRole("button", { name: "Create Editable Document" });
+    expect(retryCreate.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(retryCreate));
+    expect(screen.getByRole("button", { name: "Back to Canvas, Keep Approval" })).toBeTruthy();
+    expect(actions.releaseCreativeStudioReview).not.toHaveBeenCalled();
+  });
+
+  it("retires a consumed approval after source drift and requires fresh previews", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    actions.publishCreativeStudioSelection = vi.fn(async () => ({ code: "source-stale", intentRetained: false })) as never;
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
+    await reachApprovedDelivery(user);
+
+    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Generate and approve fresh"));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status")));
+    expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(true);
+    expect(actions.releaseCreativeStudioReview).toHaveBeenCalledOnce();
   });
 
   it("retires an approved review once the brief changes underneath it", async () => {

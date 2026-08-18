@@ -41,7 +41,7 @@ interface DrawHarness {
 
 function drawHarness(): DrawHarness {
   const compositor = Object.create(Compositor.prototype) as DrawHarness;
-  compositor.gl = { LINEAR: GL_LINEAR, NEAREST: GL_NEAREST };
+  Reflect.set(compositor, 'gl', { LINEAR: GL_LINEAR, NEAREST: GL_NEAREST });
   compositor.compositeProgram = { setUniform: vi.fn(), use: vi.fn() };
   compositor.quad = { drawFullscreen: vi.fn() };
   compositor.resources = { getMask: vi.fn(() => null) };

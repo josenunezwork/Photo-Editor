@@ -38,6 +38,15 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
+
+/** Opaque, read-only identity proof for one exact resident layer texture. */
+export interface LayerResourceResidencyWitnessV1 {
+  readonly __layerResourceResidencyWitnessV1?: never;
+}
+/** Opaque identity proof for every document-owned source texture and mask. */
+export interface DocumentResourceResidencyWitnessV1 {
+  readonly __documentResourceResidencyWitnessV1?: never;
+}
 import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
@@ -543,7 +552,7 @@ export type DrawableKind = 'layer' | 'mask';
 type CompositeVariant = 'full' | 'effects-bypassed';
 
 export class Compositor {
-  readonly gl: WebGL2RenderingContext;
+  private readonly gl: WebGL2RenderingContext;
   readonly caps: GLCaps;
   readonly formats: GLTextureFormats;
   readonly pool: FboPool;
@@ -594,6 +603,30 @@ export class Compositor {
   /** True only while compositeRegion() replays under the document-space scissor. */
   private regionReplayActive = false;
   private readonly sourceRevisions = new Map<string, number>();
+  private readonly layerResourceWitnesses = new WeakMap<object, Readonly<{
+    layerId: string;
+    texture: Texture;
+    mask: Texture | null;
+    textureStorageMutationGeneration: number;
+    maskStorageMutationGeneration: number | null;
+    sourceRevision: number;
+    maskGeneration: number;
+    width: number;
+    height: number;
+  }>>();
+  private readonly documentResourceWitnesses = new WeakMap<object, Readonly<{
+    document: Document;
+    revision: number;
+    layers: readonly Readonly<{
+      id: string;
+      texture: Texture | null;
+      mask: Texture | null;
+      textureStorageMutationGeneration: number | null;
+      maskStorageMutationGeneration: number | null;
+      sourceRevision: number;
+      maskGeneration: number;
+    }>[];
+  }>>();
   /** Reused column-major upload buffer for the optional per-layer quad homography. */
   private readonly homographyScratch = new Float32Array(9);
   private syncedSelectionId: string | null = null;
@@ -1275,6 +1308,108 @@ export class Compositor {
       this.disposeLayerResource(layer.id);
       return false;
     }
+  }
+
+  /**
+   * Read-only residency witness for a checked raster install. It deliberately
+   * exposes neither the texture nor generic ResourceManager authority.
+   */
+  layerResourceMatches(layerId: string, width: number, height: number): boolean {
+    const texture = this.resources.getTexture(layerId);
+    return !this.gl.isContextLost()
+      && texture !== null
+      && texture.width === width
+      && texture.height === height
+      && this.gl.getError() === this.gl.NO_ERROR;
+  }
+
+  /** Captures identity only; the opaque proof cannot read or mutate the texture. */
+  captureLayerResourceWitness(layerId: string, width: number, height: number): LayerResourceResidencyWitnessV1 | null {
+    const texture = this.resources.getTexture(layerId);
+    const mask = this.resources.getMask(layerId);
+    if (this.gl.isContextLost() || texture === null || texture.width !== width || texture.height !== height
+      || this.gl.getError() !== this.gl.NO_ERROR) return null;
+    const witness = Object.freeze(Object.create(null)) as LayerResourceResidencyWitnessV1;
+    this.layerResourceWitnesses.set(witness, Object.freeze({
+      layerId,
+      texture,
+      mask,
+      textureStorageMutationGeneration: texture.storageMutationGeneration,
+      maskStorageMutationGeneration: mask?.storageMutationGeneration ?? null,
+      sourceRevision: this.sourceRevisions.get(layerId) ?? 0,
+      maskGeneration: this.resources.getMaskGeneration(layerId),
+      width,
+      height,
+    }));
+    return witness;
+  }
+
+  /** Exact object/revision check after synchronous subscribers have run. */
+  layerResourceWitnessMatches(witness: LayerResourceResidencyWitnessV1): boolean {
+    const record = this.layerResourceWitnesses.get(witness as object);
+    const texture = record && this.resources.getTexture(record.layerId);
+    return record !== undefined
+      && !this.gl.isContextLost()
+      && texture === record.texture
+      && this.resources.getMask(record.layerId) === record.mask
+      && texture.storageMutationGeneration === record.textureStorageMutationGeneration
+      && (record.mask?.storageMutationGeneration ?? null) === record.maskStorageMutationGeneration
+      && texture.width === record.width
+      && texture.height === record.height
+      && (this.sourceRevisions.get(record.layerId) ?? 0) === record.sourceRevision
+      && this.resources.getMaskGeneration(record.layerId) === record.maskGeneration
+      && this.gl.getError() === this.gl.NO_ERROR;
+  }
+
+  /** Exact resource-map absence proof; dimensions and GL error cannot masquerade as cleanup. */
+  layerResourceAbsent(layerId: string): boolean {
+    return this.resources.getTexture(layerId) === null;
+  }
+
+  /**
+   * Captures document-owned layer resources. The compositor selection texture
+   * is a global derived cache and is deliberately excluded: transient Studio
+   * candidates have no selection and may rotate that cache without changing
+   * the source. The paired exact model witness binds selection id and bytes.
+   */
+  captureDocumentResourceWitness(document: Document): DocumentResourceResidencyWitnessV1 | null {
+    if (this.gl.isContextLost() || this.gl.getError() !== this.gl.NO_ERROR) return null;
+    const layers = document.layers.map((layer) => Object.freeze({
+      id: layer.id,
+      texture: this.resources.getTexture(layer.id),
+      mask: this.resources.getMask(layer.id),
+      textureStorageMutationGeneration: this.resources.getTexture(layer.id)?.storageMutationGeneration ?? null,
+      maskStorageMutationGeneration: this.resources.getMask(layer.id)?.storageMutationGeneration ?? null,
+      sourceRevision: this.sourceRevisions.get(layer.id) ?? 0,
+      maskGeneration: this.resources.getMaskGeneration(layer.id),
+    }));
+    if (this.gl.getError() !== this.gl.NO_ERROR) return null;
+    const witness = Object.freeze(Object.create(null)) as DocumentResourceResidencyWitnessV1;
+    this.documentResourceWitnesses.set(witness, Object.freeze({
+      document,
+      revision: document.revision,
+      layers: Object.freeze(layers),
+    }));
+    return witness;
+  }
+
+  /** Exact source resource identity/revision proof after arbitrary subscribers. */
+  documentResourceWitnessMatches(witness: DocumentResourceResidencyWitnessV1): boolean {
+    const record = this.documentResourceWitnesses.get(witness as object);
+    if (!record || this.gl.isContextLost() || record.document.revision !== record.revision
+      || record.document.layers.length !== record.layers.length) return false;
+    for (let index = 0; index < record.layers.length; index += 1) {
+      const expected = record.layers[index];
+      const layer = record.document.layers[index];
+      if (!expected || !layer || layer.id !== expected.id
+        || this.resources.getTexture(expected.id) !== expected.texture
+        || this.resources.getMask(expected.id) !== expected.mask
+        || (expected.texture?.storageMutationGeneration ?? null) !== expected.textureStorageMutationGeneration
+        || (expected.mask?.storageMutationGeneration ?? null) !== expected.maskStorageMutationGeneration
+        || (this.sourceRevisions.get(expected.id) ?? 0) !== expected.sourceRevision
+        || this.resources.getMaskGeneration(expected.id) !== expected.maskGeneration) return false;
+    }
+    return this.gl.getError() === this.gl.NO_ERROR;
   }
 
   duplicateLayerTexture(sourceId: string, target: Layer): void {

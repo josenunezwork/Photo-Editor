@@ -64,6 +64,8 @@ export class ResourceManager {
   private readonly formats: GLTextureFormats;
   private readonly resources = new Map<string, LayerResources>();
   private selection: Texture | null = null;
+  private nextMaskGeneration = 0;
+  private readonly maskGenerations = new Map<string, number>();
 
   constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats) {
     this.gl = gl;
@@ -119,6 +121,8 @@ export class ResourceManager {
       throw new Error(`Cannot set mask for missing layer resource "${layerId}".`);
     }
 
+    this.bumpMaskGeneration(layerId);
+
     if (resource.mask && resource.mask !== mask) {
       resource.mask.destroy();
     }
@@ -136,6 +140,8 @@ export class ResourceManager {
     if (!resource) {
       throw new Error(`Cannot create mask for missing layer resource "${layerId}".`);
     }
+
+    this.bumpMaskGeneration(layerId);
 
     resource.mask?.destroy();
     const mask = new Texture(this.gl, {
@@ -156,6 +162,10 @@ export class ResourceManager {
     return this.resources.get(layerId)?.mask ?? null;
   }
 
+  getMaskGeneration(layerId: string): number {
+    return this.maskGenerations.get(layerId) ?? 0;
+  }
+
   captureDrawableTiles(layerId: string, kind: 'layer' | 'mask', sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
     // Stroke backups (including mask backups) are stored as ordinary transient
     // resources, while the restore target may be a mask attachment.
@@ -169,6 +179,7 @@ export class ResourceManager {
   restoreDrawableTiles(layerId: string, kind: 'layer' | 'mask', tiles: readonly RawTextureTileSnapshot[]): void {
     const texture = kind === 'mask' ? this.getMask(layerId) : this.getTexture(layerId);
     if (!texture) throw new Error('Cannot restore raster history tiles to a missing drawable.');
+    if (kind === 'mask') this.bumpMaskGeneration(layerId);
     restoreRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', tiles);
   }
 
@@ -187,6 +198,7 @@ export class ResourceManager {
     if (!rawTextureTilesEqual(live, expectedCurrent)) {
       throw new Error('Raster history restore refused because the drawable no longer matches its expected state.');
     }
+    if (kind === 'mask') this.bumpMaskGeneration(layerId);
     try {
       restoreRawTextureTiles(this.gl, texture, role, desired);
       const verified = captureRawTextureTiles(this.gl, texture, role, rects);
@@ -207,6 +219,8 @@ export class ResourceManager {
     if (!resource) {
       throw new Error('Cannot upload mask for missing layer resource "' + layerId + '".');
     }
+
+    this.bumpMaskGeneration(layerId);
 
     if (!resource.mask || resource.mask.width !== width || resource.mask.height !== height) {
       resource.mask?.destroy();
@@ -448,6 +462,7 @@ export class ResourceManager {
 
     for (const [id, resource] of nextResources) {
       this.resources.set(id, resource);
+      if (resource.mask) this.bumpMaskGeneration(id);
     }
 
     this.selection = nextSelection;
@@ -461,6 +476,7 @@ export class ResourceManager {
     }
 
     resource.texture.destroy();
+    if (resource.mask) this.bumpMaskGeneration(layerId);
     resource.mask?.destroy();
     this.resources.delete(layerId);
   }
@@ -472,6 +488,12 @@ export class ResourceManager {
 
     this.selection?.destroy();
     this.selection = null;
+  }
+
+  private bumpMaskGeneration(layerId: string): void {
+    if (this.nextMaskGeneration >= Number.MAX_SAFE_INTEGER) throw new Error('Mask resource generation exhausted.');
+    this.nextMaskGeneration += 1;
+    this.maskGenerations.set(layerId, this.nextMaskGeneration);
   }
 
   private assertSnapshotFitsContext(snapshot: RawTextureSnapshot): void {
