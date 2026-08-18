@@ -14,6 +14,7 @@ import {
   isCreativeStudioOnDemandChunkName,
   isLocalSegmentationOnDemandChunkName,
   isProjectMissionOnDemandChunkName,
+  designerTeamOnDemandChunkRoot,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -235,6 +236,10 @@ export default defineConfig(({ command }) => {
           const isCreativeStudioChunk = isCreativeStudioOnDemandChunkName(chunk.name);
           const isLocalSegmentationChunk = isLocalSegmentationOnDemandChunkName(chunk.name);
           const isProjectMissionChunk = isProjectMissionOnDemandChunkName(chunk.name);
+          // Designer Team lanes each own a root so the bundle auditor can
+          // attribute a move to a lane rather than to "the design work".
+          const designerTeamRoot = designerTeamOnDemandChunkRoot(chunk.name);
+          if (designerTeamRoot) return `${designerTeamRoot}/[name]-[hash].js`;
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
             : isLutPickerChunk

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+  DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
   LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
   LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
@@ -10,6 +11,8 @@ import {
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
+  designerTeamOnDemandChunkRoot,
+  isDesignerTeamOnDemandChunkName,
   isAgentRunOnDemandChunkName,
   isCreativeStudioOnDemandChunkName,
   isLutPickerOnDemandChunkName,
@@ -206,5 +209,41 @@ describe('isEagerReachable', () => {
     expect(isEagerReachable('lazy-only', getInfo, cache)).toBe(false);
     expect(isEagerReachable('lazy-only', getInfo, cache)).toBe(false);
     expect(cache.get('lazy-only')).toBe(false);
+  });
+});
+
+describe('Designer Team on-demand roots', () => {
+  it('names one root per lane family', () => {
+    expect([...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES]).toEqual([
+      'design-grammar', 'design-council', 'design-evaluators', 'design-substrate', 'design-delivery',
+    ]);
+  });
+
+  it('maps each name to its own emitted directory', () => {
+    for (const name of DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES) {
+      expect(isDesignerTeamOnDemandChunkName(name)).toBe(true);
+      expect(designerTeamOnDemandChunkRoot(name)).toBe(`${name}-lazy`);
+    }
+  });
+
+  it('fails closed for a name it does not own', () => {
+    // A near-miss must NOT get a root: falling through to the caller's default
+    // is what lets the existing precache and boot guards see it.
+    expect(isDesignerTeamOnDemandChunkName('design-grammar-extra')).toBe(false);
+    expect(designerTeamOnDemandChunkRoot('design-grammar-extra')).toBeNull();
+    expect(designerTeamOnDemandChunkRoot('agent-run')).toBeNull();
+    expect(designerTeamOnDemandChunkRoot('')).toBeNull();
+  });
+
+  it('does not collide with another feature reserved name', () => {
+    const others = new Set<string>([
+      ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+      ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+      ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+      ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+    ]);
+    for (const name of DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
   });
 });
