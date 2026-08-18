@@ -12,8 +12,6 @@ import {
   normalizeLayerTextRuns,
   normalizeTextRuns,
   resolveRunStyle,
-  resolveTextStyleAt,
-  textRunAt,
   type LayerStyleType,
   type TextContent,
 } from './Layer';
@@ -550,6 +548,25 @@ describe('normalizeTextRuns', () => {
     expect(normalizeTextRuns(long, dense)).toHaveLength(MAX_TEXT_RUNS_PER_LAYER);
   });
 
+  it('snaps run boundaries outward to grapheme cluster edges', () => {
+    // A boundary inside a surrogate pair splits the emoji into two lone
+    // surrogates: the renderer slices there and paints two replacement glyphs,
+    // and `caretStops` gains a stop inside the pair that `InlineTextEditor`
+    // writes straight into `setSelectionRange`.
+    expect(normalizeTextRuns('👍👍', [{ start: 0, end: 1, style: { bold: true } }]))
+      .toEqual([{ start: 0, end: 2, style: { bold: true } }]);
+    expect(normalizeTextRuns('👍👍', [{ start: 1, end: 3, style: { bold: true } }]))
+      .toEqual([{ start: 0, end: 4, style: { bold: true } }]);
+    // A family emoji is one cluster of eleven code units; a boundary anywhere
+    // inside it takes the whole cluster.
+    const family = '👨‍👩‍👧';
+    expect(normalizeTextRuns('a' + family + 'b', [{ start: 2, end: 4, style: { italic: true } }]))
+      .toEqual([{ start: 1, end: 1 + family.length, style: { italic: true } }]);
+    // Runs already on cluster edges are untouched.
+    expect(normalizeTextRuns('abcdef', [{ start: 2, end: 4, style: { bold: true } }]))
+      .toEqual([{ start: 2, end: 4, style: { bold: true } }]);
+  });
+
   it('is idempotent', () => {
     const messy = [
       { start: 11, end: 40, style: { fontSize: 48, align: 'center' } },
@@ -599,30 +616,6 @@ describe('resolveRunStyle', () => {
 
   it('fills concrete defaults for the optional layer axes', () => {
     expect(resolveRunStyle(textFixture(), undefined)).toMatchObject({ fontStretch: 100, fontWeight: 400 });
-  });
-});
-
-describe('textRunAt / resolveTextStyleAt', () => {
-  const text = textFixture({
-    runs: normalizeTextRuns('Launch the thing now', [
-      { start: 0, end: 6, style: { fontSize: 48, bold: true } },
-      { start: 11, end: 16, style: { color: '#ff0000' } },
-    ]),
-  });
-
-  it('treats runs as half-open spans', () => {
-    expect(textRunAt(text.runs, 0)?.start).toBe(0);
-    expect(textRunAt(text.runs, 5)?.start).toBe(0);
-    expect(textRunAt(text.runs, 6)).toBeUndefined();
-    expect(textRunAt(text.runs, 11)?.start).toBe(11);
-    expect(textRunAt(text.runs, 16)).toBeUndefined();
-    expect(textRunAt(undefined, 0)).toBeUndefined();
-  });
-
-  it('resolves the run style inside a run and the layer default inside a gap', () => {
-    expect(resolveTextStyleAt(text, 2)).toMatchObject({ bold: true, fontSize: 48 });
-    expect(resolveTextStyleAt(text, 8)).toMatchObject({ bold: false, color: '#ffffff', fontSize: 16 });
-    expect(resolveTextStyleAt(text, 12)).toMatchObject({ color: '#ff0000', fontSize: 16 });
   });
 });
 

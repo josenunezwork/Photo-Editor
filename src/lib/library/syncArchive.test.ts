@@ -179,6 +179,50 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     );
   });
 
+  it('carries rich text runs through a backup archive and bumps its version', async () => {
+    // Cloud backup routes through `createGimpshopArchive` / `parseGimpshopProject`,
+    // so a text sidecar the writer spreads but the reader forgets would come
+    // back stripped. This surface had zero text coverage before CS3a.
+    const snapshot = twoLayerSnapshot();
+    const headline = {
+      align: 'left' as const, bold: false, color: '#101010', content: 'Launch the thing now',
+      fontFamily: 'Inter', fontSize: 24, fontStretch: 100, fontWeight: 400, italic: false,
+      letterSpacing: 0, lineHeight: 1.25, overflow: 'visible' as const, x: 1, y: 1,
+      runs: [
+        { start: 0, end: 6, style: { bold: true, fontSize: 48 } },
+        { start: 11, end: 16, style: { color: '#ff0044' } },
+      ],
+    };
+    snapshot.document.layers[0]!.text = headline;
+
+    const archive = await snapshotToSyncArchive(snapshot, { encodePixels: fakeEncode });
+
+    expect(JSON.parse(strFromU8(unzipSync(archive)['manifest.json']!)).version).toBe(3);
+
+    const restored = await syncArchiveToSnapshot(archive, { decodePng: fakeDecode });
+
+    expect(restored.document.layers[0]!.text).toEqual(headline);
+  });
+
+  it('backs up a single-style text layer at version 2 with no runs key', async () => {
+    const snapshot = twoLayerSnapshot();
+    snapshot.document.layers[0]!.text = {
+      align: 'left', bold: false, color: '#101010', content: 'Plain headline',
+      fontFamily: 'Inter', fontSize: 24, italic: false, letterSpacing: 0, lineHeight: 1.25, overflow: 'visible', x: 1, y: 1,
+    };
+
+    const archive = await snapshotToSyncArchive(snapshot, { encodePixels: fakeEncode });
+    const manifestText = strFromU8(unzipSync(archive)['manifest.json']!);
+
+    expect(JSON.parse(manifestText).version).toBe(2);
+    expect(manifestText).not.toContain('"runs"');
+
+    const restored = await syncArchiveToSnapshot(archive, { decodePng: fakeDecode });
+    const text = restored.document.layers[0]!.text!;
+
+    expect('runs' in text).toBe(false);
+  });
+
   it('rejects a selection asset whose decoded dimensions do not match the manifest and document', async () => {
     const archive = await snapshotToSyncArchive(twoLayerSnapshot(), { encodePixels: fakeEncode });
 

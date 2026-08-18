@@ -1,4 +1,4 @@
-import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
+import { graphemeStarts, resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 
 export interface TextLayout {
   effectiveFontSize: number;
@@ -54,15 +54,32 @@ export interface TextEditingLine {
   /** Alphabetic baseline relative to `anchorY`: `top + ascent`. */
   readonly baseline: number;
   /**
-   * True when every fragment resolves to the same style. Uniform lines take the
-   * legacy `textBaseline = 'top'` paint path unchanged; only mixed lines switch
-   * to a shared alphabetic baseline. See `.codex/cs3a-rich-text-runs.md` §4.4.
+   * True when every fragment on this line resolves to the same style.
+   *
+   * This drives the CSS/SVG handoff, which is per line: a uniform line needs no
+   * `<span>`/`<tspan>` nesting. It deliberately does **not** drive the paint
+   * path — see `TextEditingLayout.uniform` for why that decision is
+   * layer-scoped. `.codex/cs3a-rich-text-runs.md` §4.4.
    */
   readonly uniform: boolean;
 }
 
 export interface TextEditingLayout extends TextLayout {
   readonly editingLines: readonly TextEditingLine[];
+  /**
+   * True when *every* painted line is uniform.
+   *
+   * The uniform/mixed choice is a whole-layer decision, not a per-line one. The
+   * two paint paths do not agree: measured on Chromium/Arial, an ascent-derived
+   * alphabetic baseline sits `fontSize / 8` below the legacy `'top'` placement
+   * (`text.browser.test.ts` records the number). Routing per line would put a
+   * line carrying one recoloured character an eighth of an em below its
+   * neighbours — changing only a character's *colour* would break the layer's
+   * vertical rhythm. So either the whole layer takes the legacy path or the
+   * whole layer takes the baseline path, and a run-free layer always takes the
+   * legacy one.
+   */
+  readonly uniform: boolean;
 }
 
 type TextMeasure = Pick<CanvasRenderingContext2D, 'measureText'>;
@@ -97,6 +114,38 @@ interface LayoutPlan {
   readonly segments: readonly StyleSegment[];
   readonly spans: readonly LineSpan[];
 }
+
+/**
+ * Which of the two pre-CS3a wrappers a break pass reproduces.
+ *
+ * `.codex/cs3a-rich-text-runs.md` §4.3 asks for one line breaker and §7 asserts
+ * that unifying the two "is behaviour-preserving". Measured, it is not: the two
+ * pre-CS3a wrappers disagreed on three points, all of them about a token too
+ * wide to fit the box —
+ *
+ *   1. `wrapTextLines` chopped such a token by code point when it *followed*
+ *      other text; `resolveTextEditingLayout` moved it to the next line whole
+ *      and let it overflow.
+ *   2. When such a token *started* a line, `wrapTextLines` emitted every chunk
+ *      and continued from an empty line; the editing wrapper kept the last
+ *      chunk open so following words joined it.
+ *   3. `wrapTextLines` suppressed a trailing empty line; the editing wrapper
+ *      always emitted one.
+ *
+ * That divergence is load-bearing, not cosmetic. `TextLayout.lines` feeds the
+ * auto-fit binary search, so collapsing the two changes the searched font size
+ * — on any layer whose text contains a word wider than its box, which is every
+ * Studio headline carrying a URL, a hashtag, or a long compound noun
+ * (`prepareCandidate.ts` emits `overflow: 'auto-fit'` for all of them). §5.1's
+ * byte-identity guarantee outranks §4.3's unification, so the *implementation*
+ * is unified — one tokenizer, one measurement contract, one function — while
+ * each caller keeps the exact behaviour it had. `src/lib/text.legacyParity.test.ts`
+ * pins both modes against the frozen pre-CS3a module.
+ *
+ * CS3b owns wrapping and should converge these two on data; until it does, the
+ * divergence is a recorded pre-existing bug rather than a hidden one.
+ */
+type BreakMode = 'paint' | 'source';
 
 /**
  * Auto-fit scales every fragment, not just the layer default.
@@ -255,23 +304,60 @@ function createSpanMeasure(
 }
 
 /**
- * The single greedy line breaker.
+ * Greedily chop a token that cannot fit the box on its own, from `from` to
+ * `to`, emitting every full chunk and returning where the remainder starts.
+ *
+ * `granularity` is not a detail: `wrapTextLines` cut by UTF-16 code point and
+ * the editing wrapper cut by Unicode grapheme, so a flag or a ZWJ sequence
+ * could be split by one and not the other. Each mode keeps its own.
+ */
+function chopToken(
+  content: string,
+  from: number,
+  to: number,
+  width: number,
+  measureSpan: (start: number, end: number) => number,
+  spans: LineSpan[],
+  byGrapheme: boolean,
+  all: boolean,
+): number {
+  let start = from;
+
+  while (start < to && (all || measureSpan(start, to) > width)) {
+    const glyphs = graphemesWithOffsets(content.slice(start, to), start, byGrapheme);
+    let cut = 1;
+
+    while (cut < glyphs.length && measureSpan(start, glyphs[cut]!.end) <= width) {
+      cut += 1;
+    }
+
+    const end = glyphs[cut - 1]!.end;
+    spans.push({ start, end, paintEnd: end });
+    start = end;
+  }
+
+  return start;
+}
+
+/**
+ * The single greedy line breaker, in the two modes its two callers need.
  *
  * Pre-CS3a this logic existed twice: `wrapTextLines` returned `string[]` and fed
  * the auto-fit fit test and the CSS/SVG handoff, while `resolveTextEditingLayout`
  * re-tokenized with its own scanner and produced the lines that were actually
- * painted. The two disagreed — a long unbreakable token followed by more text
- * wrapped differently — so the fit decision and the paint could measure
- * different line counts. Both now come from here.
+ * painted. Both now come from here; see `BreakMode` for why they still differ in
+ * behaviour, and `src/lib/text.legacyParity.test.ts` for the proof that each
+ * mode reproduces its predecessor exactly.
  *
  * A line is a rendering fragment, not a normalization boundary: the separator
  * that caused the next word to wrap stays inside `[start, end)` but outside
  * `[start, paintEnd)`, so the fragments still spell the original paragraph while
  * the next painted line cannot acquire an accidental leading space.
  */
-function breakLines(content: string, boxWidth: number | undefined, measureSpan: (start: number, end: number) => number): LineSpan[] {
+function breakLines(content: string, boxWidth: number | undefined, measureSpan: (start: number, end: number) => number, mode: BreakMode): LineSpan[] {
   const spans: LineSpan[] = [];
   const width = boxWidth;
+  const paint = mode === 'paint';
   let paragraphStart = 0;
 
   for (const paragraph of content.split('\n')) {
@@ -296,28 +382,41 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
         if (current && !/^\s+$/u.test(token.text) && measureSpan(currentStart, token.end) > width) {
           const separator = current.match(/\s+$/u)?.[0] ?? '';
           spans.push({ start: currentStart, end: currentEnd, paintEnd: currentEnd - separator.length });
-          current = token.text;
-          currentStart = token.start;
+          // Source mode keeps the token inside the box by chopping it; paint
+          // mode lets it overflow and be clipped. Both are pre-CS3a behaviour.
+          const rest = paint ? token.start : chopToken(content, token.start, token.end, width, measureSpan, spans, false, false);
+          current = content.slice(rest, token.end);
+          currentStart = rest;
           currentEnd = token.end;
         } else if (!current && measureSpan(token.start, token.end) > width) {
           // A URL or product name with no whitespace must still stay inside a
-          // fixed box. Split by Unicode grapheme rather than UTF-16 code unit.
-          const glyphs = graphemesWithOffsets(token.text, token.start);
-          let chunkStart = token.start;
-          let chunkEnd = token.start;
+          // fixed box.
+          if (paint) {
+            const glyphs = graphemesWithOffsets(token.text, token.start, true);
+            let chunkStart = token.start;
+            let chunkEnd = token.start;
 
-          for (const glyph of glyphs) {
-            if (chunkEnd > chunkStart && measureSpan(chunkStart, glyph.end) > width) {
-              spans.push({ start: chunkStart, end: glyph.start, paintEnd: glyph.start });
-              chunkStart = glyph.start;
+            for (const glyph of glyphs) {
+              if (chunkEnd > chunkStart && measureSpan(chunkStart, glyph.end) > width) {
+                spans.push({ start: chunkStart, end: glyph.start, paintEnd: glyph.start });
+                chunkStart = glyph.start;
+              }
+
+              chunkEnd = glyph.end;
             }
 
-            chunkEnd = glyph.end;
+            current = content.slice(chunkStart, chunkEnd);
+            currentStart = chunkStart;
+            currentEnd = token.end;
+          } else {
+            // Source mode emits every chunk — including the last, even when it
+            // fits — and resumes from an empty line, so the following word does
+            // not join the tail of the chopped token.
+            chopToken(content, token.start, token.end, width, measureSpan, spans, false, true);
+            current = '';
+            currentStart = token.end;
+            currentEnd = token.end;
           }
-
-          current = content.slice(chunkStart, chunkEnd);
-          currentStart = chunkStart;
-          currentEnd = token.end;
         } else {
           if (!current) {
             currentStart = token.start;
@@ -328,7 +427,11 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
         }
       }
 
-      spans.push({ start: currentStart, end: currentEnd, paintEnd: currentEnd });
+      // Source mode suppresses the trailing empty line a fully chopped token
+      // leaves behind, unless it would emit nothing at all.
+      if (paint || current || spans.length === 0) {
+        spans.push({ start: currentStart, end: currentEnd, paintEnd: currentEnd });
+      }
     }
 
     paragraphStart = explicitEnd + 1;
@@ -337,15 +440,20 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
   return spans;
 }
 
-function graphemesWithOffsets(value: string, start: number): Array<{ value: string; start: number; end: number }> {
-  type Segment = { readonly segment: string; readonly index: number };
-  type Segmenter = { segment(value: string): Iterable<Segment> };
-  type SegmenterConstructor = new (locales?: string | string[], options?: { granularity: 'grapheme' }) => Segmenter;
-  const Segmenter = (Intl as unknown as { Segmenter?: SegmenterConstructor }).Segmenter;
-  if (Segmenter) return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(value), (entry) => ({ value: entry.segment, start: start + entry.index, end: start + entry.index + entry.segment.length }));
-  const result: Array<{ value: string; start: number; end: number }> = []; let offset = start;
-  for (const glyph of Array.from(value)) { result.push({ value: glyph, start: offset, end: offset + glyph.length }); offset += glyph.length; }
-  return result;
+/**
+ * Clusters of `value`, addressed in the source's own offset space.
+ *
+ * Segmentation comes from `graphemeStarts` in the model, which is also what
+ * `normalizeTextRuns` snaps run boundaries to — so a run boundary is always a
+ * boundary this function agrees with.
+ */
+function graphemesWithOffsets(value: string, start: number, byGrapheme = true): Array<{ value: string; start: number; end: number }> {
+  const starts = graphemeStarts(value, byGrapheme);
+
+  return starts.map((from, index) => {
+    const to = starts[index + 1] ?? value.length;
+    return { value: value.slice(from, to), start: start + from, end: start + to };
+  });
 }
 
 /**
@@ -505,14 +613,17 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
   const lineHeightMultiplier = text.lineHeight || 1.25;
   const base = Number.isFinite(text.fontSize) ? text.fontSize : 48;
 
-  const plan = (target: number): LayoutPlan => {
+  const plan = (target: number, mode: BreakMode): LayoutPlan => {
     const segments = buildStyleSegments(text, base, target);
     const apply = createStyleApplier(applyStyle);
-    return { segments, spans: breakLines(content, text.boxWidth, createSpanMeasure(content, segments, measure, apply)) };
+    return { segments, spans: breakLines(content, text.boxWidth, createSpanMeasure(content, segments, measure, apply), mode) };
   };
 
   let effectiveFontSize = base;
-  let current = plan(base);
+  // The fit search reads the source wrapper, exactly as `resolveTextLayout` did
+  // before CS3a. Measuring it with the paint wrapper instead changes the chosen
+  // size on any layer holding a word wider than its box.
+  let current = plan(base, 'source');
 
   if (text.overflow === 'auto-fit' && text.boxWidth && text.boxHeight) {
     let low = 6;
@@ -522,7 +633,7 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     while (low <= high) {
       const candidate = Math.floor((low + high) / 2);
 
-      if (planHeight(plan(candidate), candidate, lineHeightMultiplier) <= text.boxHeight) {
+      if (planHeight(plan(candidate, 'source'), candidate, lineHeightMultiplier) <= text.boxHeight) {
         best = candidate;
         low = candidate + 1;
       } else {
@@ -531,12 +642,13 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     }
 
     effectiveFontSize = best;
-    current = plan(best);
+    current = plan(best, 'source');
   }
 
   const lineHeight = effectiveFontSize * lineHeightMultiplier;
   const apply = createStyleApplier(applyStyle);
-  const measured = current.spans.map((span) => buildLine(content, span, current.segments, measure, apply, lineHeightMultiplier));
+  const painted = plan(effectiveFontSize, 'paint');
+  const measured = painted.spans.map((span) => buildLine(content, span, painted.segments, measure, apply, lineHeightMultiplier));
   // A stack whose lines all advance by the document line height keeps the exact
   // `index * lineHeight` arithmetic rather than a running sum, so no accumulated
   // rounding can move a single-style layer's baselines.
@@ -550,7 +662,9 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     top = lineTop + line.height;
   }
 
-  let maxLines = editingLines.length;
+  // `lines.length`, not `editingLines.length`: the pre-CS3a expression counted
+  // the source wrapper's lines here too.
+  let maxLines = current.spans.length;
 
   if (text.boxHeight && text.overflow !== 'visible') {
     if (uniformHeights) {
@@ -573,22 +687,21 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     anchorY: text.y,
     clipped: Boolean(text.boxWidth && text.boxHeight && text.overflow !== 'visible'),
     editingLines,
+    uniform: editingLines.every((line) => line.uniform),
   };
 }
 
 /**
- * Shared layout contract for raster rendering and all editable handoffs.
+ * The canonical source-indexed layout; eager because raster pixels require it too.
  *
- * `lines` are the source slices of the same wrapped spans the renderer paints —
- * separators included, as before — so CSS/SVG handoff and the raster can no
- * longer disagree about where a line broke.
+ * This is the single entry point. The pre-CS3a module also exported
+ * `resolveTextLayout` (the same object without `editingLines`) and
+ * `wrapTextLines` (`TextLayout.lines` as plain strings); both lost their last
+ * production consumer when the CSS/SVG handoff moved to fragments, and
+ * `src/lib/text.ts` sits on the install path, so they were removed rather than
+ * shipped for tests to call. `text.legacyParity.test.ts` reaches the same values
+ * through `lines` and through this object minus its two new keys.
  */
-export function resolveTextLayout(text: TextContent, measure: TextMeasure, applyStyle?: TextStyleApplier): TextLayout {
-  const { editingLines: _editingLines, ...layout } = computeLayout(text, measure, applyStyle);
-  return layout;
-}
-
-/** The canonical source-indexed layout; eager because raster pixels require it too. */
 export function resolveTextEditingLayout(text: TextContent, measure: TextMeasure, applyStyle?: TextStyleApplier): TextEditingLayout {
   return computeLayout(text, measure, applyStyle);
 }
@@ -632,10 +745,36 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = text.align;
 
+  // Applying a style costs a font reparse, and `applyStyle` is called once per
+  // measured span *and* once per painted fragment. Memoizing by the strings
+  // actually assigned keeps a single-style layer at one assignment, as the
+  // pre-CS3a renderer had — and keeps `fontStretch` from re-emitting its
+  // console warning once per fragment.
+  //
+  // That warning is real and pre-existing: `CanvasFontStretch` is a keyword
+  // enum (`condensed`, `expanded`, …), so a percentage string is rejected and
+  // ignored. Per-run `fontStretch` therefore reaches the CSS/SVG handoff, where
+  // `font-stretch: 87%` is valid, but not the raster — exactly as it did at
+  // layer level before CS3a. Mapping percentages onto the nearest keyword would
+  // change the pixels of every existing stretched layer, so it is a CS3b
+  // decision, not a silent one taken here.
+  let lastFont = '';
+  let lastStretch = '';
   const applyStyle: TextStyleApplier = (style) => {
-    ctx.font = fragmentFontShorthand(style);
+    const font = fragmentFontShorthand(style);
+
+    if (font !== lastFont) {
+      lastFont = font;
+      ctx.font = font;
+    }
+
     if ('fontStretch' in ctx) {
-      (ctx as unknown as { fontStretch: string }).fontStretch = style.fontStretch.toString() + '%';
+      const stretch = style.fontStretch.toString() + '%';
+
+      if (stretch !== lastStretch) {
+        lastStretch = stretch;
+        (ctx as unknown as { fontStretch: string }).fontStretch = stretch;
+      }
     }
   };
 
@@ -649,7 +788,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   const layout = resolveTextEditingLayout(text, ctx, applyStyle);
 
   for (const line of layout.editingLines.slice(0, layout.maxLines)) {
-    if (line.uniform) {
+    if (layout.uniform) {
       // The pre-CS3a path, unchanged: one font, one fill, `textBaseline = 'top'`
       // and the anchor advanced by whole line heights. A layer with no runs can
       // only ever take this branch, which is what makes the migration contract
@@ -682,18 +821,6 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
 
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   return new Uint8Array(data.buffer.slice(0));
-}
-
-/**
- * Greedy, whitespace-preserving word wrapping as plain strings.
- *
- * Retained as the single-style measurement surface — it is the shape the wrap
- * tests pin — but it is no longer a second implementation: it delegates to the
- * one breaker and slices the source, separators included.
- */
-export function wrapTextLines(ctx: TextMeasure, content: string, boxWidth: number | undefined, letterSpacing: number): string[] {
-  return breakLines(content, boxWidth, (start, end) => measureTextLine(ctx, content.slice(start, end), letterSpacing))
-    .map((span) => content.slice(span.start, span.end));
 }
 
 export function measureTextLine(ctx: TextMeasure, line: string, letterSpacing: number): number {

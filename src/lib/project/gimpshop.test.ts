@@ -1510,15 +1510,30 @@ describe('rich text runs in .gimpshop archives', () => {
     return manifest;
   }
 
-  it('re-saves a single-style document to a manifest identical modulo savedAt', async () => {
-    const opened = await reopenedManifest(await textArchive(LEGACY_TEXT));
+  it('re-saves a single-style document to a manifest identical to the original modulo savedAt', async () => {
+    // The clause is "byte-identical **to the original** modulo savedAt", so the
+    // original is what gets compared: a hand-authored legacy archive, opened and
+    // written straight back out.
+    const original = await textArchive(LEGACY_TEXT);
+    const before = manifestOf(original);
+    delete (before as { savedAt?: unknown }).savedAt;
+    const after = await reopenedManifest(original);
+
+    // Deep equality, not string equality: `parseTextContent` rebuilds
+    // `TextContent` in its own key order, so the JSON bytes legitimately
+    // reorder. Every value, every key, and the absence of `runs` must survive.
+    expect(after).toEqual(before);
+    expect(before.version).toBe(2);
+    expect(after.version).toBe(2);
+    expect(JSON.stringify(after)).not.toContain('"runs"');
+
+    // And the writer is a fixed point from the second generation on, so key
+    // order stops moving too.
     const reopened = await reopenedManifest(await archiveDocument(
-      (await parseGimpshopProject(projectFile(await textArchive(LEGACY_TEXT)))).document,
+      (await parseGimpshopProject(projectFile(original))).document,
     ));
 
-    expect(JSON.stringify(reopened)).toBe(JSON.stringify(opened));
-    expect(opened.version).toBe(2);
-    expect(JSON.stringify(opened)).not.toContain('"runs"');
+    expect(JSON.stringify(reopened)).toBe(JSON.stringify(after));
   });
 
   it('parses a hand-authored version-1 and version-2 archive to a run-free TextContent', async () => {
@@ -1564,6 +1579,35 @@ describe('rich text runs in .gimpshop archives', () => {
 
     await expect(parseGimpshopProject(projectFile(archive)))
       .rejects.toThrow(/newer build of GIMPshop Web.*reload/is);
+  });
+
+  it('tells a corrupt or foreign manifest a different story than a forward-version one', async () => {
+    for (const version of [0, -1, 1.5, 'two']) {
+      const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+        (manifest as unknown as Record<string, unknown>).version = version;
+      });
+
+      // "Reload to update" is the wrong remedy for a file that never declared a
+      // readable version in the first place; it sends the user to fix the wrong
+      // thing.
+      await expect(parseGimpshopProject(projectFile(archive)))
+        .rejects.toThrow(/may be corrupt or not a GIMPshop project/i);
+    }
+  });
+
+  it('reads runs out of a version-2 archive rather than gating on the version number', async () => {
+    // The conditional bump is a writer rule, not a reader invariant. IndexedDB
+    // carries `Document` with no manifest and no version, so a pre-CS3a build
+    // can pull a run-styled document out of recovery and write it into a V2
+    // archive. Dropping the runs because the number says 2 would be exactly the
+    // silent loss the bump exists to prevent.
+    const archive = rewriteProjectArchive(await textArchive({ ...LEGACY_TEXT, runs: HEADLINE_RUNS }), (manifest) => {
+      manifest.version = 2;
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.manifest.version).toBe(2);
+    expect(parsed.document.layers[0]!.text!.runs).toEqual(HEADLINE_RUNS);
   });
 
   it('normalizes malformed runs rather than dropping the text sidecar', async () => {
