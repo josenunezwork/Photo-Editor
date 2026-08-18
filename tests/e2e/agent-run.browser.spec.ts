@@ -4698,6 +4698,10 @@ test("rides rejected-proposal feedback on the next turn request and refuses feed
     exact: true,
     name: "Interactive Agent Run",
   });
+  // Opened on quiet ground, before the run starts. The feedback-turn line below is
+  // history, and the workspace WATCH region shows only the CURRENT status, so by the
+  // time the next proposal arrives that sentence survives only in the portaled ledger.
+  const ledger = await openAgentRunLedger(page);
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill(
@@ -4733,7 +4737,7 @@ test("rides rejected-proposal feedback on the next turn request and refuses feed
   await conversation
     .getByRole("button", { name: "Send Feedback & Continue" })
     .click();
-  await expect(workspace).toContainText(
+  await expect(ledger).toContainText(
     "Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.",
   );
   await expect(
