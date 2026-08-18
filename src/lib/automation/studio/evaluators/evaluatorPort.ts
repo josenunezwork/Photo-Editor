@@ -163,24 +163,34 @@ export const DESIGN_METRIC_UNIT_LEGEND_V1: Readonly<Record<DesignMetricUnitV1, s
 });
 
 /**
- * Why each declared evaluator id has no implementation yet. DT0 ships the port
- * with an empty implementation set on purpose: the ids are pinned so the lanes
- * agree on vocabulary, and this table is what keeps "declared but missing" an
- * explicit, reviewable fact instead of a silent gap. DT3 empties it.
+ * The evaluator ids that still have no implementation, and why.
+ *
+ * DT0 shipped this as a full `Record<DesignEvaluatorIdV1, string>` because
+ * nothing was implemented yet. DT3 narrowed it to an exact record over the ids
+ * that are STILL pending.
+ *
+ * What that narrowing does and does not buy, stated precisely — an earlier
+ * version of this comment claimed the compiler catches both directions, and it
+ * does not:
+ *
+ *   - Deleting an entry here without registering the evaluator is caught by the
+ *     COMPILER, because `DesignPendingEvaluatorIdV1` no longer covers the
+ *     record's keys.
+ *   - Registering an evaluator while leaving its excuse on the page compiles
+ *     cleanly. Nothing types the registry against this table. It is caught at
+ *     RUN TIME by the parity assertion in `designEvaluation.test.ts`, which
+ *     requires `registry.pending` to equal this table's keys exactly.
+ *
+ * Both directions are covered; only one of them is covered by the type system.
+ * Saying otherwise would leave a reader trusting a guarantee that is not there.
  */
-export const DESIGN_EVALUATOR_PENDING_REASONS_V1: Readonly<Record<DesignEvaluatorIdV1, string>> = Object.freeze({
-  contrast: 'DT3: WCAG + APCA against the rendered background sample.',
-  typography: 'DT3: needs the DT1 renderer to report measured line boxes.',
-  'layout-alignment': 'DT3: edge clustering over spec frames.',
-  'spacing-rhythm': 'DT3: gap variance over spec frames.',
-  'grid-conformance': 'DT3: requires spec.grid, shipped in DT0.',
-  'safe-area': 'DT3: replaces the hard-coded 5% inset check.',
-  'brand-palette': 'DT3: CIEDE2000 against BrandKitFactsV1, wired by DT4.',
-  hierarchy: 'DT3: size ratios and reading order vs rationale.hierarchy.',
-  'image-subject-conflict': 'DT3: reuses the shipped local segmentation model.',
-  'small-size-legibility': 'DT3: re-render at 25% and 12.5% and measure stroke survival.',
-  'colour-vision': 'DT3: simulated deuter/prot/tritan deltas.',
-  'copy-fit': 'DT3: needs the DT1 renderer overflow state.',
+export type DesignPendingEvaluatorIdV1 = 'typography' | 'copy-fit';
+
+export const DESIGN_EVALUATOR_PENDING_REASONS_V1: Readonly<Record<DesignPendingEvaluatorIdV1, string>> = Object.freeze({
+  typography: 'DT1 record: measured line boxes (line count, rag, widows) come from the V2 renderer;'
+    + ' synthesising them from maxLines would be a guess wearing a number.',
+  'copy-fit': 'DT1 record: overflow is a rendered state, not a spec field. The V2 renderer reports it'
+    + ' as a measurable outcome instead of silently auto-fitting, and copy-fit reads that.',
 });
 
 export interface DesignEvaluatorRegistryV1 {
@@ -260,5 +270,8 @@ export function createDesignEvaluatorRegistryV1(
   });
 }
 
-/** DT0 ships no implementations; DT3 replaces this with the real set. */
-export const DESIGN_EVALUATORS_V1: readonly DesignEvaluatorRegistrationV1[] = Object.freeze([]);
+// The registry of shipped implementations lives in `./designEvaluation`, not
+// here. This module is the contract the other Designer Team lanes import; the
+// implementations import it back, and holding the array here would close that
+// loop into a module-evaluation cycle whose failure mode is a silently
+// `undefined` registry rather than a build error.

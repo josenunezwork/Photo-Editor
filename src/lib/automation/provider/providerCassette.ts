@@ -1,6 +1,6 @@
 /**
- * Recorded provider exchanges ("cassettes") for replaying Gemini canaries with
- * zero network access.
+ * Recorded provider exchanges ("cassettes") for replaying provider canaries and
+ * suites with zero network access.
  *
  * The recording seam is the transport's injectable `fetcher`, not its
  * responder, so a replay re-runs the *whole* normalizer — part shapes, finish
@@ -9,22 +9,33 @@
  * response would prove almost nothing.
  *
  * What a cassette is NOT: it is not authentication, and a matching digest does
- * not prove a byte came from Google. Like the house's FNV fingerprints, the
+ * not prove a byte came from a vendor. Like the house's FNV fingerprints, the
  * digest is a deterministic accidental-change check — it catches hand edits and
  * drift. Replay proves only that the parser still accepts the recorded shape.
  *
  * Redaction is structural rather than best-effort: request headers are never
- * accepted by this module at all, so the `x-goog-api-key` header that carries
- * the credential (`geminiNodeTransport.ts:747`, :1055 — it is never a query
- * parameter) has no path onto disk. The sentinel scan below is a second line of
- * defense against a key that reached a body some other way, not the first.
+ * accepted by this module at all, so the header that carries each vendor's
+ * credential (`x-goog-api-key` for Gemini — `geminiNodeTransport.ts:747`, :1055;
+ * `x-api-key` for Anthropic; `Authorization` for OpenAI — none of which is ever
+ * a query parameter) has no path onto disk. The sentinel scan below is a second
+ * line of defense against a key that reached a body some other way, not the
+ * first.
  */
 import { sha256Text, type Sha256Hex } from '../core/digest';
 
 export const PROVIDER_CASSETTE_VERSION = 'provider-cassette-v1' as const;
 
-/** The two Gemini transports the canaries exercise. Closed on purpose. */
-export const PROVIDER_CASSETTE_TRANSPORTS_V1 = ['generate-content', 'interactions'] as const;
+/**
+ * The transports a cassette may describe, one per vendor endpoint the local
+ * runners actually call. Closed on purpose: a cassette for a transport this
+ * module does not understand could not be replayed through the right
+ * normalizer, so an unknown path refuses rather than being recorded as
+ * "something". DT5 added the Anthropic Messages and OpenAI Responses arms so a
+ * cross-vendor suite never needs the network.
+ */
+export const PROVIDER_CASSETTE_TRANSPORTS_V1 = [
+  'generate-content', 'interactions', 'messages', 'openai-responses',
+] as const;
 export type ProviderCassetteTransportV1 = (typeof PROVIDER_CASSETTE_TRANSPORTS_V1)[number];
 
 export const PROVIDER_CASSETTE_REFUSALS_V1 = [
@@ -69,14 +80,37 @@ export const PROVIDER_CASSETTE_MAX_REQUEST_BYTES = 512 * 1024;
 export const PROVIDER_CASSETTE_MAX_RESPONSE_BYTES = 512 * 1024;
 
 /**
- * Google API keys are `AIza` + 35 URL-safe characters. The header name is also
- * treated as a sentinel: if either ever appears in a body, that body is refused
- * outright rather than scrubbed, because a scrub that silently succeeds is
- * indistinguishable from one that silently missed a second copy.
+ * Vendor key shapes and the header names that carry them. If either ever
+ * appears in a body, that body is refused outright rather than scrubbed,
+ * because a scrub that silently succeeds is indistinguishable from one that
+ * silently missed a second copy.
+ *
+ * Google API keys are `AIza` + 35 URL-safe characters; Anthropic keys are
+ * `sk-ant-…`; OpenAI keys are `sk-…`.
+ *
+ * The `sk-` shapes need two guards, and the second one was learned the hard way.
+ * A naive /sk-[0-9A-Za-z_-]{20,}/ also matches ordinary hyphenated English,
+ * because `-` is in its own character class: "risk-based-approach-for-the-brand"
+ * contains `sk-` followed by twenty-odd word and hyphen characters. That is not
+ * a hypothetical body — a design brief is exactly the kind of text that says
+ * "risk-averse" — and refusing to record it would be a real regression on the
+ * pre-existing recording path. So:
+ *
+ *   1. The `sk` must start a token (`^` or a non-word, non-hyphen character
+ *      before it), which alone kills every `…sk-` buried inside a word.
+ *   2. The tail must contain an unbroken run of 16+ alphanumerics. Real keys
+ *      are long base64url blobs and always have one; prose, which breaks every
+ *      few characters on a hyphen or a space, never does.
+ *
+ * Guard 2 also subsumes the old base64 argument: an inline image's alphabet
+ * cannot produce the literal hyphen after `sk` in the first place.
  */
 const CREDENTIAL_SENTINELS: readonly RegExp[] = Object.freeze([
   /AIza[0-9A-Za-z_-]{35}/u,
+  /(?:^|[^0-9A-Za-z_-])sk-ant-[0-9A-Za-z_-]*[0-9A-Za-z]{16,}/u,
+  /(?:^|[^0-9A-Za-z_-])sk-[0-9A-Za-z_-]*[0-9A-Za-z]{16,}/u,
   /x-goog-api-key/iu,
+  /x-api-key/iu,
 ]);
 
 export interface ProviderCassetteV1 {
@@ -135,6 +169,8 @@ function assertWithinCap(body: string, maxBytes: number): void {
 export function cassetteTransportForPath(path: string): ProviderCassetteTransportV1 {
   if (/\/models\/[^/]+:generateContent$/u.test(path)) return 'generate-content';
   if (/\/interactions$/u.test(path)) return 'interactions';
+  if (/^\/v1\/messages$/u.test(path)) return 'messages';
+  if (/^\/v1\/responses$/u.test(path)) return 'openai-responses';
   throw new ProviderCassetteError('cassette-unsupported-transport');
 }
 

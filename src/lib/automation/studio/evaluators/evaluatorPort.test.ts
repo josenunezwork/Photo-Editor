@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DESIGN_EVALUATORS_V1, DESIGN_EVALUATOR_IDS_V1, DESIGN_EVALUATOR_PENDING_REASONS_V1,
+  DESIGN_EVALUATOR_IDS_V1, DESIGN_EVALUATOR_PENDING_REASONS_V1,
   DESIGN_FINDING_SEVERITIES_V1, DESIGN_METRIC_IDS_V1, DESIGN_METRIC_UNITS_V1,
   DESIGN_METRIC_UNIT_LEGEND_V1, createDesignEvaluatorRegistryV1, createDesignFindingV1,
   type DesignEvaluatorInputV1, type DesignFindingV1,
@@ -44,14 +44,11 @@ describe('createDesignFindingV1', () => {
 });
 
 describe('createDesignEvaluatorRegistryV1', () => {
-  it('ships empty in DT0 with every declared id pending and explained', () => {
-    const registry = createDesignEvaluatorRegistryV1(DESIGN_EVALUATORS_V1);
+  it('reports every declared id as pending when nothing is registered', () => {
+    const registry = createDesignEvaluatorRegistryV1([]);
     expect(registry.registered).toHaveLength(0);
     expect(registry.pending).toEqual(DESIGN_EVALUATOR_IDS_V1);
     expect(registry.run(input)).toHaveLength(0);
-    for (const id of DESIGN_EVALUATOR_IDS_V1) {
-      expect(DESIGN_EVALUATOR_PENDING_REASONS_V1[id]).toMatch(/\S/u);
-    }
   });
 
   it('runs registered evaluators in canonical id order', () => {
@@ -119,8 +116,13 @@ describe('closed vocabularies', () => {
     expect(new Set(DESIGN_FINDING_SEVERITIES_V1).size).toBe(DESIGN_FINDING_SEVERITIES_V1.length);
   });
 
-  it('has a pending reason for exactly the declared evaluator ids', () => {
-    expect(Object.keys(DESIGN_EVALUATOR_PENDING_REASONS_V1).sort())
-      .toEqual([...DESIGN_EVALUATOR_IDS_V1].sort());
+  // The full pending/registered parity assertion lives in designEvaluation.test.ts,
+  // where the shipped registry is in scope. What the port owes on its own is that
+  // every id it still excuses is an id it actually declares.
+  it('excuses only ids it declares, with a non-empty reason', () => {
+    for (const [id, reason] of Object.entries(DESIGN_EVALUATOR_PENDING_REASONS_V1)) {
+      expect(DESIGN_EVALUATOR_IDS_V1).toContain(id);
+      expect(reason).toMatch(/\S/u);
+    }
   });
 });
