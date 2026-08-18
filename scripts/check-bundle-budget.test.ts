@@ -387,7 +387,8 @@ describe('evaluateBundleBudget', () => {
 
   it('keeps the shipped boot-set guard covering the IMP19 Lane F evictions', () => {
     // The twelve menuBarDialogs members (ColorRangeDialog first — IMP17
-    // A-8a), the two on-demand export codecs, and the lazy-chunk preload ban.
+    // A-8a), the two on-demand export codecs, the CS3a-1 whole-layer filter
+    // registry, and the lazy-chunk preload ban.
     expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([
       'src/ui/canvas/NotificationCenter.',
       'src/ui/dialogs/ColorRangeDialog.',
@@ -405,6 +406,7 @@ describe('evaluateBundleBudget', () => {
       'src/lib/export/bmp.',
       'src/lib/export/tiff.',
       'src/lib/export/tiff16.',
+      'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
     ]);
     expect([...BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES]).toEqual([
       'icons-lazy', 'radix-lazy', 'raw-wasm', 'litert-wasm', 'agent-lazy', 'lut-lazy', 'provenance-lazy',

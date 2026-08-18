@@ -3,7 +3,7 @@ import { resampleBilinear, type CarveImage } from '@/lib/seamCarving';
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
-import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
+import type { WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
 import { WHOLE_LAYER_FILTER_PARAMS } from './wholeLayerFilterParams';
 
 type RunWholeLayerPixelOp = (
@@ -13,7 +13,20 @@ type RunWholeLayerPixelOp = (
   options?: CanvasMutationOptions,
 ) => Promise<CanvasActionOutcome>;
 
-type WholeLayerFilterMethod = keyof typeof WHOLE_LAYER_FILTERS;
+/**
+ * The 22 method names, taken from the registry's *type* via a type-only `import()`.
+ *
+ * `WHOLE_LAYER_FILTERS` carries 22 whole-layer CPU implementations (CLAHE, non-local means, SLIC,
+ * low-poly, …) that nothing needs before first paint, so its value is loaded on first use — see
+ * `createWholeLayerFilterActions`. A `typeof import(...)` type is erased entirely by the compiler,
+ * so this keeps the exact key union — and therefore the exact `WholeLayerFilterActions` shape the
+ * agent gateway is structurally assigned to — with no runtime edge to the pixel math.
+ *
+ * The runtime key list comes from the already-eager `WHOLE_LAYER_FILTER_PARAMS`, whose keys are
+ * asserted identical to the registry's in both directions by `wholeLayerFilterParams.test.ts`
+ * and again by `wholeLayerFilterActions.test.ts`.
+ */
+type WholeLayerFilterMethod = keyof (typeof import('./wholeLayerFilterRegistry'))['WHOLE_LAYER_FILTERS'];
 
 export type WholeLayerFilterActions = {
   /**
@@ -91,16 +104,37 @@ export function applyWholeLayerFilter(
  * runner. Keeping this table-shaped means adding a filter cannot grow another
  * bespoke CanvasView callback and its dependency-array entry.
  */
+let filterRegistry: Promise<typeof import('./wholeLayerFilterRegistry')> | null = null;
+
+/**
+ * First-use loader for the 22 whole-layer CPU filters.
+ *
+ * The chunk lives under `dist/assets/`, so it is install-precached and works offline on a cold
+ * first open — this defers *when* the bytes are parsed, not *whether* they are shipped. The
+ * promise is memoized so the second filter in a batch recipe does not re-enter the module map.
+ */
+function loadWholeLayerFilters(): Promise<typeof import('./wholeLayerFilterRegistry')> {
+  filterRegistry ??= import('./wholeLayerFilterRegistry');
+  return filterRegistry;
+}
+
 export function createWholeLayerFilterActions(run: RunWholeLayerPixelOp): WholeLayerFilterActions {
   return Object.fromEntries(
-    Object.entries(WHOLE_LAYER_FILTERS).map(([method, spec]) => [
+    (Object.keys(WHOLE_LAYER_FILTER_PARAMS) as WholeLayerFilterMethod[]).map((method) => [
       method,
-      (options?: CanvasMutationOptions, params?: EditorCommandParameters) => run(
-        spec,
-        method as WholeLayerFilterMethod,
-        params ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {},
-        options,
-      ),
+      // The await lands BEFORE `run`, never inside it: the runner's transaction contract
+      // (readback → process → checked snapshots → history witness) still admits no interleaved
+      // event, and the mutation-authority assertions it performs now run strictly closer to the
+      // mutation than they did when the registry was eager.
+      async (options?: CanvasMutationOptions, params?: EditorCommandParameters) => {
+        const { WHOLE_LAYER_FILTERS } = await loadWholeLayerFilters();
+        return run(
+          WHOLE_LAYER_FILTERS[method],
+          method,
+          params ?? WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {},
+          options,
+        );
+      },
     ]),
   ) as WholeLayerFilterActions;
 }

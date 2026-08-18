@@ -184,6 +184,15 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // 16-bit, so the module is fenced out of the entry chunk by prefix, following
   // the exposureFusion/captureMetadata precedent.
   'src/lib/export/tiff16.',
+  // CS3a-1 bundle repair: the 22 whole-layer CPU filters (CLAHE, non-local
+  // means, SLIC, low-poly, anisotropic Kuwahara, …) moved behind the first-use
+  // `await import()` in wholeLayerFilterActions.ts. The registry is the single
+  // door to all 21 exclusively-owned filter modules, so banning it here is what
+  // keeps the eviction from being silently undone: CanvasView still imports the
+  // module for `WholeLayerFilterSpec`, and turning that `import type` into a
+  // value import would put 11.99 kB gzip of pixel math back into every cold
+  // boot while staying well under the byte fences.
+  'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
   // A cold shell with no notifications must not fetch the notification UI.
   // Its first-use gate is the active/history predicate in CanvasView.
   'src/ui/canvas/NotificationCenter.',
@@ -223,6 +232,15 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // IMP19 Lane B (orchestrator graft at merge, per Lane F's reserved slot
   // above): the 16-bit TIFF module is lazy-only in the boot set too.
   'src/lib/export/tiff16.',
+  // CS3a-1 bundle repair: the 22 whole-layer CPU filters (CLAHE, non-local
+  // means, SLIC, low-poly, anisotropic Kuwahara, …) moved behind the first-use
+  // `await import()` in wholeLayerFilterActions.ts. The registry is the single
+  // door to all 21 exclusively-owned filter modules, so banning it here is what
+  // keeps the eviction from being silently undone: CanvasView still imports the
+  // module for `WholeLayerFilterSpec`, and turning that `import type` into a
+  // value import would put 11.99 kB gzip of pixel math back into every cold
+  // boot while staying well under the byte fences.
+  'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
 ] as const;
 
 // IMP19 Lane F (F4) — the mechanical form of the reachability policy's

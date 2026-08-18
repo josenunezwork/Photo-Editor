@@ -53,6 +53,22 @@ describe('createWholeLayerFilterActions', () => {
     );
   });
 
+  it('exposes the complete method set synchronously, before the lazy registry resolves', () => {
+    // The registry is now loaded on first use, so the key set can no longer come
+    // from it. It is derived from the already-eager params table instead, and
+    // this is the property that keeps the derivation safe: the map is
+    // structurally assigned to `AgentCanvasGatewayCommands` and its ids are
+    // pinned in the editor command catalogue, so a key that only appears after
+    // an await would break the gateway and every saved recipe.
+    const actions = createWholeLayerFilterActions(vi.fn());
+
+    expect(Object.keys(actions)).toEqual(Object.keys(WHOLE_LAYER_FILTER_PARAMS));
+    expect(Object.keys(actions)).toEqual(Object.keys(WHOLE_LAYER_FILTERS));
+    for (const method of Object.keys(actions)) {
+      expect(typeof actions[method as keyof typeof actions]).toBe('function');
+    }
+  });
+
   it('forwards the caller mutation options unchanged', async () => {
     const run = vi.fn().mockResolvedValue({ documentRevisionAfter: 2, documentRevisionBefore: 1, sideEffect: 'document', status: 'applied' });
     const actions = createWholeLayerFilterActions(run);

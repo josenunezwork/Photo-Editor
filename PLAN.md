@@ -7764,3 +7764,103 @@ because the peer's `b27d39d` tightened the fences (non-Agent on-demand 320 → 2
 
 **Quality claim:** none. The evidence ladder proves contracts, bounds, and refusals. It does not
 prove taste, brand fidelity, or client readiness, and no blinded professional review has been run.
+
+---
+
+## CS3a-1 bundle repair — two red lines, no budget constant touched ✅
+
+CS3a-1 (rich text runs) landed with the bundle gate red on **two** lines, not one:
+boot **520.10/520** (+0.10) and install-precached **1117.96/1115** (+2.96). The second one
+matters more than its size suggests, because `main` was already at **1114.62/1115** — 0.38 kB
+of headroom, 0.03% — so precache was going to trip on whatever landed next. Rich text runs
+were the occasion, not the cause: their +3.34 kB is live, reachable feature code across
+`Layer.ts`, `text.ts`, the three persistence surfaces, and the PSD text-run mapping.
+
+**No constant in `scripts/check-bundle-budget.ts` was changed.** The only edits to that file
+*tighten* it (one new forbidden prefix).
+
+### Why splitting alone could not fix it
+
+Install-precache sums all of `dist/assets`, so relocating a module is a no-op there and the
+per-chunk framing penalty is *positive* — measured at +0.79 kB for the boot fix below. The
+lever had to be **fewer bytes or fewer chunks**, not a different arrangement of the same ones.
+Three things were ruled out by measurement, not assumption:
+
+- **Duplication: none.** All 74 emitted chunks attributed; zero modules present in two chunks.
+- **Dead code: none.** A no-non-test-importer scan found 37 candidate modules; every one is
+  already tree-shaken out of the shipped graph. Rollup had left nothing behind.
+- **A source-level reachability audit** (import graph from `main.tsx`, stopping at every
+  reviewed on-demand root) found exactly **one** precached module unreachable from the eager
+  graph — the 117 B `.tflite` URL shim, deliberately left alone rather than edit a review
+  allowlist for 117 bytes.
+
+### What actually moved
+
+| Change | Boot | Precache |
+| --- | --- | --- |
+| Whole-layer filter registry behind first use | **−11.99 kB** | +0.79 kB |
+| Creative Studio leak → `creative-studio-lazy` | — | **−2.51 kB** |
+| One first-use chunk for the CPU pixel-math family | — | **−0.38 kB** |
+| One first-use chunk for the ICC-tagged flat-export writers | — | **−0.90 kB** |
+
+1. **`WHOLE_LAYER_FILTERS` is loaded on first use.** The 22 CPU filters (CLAHE, non-local
+   means, SLIC, low-poly, anisotropic Kuwahara, …) are pure pixel functions reachable only from
+   a menu command, and 21 of them had exactly one importer tree-wide. The action factory now
+   derives its key list from the already-eager `WHOLE_LAYER_FILTER_PARAMS` and awaits the
+   registry inside each method, so the **public shape is unchanged**: all 22 keys are present
+   synchronously, every method already returned `Promise<CanvasActionOutcome>`, and the
+   `AgentCanvasGatewayCommands` assignment, the pinned command ids, and saved recipes are
+   byte-identical. The exact key union is still the registry's, via a fully-erased
+   `typeof import(...)` type. `medianCut` and `seamCarving` stay eager (second importers).
+2. **Three Creative Studio modules were being install-precached by accident.** `layoutProjection`,
+   `preparationLimits`, and `candidates/distinctness` are reachable *only* from
+   `compiler.ts` / `prepareCandidate.ts` / `creativeCouncil.ts`, all of which live in the reviewed
+   `creative-studio-artifacts` root — but because that list is exact-path and these three were
+   never named, Rollup gave them their own chunk under `dist/assets/`. Every visitor downloaded
+   2.51 kB of Studio scoring at install for a surface that is explicit first-use work by design.
+   This is precisely the "newly-deferred sibling silently minting a precached chunk" failure the
+   list's own comment warns about.
+3. **Two over-split families were consolidated.** Layer > Merge's `exposureFusion` /
+   `focusStack` / `imagePyramid` are awaited from the two arms of the *same ternary* and share
+   the same pyramid — one user action paying three chunk framings. The ICC-tagged flat-export
+   writers (`tiff`, `tiff16`, `srgbProfile`) are the same story: `tiff16` statically imports
+   `tiff`, and `encode.ts` awaits the writer and the profile back to back. Both are now one
+   chunk each. This is the sanctioned inverse of the gate's own note that each new chunk costs
+   ~0.34 kB; both stay under `dist/assets/`, so every one of these commands still works offline
+   on a cold first open.
+
+### Guarding it
+
+`src/ui/canvas/pixelOps/wholeLayerFilterRegistry.` was added to **both** the entry- and
+boot-forbidden source prefixes. Byte budgets cannot see one careless static import re-pinning the
+family, and `CanvasView` already imports the module for its type — turning that `import type` into
+a value import would put 11.99 kB back into every cold boot while staying under every fence.
+
+`tests/e2e/whole-layer-filters.editor-canary.spec.ts` proves the boundary in both directions in a
+real browser: an editor boot with a document open **never requests** the registry, and invoking
+`editor.image.equalize` fetches it, completes, and advances the document revision with no console
+error. (Requests are read from Playwright's request event, not `performance.getEntriesByType` —
+the Resource Timing buffer caps at 250 entries and a dev boot blows past it.)
+
+### Result
+
+| Budget | Before (CS3a-1) | After | Fence |
+| --- | --- | --- | --- |
+| entry | 304.82 | **292.83** | 340 |
+| boot | 520.10 🔴 | **508.03** | 520 |
+| install-precached | 1117.96 🔴 | **1114.52** | 1115 |
+| on-demand Agent Run | 246.87 | **246.87** | 300 |
+| non-Agent on-demand | 208.74 | **210.90** | 220 |
+
+**Gates:** `tsc --noEmit` clean · Vitest **9496 passed / 3 skipped across 749 files** · bundle
+**GREEN** on all five JS fences plus WASM, install-precache membership, and the shape guard ·
+`docs:check` · `ui:contract:check` · `agent:parity:check` (416 decisions) ·
+`automation:check` · Playwright **chromium-desktop 103/103**.
+
+**Open, and the owner should see it:** precache is green by **0.48 kB**. Boot now carries
+11.97 kB of real headroom, but the install fence does not, and CS3a-2 / CS4b / CS5 will each hit
+it on the day they land. Nothing at the 3 kB scale remains that is not a product decision the
+codebase has already flagged as ADR-gated — the Automation panel's precached lazy graph
+(~312 kB, ~27% of the fence, named in the gate's own comment) and `photoshop-vendor` (88.38 kB,
+whose deferral means PSD open stops working offline before first use). Both trade an offline
+promise for kilobytes. That trade wants an ADR, not another eviction.

@@ -273,6 +273,65 @@ export default defineConfig(({ command }) => {
           // is optional, so this exact module gets a stable first-use root.
           if (id.endsWith('/src/ui/panels/properties/lutImport.ts') || id.endsWith('/src/lib/lutCube.ts')) return 'lut-picker';
           if (id.endsWith('/src/ui/canvas/PerfHud.tsx')) return 'performance-hud';
+          // The ICC-tagged flat-export writers are one first-use unit.
+          // `srgbProfile.ts` exists only to tag these writers' output (its own
+          // header names TIFF tag 34675 and PDF `/ICCBased`), `tiff16.ts`
+          // statically imports `tiff.ts`, and `encode.ts` awaits the writer and
+          // then the profile back to back for a single export. Rollup was
+          // emitting four install-precached chunks for that one action.
+          if (
+            id.endsWith('/src/lib/export/srgbProfile.ts')
+            || id.endsWith('/src/lib/export/tiff.ts')
+            || id.endsWith('/src/lib/export/tiff16.ts')
+          ) return 'flat-export-writers';
+          // ONE first-use chunk for the heavy CPU pixel algorithms.
+          //
+          // Every module below is a pure pixel function reachable only after a
+          // person (or a recipe) picks a menu command: the 22 whole-layer
+          // filters behind Image/Filters, and Layer > Merge's two float-pyramid
+          // modes. None of it runs before first paint, and none of it is needed
+          // to open a document.
+          //
+          // It is one chunk rather than several because Rollup was otherwise
+          // splitting this single class across four install-precached chunks —
+          // exposureFusion (0.43 kB) and focusStack (0.48 kB) are awaited from
+          // the two arms of the SAME ternary at CanvasView's merge call site and
+          // both import the shared pyramid (1.92 kB), so three chunk framings
+          // were being paid for bytes that are never loaded apart. The list is
+          // exact-path, like the reviewed roots above, for the reason the
+          // Creative Studio comment gives: an unnamed sibling silently mints its
+          // own precached chunk instead of joining this one.
+          //
+          // The chunk stays under `dist/assets/`, so it is install-precached and
+          // every one of these commands still works offline on a cold first
+          // open. What changed is only WHEN the bytes are parsed.
+          if (
+            id.endsWith('/src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts')
+            || id.endsWith('/src/lib/clahe.ts')
+            || id.endsWith('/src/lib/dehaze.ts')
+            || id.endsWith('/src/lib/bilateral.ts')
+            || id.endsWith('/src/lib/pixelSort.ts')
+            || id.endsWith('/src/lib/floydSteinberg.ts')
+            || id.endsWith('/src/lib/slic.ts')
+            || id.endsWith('/src/lib/lowPoly.ts')
+            || id.endsWith('/src/lib/xdog.ts')
+            || id.endsWith('/src/lib/nlm.ts')
+            || id.endsWith('/src/lib/retinex.ts')
+            || id.endsWith('/src/lib/anisotropic.ts')
+            || id.endsWith('/src/lib/stipple.ts')
+            || id.endsWith('/src/lib/kuwahara.ts')
+            || id.endsWith('/src/lib/halftoneCmyk.ts')
+            || id.endsWith('/src/lib/canny.ts')
+            || id.endsWith('/src/lib/normalMap.ts')
+            || id.endsWith('/src/lib/totalVariation.ts')
+            || id.endsWith('/src/lib/crosshatch.ts')
+            || id.endsWith('/src/lib/median.ts')
+            || id.endsWith('/src/lib/pixelArt.ts')
+            || id.endsWith('/src/lib/equalize.ts')
+            || id.endsWith('/src/lib/exposureFusion.ts')
+            || id.endsWith('/src/lib/focusStack.ts')
+            || id.endsWith('/src/lib/imagePyramid.ts')
+          ) return 'whole-layer-pixel-ops';
           if (id.endsWith('/src/ui/projects/CullMode.tsx')) return 'cull-mode';
           // Creative Studio is explicit first-use work. Keep both reviewed
           // roots exact: future similarly named modules remain install-cached
@@ -294,6 +353,19 @@ export default defineConfig(({ command }) => {
             || id.endsWith('/src/lib/automation/studio/candidates/compiler.ts')
             || id.endsWith('/src/lib/automation/studio/candidates/render.ts')
             || id.endsWith('/src/lib/automation/studio/council/creativeCouncil.ts')
+            // These three were reachable ONLY from the four modules above
+            // (compiler.ts, prepareCandidate.ts, creativeCouncil.ts) and from
+            // nothing else in the tree — but because the list is exact-path and
+            // they were never named, Rollup gave them their own chunk under
+            // `dist/assets/`, i.e. INSTALL-PRECACHED. Every visitor downloaded
+            // 2.56 kB gzip of Creative Studio layout projection, preparation
+            // limits, and set-distinctness scoring at install, for a surface
+            // that is explicit first-use work by design. This is precisely the
+            // "newly-deferred sibling silently minting a precached chunk"
+            // failure the comment above warns about, so name them.
+            || id.endsWith('/src/lib/automation/studio/layoutProjection.ts')
+            || id.endsWith('/src/lib/automation/studio/preparationLimits.ts')
+            || id.endsWith('/src/lib/automation/studio/candidates/distinctness.ts')
           ) return 'creative-studio-artifacts';
           // Exact reviewed entry modules only: a filename/path substring would
           // let a future canvas graph escape install caching without review.
