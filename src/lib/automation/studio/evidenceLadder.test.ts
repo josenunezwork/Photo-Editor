@@ -16,13 +16,18 @@ describe('Studio evidence ladder', () => {
     const report = await evaluateStudioEvidenceLadderV1(await candidates());
     expect(report).toMatchObject({ status: 'passed', executedCaseCount: 0, pendingSchemaOnlyCaseCount: 1 });
   });
-  it('rejects sparse, inherited, extra, prototype, count, and order variants without reading accessors', async () => {
+  it('rejects sparse, inherited, extra, prototype, count, and repeated-layout sets without reading accessors', async () => {
     const value = await candidates(); let reads = 0; const sparse = [value[0], , value[2]] as unknown[];
     Object.defineProperty(Array.prototype, '1', { configurable: true, get() { reads += 1; return value[1]; } });
     try { await expect(evaluateStudioEvidenceLadderV1(sparse)).resolves.toMatchObject({ status: 'failed', pendingSchemaOnlyCaseCount: 0 }); } finally { delete (Array.prototype as unknown as Record<string, unknown>)['1']; }
     expect(reads).toBe(0);
     await expect(evaluateStudioEvidenceLadderV1([...value, value[0]])).resolves.toMatchObject({ status: 'failed' });
-    await expect(evaluateStudioEvidenceLadderV1([value[1], value[0], value[2]])).resolves.toMatchObject({ status: 'failed' });
+    // Identity moved from array position to layout digest in CS4a, so a
+    // reordered board is the same three layouts and still passes, while a board
+    // that repeats a layout no longer proves three distinct materializations.
+    await expect(evaluateStudioEvidenceLadderV1([value[1], value[0], value[2]])).resolves.toMatchObject({ status: 'passed', pendingSchemaOnlyCaseCount: 1 });
+    await expect(evaluateStudioEvidenceLadderV1([value[0], value[0], value[2]])).resolves.toMatchObject({ status: 'failed', pendingSchemaOnlyCaseCount: 0 });
+    await expect(evaluateStudioEvidenceLadderV1([{ ...value[0]!, layoutDigest: digest('d') }, value[1], value[2]])).resolves.toMatchObject({ status: 'failed' });
     await expect(evaluateStudioEvidenceLadderV1(Object.assign(Object.create({ inherited: true }), value))).resolves.toMatchObject({ status: 'failed' });
   });
 });

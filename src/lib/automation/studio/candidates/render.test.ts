@@ -72,7 +72,7 @@ describe('Creative Studio read-only candidate render', () => {
 
   it('returns only the verified plan when a render port mutates the caller clone during await', async () => {
     const { candidates, compiled } = await fixture();
-    const callerClone = { ...compiled[0]!, layoutFrames: [...compiled[0]!.layoutFrames], steps: [...compiled[0]!.steps] } as { candidateDigest: StudioDigest } & typeof compiled[number];
+    const callerClone = { ...compiled[0]!, layout: { ...compiled[0]!.layout, frames: [...compiled[0]!.layout.frames] }, steps: [...compiled[0]!.steps] } as { candidateDigest: StudioDigest } & typeof compiled[number];
     const renderMaterialization = vi.fn(async ({ compiled: plan }: { compiled: typeof compiled[number] }) => {
       callerClone.candidateDigest = digest('e');
       return { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact' as const, candidateDigest: plan.candidateDigest, materializationDigest: plan.materializationDigest, source, previewDigest: digest('f'), previewWidth: 512, previewHeight: 512, previewByteLength: 12 };

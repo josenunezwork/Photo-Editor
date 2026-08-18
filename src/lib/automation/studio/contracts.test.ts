@@ -5,7 +5,7 @@ import {
   CREATIVE_STUDIO_V1, canonicalCreativeStudioArtifactV1, decisionMatchesCandidateArtifactV1, digestCreativeStudioArtifactV1,
   parseBrandPolicyV1, parseCreativeDirectionV1, parseCreativeStudioBriefV1,
   parseCreativeStudioSessionV1, parseDesignCandidateArtifactV1, parseDesignCandidateSpecV1,
-  parseDesignCritiqueV1, parseReferenceBoardV1, parseStudioDecisionV1, parseStudioReceiptV1,
+  parseCreativeLayoutV1, parseDesignCritiqueV1, parseReferenceBoardV1, parseStudioDecisionV1, parseStudioReceiptV1,
   parseStudioTaskGraphV1, transitionCreativeStudioSessionV1, type CreativeStudioSessionV1,
 } from './contracts';
 
@@ -16,7 +16,15 @@ const brief = { version: CREATIVE_STUDIO_V1, kind: 'creative-studio-brief', obje
 const brand = { version: CREATIVE_STUDIO_V1, kind: 'brand-policy', summary: 'Local brand rules', allowedColors: ['#112233'], allowedFontFamilies: ['Inter'], rules: ['Use contrast'] } as const;
 const board = { version: CREATIVE_STUDIO_V1, kind: 'reference-board', references: [{ digest: d('b'), role: 'mood', summary: 'Soft light', width: 2048, height: 2048 }] } as const;
 const direction = { version: CREATIVE_STUDIO_V1, kind: 'creative-direction', direction: 'Editorial', rationale: 'Clear hierarchy', hierarchy: ['Headline'], referenceDigests: [d('b')] } as const;
-const candidate = { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest: d('c'), brandPolicyDigest: null, referenceBoardDigest: d('d'), source, directionDigest: d('e'), canvasWidth: 1200, canvasHeight: 1500, elements: [{ role: 'headline', x: -100000, y: 100000, width: 100000, height: 100000, textSource: 'brief-objective', palette: 'neutral-light', emphasis: 'strong', preset: 'editorial' }] } as const;
+const layoutFrame = (role: string, x: number, y: number, width: number, height: number, textSource: string, preset: string, fit: string | null = null, shape: string | null = null) => ({ role, x, y, width, height, textSource, palette: 'neutral-light', emphasis: 'normal', preset, fit, shape });
+const layout = { version: CREATIVE_STUDIO_V1, kind: 'creative-layout', look: 'editorial-contrast', frames: [
+  layoutFrame('image', 0, 0, 10_000, 10_000, 'none', 'soft-photo', 'cover'),
+  layoutFrame('headline', 600, 680, 8_800, 1_600, 'brief-objective', 'editorial'),
+  layoutFrame('body', 600, 2_520, 5_800, 760, 'brief-required-copy-1', 'editorial'),
+  layoutFrame('treatment', 0, 0, 10_000, 10_000, 'none', 'high-contrast'),
+] } as const;
+const panel = layoutFrame('shape', 0, 0, 3_800, 10_000, 'none', 'bold', null, 'rectangle');
+const candidate = { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-spec', briefDigest: d('c'), brandPolicyDigest: null, referenceBoardDigest: d('d'), source, directionDigest: d('e'), canvasWidth: 1200, canvasHeight: 1500, layout, elements: [{ role: 'headline', x: -100000, y: 100000, width: 100000, height: 100000, textSource: 'brief-objective', palette: 'neutral-light', emphasis: 'strong', preset: 'editorial' }] } as const;
 const artifact = { version: CREATIVE_STUDIO_V1, kind: 'design-candidate-artifact', candidateDigest: d('f'), materializationDigest: d('1'), source, previewDigest: d('0'), previewWidth: 2048, previewHeight: 2048, previewByteLength: 1048576 } as const;
 const critique = { version: CREATIVE_STUDIO_V1, kind: 'design-critique', role: 'art-director', candidateDigest: d('f'), disposition: 'support', rationale: 'Strong hierarchy', evidence: ['Contrast'] } as const;
 const graph = { version: CREATIVE_STUDIO_V1, kind: 'studio-task-graph', tasks: [{ task: 'draft-direction', status: 'completed', subjectDigest: d('1'), dependsOn: [] }, { task: 'render-candidate', status: 'pending', subjectDigest: d('2'), dependsOn: [d('1')] }] } as const;
@@ -73,11 +81,45 @@ describe('Creative Studio V1 zero-authority grammar', () => {
     expect(parseCreativeStudioBriefV1(symbolic)).toBeNull();
   });
 
+  it('admits a bounded, quantized, coherent authored layout and refuses everything else whole', () => {
+    expect(Object.isFrozen(parseCreativeLayoutV1(layout))).toBe(true);
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], panel, ...layout.frames.slice(1)] })).not.toBeNull();
+    // Out of bounds and non-containment are refused, never clamped.
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], x: 10_010 }, ...layout.frames.slice(2)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], x: 2_000, width: 9_000 }, ...layout.frames.slice(2)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], y: -10 }, ...layout.frames.slice(2)] })).toBeNull();
+    // Degenerate and unquantized geometry.
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], width: 0 }, ...layout.frames.slice(2)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], x: 605 }, ...layout.frames.slice(2)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], height: 1_605 }, ...layout.frames.slice(2)] })).toBeNull();
+    // Cardinality, role coherence and canonical order.
+    expect(parseCreativeLayoutV1({ ...layout, frames: layout.frames.slice(1) })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[1], layout.frames[0], ...layout.frames.slice(2)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [...layout.frames, layout.frames[3]] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], layout.frames[1], layout.frames[1], layout.frames[2], layout.frames[3]] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [{ ...layout.frames[0], fit: null }, ...layout.frames.slice(1)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], fit: 'cover' }, ...layout.frames.slice(2)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...panel, shape: null }, ...layout.frames.slice(1)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [...layout.frames.slice(0, 3), { ...layout.frames[3], height: 9_000 }] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [layout.frames[0], { ...layout.frames[1], textSource: 'none' }, ...layout.frames.slice(2)] })).toBeNull();
+    // Closed vocabularies and authority-shaped extras.
+    expect(parseCreativeLayoutV1({ ...layout, look: 'cinematic' })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [{ ...layout.frames[0], role: 'run-command' }, ...layout.frames.slice(1)] })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, layerId: 'layer-1' })).toBeNull();
+    expect(parseCreativeLayoutV1({ ...layout, frames: [{ ...layout.frames[0], command: 'editor.file.save' }, ...layout.frames.slice(1)] })).toBeNull();
+    expect(parseCreativeLayoutV1(Object.assign(Object.create({ inherited: true }), layout))).toBeNull();
+    // A malformed layout takes the whole candidate specification down with it.
+    expect(parseDesignCandidateSpecV1({ ...candidate, layout: { ...layout, look: 'cinematic' } })).toBeNull();
+  });
+
   it('has canonical artifact strings and domain-separated pinned digests', async () => {
     expect(canonicalCreativeStudioArtifactV1(brief)).toBe('{"acceptanceCriteria":["Readable"],"audience":"Photography fans","constraints":["Contrast"],"deliverable":"Poster","hierarchy":["Headline"],"kind":"creative-studio-brief","objective":"Launch campaign","requiredCopy":["Studio"],"version":"creative-studio-v1"}');
     expect(canonicalCreativeStudioArtifactV1(candidate)).toContain('"brandPolicyDigest":null');
     await expect(digestCreativeStudioArtifactV1(brief)).resolves.toBe('ecb392b3a5df05ccc753ecaf2ce38f46e77246efff8c80163dada4f554db132c');
-    await expect(digestCreativeStudioArtifactV1(candidate)).resolves.toBe('62092d20e4e8d0a47d9d4508d96902739c3434162c4c5d6d60c355808c4adfdb');
+    // Re-pinned by CS4a: the candidate specification now carries its authored
+    // layout, which is a closed grammar version bump, not a value drift.
+    await expect(digestCreativeStudioArtifactV1(candidate)).resolves.toBe('aa785d03ef9c02ddd4304bc9fc37b789316a3c4f552c318c79c831aa6396f758');
+    await expect(digestCreativeStudioArtifactV1(layout)).resolves.toBe('41d0aeb49017d94924a94221bc7a630a35ffc018909b94f88cee73618dbab744');
     await expect(digestCreativeStudioArtifactV1(review)).resolves.toBe('47a856557d3c4a0fd8bfdfaed661773701faa4c1a0fd2a21310671f9442dcd65');
   });
 
