@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronRight } from 'lucide-react';
@@ -30,6 +30,22 @@ export interface DropdownItem {
    * broad view/reversible-edit body of the menu, which falls back to inference.
    */
   sideEffect?: EditorCommandSideEffect;
+  /**
+   * Opt in when this item's handler opens a surface that takes focus for itself
+   * — typically one that marks the app chrome `inert`.
+   *
+   * Radix restores focus to the menu trigger when the menu closes. If the
+   * trigger has since been made `inert` (or otherwise unfocusable), that
+   * restoration silently fails and focus collapses to `<body>`, stranding
+   * keyboard and assistive-technology users outside every surface. The restore
+   * also runs *after* the opened surface has focused itself, so it undoes the
+   * surface's own focus placement.
+   *
+   * Setting this suppresses the restore for that one selection: the menu leaves
+   * focus wherever the opened surface put it. Leave it unset for the ordinary
+   * body of the menu, where returning focus to the trigger is correct.
+   */
+  managesFocusOnClose?: boolean;
   onSelect?: () => unknown | Promise<unknown>;
 }
 
@@ -62,7 +78,13 @@ function DropdownItemContent({ item }: { item: DropdownItem }) {
   );
 }
 
-function DropdownItems({ items }: { items: DropdownItem[] }) {
+interface DropdownItemsProps {
+  items: DropdownItem[];
+  /** Called before a `managesFocusOnClose` item's own handler runs. */
+  onManagedFocusSelect: () => void;
+}
+
+function DropdownItems({ items, onManagedFocusSelect }: DropdownItemsProps) {
   return items.map((item, index) => {
     if (item.label === '-') {
       return <DropdownMenu.Separator className="my-1 h-px bg-border" key={`separator-${index}`} />;
@@ -87,7 +109,7 @@ function DropdownItems({ items }: { items: DropdownItem[] }) {
               data-gimpshop-focus-layer="true"
               sideOffset={2}
             >
-              <DropdownItems items={item.children} />
+              <DropdownItems items={item.children} onManagedFocusSelect={onManagedFocusSelect} />
             </DropdownMenu.SubContent>
           </DropdownMenu.Portal>
         </DropdownMenu.Sub>
@@ -101,7 +123,13 @@ function DropdownItems({ items }: { items: DropdownItem[] }) {
         className={MENU_ITEM_CLASS}
         disabled={item.disabled}
         key={`${item.label}-${index}`}
-        onSelect={item.onSelect}
+        onSelect={item.managesFocusOnClose
+          ? () => {
+              onManagedFocusSelect();
+
+              return item.onSelect?.();
+            }
+          : item.onSelect}
         role={typeof item.checked === 'boolean' ? 'menuitemradio' : 'menuitem'}
       >
         <DropdownItemContent item={item} />
@@ -131,6 +159,10 @@ export function Dropdown({
   triggerTooltip,
   triggerTooltipSide = 'bottom',
 }: DropdownProps) {
+  // Armed by a `managesFocusOnClose` item and consumed by the single close that
+  // follows it. Radix's submenu content already prevents its own close-auto-focus,
+  // so only this root content has to be taught the exception.
+  const suppressCloseAutoFocusRef = useRef(false);
   const triggerNode = (
     <DropdownMenu.Trigger asChild disabled={triggerDisabled}>
       {trigger}
@@ -150,7 +182,14 @@ export function Dropdown({
   ) : triggerNode;
 
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root
+      onOpenChange={(open) => {
+        // Never let an armed flag survive into an unrelated later close.
+        if (open) {
+          suppressCloseAutoFocusRef.current = false;
+        }
+      }}
+    >
       {triggerTooltip ? (
         <Tooltip content={triggerTooltip} side={triggerTooltipSide}>
           {tooltipTrigger}
@@ -161,10 +200,25 @@ export function Dropdown({
           align={align}
           className={MENU_CONTENT_CLASS}
           data-gimpshop-focus-layer="true"
+          onCloseAutoFocus={(event) => {
+            if (!suppressCloseAutoFocusRef.current) {
+              return;
+            }
+
+            suppressCloseAutoFocusRef.current = false;
+            // Radix composes this ahead of its own restore handler and skips
+            // that handler once the event is defaultPrevented.
+            event.preventDefault();
+          }}
           side={side}
           sideOffset={4}
         >
-          <DropdownItems items={items} />
+          <DropdownItems
+            items={items}
+            onManagedFocusSelect={() => {
+              suppressCloseAutoFocusRef.current = true;
+            }}
+          />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
