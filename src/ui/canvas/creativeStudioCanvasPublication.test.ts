@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import type * as TS from 'typescript';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CreativeStudioSelectedIntentV1 } from '@/app/creativeStudioArtifactController';
@@ -633,10 +634,174 @@ describe('Creative Studio Canvas publication', () => {
     }
   });
 
-  it('keeps the first-mutation tail synchronous and out of automation authority surfaces', () => {
-    const source = readFileSync(resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), 'utf8');
-    const body = source.slice(source.indexOf('function commitCreativeStudioPublicationSync('), source.indexOf('/**\n * Enters the shared browser Web Lock'));
-    expect(body).not.toMatch(/\basync\b|\bawait\b|\.then\s*\(|\bPromise\b/);
+  /*
+   * ADR 0037 §3: once the first GPU install lands, the tail must run to its
+   * postcondition audit without yielding the microtask queue. An awaited gap
+   * there means the postconditions are checked against state that another task
+   * may already have moved.
+   *
+   * The original guard regex-scanned only `commitCreativeStudioPublicationSync`
+   * itself, which proves nothing about `captureBaseline`, `rollbackPublication`,
+   * `exactDataWitnessMatches`, `tabStateMatches`, the seal/complete pair,
+   * `requireCreativeStudioPublicationRecovery`, or
+   * `Compositor.installLayerPixelsChecked`. Every one of those is synchronous
+   * today — so the guard stayed green while the property it names could be
+   * broken by a one-word edit in another file.
+   *
+   * This walks the real transitive callee closure instead: 40+ functions across
+   * the publication module, the artifact host, the exact-witness module, the
+   * editor store, the document-tab helpers, and the model byte estimators. It is
+   * fail-closed twice over — an identifier callee it cannot resolve to a
+   * declaration fails the test, and the injected-boundary table below is derived
+   * from the environment type rather than hand-copied, so a newly picked
+   * compositor member is checked automatically.
+   *
+   * Known boundary, stated rather than papered over: calls reached through a
+   * value whose type this scan does not resolve (`useDocumentTabsStore.setState`,
+   * `Map`/`Object`/`Array` builtins) are outside its reach. The two that carry
+   * real work — the compositor and the editor store — are covered by the
+   * declared-member check.
+   */
+  it('keeps the whole first-mutation callee closure synchronous, and out of automation authority surfaces', async () => {
+    const ts = (await import('typescript')).default;
+    const src = resolve(import.meta.dirname, '../..');
+    const parsed = new Map<string, TS.SourceFile>();
+    const parse = (file: string) => {
+      const cached = parsed.get(file);
+      if (cached) return cached;
+      const created = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ESNext, true);
+      parsed.set(file, created);
+      return created;
+    };
+    const resolveModule = (fromFile: string, spec: string): string | null => {
+      const base = spec.startsWith('@/') ? resolve(src, spec.slice(2)) : spec.startsWith('.') ? resolve(resolve(fromFile, '..'), spec) : null;
+      if (!base) return null;
+      for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+        try { readFileSync(candidate); return candidate; } catch { /* try the next extension */ }
+      }
+      return null;
+    };
+    /** Every named function in the file, including ones nested inside another body. */
+    const functionsIn = (file: string) => {
+      const map = new Map<string, TS.Node>();
+      const walk = (node: TS.Node): void => {
+        if (ts.isFunctionDeclaration(node) && node.name) map.set(node.name.text, node);
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer
+          && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) map.set(node.name.text, node.initializer);
+        ts.forEachChild(node, walk);
+      };
+      ts.forEachChild(parse(file), walk);
+      return map;
+    };
+    /** Value imports and re-exports, so a callee can be followed into its own file. */
+    const bindingsIn = (file: string) => {
+      const map = new Map<string, { target: string | null; exported: string; spec: string }>();
+      for (const statement of parse(file).statements) {
+        if (ts.isImportDeclaration(statement) && statement.importClause && !statement.importClause.isTypeOnly
+          && statement.importClause.namedBindings && ts.isNamedImports(statement.importClause.namedBindings)
+          && ts.isStringLiteral(statement.moduleSpecifier)) {
+          const target = resolveModule(file, statement.moduleSpecifier.text);
+          for (const element of statement.importClause.namedBindings.elements) {
+            if (!element.isTypeOnly) map.set(element.name.text, { target, exported: (element.propertyName ?? element.name).text, spec: statement.moduleSpecifier.text });
+          }
+        }
+        if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)
+          && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+          const target = resolveModule(file, statement.moduleSpecifier.text);
+          for (const element of statement.exportClause.elements) map.set(element.name.text, { target, exported: (element.propertyName ?? element.name).text, spec: statement.moduleSpecifier.text });
+        }
+      }
+      return map;
+    };
+
+    const visited = new Set<string>();
+    const unresolved: string[] = [];
+    const asynchronous: string[] = [];
+    const scan = (file: string, name: string): void => {
+      const key = `${file.replace(src, 'src')}#${name}`;
+      if (visited.has(key)) return;
+      visited.add(key);
+      const local = functionsIn(file);
+      const bindings = bindingsIn(file);
+      const fn = local.get(name);
+      if (!fn) {
+        const binding = bindings.get(name);
+        visited.delete(key);
+        if (binding?.target) scan(binding.target, binding.exported);
+        else unresolved.push(key);
+        return;
+      }
+      if (ts.canHaveModifiers(fn) && (ts.getModifiers(fn) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) asynchronous.push(`async ${key}`);
+      if (/\bawait\b|\.then\s*\(|new\s+Promise\b/u.test(fn.getText())) asynchronous.push(`suspends in ${key}`);
+      const visit = (node: TS.Node): void => {
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+          const callee = node.expression.text;
+          if (local.has(callee)) scan(file, callee);
+          else {
+            const binding = bindings.get(callee);
+            if (binding?.target) scan(binding.target, binding.exported);
+            else if (binding) unresolved.push(`${callee} <- ${binding.spec}`);
+            else unresolved.push(`identifier ${callee} in ${file.replace(src, 'src')}`);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      ts.forEachChild(fn, visit);
+    };
+    scan(resolve(import.meta.dirname, 'creativeStudioCanvasPublication.ts'), 'commitCreativeStudioPublicationSync');
+
+    // Fail closed: an unresolvable callee is an unproven callee.
+    expect(unresolved).toEqual([]);
+    expect(asynchronous).toEqual([]);
+    // The closure must actually be a closure, not a one-function scan that
+    // silently stopped resolving.
+    expect(visited.size).toBeGreaterThan(35);
+    for (const required of [
+      'src/ui/canvas/creativeStudioCanvasPublication.ts#captureBaseline',
+      'src/ui/canvas/creativeStudioCanvasPublication.ts#rollbackPublication',
+      'src/ui/canvas/creativeStudioCanvasPublication.ts#exactDataWitnessMatches',
+      'src/ui/canvas/creativeStudioCanvasPublication.ts#tabStateMatches',
+      'src/ui/canvas/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
+      'src/ui/canvas/creativeStudioCanvasArtifactHost.ts#sealCreativeStudioCanvasPublicationV1',
+      'src/ui/canvas/creativeStudioCanvasArtifactHost.ts#completeCreativeStudioCanvasPublicationV1',
+      'src/lib/creativeStudioLayout.ts#requireCreativeStudioPublicationRecovery',
+      'src/state/editorStore.ts#editorDocumentSessionsEqual',
+    ]) expect(visited).toContain(required);
+
+    // The injected boundaries the closure cannot follow: their declared member
+    // types must stay synchronous, or `installLayerPixelsChecked` could return a
+    // Promise and every `if (!installed) throw` in the tail would pass on a
+    // pending install.
+    const memberSuspends = (file: string, owner: string, member: string): boolean => {
+      let declaration: TS.Node | null = null;
+      const walk = (node: TS.Node): void => {
+        if ((ts.isInterfaceDeclaration(node) || ts.isClassDeclaration(node)) && node.name?.text === owner) {
+          for (const item of node.members) {
+            if (item.name && ts.isIdentifier(item.name) && item.name.text === member) declaration = item;
+          }
+        }
+        ts.forEachChild(node, walk);
+      };
+      ts.forEachChild(parse(resolve(src, file)), walk);
+      if (!declaration) throw new Error(`No ${owner}.${member} declaration in ${file}`);
+      const node = declaration as TS.Node;
+      return (ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword))
+        || /\bPromise\s*</u.test(node.getText());
+    };
+    // Derived, not hand-copied: whatever the environment picks off `Compositor`
+    // is what the tail can reach, so a newly picked member is covered on sight.
+    const environment = readFileSync(resolve(src, 'ui/canvas/creativeStudioCanvasArtifactHost.ts'), 'utf8');
+    const picked = /readonly compositor:\s*Pick<Compositor,\s*([^>]+)>/u.exec(environment)?.[1];
+    const compositorMembers = [...(picked ?? '').matchAll(/'([A-Za-z]+)'/gu)].map((match) => match[1]!);
+    expect(compositorMembers.length).toBeGreaterThan(8);
+    expect(compositorMembers).toContain('installLayerPixelsChecked');
+    for (const member of compositorMembers) expect([member, memberSuspends('engine/Compositor.ts', 'Compositor', member)]).toEqual([member, false]);
+    for (const member of [
+      'acquireDocumentTransition', 'releaseDocumentTransition', 'quarantineStudioPublicationTransition',
+      'captureDocumentSession', 'restoreDocumentSession', 'setDocument',
+    ]) expect([member, memberSuspends('state/editorStore.ts', 'EditorState', member)]).toEqual([member, false]);
+    expect(memberSuspends('ui/canvas/creativeStudioCanvasArtifactHost.ts', 'CreativeStudioCanvasArtifactDependenciesV1', 'readEnvironment')).toBe(false);
+
     for (const relative of [
       '../../lib/automation/agent/canvasPort.ts',
       '../../lib/automation/recipe/commandManifest.ts',

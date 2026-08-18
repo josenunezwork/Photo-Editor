@@ -484,6 +484,25 @@ export async function createCreativeStudioArtifactReviewV1(
   }
 }
 
+/**
+ * Records that a candidate's preview was presented.
+ *
+ * Read the name literally: this is a **caller-attested** gate, not a
+ * verification. The observation is compared only against values this module
+ * already holds, so a holder of the review handle can satisfy it without ever
+ * rendering an `<img>`. Taking the real element instead, or demanding laid-out
+ * visibility, would raise forgery from three typed values to four lines of
+ * setup while costing a live DOM node on a proxied action surface and risking
+ * false refusals for honest reviewers — so no such check is claimed here.
+ *
+ * What makes the attestation trustworthy is containment, not this comparison:
+ * `markCreativeStudioPreviewPresented` and its evidence twin exist only on
+ * `CanvasActions`, are absent from `AutomationCanvasActions`, and are named
+ * nowhere under `src/lib` or `src/ui/automation`. The only caller that can
+ * reach them is the human Creative Studio workspace. That fence is pinned by
+ * `creativeStudioReviewFence.test.ts`; if it ever falls, these two gates stop
+ * meaning anything and must be redesigned rather than patched.
+ */
 export function markCreativeStudioPreviewPresentedV1(
   handle: CreativeStudioReviewHandleV1,
   candidateDigest: StudioDigest,
