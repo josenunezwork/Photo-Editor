@@ -49,10 +49,17 @@ const PRESETS = Object.assign(Object.create(null) as Record<CreativeStudioSystem
     frame('body', 620, 7_900, 3_900, 720, 'brief-required-copy-1', 'brand-primary', 'normal', 'bold'),
     frame('treatment', 0, 0, 10_000, 10_000, 'none', 'neutral-light', 'normal', 'high-contrast'),
   ])),
+  // Re-skeletoned in CS4a. Until then this was `editorial-hero` with the type
+  // slid down and the filter changed: the same role bag over a byte-identical
+  // full-bleed image frame, which the distinctness metric measures as one
+  // composition shown twice (A1 same, A2 0.000 — recorded in the corpus as
+  // `shipped-v0-trio-pair`). An inset image window with a generous margin makes
+  // it a third skeleton, so the fallback tier passes the gate CS4a introduces
+  // instead of being exempted from it.
   'minimal-quote': preset('minimal-quote', 'Quiet Precision', layout('quiet-monochrome', [
-    frame('image', 0, 0, 10_000, 10_000, 'none', 'neutral-light', 'normal', 'soft-photo', 'cover'),
-    frame('headline', 1_200, 3_000, 7_600, 2_300, 'brief-objective', 'neutral-dark', 'strong', 'minimal'),
-    frame('body', 1_200, 5_650, 5_200, 680, 'brief-required-copy-1', 'neutral-dark', 'muted', 'minimal'),
+    frame('image', 1_200, 1_200, 7_600, 5_600, 'none', 'neutral-light', 'normal', 'soft-photo', 'cover'),
+    frame('headline', 1_200, 7_200, 7_600, 1_500, 'brief-objective', 'neutral-dark', 'strong', 'minimal'),
+    frame('body', 1_200, 8_900, 5_200, 700, 'brief-required-copy-1', 'neutral-dark', 'muted', 'minimal'),
     frame('treatment', 0, 0, 10_000, 10_000, 'none', 'neutral-light', 'normal', 'minimal'),
   ])),
 });
