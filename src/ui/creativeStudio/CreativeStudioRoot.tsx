@@ -148,12 +148,21 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   }, [retireReview]);
 
   useEffect(() => { if (active) titleRef.current?.focus({ preventScroll: true }); }, [active, focusRequest, stage]);
-  // The menu/dialog that opened this workspace unmounts *after* it, and its
-  // focus restoration targets a trigger inside the chrome this workspace just
-  // made `inert`. That restoration silently fails and focus collapses to
-  // <body>, stranding keyboard and screen-reader users outside every surface.
-  // Focus lost to nothing, from an element outside this workspace, is reclaimed
-  // by the stage title — the same element the open effect focuses.
+  // Defence in depth, deliberately kept after the root fix.
+  //
+  // The root cause lives in the opener: a surface that unmounts *after* this
+  // workspace restores focus to a trigger inside the chrome this workspace just
+  // made `inert`; the restore falls through to the viewport and focus collapses
+  // to <body>, stranding keyboard and screen-reader users outside every surface.
+  // The Window menu's own item now opts out of that restore via the Dropdown
+  // primitive's `managesFocusOnClose` (see `src/ui/primitives/Dropdown.tsx`).
+  //
+  // This net stays because the opener is not always that menu: `openCreativeStudio`
+  // is callable from the chrome button, the panel dock, the command palette, and
+  // automation, and every Radix primitive with focus restoration (Dialog, Popover,
+  // Select) can reproduce the same shape. Reclaiming focus lost to nothing, from
+  // an element outside this workspace, is cheap, is a no-op whenever the opener
+  // behaves, and does not depend on future callers remembering the flag.
   useEffect(() => {
     if (!active) return undefined;
     const reclaimLostFocus = (event: FocusEvent): void => {

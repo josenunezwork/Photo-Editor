@@ -2186,6 +2186,9 @@ export function MenuBar() {
     const agentRunItem = (): DropdownItem => ({
       commandId: 'editor.window.agent-run',
       label: 'Agent Run…',
+      // The Agent sheet isolates every sibling branch with `inert`, this menu's
+      // trigger included, and focuses its own root. Let it keep that focus.
+      managesFocusOnClose: true,
       onSelect: openAgentRunWorkspace,
     });
     const creativeStudioItem = (): DropdownItem => ({
@@ -2193,6 +2196,10 @@ export function MenuBar() {
       label: 'Creative Studio…',
       disabled: !hasDocument,
       disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : undefined,
+      // Studio marks the whole app chrome `inert` and focuses its own stage
+      // title; Radix's default restore would target this now-inert trigger and
+      // drop focus on <body>.
+      managesFocusOnClose: true,
       // Radix moves focus into the portalled menu before invoking onSelect;
       // that item is detached when the menu closes. Retain the stable trigger
       // so Studio can return focus to an element that is still connected.
