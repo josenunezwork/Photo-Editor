@@ -11,13 +11,21 @@ import {
   validateCompiledCandidatePlanV1,
 } from './compiler';
 import { CREATIVE_STUDIO_V1, digestCreativeStudioArtifactV1, parseCreativeLayoutV1, type CreativeDirectionV1, type StudioDigest } from '../contracts';
+import { assessCreativeLayoutSetDistinctnessV1 } from './distinctness';
 
 const frame = (role: string, x: number, y: number, width: number, height: number, textSource: string, preset: string, fit: string | null = null, shape: string | null = null) => ({ role, x, y, width, height, textSource, palette: 'neutral-light', emphasis: 'normal', preset, fit, shape });
-/** An inset image window: a layout no built-in preset can reproduce. */
+/**
+ * A left-hand image column with the type stacked on the right: a fourth
+ * skeleton, distinct from all three built-ins under the CS4a distinctness
+ * metric. It was an inset image window until CS4a re-skeletoned `minimal-quote`
+ * into exactly that shape — at which point the metric correctly measured the
+ * two as one composition, so the fixture had to become a genuinely new idea to
+ * keep meaning what its name says.
+ */
 const novelLayout = { version: CREATIVE_STUDIO_V1, kind: 'creative-layout', look: 'quiet-monochrome', frames: [
-  frame('image', 1_000, 1_000, 8_000, 6_000, 'none', 'soft-photo', 'cover'),
-  frame('headline', 1_000, 7_500, 8_000, 1_200, 'brief-objective', 'minimal'),
-  frame('body', 1_000, 8_900, 5_000, 600, 'brief-required-copy-1', 'minimal'),
+  frame('image', 0, 0, 4_600, 10_000, 'none', 'soft-photo', 'cover'),
+  frame('headline', 5_200, 1_500, 4_300, 2_200, 'brief-objective', 'minimal'),
+  frame('body', 5_200, 4_200, 3_600, 800, 'brief-required-copy-1', 'minimal'),
   frame('treatment', 0, 0, 10_000, 10_000, 'none', 'minimal'),
 ] } as const;
 
@@ -47,13 +55,18 @@ describe('Creative Studio fixed candidate compiler', () => {
   });
 
   it('pins the three built-in layouts to golden digests and keeps their frames byte-identical', async () => {
-    // The preset trio is authored data now. Its geometry did not move in CS4a,
-    // so these digests are the anchor any future re-skeleton has to move on
-    // purpose, in a reviewed diff.
+    // The preset trio is authored data now, and these digests are the anchor any
+    // re-skeleton has to move on purpose, in a reviewed diff. Exactly one of
+    // them moved in CS4a: `minimal-quote` was re-skeletoned from a full-bleed
+    // photograph into an inset image window, because as shipped it was
+    // `editorial-hero` with the type slid down and failed the distinctness gate
+    // this milestone introduces. `editorial-hero` and `asymmetric-poster` are
+    // byte-identical to their pre-CS4a selves, which is what makes the third
+    // digest's movement legible rather than lost in churn.
     await expect(Promise.all(CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1.map((id) => digestCreativeStudioArtifactV1(CREATIVE_STUDIO_SYSTEM_PRESETS_V1[id].layout)))).resolves.toEqual([
       '13fcd404a216cea233990bfdd11c9aef7d2582543200d03126041717883b910a',
       '541d6e6de1ef7cb2fe2cfc64f86ada7e4af8cabc400e6862715add18151b8c7e',
-      'fc190580530d1b17d7b6b0c784efcddd57b38ea9ab4cc063875a24fc61400975',
+      '112f7cc66052b7bbac8ae403a8c30f0aecfeb85538f7efda283dc25812af20f7',
     ]);
     expect(CREATIVE_STUDIO_SYSTEM_PRESETS_V1['editorial-hero'].frames).toEqual([
       { role: 'image', x: 0, y: 0, width: 10_000, height: 10_000, textSource: 'none', palette: 'neutral-light', emphasis: 'normal', preset: 'soft-photo', fit: 'cover', shape: null },
@@ -201,6 +214,57 @@ describe('Creative Studio fixed candidate compiler', () => {
     const duplicate = createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[1]!.directionDigest, preset: 'editorial-hero', canvasWidth: 1200, canvasHeight: 1500 });
     await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [candidates[0]!, duplicate, candidates[2]!] })).resolves.toEqual({ code: 'duplicate-candidate' });
     expect(() => createCreativeStudioCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[0]!.directionDigest, layout: outOfBounds, canvasWidth: 1200, canvasHeight: 1500 })).toThrow('Invalid Creative Studio layout.');
+  });
+
+  it('refuses a collapsed direction set with its own code, short and unpadded', async () => {
+    const { directions, candidates } = await fixture();
+    // Three different layouts, three different digests — and one composition
+    // with the type nudged a percent and the palette and filter swapped. The
+    // identity checks see nothing wrong with this set; that is the point.
+    const variant = (dx: number, palette: string, look: string, preset: string) => ({
+      version: CREATIVE_STUDIO_V1, kind: 'creative-layout', look, frames: [
+        { role: 'image', x: 1_200, y: 1_200, width: 7_600, height: 5_600, textSource: 'none', palette: 'neutral-light', emphasis: 'normal', preset: 'soft-photo', fit: 'cover', shape: null },
+        { role: 'headline', x: 1_200 + dx, y: 7_200, width: 7_600, height: 1_500, textSource: 'brief-objective', palette, emphasis: 'strong', preset, fit: null, shape: null },
+        { role: 'body', x: 1_200 + dx, y: 8_900, width: 5_200, height: 700, textSource: 'brief-required-copy-1', palette, emphasis: 'muted', preset, fit: null, shape: null },
+        { role: 'treatment', x: 0, y: 0, width: 10_000, height: 10_000, textSource: 'none', palette: 'neutral-light', emphasis: 'normal', preset, fit: null, shape: null },
+      ],
+    });
+    const collapsed = [variant(0, 'neutral-dark', 'quiet-monochrome', 'minimal'), variant(100, 'brand-primary', 'editorial-contrast', 'editorial'), variant(-100, 'brand-secondary', 'warm-asymmetric', 'bold')]
+      .map((layout, index) => createCreativeStudioCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[index]!.directionDigest, layout, canvasWidth: 1200, canvasHeight: 1500 }));
+    const specDigests = await Promise.all(collapsed.map(digestCreativeStudioArtifactV1));
+    expect(new Set(specDigests)).toHaveLength(3);
+
+    const result = await compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: collapsed });
+    expect(result.code).toBe('collapsed-direction-set');
+    if (result.code !== 'collapsed-direction-set') return;
+    // Fewer directions, with a stated reason — never a padded board. Nothing in
+    // the refusal is a candidate, and no preset was substituted for the slots
+    // that collapsed.
+    expect(result).not.toHaveProperty('candidates');
+    expect(result.distinctSubset).toEqual([[...specDigests].sort((left, right) => left.localeCompare(right))[0]]);
+    expect(result.collapsedPairs).toHaveLength(3);
+    expect(result.reason).toContain('Only 1 of 3 directions is structurally independent');
+    expect(result.reason).toContain('shown short rather than padded');
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it('keeps literal duplication and structural collapse as two legible failures', async () => {
+    const { directions, candidates } = await fixture();
+    // A repeated layout is *also* a collapsed set, but identity is checked
+    // first so the sharper code wins and the two never blur together.
+    const duplicate = createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest: digest('c'), source, directionDigest: candidates[2]!.directionDigest, preset: 'editorial-hero', canvasWidth: 1200, canvasHeight: 1500 });
+    await expect(compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: [candidates[0]!, candidates[1]!, duplicate] })).resolves.toEqual({ code: 'duplicate-candidate' });
+  });
+
+  it('ships a fallback trio that passes the gate it introduces', async () => {
+    // Before CS4a, `minimal-quote` was `editorial-hero` with the type slid down
+    // and the filter changed, and this compile would refuse the built-ins.
+    const { directions, candidates } = await fixture();
+    const result = await compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates });
+    expect(result.code).toBe('compiled');
+    const layouts = CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1.map((id) => CREATIVE_STUDIO_SYSTEM_PRESETS_V1[id].layout);
+    const assessment = assessCreativeLayoutSetDistinctnessV1(layouts.map((layout, index) => ({ id: CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1[index]!, layout })));
+    expect(assessment?.distinct).toBe(true);
   });
 
   it('fails closed for non-three batches, duplicate directions, and source drift', async () => {

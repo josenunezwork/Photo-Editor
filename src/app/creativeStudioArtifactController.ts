@@ -132,6 +132,17 @@ export interface CreativeStudioReviewPresentationV1 {
 
 export type CreateCreativeStudioReviewResultV1 =
   | Readonly<{ code: 'review-ready'; review: CreativeStudioReviewPresentationV1 }>
+  /**
+   * The directions were valid and compilable, and were nonetheless one
+   * composition repeated. This is kept apart from `compile-failed` because the
+   * honest thing to tell someone is why the board is short, not that something
+   * broke. The reason is the metric's own plain-language statement; the
+   * controller adds nothing to it and substitutes nothing for the collapsed
+   * slots. Unreachable while the local fallback tier is the only author of
+   * candidates — the trio it ships passes the gate — and it exists so the
+   * provider fanout has somewhere honest to land.
+   */
+  | Readonly<{ code: 'directions-collapsed'; reason: string }>
   | Readonly<{ code: 'invalid-input' | 'source-unavailable' | 'source-stale' | 'planning-failed' | 'compile-failed' | 'render-failed' | 'evidence-invalid' }>;
 
 export type ApproveCreativeStudioReviewResultV1 =
@@ -370,6 +381,8 @@ export async function createCreativeStudioArtifactReviewV1(
     if (!specs || !await createCreativeCouncilTaskPlanV1({ directions: councilDirections, candidates: specs, brief, brandPolicy, references })) return frozen({ code: 'planning-failed' });
 
     const compilation = await compileCreativeStudioDirectionsV1({ briefDigest, directions, candidates: specs });
+    // A stale source outranks everything, so it is still checked first.
+    if (compilation.code === 'collapsed-direction-set' && sourceIsCurrent(source) && !input.signal?.aborted) return frozen({ code: 'directions-collapsed', reason: compilation.reason });
     if (compilation.code !== 'compiled' || !sourceIsCurrent(source) || input.signal?.aborted) return frozen({ code: 'compile-failed' });
     const compiled = compilation.candidates;
     candidateSet = await host.prepareCandidateSet({ source, brief, brandPolicy, references, directions: councilDirections, specs, compiled });

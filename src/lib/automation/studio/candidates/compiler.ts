@@ -33,6 +33,7 @@ import {
   type CreativeStudioSystemPresetIdV1,
 } from '../presets';
 import { mapStudioFrameToPixelsV1 } from '../frameMapping';
+import { assessCreativeLayoutSetDistinctnessV1 } from './distinctness';
 
 export { CREATIVE_STUDIO_CANDIDATE_COUNT_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1, CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '../presets';
 export type { CreativeStudioPresetFrameV1, CreativeStudioSystemPresetIdV1, CreativeStudioSystemPresetV1 } from '../presets';
@@ -69,8 +70,25 @@ export interface CompiledDesignCandidateV1 {
 }
 export type VerifiedCandidateMaterializationRequestV1 = CompiledDesignCandidateV1;
 
+/**
+ * A collapsed set is a different failure from a duplicated one, and says so.
+ * `duplicate-candidate` means two proposals are literally the same artifact;
+ * `collapsed-direction-set` means they are different artifacts expressing one
+ * composition. The refusal carries the maximum mutually-distinct subset and a
+ * plain-language reason so the caller can surface a short board honestly — it
+ * deliberately carries no substitute for the collapsed slot.
+ */
+export interface CollapsedDirectionSetV1 {
+  readonly code: 'collapsed-direction-set';
+  /** Candidate digests of the directions that survive as independent proposals. */
+  readonly distinctSubset: readonly StudioDigest[];
+  readonly collapsedPairs: readonly (readonly [StudioDigest, StudioDigest])[];
+  readonly reason: string;
+}
+
 export type CompileDirectionsResultV1 =
   | Readonly<{ code: 'compiled'; candidates: readonly [CompiledDesignCandidateV1, CompiledDesignCandidateV1, CompiledDesignCandidateV1] }>
+  | Readonly<CollapsedDirectionSetV1>
   | Readonly<{ code: 'invalid-input' | 'wrong-candidate-count' | 'source-mismatch' | 'brief-mismatch' | 'duplicate-direction' | 'duplicate-candidate' | 'unsupported-layout' }>;
 
 function sameSource(left: DesignCandidateSpecV1['source'], right: DesignCandidateSpecV1['source']): boolean {
@@ -232,7 +250,14 @@ function ownValue(value: unknown, key: string): unknown {
 /**
  * Compiles exactly three independently-authored directions. Ordering is kept
  * for a stable compare board; identical direction/candidate/layout work is
- * rejected rather than silently deduplicated.
+ * rejected rather than silently deduplicated, and a set of *different* layouts
+ * that is nonetheless one composition three times is rejected separately.
+ *
+ * The two checks are kept apart on purpose. Identity comes first, so a literal
+ * duplicate keeps reading as `duplicate-candidate` rather than being absorbed
+ * into the softer-sounding collapse code. The distinctness gate then runs on the
+ * authored layouts *before* compilation and therefore before any render budget
+ * is spent, which is the whole reason it lives here rather than downstream.
  */
 export async function compileCreativeStudioDirectionsV1(input: Readonly<{
   readonly briefDigest: StudioDigest;
@@ -254,10 +279,33 @@ export async function compileCreativeStudioDirectionsV1(input: Readonly<{
   const directionDigests = await Promise.all(parsedDirections.map((direction) => digestCreativeStudioArtifactV1(direction)));
   if (new Set(directionDigests).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1) return Object.freeze({ code: 'duplicate-direction' });
   if (parsedSpecs.some((spec, index) => spec.directionDigest !== directionDigests[index])) return Object.freeze({ code: 'invalid-input' });
+
+  // Identity first, so a literal duplicate keeps its own legible code.
+  const [candidateDigests, layoutDigests] = await Promise.all([
+    Promise.all(parsedSpecs.map((spec) => digestCreativeStudioArtifactV1(spec))),
+    Promise.all(parsedSpecs.map((spec) => digestCreativeStudioArtifactV1(spec.layout))),
+  ]);
+  if (new Set(candidateDigests).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1 || new Set(layoutDigests).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1) return Object.freeze({ code: 'duplicate-candidate' });
+
+  // Then distinctness, on the authored layouts, before a single step is
+  // compiled or a single preview rendered. A collapsed set is refused whole and
+  // never repaired: no preset tops up the board, no direction's prose is spliced
+  // onto another's layout. The maximum mutually-distinct subset travels with the
+  // refusal so the caller can show fewer directions and say why.
+  const assessment = assessCreativeLayoutSetDistinctnessV1(parsedSpecs.map((spec, index) => ({ id: candidateDigests[index]!, layout: spec.layout })));
+  if (!assessment) return Object.freeze({ code: 'invalid-input' });
+  if (!assessment.distinct) {
+    return Object.freeze({
+      code: 'collapsed-direction-set' as const,
+      distinctSubset: Object.freeze(assessment.distinctSubset.map((id) => id as StudioDigest)),
+      collapsedPairs: Object.freeze(assessment.collapsedPairs.map((pair) => Object.freeze([pair[0] as StudioDigest, pair[1] as StudioDigest] as const))),
+      reason: assessment.reason,
+    });
+  }
+
   const compiled = await Promise.all(parsedSpecs.map((spec, index) => compileOne({ direction: parsedDirections[index]!, spec })));
   if (compiled.some((value) => value === null)) return Object.freeze({ code: 'unsupported-layout' });
   const candidates = compiled as CompiledDesignCandidateV1[];
-  if (new Set(candidates.map((candidate) => candidate.candidateDigest)).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1 || new Set(candidates.map((candidate) => candidate.layoutDigest)).size !== CREATIVE_STUDIO_CANDIDATE_COUNT_V1) return Object.freeze({ code: 'duplicate-candidate' });
   const tuple: readonly [CompiledDesignCandidateV1, CompiledDesignCandidateV1, CompiledDesignCandidateV1] = Object.freeze([candidates[0]!, candidates[1]!, candidates[2]!]);
   return Object.freeze({ code: 'compiled' as const, candidates: tuple });
 }
