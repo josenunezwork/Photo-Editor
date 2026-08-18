@@ -148,6 +148,25 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   }, [retireReview]);
 
   useEffect(() => { if (active) titleRef.current?.focus({ preventScroll: true }); }, [active, focusRequest, stage]);
+  // The menu/dialog that opened this workspace unmounts *after* it, and its
+  // focus restoration targets a trigger inside the chrome this workspace just
+  // made `inert`. That restoration silently fails and focus collapses to
+  // <body>, stranding keyboard and screen-reader users outside every surface.
+  // Focus lost to nothing, from an element outside this workspace, is reclaimed
+  // by the stage title — the same element the open effect focuses.
+  useEffect(() => {
+    if (!active) return undefined;
+    const reclaimLostFocus = (event: FocusEvent): void => {
+      if (event.relatedTarget !== null) return;
+      const root = sectionRef.current;
+      if (!root) return;
+      const from = event.target;
+      if (from instanceof Node && root.contains(from)) return;
+      titleRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusout", reclaimLostFocus, true);
+    return () => document.removeEventListener("focusout", reclaimLostFocus, true);
+  }, [active]);
   useEffect(() => {
     const live = new Set(references.map((item) => item.id));
     for (const reference of priorReferences.current) if (!live.has(reference.id)) URL.revokeObjectURL(reference.url);
@@ -329,7 +348,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   </div>;
   else if (stage === "references") body = <References onAdmissionChange={setReferenceAdmissionPending} references={references} setReferences={setReferences} onReview={(reference, trigger) => { reviewTriggerRef.current = trigger; setReview(reference); }} />;
   else if (stage === "directions") body = <section aria-busy={generationState === "generating"}>
-    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === "generating"} onClick={() => void generatePreviews()} type="button">{generationState === "generating" ? "Generating Three Local Previews…" : "Generate Three Local Previews"}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => <label className="focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded border border-border bg-panel-raised" key={candidate.candidateDigest}><img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview("A local preview could not be displayed. Generate the previews again.")} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} /><span className="block p-4"><input checked={selectedCandidateDigest === candidate.candidateDigest} className="mr-2" disabled={approvedCandidateDigest !== null} name="creative-direction" onChange={() => { setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} type="radio" value={candidate.candidateDigest} /><span className="font-medium text-primary">{candidate.label}</span><span className="mt-2 block text-[12px] text-secondary">{candidate.rationale}</span></span></label>)}</div></fieldset>}
+    {!artifactReview ? <><p className="text-[13px] text-secondary">Generate three deterministic previews from the current document. Rendering and verification stay on this device.</p><button className="focus-ring mt-4 min-h-11 rounded border border-action-border bg-action px-4 text-[13px] font-medium text-white disabled:opacity-50" disabled={!briefReady || generationState === "generating"} onClick={() => void generatePreviews()} type="button">{generationState === "generating" ? "Generating Three Local Previews…" : "Generate Three Local Previews"}</button></> : <fieldset><legend className="mb-3 text-[13px] text-secondary">Choose one exact local preview to review and approve</legend><div className="grid gap-3 lg:grid-cols-3">{artifactReview.candidates.map((candidate) => <label className="focus-within:ring-2 focus-within:ring-accent overflow-hidden rounded border border-border bg-panel-raised" key={candidate.candidateDigest}><img alt={`Local candidate preview: ${candidate.label}`} className="aspect-square w-full bg-canvas object-contain" onError={() => cancelCurrentReview("A local preview could not be displayed. Generate the previews again.")} onLoad={(event) => void observePreview(candidate.candidateDigest, event.currentTarget)} src={candidate.preview.objectUrl} /><span className="block p-4"><input aria-describedby={`creative-direction-rationale-${candidate.candidateDigest}`} aria-label={candidate.label} checked={selectedCandidateDigest === candidate.candidateDigest} className="mr-2" disabled={approvedCandidateDigest !== null} name="creative-direction" onChange={() => { setSelectedCandidateDigest(candidate.candidateDigest); setEvidenceOpen(false); }} type="radio" value={candidate.candidateDigest} /><span className="font-medium text-primary">{candidate.label}</span><span className="mt-2 block text-[12px] text-secondary" id={`creative-direction-rationale-${candidate.candidateDigest}`}>{candidate.rationale}</span></span></label>)}</div></fieldset>}
     {status ? <p className="mt-3 text-[12px] text-secondary" role="status">{status}</p> : null}
   </section>;
   else if (stage === "refine") body = <section>
@@ -346,10 +365,19 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   </section>;
 }
 
+/**
+ * Evidence collections arrive as prototype-less dense arrays: `studio/evidence.ts`
+ * calls `Object.setPrototypeOf(_, null)` on them as a prototype-pollution defence,
+ * so `value.map(...)` is `undefined` and rendering them directly crashed the whole
+ * editor into the error boundary. Copy through the array-like path instead of
+ * weakening the evidence record's prototype.
+ */
+function denseList<T>(values: readonly T[]): readonly T[] { return Array.from(values); }
+
 function EvidenceDetails({ candidate }: { candidate: CreativeStudioReviewPresentationV1["candidates"][number] }) {
   const labels: Readonly<Record<string, string>> = { text: "Text", contrast: "Contrast", palette: "Palette", font: "Font", "safe-area": "Safe Area" };
   const statuses: Readonly<Record<string, string>> = { pass: "Passed", fail: "Needs Review", warn: "Warning", unmeasurable: "Needs Manual Review" };
-  return <section aria-label="Verification Details" className="mt-3 rounded border border-accent bg-panel-raised p-3 text-[12px] text-secondary" id="creative-studio-verification-details"><p className="font-medium text-primary">Local verification record</p><p className="mt-1">Bound to source revision {candidate.evidence.sourceRevision}. These records describe the checked captures; they are not additional preview images.</p><ul className="mt-3 space-y-1">{candidate.evidence.images.map((image) => <li key={`${image.role}-${image.cropOrdinal ?? "base"}`}><span className="text-primary">{image.role === "diff" ? "Difference capture" : `${image.role[0]!.toUpperCase()}${image.role.slice(1)} capture`}</span>: {image.width} × {image.height}, {image.byteLength.toLocaleString()} bytes</li>)}</ul><ul className="mt-3 grid gap-2 sm:grid-cols-2">{candidate.evidence.qa.classes.map((item) => <li className="rounded border border-border bg-panel p-2" key={item.id}><span className="text-primary">{labels[item.id] ?? item.id}</span><span className="block">{statuses[item.status] ?? item.status}</span></li>)}</ul><p className="mt-3">Read-only and local. This record does not publish, upload, or modify the document.</p></section>;
+  return <section aria-label="Verification Details" className="mt-3 rounded border border-accent bg-panel-raised p-3 text-[12px] text-secondary" id="creative-studio-verification-details"><p className="font-medium text-primary">Local verification record</p><p className="mt-1">Bound to source revision {candidate.evidence.sourceRevision}. These records describe the checked captures; they are not additional preview images.</p><ul className="mt-3 space-y-1">{denseList(candidate.evidence.images).map((image) => <li key={`${image.role}-${image.cropOrdinal ?? "base"}`}><span className="text-primary">{image.role === "diff" ? "Difference capture" : `${image.role[0]!.toUpperCase()}${image.role.slice(1)} capture`}</span>: {image.width} × {image.height}, {image.byteLength.toLocaleString()} bytes</li>)}</ul><ul className="mt-3 grid gap-2 sm:grid-cols-2">{denseList(candidate.evidence.qa.classes).map((item) => <li className="rounded border border-border bg-panel p-2" key={item.id}><span className="text-primary">{labels[item.id] ?? item.id}</span><span className="block">{statuses[item.status] ?? item.status}</span></li>)}</ul><p className="mt-3">Read-only and local. This record does not publish, upload, or modify the document.</p></section>;
 }
 
 async function validateReference(file: File): Promise<ReferenceValidation> {
