@@ -324,8 +324,27 @@ automatic winner selection (the person always picks), no widening of Agent Run's
 free-text value channel from any provider, no claim of senior-designer quality before DT8's blinded
 review has actually run.
 
+## Grammar gaps found by authoring real briefs (2026-08-18, after DT0)
+
+`designSpecV2.expressiveness.test.ts` hand-authors a gig poster, a three-artboard social ad set and
+a two-column editorial spread in the V2 grammar. All three parse — the grammar said everything those
+briefs needed except four things, recorded here rather than patched mid-flight while lanes build:
+
+1. **No linked/threaded text frames.** The editorial spread's two columns are two elements pulling
+   two copy slots, not one story flowing across frames. Real editorial needs the flow. → DT6a.
+2. **No per-element rotation.** A tilted badge, sticker or angled kicker is inexpressible. → a small
+   additive `rotationDeg` on elements, best folded into DT1's first grammar amendment.
+3. **No shape-masked image** — only a corner radius. Circular crops and silhouette masks are common
+   and currently impossible. → DT1 or DT6b.
+4. **`line` is a thin rectangle** rather than two points plus a width, so a diagonal rule needs
+   rotation (see 2). → same amendment.
+
+None of these blocks DT1–DT8; all four are additive optional fields or substrate work.
+
 ## Recorded follow-ups (not this program)
 
-Text-on-path and linked frames; components/constraints; SoM-marked previews for the council; per-op
-self-knowledge notes; a "designer Agent Run" profile that lets an approved plan carry V2 elements as
-ADR 0034-style preset steps (needs its own ADR after DT1/DT3 prove the grammar and metrics).
+Text-on-path; components/constraints; SoM-marked previews for the council; per-op self-knowledge
+notes; segmentation-backed saliency for reference facts and for the text-over-subject evaluator; the
+hosted proxy gaining the Anthropic provider (ADR 0029 amendment); a "designer Agent Run" profile
+that lets an approved plan carry V2 elements as ADR 0034-style preset steps (needs its own ADR after
+DT1/DT3 prove the grammar and metrics).
