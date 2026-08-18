@@ -483,7 +483,14 @@ describe('Creative Studio local database', () => {
     const checked = new CreativeStudioDatabase({ indexedDb: factory, databaseName: name });
     await expect(checked.listSessions()).resolves.toMatchObject({ status: 'listed', sessions: [] });
     const upgraded = await rawOpen(factory, name);
-    expect([...upgraded.objectStoreNames]).toEqual(['artifacts', 'artifacts-v2', 'previews', 'previews-v2', 'references', 'references-v2', 'sessions', 'sessions-v2']);
+    // V3 adds DT4's three durable asset stores and still leaves both the legacy
+    // V1 stores and every V2 store exactly where they were: the cutover
+    // guarantee is "additive", and a later schema must not quietly relax it.
+    expect([...upgraded.objectStoreNames]).toEqual([
+      'artifacts', 'artifacts-v2', 'brand-kits-v3', 'previews', 'previews-v2',
+      'reference-assets-v3', 'references', 'references-v2', 'sessions', 'sessions-v2',
+      'taste-events-v3',
+    ]);
     const legacyRows = await new Promise<unknown[]>((resolve, reject) => {
       const request = upgraded.transaction('sessions', 'readonly').objectStore('sessions').getAll();
       request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error);

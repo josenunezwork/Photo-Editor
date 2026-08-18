@@ -6,7 +6,21 @@ const KEY_ID = 'creative-studio-row-hmac-v1';
 const INTEGRITY_VERSION = 1;
 const TAG = /^[a-f0-9]{64}$/u;
 
-export type StudioStorageIntegrityKind = 'session' | 'artifact' | 'reference' | 'preview';
+/**
+ * The closed set of row families a tag may cover. `kind` is signed with the
+ * statement, so a tag minted for one family can never verify under another —
+ * that is what stops a row being lifted from one store into another store whose
+ * reader has different expectations.
+ *
+ * The last three are DT4's durable, session-independent assets (ADR 0042).
+ */
+export type StudioStorageIntegrityKind =
+  | 'session' | 'artifact' | 'reference' | 'preview'
+  | 'brand-kit' | 'reference-asset' | 'taste-event';
+
+export const STUDIO_STORAGE_INTEGRITY_KINDS: readonly StudioStorageIntegrityKind[] = Object.freeze([
+  'session', 'artifact', 'reference', 'preview', 'brand-kit', 'reference-asset', 'taste-event',
+]);
 
 export interface StudioStorageIntegrity {
   readonly sign: (kind: StudioStorageIntegrityKind, statement: unknown) => Promise<string | null>;
