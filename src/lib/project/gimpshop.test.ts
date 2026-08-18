@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PNG } from 'pngjs';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType, type TextContent, type TextRun } from '@/model/Layer';
 import { createDocument } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -169,7 +169,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 3; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 4; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -1425,5 +1425,177 @@ describe('project vector layer sidecar', () => {
     const parsed = await roundTrip({ shapes: [] });
 
     expect(parsed.document.layers[0]?.vector).toEqual({ shapes: [] });
+  });
+});
+
+describe('rich text runs in .gimpshop archives', () => {
+  const LEGACY_TEXT: TextContent = {
+    align: 'center',
+    bold: false,
+    color: '#f0e0d0',
+    content: 'Launch the thing now',
+    fontFamily: 'Inter',
+    fontSize: 20,
+    fontStretch: 110,
+    fontWeight: 500,
+    italic: true,
+    letterSpacing: 1.5,
+    lineHeight: 1.2,
+    overflow: 'auto-fit',
+    x: 10,
+    y: 5,
+    boxWidth: 70,
+    boxHeight: 30,
+  };
+
+  const HEADLINE_RUNS: readonly TextRun[] = [
+    { start: 0, end: 6, style: { bold: true, fontSize: 48, fontWeight: 800 } },
+    { start: 11, end: 16, style: { color: '#ff0044', fontFamily: 'Source Serif 4', letterSpacing: -0.5 } },
+  ];
+
+  function textDocument(text: TextContent) {
+    const layer = createRasterLayer({ height: 50, id: 'text', name: 'Headline', width: 100 });
+    layer.text = text;
+    return createDocument({ height: 50, id: 'doc-runs', layers: [layer], name: 'Runs', width: 100 });
+  }
+
+  async function archiveDocument(document: Parameters<typeof createGimpshopArchive>[0]['document']): Promise<Uint8Array> {
+    return createGimpshopArchive({
+      document,
+      encodePixels: async (source) => {
+        const png = new PNG({ width: source.width, height: source.height });
+        png.data = Buffer.from(source.data);
+        return new Uint8Array(PNG.sync.write(png));
+      },
+      readLayerPixels: () => ({ data: new Uint8Array(100 * 50 * 4).fill(255), height: 50, width: 100 }),
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+  }
+
+  async function textArchive(text: TextContent): Promise<Uint8Array> {
+    return archiveDocument(textDocument(text));
+  }
+
+  function manifestOf(archive: Uint8Array): MutableProjectManifest {
+    return JSON.parse(strFromU8(unzipSync(archive)['manifest.json']!)) as MutableProjectManifest;
+  }
+
+  it('writes version 2 and no runs key for a single-style document', async () => {
+    const archive = await textArchive(LEGACY_TEXT);
+    const manifestText = strFromU8(unzipSync(archive)['manifest.json']!);
+
+    expect(manifestOf(archive).version).toBe(2);
+    expect(manifestText).not.toContain('"runs"');
+
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const text = parsed.document.layers[0]!.text!;
+
+    expect(parsed.manifest.version).toBe(2);
+    expect(text).toEqual(LEGACY_TEXT);
+    expect('runs' in text).toBe(false);
+  });
+
+  /**
+   * The migration guarantee is a fixed point on the parse boundary, not on an
+   * arbitrary in-memory literal: `parseTextContent` rebuilds `TextContent` in
+   * its own key order, so a hand-authored object and its parsed twin differ in
+   * JSON key order while every value matches. Open-then-save is therefore what
+   * "byte-identical modulo savedAt" means, and it is what a real re-save does.
+   */
+  async function reopenedManifest(archive: Uint8Array): Promise<MutableProjectManifest> {
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const manifest = manifestOf(await archiveDocument(parsed.document));
+    delete (manifest as { savedAt?: unknown }).savedAt;
+    return manifest;
+  }
+
+  it('re-saves a single-style document to a manifest identical modulo savedAt', async () => {
+    const opened = await reopenedManifest(await textArchive(LEGACY_TEXT));
+    const reopened = await reopenedManifest(await archiveDocument(
+      (await parseGimpshopProject(projectFile(await textArchive(LEGACY_TEXT)))).document,
+    ));
+
+    expect(JSON.stringify(reopened)).toBe(JSON.stringify(opened));
+    expect(opened.version).toBe(2);
+    expect(JSON.stringify(opened)).not.toContain('"runs"');
+  });
+
+  it('parses a hand-authored version-1 and version-2 archive to a run-free TextContent', async () => {
+    for (const version of [1, 2]) {
+      const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+        manifest.version = version;
+      });
+      const parsed = await parseGimpshopProject(projectFile(archive));
+
+      expect(parsed.manifest.version).toBe(2);
+      expect(parsed.document.layers[0]!.text).toEqual(LEGACY_TEXT);
+    }
+  });
+
+  it('round-trips a multi-run document losslessly and bumps the archive to version 3', async () => {
+    const archive = await textArchive({ ...LEGACY_TEXT, runs: HEADLINE_RUNS });
+
+    expect(manifestOf(archive).version).toBe(3);
+
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const text = parsed.document.layers[0]!.text!;
+
+    expect(parsed.manifest.version).toBe(3);
+    expect(text.runs).toEqual(HEADLINE_RUNS);
+    expect(text).toEqual({ ...LEGACY_TEXT, runs: HEADLINE_RUNS });
+  });
+
+  it('re-saves a round-tripped multi-run document to an identical manifest modulo savedAt', async () => {
+    const rich = { ...LEGACY_TEXT, runs: HEADLINE_RUNS };
+    const opened = await reopenedManifest(await textArchive(rich));
+    const reopened = await reopenedManifest(await archiveDocument(
+      (await parseGimpshopProject(projectFile(await textArchive(rich)))).document,
+    ));
+
+    expect(JSON.stringify(reopened)).toBe(JSON.stringify(opened));
+    expect(opened.version).toBe(3);
+  });
+
+  it('refuses a version past the rich-text bump with a message naming the cause and the remedy', async () => {
+    const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+      manifest.version = 4;
+    });
+
+    await expect(parseGimpshopProject(projectFile(archive)))
+      .rejects.toThrow(/newer build of GIMPshop Web.*reload/is);
+  });
+
+  it('normalizes malformed runs rather than dropping the text sidecar', async () => {
+    const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+      (manifest.layers[0]!.text as Record<string, unknown>).runs = [
+        { start: 11, end: 16, style: { italic: true } },
+        { start: 0, end: 9_000, style: { bold: true } },
+        { start: 4, end: 2, style: { bold: true } },
+        { start: 2, end: 5, style: {} },
+        'not a run',
+      ];
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const text = parsed.document.layers[0]!.text!;
+
+    expect(text.content).toBe(LEGACY_TEXT.content);
+    expect(text.runs).toEqual([{ start: 0, end: 20, style: { bold: true } }]);
+  });
+
+  it('drops the runs key entirely when no run survives normalization', async () => {
+    const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+      (manifest.layers[0]!.text as Record<string, unknown>).runs = [{ start: 9, end: 3, style: { bold: true } }];
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.document.layers[0]!.text).toEqual(LEGACY_TEXT);
+  });
+
+  it('parses runs through parseTextContent and omits the key for run-free records', () => {
+    expect(parseTextContent({ content: 'Hi there', runs: [{ start: 0, end: 2, style: { bold: true } }] })?.runs)
+      .toEqual([{ start: 0, end: 2, style: { bold: true } }]);
+    expect(parseTextContent({ content: 'Hi there' })).not.toHaveProperty('runs');
+    expect(parseTextContent({ content: 'Hi there', runs: 'nope' })).not.toHaveProperty('runs');
   });
 });

@@ -545,6 +545,54 @@ describe('Photoshop PSD import', () => {
     }
   });
 
+  it('imports every PSD character style run instead of keeping only the first', async () => {
+    const bytes = sourcePsd();
+    const mockedPsd = {
+      children: [{
+        id: 40,
+        imageData: { data: new Uint8Array(4 * 3 * 4).fill(200), height: 3, width: 4 },
+        left: 0,
+        name: 'Mixed headline',
+        text: {
+          style: { fillColor: { r: 255, g: 255, b: 255 }, font: { name: 'Inter' }, fontSize: 16 },
+          styleRuns: [
+            { length: 6, style: { fauxBold: true, fillColor: { r: 255, g: 255, b: 255 }, font: { name: 'Inter' }, fontSize: 48 } },
+            { length: 5, style: { fillColor: { r: 255, g: 255, b: 255 }, font: { name: 'Inter' }, fontSize: 16 } },
+            { length: 9, style: { fillColor: { r: 255, g: 0, b: 68 }, font: { name: 'Inter' }, fontSize: 16, tracking: 100 } },
+          ],
+          text: 'Launch the thing now',
+          transform: [1, 0, 0, 1, 0, 0],
+        },
+        top: 0,
+      }],
+      height: 3,
+      width: 4,
+    } as unknown as Psd;
+    const module = await importPhotoshopWithAgPsd({ readPsd: () => mockedPsd });
+
+    try {
+      const text = module.parsePhotoshopBuffer(bytes).document.layers[0]?.text;
+
+      // The layer default still comes from styleRuns[0], so the pre-CS3a
+      // single-style reading of this PSD is unchanged.
+      expect(text).toMatchObject({ bold: true, color: '#ffffff', fontSize: 48, fontWeight: 700 });
+      // Run 0 matches the default and earns no override; runs 1 and 2 do.
+      expect(text?.runs).toEqual([
+        { start: 6, end: 11, style: { bold: false, fontSize: 16, fontWeight: 400 } },
+        { start: 11, end: 20, style: { bold: false, color: '#ff0044', fontSize: 16, fontWeight: 400, letterSpacing: 1.6 } },
+      ]);
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
+  it('imports a single-style PSD with no runs key at all', async () => {
+    const text = parsePhotoshopBuffer(sourcePsd()).document.layers.find((layer) => layer.name === 'Title')?.text;
+
+    expect(text).toBeDefined();
+    expect(text && 'runs' in text).toBe(false);
+  });
+
   it('fails safely when decoded layers, masks, composites, or decoder output violate invariants', async () => {
     const bytes = sourcePsd();
     let mockedPsd: Psd = { height: 3, width: 4 };

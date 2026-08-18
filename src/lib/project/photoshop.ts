@@ -5,6 +5,7 @@ import {
   type Color as PsdColor,
   type Layer as PsdLayer,
   type LayerMaskData as PsdLayerMask,
+  type TextStyle as PsdTextStyle,
   type PixelData as PsdPixelData,
   type Psd,
 } from 'ag-psd';
@@ -25,9 +26,12 @@ import {
   createGroupLayer,
   createRasterLayer,
   layerSourceSize,
+  normalizeTextRuns,
   type Layer,
   type LayerColorLabel,
   type TextContent,
+  type TextRun,
+  type TextRunStyle,
 } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 
@@ -134,7 +138,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Groups', import: 'full', export: 'full', note: 'Nested order, visibility, opacity, collapse state, and pass-through/isolation blend mode.' },
   { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
-  { area: 'Text', import: 'partial', export: 'none', note: 'A single editable style plus the PSD raster preview are imported. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
+  { area: 'Text', import: 'partial', export: 'none', note: 'Character style runs import as editable per-character runs over one layer-level default, alongside the PSD raster preview. Paragraph style runs are still reduced to the first. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'none', export: 'none', note: 'Photoshop effects are reported, not silently approximated.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
@@ -878,6 +882,98 @@ function importMask(
   return { data: coverage, height: layerHeight, width: layerWidth };
 }
 
+/**
+ * The eight run-scoped fields a PSD character style maps onto. Shared by the
+ * layer default and by every style run so the two derivations cannot drift —
+ * a run only earns an override where it genuinely differs from the default.
+ */
+interface PsdCharacterStyleFields {
+  bold: boolean;
+  color: string;
+  fontFamily: string;
+  fontSize: number;
+  fontStretch: number;
+  fontWeight: number;
+  italic: boolean;
+  letterSpacing: number;
+}
+
+function psdCharacterStyleFields(
+  style: PsdTextStyle,
+  fallbackFontSize: number,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): PsdCharacterStyleFields {
+  const fontSize = finitePositive(style.fontSize, fallbackFontSize);
+  const fontName = safeFontName(style.font?.name);
+  const bold = style.fauxBold === true || /(?:bold|black|heavy|semibold|demibold)/i.test(fontName);
+  const italic = style.fauxItalic === true || /(?:italic|oblique)/i.test(fontName);
+
+  return {
+    bold,
+    color: psdColorToHex(style.fillColor, warnings, layer),
+    fontFamily: quoteFontFamily(fontName),
+    fontSize,
+    fontStretch: clampNumber(finiteNumber(style.horizontalScale, 100), 50, 200),
+    fontWeight: bold ? 700 : 400,
+    italic,
+    letterSpacing: finiteNumber(style.tracking, 0) / 1000 * fontSize,
+  };
+}
+
+/**
+ * Walks ag-psd's sequential character style runs into `TextRun[]`, storing only
+ * the fields that differ from the layer default. A PSD whose runs all resolve
+ * to the default therefore imports with no `runs` key at all — byte-identical
+ * to the pre-CS3a importer, which kept `styleRuns[0]` and discarded the rest.
+ */
+function importTextStyleRuns(
+  styleRuns: readonly { length: number; style: PsdTextStyle }[] | undefined,
+  content: string,
+  base: PsdCharacterStyleFields,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): readonly TextRun[] | undefined {
+  if (!styleRuns || styleRuns.length < 2 || content.length === 0) {
+    return undefined;
+  }
+
+  const runs: TextRun[] = [];
+  let offset = 0;
+
+  for (const run of styleRuns) {
+    const length = typeof run.length === 'number' && Number.isFinite(run.length)
+      ? Math.max(0, Math.floor(run.length))
+      : 0;
+    const start = offset;
+    offset += length;
+
+    if (length === 0 || start >= content.length) {
+      continue;
+    }
+
+    const fields = psdCharacterStyleFields(run.style ?? {}, base.fontSize, warnings, layer);
+    const style: { -readonly [K in keyof TextRunStyle]: TextRunStyle[K] } = {};
+
+    if (fields.fontFamily !== base.fontFamily) style.fontFamily = fields.fontFamily;
+    if (fields.fontSize !== base.fontSize) style.fontSize = fields.fontSize;
+    if (fields.color !== base.color) style.color = fields.color;
+    if (fields.bold !== base.bold) style.bold = fields.bold;
+    if (fields.italic !== base.italic) style.italic = fields.italic;
+    if (fields.fontWeight !== base.fontWeight) style.fontWeight = fields.fontWeight;
+    if (fields.fontStretch !== base.fontStretch) style.fontStretch = fields.fontStretch;
+    if (fields.letterSpacing !== base.letterSpacing) style.letterSpacing = fields.letterSpacing;
+
+    if (Object.keys(style).length === 0) {
+      continue;
+    }
+
+    runs.push({ start, end: Math.min(offset, content.length), style });
+  }
+
+  return normalizeTextRuns(content, runs);
+}
+
 function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWarning[]): TextContent {
   const text = source.text;
 
@@ -887,21 +983,19 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
 
   const style = text.styleRuns?.[0]?.style ?? text.style ?? {};
   const paragraph = text.paragraphStyleRuns?.[0]?.style ?? text.paragraphStyle;
-  const fontSize = finitePositive(style.fontSize, Math.max(12, Math.round(layer.size.h / 3)));
-  const fontName = safeFontName(style.font?.name);
-  const bold = style.fauxBold === true || /(?:bold|black|heavy|semibold|demibold)/i.test(fontName);
-  const italic = style.fauxItalic === true || /(?:italic|oblique)/i.test(fontName);
+  const base = psdCharacterStyleFields(style, Math.max(12, Math.round(layer.size.h / 3)), warnings, layer);
+  const fontSize = base.fontSize;
   const transformX = finiteNumber(text.transform?.[4], source.left ?? 0);
   const transformY = finiteNumber(text.transform?.[5], source.top ?? 0);
   const x = finiteNumber(text.left, transformX) - layer.offset.x;
   const y = finiteNumber(text.top, transformY) - layer.offset.y;
   const align = importTextAlignment(paragraph?.justification);
-  const color = psdColorToHex(style.fillColor, warnings, layer);
+  const content = text.text || '';
   const lineHeight = style.leading && style.leading > 0 ? style.leading / fontSize : 1.25;
-  const tracking = finiteNumber(style.tracking, 0);
+  const runs = importTextStyleRuns(text.styleRuns, content, base, warnings, layer);
 
-  if ((text.styleRuns?.length ?? 0) > 1 || (text.paragraphStyleRuns?.length ?? 0) > 1) {
-    addWarning(warnings, 'mixed-text-styles-approximated', 'Mixed Photoshop character or paragraph runs were reduced to the first editable style; the imported bitmap remains the visual reference.', 'lossy', layer);
+  if ((text.paragraphStyleRuns?.length ?? 0) > 1) {
+    addWarning(warnings, 'mixed-text-styles-approximated', 'Mixed Photoshop paragraph runs were reduced to the first editable alignment; the imported bitmap remains the visual reference.', 'lossy', layer);
   }
 
   if (text.orientation === 'vertical') {
@@ -916,18 +1010,21 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
 
   return {
     align,
-    bold,
-    color,
-    content: text.text || '',
-    fontFamily: quoteFontFamily(fontName),
+    bold: base.bold,
+    color: base.color,
+    content,
+    fontFamily: base.fontFamily,
     fontSize,
-    fontStretch: clampNumber(finiteNumber(style.horizontalScale, 100), 50, 200),
-    fontWeight: bold ? 700 : 400,
-    italic,
-    letterSpacing: tracking / 1000 * fontSize,
+    fontStretch: base.fontStretch,
+    fontWeight: base.fontWeight,
+    italic: base.italic,
+    letterSpacing: base.letterSpacing,
     lineHeight: clampNumber(lineHeight, 0.5, 4),
     x: clampNumber(x, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
     y: clampNumber(y, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
+    // Omitted when every run resolves to the layer default, so a single-style
+    // PSD imports byte-identically to the pre-CS3a importer.
+    ...(runs ? { runs } : {}),
   };
 }
 

@@ -7,8 +7,15 @@ import {
   createRasterLayer,
   createTextContent,
   layerSourceSize,
+  MAX_TEXT_RUNS_PER_LAYER,
   normalizeLayerSourceSizes,
+  normalizeLayerTextRuns,
+  normalizeTextRuns,
+  resolveRunStyle,
+  resolveTextStyleAt,
+  textRunAt,
   type LayerStyleType,
+  type TextContent,
 } from './Layer';
 
 const ALL_STYLE_TYPES: LayerStyleType[] = [
@@ -428,5 +435,225 @@ describe('createTextContent', () => {
     expect(text.x).toBe(0);
     expect(text.y).toBe(0);
     expect(text.fontSize).toBe(24);
+  });
+});
+
+function textFixture(overrides: Partial<TextContent> = {}): TextContent {
+  return {
+    align: 'left',
+    bold: false,
+    color: '#ffffff',
+    content: 'Launch the thing now',
+    fontFamily: 'Inter',
+    fontSize: 16,
+    italic: false,
+    letterSpacing: 0,
+    lineHeight: 1.25,
+    x: 0,
+    y: 0,
+    ...overrides,
+  };
+}
+
+describe('normalizeTextRuns', () => {
+  const content = 'Launch the thing now';
+
+  it('returns undefined for every shape that is not a populated array', () => {
+    expect(normalizeTextRuns(content, undefined)).toBeUndefined();
+    expect(normalizeTextRuns(content, [])).toBeUndefined();
+    expect(normalizeTextRuns(content, null)).toBeUndefined();
+    expect(normalizeTextRuns(content, { start: 0, end: 3 })).toBeUndefined();
+    expect(normalizeTextRuns(content, 'runs')).toBeUndefined();
+  });
+
+  it('sorts runs by start offset', () => {
+    expect(normalizeTextRuns(content, [
+      { start: 11, end: 16, style: { italic: true } },
+      { start: 0, end: 6, style: { bold: true } },
+    ])).toEqual([
+      { start: 0, end: 6, style: { bold: true } },
+      { start: 11, end: 16, style: { italic: true } },
+    ]);
+  });
+
+  it('clips overlaps by truncating the later run so the array stays disjoint', () => {
+    expect(normalizeTextRuns(content, [
+      { start: 0, end: 10, style: { bold: true } },
+      { start: 6, end: 16, style: { italic: true } },
+    ])).toEqual([
+      { start: 0, end: 10, style: { bold: true } },
+      { start: 10, end: 16, style: { italic: true } },
+    ]);
+  });
+
+  it('drops a run that an earlier run entirely swallows', () => {
+    expect(normalizeTextRuns(content, [
+      { start: 0, end: 16, style: { bold: true } },
+      { start: 4, end: 9, style: { italic: true } },
+    ])).toEqual([{ start: 0, end: 16, style: { bold: true } }]);
+  });
+
+  it('clamps out-of-range offsets to the content and drops empty or inverted runs', () => {
+    expect(normalizeTextRuns(content, [{ start: -40, end: 900, style: { bold: true } }]))
+      .toEqual([{ start: 0, end: content.length, style: { bold: true } }]);
+    expect(normalizeTextRuns(content, [{ start: 4, end: 4, style: { bold: true } }])).toBeUndefined();
+    expect(normalizeTextRuns(content, [{ start: 9, end: 3, style: { bold: true } }])).toBeUndefined();
+    expect(normalizeTextRuns(content, [{ start: 40, end: 60, style: { bold: true } }])).toBeUndefined();
+    expect(normalizeTextRuns(content, [{ start: Number.NaN, end: 5, style: { bold: true } }])).toBeUndefined();
+  });
+
+  it('drops runs whose style states no usable override', () => {
+    expect(normalizeTextRuns(content, [{ start: 0, end: 6, style: {} }])).toBeUndefined();
+    expect(normalizeTextRuns(content, [{ start: 0, end: 6, style: undefined }])).toBeUndefined();
+    expect(normalizeTextRuns(content, [{ start: 0, end: 6, style: { fontSize: 'huge' } }])).toBeUndefined();
+    expect(normalizeTextRuns(content, [{ start: 0, end: 6, style: { fontSize: 0 } }])).toBeUndefined();
+    expect(normalizeTextRuns(content, [{ start: 0, end: 6, style: { fontFamily: '  ' } }])).toBeUndefined();
+  });
+
+  it('never honours a paragraph or box field smuggled into a run style', () => {
+    expect(normalizeTextRuns(content, [{
+      start: 0,
+      end: 6,
+      style: { align: 'center', boxWidth: 40, lineHeight: 3, overflow: 'clip', x: 9, y: 9, bold: true },
+    }])).toEqual([{ start: 0, end: 6, style: { bold: true } }]);
+    expect(normalizeTextRuns(content, [{ start: 0, end: 6, style: { align: 'center', lineHeight: 3 } }]))
+      .toBeUndefined();
+  });
+
+  it('bounds variable font axes exactly as the layer default is bounded', () => {
+    expect(normalizeTextRuns(content, [{ start: 0, end: 6, style: { fontWeight: 5000, fontStretch: 5 } }]))
+      .toEqual([{ start: 0, end: 6, style: { fontWeight: 1000, fontStretch: 50 } }]);
+  });
+
+  it('merges adjacent runs with equal styles and keeps unequal neighbours apart', () => {
+    expect(normalizeTextRuns(content, [
+      { start: 0, end: 6, style: { bold: true } },
+      { start: 6, end: 10, style: { bold: true } },
+    ])).toEqual([{ start: 0, end: 10, style: { bold: true } }]);
+    expect(normalizeTextRuns(content, [
+      { start: 0, end: 6, style: { bold: true } },
+      { start: 6, end: 10, style: { bold: false } },
+    ])).toHaveLength(2);
+    expect(normalizeTextRuns(content, [
+      { start: 0, end: 6, style: { bold: true } },
+      { start: 7, end: 10, style: { bold: true } },
+    ])).toHaveLength(2);
+  });
+
+  it('caps the run count at the measured per-layer budget', () => {
+    const long = 'x'.repeat(4 * MAX_TEXT_RUNS_PER_LAYER);
+    const dense = Array.from({ length: MAX_TEXT_RUNS_PER_LAYER + 40 }, (_, index) => ({
+      start: index * 2,
+      end: index * 2 + 1,
+      style: { fontSize: 10 + index },
+    }));
+    expect(normalizeTextRuns(long, dense)).toHaveLength(MAX_TEXT_RUNS_PER_LAYER);
+  });
+
+  it('is idempotent', () => {
+    const messy = [
+      { start: 11, end: 40, style: { fontSize: 48, align: 'center' } },
+      { start: 0, end: 10, style: { bold: true } },
+      { start: 6, end: 12, style: { bold: true } },
+      { start: 3, end: 3, style: { italic: true } },
+      { start: 0, end: 4, style: {} },
+    ];
+    const once = normalizeTextRuns(content, messy);
+    expect(once).toBeDefined();
+    expect(normalizeTextRuns(content, once)).toEqual(once);
+    expect(JSON.stringify(normalizeTextRuns(content, once))).toBe(JSON.stringify(once));
+  });
+});
+
+describe('resolveRunStyle', () => {
+  it('returns the layer default in full when no run covers the character', () => {
+    const text = textFixture({ bold: true, fontStretch: 120, fontWeight: 250, italic: true, letterSpacing: 2 });
+    expect(resolveRunStyle(text, undefined)).toEqual({
+      bold: true,
+      color: '#ffffff',
+      fontFamily: 'Inter',
+      fontSize: 16,
+      fontStretch: 120,
+      fontWeight: 250,
+      italic: true,
+      letterSpacing: 2,
+    });
+  });
+
+  it('merges a single level with no cascade and no nesting', () => {
+    const text = textFixture();
+    expect(resolveRunStyle(text, { fontSize: 48, color: '#ff0000' })).toMatchObject({
+      color: '#ff0000',
+      fontFamily: 'Inter',
+      fontSize: 48,
+      letterSpacing: 0,
+    });
+  });
+
+  it('lets an explicit run weight supersede bold, and falls back to 700/400 only when absent', () => {
+    const text = textFixture({ bold: false, fontWeight: 400 });
+    expect(resolveRunStyle(text, { bold: true, fontWeight: 250 }).fontWeight).toBe(250);
+    expect(resolveRunStyle(textFixture(), { bold: true }).fontWeight).toBe(700);
+    expect(resolveRunStyle(textFixture({ bold: true }), { bold: false }).fontWeight).toBe(400);
+  });
+
+  it('fills concrete defaults for the optional layer axes', () => {
+    expect(resolveRunStyle(textFixture(), undefined)).toMatchObject({ fontStretch: 100, fontWeight: 400 });
+  });
+});
+
+describe('textRunAt / resolveTextStyleAt', () => {
+  const text = textFixture({
+    runs: normalizeTextRuns('Launch the thing now', [
+      { start: 0, end: 6, style: { fontSize: 48, bold: true } },
+      { start: 11, end: 16, style: { color: '#ff0000' } },
+    ]),
+  });
+
+  it('treats runs as half-open spans', () => {
+    expect(textRunAt(text.runs, 0)?.start).toBe(0);
+    expect(textRunAt(text.runs, 5)?.start).toBe(0);
+    expect(textRunAt(text.runs, 6)).toBeUndefined();
+    expect(textRunAt(text.runs, 11)?.start).toBe(11);
+    expect(textRunAt(text.runs, 16)).toBeUndefined();
+    expect(textRunAt(undefined, 0)).toBeUndefined();
+  });
+
+  it('resolves the run style inside a run and the layer default inside a gap', () => {
+    expect(resolveTextStyleAt(text, 2)).toMatchObject({ bold: true, fontSize: 48 });
+    expect(resolveTextStyleAt(text, 8)).toMatchObject({ bold: false, color: '#ffffff', fontSize: 16 });
+    expect(resolveTextStyleAt(text, 12)).toMatchObject({ color: '#ff0000', fontSize: 16 });
+  });
+});
+
+describe('normalizeLayerTextRuns', () => {
+  it('preserves layer identity for run-free documents', () => {
+    const plain = createRasterLayer({ height: 10, id: 'a', name: 'A', width: 10 });
+    const withText = createRasterLayer({ height: 10, id: 'b', name: 'B', width: 10 });
+    withText.text = textFixture();
+    const layers = [plain, withText];
+    const normalized = normalizeLayerTextRuns(layers);
+    expect(normalized[0]).toBe(plain);
+    expect(normalized[1]).toBe(withText);
+  });
+
+  it('repairs runs that a structured-clone restore handed back malformed', () => {
+    const layer = createRasterLayer({ height: 10, id: 'c', name: 'C', width: 10 });
+    layer.text = textFixture({
+      runs: [
+        { start: 11, end: 16, style: { italic: true } },
+        { start: 0, end: 9_000, style: { bold: true } },
+      ],
+    });
+    const [normalized] = normalizeLayerTextRuns([layer]);
+    expect(normalized?.text?.runs).toEqual([{ start: 0, end: 20, style: { bold: true } }]);
+  });
+
+  it('drops the runs key entirely when nothing survives', () => {
+    const layer = createRasterLayer({ height: 10, id: 'd', name: 'D', width: 10 });
+    layer.text = textFixture({ runs: [{ start: 4, end: 2, style: { bold: true } }] });
+    const [normalized] = normalizeLayerTextRuns([layer]);
+    expect(normalized?.text).toBeDefined();
+    expect(normalized?.text && 'runs' in normalized.text).toBe(false);
   });
 });

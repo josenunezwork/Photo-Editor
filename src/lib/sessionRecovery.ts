@@ -8,7 +8,7 @@
 import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
-import { layerSourceSize, type Layer } from '@/model/Layer';
+import { cloneTextContent, layerSourceSize, normalizeLayerTextRuns, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { Viewport } from '@/model/EditorValueTypes';
 
@@ -61,7 +61,11 @@ export function recoveryLayoutFrames(document: Pick<Document, 'height' | 'width'
 
 /** One pure migration path for literal pre-layout tiled-v2 payloads. */
 export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetadata): RecoveryDocumentMetadata & { layoutFrames: Document['layoutFrames'] } {
-  return { ...document, layoutFrames: recoveryLayoutFrames(document) };
+  return {
+    ...document,
+    layers: normalizeLayerTextRuns(document.layers),
+    layoutFrames: recoveryLayoutFrames(document),
+  };
 }
 
 export interface RecoveryTileReference {
@@ -596,7 +600,10 @@ function cloneDocumentMetadata(document: Document): RecoveryDocumentMetadata {
       size: { ...layer.size },
       effects: layer.effects.map((effect) => ({ ...effect, params: { ...effect.params } })),
       styles: layer.styles.map((style) => ({ ...style, params: { ...style.params } })),
-      ...(layer.text ? { text: { ...layer.text } } : {}),
+      // Deep-clone, not a shallow spread: `runs` is an array, and sharing it
+      // with the live document would let post-checkpoint edits mutate the
+      // "saved" state, so the record would stop describing the moment it claims.
+      ...(layer.text ? { text: cloneTextContent(layer.text) } : {}),
       ...(layer.sourceProvenance ? {
         sourceProvenance: {
           ...layer.sourceProvenance,
