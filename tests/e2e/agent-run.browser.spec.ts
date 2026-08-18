@@ -308,9 +308,19 @@ async function approvePendingAgentProposal(
   });
   await expect(conversation).toHaveCount(1);
   await expect(conversation).toBeVisible();
-  await expect(
-    conversation.getByRole("button", { name: "Approve" }),
-  ).toBeVisible();
+  const approve = conversation.getByRole("button", { name: "Approve" });
+  await expect(approve).toBeVisible();
+  // Bind the exact control *before* it is spent. Counting "no Approve button
+  // remains" cannot express one-use authority here: the workspace renders one
+  // conversation thread at a time from `pendingProposalReview`, and its
+  // container carries the same role and the same accessible name for every
+  // proposal, so a legitimate successor proposal's own freshly mounted Approve
+  // button is indistinguishable from the spent one by locator alone. An
+  // element handle is the identity the DOM does not otherwise publish.
+  const approveNode = await approve.elementHandle();
+  // Never fall back to a default here: a null handle must fail loudly rather
+  // than let the detach proof below pass without ever having held the control.
+  expect(approveNode).not.toBeNull();
   const beforeClick = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();
@@ -321,13 +331,16 @@ async function approvePendingAgentProposal(
   });
   // The provider may not create a mutation merely by returning a proposal.
   expect(beforeClick).toEqual(beforeApproval);
-  await conversation.getByRole("button", { name: "Approve" }).click();
+  await approve.click();
   // Execution may immediately replace the proposal card with a result-review
-  // card. The one-use authority is the disappearing Approve control, not the
-  // conversational presentation container.
-  await expect(
-    conversation.getByRole("button", { name: "Approve" }),
-  ).toHaveCount(0);
+  // card, and a multi-step goal may follow it with the next proposal. The
+  // one-use authority is *this* control being destroyed — the button the human
+  // spent must be gone from the document and cannot be clicked a second time —
+  // not the absence of every Approve control on the surface.
+  await expect
+    .poll(async () => approveNode?.evaluate((element) => element.isConnected))
+    .toBe(false);
+  await approveNode?.dispose();
 }
 
 async function prepareAndRunAgentGoal(
