@@ -1,5 +1,18 @@
-import { resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
+import {
+  paragraphStyleAt,
+  resolveParagraphStyle,
+  resolveRunStyle,
+  textCarriesParagraphTypography,
+  type ResolvedRunStyle,
+  type TextContent,
+} from '@/model/Layer';
 import { resolveTextEditingLayout, type TextEditingLayout, type TextFragment } from './text';
+
+/** `text-decoration-line` for a resolved style, or `none`. */
+function decorationValue(style: Pick<ResolvedRunStyle, 'strikethrough' | 'underline'>): string {
+  const parts = [style.underline ? 'underline' : '', style.strikethrough ? 'line-through' : ''].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : 'none';
+}
 
 export type TextLayerClipboardFormat = 'css' | 'html' | 'html-css' | 'svg' | 'text';
 
@@ -48,11 +61,34 @@ type HandoffLine = { readonly source: string; readonly line?: TextEditingLayout[
  * because only those carry fragments to style.
  */
 function handoffLines(text: TextContent, layout: TextEditingLayout): HandoffLine[] {
-  if (!text.runs || text.runs.length === 0) {
+  // Paragraph typography joins runs as a reason to take the painted lines: the
+  // source wrapper's plain strings carry no paragraph ordinal, and without one
+  // there is nothing to group a `<p>` around.
+  if ((!text.runs || text.runs.length === 0) && !textCarriesParagraphTypography(text)) {
     return layout.lines.slice(0, layout.maxLines).map((source) => ({ source }));
   }
 
   return layout.editingLines.slice(0, layout.maxLines).map((line) => ({ source: text.content.slice(line.start, line.end), line }));
+}
+
+/**
+ * Per-paragraph CSS for one `<p>`, relative to the layer rule.
+ *
+ * Emitted only where a paragraph genuinely overrides a layer default, so a
+ * document with uniform paragraphs produces bare `<p>` elements rather than
+ * seven redundant declarations each.
+ */
+function paragraphStyleDeclarations(text: TextContent, ordinal: number): string {
+  const base = resolveParagraphStyle(text, undefined);
+  const style = resolveParagraphStyle(text, paragraphStyleAt(text, ordinal));
+  const declarations: string[] = [];
+
+  if (style.align !== base.align) declarations.push('text-align: ' + style.align + ';');
+  if (style.spaceBefore !== 0) declarations.push('margin-top: ' + cssNumber(style.spaceBefore) + 'px;');
+  if (style.spaceAfter !== 0) declarations.push('margin-bottom: ' + cssNumber(style.spaceAfter) + 'px;');
+  if (style.firstLineIndent !== 0) declarations.push('text-indent: ' + cssNumber(style.firstLineIndent) + 'px;');
+
+  return declarations.join(' ');
 }
 
 /**
@@ -72,6 +108,17 @@ function fragmentStyleOverrides(text: TextContent, fragment: TextFragment): Arra
   if (style.fontStretch !== base.fontStretch) overrides.push(['font-stretch', cssNumber(style.fontStretch) + '%']);
   if (style.italic !== base.italic) overrides.push(['font-style', style.italic ? 'italic' : 'normal']);
   if (style.letterSpacing !== base.letterSpacing) overrides.push(['letter-spacing', cssNumber(style.letterSpacing) + 'px']);
+  // `baseline-shift` is the SVG spelling and `vertical-align` the CSS one; the
+  // emitters below rename it, exactly as they rename `fill` to `color`. Positive
+  // raises in both, matching the model.
+  if (style.baselineShift !== base.baselineShift) overrides.push(['baseline-shift', cssNumber(style.baselineShift) + 'px']);
+  if (style.underline !== base.underline || style.strikethrough !== base.strikethrough) {
+    overrides.push(['text-decoration', decorationValue(style)]);
+  }
+  if (style.caps !== base.caps) {
+    overrides.push(['text-transform', style.caps === 'all' ? 'uppercase' : 'none']);
+    overrides.push(['font-variant-caps', style.caps === 'small' ? 'small-caps' : 'normal']);
+  }
   return overrides;
 }
 
@@ -104,14 +151,56 @@ function escapeHtmlAttribute(value: string): string {
   return escapeHtmlText(value).replace(/"/g, '&quot;');
 }
 
+/**
+ * Fragment bodies carry the author's SOURCE characters, not the painted string.
+ *
+ * `TextFragment.text` is already case-transformed under `caps: 'all'`, and the
+ * handoff emits `text-transform` alongside it — writing the painted string as
+ * well would hand the reader text that cannot be edited back to the original,
+ * and would be flatly wrong for a fragment that turns caps back OFF against an
+ * all-caps layer. For every pre-DT6a document the two strings are identical.
+ */
+function fragmentSource(text: TextContent, fragment: TextFragment): string {
+  return text.content.slice(fragment.start, fragment.end);
+}
+
 export function textLayerHtml(text: TextContent, layerName: string): string {
   const layout = handoffTextLayout(text);
-  const body = handoffLines(text, layout).map(({ source, line }) => (!line || line.uniform
+  const lines = handoffLines(text, layout);
+  const renderLine = ({ source, line }: HandoffLine): string => (!line || line.uniform
     ? escapeHtmlText(source)
     : line.fragments.map((fragment) => {
-      const overrides = fragmentStyleOverrides(text, fragment).map(([property, value]) => (property === 'fill' ? 'color' : property) + ': ' + value + ';').join(' ');
-      return overrides ? '<span style="' + escapeHtmlAttribute(overrides) + '">' + escapeHtmlText(fragment.text) + '</span>' : escapeHtmlText(fragment.text);
-    }).join('') + escapeHtmlText(text.content.slice(line.paintEnd, line.end)))).join('\n');
+      const overrides = fragmentStyleOverrides(text, fragment)
+        .map(([property, value]) => (property === 'fill' ? 'color' : property === 'baseline-shift' ? 'vertical-align' : property) + ': ' + value + ';')
+        .join(' ');
+      return overrides ? '<span style="' + escapeHtmlAttribute(overrides) + '">' + escapeHtmlText(fragmentSource(text, fragment)) + '</span>' : escapeHtmlText(fragmentSource(text, fragment));
+    }).join('') + escapeHtmlText(text.content.slice(line.paintEnd, line.end)));
+
+  if (!textCarriesParagraphTypography(text)) {
+    return '<div class="' + textLayerCssClassName(layerName) + '">' + lines.map(renderLine).join('\n') + '</div>';
+  }
+
+  // One `<p>` per paragraph: `text-align`, margins and `text-indent` do not
+  // apply to an inline span, so a paragraph's own typography has nowhere to
+  // live in a flat `<div>` of lines.
+  const groups: Array<{ ordinal: number; lines: HandoffLine[] }> = [];
+
+  for (const entry of lines) {
+    const ordinal = entry.line?.paragraph ?? 0;
+    const last = groups[groups.length - 1];
+
+    if (last && last.ordinal === ordinal) {
+      last.lines.push(entry);
+    } else {
+      groups.push({ ordinal, lines: [entry] });
+    }
+  }
+
+  const body = groups.map(({ ordinal, lines: group }) => {
+    const declarations = paragraphStyleDeclarations(text, ordinal);
+    return '<p' + (declarations ? ' style="' + escapeHtmlAttribute(declarations) + '"' : '') + '>' + group.map(renderLine).join('\n') + '</p>';
+  }).join('\n');
+
   return '<div class="' + textLayerCssClassName(layerName) + '">' + body + '</div>';
 }
 
@@ -131,16 +220,29 @@ export function textLayerPlainText(text: TextContent): string {
 
 export function textLayerSvg(text: TextContent, layerName: string, width: number, height: number): string {
   const className = textLayerCssClassName(layerName);
+  // SVG 1.1 has no justification: there is no `text-anchor` value that spreads
+  // word space, and no renderer obligation to. A justified paragraph is
+  // therefore emitted `start`-anchored — ragged right, honestly flat — rather
+  // than labelled with a value that would silently do nothing.
   const textAnchor = text.align === 'center' ? 'middle' : text.align === 'right' ? 'end' : 'start';
   const layout = handoffTextLayout(text);
+  const paragraphed = textCarriesParagraphTypography(text);
   // A uniform line keeps its single flat tspan; only a mixed line nests
   // per-fragment tspans, which inherit everything they do not override.
-  const tspans = handoffLines(text, layout).map(({ source, line }, index) => {
-    const open = '    <tspan x="' + cssNumber(layout.anchorX) + '" dy="' + (index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px') + '">';
+  const handoff = handoffLines(text, layout);
+  const tspans = handoff.map(({ source, line }, index) => {
+    // With paragraph spacing the stack no longer advances by a constant, so the
+    // vertical step is read off the measured layout instead of assumed — and
+    // the x anchor comes from the line, which is where a first-line indent is.
+    const step = paragraphed && line
+      ? cssNumber(line.top - (index === 0 ? 0 : handoff[index - 1]?.line?.top ?? 0)) + 'px'
+      : index === 0 ? '0' : cssNumber(layout.lineHeight) + 'px';
+    const anchor = paragraphed && line ? line.anchorX : layout.anchorX;
+    const open = '    <tspan x="' + cssNumber(anchor) + '" dy="' + step + '">';
     if (!line || line.uniform) return open + escapeHtmlText(source) + '</tspan>';
     const body = line.fragments.map((fragment) => {
       const overrides = fragmentStyleOverrides(text, fragment).map(([property, value]) => ' ' + property + '="' + escapeHtmlAttribute(value) + '"').join('');
-      return overrides ? '<tspan' + overrides + '>' + escapeHtmlText(fragment.text) + '</tspan>' : escapeHtmlText(fragment.text);
+      return overrides ? '<tspan' + overrides + '>' + escapeHtmlText(fragmentSource(text, fragment)) + '</tspan>' : escapeHtmlText(fragmentSource(text, fragment));
     }).join('');
     return open + body + escapeHtmlText(text.content.slice(line.paintEnd, line.end)) + '</tspan>';
   });
@@ -209,6 +311,12 @@ export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): st
   const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
   const fontStyle = text.italic ? 'italic' : 'normal';
   const layout = handoffTextLayout(text);
+  const characterDefaults = resolveRunStyle(text, undefined);
+  // Paragraph spacing lives on the `<p>` elements the HTML handoff emits, not
+  // here: a margin on the layer's own block would move the layer, not space its
+  // paragraphs. The indent does belong here — it is inherited and applies to
+  // the first line of the block in the CSS-only handoff too.
+  const paragraphDefaults = resolveParagraphStyle(text, undefined);
 
   return [
     cleanSelector + ' {',
@@ -224,6 +332,12 @@ export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): st
     '  font-stretch: ' + fontStretch + ';',
     '  font-style: ' + fontStyle + ';',
     '  text-align: ' + text.align + ';',
+    // DT6a layer defaults, emitted only when stated so every pre-DT6a layer's
+    // rule stays byte-identical.
+    ...(paragraphDefaults.firstLineIndent !== 0 ? ['  text-indent: ' + cssNumber(paragraphDefaults.firstLineIndent) + 'px;'] : []),
+    ...(characterDefaults.underline || characterDefaults.strikethrough ? ['  text-decoration: ' + decorationValue(characterDefaults) + ';'] : []),
+    ...(characterDefaults.caps === 'all' ? ['  text-transform: uppercase;'] : []),
+    ...(characterDefaults.caps === 'small' ? ['  font-variant-caps: small-caps;'] : []),
     ...(!text.boxWidth && text.align !== 'left' ? ['  transform: translateX(' + (text.align === 'center' ? '-50%' : '-100%') + ');'] : []),
     ...(text.boxWidth ? ['  width: ' + cssNumber(text.boxWidth) + 'px;', '  overflow-wrap: anywhere;'] : []),
     ...(text.boxHeight ? ['  height: ' + cssNumber(text.boxHeight) + 'px;', '  overflow: ' + (text.overflow === 'visible' ? 'visible' : 'hidden') + ';'] : []),
