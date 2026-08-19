@@ -1887,14 +1887,20 @@ function exportLayerEffects(
           blendMode: 'normal',
           enabled: true,
           gradient: {
+            // Stop positions are 0..1 FRACTIONS and midpoints are 0..1, not the 0..4096 and 0..100
+            // that appear in the PSD bytes: ag-psd scales them on the way out
+            // (`Lctn: round(location * 4096)`, `Mdpn: round(midpoint * 100)`) and divides by the
+            // same factors on the way back in. Passing the already-scaled numbers writes a stop
+            // 4096x past the end of the ramp, which Photoshop renders as a flat first colour — and
+            // a write/read round trip cannot see it, because the two scalings cancel.
             colorStops: [
-              { color: styleHexToPsdColor(params, 'color1', '#ff5e7a'), location: 0, midpoint: 50 },
-              { color: styleHexToPsdColor(params, 'color2', '#5b8cff'), location: 4096, midpoint: 50 },
+              { color: styleHexToPsdColor(params, 'color1', '#ff5e7a'), location: 0, midpoint: 0.5 },
+              { color: styleHexToPsdColor(params, 'color2', '#5b8cff'), location: 1, midpoint: 0.5 },
             ],
             name: 'Gradient',
             opacityStops: [
-              { location: 0, midpoint: 50, opacity: 1 },
-              { location: 4096, midpoint: 50, opacity: 1 },
+              { location: 0, midpoint: 0.5, opacity: 1 },
+              { location: 1, midpoint: 0.5, opacity: 1 },
             ],
             type: 'solid',
           },

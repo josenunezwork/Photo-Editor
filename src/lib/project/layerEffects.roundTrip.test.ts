@@ -212,9 +212,9 @@ describe('effect import', () => {
         enabled: true,
         gradient: {
           colorStops: [
-            { color: { r: 255, g: 0, b: 0 }, location: 0, midpoint: 50 },
-            { color: { r: 0, g: 255, b: 0 }, location: 2048, midpoint: 50 },
-            { color: { r: 0, g: 0, b: 255 }, location: 4096, midpoint: 50 },
+            { color: { r: 255, g: 0, b: 0 }, location: 0, midpoint: 0.5 },
+            { color: { r: 0, g: 255, b: 0 }, location: 0.5, midpoint: 0.5 },
+            { color: { r: 0, g: 0, b: 255 }, location: 1, midpoint: 0.5 },
           ],
           name: 'Tri',
           opacityStops: [],
@@ -400,6 +400,21 @@ describe('effect export', () => {
       // self-inverse, colours are 8-bit either way, and measurements are whole pixels.
       expect(reimported[index]?.params, before.type).toEqual(before.params);
     }
+  });
+
+  it('writes gradient stops as 0..1 fractions, which the PSD bytes scale by 4096', () => {
+    // Regression: the stops were first written as the already-scaled 0..4096 / 0..100 numbers, so
+    // the file carried Lctn = 16777216 — a stop 4096x past the end of the ramp, which Photoshop
+    // renders as a flat first colour. ag-psd multiplies on write and divides on read, so this is
+    // the assertion that catches it; comparing only the app's own params never could.
+    const { written } = exportStyles([
+      style('gradient-overlay', { angle: 0, color1: '#ff0000', color2: '#0000ff', opacity: 1 }),
+    ]);
+    const stops = written?.gradientOverlay?.[0]?.gradient;
+    const colorStops = stops && 'colorStops' in stops ? stops.colorStops : [];
+
+    expect(colorStops.map((stop) => stop.location)).toEqual([0, 1]);
+    expect(colorStops.map((stop) => stop.midpoint)).toEqual([0.5, 0.5]);
   });
 
   it('drops a second outer glow, because Photoshop keeps one slot', () => {
