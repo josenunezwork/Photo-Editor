@@ -1940,6 +1940,8 @@ export function CanvasView() {
     compareEffectsEnabled: useEditorStore.getState().compareEffectsEnabled,
     compareEffectsPeek: useEditorStore.getState().compareEffectsPeek,
     compareEffectsSplit: useEditorStore.getState().compareEffectsSplit,
+    channelView: useEditorStore.getState().channelView,
+    channelTarget: useEditorStore.getState().channelTarget,
   });
   const setCanvasActions = useCanvasActionsRegistry().setActions;
   const commandRegistry = useEditorCommandRegistry();
@@ -1970,6 +1972,8 @@ export function CanvasView() {
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
+  const channelView = useEditorStore((state) => state.channelView);
+  const channelTarget = useEditorStore((state) => state.channelTarget);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const effectSoloTarget = useEditorStore((state) => state.effectSoloTarget);
@@ -2232,9 +2236,13 @@ export function CanvasView() {
       compareEffectsEnabled,
       compareEffectsPeek,
       compareEffectsSplit,
+      channelView,
+      channelTarget,
     };
     dirtyRef.current = true;
-  }, [canvasSize, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+    // The rAF loop only redraws when `dirtyRef` is set, so a channel toggle that reached the store
+    // but not this effect would appear to do nothing until some unrelated edit dirtied the canvas.
+  }, [canvasSize, channelTarget, channelView, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
 
   // History can return to the exact object captured by a completed save. That
   // object identity—not its id/revision—is the savepoint, because divergent
@@ -2939,6 +2947,9 @@ export function CanvasView() {
               : lookPresetPreviewRef.current
                 ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
                 : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
+            compositor.setChannelView(latest.channelView);
+            compositor.setChannelTarget(latest.channelTarget);
+
             if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
               compositor.renderComparison(
                 renderDocument,

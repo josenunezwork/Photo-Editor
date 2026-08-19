@@ -54,6 +54,7 @@ const PANEL_LABELS: Record<WorkspacePanelId, string> = {
   color: 'Color',
   scopes: 'Scopes',
   navigator: 'Navigator',
+  channels: 'Channels',
   project: 'Project',
 };
 

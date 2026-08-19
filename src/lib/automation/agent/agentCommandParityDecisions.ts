@@ -777,6 +777,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.window.focus-navigator-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.focus-project-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.focus-properties-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
+  "editor.window.focus-channels-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.focus-scopes-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.project-hub": { tier: "reviewed-local", rationale: "Opens the project surface; a person chooses the working document." },
   "editor.window.reset-workspace": { tier: "manual-only", rationale: "Destructive; discards the saved workspace layout." },
@@ -787,6 +788,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.window.toggle-navigator-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.toggle-project-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.toggle-properties-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
+  "editor.window.toggle-channels-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
   "editor.window.toggle-scopes-panel": { tier: "reviewed-local", rationale: "Workspace chrome; the harness has no panel verb." },
 });
 

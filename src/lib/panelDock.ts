@@ -64,7 +64,7 @@ export const DEFAULT_INSPECTOR_DISCLOSURE_PREFS: InspectorDisclosurePrefs = {
   'blend-if': false,
 };
 
-export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator' | 'project';
+export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator' | 'project' | 'channels';
 
 export const ESSENTIAL_PANEL_DOCK_PANEL_IDS = [
   'layers',
@@ -73,7 +73,9 @@ export const ESSENTIAL_PANEL_DOCK_PANEL_IDS = [
   'color',
 ] as const satisfies readonly PanelDockPanelId[];
 export type EssentialPanelDockPanelId = (typeof ESSENTIAL_PANEL_DOCK_PANEL_IDS)[number];
-export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = ['scopes', 'navigator', 'project'];
+// Channels is a Pro surface: Photoshop treats it as advanced, and the Essentials focus dock is a
+// deliberate four-tab set that a fifth entry would crowd.
+export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = ['scopes', 'navigator', 'channels', 'project'];
 export const PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
   ...ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   ...PRO_ONLY_PANEL_DOCK_PANEL_IDS,
@@ -116,6 +118,7 @@ export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
     color: false,
     scopes: true,
     navigator: true,
+    channels: true,
     project: true,
   },
   showPanels: true,
@@ -386,6 +389,8 @@ export function panelDockRestoreTooltip(mode: ExperienceMode = 'pro'): string {
 
 export interface PanelDockBadgeInput {
   activeLayerKind: 'adjustment' | 'group' | 'raster' | 'text' | null;
+  /** How the Channels panel summarizes itself: 'RGB' when nothing is restricted, else the target. */
+  channelSummaryLabel?: string | null;
   activeLayerName: string | null;
   effectCount: number;
   hasDocument: boolean;
@@ -413,6 +418,22 @@ function countLabel(count: number, singular: string, plural = singular + 's'): s
 }
 
 export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadgeInput): PanelDockBadgeMeta {
+  // This function is an if-chain whose fall-through returns the COLOUR badge, so a panel with no
+  // branch silently shows saved/recent colour counts in its header. Every id needs a case.
+  if (panel === 'channels') {
+    const label = input.channelSummaryLabel ?? 'RGB';
+    const detail = label === 'RGB'
+      ? 'Showing every channel'
+      : 'Channel view: ' + label;
+
+    return {
+      ariaLabel: detail,
+      label,
+      tone: label === 'RGB' ? 'muted' : 'active',
+      tooltip: detail,
+    };
+  }
+
   if (panel === 'layers') {
     if (!input.hasDocument) {
       return {

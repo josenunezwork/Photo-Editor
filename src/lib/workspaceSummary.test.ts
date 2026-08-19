@@ -10,6 +10,7 @@ const defaultCollapsedPanels: Record<PanelDockPanelId, boolean> = {
   color: false,
   scopes: true,
   navigator: true,
+  channels: true,
   project: true,
 };
 
@@ -38,7 +39,7 @@ describe('workspaceSummaryPayload', () => {
         'Panel dock: Shown',
         'Panel width: 288 px',
         'Expanded panels: Layers, Inspector, History, Color',
-        'Collapsed panels: Scopes, Navigator, Project',
+        'Collapsed panels: Scopes, Navigator, Channels, Project',
         'Focused panel: None',
         'Reset drift: None',
         'Rulers: On',
@@ -55,7 +56,7 @@ describe('workspaceSummaryPayload', () => {
     const payload = workspaceSummaryPayload(makeInput({ activeEssentialPanel: 'color' }));
 
     expect(payload.text).toContain('Expanded panels: Layers, Inspector, History, Color');
-    expect(payload.text).toContain('Collapsed panels: Scopes, Navigator, Project');
+    expect(payload.text).toContain('Collapsed panels: Scopes, Navigator, Channels, Project');
     expect(payload.text).toContain('Focused panel: None');
     expect(payload.text).not.toContain('Focus Dock panel:');
     expect(payload.text).toContain('Reset drift: None');
@@ -70,6 +71,7 @@ describe('workspaceSummaryPayload', () => {
         color: true,
         scopes: false,
         navigator: false,
+        channels: false,
         project: true,
       },
       panelWidth: 352,
@@ -84,10 +86,10 @@ describe('workspaceSummaryPayload', () => {
       'Experience: Pro',
       'Panel dock: Hidden',
       'Panel width: 352 px (default 288 px)',
-      'Expanded panels: Scopes, Navigator',
+      'Expanded panels: Scopes, Navigator, Channels',
       'Collapsed panels: Layers, Inspector, History, Color, Project',
       'Focused panel: None',
-      'Reset drift: show dock; restore width; expand Layers, Inspector, History, Color; collapse Scopes, Navigator; show rulers; hide pixel grid; hide performance HUD',
+      'Reset drift: show dock; restore width; expand Layers, Inspector, History, Color; collapse Scopes, Navigator, Channels; show rulers; hide pixel grid; hide performance HUD',
       'Rulers: Off',
       'Guides: On',
       'Guide snapping: On',
@@ -138,6 +140,7 @@ describe('workspaceSummaryPayload', () => {
         color: false,
         scopes: false,
         navigator: false,
+        channels: false,
         project: false,
       },
     }));
@@ -168,6 +171,7 @@ describe('workspaceSummaryPayload', () => {
         color: false,
         scopes: false,
         navigator: false,
+        channels: false,
         project: false,
       },
     })).text).toContain('Collapsed panels: None');
@@ -180,6 +184,7 @@ describe('workspaceSummaryPayload', () => {
         color: true,
         scopes: true,
         navigator: true,
+        channels: true,
         project: true,
       },
     })).text).toContain('Expanded panels: None');
@@ -194,6 +199,7 @@ describe('workspaceSummaryPayload', () => {
         color: true,
         scopes: true,
         navigator: true,
+        channels: true,
         project: true,
       },
     }));

@@ -225,10 +225,13 @@ const panelLabels: Record<PanelId, string> = {
   color: 'Color',
   scopes: 'Scopes',
   navigator: 'Navigator',
+  channels: 'Channels',
   project: 'Project',
 };
 const panelIds = Object.keys(panelLabels) as PanelId[];
-const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator', 'project']);
+// Mirrors PRO_ONLY_PANEL_DOCK_PANEL_IDS. A Set gets no exhaustiveness check from the compiler, so
+// this one has to be kept in step by hand — the panelLabels Record above is what catches a new id.
+const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator', 'channels', 'project']);
 
 const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
   { kind: 'left', label: 'Align Layer Left' },
@@ -3479,6 +3482,7 @@ export function MenuBar() {
               automationPanelItem(),
               panelItem('scopes'),
               panelItem('navigator'),
+              panelItem('channels'),
               panelItem('project'),
             ],
           },

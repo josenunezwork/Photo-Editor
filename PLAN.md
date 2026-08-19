@@ -8399,3 +8399,41 @@ fine, so the loss was ours. That assertion is the reason this milestone is trust
 
 **Verified.** `typecheck`, `build`, `test`, `docs:check` green; bundle gate green. 31 tests in
 `layerEffects.roundTrip.test.ts` now, covering both directions.
+
+## IMP51 — Channels panel (2026-08-19) ✅
+
+Fourth of the Photoshop-parity program. Spec: `.codex/imp51-channels-panel.md`.
+
+A Pro-workspace **Channels** panel: RGB composite, Red/Green/Blue, and the composite's Alpha.
+Selecting a row views that channel as greyscale and restricts painting to it; the eyeball column is
+independent. Spot channels and channel duplication are declared out of scope.
+
+**Three decisions worth keeping.**
+
+1. **The view lives in the present shader.** No readback path calls `present()` — export, thumbnails,
+   the histogram, Scopes, the Navigator, clone/heal sources, and agent inspection all go through
+   `composite()` → `CompositorReadback` — so a present-shader uniform is view-only *by construction*.
+   Masking during compositing would have needed a new composite-cache-key term and would have leaked
+   into every export.
+2. **Visibility and paint target are two fields.** The first draft derived the write mask from the
+   view, so hiding Blue silently stopped you painting Blue. Photoshop separates the eyeball from the
+   row selection exactly so you can watch the full-colour image while painting one channel.
+3. **Channel-restricted painting is done in the shader, not with `gl.colorMask`.**
+   `applyCoverageToDrawable` draws into a **pooled** framebuffer and copies the whole thing back;
+   `FboPool.acquire` does not clear, so masked components would carry the previous tenant's garbage.
+   And `withGlState` does not save/restore `COLOR_WRITEMASK` with no per-frame GL reset anywhere, so
+   a leak would corrupt every later draw including `copyTexture` — which backs every undo snapshot.
+   One line in the paint shader, `mix(dst, outColor, uChannelWrite)`, is exact and leaks nothing.
+
+**Traps handled:** the rAF loop's `dirtyRef`/`latestRef` pair (a toggle that never redraws); a stale
+Before/After capture (`effectComparisonCaptureKey` has no channel term, so `setChannelView`
+invalidates it like `setBackdrop` does); alpha being the *document composite's* coverage rather than
+the active layer's; an exclusivity guard that fired before it could clear alpha; rows that had to
+report what the canvas actually shows; `PRO_ONLY_PANEL_DOCK_PANEL_IDS` and `MenuBar`'s hand-copied
+`proOnlyPanelIds` Set, neither exhaustive-checked; the byte-for-byte command-catalog pin and the
+agent parity decision table for two new command ids; and resetting channel state in the
+session-restore path, which `quickMaskActive` skips and therefore leaks across a tab switch.
+
+**Verified.** All gates green. In a browser, red/green/blue bands under the Red channel render
+white/black/black — the raw component, not a luma — the layer thumbnail keeps full colour, and
+restoring the composite eyeballs returns the canvas to colour with Red still the paint target.

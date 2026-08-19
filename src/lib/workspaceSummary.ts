@@ -38,6 +38,7 @@ const PANEL_LABELS: Record<PanelDockPanelId, string> = {
   color: 'Color',
   scopes: 'Scopes',
   navigator: 'Navigator',
+  channels: 'Channels',
   project: 'Project',
 };
 

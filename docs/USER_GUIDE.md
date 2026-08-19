@@ -1181,6 +1181,33 @@ Normal blend mode where Photoshop's own default for a shadow is Multiply, and th
 called out in the export summary. And Photoshop keeps a single slot for Outer Glow, Inner Glow, and
 Bevel & Emboss, so if you stacked two of any of those only the first is written.
 
+### Channels
+
+**Window ▸ Panels ▸ Channels** (Pro workspace) does the two things a retoucher reaches the Channels
+panel for: looking at one channel, and painting into one channel.
+
+Click a channel row and the canvas shows that channel as greyscale — the raw component, so a pure
+red area reads as white under Red and black under Green. The same click makes it the **paint
+target**: brush, pencil, eraser, and fill strokes then write only that channel and leave the others
+exactly as they were.
+
+The eyeball column is separate from the row selection, exactly as it is in Photoshop. Turn the RGB
+row's eye back on and the canvas returns to full colour while your stroke still writes only the
+channel you selected — which is how you paint a channel while watching the result.
+
+The **Alpha** row shows the document's composite transparency as greyscale. It is there to look at:
+selecting it does not re-aim the brush, because transparency is edited with the eraser and with
+masks rather than by painting a channel.
+
+Two boundaries worth knowing. The channel view is strictly a **view** — exports, copied pixels,
+layer thumbnails, the Histogram, Scopes, the Navigator, and anything a clone or heal stroke samples
+all keep the real composite, so you can work in a single channel without any of them lying to you.
+And a stroke on a **layer mask** or in **Quick Mask** is never restricted: those already have a
+single channel, so there is nothing to restrict.
+
+Spot channels, channel duplication, and saving a channel as a selection are not implemented —
+**Select ▸ Save Selection** already covers stored selections.
+
 ### Blend If
 
 **Inspector > Blend If** hides parts of a layer by tone instead of by mask — Photoshop's Blending Options control, in

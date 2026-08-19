@@ -9,7 +9,17 @@ import {
 } from '@/model/Layer';
 import { buildLayerSequence } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
-import type { CanvasSize, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
+import {
+  ALL_CHANNELS_TARGETED,
+  ALL_CHANNELS_VISIBLE,
+  channelViewUniforms,
+  channelWriteMask,
+  type CanvasSize,
+  type ChannelTarget,
+  type ChannelView,
+  type PaintCoverageEffect,
+  type Viewport,
+} from '@/model/EditorValueTypes';
 import type { RgbaColor } from '@/lib/color';
 import { effectComparisonCaptureKey } from '@/lib/effectComparison';
 import { homographyFromRect, homographyToColumnMajor } from '@/lib/homography';
@@ -318,6 +328,11 @@ uniform vec2 uPan;
 uniform float uZoom;
 uniform float uDevicePixelRatio;
 uniform vec3 uBackdropSrgb;
+// Channel view (IMP51). 0 = ordinary composite, 1 = one colour channel as grey, 2 = a colour subset
+// with the hidden components zeroed, 3 = alpha as grey. Purely a VIEW: the accumulator, the
+// readback, the histogram, and every export are untouched.
+uniform int uChannelMode;
+uniform vec3 uChannelMask;
 out vec4 outColor;
 
 ${colorManagementGLSL}
@@ -334,6 +349,27 @@ void main() {
 
   vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
   vec4 linearColor = texture(uAccumulator, imageUv);
+
+  if (uChannelMode != 0) {
+    // A channel is inspected in DISPLAY values — the same space the Histogram plots and the same
+    // numbers Photoshop shows — so the encode happens before the component is picked. Channels are
+    // presented opaque on their own, without the transparency checker, exactly as Photoshop does.
+    vec3 srgb = linear_to_srgb(clamp(linearColor.rgb, 0.0, 1.0));
+
+    if (uChannelMode == 3) {
+      outColor = vec4(vec3(clamp(linearColor.a, 0.0, 1.0)), 1.0);
+      return;
+    }
+
+    if (uChannelMode == 1) {
+      outColor = vec4(vec3(dot(srgb, uChannelMask)), 1.0);
+      return;
+    }
+
+    outColor = vec4(srgb * uChannelMask, 1.0);
+    return;
+  }
+
   vec3 checkerSrgb = checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio);
   vec3 checkerLinear = srgb_to_linear(checkerSrgb);
   vec3 compositedLinear = mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0));
@@ -428,6 +464,8 @@ const paintCoverageFragmentShader = [
   'uniform int uTransferRange;',
   'uniform int uSpongeMode;',
   'uniform float uSpongeRate;',
+  // Per-component write mask, 1 = this component may change. All ones is the ordinary stroke.
+  'uniform vec4 uChannelWrite;',
   'out vec4 outColor;',
   colorManagementGLSL,
   'const float EPSILON = 1e-6;',
@@ -497,6 +535,11 @@ const paintCoverageFragmentShader = [
   '  } else {',
   '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
   '  }',
+  // Channel restriction (IMP51). Deliberately NOT gl.colorMask: the caller draws into a POOLED
+  // framebuffer and then copies the whole thing back over the destination, so masked components
+  // would be written from pool garbage rather than preserved. Mixing back toward `dst` — which is
+  // the real source texture — is exact, local, and leaks no GL state into later draws.
+  '  outColor = mix(dst, outColor, uChannelWrite);',
   '}',
 ].join('\n');
 
@@ -614,6 +657,8 @@ export class Compositor {
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
+  private channelView: ChannelView = ALL_CHANNELS_VISIBLE;
+  private channelTarget: ChannelTarget = ALL_CHANNELS_TARGETED;
   private readonly comparisonOverlayProgram: Program;
   private readonly adjustmentMixProgram: Program;
   private readonly histogramProgram: Program;
@@ -1110,6 +1155,33 @@ export class Compositor {
     this.backdrop = color;
   }
 
+  /**
+   * Channel view is a presentation setting, so it lives beside `setBackdrop` rather than widening
+   * `present()`'s signature. It deliberately does NOT invalidate any cache or bump a revision: the
+   * accumulator it reads is unchanged, and only the final present pass differs.
+   */
+  setChannelView(view: ChannelView): void {
+    if (
+      this.channelView.red === view.red
+      && this.channelView.green === view.green
+      && this.channelView.blue === view.blue
+      && this.channelView.alpha === view.alpha
+    ) {
+      return;
+    }
+
+    this.channelView = view;
+    // The Before/After comparison snapshots the FIRST present, so a live capture would keep showing
+    // the previous channel filter. `effectComparisonCaptureKey` carries no channel term, so the
+    // capture has to be dropped explicitly — the same thing `setBackdrop` does for the same reason.
+    this.invalidateComparisonCapture();
+  }
+
+  /** Which channels a stroke may write. Independent of visibility, exactly as Photoshop keeps it. */
+  setChannelTarget(target: ChannelTarget): void {
+    this.channelTarget = target;
+  }
+
   present(accumulator: Framebuffer, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
@@ -1126,6 +1198,9 @@ export class Compositor {
     this.presentProgram.setUniform('uZoom', viewport.zoom);
     this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
     this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
+    const channels = channelViewUniforms(this.channelView);
+    this.presentProgram.setUniform('uChannelMode', { kind: 'int', value: channels.mode });
+    this.presentProgram.setUniform('uChannelMask', channels.mask);
     this.quad.drawFullscreen(this.presentProgram);
   }
 
@@ -1625,6 +1700,19 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  /**
+   * The paint write mask for the current channel selection.
+   *
+   * A MASK is edited as a single-component drawable, and the alpha channel view is an inspection
+   * rather than a paint target, so both keep the ordinary all-ones mask — restricting them would
+   * make the brush silently do nothing.
+   */
+  private paintChannelWrite(kind: DrawableKind): [number, number, number, number] {
+    // A mask is a single-component drawable, so a colour restriction there would make the brush
+    // silently do nothing. Quick Mask routes strokes to a mask drawable and lands here too.
+    return kind === 'mask' ? [1, 1, 1, 1] : channelWriteMask(this.channelTarget);
+  }
+
   private setPaintCoverageUniforms(kind: DrawableKind, erase: boolean, effect?: PaintCoverageEffect): void {
     const mode = effect?.type === 'dodge-burn' ? 3 : effect?.type === 'sponge' ? 4 : kind === 'mask' ? 2 : erase ? 1 : 0;
     const transferRange = effect?.type === 'dodge-burn'
@@ -1635,6 +1723,7 @@ export class Compositor {
     this.paintCoverageProgram.setUniform('uTransferRange', { kind: 'int', value: transferRange });
     this.paintCoverageProgram.setUniform('uSpongeMode', { kind: 'int', value: effect?.type === 'sponge' && effect.mode === 'desaturate' ? 1 : 0 });
     this.paintCoverageProgram.setUniform('uSpongeRate', effect?.type === 'sponge' ? effect.rate : 0);
+    this.paintCoverageProgram.setUniform('uChannelWrite', this.paintChannelWrite(kind));
   }
 
   applyCoverageToDrawable(

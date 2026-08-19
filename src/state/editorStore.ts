@@ -9,6 +9,7 @@ import {
   type AlphaSelectionSlice,
   type SavedSelectionSlice,
 } from './slices/selectionSlices';
+import { CHANNELS_SLICE_RESET, createChannelsSlice, type ChannelsSlice } from './slices/channelsSlice';
 import { createQuickMaskSlice, type QuickMaskSlice } from './slices/quickMaskSlice';
 import { createColorSamplerSlice, type ColorSamplerSlice } from './slices/colorSamplerSlice';
 import { createRecentFilesSlice, type RecentFilesSlice } from './slices/recentFilesSlice';
@@ -1722,7 +1723,7 @@ class CleanupAggregateError extends Error {
   }
 }
 
-interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerThumbnailSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -2326,6 +2327,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
       activeEditTarget: normalizedLayerState?.activeEditTarget ?? null,
       lastPickedColor: session.lastPickedColor,
       lastPickedColorContext: session.lastPickedColorContext,
+      // Channel view and target are per-document view state that the session does not carry, so a
+      // tab switch resets them rather than letting the previous document's channel selection
+      // silently keep restricting the brush. (`quickMaskActive` predates this and is NOT reset
+      // here, which is why it survives a tab switch — deliberately not copied.)
+      ...CHANNELS_SLICE_RESET,
       compareEffectsEnabled: normalizedLayerState?.compareEffectsEnabled ?? false,
       compareEffectsSplit: session.compareEffectsSplit,
       compareEffectsPeek: normalizedLayerState?.compareEffectsPeek ?? false,
@@ -3685,6 +3691,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedEffectId: null,
           activeEditTarget: installedDocument?.activeLayerId ? { kind: 'layer', layerId: installedDocument.activeLayerId } : null,
           quickMaskActive: false,
+          ...CHANNELS_SLICE_RESET,
           lastPickedColor: null,
           lastPickedColorContext: null,
           compareEffectsEnabled: false,
@@ -3846,6 +3853,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedEffectId: null,
           activeEditTarget: document.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
           quickMaskActive: false,
+          ...CHANNELS_SLICE_RESET,
           lastPickedColor: null,
           lastPickedColorContext: null,
           compareEffectsEnabled: false,
@@ -6329,7 +6337,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
   };
 
-  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createColorSamplerSlice({
+  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createBrushTipLibrarySlice({ set, get }), createQuickMaskSlice({ set, get, assertDocumentMutationAllowed }), createChannelsSlice({ set, get }), createColorSamplerSlice({
       set,
       get,
       assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed,
