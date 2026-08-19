@@ -201,8 +201,17 @@ export interface ToolOptionsState {
   textLineHeight: number;
   /** Shape tool: which primitive one drag produces. */
   shapeKind: ShapeKind;
-  /** Shape tool: regular-polygon side count, 3..12. Only read when `shapeKind` is 'polygon'. */
+  /**
+   * Shape tool: regular-polygon side count / star point count, 3..12. Only read
+   * when `shapeKind` is 'polygon' or 'star'.
+   */
   shapeSides: number;
+  /**
+   * Shape tool: rectangle corner radius in document pixels, `>= 0`. Only read
+   * when `shapeKind` is 'rect'; the geometry clamps it to half the drag's short
+   * edge, so a large value gives a stadium rather than a broken path.
+   */
+  shapeCornerRadius: number;
   /** Shape/Pen tools: fill the new vector layer with the foreground color at creation. */
   vectorFillEnabled: boolean;
   /** Shape/Pen tools: stroke the new vector layer with the background color at creation. */

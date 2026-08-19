@@ -100,7 +100,15 @@ function installCanvasStub(): void {
         lineWidth: 1,
         lineJoin: '',
         lineCap: '',
+        miterLimit: 10,
+        lineDashOffset: 0,
+        globalCompositeOperation: 'source-over',
         clearRect: () => {},
+        save: () => {},
+        restore: () => {},
+        clip: () => {},
+        setLineDash: () => {},
+        drawImage: () => {},
         fill: () => {},
         stroke: () => {},
         getImageData: (_x: number, _y: number, width: number, height: number) => {
@@ -190,7 +198,7 @@ describe('editorStore.addShapeLayer', () => {
   });
 
   it('builds each shape kind from the drag rect', () => {
-    const anchorsFor = (kind: 'rect' | 'ellipse' | 'line' | 'polygon', sides?: number) => {
+    const anchorsFor = (kind: 'rect' | 'ellipse' | 'line' | 'polygon' | 'star', sides?: number) => {
       useEditorStore.getState().addShapeLayer(kind, { x: 0, y: 0, w: 20, h: 20 }, { fill: FILL, stroke: STROKE, ...(sides === undefined ? {} : { sides }) });
       return activeLayer().vector?.shapes[0]?.path.subpaths[0];
     };
@@ -202,6 +210,22 @@ describe('editorStore.addShapeLayer', () => {
     expect(anchorsFor('line')?.anchors).toHaveLength(2);
     expect(anchorsFor('polygon', 7)?.anchors).toHaveLength(7);
     expect(anchorsFor('polygon', 99)?.anchors).toHaveLength(12);
+    expect(anchorsFor('star', 5)?.anchors).toHaveLength(10);
+  });
+
+  it('carries the corner radius through to the committed geometry, rect only', () => {
+    const commit = (kind: 'rect' | 'ellipse', cornerRadius?: number) => {
+      useEditorStore.getState().addShapeLayer(kind, { x: 0, y: 0, w: 40, h: 40 }, { fill: FILL, stroke: STROKE, cornerRadius });
+      return activeLayer().vector?.shapes[0]?.path.subpaths[0]?.anchors ?? [];
+    };
+
+    // A rounded rect is eight anchors with handles; a square-cornered one is
+    // four with none, which is exactly the pre-DT6b geometry.
+    expect(commit('rect', 8)).toHaveLength(8);
+    expect(commit('rect', 8)[0]?.hIn).toBeDefined();
+    expect(commit('rect')).toHaveLength(4);
+    expect(commit('rect', 0)).toHaveLength(4);
+    expect(commit('ellipse', 8)).toHaveLength(4);
   });
 
   it('refuses a shape whose style fails validation instead of adding a broken layer', () => {

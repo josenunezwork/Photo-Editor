@@ -1379,6 +1379,63 @@ describe('project vector layer sidecar', () => {
     expect(parsed.document.layers[0]?.vector).toEqual(VECTOR);
   });
 
+  it('round-trips every DT6b style field through a real archive', async () => {
+    const styled = {
+      shapes: [{
+        id: 'shape-1',
+        path: VECTOR.shapes[0]!.path,
+        fill: {
+          color: '#3b82f6',
+          alpha: 0.75,
+          enabled: true,
+          gradient: {
+            kind: 'linear',
+            angleDeg: 135,
+            stops: [
+              { offset: 0, color: '#ff0000', alpha: 1 },
+              { offset: 0.5, color: '#00ff00', alpha: 0.5 },
+              { offset: 0.5, color: '#0000ff', alpha: 0.5 },
+              { offset: 1, color: '#ffffff', alpha: 0 },
+            ],
+          },
+        },
+        stroke: {
+          color: '#ececf0',
+          alpha: 0.5,
+          width: 6,
+          enabled: true,
+          align: 'outside',
+          cap: 'square',
+          join: 'miter',
+          miterLimit: 2.5,
+          dash: { pattern: [8, 3, 1, 3], offset: -4 },
+        },
+      }],
+    };
+    const parsed = await roundTrip(styled);
+
+    // Additive still: the new fields ride along without a version bump, and the
+    // parity obligation is "nothing was dropped" — hence deep equality on the
+    // whole sidecar rather than a spot check of one field.
+    expect(parsed.manifest.version).toBe(2);
+    expect(parsed.document.layers[0]?.vector).toEqual(styled);
+  });
+
+  it('drops the whole sidecar for a malformed DT6b style field rather than repairing it', async () => {
+    const base = VECTOR.shapes[0]!;
+
+    for (const shape of [
+      { ...base, fill: { ...base.fill, gradient: { kind: 'linear', angleDeg: 0, stops: [{ offset: 0, color: '#fff', alpha: 1 }] } } },
+      { ...base, fill: { ...base.fill, gradient: { kind: 'conic', angleDeg: 0, stops: [{ offset: 0, color: '#ffffff', alpha: 1 }, { offset: 1, color: '#000000', alpha: 1 }] } } },
+      { ...base, stroke: { ...base.stroke, align: 'middle' } },
+      { ...base, stroke: { ...base.stroke, dash: { pattern: [0, 0], offset: 0 } } },
+    ]) {
+      const parsed = await roundTrip({ shapes: [shape] });
+
+      expect(parsed.document.layers[0]?.vector).toBeUndefined();
+    }
+  });
+
   it('omits the field entirely for a layer with no vector content', async () => {
     const parsed = await roundTrip(undefined);
 
