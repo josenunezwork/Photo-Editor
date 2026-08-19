@@ -432,8 +432,8 @@ export function assessCreativeLayoutSetDistinctnessV1(entries: readonly Creative
   }
   pairs.sort((left, right) => (left.left === right.left ? left.right.localeCompare(right.right) : left.left.localeCompare(right.left)));
 
-  const distinctPair = new Map<string, CreativeLayoutPairDistanceV1>(pairs.map((pair) => [`${pair.left} ${pair.right}`, pair]));
-  const lookup = (left: string, right: string): CreativeLayoutPairDistanceV1 => distinctPair.get(left <= right ? `${left} ${right}` : `${right} ${left}`)!;
+  const distinctPair = new Map<string, CreativeLayoutPairDistanceV1>(pairs.map((pair) => [`${pair.left}\u0000${pair.right}`, pair]));
+  const lookup = (left: string, right: string): CreativeLayoutPairDistanceV1 => distinctPair.get(left <= right ? `${left}\u0000${right}` : `${right}\u0000${left}`)!;
 
   const sortedIds = [...ids].sort((left, right) => left.localeCompare(right));
   let best: readonly string[] = [];

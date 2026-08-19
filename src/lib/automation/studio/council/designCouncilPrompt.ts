@@ -190,10 +190,16 @@ function previewLines(
 ): readonly string[] {
   if (preview === null) return ['no preview was rendered for this candidate'];
   const shape = `preview ${preview.digest} ${preview.width}x${preview.height} px, ${preview.byteLength} bytes`;
-  return disposition === 'attached'
-    ? [shape, 'attached under an itemised consent grant naming this exact preview and your role']
+  // Neither arm may tell the reviewer it saw the image, because no arm sends it.
+  // Consent being granted is a fact about permission, not about transmission,
+  // and conflating the two is how a harness ends up describing pixels nobody
+  // was shown.
+  const notShown = ' Judge from the measurements and the specification, and do not describe pixels you were not shown.';
+  return disposition === 'granted'
+    ? [shape, 'an itemised consent grant names this exact preview and your role, but this build transmits'
+      + ' no images, so you have NOT seen it.' + notShown]
     : [shape, 'WITHHELD: no itemised consent grant names this preview for your role, so you have not seen it.'
-      + ' Judge from the measurements and the specification, and do not describe pixels you were not shown.'];
+      + notShown];
 }
 
 /**

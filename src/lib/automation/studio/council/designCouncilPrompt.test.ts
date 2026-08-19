@@ -112,16 +112,25 @@ describe('critique request ordering', () => {
     expect(lines).toContain(DESIGN_METRIC_CAVEATS_V1['text-over-subject-area']!);
   });
 
-  it('says a withheld preview was withheld rather than pretending none exists', () => {
+  it('never tells a reviewer it saw an image this build cannot send', () => {
     const withheld = critique().find((section) => section.id === 'preview')!.lines.join('\n');
-    const attached = critique({ previewDisposition: 'attached' })
+    const granted = critique({ previewDisposition: 'granted' })
       .find((section) => section.id === 'preview')!.lines.join('\n');
     const absent = critique({ preview: null }).find((section) => section.id === 'preview')!.lines.join('\n');
 
     expect(withheld).toContain('WITHHELD');
     expect(withheld).toContain(COUNCIL_PREVIEW_DIGEST);
-    expect(attached).toContain('attached under an itemised consent grant');
-    expect(attached).not.toContain('WITHHELD');
+    // Consent granted is a fact about permission, not transmission. The granted
+    // arm once read "attached under an itemised consent grant", which asserted
+    // the reviewer had seen an image that DT2 has no transport to send. Both
+    // arms must now say the reviewer has not seen it, and must instruct it not
+    // to describe pixels either way.
+    expect(granted).toContain('consent grant');
+    expect(granted).toContain('have NOT seen it');
+    expect(granted).not.toMatch(/\battached\b/u);
+    expect(granted).toContain('do not describe pixels you were not shown');
+    expect(withheld).toContain('do not describe pixels you were not shown');
+    expect(granted).not.toContain('WITHHELD');
     expect(absent).toContain('no preview was rendered');
   });
 

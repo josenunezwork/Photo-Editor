@@ -44,7 +44,10 @@ import {
   type StudioDigest,
   type StudioRoleV1,
 } from '../contracts';
-import { requireStructuredOutputV1, type StructuredOutputCorrectionV1 } from '../../provider/structuredOutcome';
+import {
+  requireStructuredOutputV1, StructuredOutputRefusedError,
+  type StructuredOutputCorrectionV1,
+} from '../../provider/structuredOutcome';
 import type { DesignFindingV1 } from '../evaluators/evaluatorPort';
 import type { DesignCandidateSpecV2 } from '../grammar/designSpecV2';
 import type {
@@ -106,7 +109,11 @@ export interface DesignCouncilCritiqueEntryV2 {
   readonly role: StudioRoleV1;
   readonly candidateDigest: StudioDigest;
   readonly request: DesignCouncilRevisionRequestV2;
-  /** Whether the reviewer saw pixels. A critique from a withheld preview says so. */
+  /**
+   * What CONSENT resolved to for this role — NOT whether the reviewer saw
+   * pixels. DT2 sends no images at all, so the honest answer to "did it see
+   * them" is always no; this records only whether a grant named this preview.
+   */
   readonly previewDisposition: DesignCouncilPreviewDispositionV2;
   readonly findingsShown: number;
   readonly attempts: 1 | 2;
@@ -221,8 +228,18 @@ export async function runDesignCouncilCritiqueTurnV2(input: Readonly<{
       }),
       ok: true,
     });
-  } catch {
-    return Object.freeze({ ok: false, refusal: parser.lastRefusal() ?? 'turn-failed' });
+  } catch (error) {
+    // Only a REFUSAL is the provider's fault. `requireStructuredOutputV1`
+    // re-raises transport errors unwrapped, and `parser.lastRefusal()` is sticky
+    // across the two attempts inside one turn — so an untyped catch would take
+    // attempt 1's `unknown-element-id` and pin it on attempt 2's dead socket,
+    // reporting "the model addressed a nonexistent element" about a model that
+    // never answered. `designCouncilBoard.ts` already draws this line and says
+    // why; the critique turn has to draw the same one.
+    if (error instanceof StructuredOutputRefusedError) {
+      return Object.freeze({ ok: false, refusal: parser.lastRefusal() ?? 'revision-grammar-refused' });
+    }
+    return Object.freeze({ ok: false, refusal: 'turn-failed' as const });
   }
 }
 

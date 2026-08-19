@@ -215,7 +215,7 @@ export function createDesignCouncilRevisionParserV2(expect: Readonly<{
       }
       // One row per (element, code): the same request twice is a malformed reply,
       // not two votes, and deduplicating it silently would hide that.
-      const key = `${item.elementId} ${String(item.code)}`;
+      const key = `${item.elementId}\u0000${String(item.code)}`;
       if (seen.has(key)) throw refuse('revision-grammar-refused');
       seen.add(key);
       items.push(Object.freeze({
@@ -275,7 +275,22 @@ export interface DesignCouncilPreviewGrantV2 {
   readonly role: StudioRoleV1;
 }
 
-export type DesignCouncilPreviewDispositionV2 = 'withheld' | 'attached';
+/**
+ * What CONSENT says about this preview for this role — not what was sent.
+ *
+ * The granted arm was once called `attached`, and that was a lie this module
+ * told about itself. DT2 implements no image egress: the critique port is handed
+ * a disposition and never the descriptor, let alone bytes. So `attached` named a
+ * fact nobody had established, and the prompt built on it told the model the
+ * image was "attached under an itemised consent grant" when the model was shown
+ * nothing. Ask the diagnostic question — if egress were completely broken, that
+ * field would still have read `attached`.
+ *
+ * `granted` says only what is actually known: a grant names this exact preview
+ * for this role. Whether anything was transmitted is a separate fact, and until
+ * a transport exists the answer is always no.
+ */
+export type DesignCouncilPreviewDispositionV2 = 'withheld' | 'granted';
 
 export class DesignCouncilPreviewConsentError extends Error {
   readonly code: 'preview-consent-mismatch';
@@ -307,5 +322,5 @@ export function resolveDesignCouncilPreviewV2(input: Readonly<{
   if (input.preview === null) throw new DesignCouncilPreviewConsentError();
   const digest = input.preview.digest;
   if (forRole.some((grant) => grant.previewDigest !== digest)) throw new DesignCouncilPreviewConsentError();
-  return 'attached';
+  return 'granted';
 }

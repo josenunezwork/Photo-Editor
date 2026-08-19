@@ -60,7 +60,7 @@ function evidence(
 interface AskedCritique {
   readonly role: StudioRoleV1;
   readonly sectionIds: readonly string[];
-  readonly previewDisposition: 'withheld' | 'attached';
+  readonly previewDisposition: 'withheld' | 'granted';
   readonly attempt: 1 | 2;
 }
 
@@ -234,7 +234,7 @@ describe('preview consent', () => {
     })).toBe('withheld');
     expect(resolveDesignCouncilPreviewV2({
       grants: [{ previewDigest: COUNCIL_PREVIEW_DIGEST, role: 'production' }], preview, role: 'production',
-    })).toBe('attached');
+    })).toBe('granted');
   });
 
   it('refuses a grant that names a different preview instead of quietly withholding', () => {
@@ -247,7 +247,49 @@ describe('preview consent', () => {
     })).toThrow(DesignCouncilPreviewConsentError);
   });
 
-  it('records on the critique whether the reviewer saw pixels', async () => {
+  /**
+   * A dead socket is not a bad reply, and must never be reported as one.
+   *
+   * `requireStructuredOutputV1` re-raises transport errors unwrapped, and the
+   * parser's `lastRefusal()` is sticky across the two attempts inside one turn.
+   * An untyped catch therefore took attempt 1's grammar refusal and pinned it on
+   * attempt 2's dropped connection — reporting that the model addressed a
+   * nonexistent element, about a model that never answered. That is a status
+   * that says the wrong thing about the wrong party.
+   */
+  it('reports a dead transport as a failed turn, not as the model\'s bad reply', async () => {
+    let call = 0;
+    const port: DesignCouncilCritiqueTurnPortV2 = {
+      async ask(input) {
+        call += 1;
+        // Attempt 1: a real, model-caused grammar refusal that sets lastRefusal.
+        if (call === 1) {
+          return councilRevisionReplyText({
+            candidateDigest: input.candidateDigest,
+            disposition: 'support',
+            items: [{ code: 'increase-contrast', elementId: 'no-such-element', evidenceMetric: 'wcag-contrast-ratio' }],
+            role: input.role,
+            round: input.round,
+          });
+        }
+        // Attempt 2: the transport dies. Nothing about this is the model's doing.
+        throw new Error('socket hang up');
+      },
+    };
+
+    const outcome = await runDesignCouncilCritiqueTurnV2({
+      evidence: evidence(), role: 'brand-accessibility', round: 1, turn: port,
+    });
+
+    expect(call).toBe(2);
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) throw new Error('unreachable');
+    expect(outcome.refusal).toBe('turn-failed');
+    // Specifically NOT the sticky refusal from the attempt that did answer.
+    expect(outcome.refusal).not.toBe('unknown-element-id');
+  });
+
+  it('records what consent said, and never that the reviewer saw pixels', async () => {
     const turn = cassette((role, digest) => supportOf(role, digest));
     const outcome = await runDesignCouncilCritiqueTurnV2({
       evidence: evidence(),
@@ -259,8 +301,8 @@ describe('preview consent', () => {
 
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) throw new Error('unreachable');
-    expect(outcome.entry.previewDisposition).toBe('attached');
-    expect(turn.asked[0]!.previewDisposition).toBe('attached');
+    expect(outcome.entry.previewDisposition).toBe('granted');
+    expect(turn.asked[0]!.previewDisposition).toBe('granted');
   });
 });
 
