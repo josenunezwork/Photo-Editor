@@ -432,6 +432,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.file.open-folder": { tier: "manual-only", rationale: "Browser directory picker; the agent cannot obtain file authority." },
   "editor.file.open-recent": { tier: "manual-only", rationale: "Reopens a captured file handle; the agent cannot obtain file authority." },
   "editor.file.place-as-layer": { tier: "manual-only", rationale: "Browser file picker; the agent cannot obtain file authority." },
+  "editor.file.replace-contents": { tier: "manual-only", rationale: "Browser file picker; the agent cannot obtain file authority." },
   "editor.file.quick-export-png": { tier: "reviewed-local", rationale: "The agent may request a bounded export declaration; the grant is minted only by a human gesture on the review card." },
   "editor.file.save-project": { tier: "manual-only", rationale: "Writes a project artifact; the open-save capability is manual-only." },
   "editor.file.save-project-as": { tier: "manual-only", rationale: "Writes a project artifact through a picker; the agent cannot choose a destination." },

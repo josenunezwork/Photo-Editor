@@ -2561,6 +2561,7 @@ export function MenuBar() {
           { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
           { label: 'Open…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
           { label: 'Place as Layer…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
+          { label: 'Replace Contents…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument || activeLayer?.type !== 'raster' || Boolean(activeLayer?.locked), onSelect: () => actions?.replaceContentsFilePicker() },
           { label: 'Try Sample', sideEffect: 'external', onSelect: () => actions?.createSample() },
           // Each sample tour item replaces the open document with a fetched
           // sample, so they carry File's external class explicitly rather than
