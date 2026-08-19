@@ -46,6 +46,7 @@ import {
   studioEvidenceQaForV1,
   type CreativeStudioCanvasEnvironmentV1,
 } from './creativeStudioCanvasArtifactHost';
+import { CREATIVE_STUDIO_FONT_STACK_V1 } from '@/lib/automation/studio/prepareCandidate';
 
 const brief = Object.freeze({
   version: 'creative-studio-v1',
@@ -419,13 +420,46 @@ describe('studio evidence QA', () => {
   const classOf = (qa: ReturnType<typeof studioEvidenceQaForV1>, id: string) =>
     qa.classes.find((entry) => entry.id === id)!;
 
-  it('never claims a palette or font verdict, because neither is measured here', () => {
-    const qa = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)),
-      renderWith(40, 40, [255, 255, 255], [0, 0, 0], { x: 4, y: 4, w: 32, h: 32 }));
+  const brandWith = (fonts: readonly string[]) => ({
+    version: 'creative-studio-v1' as const, kind: 'brand-policy' as const,
+    summary: 'Test brand', allowedColors: ['#112233'] as readonly string[],
+    allowedFontFamilies: fonts, rules: [] as readonly string[],
+  }) as unknown as Parameters<typeof studioEvidenceQaForV1>[2];
 
-    for (const id of ['palette', 'font']) {
-      expect(classOf(qa, id)).toMatchObject({ complete: false, status: 'unmeasurable' });
-    }
+  /**
+   * Palette stays unmeasurable on purpose, and the reason is worth pinning so
+   * nobody "fixes" it into a tautology: `colorFor` resolves `brand-primary` to
+   * `brand.allowedColors[0]`, so checking the resolved colour against that same
+   * list compares a value to where it was just read from. It cannot fail, which
+   * makes a `pass` there meaningless.
+   */
+  it('never claims a palette verdict, because V1 reads the colour from the list it would check', () => {
+    const withBrand = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)),
+      renderWith(40, 40, [255, 255, 255], [0, 0, 0], { x: 4, y: 4, w: 32, h: 32 }),
+      brandWith([CREATIVE_STUDIO_FONT_STACK_V1]));
+
+    expect(classOf(withBrand, 'palette')).toMatchObject({ complete: false, status: 'unmeasurable' });
+  });
+
+  it('measures font conformance against the brand the operator actually supplied', () => {
+    const render = renderWith(40, 40, [255, 255, 255], [0, 0, 0], { x: 4, y: 4, w: 32, h: 32 });
+    const step = compiledWith(textStep(1_000, 1_000, 8_000, 8_000));
+
+    // A brand that permits the stack the preparer paints.
+    expect(classOf(studioEvidenceQaForV1(step, render, brandWith([CREATIVE_STUDIO_FONT_STACK_V1])), 'font'))
+      .toMatchObject({ complete: true, status: 'pass' });
+
+    // ...and one that does not. This is the direction that proves the check is
+    // a check: a brand demanding its own face gets told the render ignored it.
+    expect(classOf(studioEvidenceQaForV1(step, render, brandWith(['Sofia Pro, sans-serif'])), 'font'))
+      .toMatchObject({ complete: true, status: 'warn' });
+  });
+
+  it('cannot measure font against no brand at all', () => {
+    const qa = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)),
+      renderWith(40, 40, [255, 255, 255], [0, 0, 0], { x: 4, y: 4, w: 32, h: 32 }), null);
+
+    expect(classOf(qa, 'font')).toMatchObject({ complete: false, status: 'unmeasurable' });
   });
 
   it('measures real contrast and passes black type on white', () => {

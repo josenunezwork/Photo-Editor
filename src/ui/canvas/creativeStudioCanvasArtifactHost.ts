@@ -53,7 +53,7 @@ import type { CompiledDesignCandidateV1, VerifiedCandidateMaterializationRequest
 import type { CreativeCouncilDirectionV1 } from '@/lib/automation/studio/council/creativeCouncil';
 import { buildStudioEvidencePackV1, createStudioEvidenceCaptureV1, verifyStudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 import { coverCropStudioRgba8V1 } from '@/lib/automation/studio/coverCrop';
-import { consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1, verifyPreparedCreativeStudioCandidateSnapshotV1 } from '@/lib/automation/studio/prepareCandidate';
+import { CREATIVE_STUDIO_FONT_STACK_V1, consumePreparedCreativeStudioCandidateV1, createStudioFontReadinessV1, digestStudioSourcePixelsV1, prepareCreativeStudioCandidateV1, verifyPreparedCreativeStudioCandidateSnapshotV1 } from '@/lib/automation/studio/prepareCandidate';
 
 import { captureExactDataWitness, exactDataWitnessMatches, type ExactDataWitness } from './creativeStudioCanvasExactWitness';
 
@@ -246,6 +246,9 @@ const STUDIO_QA_CONTRAST_TARGET_BP = 450;
  *   scored with the shipped WCAG ratio. The worst slot is the verdict.
  * - **text** — a slot that cannot be separated into two populations has no ink
  *   in it; a broken text painter must not read as a clean render.
+ * - **font** — whether the operator's brand permits the stack the preparer
+ *   actually paints. Only when a brand policy exists: against the system
+ *   fallback, which lists that very stack, the check could not fail.
  *
  * What is not, and why:
  *
@@ -253,10 +256,12 @@ const STUDIO_QA_CONTRAST_TARGET_BP = 450;
  *   the system fallback when no brand policy is set, so there is no authored
  *   colour to hold the render against. DT4's brand kit and the V2 grammar carry
  *   one; this path does not.
- * - **font** — the V1 preparer paints every candidate in one hard-coded stack.
- *   "Pass" against a single shipped value is not a measurement of anything.
  */
-export function studioEvidenceQaForV1(compiled: VerifiedCandidateMaterializationRequestV1, render: DesignRenderSampleV1 | null) {
+export function studioEvidenceQaForV1(
+  compiled: VerifiedCandidateMaterializationRequestV1,
+  render: DesignRenderSampleV1 | null,
+  brand: BrandPolicyV1 | null = null,
+) {
   const textFrames = compiled.steps.filter((step) => step.kind === 'add-editable-text-slot').map((step) => step.frame);
   const safeArea = textFrames.every((frame) => frame.x >= 500 && frame.y >= 500 && frame.x + frame.width <= 9_500 && frame.y + frame.height <= 9_500);
 
@@ -285,11 +290,20 @@ export function studioEvidenceQaForV1(compiled: VerifiedCandidateMaterialization
 
   const contrastPass = contrastComplete && worstRatioBp >= STUDIO_QA_CONTRAST_TARGET_BP;
 
+  // Font conformance is measurable exactly when the operator supplied a brand:
+  // the preparer paints every candidate in one shipped stack, so the question
+  // "does the brand permit what was actually painted?" has a real answer that
+  // can come out either way. Against the SYSTEM fallback it could not — that
+  // policy lists the shipped stack, so it would be the same tautology the
+  // palette check would be.
+  const fontComplete = brand !== null;
+  const fontPass = fontComplete && brand.allowedFontFamilies.includes(CREATIVE_STUDIO_FONT_STACK_V1);
+
   return frozen({ classes: Object.freeze([
     frozen({ id: 'text' as const, complete: inkComplete, status: inkComplete ? (inkPresent ? 'pass' as const : 'warn' as const) : 'unmeasurable' as const }),
     frozen({ id: 'contrast' as const, complete: contrastComplete, status: contrastComplete ? (contrastPass ? 'pass' as const : 'warn' as const) : 'unmeasurable' as const }),
     frozen({ id: 'palette' as const, complete: false, status: 'unmeasurable' as const }),
-    frozen({ id: 'font' as const, complete: false, status: 'unmeasurable' as const }),
+    frozen({ id: 'font' as const, complete: fontComplete, status: fontComplete ? (fontPass ? 'pass' as const : 'warn' as const) : 'unmeasurable' as const }),
     frozen({ id: 'safe-area' as const, complete: safeArea, status: safeArea ? 'pass' as const : 'warn' as const }),
   ] as const) });
 }
@@ -398,7 +412,7 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
             compiled: request.compiled,
             artifact,
             images: Object.freeze([image('full', encodedFull.bytes), image('before', encodedBefore.bytes), image('diff', encodedDiff.bytes)]),
-            qa: studioEvidenceQaForV1(request.compiled, frozen({ width: full.width, height: full.height, rgba: new Uint8ClampedArray(fullPixels.buffer.slice(0)) })),
+            qa: studioEvidenceQaForV1(request.compiled, frozen({ width: full.width, height: full.height, rgba: new Uint8ClampedArray(fullPixels.buffer.slice(0)) }), set.brandPolicy),
           });
           const verified = evidence && await verifyStudioEvidencePackV1(evidence);
           if (!verified || !sourceCurrent(dependencies, set.source)) return null;
