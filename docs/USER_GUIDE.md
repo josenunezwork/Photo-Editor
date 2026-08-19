@@ -1144,6 +1144,35 @@ group. Use Layer > Set Group Pass-through or Layer > Set Group Normal to
 switch the selected group quickly; right-click a group in the Layers panel for the same switches. The same commands are searchable from Cmd+K with phrases such as `passthrough group`
 or `isolated group mode`. Adjustment layers apply non-destructive effects in the stack. Text
 layers store editable text metadata and rasterize into a texture for compositing.
+### Photoshop layer effects on import
+
+Opening a PSD now rebuilds its layer effects as ordinary, editable **Layer Styles** rather than
+discarding them. Drop shadow, inner shadow, outer glow, inner glow, bevel & emboss, stroke, colour
+overlay, and gradient overlay all come across, and several instances of one effect come across as
+several styles. They arrive in Photoshop's own paint order, so a layer with a stroke over a colour
+overlay still stacks that way here.
+
+Angles are converted, not copied. This editor and Photoshop measure shadow and bevel angles
+differently — and differently from each other — so a shadow that falls to the lower right in
+Photoshop falls to the lower right here, even though the number in the Angle field is not the same
+number Photoshop showed. Sizes and distances given in inches or millimetres are resolved through the
+document's resolution.
+
+What does not come across is reported in the import summary rather than approximated:
+
+- **Effects on a group** are refused. Layer styles render on raster layers only, so attaching them
+  to a folder would look right in the Inspector and draw nothing on the canvas.
+- **Satin** and **Pattern Overlay** have no counterpart here.
+- **Per-effect blend modes.** Photoshop lets each effect carry its own; layer styles composite with a
+  fixed operator, so an effect whose blend mode was changed can look different.
+- **Contours, spread/choke, noise, jitter, technique, and bevel soften/altitude.**
+- **Gradients** keep their first and last stop only, and only the linear style.
+- **Strokes** filled with a gradient or pattern import as their solid colour.
+- **Colours stored as CMYK, HSB, Lab, or Grayscale** keep the style's default colour: those carry
+  ambiguous ranges in a PSD, and a wrong colour is worse than a stated one.
+
+Writing a PSD back out still rasterizes styles rather than exporting them as Photoshop effects.
+
 ### Blend If
 
 **Inspector > Blend If** hides parts of a layer by tone instead of by mask — Photoshop's Blending Options control, in

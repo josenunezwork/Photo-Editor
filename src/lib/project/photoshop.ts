@@ -8,6 +8,7 @@ import {
   type TextStyle as PsdTextStyle,
   type PixelData as PsdPixelData,
   type Psd,
+  type UnitsValue,
 } from 'ag-psd';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
@@ -36,6 +37,8 @@ import {
   type BlendIfChannel,
   type BlendIfRange,
   type Layer,
+  type LayerStyle,
+  type LayerStyleType,
   type LayerColorLabel,
   type TextContent,
   type TextRun,
@@ -148,7 +151,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
   { area: 'Text', import: 'partial', export: 'none', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, colour, weight, italic, stretch, and tracking; underline, strikethrough, baseline shift, caps, vertical scale, kerning, per-run leading, and stroke are dropped and reported as lossy. Paragraph style runs are still reduced to the first. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
-  { area: 'Layer effects', import: 'none', export: 'none', note: 'Photoshop effects are reported, not silently approximated.' },
+  { area: 'Layer effects', import: 'partial', export: 'none', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, colour overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-colour stroke fills are reported, not approximated. Export is still raster-only.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-colour result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
   { area: 'PSB and unsupported color modes', import: 'none', export: 'none', note: 'Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error.' },
@@ -162,7 +165,14 @@ export const PHOTOSHOP_CAPABILITY_REPORT: PhotoshopCapabilityReport = Object.fre
 });
 
 interface ImportContext {
+  /** Resolved once up front so layer-effect `UnitsValue` measurements in physical units can convert. */
+  dpi: number;
   idByPsdId: Map<number, string>;
+  /**
+   * Style ids come from their own counter. `nextLayerId` doubles as the fallback name index in
+   * `safeLayerName`, so spending it on styles would rename unnamed layers and shift every layer id.
+   */
+  nextStyleId: number;
   layerAssets: Record<string, PhotoshopPixelAsset>;
   maskAssets: Record<string, PhotoshopMaskAsset>;
   maxDecodedBytes: number;
@@ -339,8 +349,13 @@ export function parsePhotoshopBuffer(
   }
 
   const warnings: PhotoshopWarning[] = [];
+  // Hoisted above the layer walk: layer effects can carry sizes in inches or millimetres, and
+  // resolving those needs the document resolution before the first layer is built.
+  const dpi = readResolution(psd, warnings);
   const context: ImportContext = {
+    dpi,
     idByPsdId: new Map(),
+    nextStyleId: 1,
     layerAssets: {},
     maskAssets: {},
     maxDecodedBytes,
@@ -394,7 +409,6 @@ export function parsePhotoshopBuffer(
   }
 
   const activeLayerId = activeImportedLayerId(psd, layers, context.idByPsdId);
-  const dpi = readResolution(psd, warnings);
   const guides = readGuides(psd, header.width, header.height, warnings);
   const profile: ColorProfileSummary = {
     byteLength: 0,
@@ -735,6 +749,12 @@ function appendImportedSiblings(
 
     if (source.text) {
       raster.text = importTextContent(source, raster, context.warnings);
+    }
+
+    const importedStyles = importLayerEffects(source, context, raster);
+
+    if (importedStyles.length > 0) {
+      raster.styles = importedStyles;
     }
 
     if (!pixelData) {
@@ -1243,14 +1263,436 @@ function exportBlendingRanges(layer: Layer): PsdLayer['blendingRanges'] | undefi
   };
 }
 
+
+/**
+ * ---------------------------------------------------------------------------
+ * IMP49 — Photoshop layer effects → this app's eight LayerStyle types.
+ *
+ * The renderer already draws all eight, so this is a translation problem, and the whole risk is in
+ * the units. Three separate conventions collide here and getting any of them wrong produces a
+ * plausible render rather than an error:
+ *
+ *   • ANGLE is not one conversion. `LayerStyleRenderer` uses the same `angle` param three different
+ *     ways, so each effect family needs its own mapping. See the three functions below.
+ *   • SIZE is not one quantity. For drop-shadow/outer-glow the renderer treats it as a blur where
+ *     sigma = size × 0.5; for inner-shadow, inner-glow, and stroke it is a ring-sample radius; for
+ *     bevel it is the half-width of the normal probe. Photoshop's `size` is a blur radius in all
+ *     cases, so only the first family is a true match and the rest are documented approximations.
+ *   • MEASUREMENTS are `UnitsValue`, not numbers, and colours are a seven-way union.
+ * ---------------------------------------------------------------------------
+ */
+
+/** The model's colour params accept `#rrggbb` and NOTHING else — a miss renders as pure black. */
+const STYLE_COLOR_PATTERN = /^#[0-9a-f]{6}$/;
+
+/** Generous next to Photoshop's own limits, and a hard stop on a hostile file. */
+const MAX_IMPORTED_STYLES_PER_LAYER = 32;
+
+/** Inches per unit, for the physical `UnitsValue` units. 'None' and 'Density' are not lengths. */
+const PSD_UNIT_INCHES: Partial<Record<string, number>> = {
+  Inches: 1,
+  Centimeters: 1 / 2.54,
+  Millimeters: 1 / 25.4,
+  Points: 1 / 72,
+  Picas: 1 / 6,
+};
+
+/** The Properties inspector's slider bounds. A value outside them cannot be edited back. */
+const STYLE_PARAM_BOUNDS = {
+  angle: [-180, 180],
+  bevelSize: [1, 60],
+  depth: [0, 3],
+  distance: [0, 100],
+  opacity: [0, 1],
+  size: [0, 100],
+  strokeWidth: [1, 50],
+} as const satisfies Record<string, readonly [number, number]>;
+
+function normalizeStyleDegrees(angle: number): number {
+  const wrapped = ((angle % 360) + 360) % 360;
+  // The angle sliders are -180..180, so express the upper half as a negative rather than leaving a
+  // value the control cannot represent.
+  return wrapped > 180 ? wrapped - 360 : wrapped;
+}
+
+/**
+ * Photoshop's shadow angle is the direction the LIGHT COMES FROM, counter-clockwise from east.
+ * This app's is the direction the shadow FALLS, clockwise from east — the renderer offsets by
+ * `(cos a, -sin a)` in a texture space whose v axis points up, which nets out to `(cos a, +sin a)`
+ * on screen with y down.
+ *
+ * Verified on screen, not just derived: the app's own 135° default renders the shadow to the lower
+ * LEFT, where Photoshop's 135° renders it lower RIGHT. Photoshop's 120° default maps to 60°.
+ */
+export function psdShadowAngleToEditor(angle: number): number {
+  return normalizeStyleDegrees(180 - angle);
+}
+
+/**
+ * Bevel is NOT the shadow rule. `uLight` is a light vector rather than an offset, and the shader
+ * highlights edges whose outward normal is `(cos a, sin a)` on screen with y down — the same
+ * quantity Photoshop measures, but clockwise instead of counter-clockwise.
+ *
+ * Verified on screen: at 135° the app highlights left+bottom, while Photoshop highlights top+left.
+ * 135 → 225 puts the highlight top-left.
+ */
+export function psdBevelAngleToEditor(angle: number): number {
+  return normalizeStyleDegrees(-angle);
+}
+
+/**
+ * The gradient shader builds its direction as `(cos a, +sin a)` in the same y-up texture space,
+ * which is already Photoshop's counter-clockwise-from-east convention. This one passes through.
+ */
+export function psdGradientAngleToEditor(angle: number): number {
+  return normalizeStyleDegrees(angle);
+}
+
+function clampStyleParam(value: number, bound: readonly [number, number]): number {
+  return Math.min(bound[1], Math.max(bound[0], value));
+}
+
+/**
+ * Resolves a `UnitsValue` to document pixels, applying the style-stack scale. Returns null when the
+ * unit is not a length, so the caller can warn instead of treating a density as a pixel count.
+ */
+function psdEffectPixels(
+  measurement: UnitsValue | undefined,
+  context: ImportContext,
+  scale: number,
+): number | null {
+  if (!measurement || typeof measurement.value !== 'number' || !Number.isFinite(measurement.value)) {
+    return null;
+  }
+
+  if (measurement.units === 'Pixels') {
+    return measurement.value * scale;
+  }
+
+  const inches = PSD_UNIT_INCHES[measurement.units];
+
+  if (inches === undefined) {
+    return null;
+  }
+
+  return measurement.value * inches * context.dpi * scale;
+}
+
+/**
+ * A Photoshop effect colour as `#rrggbb`.
+ *
+ * Only RGB and float-RGB convert exactly. CMYK, HSB, Lab, and Grayscale are refused rather than
+ * approximated, because ag-psd's legacy `lrFX` and modern `lfx2` readers produce DIFFERENT numeric
+ * ranges behind the same TypeScript types (legacy HSB is 0..1 across all three components while the
+ * descriptor path is 0..100 for two of them), and nothing in the parsed value says which path
+ * produced it. A wrong colour is worse than the style's own default plus a warning.
+ *
+ * Note the ordering: CMYK carries a `k` field too, so it must be tested before Grayscale.
+ */
+function psdEffectColor(
+  color: PsdColor | undefined,
+  fallback: string,
+  onUnsupported: () => void,
+): string {
+  if (!color) {
+    return fallback;
+  }
+
+  if ('r' in color) {
+    return rgbHex(color.r, color.g, color.b);
+  }
+
+  if ('fr' in color) {
+    return rgbHex(color.fr * 255, color.fg * 255, color.fb * 255);
+  }
+
+  onUnsupported();
+  return fallback;
+}
+
+interface EffectImportState {
+  clamped: boolean;
+  unitsRefused: boolean;
+  colorRefused: boolean;
+  blendModeDropped: boolean;
+  unsupportedParams: Set<string>;
+}
+
+/** `present: false` is a descriptor Photoshop leaves behind for a REMOVED effect. */
+function psdEffectIsPresent(effect: { present?: boolean } | undefined): boolean {
+  return Boolean(effect) && effect?.present !== false;
+}
+
+/**
+ * Reconstructs a layer's Photoshop effects as editor layer styles.
+ *
+ * Emission order is Photoshop's PAINT order, not ag-psd's key order: `LayerStyleRenderer` splits
+ * the list into a below-layer pass (drop-shadow, outer-glow) and an above-layer pass (the rest) and
+ * composites each in array order, so a wrong order is a wrong render on any multi-effect layer.
+ */
+function importLayerEffects(
+  source: PsdLayer,
+  context: ImportContext,
+  layer: Pick<Layer, 'id' | 'name'>,
+): LayerStyle[] {
+  const effects = source.effects;
+
+  if (!effects) {
+    return [];
+  }
+
+  const scale = typeof effects.scale === 'number' && Number.isFinite(effects.scale) && effects.scale > 0
+    ? effects.scale
+    : 1;
+  // Photoshop's master "Effects" switch. The effects still exist, so import them as DISABLED styles
+  // rather than dropping them — that is what the layer actually contains.
+  const stackEnabled = effects.disabled !== true;
+  const styles: LayerStyle[] = [];
+  const state: EffectImportState = {
+    clamped: false,
+    unitsRefused: false,
+    colorRefused: false,
+    blendModeDropped: false,
+    unsupportedParams: new Set<string>(),
+  };
+
+  const nextId = (): string => {
+    const id = `style-psd-${context.nextStyleId.toString()}`;
+    context.nextStyleId += 1;
+    return id;
+  };
+
+  const px = (measurement: UnitsValue | undefined, fallback: number, bound: readonly [number, number]): number => {
+    const resolved = psdEffectPixels(measurement, context, scale);
+
+    if (resolved === null) {
+      if (measurement) {
+        state.unitsRefused = true;
+      }
+
+      return fallback;
+    }
+
+    const clamped = clampStyleParam(resolved, bound);
+
+    if (Math.abs(clamped - resolved) > 1e-6) {
+      state.clamped = true;
+    }
+
+    return clamped;
+  };
+
+  const color = (value: PsdColor | undefined, fallback: string): string => {
+    const hex = psdEffectColor(value, fallback, () => { state.colorRefused = true; });
+    // Belt and braces: the renderer's parser silently yields pure black on any non-#rrggbb string.
+    return STYLE_COLOR_PATTERN.test(hex) ? hex : fallback;
+  };
+
+  const opacityOf = (value: number | undefined): number => (
+    // ag-psd has already divided by 100, and an absent Opct parses as 1 (fully opaque).
+    typeof value === 'number' && Number.isFinite(value)
+      ? clampStyleParam(value, STYLE_PARAM_BOUNDS.opacity)
+      : 1
+  );
+
+  const noteBlendMode = (mode: string | undefined, normal: string): void => {
+    if (mode && mode !== normal) {
+      state.blendModeDropped = true;
+    }
+  };
+
+  const push = (type: LayerStyleType, enabled: boolean, params: LayerStyle['params']): void => {
+    if (styles.length >= MAX_IMPORTED_STYLES_PER_LAYER) {
+      return;
+    }
+
+    styles.push({ id: nextId(), type, enabled: stackEnabled && enabled, params });
+  };
+
+  // The `flag && 'name'` idiom yields `false`/`0`/`undefined` for absent params; all are falsy.
+  const noteUnsupported = (...names: readonly (string | false | 0 | undefined)[]): void => {
+    for (const name of names) {
+      if (name) {
+        state.unsupportedParams.add(name);
+      }
+    }
+  };
+
+  // --- below the layer, in paint order ------------------------------------------------------
+  for (const shadow of effects.dropShadow ?? []) {
+    if (!psdEffectIsPresent(shadow)) continue;
+    noteBlendMode(shadow.blendMode, 'multiply');
+    noteUnsupported(shadow.contour && 'contour', shadow.choke && 'spread', shadow.layerConceals && 'knockout');
+    push('drop-shadow', shadow.enabled !== false, {
+      color: color(shadow.color, '#000000'),
+      opacity: opacityOf(shadow.opacity),
+      distance: px(shadow.distance, 8, STYLE_PARAM_BOUNDS.distance),
+      angle: psdShadowAngleToEditor(typeof shadow.angle === 'number' ? shadow.angle : 120),
+      size: px(shadow.size, 8, STYLE_PARAM_BOUNDS.size),
+    });
+  }
+
+  if (psdEffectIsPresent(effects.outerGlow)) {
+    const glow = effects.outerGlow!;
+    noteBlendMode(glow.blendMode, 'screen');
+    noteUnsupported(glow.contour && 'contour', glow.noise && 'noise', glow.jitter && 'jitter', glow.choke && 'spread', glow.range !== undefined && 'range');
+    push('outer-glow', glow.enabled !== false, {
+      color: color(glow.color, '#ffd24d'),
+      opacity: opacityOf(glow.opacity),
+      size: px(glow.size, 16, STYLE_PARAM_BOUNDS.size),
+    });
+  }
+
+  // --- above the layer, in paint order ------------------------------------------------------
+  for (const gradient of effects.gradientOverlay ?? []) {
+    if (!psdEffectIsPresent(gradient)) continue;
+    noteBlendMode(gradient.blendMode, 'normal');
+    const solid = gradient.gradient && gradient.gradient.type === 'solid' ? gradient.gradient : null;
+    const stops = solid?.colorStops ?? [];
+    noteUnsupported(
+      !solid && 'noise gradient',
+      stops.length > 2 && 'gradient stops beyond the first and last',
+      gradient.type && gradient.type !== 'linear' && 'non-linear gradient style',
+      gradient.reverse && 'gradient reverse',
+      gradient.scale !== undefined && 'gradient scale',
+      gradient.dither && 'gradient dither',
+    );
+    push('gradient-overlay', gradient.enabled !== false, {
+      color1: color(stops[0]?.color, '#ff5e7a'),
+      color2: color(stops[stops.length - 1]?.color, '#5b8cff'),
+      angle: psdGradientAngleToEditor(typeof gradient.angle === 'number' ? gradient.angle : 90),
+      opacity: opacityOf(gradient.opacity),
+    });
+  }
+
+  for (const fill of effects.solidFill ?? []) {
+    if (!psdEffectIsPresent(fill)) continue;
+    noteBlendMode(fill.blendMode, 'normal');
+    push('color-overlay', fill.enabled !== false, {
+      color: color(fill.color, '#3b82f6'),
+      opacity: opacityOf(fill.opacity),
+    });
+  }
+
+  if (psdEffectIsPresent(effects.innerGlow)) {
+    const glow = effects.innerGlow!;
+    noteBlendMode(glow.blendMode, 'screen');
+    noteUnsupported(glow.contour && 'contour', glow.noise && 'noise', glow.technique && 'technique', glow.source && 'glow source');
+    push('inner-glow', glow.enabled !== false, {
+      color: color(glow.color, '#ffe7a0'),
+      opacity: opacityOf(glow.opacity),
+      size: px(glow.size, 14, STYLE_PARAM_BOUNDS.size),
+    });
+  }
+
+  for (const shadow of effects.innerShadow ?? []) {
+    if (!psdEffectIsPresent(shadow)) continue;
+    noteBlendMode(shadow.blendMode, 'multiply');
+    noteUnsupported(shadow.contour && 'contour', shadow.choke && 'choke');
+    push('inner-shadow', shadow.enabled !== false, {
+      color: color(shadow.color, '#000000'),
+      opacity: opacityOf(shadow.opacity),
+      distance: px(shadow.distance, 8, STYLE_PARAM_BOUNDS.distance),
+      angle: psdShadowAngleToEditor(typeof shadow.angle === 'number' ? shadow.angle : 120),
+      size: px(shadow.size, 6, STYLE_PARAM_BOUNDS.size),
+    });
+  }
+
+  for (const stroke of effects.stroke ?? []) {
+    if (!psdEffectIsPresent(stroke)) continue;
+    noteBlendMode(stroke.blendMode, 'normal');
+    noteUnsupported(stroke.fillType && stroke.fillType !== 'color' && `${stroke.fillType} stroke fill`);
+    push('stroke', stroke.enabled !== false, {
+      color: color(stroke.color, '#ffffff'),
+      opacity: opacityOf(stroke.opacity),
+      width: px(stroke.size, 3, STYLE_PARAM_BOUNDS.strokeWidth),
+      placement: stroke.position === 'inside' || stroke.position === 'center' ? stroke.position : 'outside',
+    });
+  }
+
+  if (psdEffectIsPresent(effects.bevel)) {
+    const bevel = effects.bevel!;
+    noteBlendMode(bevel.highlightBlendMode, 'screen');
+    noteBlendMode(bevel.shadowBlendMode, 'multiply');
+    noteUnsupported(
+      bevel.contour && 'contour',
+      bevel.soften && 'soften',
+      bevel.altitude !== undefined && 'altitude',
+      bevel.technique && 'technique',
+      bevel.direction && 'bevel direction',
+      bevel.style && bevel.style !== 'inner bevel' && 'bevel style',
+      bevel.useTexture && 'texture',
+    );
+    // Photoshop's `strength` is a 0..1 fraction after ag-psd's percent parse, where 100% is the
+    // neutral amount; the app's `depth` is a unitless gain that saturates past ~1.
+    const strength = typeof bevel.strength === 'number' && Number.isFinite(bevel.strength) ? bevel.strength : 1;
+    push('bevel-emboss', bevel.enabled !== false, {
+      highlightColor: color(bevel.highlightColor, '#ffffff'),
+      shadowColor: color(bevel.shadowColor, '#000000'),
+      angle: psdBevelAngleToEditor(typeof bevel.angle === 'number' ? bevel.angle : 120),
+      size: px(bevel.size, 8, STYLE_PARAM_BOUNDS.bevelSize),
+      depth: clampStyleParam(strength, STYLE_PARAM_BOUNDS.depth),
+      opacity: opacityOf(bevel.highlightOpacity),
+    });
+  }
+
+  reportEffectImportLosses(effects, state, styles.length, context.warnings, layer);
+  return styles;
+}
+
+/** One warning per distinct loss. `addWarning` dedupes on (code, layer), so counts go in the text. */
+function reportEffectImportLosses(
+  effects: NonNullable<PsdLayer['effects']>,
+  state: EffectImportState,
+  imported: number,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): void {
+  if (psdEffectIsPresent(effects.satin)) {
+    addWarning(warnings, 'effect-satin-not-imported', `Satin on "${layer.name}" has no counterpart and was dropped.`, 'lossy', layer);
+  }
+
+  if (psdEffectIsPresent(effects.patternOverlay)) {
+    addWarning(warnings, 'effect-pattern-overlay-not-imported', `Pattern Overlay on "${layer.name}" has no counterpart and was dropped; PSD pattern data is not decodable here.`, 'lossy', layer);
+  }
+
+  if (state.blendModeDropped) {
+    addWarning(warnings, 'effect-blend-mode-not-imported', `One or more effects on "${layer.name}" use a non-default blend mode. Layer styles composite with their fixed operator, so the result can differ.`, 'lossy', layer);
+  }
+
+  if (state.colorRefused) {
+    addWarning(warnings, 'effect-color-space-not-imported', `An effect colour on "${layer.name}" is CMYK, HSB, Lab, or Grayscale. Those carry ambiguous ranges in the PSD, so the style's default colour was kept rather than guessing.`, 'lossy', layer);
+  }
+
+  if (state.unitsRefused) {
+    addWarning(warnings, 'effect-units-not-imported', `An effect measurement on "${layer.name}" is not a length this importer can resolve, so the style default was used.`, 'lossy', layer);
+  }
+
+  if (state.clamped) {
+    addWarning(warnings, 'effect-measurement-clamped', `An effect measurement on "${layer.name}" exceeded the editable range for that control and was clamped.`, 'lossy', layer);
+  }
+
+  if (state.unsupportedParams.size > 0) {
+    const names = [...state.unsupportedParams].sort().join(', ');
+    addWarning(warnings, 'effect-parameters-not-imported', `Effects on "${layer.name}" use parameters with no counterpart (${names}); the rest of each effect was imported.`, 'lossy', layer);
+  }
+
+  if (imported >= MAX_IMPORTED_STYLES_PER_LAYER) {
+    addWarning(warnings, 'effect-count-truncated', `"${layer.name}" carries more than ${MAX_IMPORTED_STYLES_PER_LAYER.toString()} effects; the rest were dropped.`, 'lossy', layer);
+  }
+}
+
 function noteUnsupportedLayerMetadata(
   source: PsdLayer,
   warnings: PhotoshopWarning[],
   layer: Pick<Layer, 'id' | 'name'>,
   group: boolean,
 ): void {
-  if (source.effects && source.effects.disabled !== true) {
-    addWarning(warnings, 'layer-effects-not-imported', 'Photoshop layer effects are not reconstructed and may differ from the PSD composite preview.', 'lossy', layer);
+  if (source.effects && group) {
+    // `Compositor.hasActiveStyles` requires `layer.type === 'raster'`, so styles attached to a group
+    // would inspect and save correctly while rendering nothing at all. Refusing them loudly beats
+    // producing a document that silently disagrees with the PSD composite.
+    addWarning(warnings, 'group-layer-effects-not-imported', `Photoshop effects on the group "${layer.name}" were not imported; layer styles render on raster layers only.`, 'lossy', layer);
   }
 
   if (source.knockout) {
