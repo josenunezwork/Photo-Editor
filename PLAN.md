@@ -8204,14 +8204,30 @@ has now caught that mistake three separate times.
 silently skip the whole file — the same defect DT8 caught in its own module, and it cost several
 searches here before the pattern was recognised. Escaped to `\u0000`: byte-identical at runtime.
 
-**Still open — DT6b's five minors**, all confirmed by a verifier that otherwise reproduced every
-gate number and killed every mutation it tried: a dashed stroke with a non-butt cap paints dashes
-**25% too long** under inside/outside alignment; a closed self-intersecting path measures zero area
-so alignment silently degrades to centred; a missing React dependency; a full-document scratch
-canvas allocated per outside-aligned stroke; and `starInnerRatio` repairs instead of refusing while
-being unreachable dead surface. Two prose overstatements also stand: "pixel-asserted" is really
-"asserted against a modelled canvas", and "at 45° the axis lands on the box corners" holds only for
-a square box.
+**DT6b — all five closed** (`facc9e8`), each mutation-proven:
+- A dashed stroke with a round or square cap painted dashes **25% too long** under inside/outside
+  alignment. The construction strokes at double width and canvas extends a cap by `lineWidth / 2`,
+  so each dash end overshot by `w` rather than `w / 2` — 6/2 at width 4 painted 14 on. The pattern
+  is now authored down by `w` on every dash and up by `w` on every gap: painted lengths exact,
+  period preserved, cap SHAPE unchanged. A dash no longer than the cap extension cannot be
+  corrected and falls back to a centred stroke instead of painting a quarter-wrong dash. The one
+  test covering this asserted only that arguments reached the context, so it passed throughout.
+- `pathEnclosesArea` disagreed with the `nonzero` fill it gates: `Math.abs` ran per subpath AFTER
+  the shoelace sum, so a bowtie's opposite-winding lobes cancelled to zero and alignment silently
+  degraded to centred on a shape the renderer plainly fills. The gate now asks whether a closed
+  subpath spans two dimensions; `pathEnclosedArea` keeps measuring exactly what it claims to.
+- One scratch canvas per render rather than per outside-aligned stroke (~96 MB each at 6000×4000).
+- The overlay effect's missing `shapeCornerRadius` dependency.
+- `starInnerRatio` repaired out-of-range values instead of refusing, on an option with no caller,
+  no tool option and no control — dead surface with a repair in it. Deleted.
+
+Both prose overstatements corrected: the linear gradient axis lands on the box's **extent**, not its
+corners (true only for a square — a 40×20 box at 45° puts the endpoints at (35,25) and (5,−5)), and
+the gradient pixel assertions run against a **modelled** canvas, not a real rasteriser.
+
+**All 12 open defects are now closed.** Program state: `tsc` clean · Vitest **10,395 passed / 3
+skipped across 805 files** · docs:check (87 files) · build · bundle green (entry 293.93, boot
+513.93/520, precached 1098.89, non-Agent on-demand 213.34). No fence was touched at any point.
 
 **Verified after the repair pass:** `tsc` clean · Vitest **10,390 passed / 3 skipped across 805
 files** · `docs:check` (87 files) · production build · **bundle unchanged and green** (entry 293.93,
