@@ -8538,3 +8538,38 @@ from a screenshot.
 
 `typecheck`, `build`, `test` (10,541), `docs:check`, bundle gate green; command-catalog pin and both
 agent parity decisions updated.
+
+### IMP52 stage C — Edit Contents ✅ (2026-08-19)
+
+**Layer ▸ Smart Object ▸ Edit Contents** opens a Smart Object's pixels as their own document tab —
+the whole editor, layers and all. **Commit Contents** flattens that tab back into the parent layer as
+one undo step and closes it.
+
+**The recursion turned out to be avoidable.** ADR 0045 assumed stage C meant a `Document` nested
+inside a `Layer`, and recon priced that: the byte-admission gate counts sidecars as zero bytes, four
+4K sources is exactly 1 GiB, history transitions are non-reentrant, and recovery metadata mis-measures
+typed arrays. Opening the contents as an **ordinary document tab** delivers the workflow while the
+model stays flat, so none of those four had to be settled. The persisted nested layer stack is
+explicitly deferred and the ADR now records why.
+
+**The link lives on the child tab**, not the parent, because the child is what needs to know where to
+commit back to — and because a parent can be closed while the child is open, at which point the
+commit must refuse rather than write into whatever tab took its place. Every field is re-verified at
+commit: the parent tab still exists, its document id still matches, the layer still exists, it is
+still a Smart Object, and the contents are still the expected size.
+
+**Bundle budgets did not need to rise.** The owner authorized a raise; none was spent, because this
+reuses machinery that already ships. Worth recording — an authorization is not a licence.
+
+**Two bugs the tooling and the browser caught, respectively.** A memoization dependency audit failed
+because the menu captured `editingSmartObjectContents` without listing it, which would have frozen
+Commit Contents' enabled state. And the first working commit ended with a *"Close document? Unsaved
+changes will be lost"* prompt on a tab whose changes had just been committed — the contents tab is
+now marked clean before closing, which is what it actually is.
+
+**Verified in a browser end to end:** convert → Edit Contents opens a second tab holding the pixels →
+paint a stroke there → Commit Contents → the parent canvas and its layer thumbnail carry the stroke,
+the contents tab closes with no prompt, and the parent layer is still a Smart Object that still
+refuses the brush.
+
+`typecheck`, `build`, `test` (10,541), `docs:check` green; bundle gate green with no constant raised.

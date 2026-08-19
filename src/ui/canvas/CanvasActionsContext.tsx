@@ -176,6 +176,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   placeFilePicker: () => void;
   /** Swap the active raster layer's pixels while keeping its transform, mask, styles, and stacking. */
   replaceContentsFilePicker: () => void;
+  /** Open a Smart Object's pixels as their own document tab. */
+  editSmartObjectContents: () => void;
+  /** Flatten a contents tab back into the Smart Object it came from, then close it. */
+  commitSmartObjectContents: () => void;
   openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
   /**
    * Opens one image into an automation-owned transient tab and guarantees that

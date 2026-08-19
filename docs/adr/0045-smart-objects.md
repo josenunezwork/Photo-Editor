@@ -1,6 +1,6 @@
 # ADR 0045: Smart Objects — an embedded source, not a second transform model
 
-- **Status:** Proposed
+- **Status:** Accepted — stages A, B, and C shipped 2026-08-19; the persisted nested layer stack is explicitly deferred (see Consequences)
 - **Date:** 2026-08-19
 - **Decision owners:** GIMPshop Web maintainers (owner-authorized: "build it all, raise the budget")
 - **Scope:** The layer model's source contract, a replace-contents command, a destructive-edit guard,
@@ -61,24 +61,44 @@ set, destructive pixel tools refuse the layer and say why, exactly as Photoshop 
 transforms, masks, styles, opacity, and blend mode remain fully available — they are already
 non-destructive here, so nothing is lost by the guard.
 
-### Stage C — Edit Contents (the nested source)
+### Stage C — Edit Contents (shipped without the nested source)
 
-The smart object's source becomes an embedded `Document`, edited on its own surface and
-re-rasterized into the parent on commit.
+**Edit Contents** opens the smart object's pixels as their own document tab; **Commit Contents**
+flattens that tab back into the parent layer as one undo step and closes it. The link lives on the
+child tab and every part of it is re-verified at commit, because the parent can be closed, replaced,
+rasterized, or lose the layer while the contents tab is open.
 
-**The recursion is the risk, not the editing.** A `Document` inside a `Layer` is seen by
-`createDocument`, `replaceLayers`, the normalizer chain, the `.gimpshop` writer and parser, recovery
-metadata, and the byte-admission gate — each of which would need to either recurse deliberately or
-refuse to. Nesting depth is therefore capped, and the cap is part of the contract rather than an
-implementation detail.
+What was NOT built is the persisted nested layer stack — the contents are the layer's own pixels, so
+layers added while editing are flattened on commit. That is the deferral, and the reason is below.
+
+**The recursion is the risk, not the editing** — and the editing turned out not to need it. Opening
+the contents as an ordinary document tab gives the user every tool and every layer while the model
+stays flat, which is why stage C shipped without touching any of the following.
+
+A persisted `Document` inside a `Layer` would be seen by `createDocument`, `replaceLayers`, the
+normalizer chain, the `.gimpshop` writer and parser, recovery metadata, and the byte-admission gate.
+Four measured constraints make that its own decision rather than a stage:
+
+1. `estimateDocumentRetainedBytes` counts `text` and `vector` sidecars as **zero bytes**. An embedded
+   source modelled on them inherits that zero, so the 1 GiB session ceiling silently stops being
+   true and the first symptom is a WebGL context loss.
+2. Four 4K smart objects at 16 B/px is **exactly 1 GiB** — the refusal line to the byte, on an
+   ordinary layered comp rather than a contrived case.
+3. History transitions are strictly non-reentrant, and `assertDocumentReplacementAllowed` refuses to
+   publish an isolated document even with a valid token, so a nested surface cannot reuse the
+   automation isolation path.
+4. `MAX_RECOVERY_METADATA_BYTES` is 4 MiB and the estimator bills typed arrays at ~30 bytes before
+   structured-cloning them at full size, so a source needs a tile-reference slot, not a field.
 
 ## Consequences
 
 - **The capability matrix must not claim Smart Objects add non-destructive transform.** They do not,
   here. Saying so would be marketing rather than documentation, and it would mislead a Photoshop user
   into converting layers for a benefit they already have.
-- **Bundle budgets rise.** The owner authorized this explicitly. The nested editing surface is lazy;
-  the model and the replace command are not.
+- **Bundle budgets did NOT need to rise.** The owner authorized a raise, and none was spent: opening
+  the contents as an ordinary document tab reuses machinery that already ships, so all three stages
+  landed inside the existing fences. Recording this because an authorization is not a licence to
+  spend one.
 - **PSD stays where IMP49/IMP50 left it.** An imported smart-object layer remains a flat raster
   preview with its existing `smart-object-preview-only` warning, and export stays raster. Round-trip
   would require reading and writing the embedded source document, which is a separate decision.

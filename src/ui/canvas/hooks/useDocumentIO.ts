@@ -47,6 +47,7 @@ import {
   estimateDocumentSessionBytes,
   nextDocumentTabIdAfterClose,
   type DocumentTabSession,
+  type SmartObjectContentsEdit,
 } from '@/lib/documentTabs';
 import {
   createGimpshopArchive,
@@ -1868,6 +1869,165 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef.current?.click();
   }, []);
 
+
+  /**
+   * Edit Contents — open a Smart Object's pixels as their own document tab.
+   *
+   * The contents get a real, full-featured document: layers, adjustments, every tool. What makes it
+   * a Smart Object edit rather than just another tab is the link stamped on the child tab, which is
+   * what `commitSmartObjectContents` re-verifies before writing anything back.
+   *
+   * The contents are the layer's own pixels rather than a separately stored source. That is an
+   * honest limit, not an oversight: a persisted nested layer stack is the part that makes the model
+   * recursive, and it is gated on the memory and history decisions recorded in ADR 0045.
+   */
+  const editSmartObjectContents = useCallback(async (layerId?: string) => {
+    const compositor = compositorRef.current;
+    const parentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !parentDocument) {
+      throw new Error('Open a document before editing Smart Object contents.');
+    }
+
+    const targetId = layerId ?? parentDocument.activeLayerId;
+    const layer = targetId ? parentDocument.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+    const smartObject = layer?.smartObject ?? null;
+
+    if (!layer || !smartObject) {
+      throw new Error('Select a Smart Object before editing its contents.');
+    }
+
+    if (layer.locked) {
+      throw new Error(`"${layer.name}" is locked.`);
+    }
+
+    const pixels = useEditorStore.getState().resourceBridge?.readLayerPixels?.(layer) ?? null;
+
+    if (!pixels) {
+      throw new Error('The Smart Object contents could not be read back.');
+    }
+
+    const link: SmartObjectContentsEdit = {
+      parentTabId: activeDocumentTabIdRef.current,
+      parentDocumentId: parentDocument.id,
+      layerId: layer.id,
+      layerName: layer.name,
+    };
+    const title = `${smartObject.name} (contents)`;
+    const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
+      const contents = createRasterLayer({ name: smartObject.name, width: pixels.width, height: pixels.height });
+      const nextDocument = createDocument({
+        activeLayerId: contents.id,
+        height: pixels.height,
+        layers: [contents],
+        name: title,
+        width: pixels.width,
+      });
+      const liveBridge = useEditorStore.getState().resourceBridge;
+
+      // Exact install or nothing: a partially uploaded contents document would commit garbage back
+      // over the parent's pixels.
+      if (liveBridge?.installLayerPixelsChecked?.(contents, pixels.width, pixels.height, pixels.data) !== true) {
+        throw new Error('The Smart Object contents could not be installed exactly.');
+      }
+
+      setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
+    });
+
+    if (!opened) {
+      return;
+    }
+
+    const activeId = activeDocumentTabIdRef.current;
+    useDocumentTabsStore.getState().publish(
+      documentTabsRef.current.map((tab) => (tab.id === activeId ? { ...tab, smartObjectEdit: link } : tab)),
+      activeId,
+    );
+    showToast(
+      `Editing the contents of "${smartObject.name}". Use Layer ▸ Smart Object ▸ Commit Contents when you are done.`,
+      'info',
+    );
+  }, [runAsNewDocumentTab, setLoadedDocument, showToast]);
+
+  /**
+   * Flatten a contents tab back into the Smart Object it came from, then close it.
+   *
+   * Every part of the link is re-verified against the live tabs and the live document, because the
+   * parent can be closed, replaced, rasterized, or have the layer deleted while the contents tab is
+   * open. A stale link must refuse loudly rather than write into whatever now occupies that slot.
+   */
+  const commitSmartObjectContents = useCallback(async () => {
+    const compositor = compositorRef.current;
+    const contentsDocument = useEditorStore.getState().document;
+    const childTabId = activeDocumentTabIdRef.current;
+    const link = documentTabsRef.current.find((tab) => tab.id === childTabId)?.smartObjectEdit ?? null;
+
+    if (!compositor || !contentsDocument || !link) {
+      throw new Error('This tab is not editing Smart Object contents.');
+    }
+
+    const parentTab = documentTabsRef.current.find((tab) => tab.id === link.parentTabId) ?? null;
+
+    if (!parentTab) {
+      throw new Error(`The document holding "${link.layerName}" is no longer open, so the contents cannot be committed.`);
+    }
+
+    const flattened = compositor.readCompositePixelsSrgb(contentsDocument);
+    await switchDocumentTab(link.parentTabId);
+
+    const parentDocument = useEditorStore.getState().document;
+    const layer = parentDocument?.layers.find((candidate) => candidate.id === link.layerId) ?? null;
+
+    if (!parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
+      throw new Error(`"${link.layerName}" is no longer a Smart Object in that document, so the contents were not committed.`);
+    }
+
+    const sourceSize = layerSourceSize(layer);
+
+    if (sourceSize.w !== flattened.width || sourceSize.h !== flattened.height) {
+      throw new Error(
+        `The contents are now ${flattened.width.toString()} × ${flattened.height.toString()} but "${link.layerName}" expects `
+        + `${sourceSize.w.toString()} × ${sourceSize.h.toString()}. Restore the contents size before committing.`,
+      );
+    }
+
+    const bridge = useEditorStore.getState().resourceBridge;
+
+    if (!bridge) {
+      throw new Error('The renderer is unavailable.');
+    }
+
+    const backupId = createId('smart-object-contents-before');
+    bridge.copyLayer(layer.id, backupId);
+    const apply = () => {
+      const liveBridge = useEditorStore.getState().resourceBridge;
+      liveBridge?.applyImage(layer.id, 'layer', flattened.width, flattened.height, flattened.data, 1, true);
+    };
+    const restore = () => {
+      useEditorStore.getState().resourceBridge?.replaceLayer(backupId, layer.id);
+    };
+
+    apply();
+    useEditorStore.getState().commitCompletedResourceCommand(
+      'Commit Smart Object contents',
+      apply,
+      restore,
+      [backupId],
+      sourceSize.w * sourceSize.h * 8,
+    );
+    // The contents tab's changes were just saved — into the parent — so closing it must not warn
+    // that "unsaved changes will be lost". Clearing the link at the same time stops a stale one
+    // from surviving if the close is somehow cancelled.
+    useDocumentTabsStore.getState().publish(
+      documentTabsRef.current.map((tab) => (
+        tab.id === childTabId ? { ...tab, dirty: false, smartObjectEdit: undefined } : tab
+      )),
+      activeDocumentTabIdRef.current,
+    );
+    await closeDocumentTab(childTabId);
+    showToast(`Committed the contents of "${link.layerName}"`, 'success');
+  }, [closeDocumentTab, showToast, switchDocumentTab]);
+
   const replaceContentsFilePicker = useCallback(() => {
     filePickerModeRef.current = 'replace-contents';
     fileInputRef.current?.click();
@@ -2184,6 +2344,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     openPhotoshopInDocumentTab,
     openProject,
     openProjectInDocumentTab,
+    commitSmartObjectContents,
+    editSmartObjectContents,
     openSampleTour,
     placeFilePicker,
     replaceContentsFilePicker,

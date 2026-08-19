@@ -120,6 +120,7 @@ import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry'
 import { ConfirmDialog, Dialog, DialogButtons, Dropdown, IconButton, Select, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
 
@@ -504,6 +505,10 @@ export function MenuBar() {
   const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
   const convertToSmartObject = useEditorStore((state) => state.convertToSmartObject);
   const rasterizeSmartObject = useEditorStore((state) => state.rasterizeSmartObject);
+  // A contents tab is the only place Commit Contents means anything, and the link lives on the tab.
+  const editingSmartObjectContents = useDocumentTabsStore(
+    (state) => Boolean(state.tabs.find((tab) => tab.id === state.activeTabId)?.smartObjectEdit),
+  );
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
   const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
@@ -3145,6 +3150,24 @@ export function MenuBar() {
                 onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
               },
               {
+                label: 'Edit Contents',
+                sideEffect: 'external',
+                disabled: !activeLayer?.smartObject || activeLayer.locked,
+                disabledReason: !activeLayer?.smartObject
+                  ? 'The selected layer is not a Smart Object.'
+                  : activeLayer.locked ? 'This layer is locked.' : undefined,
+                onSelect: () => actions?.editSmartObjectContents(),
+              },
+              {
+                label: 'Commit Contents',
+                sideEffect: 'reversible-edit',
+                disabled: !editingSmartObjectContents,
+                disabledReason: editingSmartObjectContents
+                  ? undefined
+                  : 'This tab is not editing Smart Object contents.',
+                onSelect: () => actions?.commitSmartObjectContents(),
+              },
+              {
                 // Undo restores the marker and the pixels never changed, so this is reversible.
                 label: 'Rasterize Smart Object',
                 sideEffect: 'reversible-edit',
@@ -3600,7 +3623,7 @@ export function MenuBar() {
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
     quickMaskActive,
-    convertToSmartObject, rasterizeSmartObject,
+    convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
