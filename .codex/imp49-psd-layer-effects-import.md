@@ -173,7 +173,7 @@ Each of these must be **reported**, not approximated:
 
 ## Non-goals
 
-- **Export** (`export: 'none'` stays). That is IMP50.
+- **Export** (`export: 'none'` stays). That is IMP50 — shipped 2026-08-19, see `PLAN.md` § IMP50.
 - Approximating any row of the "cannot express" table.
 - Changing the app's own angle conventions.
 

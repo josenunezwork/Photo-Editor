@@ -949,7 +949,9 @@ describe('Photoshop PSD common-subset export', () => {
       'icc-profile-not-exported',
       'invalid-layer-coordinate-exported-zero',
       'invalid-parent-exported-at-root',
-      'layer-styles-not-exported',
+      // IMP50: styles are now written as real Photoshop effects. What remains lossy is that this
+      // renderer composites them src-over where Photoshop would use Multiply/Screen.
+      'layer-style-blend-mode-normalized',
       'legacy-blend-family-approximated',
       'luminance-blend-approximated',
       'mask-pixels-not-exported',

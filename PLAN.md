@@ -8355,3 +8355,47 @@ app angle of 60 — exactly `psdShadowAngleToEditor(120)` — renders the shadow
 Photoshop's default, with a clean console.
 
 **Not in scope:** export (IMP50), and approximating anything in the refused list.
+
+## IMP50 — PSD layer-effects export (2026-08-19) ✅
+
+Third of the Photoshop-parity program, and the inverse of IMP49. A PSD written here now reopens in
+Photoshop with real, editable Layer Style entries instead of nothing. Capability: `export: 'none'`
+→ `'partial'`, so the row is now `import: 'partial', export: 'partial'`.
+
+**Why it was cheap.** Two of the three angle conversions established in IMP49 are self-inverse
+(`180 − a`, `−a`) and the third is the identity, so the same functions serve both directions. ag-psd
+writes effects through `serializeEffects`, choosing `lfx2` for single instances and `lmfx` when any
+kind has more than one — so the multi-instance arrays IMP49 imports also survive the way out.
+
+**The design decision worth stating: export reproduces what this renderer DREW.**
+
+Photoshop's convention is Multiply for a drop shadow and Screen for a glow. `LayerStyleRenderer`
+composites shadows, glows, and overlays with plain src-over. Writing Multiply would make the file
+look *different in Photoshop than it looked here*, which is the failure this program exists to avoid,
+so Normal is written and the divergence from Photoshop's convention is reported as
+`layer-style-blend-mode-normalized`. Bevel is the exception: its screen-highlight/multiply-shadow
+pair genuinely matches, so those are written as-is.
+
+**Writer details that had to be right.**
+
+- `unitsValue` **throws** on a bare number, so every measurement is built as `{units:'Pixels', value}`.
+- `unitsPercent` multiplies by 100 on the way out exactly as the parse divides on the way in, so
+  opacity stays the 0..1 fraction the model already holds — no conversion in either direction.
+- `serializeEffectObject` only writes keys present on the object, so omission is safe rather than
+  producing an invalid descriptor.
+- ag-psd's write loop emits **every** handler whose predicate matches, and `lrFX` (legacy),
+  `lfx2`, and `lmfx` all key on `effects` — so a legacy section is written alongside the modern one.
+  The legacy writer is defensive (missing colour and blend mode are handled, only the first of each
+  array and six of the kinds are written), so this is redundant rather than harmful. Noted, not
+  worked around.
+- Photoshop keeps one slot each for Outer Glow, Inner Glow, and Bevel. A second instance is dropped
+  with `layer-style-singleton-dropped` rather than silently overwriting.
+- Groups are not exported, matching IMP49's import refusal, because group styles never rendered.
+
+**A test caught a real bug.** The full editor → PSD → editor cycle test compares every param of all
+eight style types for byte-identical equality; it failed on gradient overlay because the export
+payload omitted `opacity`. A probe against ag-psd directly confirmed the library round-tripped it
+fine, so the loss was ours. That assertion is the reason this milestone is trustworthy.
+
+**Verified.** `typecheck`, `build`, `test`, `docs:check` green; bundle gate green. 31 tests in
+`layerEffects.roundTrip.test.ts` now, covering both directions.
