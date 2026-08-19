@@ -57,6 +57,10 @@ describe('lab font model', () => {
     const style = (fontFamily: string) => ({
       fontFamily, fontSize: 40, color: '#000000', bold: false, italic: false,
       fontWeight: 400, fontStretch: 100, letterSpacing: 0,
+      // DT6a added these four run-scoped fields to ResolvedRunStyle. The lab
+      // models glyph advances only, so it carries the neutral values rather
+      // than pretending to measure decoration it never paints.
+      baselineShift: 0, underline: false, strikethrough: false, caps: 'none' as const,
     });
     const wide = labAdvancePxV1('n', style('Verdana, sans-serif'));
     const grotesque = labAdvancePxV1('n', style('Inter, sans-serif'));
@@ -71,6 +75,10 @@ describe('lab font model', () => {
     const style = {
       fontFamily: 'Inter', fontSize: 40, color: '#000000', bold: false, italic: false,
       fontWeight: 400, fontStretch: 100, letterSpacing: 0,
+      // DT6a added these four run-scoped fields to ResolvedRunStyle. The lab
+      // models glyph advances only, so it carries the neutral values rather
+      // than pretending to measure decoration it never paints.
+      baselineShift: 0, underline: false, strikethrough: false, caps: 'none' as const,
     };
     expect(labInkBandPxV1(' ', style)).toBeNull();
     const capital = labInkBandPxV1('N', style)!;
