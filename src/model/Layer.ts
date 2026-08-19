@@ -903,6 +903,48 @@ export function normalizeBlendIf(blendIf: Partial<BlendIf> | undefined): BlendIf
   };
 }
 
+/**
+ * Marks a raster layer as a Smart Object.
+ *
+ * Deliberately a MARKER, not a container. This editor already transforms, warps, adjusts, and
+ * filters every raster layer non-destructively — `size` is a display transform over a texture stored
+ * at `sourceSize`, and `effects` are live nodes — so a smart object here buys none of the things a
+ * Photoshop user converts a layer to get. What it buys is the CONTRACT: destructive pixel tools
+ * refuse the layer and say why, exactly as Photoshop does, so the pixels behind it stay the pixels
+ * that were placed. See `docs/adr/0045-smart-objects.md`.
+ *
+ * An embedded, separately editable source is stage C and is not this.
+ */
+export interface SmartObjectContent {
+  readonly version: 1;
+  /** What the contents are — usually the placed file's name. Shown wherever the layer is described. */
+  readonly name: string;
+}
+
+export function isSmartObjectLayer(layer: Pick<Layer, 'smartObject' | 'type'> | null | undefined): boolean {
+  return Boolean(layer && layer.type === 'raster' && layer.smartObject);
+}
+
+export function createSmartObjectContent(name: string): SmartObjectContent {
+  const trimmed = name.trim();
+  return { version: 1, name: trimmed.length > 0 ? trimmed.slice(0, 120) : 'Smart Object' };
+}
+
+/** Parses a persisted marker, dropping anything malformed rather than repairing it. */
+export function normalizeSmartObject(value: unknown): SmartObjectContent | undefined {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const record = value as Partial<SmartObjectContent>;
+
+  if (record.version !== 1 || typeof record.name !== 'string') {
+    return undefined;
+  }
+
+  return createSmartObjectContent(record.name);
+}
+
 export interface Layer {
   id: string;
   name: string;
@@ -926,6 +968,12 @@ export interface Layer {
   maskLinked: boolean;
   effects: AdjustmentNode[];
   styles: LayerStyle[];
+  /**
+   * Present when this raster layer is a Smart Object: destructive pixel tools refuse it, while
+   * transforms, adjustments, masks, styles, opacity, and blend mode stay fully available — those
+   * are already non-destructive here, so the guard costs nothing.
+   */
+  smartObject?: SmartObjectContent;
   /**
    * Photoshop-style Blend If. Absent means fully open, which is the same as no Blend If at all: the
    * property is only materialized once it is non-default, so untouched layers cost nothing in the

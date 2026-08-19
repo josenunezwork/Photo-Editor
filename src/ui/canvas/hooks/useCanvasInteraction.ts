@@ -207,6 +207,21 @@ const QUICK_MASK_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set
   'liquify',
 ]);
 
+/**
+ * Every tool that writes a layer's pixels. A Smart Object refuses all of them, which is the entire
+ * contract the marker buys — transforms, adjustments, masks, styles, opacity, and blend mode are
+ * untouched, because those are already non-destructive here.
+ *
+ * The refusal is deliberately at the gesture, not in `getDrawableTarget`: returning no target would
+ * refuse silently, and Photoshop tells you why and offers the way out.
+ */
+const SMART_OBJECT_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
+  ...QUICK_MASK_REFUSED_TOOLS,
+  'brush',
+  'pencil',
+  'eraser',
+]);
+
 export interface CanvasKeyboardInteractionPorts {
   readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
   readonly isEditableTarget: (target: EventTarget | null) => boolean;
@@ -1701,6 +1716,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     quickMaskToastShownRef.current = true;
     showToast('Quick mask is on: brush, pencil, and eraser paint the selection mask. Leave quick mask (Shift+Q) to use this tool.', 'info');
+  }, [showToast]);
+
+  const smartObjectToastShownRef = useRef(false);
+  const refuseSmartObjectGesture = useCallback((name: string) => {
+    if (smartObjectToastShownRef.current) {
+      return;
+    }
+
+    smartObjectToastShownRef.current = true;
+    showToast(
+      `"${name}" is a Smart Object, so its pixels are protected. Transform, adjust, mask, and style it freely, or use Layer ▸ Rasterize Smart Object to paint on it.`,
+      'info',
+    );
   }, [showToast]);
 
   const quickMaskPaintOptions = useCallback(
@@ -3889,6 +3917,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (QUICK_MASK_REFUSED_TOOLS.has(activeTool)) {
         refuseQuickMaskGesture();
+        event.preventDefault();
+        return;
+      }
+    }
+
+    // A Smart Object refuses pixel tools on the LAYER only — its mask is still paintable, exactly as
+    // in Photoshop, and Quick Mask above has already routed those strokes to the selection instead.
+    if (SMART_OBJECT_REFUSED_TOOLS.has(activeTool)) {
+      const smartTarget = getDrawableTarget();
+
+      if (smartTarget?.kind === 'layer' && smartTarget.layer.smartObject) {
+        refuseSmartObjectGesture(smartTarget.layer.smartObject.name);
         event.preventDefault();
         return;
       }

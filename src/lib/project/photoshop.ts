@@ -26,6 +26,7 @@ import type { Guide } from '@/model/Guide';
 import {
   createGroupLayer,
   createRasterLayer,
+  createSmartObjectContent,
   isDefaultBlendIf,
   isOpenBlendIfRange,
   layerSourceSize,
@@ -768,7 +769,22 @@ function appendImportedSiblings(
     }
 
     if (specialKind) {
-      addWarning(context.warnings, `${specialKind}-preview-only`, `${capitalize(specialKind)} layer "${name}" was imported as an ordinary raster preview; its source semantics are not editable.`, 'lossy', raster);
+      if (specialKind === 'smart-object') {
+        // The layer really IS a smart object in the source file, so it carries the marker and the
+        // destructive-edit guard that goes with it. What is missing is the embedded source, which
+        // Photoshop stores as a PSB this importer does not read — hence "preview", not "contents".
+        raster.smartObject = createSmartObjectContent(name);
+      }
+
+      addWarning(
+        context.warnings,
+        `${specialKind}-preview-only`,
+        specialKind === 'smart-object'
+          ? `Smart object "${name}" imported as a marked Smart Object holding Photoshop's rendered preview. Its embedded source is not readable here, so Replace Contents and editing the contents are unavailable; Layer ▸ Rasterize Smart Object unlocks painting.`
+          : `${capitalize(specialKind)} layer "${name}" was imported as an ordinary raster preview; its source semantics are not editable.`,
+        'lossy',
+        raster,
+      );
     }
 
     if (source.realMask && source.mask) {

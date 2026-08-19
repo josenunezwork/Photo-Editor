@@ -77,7 +77,7 @@ import {
   type Document,
 } from '@/model/Document';
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, isDefaultBlendIf, layerSourceSize, layerStyleDefaultParams, normalizeBlendIf, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, isDefaultBlendIf, layerSourceSize, layerStyleDefaultParams, normalizeBlendIf, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { srgbToLinearChannel } from '@/lib/color';
@@ -1970,6 +1970,13 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   commitLayerOpacityChange: (layerId: string) => void;
   setLayerBlendMode: (layerId: string, blendMode: BlendMode, includeSelection?: boolean) => void;
   setLayerClipToBelow: (layerId: string, clipToBelow: boolean) => void;
+  /**
+   * Mark a raster layer as a Smart Object, so destructive pixel tools refuse it. Model-only: the
+   * pixels are untouched, which is why this needs no resource hooks and no byte admission.
+   */
+  convertToSmartObject: (layerId?: string) => void;
+  /** Drop the marker. The pixels already ARE the contents, so nothing is re-rendered. */
+  rasterizeSmartObject: (layerId?: string) => void;
   /**
    * Blend If is model-only — no pixels, no GPU resources — so a live slider drag coalesces through
    * `coalesceKey` + `undoDocument` rather than needing its own draft state. Pass a key stable for
@@ -5097,6 +5104,44 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument }
           : undefined,
       );
+    },
+    convertToSmartObject: (layerId) => {
+      runDocumentCommand('Convert to Smart Object', (document) => {
+        const targetId = layerId ?? document.activeLayerId;
+        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+
+        if (!layer || layer.type !== 'raster' || layer.locked || layer.smartObject) {
+          return document;
+        }
+
+        if (layer.text || layer.vector) {
+          // Those layers already re-rasterize from a sidecar on every edit, so they are protected
+          // from destructive paint by a different mechanism. Two markers would fight.
+          return document;
+        }
+
+        return updateLayer(document, layer.id, (current) => ({
+          ...current,
+          smartObject: createSmartObjectContent(current.sourceProvenance?.original.name ?? current.name),
+        }));
+      });
+    },
+    rasterizeSmartObject: (layerId) => {
+      runDocumentCommand('Rasterize Smart Object', (document) => {
+        const targetId = layerId ?? document.activeLayerId;
+        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+
+        if (!layer || !layer.smartObject || layer.locked) {
+          return document;
+        }
+
+        return updateLayer(document, layer.id, (current) => {
+          // Detach the marker only. The pixels on the texture already are the contents, so undo
+          // restoring the marker needs no re-render — the same argument `rasterizeVectorLayer` makes.
+          const { smartObject: _smartObject, ...rest } = current;
+          return rest;
+        });
+      });
     },
     setLayerClipToBelow: (layerId, clipToBelow) => {
       runDocumentCommand(clipToBelow ? 'Create clipping mask' : 'Release clipping mask', (document) => {
