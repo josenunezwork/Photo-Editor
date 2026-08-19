@@ -8165,3 +8165,54 @@ scorecard print the method caveat beside the number.
 **Standing state:** every wave-two lane is inert — nothing in the UI imports the council, the
 delivery matrix, the lab, or the V2 compiler. The program still does not claim designer quality,
 and DT8 ships the apparatus that could one day earn it, not the claim.
+
+#### Defect repair pass — 9 of 12 closed (2026-08-18)
+
+Done serially, by hand, after the parallel agent fleet crashed the host machine twice. Every fix
+below is **mutation-proven**: the buggy code was restored and the new test confirmed to fail before
+being accepted. A test that passes with the bug present is not a regression test, and this program
+has now caught that mistake three separate times.
+
+**DT7 — both majors closed.**
+- The manifest's headline claim is pinned. `statusFor` fails a deliverable for either a DT7 class
+  check or a DT3 finding, and every acceptance-matrix spec trips a safe-area class check — so
+  `findingsFail = false` left all 148 tests green. `cleanSpecV2` is the one fixture that separates
+  the halves: all class checks pass, so the only thing that can fail it is what the evaluators
+  measured. (The verifier's claim that `poster-a3-proof` had all-passing checks was itself wrong —
+  checked against the data rather than taken on trust.)
+- Every refusal now names its cause. `refusalCode` and `refusalElementId` reach the manifest entry
+  and the text form, and are null exactly when the deliverable was produced.
+
+**DT2 — all seven closed.**
+- `previewDisposition: 'attached'` was a lie the module told about itself: DT2 sends no images, yet
+  the prompt told the model the preview was "attached under an itemised consent grant". The arm is
+  now `granted` — a fact about permission, not transmission — and **neither** arm tells the reviewer
+  it saw anything.
+- A dead socket is no longer reported as the model's bad reply (the sticky `lastRefusal()` across
+  two attempts made an untyped catch blame the wrong party).
+- The ledger score compared two different units — support by distinct role, concern by entry — and
+  had dropped every validation V1's fold performs. Both fixed; a duplicate vote now throws rather
+  than folding to a quietly wrong number.
+- A sticky blocker no longer vanishes from `opposingRoles`, so a standing can no longer read
+  `blocked` with nobody opposing.
+- A round that spent nothing no longer closes the council forever; `already-run` is its own code.
+- `too-many-items` was reachable at exactly one input length; now pinned at 8, 12 and 40.
+- `seesFindings` (literal `true` on all five roles, read by nothing) deleted rather than wired.
+
+**Two more NUL-byte files found and fixed.** `candidates/distinctness.ts` and
+`council/designCouncilRevision.ts` used raw NUL as a composite map-key separator, which makes `grep`
+silently skip the whole file — the same defect DT8 caught in its own module, and it cost several
+searches here before the pattern was recognised. Escaped to `\u0000`: byte-identical at runtime.
+
+**Still open — DT6b's five minors**, all confirmed by a verifier that otherwise reproduced every
+gate number and killed every mutation it tried: a dashed stroke with a non-butt cap paints dashes
+**25% too long** under inside/outside alignment; a closed self-intersecting path measures zero area
+so alignment silently degrades to centred; a missing React dependency; a full-document scratch
+canvas allocated per outside-aligned stroke; and `starInnerRatio` repairs instead of refusing while
+being unreachable dead surface. Two prose overstatements also stand: "pixel-asserted" is really
+"asserted against a modelled canvas", and "at 45° the axis lands on the box corners" holds only for
+a square box.
+
+**Verified after the repair pass:** `tsc` clean · Vitest **10,390 passed / 3 skipped across 805
+files** · `docs:check` (87 files) · production build · **bundle unchanged and green** (entry 293.93,
+boot 513.71/520, precached 1098.63, non-Agent on-demand 213.34).
