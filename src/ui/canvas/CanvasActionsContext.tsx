@@ -174,6 +174,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   closeDocumentTab: (tabId: string) => Promise<void>;
   openFilePicker: () => Promise<void>;
   placeFilePicker: () => void;
+  /** Swap the active raster layer's pixels while keeping its transform, mask, styles, and stacking. */
+  replaceContentsFilePicker: () => void;
   openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
   /**
    * Opens one image into an automation-owned transient tab and guarantees that

@@ -19,7 +19,7 @@ import {
   supportsFileSystemAccess,
   writeFileHandle,
 } from '@/lib/fsAccess';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
 import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 import { createSampleDocument } from '@/lib/image/sample';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
@@ -108,7 +108,7 @@ import type {
   ToastTone,
 } from '../CanvasActionsContext';
 
-export type FilePickerMode = 'open' | 'place';
+export type FilePickerMode = 'open' | 'place' | 'replace-contents';
 
 interface OpenProjectRuntimeOptions {
   dirty?: boolean;
@@ -196,6 +196,8 @@ export interface DocumentIOActions {
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
   ) => Promise<void>;
   readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
+  /** Swap the active raster layer's pixels, keeping its transform, mask, styles, and stacking. */
+  readonly replaceLayerContents: (file: File) => Promise<void>;
   readonly captureLibrarySnapshot: (
     fidelity: SnapshotFidelity,
     requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
@@ -1866,6 +1868,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef.current?.click();
   }, []);
 
+  const replaceContentsFilePicker = useCallback(() => {
+    filePickerModeRef.current = 'replace-contents';
+    fileInputRef.current?.click();
+  }, []);
+
   const saveProject = useCallback(async (
     requestedFileName?: string,
     expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
@@ -2179,6 +2186,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     openProjectInDocumentTab,
     openSampleTour,
     placeFilePicker,
+    replaceContentsFilePicker,
     restoreLiveDocumentTab,
     runAsNewDocumentTab,
     saveProject,
@@ -2666,12 +2674,161 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     });
   }, [runAsNewDocumentTab]);
 
+
+  /**
+   * Replace Contents — swap the pixels behind the active raster layer while keeping everything
+   * that makes it *this* layer: its displayed size, position, rotation, perspective quad, mask,
+   * layer styles, effect nodes, blend mode, opacity, clipping, and stack position.
+   *
+   * There is no second buffer here and no nesting. The layer texture already stores pixels at
+   * `sourceSize` while `size` is a display transform, so replacing the source and leaving `size`
+   * alone reproduces Photoshop's behaviour of dropping new content into the existing box.
+   *
+   * Undo is a texture pair rather than a retained bitmap: the decoded image is uploaded once and
+   * then snapshotted, so redo restores from a texture instead of re-decoding a file that may no
+   * longer be reachable. This is the `replaceLayer` idiom Image ▸ Scale uses.
+   */
+  const replaceLayerContents = useCallback(async (file: File) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      throw new Error('Open a document before replacing layer contents.');
+    }
+
+    if (!isSupportedImageFile(file) || isPhotoshopFileCandidate(file)) {
+      throw new Error('Replace Contents accepts a PNG, JPEG, or WebP image.');
+    }
+
+    const targetId = currentDocument.activeLayerId;
+    const target = targetId ? currentDocument.layers.find((layer) => layer.id === targetId) ?? null : null;
+
+    if (!target || target.type !== 'raster') {
+      throw new Error('Select a raster layer before replacing its contents.');
+    }
+
+    if (target.locked) {
+      throw new Error(`"${target.name}" is locked.`);
+    }
+
+    if (target.text || target.vector) {
+      // Those layers re-rasterize from their own sidecar on every edit, so replaced pixels would be
+      // overwritten by the next content edit without warning.
+      throw new Error('Rasterize the text or shape layer before replacing its contents.');
+    }
+
+    // Probe before decoding: this is the one gesture that genuinely grows an existing document, so
+    // it belongs on the admission seam rather than discovering the refusal after a full decode.
+    const nextSource = await probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+    const previousSource = layerSourceSize(target);
+    const provenance = await createRasterSourceProvenance(file, 'place');
+    const afterLayer: Layer = {
+      ...target,
+      sourceProvenance: provenance,
+      sourceSize: { w: nextSource.width, h: nextSource.height },
+    };
+    const after: EditorDocument = replaceLayers(currentDocument, [afterLayer], currentDocument.activeLayerId);
+    const admission = admitDocumentByteGrowth({
+      beforeDocument: currentDocument,
+      afterDocument: after,
+      historyBytes: useEditorStore.getState().history.estimatedMemoryBytes,
+    });
+
+    if (!admission.admitted) {
+      throw new Error(admission.refusal.message);
+    }
+
+    const witness = { document: currentDocument, id: currentDocument.id, revision: currentDocument.revision };
+    const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize }, 'place');
+    const live = useEditorStore.getState().document;
+
+    if (!live || live !== witness.document || live.id !== witness.id || live.revision !== witness.revision) {
+      throw new Error('The document changed while the image was decoding. Try again.');
+    }
+
+    const bridge = useEditorStore.getState().resourceBridge;
+
+    if (!bridge) {
+      throw new Error('The renderer is unavailable.');
+    }
+
+    const beforeBackup = createId('replace-contents-before');
+    const afterBackup = createId('replace-contents-after');
+    const beforeMaskBackup = target.hasMask ? createId('replace-contents-mask-before') : null;
+    const afterMaskBackup = target.hasMask ? createId('replace-contents-mask-after') : null;
+    bridge.copyLayer(target.id, beforeBackup);
+
+    if (beforeMaskBackup) {
+      bridge.copyMask(target.id, beforeMaskBackup);
+    }
+
+    try {
+      compositor.uploadImageToLayer(target.id, opened.bitmap);
+
+      // The mask shares the layer's pixel grid, so a differently sized source leaves it mismatched.
+      // Resampling preserves the user's masking intent, which is what Photoshop does.
+      if (target.hasMask && (previousSource.w !== nextSource.width || previousSource.h !== nextSource.height)) {
+        bridge.resampleDrawable(
+          target.id,
+          'mask',
+          { x: 0, y: 0, w: previousSource.w, h: previousSource.h },
+          nextSource.width,
+          nextSource.height,
+        );
+      }
+    } finally {
+      if (typeof ImageBitmap !== 'undefined' && opened.bitmap instanceof ImageBitmap) {
+        opened.bitmap.close();
+      }
+    }
+
+    bridge.copyLayer(target.id, afterBackup);
+
+    if (afterMaskBackup) {
+      bridge.copyMask(target.id, afterMaskBackup);
+    }
+
+    const restoreTo = (layerBackup: string, maskBackup: string | null) => () => {
+      const liveBridge = useEditorStore.getState().resourceBridge;
+
+      if (!liveBridge) {
+        return;
+      }
+
+      liveBridge.replaceLayer(layerBackup, target.id);
+
+      if (maskBackup) {
+        liveBridge.replaceMask(maskBackup, target.id);
+      }
+    };
+
+    const pixelBytes = (size: { w: number; h: number }) => size.w * size.h * 8 * (target.hasMask ? 2 : 1);
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      'Replace contents',
+      currentDocument,
+      after,
+      restoreTo(afterBackup, afterMaskBackup),
+      restoreTo(beforeBackup, beforeMaskBackup),
+      [beforeBackup, afterBackup, beforeMaskBackup, afterMaskBackup].filter((id): id is string => id !== null),
+      pixelBytes(previousSource) + pixelBytes({ w: nextSource.width, h: nextSource.height }),
+    );
+
+    showToast(`Replaced the contents of "${target.name}"`, 'success');
+  }, [showToast]);
+
   const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
     const [first, ...rest] = files.filter(isOpenableFile);
     if (!first) return;
+
+    if (mode === 'replace-contents') {
+      // Replace Contents targets one layer, so extra files are ignored rather than opened as tabs.
+      await replaceLayerContents(first);
+      return;
+    }
+
     await openFileByMode(first, mode);
     if (rest.length > 0) await openFileList(rest);
-  }, [isOpenableFile, openFileByMode, openFileList]);
+  }, [isOpenableFile, openFileByMode, openFileList, replaceLayerContents]);
 
   return {
     captureLibrarySnapshot,
@@ -2684,5 +2841,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openLibrarySnapshotInTab,
     openPickedFiles,
     openRecentEntry,
+    replaceLayerContents,
   };
 }

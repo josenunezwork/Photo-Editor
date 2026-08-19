@@ -8466,3 +8466,38 @@ benefit they already have would be misled by the claim.
 guard. C — Edit Contents, where the recursion, not the editing, is the risk: a `Document` inside a
 `Layer` is seen by `createDocument`, `replaceLayers`, the normalizer chain, the `.gimpshop` writer
 and parser, recovery metadata, and byte admission.
+
+### IMP52 stage A — Replace Contents ✅ (2026-08-19)
+
+**File ▸ Replace Contents…** swaps the selected raster layer's pixels while preserving its displayed
+size, position, rotation, perspective quad, mask, layer styles, effect nodes, blend mode, opacity,
+clipping, and stack position. One undo step.
+
+**No embedded source, no nesting.** Because `size` is already a display transform over a texture
+stored at `sourceSize`, dropping a new source into the existing box is exactly what Photoshop's
+Replace Contents does — and it needs neither a second pixel buffer nor a recursive document. That
+keeps the whole class of recon-flagged hazards (byte admission blind to sidecars, the 4 MiB recovery
+metadata cap, `cloneDocumentMetadata`'s shallow spread, double-billing history against the document
+estimator) out of this stage entirely; they belong to stages B and C.
+
+**Reused rather than added.** The first draft added a `replaceLayerPixels` primitive to the
+compositor — then `ResourceManager.ensureLayerTexture` turned out to already recreate the texture on
+a size mismatch, so `uploadImageToLayer` had done the job all along. The addition was reverted rather
+than shipped as duplicate surface.
+
+**Details that mattered.** Admission is probed with `probePlacedImageSourceSize` *before* decoding,
+because this is the one gesture that genuinely grows an existing document (open/place paths are
+deliberately excluded from admission, and `after <= before` is always admitted). Undo is a texture
+pair via `copyLayer`/`replaceLayer` rather than a retained bitmap, so redo restores from a texture
+instead of re-decoding a file that may no longer be reachable. A differently sized source resamples
+the mask so the two keep sharing a pixel grid. Text and shape layers are refused, because they
+re-rasterize from their own sidecar and would silently overwrite the replacement.
+
+**Verified.** `typecheck`, `build`, `test` (10,526), `docs:check` green; command-catalog pin and
+agent parity decision updated. In a browser the app boots clean and **File ▸ Replace Contents…**
+appears under Place as Layer…, enabled for an unlocked raster layer. A console `ReferenceError` seen
+mid-session was chased down and proved to be a stale HMR generation, not a defect.
+
+**Not verified:** the file-picker round trip itself, which opens a native OS dialog that cannot be
+driven from here. The decode, admission, upload, mask resample, and commit path is covered by
+typecheck and the suite but has not been exercised against a real chosen file.

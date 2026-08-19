@@ -1181,6 +1181,26 @@ Normal blend mode where Photoshop's own default for a shadow is Multiply, and th
 called out in the export summary. And Photoshop keeps a single slot for Outer Glow, Inner Glow, and
 Bevel & Emboss, so if you stacked two of any of those only the first is written.
 
+### Replace Contents
+
+**File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping
+everything that makes it *that* layer: its displayed size and position, rotation, perspective
+corners, mask, layer styles, adjustment nodes, blend mode, opacity, clipping, and place in the
+stack. Use it to drop a new photo into a mockup you have already positioned and masked.
+
+The replacement is dropped into the existing box, so a new image of a different shape is displayed
+at the size the layer already had. If the layer has a mask and the new image is a different size,
+the mask is resampled to match rather than being discarded.
+
+It is one undo step, and it refuses a locked layer, a text layer, or a shape layer — those two
+re-draw themselves from their own text or geometry, so replaced pixels would be overwritten by the
+next edit.
+
+Note that you do **not** need this to transform without losing quality. Every raster layer in this
+editor already scales, rotates, and warps non-destructively: the layer's pixels are stored at their
+original size and the transform is applied when the canvas is drawn, so scaling a layer down and
+back up costs nothing. Adjustments and filters are likewise already non-destructive on every layer.
+
 ### Channels
 
 **Window ▸ Panels ▸ Channels** (Pro workspace) does the two things a retoucher reaches the Channels
