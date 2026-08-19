@@ -1,4 +1,51 @@
-import { graphemeStarts, resolveRunStyle, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
+import {
+  graphemeStarts,
+  paragraphStyleAt,
+  resolveParagraphStyle,
+  resolveRunStyle,
+  textCarriesRunDecoration,
+  type ResolvedParagraphStyle,
+  type ResolvedRunStyle,
+  type TextAlign,
+  type TextCaps,
+  type TextContent,
+} from '@/model/Layer';
+
+/**
+ * Canvas 2D has no `justify`. Justification is performed by this module — the
+ * slack is distributed into the line's word gaps and the line is then painted
+ * left-anchored — so every `ctx.textAlign` assignment goes through here rather
+ * than handing the word "justify" to something that will ignore it.
+ */
+export function canvasTextAlign(align: TextAlign): CanvasTextAlign {
+  return align === 'justify' ? 'left' : align;
+}
+
+/**
+ * The string actually painted for a source span under its resolved caps.
+ *
+ * `toUpperCase`, deliberately not `toLocaleUpperCase`: a document's pixels must
+ * not depend on the reader's locale. The transform is applied in the *measurer*
+ * as well as the painter — measuring lowercase and painting uppercase would wrap
+ * short and clip, which is a layout that reports success about text it broke.
+ */
+function displayValue(value: string, caps: TextCaps): string {
+  return caps === 'all' && value ? value.toUpperCase() : value;
+}
+
+/**
+ * Underline/strikethrough geometry, as fractions of the fragment's own em.
+ *
+ * Canvas 2D exposes no underline position or thickness (`TextMetrics` carries
+ * neither), so these are named approximations of typical Latin font metrics
+ * rather than measured values — stated once here instead of sprinkled through
+ * the paint loop. `text.browser.test.ts` is where they can be checked against a
+ * real engine; node cannot settle them.
+ */
+const UNDERLINE_OFFSET_EM = 0.12;
+const DECORATION_THICKNESS_EM = 0.06;
+/** Struck through roughly half the x-height above the baseline. */
+const STRIKETHROUGH_OFFSET_EM = 0.28;
 
 export interface TextLayout {
   effectiveFontSize: number;
@@ -24,6 +71,13 @@ export interface TextFragment {
   readonly start: number;
   /** Source offset, exclusive. Never past the line's `paintEnd`. */
   readonly end: number;
+  /**
+   * The string this fragment *paints*, which is `content.slice(start, end)`
+   * transformed by the resolved caps — identical to the source for every
+   * document written before DT6a, and not the same string once `caps: 'all'` is
+   * in play. Consumers that need the author's characters (the CSS/SVG handoff)
+   * must slice `content` themselves rather than read this.
+   */
   readonly text: string;
   readonly style: ResolvedRunStyle;
   /** Left offset from the line's own left edge, in px. */
@@ -62,6 +116,26 @@ export interface TextEditingLine {
    * layer-scoped. `.codex/cs3a-rich-text-runs.md` §4.4.
    */
   readonly uniform: boolean;
+  /** Ordinal of the `'\n'`-delimited paragraph this line belongs to. */
+  readonly paragraph: number;
+  /** Resolved alignment of that paragraph. */
+  readonly align: TextAlign;
+  /**
+   * First-line indent actually applied to this line: nonzero only on a
+   * paragraph's first line and only under a `left`/`justify` alignment, because
+   * an indent is a left-edge concept.
+   */
+  readonly indent: number;
+  /** Absolute x of this line's painted left edge. */
+  readonly left: number;
+  /** Absolute x to pass to `fillText` under `canvasTextAlign(align)`. */
+  readonly anchorX: number;
+  /**
+   * True when this line actually had word space distributed into it — not
+   * "its paragraph asks for justify". A justified paragraph's last line, and any
+   * line with no interior gap or no slack, is false.
+   */
+  readonly justified: boolean;
 }
 
 export interface TextEditingLayout extends TextLayout {
@@ -80,6 +154,18 @@ export interface TextEditingLayout extends TextLayout {
    * legacy one.
    */
   readonly uniform: boolean;
+  /**
+   * True when the whole layer may take the pre-CS3a single-`fillText` paint path.
+   *
+   * Kept separate from `uniform`, which keeps meaning "every fragment on every
+   * line resolves to one style" and is what the CSS/SVG handoff branches on.
+   * A uniform layer still cannot take that path once it carries a decoration
+   * (there is nowhere to put a `fillRect` rule), a baseline shift, or a
+   * justified line (one `fillText` call draws a whole line and has nowhere to
+   * put the distributed space). A layer with none of those — every document
+   * written before DT6a — is `legacy` exactly when it is `uniform`.
+   */
+  readonly legacy: boolean;
 }
 
 type TextMeasure = Pick<CanvasRenderingContext2D, 'measureText'>;
@@ -108,6 +194,8 @@ interface LineSpan {
   readonly start: number;
   readonly end: number;
   readonly paintEnd: number;
+  /** Ordinal of the `'\n'`-delimited paragraph this line came out of. */
+  readonly paragraph: number;
 }
 
 interface LayoutPlan {
@@ -171,7 +259,11 @@ function scaleStyle(style: ResolvedRunStyle, base: number, target: number): Reso
 function styleFieldsEqual(a: ResolvedRunStyle, b: ResolvedRunStyle): boolean {
   return a.fontFamily === b.fontFamily && a.fontSize === b.fontSize && a.color === b.color
     && a.bold === b.bold && a.italic === b.italic && a.fontWeight === b.fontWeight
-    && a.fontStretch === b.fontStretch && a.letterSpacing === b.letterSpacing;
+    && a.fontStretch === b.fontStretch && a.letterSpacing === b.letterSpacing
+    // A run that differs only by underline is a different style: merging it into
+    // its neighbour would draw the rule under both.
+    && a.baselineShift === b.baselineShift && a.underline === b.underline
+    && a.strikethrough === b.strikethrough && a.caps === b.caps;
 }
 
 /**
@@ -289,7 +381,7 @@ function createSpanMeasure(
     let total = 0;
 
     for (const segment of segmentsIn(segments, start, end)) {
-      const value = content.slice(segment.start, segment.end);
+      const value = displayValue(content.slice(segment.start, segment.end), segment.style.caps);
 
       if (!value) {
         continue;
@@ -315,15 +407,19 @@ function chopToken(
   content: string,
   from: number,
   to: number,
-  width: number,
+  widthAt: () => number,
   measureSpan: (start: number, end: number) => number,
   spans: LineSpan[],
+  paragraph: number,
   byGrapheme: boolean,
   all: boolean,
 ): number {
   let start = from;
 
-  while (start < to && (all || measureSpan(start, to) > width)) {
+  // `widthAt` is re-read after every push because a paragraph's first line may
+  // be indented and therefore narrower (or, hanging, wider) than the rest.
+  while (start < to && (all || measureSpan(start, to) > widthAt())) {
+    const width = widthAt();
     const glyphs = graphemesWithOffsets(content.slice(start, to), start, byGrapheme);
     let cut = 1;
 
@@ -332,7 +428,7 @@ function chopToken(
     }
 
     const end = glyphs[cut - 1]!.end;
-    spans.push({ start, end, paintEnd: end });
+    spans.push({ start, end, paintEnd: end, paragraph });
     start = end;
   }
 
@@ -354,17 +450,41 @@ function chopToken(
  * `[start, paintEnd)`, so the fragments still spell the original paragraph while
  * the next painted line cannot acquire an accidental leading space.
  */
-function breakLines(content: string, boxWidth: number | undefined, measureSpan: (start: number, end: number) => number, mode: BreakMode): LineSpan[] {
+function breakLines(
+  content: string,
+  boxWidth: number | undefined,
+  measureSpan: (start: number, end: number) => number,
+  mode: BreakMode,
+  indentOf: (ordinal: number) => number,
+): LineSpan[] {
   const spans: LineSpan[] = [];
-  const width = boxWidth;
+  const box = boxWidth;
   const paint = mode === 'paint';
   let paragraphStart = 0;
+  let ordinal = -1;
 
   for (const paragraph of content.split('\n')) {
+    ordinal += 1;
     const explicitEnd = paragraphStart + paragraph.length;
+    const indent = indentOf(ordinal);
+    const emitted = spans.length;
+    /**
+     * The wrap width of the line currently being filled. A first-line indent
+     * moves the paragraph's opening left edge, so it narrows that line's
+     * available width by exactly the indent — and a hanging (negative) indent
+     * widens it, which is what a hanging indent is. Every document written
+     * before DT6a has `indent === 0`, where this is identically `box`.
+     *
+     * Floored at 1px: an indent at or beyond the box width leaves no room for a
+     * glyph and the greedy chopper would not terminate. That is a degenerate
+     * *layout* produced by two individually valid values, not malformed input,
+     * so it is bounded here rather than refused at the parser.
+     */
+    const width = box && Number.isFinite(box) && box > 0 ? box : undefined;
+    const widthAt = (): number => (spans.length === emitted && indent !== 0 ? Math.max(1, width! - indent) : width!);
 
-    if (!width || !Number.isFinite(width) || width <= 0 || !paragraph) {
-      spans.push({ start: paragraphStart, end: explicitEnd, paintEnd: explicitEnd });
+    if (!width || !paragraph) {
+      spans.push({ start: paragraphStart, end: explicitEnd, paintEnd: explicitEnd, paragraph: ordinal });
     } else {
       // Keep whitespace as its own token. Combining it with the preceding word
       // lets a regex engine backtrack to a zero-length `\s*`, which recreates
@@ -379,16 +499,16 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
       let currentEnd = paragraphStart;
 
       for (const token of tokens) {
-        if (current && !/^\s+$/u.test(token.text) && measureSpan(currentStart, token.end) > width) {
+        if (current && !/^\s+$/u.test(token.text) && measureSpan(currentStart, token.end) > widthAt()) {
           const separator = current.match(/\s+$/u)?.[0] ?? '';
-          spans.push({ start: currentStart, end: currentEnd, paintEnd: currentEnd - separator.length });
+          spans.push({ start: currentStart, end: currentEnd, paintEnd: currentEnd - separator.length, paragraph: ordinal });
           // Source mode keeps the token inside the box by chopping it; paint
           // mode lets it overflow and be clipped. Both are pre-CS3a behaviour.
-          const rest = paint ? token.start : chopToken(content, token.start, token.end, width, measureSpan, spans, false, false);
+          const rest = paint ? token.start : chopToken(content, token.start, token.end, widthAt, measureSpan, spans, ordinal, false, false);
           current = content.slice(rest, token.end);
           currentStart = rest;
           currentEnd = token.end;
-        } else if (!current && measureSpan(token.start, token.end) > width) {
+        } else if (!current && measureSpan(token.start, token.end) > widthAt()) {
           // A URL or product name with no whitespace must still stay inside a
           // fixed box.
           if (paint) {
@@ -397,8 +517,8 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
             let chunkEnd = token.start;
 
             for (const glyph of glyphs) {
-              if (chunkEnd > chunkStart && measureSpan(chunkStart, glyph.end) > width) {
-                spans.push({ start: chunkStart, end: glyph.start, paintEnd: glyph.start });
+              if (chunkEnd > chunkStart && measureSpan(chunkStart, glyph.end) > widthAt()) {
+                spans.push({ start: chunkStart, end: glyph.start, paintEnd: glyph.start, paragraph: ordinal });
                 chunkStart = glyph.start;
               }
 
@@ -412,7 +532,7 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
             // Source mode emits every chunk — including the last, even when it
             // fits — and resumes from an empty line, so the following word does
             // not join the tail of the chopped token.
-            chopToken(content, token.start, token.end, width, measureSpan, spans, false, true);
+            chopToken(content, token.start, token.end, widthAt, measureSpan, spans, ordinal, false, true);
             current = '';
             currentStart = token.end;
             currentEnd = token.end;
@@ -430,7 +550,7 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
       // Source mode suppresses the trailing empty line a fully chopped token
       // leaves behind, unless it would emit nothing at all.
       if (paint || current || spans.length === 0) {
-        spans.push({ start: currentStart, end: currentEnd, paintEnd: currentEnd });
+        spans.push({ start: currentStart, end: currentEnd, paintEnd: currentEnd, paragraph: ordinal });
       }
     }
 
@@ -438,6 +558,50 @@ function breakLines(content: string, boxWidth: number | undefined, measureSpan: 
   }
 
   return spans;
+}
+
+const WHITESPACE = /\s/u;
+
+/**
+ * End offsets of the whitespace runs strictly *interior* to a painted line —
+ * the gaps justification distributes slack into.
+ *
+ * Leading and trailing whitespace is excluded: stretching those would move the
+ * line's own edges rather than spread its words, which is not justification.
+ */
+function justifyGapEnds(content: string, span: LineSpan): number[] {
+  const ends: number[] = [];
+  let index = span.start;
+
+  while (index < span.paintEnd) {
+    if (!WHITESPACE.test(content.charAt(index))) {
+      index += 1;
+      continue;
+    }
+
+    const from = index;
+
+    while (index < span.paintEnd && WHITESPACE.test(content.charAt(index))) {
+      index += 1;
+    }
+
+    if (from > span.start && index < span.paintEnd) {
+      ends.push(index);
+    }
+  }
+
+  return ends;
+}
+
+/** How many gap ends sit at or before `offset` — the number of stretches already passed. */
+function gapsPassed(gapEnds: readonly number[], offset: number): number {
+  let count = 0;
+
+  while (count < gapEnds.length && gapEnds[count]! <= offset) {
+    count += 1;
+  }
+
+  return count;
 }
 
 /**
@@ -501,7 +665,38 @@ function styleDescent(metrics: TextMetrics, style: ResolvedRunStyle): number {
   return Math.max(1, style.fontSize) * 0.2;
 }
 
-type MutableLine = Omit<TextEditingLine, 'top' | 'baseline'>;
+type MutableLine = Omit<TextEditingLine, 'top' | 'baseline' | 'paragraph' | 'align' | 'indent' | 'left' | 'anchorX' | 'justified'>;
+
+/**
+ * Cuts style segments at additional source offsets.
+ *
+ * Justification needs a fragment boundary at the end of every interior
+ * whitespace run, so that after measurement each fragment can be shifted by the
+ * slack credited to the gaps before it. With no cuts this returns its input, so
+ * every unjustified line is fragmented exactly as it was before DT6a.
+ */
+function splitSegmentsAt(segments: readonly StyleSegment[], cuts: readonly number[]): readonly StyleSegment[] {
+  if (cuts.length === 0) {
+    return segments;
+  }
+
+  const result: StyleSegment[] = [];
+
+  for (const segment of segments) {
+    let start = segment.start;
+
+    for (const cut of cuts) {
+      if (cut > start && cut < segment.end) {
+        result.push({ start, end: cut, style: segment.style });
+        start = cut;
+      }
+    }
+
+    result.push({ start, end: segment.end, style: segment.style });
+  }
+
+  return result;
+}
 
 function buildLine(
   content: string,
@@ -510,6 +705,7 @@ function buildLine(
   measure: TextMeasure,
   apply: TextStyleApplier,
   lineHeightMultiplier: number,
+  cuts: readonly number[] = [],
 ): MutableLine {
   const fragments: TextFragment[] = [];
   // Widths counted by grapheme, used only by the caret. `measureTextLine`
@@ -522,16 +718,18 @@ function buildLine(
   let descent = 0;
   let maxFontSize = 0;
 
-  for (const segment of segmentsIn(segments, span.start, span.paintEnd)) {
-    const value = content.slice(segment.start, segment.end);
+  for (const segment of splitSegmentsAt(segmentsIn(segments, span.start, span.paintEnd), cuts)) {
+    const value = displayValue(content.slice(segment.start, segment.end), segment.style.caps);
     apply(segment.style);
     const metrics = measure.measureText(value);
     const width = value ? metrics.width + Array.from(value).length * segment.style.letterSpacing : 0;
     fragments.push({ start: segment.start, end: segment.end, text: value, style: segment.style, x, width });
     graphemeWidths.push(value ? metrics.width + graphemesWithOffsets(value, 0).length * segment.style.letterSpacing : 0);
     x += width;
-    ascent = Math.max(ascent, styleAscent(metrics, segment.style));
-    descent = Math.max(descent, styleDescent(metrics, segment.style));
+    // A raised run makes its line taller instead of being clipped by a box
+    // measured without it; a lowered one deepens the descent the same way.
+    ascent = Math.max(ascent, styleAscent(metrics, segment.style) + segment.style.baselineShift);
+    descent = Math.max(descent, styleDescent(metrics, segment.style) - segment.style.baselineShift);
     maxFontSize = Math.max(maxFontSize, segment.style.fontSize);
   }
 
@@ -545,13 +743,19 @@ function buildLine(
 
   for (const [index, fragment] of fragments.entries()) {
     apply(fragment.style);
+    // Stops are walked over the *source* graphemes and measured over the
+    // *transformed* prefix. Iterating the painted string instead would put the
+    // stop at a painted offset, and a case mapping that changes length
+    // (`ß` → `SS`) would then hand the caret an offset that does not exist in
+    // the document.
+    const source = content.slice(fragment.start, fragment.end);
     let glyphIndex = 0;
 
-    for (const glyph of graphemesWithOffsets(fragment.text, fragment.start)) {
+    for (const glyph of graphemesWithOffsets(source, fragment.start)) {
       glyphIndex += 1;
       stops.push({
         offset: glyph.end,
-        x: base + measure.measureText(fragment.text.slice(0, glyph.end - fragment.start)).width + glyphIndex * fragment.style.letterSpacing,
+        x: base + measure.measureText(displayValue(source.slice(0, glyph.end - fragment.start), fragment.style.caps)).width + glyphIndex * fragment.style.letterSpacing,
         affinity: 'upstream',
       });
     }
@@ -597,26 +801,97 @@ function spanMaxFontSize(segments: readonly StyleSegment[], span: LineSpan): num
  * auto-fit search takes the same branch at the same boundary. Mixed plans fall
  * back to summing per-line advances, which is the only correct answer once lines
  * have different heights.
+ *
+ * Paragraph spacing is **added to the searched height**. Omitting it would let
+ * the binary search report a font size that "fits" a box the spaced text
+ * overflows — a number claiming success about text it broke, which is the defect
+ * class this lane exists to delete. Spacing is absolute px and deliberately does
+ * not scale with the fitted size; it is a document distance, not a glyph one.
  */
-function planHeight(plan: LayoutPlan, candidate: number, lineHeightMultiplier: number): number {
+function planHeight(
+  plan: LayoutPlan,
+  candidate: number,
+  lineHeightMultiplier: number,
+  spacingFor: (ordinal: number) => ResolvedParagraphStyle,
+): number {
   const sizes = plan.spans.map((span) => spanMaxFontSize(plan.segments, span));
+  const spacing = paragraphSpacingTotal(plan.spans, spacingFor);
 
   if (sizes.every((size) => size === candidate)) {
-    return sizes.length * candidate * lineHeightMultiplier;
+    return sizes.length * candidate * lineHeightMultiplier + spacing;
   }
 
-  return sizes.reduce((total, size) => total + size * lineHeightMultiplier, 0);
+  return sizes.reduce((total, size) => total + size * lineHeightMultiplier, 0) + spacing;
+}
+
+/** Total vertical px paragraph spacing contributes to a stack of spans. */
+function paragraphSpacingTotal(
+  spans: readonly LineSpan[],
+  spacingFor: (ordinal: number) => ResolvedParagraphStyle,
+): number {
+  let total = 0;
+
+  for (const [index, span] of spans.entries()) {
+    if (index === 0 || spans[index - 1]!.paragraph !== span.paragraph) {
+      total += spacingFor(span.paragraph).spaceBefore;
+    }
+
+    if (index === spans.length - 1 || spans[index + 1]!.paragraph !== span.paragraph) {
+      total += spacingFor(span.paragraph).spaceAfter;
+    }
+  }
+
+  return total;
+}
+
+/**
+ * Absolute left edge and `fillText` anchor for one line.
+ *
+ * For every alignment already shipped this reproduces the pre-DT6a pair exactly:
+ * `anchorX` comes out as `text.x + boxWidth/2` under `center` and
+ * `text.x + boxWidth` under `right`, which is what `TextLayout.anchorX` has
+ * always been, and `left` as `anchorX - width/2` / `anchorX - width`, which is
+ * what the mixed paint path has always computed.
+ */
+function lineAnchor(text: TextContent, align: TextAlign, indent: number, width: number): { anchorX: number; left: number } {
+  const box = text.boxWidth && Number.isFinite(text.boxWidth) && text.boxWidth > 0 ? text.boxWidth : undefined;
+  const left = align === 'center'
+    ? (box === undefined ? text.x - width / 2 : text.x + box / 2 - width / 2)
+    : align === 'right'
+      ? (box === undefined ? text.x - width : text.x + box - width)
+      // Indent is a left-edge concept, so it only ever moves this branch.
+      : text.x + indent;
+
+  return { left, anchorX: align === 'center' ? left + width / 2 : align === 'right' ? left + width : left };
 }
 
 function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: TextStyleApplier | undefined): TextEditingLayout {
   const content = text.content;
   const lineHeightMultiplier = text.lineHeight || 1.25;
   const base = Number.isFinite(text.fontSize) ? text.fontSize : 48;
+  // Paragraph resolution is pure and hit once per line per plan, and the fit
+  // search builds a plan per binary-search step; memoize by ordinal.
+  const resolvedParagraphs = new Map<number, ResolvedParagraphStyle>();
+  const spacingFor = (ordinal: number): ResolvedParagraphStyle => {
+    const cached = resolvedParagraphs.get(ordinal);
+
+    if (cached) {
+      return cached;
+    }
+
+    const resolved = resolveParagraphStyle(text, paragraphStyleAt(text, ordinal));
+    resolvedParagraphs.set(ordinal, resolved);
+    return resolved;
+  };
+  const indentOf = (ordinal: number): number => {
+    const paragraph = spacingFor(ordinal);
+    return paragraph.align === 'center' || paragraph.align === 'right' ? 0 : paragraph.firstLineIndent;
+  };
 
   const plan = (target: number, mode: BreakMode): LayoutPlan => {
     const segments = buildStyleSegments(text, base, target);
     const apply = createStyleApplier(applyStyle);
-    return { segments, spans: breakLines(content, text.boxWidth, createSpanMeasure(content, segments, measure, apply), mode) };
+    return { segments, spans: breakLines(content, text.boxWidth, createSpanMeasure(content, segments, measure, apply), mode, indentOf) };
   };
 
   let effectiveFontSize = base;
@@ -633,7 +908,7 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     while (low <= high) {
       const candidate = Math.floor((low + high) / 2);
 
-      if (planHeight(plan(candidate, 'source'), candidate, lineHeightMultiplier) <= text.boxHeight) {
+      if (planHeight(plan(candidate, 'source'), candidate, lineHeightMultiplier, spacingFor) <= text.boxHeight) {
         best = candidate;
         low = candidate + 1;
       } else {
@@ -648,18 +923,87 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
   const lineHeight = effectiveFontSize * lineHeightMultiplier;
   const apply = createStyleApplier(applyStyle);
   const painted = plan(effectiveFontSize, 'paint');
-  const measured = painted.spans.map((span) => buildLine(content, span, painted.segments, measure, apply, lineHeightMultiplier));
-  // A stack whose lines all advance by the document line height keeps the exact
-  // `index * lineHeight` arithmetic rather than a running sum, so no accumulated
-  // rounding can move a single-style layer's baselines.
-  const uniformHeights = measured.every((line) => line.height === lineHeight);
+  const spans = painted.spans;
+  const boxWidth = text.boxWidth && Number.isFinite(text.boxWidth) && text.boxWidth > 0 ? text.boxWidth : undefined;
+  const firstOfParagraph = (index: number): boolean => index === 0 || spans[index - 1]!.paragraph !== spans[index]!.paragraph;
+  const lastOfParagraph = (index: number): boolean => index === spans.length - 1 || spans[index + 1]!.paragraph !== spans[index]!.paragraph;
+
+  const measured = spans.map((span, index) => {
+    const paragraph = spacingFor(span.paragraph);
+    const indent = firstOfParagraph(index) ? indentOf(span.paragraph) : 0;
+    // A line can only be justified against a finite box, and never as the last
+    // line of its paragraph — a justified last line is the ragged-right one
+    // every typographic tradition asks for.
+    const gaps = paragraph.align === 'justify' && boxWidth !== undefined && !lastOfParagraph(index)
+      ? justifyGapEnds(content, span)
+      : [];
+    const line = buildLine(content, span, painted.segments, measure, apply, lineHeightMultiplier, gaps);
+
+    if (gaps.length === 0) {
+      return { line, paragraph: paragraph.align, indent, justified: false };
+    }
+
+    const available = Math.max(1, boxWidth! - indent);
+    const slack = available - line.width;
+
+    if (slack <= 0) {
+      // The line already fills (or overflows) the measure; there is nothing to
+      // distribute, and stretching backwards is not justification.
+      return { line, paragraph: paragraph.align, indent, justified: false };
+    }
+
+    const extra = slack / gaps.length;
+
+    return {
+      line: {
+        ...line,
+        fragments: line.fragments.map((fragment) => ({ ...fragment, x: fragment.x + extra * gapsPassed(gaps, fragment.start) })),
+        caretStops: line.caretStops.map((stop) => ({ ...stop, x: stop.x + extra * gapsPassed(gaps, stop.offset) })),
+        // The line now measures the full available width, because that is what
+        // it now is. Reporting the natural width here would let alignment,
+        // selection rects and the overflow check all read a line that is no
+        // longer on the canvas.
+        width: available,
+      },
+      paragraph: paragraph.align,
+      indent,
+      justified: true,
+    };
+  });
+
+  // A stack whose lines all advance by the document line height AND carries no
+  // paragraph spacing keeps the exact `index * lineHeight` arithmetic rather
+  // than a running sum, so no accumulated rounding can move a single-style
+  // layer's baselines. Spacing makes the running sum the only correct answer.
+  const spacing = paragraphSpacingTotal(spans, spacingFor);
+  const uniformHeights = measured.every(({ line }) => line.height === lineHeight);
+  const evenStack = uniformHeights && spacing === 0;
   const editingLines: TextEditingLine[] = [];
   let top = 0;
 
-  for (const [index, line] of measured.entries()) {
-    const lineTop = uniformHeights ? index * lineHeight : top;
-    editingLines.push({ ...line, top: lineTop, baseline: lineTop + line.ascent });
+  for (const [index, { line, paragraph, indent, justified }] of measured.entries()) {
+    if (firstOfParagraph(index)) {
+      top += spacingFor(spans[index]!.paragraph).spaceBefore;
+    }
+
+    const lineTop = evenStack ? index * lineHeight : top;
+    const { anchorX, left } = lineAnchor(text, paragraph, indent, line.width);
+    editingLines.push({
+      ...line,
+      top: lineTop,
+      baseline: lineTop + line.ascent,
+      paragraph: spans[index]!.paragraph,
+      align: paragraph,
+      indent,
+      anchorX,
+      left,
+      justified,
+    });
     top = lineTop + line.height;
+
+    if (lastOfParagraph(index)) {
+      top += spacingFor(spans[index]!.paragraph).spaceAfter;
+    }
   }
 
   // `lines.length`, not `editingLines.length`: the pre-CS3a expression counted
@@ -667,7 +1011,7 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
   let maxLines = current.spans.length;
 
   if (text.boxHeight && text.overflow !== 'visible') {
-    if (uniformHeights) {
+    if (evenStack) {
       maxLines = Math.max(1, Math.floor(text.boxHeight / lineHeight));
     } else {
       let fits = 0;
@@ -675,6 +1019,8 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
       maxLines = Math.max(1, fits);
     }
   }
+
+  const uniform = editingLines.every((line) => line.uniform);
 
   return {
     effectiveFontSize,
@@ -687,7 +1033,8 @@ function computeLayout(text: TextContent, measure: TextMeasure, applyStyle: Text
     anchorY: text.y,
     clipped: Boolean(text.boxWidth && text.boxHeight && text.overflow !== 'visible'),
     editingLines,
-    uniform: editingLines.every((line) => line.uniform),
+    uniform,
+    legacy: uniform && !textCarriesRunDecoration(text) && !editingLines.some((line) => line.justified),
   };
 }
 
@@ -714,9 +1061,39 @@ export function textLayoutAnchor(text: TextContent): { x: number; y: number } {
   };
 }
 
-/** Canvas `font` shorthand for one resolved style — the one place it is spelled. */
-export function fragmentFontShorthand(style: ResolvedRunStyle): string {
-  return (style.italic ? 'italic' : 'normal') + ' ' + Math.round(style.fontWeight).toString() + ' ' + Math.max(1, style.fontSize).toString() + 'px ' + style.fontFamily;
+/**
+ * Canvas `font` shorthand for one resolved style — the one place it is spelled.
+ *
+ * `small-caps` rides in the CSS shorthand's `font-variant` slot (style, variant,
+ * weight, size, family), which is the only channel canvas 2D offers for it.
+ * `smallCaps: false` produces the pre-DT6a string byte for byte.
+ */
+export function fragmentFontShorthand(style: ResolvedRunStyle, smallCaps = style.caps === 'small'): string {
+  return (style.italic ? 'italic' : 'normal') + ' ' + (smallCaps ? 'small-caps ' : '')
+    + Math.round(style.fontWeight).toString() + ' ' + Math.max(1, style.fontSize).toString() + 'px ' + style.fontFamily;
+}
+
+/**
+ * Paints a fragment's underline and/or strikethrough as filled rules.
+ *
+ * `baselineY` is the fragment's own baseline, already shifted. Rules are drawn
+ * in the fragment's colour because the caller has just set `fillStyle` to it.
+ */
+function drawDecorations(ctx: CanvasRenderingContext2D, style: ResolvedRunStyle, x: number, baselineY: number, width: number): void {
+  if (width <= 0 || (!style.underline && !style.strikethrough)) {
+    return;
+  }
+
+  const em = Math.max(1, style.fontSize);
+  const thickness = Math.max(1, em * DECORATION_THICKNESS_EM);
+
+  if (style.underline) {
+    ctx.fillRect(x, baselineY + em * UNDERLINE_OFFSET_EM, width, thickness);
+  }
+
+  if (style.strikethrough) {
+    ctx.fillRect(x, baselineY - em * STRIKETHROUGH_OFFSET_EM, width, thickness);
+  }
 }
 
 /**
@@ -743,7 +1120,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   // so the measuring pass must sit on the alphabetic baseline; the uniform paint
   // path restores `'top'` per line, which is what keeps its output unchanged.
   ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = text.align;
+  ctx.textAlign = canvasTextAlign(text.align);
 
   // Applying a style costs a font reparse, and `applyStyle` is called once per
   // measured span *and* once per painted fragment. Memoizing by the strings
@@ -766,6 +1143,17 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
     if (font !== lastFont) {
       lastFont = font;
       ctx.font = font;
+
+      // A malformed `font` assignment is ignored outright by canvas 2D, which
+      // would silently leave the PREVIOUS font in place — every subsequent
+      // fragment would then measure and paint under someone else's typeface
+      // while every number in the layout still looked plausible. So when the
+      // shorthand carries `small-caps`, read the property back and fall back to
+      // the plain shorthand if the token did not survive. This is a capability
+      // probe of the engine, not repair of the document.
+      if (style.caps === 'small' && !ctx.font.includes('small-caps')) {
+        ctx.font = fragmentFontShorthand(style, false);
+      }
     }
 
     if ('fontStretch' in ctx) {
@@ -788,17 +1176,20 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   const layout = resolveTextEditingLayout(text, ctx, applyStyle);
 
   for (const line of layout.editingLines.slice(0, layout.maxLines)) {
-    if (layout.uniform) {
+    if (layout.legacy) {
       // The pre-CS3a path, unchanged: one font, one fill, `textBaseline = 'top'`
-      // and the anchor advanced by whole line heights. A layer with no runs can
-      // only ever take this branch, which is what makes the migration contract
-      // structural instead of empirical.
+      // and the anchor advanced by whole line heights. A layer with no runs and
+      // no DT6a typography can only ever take this branch, which is what makes
+      // the migration contract structural instead of empirical. `line.anchorX`
+      // and `line.align` equal `layout.anchorX` and `text.align` for every such
+      // layer; they differ only once a paragraph states its own alignment or
+      // indent, which nothing on disk does.
       const style = line.fragments[0]!.style;
       applyStyle(style);
       ctx.fillStyle = style.color;
       ctx.textBaseline = 'top';
-      ctx.textAlign = text.align;
-      drawTextLine(ctx, line.text, layout.anchorX, layout.anchorY + line.top, text.align, style.letterSpacing);
+      ctx.textAlign = canvasTextAlign(line.align);
+      drawTextLine(ctx, line.text, line.anchorX, layout.anchorY + line.top, line.align, style.letterSpacing);
       continue;
     }
 
@@ -807,13 +1198,17 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left';
     const baselineY = layout.anchorY + line.baseline;
-    let cursor = layout.anchorX - (text.align === 'center' ? line.width / 2 : text.align === 'right' ? line.width : 0);
 
+    // Fragment `x` already carries any justification slack credited to the gaps
+    // before it, so the cursor is `left + fragment.x` rather than a running sum
+    // of widths — the two agree exactly on an unjustified line.
     for (const fragment of line.fragments) {
       applyStyle(fragment.style);
       ctx.fillStyle = fragment.style.color;
-      drawFragment(ctx, fragment.text, cursor, baselineY, fragment.style.letterSpacing);
-      cursor += fragment.width;
+      const fragmentX = line.left + fragment.x;
+      const fragmentBaseline = baselineY - fragment.style.baselineShift;
+      drawFragment(ctx, fragment.text, fragmentX, fragmentBaseline, fragment.style.letterSpacing);
+      drawDecorations(ctx, fragment.style, fragmentX, fragmentBaseline, fragment.width);
     }
   }
 
@@ -875,7 +1270,10 @@ function drawTextLine(
   line: string,
   x: number,
   y: number,
-  align: TextContent['align'],
+  // `justify` reaches here only as a justified paragraph's LAST line, which is
+  // ragged by definition and therefore left-anchored — the same branch `left`
+  // takes below.
+  align: TextAlign,
   letterSpacing: number,
 ): void {
   if (letterSpacing === 0) {

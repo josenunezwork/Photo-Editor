@@ -591,7 +591,20 @@ describe('text option metadata', () => {
         tooltip: 'Align text to the right edge of the text box.',
         value: 'right',
       },
+      {
+        ariaLabel: 'Justify text',
+        label: 'Justify',
+        tooltip: 'Spread each line to both edges of the text box by widening its word spaces. Needs a fixed text box; the last line of a paragraph stays ragged.',
+        value: 'justify',
+      },
     ]);
+  });
+
+  it('explains the next underline and strikethrough toggle action from active state', () => {
+    expect(textStyleToggleMeta('underline', false).ariaLabel).toBe('Turn underline on');
+    expect(textStyleToggleMeta('underline', true).ariaLabel).toBe('Turn underline off');
+    expect(textStyleToggleMeta('strikethrough', false).ariaLabel).toBe('Turn strikethrough on');
+    expect(textStyleToggleMeta('strikethrough', true).ariaLabel).toBe('Turn strikethrough off');
   });
 
   it('explains the next bold toggle action from active state', () => {

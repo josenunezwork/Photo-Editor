@@ -8,7 +8,7 @@ import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
-import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, normalizeTextRuns, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { SelectionBounds } from '@/model/Selection';
@@ -62,10 +62,30 @@ const LEGACY_PROJECT_VERSION = 1;
  * loss this bump exists to prevent.
  */
 const RICH_TEXT_PROJECT_VERSION = 3;
+/**
+ * V4 marks an archive whose text layers carry DT6a typography — a paragraph
+ * style, a justified alignment, paragraph spacing or indent, or one of the four
+ * new character fields (baseline shift, underline, strikethrough, caps).
+ *
+ * Same reasoning as V3, same answer: `parseTextContent` rebuilds `TextContent`
+ * field by field and drops what it does not name, so a pre-DT6a build opening a
+ * justified, paragraph-spaced document would paint it flat and destroy the
+ * typography on its next save. The bump is conditional for the same reason too —
+ * the entire existing corpus keeps writing V2/V3 byte-identically and every
+ * older build keeps opening it.
+ *
+ * There is deliberately NO migration from V2/V3 to V4. Absent means pre-DT6a
+ * semantics for every field this version adds, which is exactly what an old
+ * document already means; a converter stamping defaults into old files would be
+ * the silent rewrite this conditional bump exists to prevent.
+ * See `docs/adr/0044-paragraph-typography-project-format.md`.
+ */
+const PARAGRAPH_TEXT_PROJECT_VERSION = 4;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION,
   PROJECT_VERSION,
   RICH_TEXT_PROJECT_VERSION,
+  PARAGRAPH_TEXT_PROJECT_VERSION,
 ]);
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
@@ -116,7 +136,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -326,11 +346,18 @@ export async function createGimpshopArchive({
   const annotations = document.annotations.length > 0 ? document.annotations : undefined;
   // Conditional bump: V2 for the entire pre-CS3a corpus (byte-identical
   // archives, old builds keep working), V3 the moment any text layer carries a
-  // run that an old reader would silently discard.
+  // run that an old reader would silently discard, V4 the moment one carries
+  // DT6a paragraph or character typography that a pre-DT6a reader would flatten.
+  // Checked in descending order — a V4 document may also carry runs, and the
+  // highest claim is the only honest one.
   const carriesTextRuns = document.layers.some((layer) => (layer.text?.runs?.length ?? 0) > 0);
+  const carriesParagraphTypography = document.layers.some((layer) => Boolean(layer.text)
+    && (textCarriesParagraphTypography(layer.text!) || textCarriesRunDecoration(layer.text!)));
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
-    version: carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
+    version: carriesParagraphTypography
+      ? PARAGRAPH_TEXT_PROJECT_VERSION
+      : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: new Date().toISOString(),
     document: {
       id: document.id,
@@ -554,7 +581,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     // reload sends them to fix the wrong thing.
     const forward = manifest.format === PROJECT_FORMAT
       && typeof manifest.version === 'number'
-      && manifest.version > RICH_TEXT_PROJECT_VERSION;
+      && manifest.version > PARAGRAPH_TEXT_PROJECT_VERSION;
 
     throw new Error(forward
       ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
@@ -582,7 +609,9 @@ function parseManifest(value: unknown): GimpshopManifest {
     // Report the version actually read, not a constant: a V3 archive must not
     // claim to be V2. V1 normalizes up to V2 because the V1→V2 difference is a
     // parse-time default the reader has already applied.
-    version: manifest.version === RICH_TEXT_PROJECT_VERSION ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
+    version: manifest.version === PARAGRAPH_TEXT_PROJECT_VERSION
+      ? PARAGRAPH_TEXT_PROJECT_VERSION
+      : manifest.version === RICH_TEXT_PROJECT_VERSION ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: stringValue(manifest.savedAt, new Date().toISOString()),
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
@@ -1066,8 +1095,13 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     return undefined;
   }
 
-  const align = value.align === 'center' || value.align === 'right' ? value.align : 'left';
+  const align = parseTextAlign(value.align) ?? 'left';
   const runs = normalizeTextRuns(value.content, value.runs);
+  const paragraphs = normalizeTextParagraphs(value.content, value.paragraphs);
+  // The DT6a layer-level defaults go through the model's single admitter, so
+  // this reader and the IndexedDB one cannot drift apart on bounds. Each key is
+  // spread only when it survived; absent is the pre-DT6a meaning exactly.
+  const typography = parseTextTypographyDefaults(value);
   return {
     content: value.content,
     fontFamily: typeof value.fontFamily === 'string' ? value.fontFamily : 'Inter, system-ui, sans-serif',
@@ -1095,6 +1129,10 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     // dropped run is a hole in the glyph stream, which is worse than the
     // degraded-but-coherent rule the adjustment parsers follow.
     ...(runs ? { runs } : {}),
+    ...typography,
+    // Same rule as `runs`: omitted when nothing survives, because an absent key
+    // is the pre-DT6a document and an empty array is not.
+    ...(paragraphs ? { paragraphs } : {}),
   };
 }
 

@@ -14,6 +14,9 @@ export const TEXT_ALIGN_OPTIONS: Array<{ value: TextContent['align']; label: str
   { value: 'left', label: 'Left' },
   { value: 'center', label: 'Center' },
   { value: 'right', label: 'Right' },
+  // Justify distributes real word space in the renderer; it only has an effect
+  // against a fixed text box, because without one there is no measure to fill.
+  { value: 'justify', label: 'Justify' },
 ];
 
 export interface TextLayerSetupSummaryInput {
