@@ -4942,6 +4942,48 @@ describe('editorStore.setTextContent', () => {
     expect(activeLayer().text?.boxWidth).toBeUndefined();
     expect(activeLayer().text?.boxHeight).toBeUndefined();
   });
+
+  it('refuses a non-finite DT6a typography value instead of storing it', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({ content: 'Editable' });
+    const layerId = activeLayer().id;
+
+    useEditorStore.getState().setTextContent(layerId, { baselineShift: 4, firstLineIndent: 12, spaceBefore: 6 });
+    expect(activeLayer().text).toMatchObject({ baselineShift: 4, firstLineIndent: 12, spaceBefore: 6 });
+
+    // The inspector's number inputs hand back `valueAsNumber`, which is `NaN`
+    // the moment the field is cleared. NaN must never reach the document: every
+    // layout number would still read plausibly while the input that produced it
+    // went uncontrolled, and the archive writer would be asked about a value
+    // that is neither absent nor a distance.
+    useEditorStore.getState().setTextContent(layerId, {
+      baselineShift: Number.NaN, firstLineIndent: Number.NaN, spaceBefore: Number.NaN, spaceAfter: Number.NaN,
+    });
+    expect(activeLayer().text).toMatchObject({ baselineShift: 4, firstLineIndent: 12, spaceBefore: 6 });
+    expect(activeLayer().text?.spaceAfter).toBeUndefined();
+
+    // Out of range is refused on the same terms, and 0 / 'none' / false stay
+    // reachable so nothing the panel can set becomes unclearable.
+    useEditorStore.getState().setTextContent(layerId, { firstLineIndent: 1e9, spaceBefore: -1 });
+    expect(activeLayer().text).toMatchObject({ firstLineIndent: 12, spaceBefore: 6 });
+
+    useEditorStore.getState().setTextContent(layerId, { firstLineIndent: 0, spaceBefore: 0, caps: 'none', underline: false });
+    expect(activeLayer().text).toMatchObject({ caps: 'none', firstLineIndent: 0, spaceBefore: 0, underline: false });
+  });
+
+  it('drops paragraph entries a content edit left addressing nothing', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({ content: 'one\ntwo\nthree' });
+    const layerId = activeLayer().id;
+
+    useEditorStore.getState().setTextContent(layerId, { paragraphs: [{ index: 2, style: { spaceBefore: 8 } }] });
+    expect(activeLayer().text?.paragraphs).toEqual([{ index: 2, style: { spaceBefore: 8 } }]);
+
+    // Ordinals are content-relative: paragraph 2 no longer exists, and keeping
+    // the entry would silently move the author's spacing onto "two".
+    useEditorStore.getState().setTextContent(layerId, { content: 'one\ntwo' });
+    expect(activeLayer().text?.paragraphs).toBeUndefined();
+  });
 });
 
 describe('editorStore.rasterizeTextLayer', () => {

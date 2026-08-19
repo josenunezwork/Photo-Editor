@@ -7,6 +7,7 @@ import {
   AlignHorizontalJustifyCenter,
   AlignHorizontalJustifyEnd,
   AlignHorizontalJustifyStart,
+  AlignJustify,
   AlignLeft,
   AlignRight,
   AlignVerticalJustifyCenter,
@@ -17,6 +18,7 @@ import {
   ArrowRight,
   ArrowUp,
   Bold,
+  CaseUpper,
   Copy,
   Crop,
   ChevronDown,
@@ -39,7 +41,9 @@ import {
   SlidersHorizontal,
   Sparkles,
   Spline,
+  Strikethrough,
   Trash2,
+  Underline,
   X,
 } from 'lucide-react';
 
@@ -121,7 +125,7 @@ import {
 } from '@/lib/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
-import { createId, layerSourceSize, layerStyleDefaultParams, type Layer, type LayerStyleType } from '@/model/Layer';
+import { createId, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
@@ -2100,6 +2104,8 @@ function TextEditorSection({
   const maxTextY = Math.max(0, textSourceSize.h - 1);
   const boldMeta = textStyleToggleMeta('bold', text.bold);
   const italicMeta = textStyleToggleMeta('italic', text.italic);
+  const underlineMeta = textStyleToggleMeta('underline', text.underline ?? false);
+  const strikethroughMeta = textStyleToggleMeta('strikethrough', text.strikethrough ?? false);
   const locked = layer.locked;
   const textStylePresetPendingDelete = customTextStylePresets.find((preset) => preset.id === deleteTextStylePresetId) ?? null;
   const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
@@ -2326,6 +2332,59 @@ function TextEditorSection({
           value={text.align}
         />
       </div>
+      {text.align === 'justify' && !text.boxWidth
+        ? <p className="text-[10px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
+        : null}
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="Space before"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX}
+          min={0}
+          onChange={(event) => update({ spaceBefore: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.spaceBefore ?? 0)}
+        />
+        <NumberInput
+          label="Space after"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX}
+          min={0}
+          onChange={(event) => update({ spaceAfter: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.spaceAfter ?? 0)}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="Indent"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX}
+          min={-MAX_TEXT_PARAGRAPH_METRIC_PX}
+          onChange={(event) => update({ firstLineIndent: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.firstLineIndent ?? 0)}
+        />
+        <NumberInput
+          label="Baseline"
+          max={MAX_TEXT_BASELINE_SHIFT_PX}
+          min={-MAX_TEXT_BASELINE_SHIFT_PX}
+          onChange={(event) => update({ baselineShift: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.baselineShift ?? 0)}
+        />
+      </div>
+      <p className="text-[10px] leading-4 text-muted">Paragraph spacing and indent apply to every paragraph in this layer; a negative indent hangs the first line.</p>
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Caps</span>
+        <Select
+          label="Letter case"
+          onChange={(value) => update({ caps: value as NonNullable<NonNullable<Layer['text']>['caps']> })}
+          options={[
+            { value: 'none', label: 'As typed' },
+            { value: 'all', label: 'All caps' },
+            { value: 'small', label: 'Small caps' },
+          ]}
+          value={text.caps ?? 'none'}
+        />
+      </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Color</span>
         <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
@@ -2347,6 +2406,27 @@ function TextEditorSection({
           icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ italic: !text.italic })}
           tooltip={italicMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.underline ?? false}
+          ariaLabel={underlineMeta.ariaLabel}
+          icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ underline: !(text.underline ?? false) })}
+          tooltip={underlineMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.strikethrough ?? false}
+          ariaLabel={strikethroughMeta.ariaLabel}
+          icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
+          tooltip={strikethroughMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={(text.caps ?? 'none') === 'all'}
+          ariaLabel={(text.caps ?? 'none') === 'all' ? 'Turn all caps off' : 'Turn all caps on'}
+          icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
+          tooltip={(text.caps ?? 'none') === 'all' ? 'All caps is enabled; click to paint the characters as typed.' : 'Paint every character as a capital. The stored text keeps its own case.'}
         />
       </div>
       <InspectorInlineDisclosure
@@ -3061,6 +3141,10 @@ function textAlignIcon(align: NonNullable<Layer['text']>['align']): ReactNode {
 
   if (align === 'right') {
     return <AlignRight aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (align === 'justify') {
+    return <AlignJustify aria-hidden="true" className="h-3.5 w-3.5" />;
   }
 
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;

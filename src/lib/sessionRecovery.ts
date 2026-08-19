@@ -8,7 +8,7 @@
 import type { Document } from '@/model/Document';
 import { cloneLutAssets, documentLutAssetBytes, normalizeStoredLutDocument } from '@/model/LutAsset';
 import { normalizeLayoutFrames } from '@/model/LayoutFrame';
-import { cloneTextContent, layerSourceSize, normalizeLayerTextRuns, type Layer } from '@/model/Layer';
+import { cloneTextContent, layerSourceSize, normalizeLayerTextStyles, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { Viewport } from '@/model/EditorValueTypes';
 
@@ -63,7 +63,7 @@ export function recoveryLayoutFrames(document: Pick<Document, 'height' | 'width'
 export function migrateRecoveryDocumentMetadata(document: RecoveryDocumentMetadata): RecoveryDocumentMetadata & { layoutFrames: Document['layoutFrames'] } {
   return {
     ...document,
-    layers: normalizeLayerTextRuns(document.layers),
+    layers: normalizeLayerTextStyles(document.layers),
     layoutFrames: recoveryLayoutFrames(document),
   };
 }

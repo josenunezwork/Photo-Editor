@@ -122,7 +122,7 @@ export interface PickerLayerSampleWarningMeta {
 
 export type PickerLayerSampleAvailability = 'available' | 'locked' | 'missing';
 
-export type TextStyleToggleField = 'bold' | 'italic';
+export type TextStyleToggleField = 'bold' | 'italic' | 'underline' | 'strikethrough';
 
 export interface TextStyleToggleMeta {
   ariaLabel: string;
@@ -190,6 +190,7 @@ const GRADIENT_BLEND_SPACE_STATUS_LABELS: Record<GradientToolOptions['gradientBl
 };
 const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   center: 'Center',
+  justify: 'Justify',
   left: 'Left',
   right: 'Right',
 };
@@ -713,6 +714,12 @@ export function textAlignToggleItems(): ToolToggleOptionMeta[] {
       tooltip: 'Align text to the right edge of the text box.',
       value: 'right',
     },
+    {
+      ariaLabel: 'Justify text',
+      label: 'Justify',
+      tooltip: 'Spread each line to both edges of the text box by widening its word spaces. Needs a fixed text box; the last line of a paragraph stays ragged.',
+      value: 'justify',
+    },
   ];
 }
 
@@ -726,6 +733,30 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
       : {
           ariaLabel: 'Turn bold text on',
           tooltip: 'Apply bold weight to new text.',
+        };
+  }
+
+  if (field === 'underline') {
+    return active
+      ? {
+          ariaLabel: 'Turn underline off',
+          tooltip: 'Underline is enabled; click to remove the rule under the text.',
+        }
+      : {
+          ariaLabel: 'Turn underline on',
+          tooltip: 'Draw a rule under the text.',
+        };
+  }
+
+  if (field === 'strikethrough') {
+    return active
+      ? {
+          ariaLabel: 'Turn strikethrough off',
+          tooltip: 'Strikethrough is enabled; click to remove the rule through the text.',
+        }
+      : {
+          ariaLabel: 'Turn strikethrough on',
+          tooltip: 'Draw a rule through the text.',
         };
   }
 
