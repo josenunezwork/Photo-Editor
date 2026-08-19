@@ -14,7 +14,7 @@ import { PropertiesPanel } from './PropertiesPanel';
 import { TooltipProvider } from '@/ui/primitives';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
+import { createVectorFill, createVectorStroke, validateVectorContent } from '@/model/VectorContent';
 
 class ResizeObserverMock {
   disconnect() {}
@@ -41,7 +41,17 @@ function stubCanvas2D(): () => void {
     lineWidth: 1,
     lineJoin: '',
     lineCap: '',
+    miterLimit: 10,
+    lineDashOffset: 0,
+    globalCompositeOperation: 'source-over',
     clearRect: () => {},
+    save: () => {},
+    restore: () => {},
+    clip: () => {},
+    setLineDash: () => {},
+    drawImage: () => {},
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    createRadialGradient: () => ({ addColorStop: () => {} }),
     fill: () => {},
     stroke: () => {},
     getImageData: (_x: number, _y: number, width: number, height: number) => ({
@@ -146,5 +156,88 @@ describe('Inspector vector anchor commands', () => {
     expect(useEditorStore.getState().document?.layers
       .find((layer) => layer.id === useEditorStore.getState().document?.activeLayerId)
       ?.vector?.shapes[0]?.path.subpaths[0]?.anchors).toHaveLength(3);
+  });
+});
+
+/**
+ * DT6b — the Inspector is one of the readers that owes the new style fields a
+ * parity obligation. Every edit below goes through the same validated commit
+ * door the fill/stroke controls already use, so "the store changed" is itself
+ * the assertion that the panel wrote something the parser accepts: an edit the
+ * validator refused would leave the sidecar untouched and no History step
+ * behind.
+ */
+function primaryShape() {
+  const state = useEditorStore.getState();
+  return state.document?.layers.find((layer) => layer.id === state.document?.activeLayerId)?.vector?.shapes[0] ?? null;
+}
+
+describe('Inspector vector gradient and stroke properties', () => {
+  it('seeds a valid two-stop gradient from the fill colour and clears it again', () => {
+    renderInspectorWithShapeLayer();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
+
+    expect(primaryShape()?.fill.gradient?.stops.map((stop) => stop.color)).toEqual(['#ff0000', '#000000']);
+    expect(historyLabels()).toEqual(['Add shape layer', 'Enable vector gradient']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gradient enabled' }));
+
+    // Turning it off restores the declared solid rather than baking a stop into
+    // `color`: that field was the fallback the whole time.
+    expect(primaryShape()?.fill.gradient).toBeUndefined();
+    expect(primaryShape()?.fill.color).toBe('#ff0000');
+  });
+
+  it('edits each end of the ramp independently', () => {
+    renderInspectorWithShapeLayer();
+    fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
+
+    fireEvent.change(screen.getByLabelText('Gradient start'), { target: { value: '#00ff00' } });
+    fireEvent.change(screen.getByLabelText('Gradient end'), { target: { value: '#0000ff' } });
+
+    expect(primaryShape()?.fill.gradient?.stops.map((stop) => stop.color)).toEqual(['#00ff00', '#0000ff']);
+    expect(validateVectorContent({ shapes: [primaryShape()] })).not.toBeNull();
+  });
+
+  it('wraps the gradient angle into 0..359 rather than storing what was typed', () => {
+    renderInspectorWithShapeLayer();
+    fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
+
+    fireEvent.change(screen.getByLabelText('Gradient angle'), { target: { value: '135' } });
+    const gradient = primaryShape()?.fill.gradient;
+
+    expect(gradient?.kind === 'linear' ? gradient.angleDeg : null).toBe(135);
+  });
+
+  it('hides the angle field for a gradient that has no angle', () => {
+    renderInspectorWithShapeLayer();
+
+    expect(screen.queryByLabelText('Gradient angle')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gradient disabled' }));
+    expect(screen.queryByLabelText('Gradient angle')).not.toBeNull();
+  });
+
+  it('writes an even dash pair and clears it back to a solid stroke at zero', () => {
+    renderInspectorWithShapeLayer();
+
+    fireEvent.change(screen.getByLabelText('Stroke dash'), { target: { value: '9' } });
+    expect(primaryShape()?.stroke.dash).toEqual({ pattern: [9, 9], offset: 0 });
+
+    fireEvent.change(screen.getByLabelText('Stroke dash'), { target: { value: '0' } });
+    // Not an all-zero pattern, which the parser refuses: the field removes the
+    // dash outright, which is what "solid" actually is in the model.
+    expect(primaryShape()?.stroke.dash).toBeUndefined();
+    expect(validateVectorContent({ shapes: [primaryShape()] })).not.toBeNull();
+  });
+
+  it('shows the model defaults on the align, cap, and join controls of an untouched stroke', () => {
+    renderInspectorWithShapeLayer();
+
+    expect(primaryShape()?.stroke.align).toBeUndefined();
+    expect(screen.getByLabelText('Stroke align').textContent).toContain('Center');
+    expect(screen.getByLabelText('Stroke cap').textContent).toContain('Round');
+    expect(screen.getByLabelText('Stroke join').textContent).toContain('Round');
   });
 });

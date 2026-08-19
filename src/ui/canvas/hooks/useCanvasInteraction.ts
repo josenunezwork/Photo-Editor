@@ -3151,10 +3151,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     useEditorStore.getState().addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
-      { sides: toolOptions.shapeSides, fill: style.fill, stroke },
+      { sides: toolOptions.shapeSides, cornerRadius: toolOptions.shapeCornerRadius, fill: style.fill, stroke },
     );
     showToast('Shape layer added', 'success');
-  }, [showToast, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
+  }, [showToast, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, vectorStyleFromToolOptions]);
 
   const commitPenPath = useCallback((session: PenInteraction) => {
     const path = penDraftToVectorPath(session.anchors, session.closed);
