@@ -399,6 +399,69 @@ describe('the ledger', () => {
     return { code: 'completed', entries, kind: 'design-council-critique-round', refusals: [], round: number, version: 'design-council-v2' };
   }
 
+  /**
+   * `score = supportCount - concernCount` was a difference between two units:
+   * support was counted by distinct ROLE and concern by ENTRY. One role raising
+   * two concerns therefore outweighed two roles supporting.
+   */
+  it('counts concern by role, not by entry, so the score compares like with like', () => {
+    const ledger = foldDesignCouncilLedgerV2({
+      candidateDigests: [CANDIDATE_A],
+      rounds: [round([
+        // One role, two concern items in one round is one dissenting voice.
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'concern', role: 'production', round: 1 }),
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'concern', role: 'production', round: 2 }),
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'support', role: 'art-director', round: 1 }),
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'support', role: 'layout-type', round: 1 }),
+      ], 2)],
+    });
+
+    const standing = ledger.standings[0]!;
+    expect(standing.concernCount).toBe(1);
+    expect(standing.supportCount).toBe(2);
+  });
+
+  /**
+   * V1's fold validates and returns null on a malformed vote set; this port had
+   * dropped every check, so a duplicate silently deduped on one side of the
+   * score and double-counted on the other. These entries are harness-authored,
+   * so a duplicate is a producer bug and must be loud.
+   */
+  it('refuses a vote set it cannot fold honestly', () => {
+    expect(() => foldDesignCouncilLedgerV2({
+      candidateDigests: [CANDIDATE_A],
+      rounds: [round([
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'support', role: 'production', round: 1 }),
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'concern', role: 'production', round: 1 }),
+      ])],
+    })).toThrow(TypeError);
+
+    expect(() => foldDesignCouncilLedgerV2({
+      candidateDigests: [CANDIDATE_A],
+      rounds: [round([
+        entry({ candidateDigest: CANDIDATE_B, disposition: 'support', role: 'production', round: 1 }),
+      ])],
+    })).toThrow(TypeError);
+  });
+
+  /** A candidate cannot be blocked by nobody. */
+  it('keeps a sticky blocker visible as opposition after that role later supports', () => {
+    const ledger = foldDesignCouncilLedgerV2({
+      candidateDigests: [CANDIDATE_A],
+      rounds: [round([
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'blocker', role: 'production', round: 1 }),
+      ]), round([
+        entry({ candidateDigest: CANDIDATE_A, disposition: 'support', role: 'production', round: 2 }),
+      ], 2)],
+    });
+
+    const standing = ledger.standings[0]!;
+    expect(standing.state).toBe('blocked');
+    expect(standing.blockerCount).toBe(1);
+    expect(standing.supportCount).toBe(0);
+    expect(standing.opposingRoles).toContain('production');
+  });
+
   it('reports a tie as a tie rather than inventing an order', () => {
     const ledger = foldDesignCouncilLedgerV2({
       candidateDigests: [CANDIDATE_A, CANDIDATE_B],
