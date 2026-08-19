@@ -103,11 +103,25 @@ The shipped export queue is reused: `planUniqueExportNames` was extracted from
 `planProjectExport` so the delivery queue and the project batch share one
 collision rule. `encodePdf` gains an optional production geometry that writes
 `/BleedBox`, `/TrimBox` and `/ArtBox` beside `/MediaBox` and draws crop marks in a
-grown page margin; without it the writer is byte-identical to before. SVG export
-writes a whole vector+text document from the compiled plan, reusing the shipped
-`designShapeVectorContentV2` geometry so it cannot disagree with the raster. A
-tokens package writes JSON and CSS custom properties from the plan's resolved
-literals.
+grown page margin; without it the writer is byte-identical to before.
+
+**The crop-mark margin is measured from the bleed edge, not the trim edge.** A
+mark is collinear with a trim edge — that is what makes it a cut line — but its
+drawn extent starts outside the BLEED. The two coincide only at zero bleed, which
+is the one thing a print deliverable never is: every print class here carries a
+3 mm bleed, which is 8.5 pt, so marks measured outward from the trim would lie
+2.5 pt inside the artwork. The resulting page still opens and still looks
+plausible, which is exactly why it is pinned by a test that sweeps every print
+class in the catalogue and asserts no mark segment intersects the bleed box.
+
+SVG export writes a whole vector+text document from the compiled plan, reusing
+the shipped `designShapeVectorContentV2` geometry so it cannot disagree with the
+raster. It writes ONE unwrapped, top-anchored line per text element, because
+wrapping it correctly would mean a second line breaker whose failure mode is an
+SVG that silently disagrees with the PNG beside it. The four resulting
+differences — no wrap, top anchor, no `maxLines` clip, no auto-fit shrink — are
+reported per element as divergences rather than approximated. A tokens package
+writes JSON and CSS custom properties from the plan's resolved literals.
 
 ## What this does NOT change
 
@@ -137,3 +151,12 @@ be true.
 - **Embedded fonts in SVG and PDF.** Families are named, not embedded, so a
   recipient without the family substitutes. The tokens package ships the type
   scale beside it for that reason.
+- **Text layout in the SVG handoff.** Wrapping, vertical alignment, `maxLines`
+  clipping and auto-fit shrink are reported as divergences, not performed.
+- **Step weights in the tokens package.** The compiler stores
+  `step.weight + run.weightDelta` and keeps no base weight on the plan, so an
+  exported `--type-*-weight` is the first contributing run's RESOLVED weight.
+  Where that run carries a delta the token differs from the authored type scale.
+  Recovering it means threading the specification in beside the plan, which would
+  put two sources of one fact in a single writer; the value is pinned by a test
+  against the fixture's declared step weights so it cannot move silently.

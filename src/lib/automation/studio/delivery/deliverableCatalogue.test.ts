@@ -124,6 +124,25 @@ describe('deliverable catalogue', () => {
       .toBe(Math.round((geometry.minBodySizePx * 10_000) / minEdge));
   });
 
+  it('derives each screen class minimum body size from its own declared pixels', () => {
+    // Every screen class is authored at 72 dpi, where one point is one pixel, so
+    // these ARE the declared minimums. A single shared constant would satisfy a
+    // "banner target is bigger than poster target" check and still be wrong for
+    // four of the five classes.
+    const points = Object.fromEntries(DELIVERABLE_CLASSES_V1
+      .filter((entry) => entry.medium === 'screen')
+      .map((entry) => [entry.id, entry.minBodyPointSize]));
+    expect(points).toEqual({
+      'social-square': 24,
+      'social-story': 26,
+      'social-landscape': 24,
+      'web-banner-leaderboard': 14,
+      'web-hero': 18,
+    });
+    // ...and they are genuinely not all the same number.
+    expect(new Set(Object.values(points)).size).toBeGreaterThan(1);
+  });
+
   it('gives a leaderboard a much larger body-size target than a poster, because its min edge is tiny', () => {
     const banner = deliverableBodySizeTargetPermilleV1(classOrThrow('web-banner-leaderboard'));
     const poster = deliverableBodySizeTargetPermilleV1(classOrThrow('poster-a3-proof'));

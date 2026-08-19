@@ -17,8 +17,8 @@ import { buildDeliveryPublicationRequestV1 } from './deliveryPublication';
 import { planDeliveryExportV1, runDeliveryExportV1 } from './deliveryExport';
 import { buildDeliveryHandoffPackageV1, writeDeliveryTokensCssV1 } from './tokensHandoff';
 import { writeDeliverySvgV1 } from './svgHandoff';
-import { deliverableClassV1, deliverableGeometryV1 } from './deliverableCatalogue';
-import { pdfProductionGeometryV1 } from '@/lib/export/pdfProduction';
+import { DELIVERABLE_CLASSES_V1, deliverableClassV1, deliverableGeometryV1 } from './deliverableCatalogue';
+import { pdfCropMarkOperatorsV1, pdfProductionGeometryV1 } from '@/lib/export/pdfProduction';
 import {
   FIXTURE_BRAND_KIT_V2,
   FIXTURE_BRIEF_V2,
@@ -130,6 +130,45 @@ describe('DT7 acceptance: a poster and two social adaptations', () => {
     const handoff = buildDeliveryHandoffPackageV1(poster.outcome.plan);
     expect(handoff.specDigest).toBe(poster.outcome.plan.specDigest);
     expect(writeDeliveryTokensCssV1(handoff)).toContain('--canvas-width: 1431px;');
+  });
+
+  it('puts no crop mark on printed artwork for ANY print class in the catalogue', () => {
+    // The toy case (a bleed under PDF_CROP_MARK_OFFSET_PT) cannot see this: the
+    // trim-relative and bleed-relative constructions agree there. Every print
+    // class in the shipped catalogue carries a 3 mm bleed, which is 8.5 pt, and
+    // that is where a mark measured from the trim lands 2.5 pt inside the ink.
+    const printClasses = DELIVERABLE_CLASSES_V1.filter((entry) => entry.medium === 'print');
+    expect(printClasses.length).toBeGreaterThan(0);
+    for (const entry of printClasses) {
+      const geometry = deliverableGeometryV1(entry);
+      expect(geometry.bleedPx).toBeGreaterThan(0);
+      const boxes = pdfProductionGeometryV1({
+        mediaWidthPx: geometry.mediaWidthPx,
+        mediaHeightPx: geometry.mediaHeightPx,
+        bleedPx: geometry.bleedPx,
+        dpi: entry.dpi,
+        cropMarks: true,
+      });
+      // Nesting, stated rather than assumed: media contains bleed contains trim.
+      expect(boxes.mediaBox[0]).toBeLessThanOrEqual(boxes.bleedBox[0]);
+      expect(boxes.bleedBox[0]).toBeLessThan(boxes.trimBox[0]);
+      expect(boxes.trimBox[2]).toBeLessThan(boxes.bleedBox[2]);
+      expect(boxes.bleedBox[2]).toBeLessThanOrEqual(boxes.mediaBox[2]);
+
+      const [bLeft, bBottom, bRight, bTop] = boxes.bleedBox;
+      const segments = pdfCropMarkOperatorsV1(boxes)
+        .split('\n')
+        .filter((line) => line.endsWith(' l S'))
+        .map((line) => {
+          const n = line.split(' ').filter((token) => /^-?[\d.]+$/u.test(token)).map(Number);
+          return { x0: n[0]!, y0: n[1]!, x1: n[2]!, y1: n[3]! };
+        });
+      expect(segments).toHaveLength(8);
+      const intruding = segments.filter((segment) =>
+        Math.min(segment.x0, segment.x1) < bRight && Math.max(segment.x0, segment.x1) > bLeft
+        && Math.min(segment.y0, segment.y1) < bTop && Math.max(segment.y0, segment.y1) > bBottom);
+      expect({ classId: entry.id, intruding: intruding.length }).toEqual({ classId: entry.id, intruding: 0 });
+    }
   });
 
   it('leaves the source design untouched', async () => {

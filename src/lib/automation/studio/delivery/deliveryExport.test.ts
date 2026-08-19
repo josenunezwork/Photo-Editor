@@ -131,5 +131,12 @@ describe('delivery export queue', () => {
     expect(summariseDeliveryExportV1({ total: 2, succeeded: 0, failed: [
       { id: 'a', title: 'A', reason: 'x' }, { id: 'b', title: 'B', reason: 'y' },
     ] })).toBe('Could not export any of the 2 deliverables.');
+    // Nothing written and nothing recorded as failing is NOT a complete delivery.
+    // Deciding success from an empty failure list alone would announce
+    // "Exported all 3 deliverables." for a queue that wrote no bytes at all.
+    expect(summariseDeliveryExportV1({ total: 3, succeeded: 0, failed: [] }))
+      .toBe('Could not export any of the 3 deliverables.');
+    expect(summariseDeliveryExportV1({ total: 3, succeeded: 2, failed: [] }))
+      .not.toContain('all');
   });
 });

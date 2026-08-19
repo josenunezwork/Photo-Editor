@@ -76,6 +76,30 @@ describe('delivery publication request', () => {
     expect(deliveryDocumentTitleV1('   ', 'Poster A3')).toBe('Poster A3');
   });
 
+  it('breaks the title on a word, and falls back to a hard cut when there is no word to break on', () => {
+    // A word boundary near the start would leave a stub, so the cut only honours
+    // a space at or past the halfway mark. Both sides of that rule are exercised:
+    // hard-truncating everything would pass a suffix-only assertion.
+    const direction = 'Archive opened wide across the whole page with a quiet ground beneath';
+    const spaced = deliveryDocumentTitleV1(direction, 'Poster');
+    const body = spaced.slice(0, spaced.indexOf(' — '));
+    // The kept text is a whole-word prefix of the direction: every word survives
+    // intact, which a hard cut at 48 characters ('quie') would not manage.
+    expect(direction.startsWith(body)).toBe(true);
+    const words = body.split(' ');
+    expect(direction.split(' ')).toContain(words[words.length - 1]!);
+    expect(body.length).toBeLessThanOrEqual(48);
+    expect(body.length).toBeGreaterThanOrEqual(24);
+
+    // One 60-character word: there is no space at all, so it is cut at 48.
+    const unbroken = deliveryDocumentTitleV1('x'.repeat(60), 'Poster');
+    expect(unbroken).toBe(`${'x'.repeat(48)} — Poster`);
+
+    // A space too early to be useful is ignored in favour of the hard cut.
+    const earlySpace = deliveryDocumentTitleV1(`ab ${'y'.repeat(60)}`, 'Poster');
+    expect(earlySpace).toBe(`ab ${'y'.repeat(45)} — Poster`);
+  });
+
   it('carries each deliverable canvas, so a caller cannot publish one at the wrong size', async () => {
     const request = buildDeliveryPublicationRequestV1(await plan(['social-story']));
     const item = request.items[0]!;

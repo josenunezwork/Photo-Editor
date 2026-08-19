@@ -54,7 +54,17 @@ describe('planUniqueExportNames', () => {
       docRef({ id: 'b', title: 'Photo' }),
       docRef({ id: 'c', title: 'photo' }),
     ];
-    expect(planUniqueExportNames(documents, '.png')).toEqual(planProjectExport(documents));
+    // Pinned against a hand-written expectation FIRST. Comparing the two
+    // functions to each other is a tautology — `planProjectExport` is literally a
+    // call to `planUniqueExportNames` — and would hold just as well if both were
+    // broken in the same way.
+    expect(planUniqueExportNames(documents, '.png')).toEqual([
+      { id: 'a', title: 'photo', fileName: 'photo.png' },
+      { id: 'b', title: 'Photo', fileName: 'Photo (2).png' },
+      { id: 'c', title: 'photo', fileName: 'photo (3).png' },
+    ]);
+    // ...and only then that the PNG path still goes through it.
+    expect(planProjectExport(documents)).toEqual(planUniqueExportNames(documents, '.png'));
   });
 
   it('de-collides under any extension, case-insensitively', () => {

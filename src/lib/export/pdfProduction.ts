@@ -107,7 +107,14 @@ export function pdfProductionGeometryV1(request: PdfProductionRequestV1): PdfPro
   const bleedPt = round4(bleedPx * pointsPerPixel);
   // Marks live outside the bleed, so the page has to be bigger than the artwork
   // by the offset plus the mark length; anything less draws them onto ink.
-  const markMargin = request.cropMarks ? PDF_CROP_MARK_OFFSET_PT + PDF_CROP_MARK_LENGTH_PT : 0;
+  // The margin is measured from the BLEED edge, not the trim edge, so it has to
+  // clear the bleed as well as the gap and the mark. A fixed 18 pt margin looks
+  // right and is wrong for every real print class: a 3 mm bleed is 8.5 pt, so
+  // marks measured from the trim would end 2.5 pt INSIDE the bleed — painted over
+  // artwork, in the one artifact whose job is to say where the paper is cut.
+  const markMargin = request.cropMarks
+    ? round4(bleedPt + PDF_CROP_MARK_OFFSET_PT + PDF_CROP_MARK_LENGTH_PT)
+    : 0;
 
   const originX = markMargin;
   const originY = markMargin;
@@ -141,10 +148,25 @@ export function pdfProductionGeometryV1(request: PdfProductionRequestV1): PdfPro
   });
 }
 
-function pdfReal(value: number): string {
+/**
+ * A PDF real: fixed notation, four decimals, trailing zeros trimmed.
+ *
+ * Unlike `pdf.ts`'s `pdfNumber` — which validates a page DIMENSION and so
+ * demands a positive value — this formats a COORDINATE, which is legitimately
+ * zero (no crop-mark margin) or negative (a mark drawn left of the origin).
+ *
+ * `Number.isInteger(x) ? x.toString()` is not a safe fast path on its own: at
+ * 1e21 and above `toString` switches to exponent form, which PDF has no syntax
+ * for and which would produce a file a reader rejects. Both branches are guarded.
+ */
+export function pdfRealV1(value: number): string {
   const rounded = round4(value);
-  return Number.isInteger(rounded) ? rounded.toString() : rounded.toFixed(4).replace(/0+$/, '');
+  if (!Number.isFinite(rounded)) throw new Error('PDF reals must be finite.');
+  if (Math.abs(rounded) >= 1e21) throw new Error('PDF reals have no exponent form.');
+  return Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(4).replace(/0+$/, '');
 }
+
+const pdfReal = pdfRealV1;
 
 export function pdfBoxEntryV1(name: string, box: PdfBoxV1): string {
   return `/${name} [${box.map(pdfReal).join(' ')}]`;
@@ -154,30 +176,42 @@ export function pdfBoxEntryV1(name: string, box: PdfBoxV1): string {
  * The content-stream operators that draw crop marks, or `''` when none were
  * asked for.
  *
- * Eight marks, two per corner, drawn OUTSIDE the trim in the media margin and
- * stopping `PDF_CROP_MARK_OFFSET_PT` short of the trim line so they never touch
- * printed area. Black, hairline, butt caps — the shape a printer expects. The
- * marks are drawn in `/DeviceGray` 0, which is neutral in any output condition
- * and makes no colour claim of its own.
+ * Eight marks, two per corner. Each mark is COLLINEAR WITH A TRIM EDGE — that is
+ * what makes it a cut line a printer can align to — but its drawn extent is
+ * measured outward from the BLEED edge, so it stops `PDF_CROP_MARK_OFFSET_PT`
+ * clear of the artwork rather than `PDF_CROP_MARK_OFFSET_PT` clear of the cut.
+ *
+ * Those two are the same thing only when the bleed is zero, which is the one
+ * case a print deliverable never is. Measuring the extent from the trim instead
+ * lays every mark across the bleed — ink that is printed and then cut away —
+ * and the page still opens and still looks plausible, which is precisely why it
+ * has to be got right here rather than noticed on press.
+ *
+ * Black, hairline, butt caps — the shape a printer expects. Drawn in
+ * `/DeviceGray` 0, which is neutral in any output condition and makes no colour
+ * claim of its own.
  */
 export function pdfCropMarkOperatorsV1(geometry: PdfProductionGeometryV1): string {
   if (!geometry.cropMarks) return '';
   const [left, bottom, right, top] = geometry.trimBox;
+  // The perpendicular extent runs from the bleed edge outward; the collinear
+  // coordinate stays on the trim edge.
+  const [bleedLeft, bleedBottom, bleedRight, bleedTop] = geometry.bleedBox;
   const offset = PDF_CROP_MARK_OFFSET_PT;
   const length = PDF_CROP_MARK_LENGTH_PT;
   const segments: Array<readonly [number, number, number, number]> = [
     // bottom-left
-    [left - offset - length, bottom, left - offset, bottom],
-    [left, bottom - offset - length, left, bottom - offset],
+    [bleedLeft - offset - length, bottom, bleedLeft - offset, bottom],
+    [left, bleedBottom - offset - length, left, bleedBottom - offset],
     // bottom-right
-    [right + offset, bottom, right + offset + length, bottom],
-    [right, bottom - offset - length, right, bottom - offset],
+    [bleedRight + offset, bottom, bleedRight + offset + length, bottom],
+    [right, bleedBottom - offset - length, right, bleedBottom - offset],
     // top-left
-    [left - offset - length, top, left - offset, top],
-    [left, top + offset, left, top + offset + length],
+    [bleedLeft - offset - length, top, bleedLeft - offset, top],
+    [left, bleedTop + offset, left, bleedTop + offset + length],
     // top-right
-    [right + offset, top, right + offset + length, top],
-    [right, top + offset, right, top + offset + length],
+    [bleedRight + offset, top, bleedRight + offset + length, top],
+    [right, bleedTop + offset, right, bleedTop + offset + length],
   ];
   const lines = segments.map(([x0, y0, x1, y1]) =>
     `${pdfReal(x0)} ${pdfReal(y0)} m ${pdfReal(x1)} ${pdfReal(y1)} l S`);

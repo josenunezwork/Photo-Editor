@@ -5,6 +5,7 @@ import type { NormalizedExportMetadata } from './metadata';
 import {
   pdfBoxEntryV1,
   pdfCropMarkOperatorsV1,
+  pdfRealV1,
   type PdfProductionGeometryV1,
 } from './pdfProduction';
 import { DEFAULT_EXPORT_DPI, normalizeImageDpi } from './resolution';
@@ -259,10 +260,14 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
       + pageWidth
       + ' 0 0 '
       + pageHeight
+      // Through `pdfRealV1`, not a bare `toString`: it clamps to four decimals
+      // and refuses exponent form. `pdfNumber` is the wrong guard here — it
+      // validates a page DIMENSION and rejects zero, and this offset is exactly
+      // zero on every page that has no crop-mark margin.
       + ' '
-      + offsetX.toString()
+      + pdfRealV1(offsetX)
       + ' '
-      + offsetY.toString()
+      + pdfRealV1(offsetY)
       + ' cm\n/Im0 Do\nQ\n'
       + (cropMarks ? cropMarks + '\n' : ''),
   );

@@ -44,13 +44,21 @@ export type DeliverySvgDivergenceIdV1 =
   | 'gradient-drawn-as-vector'
   | 'stroke-align-centred'
   | 'stroke-dash-solid'
-  | 'treatment-omitted';
+  | 'treatment-omitted'
+  | 'text-not-wrapped'
+  | 'text-valign-top-anchored'
+  | 'text-max-lines-not-clipped'
+  | 'text-autofit-not-applied';
 
 export const DELIVERY_SVG_DIVERGENCE_LEGEND_V1: Readonly<Record<DeliverySvgDivergenceIdV1, string>> = Object.freeze({
   'gradient-drawn-as-vector': 'the SVG draws the authored gradient; the raster deliverable shows the solid mean fallback',
   'stroke-align-centred': 'the authored stroke alignment is not expressible; both artifacts draw a centred stroke',
   'stroke-dash-solid': 'the authored dash pattern is not carried by the raster path; the SVG draws it and the raster does not',
   'treatment-omitted': 'a document-wide look treatment cannot be expressed in SVG and is not drawn here',
+  'text-not-wrapped': 'the copy is written as one unwrapped line; the raster deliverable wraps it to the element box',
+  'text-valign-top-anchored': 'the copy is top-anchored in its frame; the raster deliverable applies the authored vertical alignment',
+  'text-max-lines-not-clipped': 'the copy is written in full; the raster deliverable clips it to the authored line limit',
+  'text-autofit-not-applied': 'the copy is written at the authored size; the raster deliverable may shrink it to fit the box',
 });
 
 export interface DeliverySvgDivergenceV1 {
@@ -187,12 +195,38 @@ function shapeMarkup(
 /**
  * A text element as one `<text>` with a `<tspan>` per run.
  *
- * `dominant-baseline` is deliberately absent: the compiler already resolved the
- * element's vertical alignment into a frame, and a second alignment rule here
- * would move the copy relative to the raster deliverable. The first line's
- * baseline sits one line box below the frame top, which is what the raster
- * renderer does.
+ * This writer emits ONE unwrapped line and anchors it at the top of the frame.
+ * The raster deliverable does neither: `prepareV2` wraps to `boxWidthPx`, offsets
+ * the painted stack by the authored `valign`, clips at `maxLines` and may shrink
+ * an `auto-fit` box below the authored size. SVG could express all four, but only
+ * by re-implementing the line breaker — a second text engine whose failure mode
+ * is an SVG that silently disagrees with the PNG beside it in the same package.
+ *
+ * So the divergence is REPORTED rather than approximated. `textDivergences`
+ * records exactly which of the four applies to each element, and a caller that
+ * hands over both artifacts can say what differs instead of discovering it.
+ * Approximating here would produce the one thing this module refuses: a handoff
+ * that looks finished and is wrong in a way nobody wrote down.
  */
+function textDivergences(
+  element: DesignPlanTextElementV2,
+  divergences: DeliverySvgDivergenceV1[],
+): void {
+  // Wrapping only matters where the raster actually has a box to wrap into.
+  if (element.boxWidthPx !== null && element.wrap !== 'clip') {
+    divergences.push(Object.freeze({ elementId: element.id, id: 'text-not-wrapped' as const }));
+  }
+  if (element.valign !== 'top') {
+    divergences.push(Object.freeze({ elementId: element.id, id: 'text-valign-top-anchored' as const }));
+  }
+  if (element.maxLines !== null) {
+    divergences.push(Object.freeze({ elementId: element.id, id: 'text-max-lines-not-clipped' as const }));
+  }
+  if (element.overflow === 'auto-fit') {
+    divergences.push(Object.freeze({ elementId: element.id, id: 'text-autofit-not-applied' as const }));
+  }
+}
+
 function textMarkup(element: DesignPlanTextElementV2): string {
   const anchor = element.align === 'center' ? 'middle' : element.align === 'right' ? 'end' : 'start';
   const x = element.align === 'center' ? element.frame.width / 2
@@ -274,6 +308,7 @@ export function writeDeliverySvgV1(
       bodies.push(elementGroup(element, markup.body));
       continue;
     }
+    textDivergences(element, divergences);
     bodies.push(elementGroup(element, textMarkup(element)));
   }
 
