@@ -743,18 +743,10 @@ function roundedRectPath(rect: { x: number; y: number; w: number; h: number }, r
   };
 }
 
-function starInnerRatio(value: number | undefined): number {
-  const ratio = finiteNumber(value);
-
-  return ratio === null || ratio <= 0 || ratio > 1 ? VECTOR_STAR_DEFAULT_INNER_RATIO : ratio;
-}
-
 /** Extra, kind-specific geometry knobs. Every entry is optional and defaulted. */
 export interface ShapePathOptions {
   /** `rect` only, source-space px. Clamped to `min(w, h) / 2`; `<= 0` or non-finite means square corners. */
   cornerRadius?: number;
-  /** `star` only, `0 < r <= 1`. Out of range or non-finite falls back to the default 0.5. */
-  innerRatio?: number;
 }
 
 /**
@@ -801,7 +793,14 @@ export function shapePathFromRect(
   }
 
   if (kind === 'star') {
-    return starPath(normalized, polygonSides(sides), starInnerRatio(options?.innerRatio));
+    // The inner radius is the shipped constant, not an authored knob. It was
+    // once a `ShapePathOptions.innerRatio` that no caller ever set — no tool
+    // option, no panel control — and whose out-of-range values were REPAIRED to
+    // the default rather than refused, against this codebase's own rule. Dead
+    // surface with a repair in it, and a test that made the coverage read
+    // richer than the shipped capability. Wiring a real control is feature work;
+    // until then the star has one inner radius and says so.
+    return starPath(normalized, polygonSides(sides), VECTOR_STAR_DEFAULT_INNER_RATIO);
   }
 
   const cornerRadius = finiteNumber(options?.cornerRadius);

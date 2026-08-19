@@ -954,6 +954,40 @@ describe('pathEnclosedArea', () => {
     })).toBeCloseTo(200, 9);
   });
 
+  /**
+   * The gate must answer the question the `nonzero` fill answers.
+   *
+   * `pathEnclosedArea` abs-es the shoelace sum once per SUBPATH, so a bowtie's
+   * two opposite-winding lobes cancel before the abs and it measures zero area
+   * — while `fill(path, 'nonzero')`, the call this gate protects, paints both
+   * lobes. Inside/outside alignment therefore degraded silently to centred on a
+   * shape the renderer plainly fills, and the Pen tool reaches this easily.
+   */
+  it('sees an interior in a self-intersecting path the nonzero fill would paint', () => {
+    const bowtie = {
+      subpaths: [{
+        closed: true,
+        anchors: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }, { x: 100, y: 100 }],
+      }],
+    };
+
+    // The measured signed area still cancels — that function is honest about
+    // what it measures and is not what changed.
+    expect(pathEnclosedArea(bowtie)).toBeCloseTo(0, 9);
+    // ...but the shape has an interior, and the gate must say so.
+    expect(pathEnclosesArea(bowtie)).toBe(true);
+  });
+
+  it('still refuses an interior to a path that spans no area at all', () => {
+    // A slit: out and back along one line. Non-empty, closed, and paints nothing.
+    expect(pathEnclosesArea({
+      subpaths: [{ closed: true, anchors: [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 25, y: 0 }] }],
+    })).toBe(false);
+    expect(pathEnclosesArea({
+      subpaths: [{ closed: true, anchors: [{ x: 7, y: 7 }, { x: 7, y: 7 }, { x: 7, y: 7 }] }],
+    })).toBe(false);
+  });
+
   it('gates inside/outside alignment on measured area, not on shape kind', () => {
     expect(pathEnclosesArea(shapePathFromRect('rect', { x: 0, y: 0, w: 1, h: 1 }))).toBe(true);
     expect(pathEnclosesArea(shapePathFromRect('line', { x: 0, y: 0, w: 40, h: 40 }))).toBe(false);
@@ -1160,6 +1194,35 @@ describe('renderVectorToPixels stroke properties', () => {
     expect(stub.drawImages).toBe(0);
   });
 
+  /**
+   * One scratch surface for the whole render, not one per shape.
+   *
+   * The scratch canvas used to be allocated inside `paintAlignedStroke`, which
+   * runs once per shape — so a sidecar with N outside-stroked shapes allocated
+   * N full-document canvases sequentially on every vector edit. At 6000x4000
+   * that is roughly 96 MB of backing store each. The Properties panel says its
+   * controls "edit the first shape only", so multi-shape content is expected.
+   */
+  it('reuses one scratch surface across every outside-aligned stroke', () => {
+    const stub = installCanvasStub();
+    const stroke = createVectorStroke({ enabled: true, width: 4, align: 'outside' });
+    const fill = createVectorFill({ enabled: false });
+    renderVectorToPixels({
+      shapes: [0, 1, 2, 3].map((index) => ({
+        id: `shape-${String(index)}`,
+        path: shapePathFromRect('rect', { x: index * 4, y: 0, w: 12, h: 12 }),
+        fill,
+        stroke,
+      })),
+    }, 40, 40);
+
+    // Four outside-aligned strokes...
+    expect(stub.strokes).toHaveLength(4);
+    expect(stub.drawImages).toBe(4);
+    // ...and still exactly two canvases: the destination and one scratch.
+    expect(stub.canvases).toBe(2);
+  });
+
   it('punches the interior out of a double-width stroke for an outside-aligned shape', () => {
     const stub = installCanvasStub();
     renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
@@ -1206,12 +1269,58 @@ describe('renderVectorToPixels stroke properties', () => {
     expect(stub.strokes[0]).toMatchObject({ width: 4, clipped: false });
   });
 
-  it('honours cap, join, and dash on an inside-aligned stroke too', () => {
+  /**
+   * The aligned construction strokes at DOUBLE width, and canvas extends a
+   * round/square cap by `lineWidth / 2` past each dash end — so each end
+   * overshoots by `w` where a true aligned stroke of width `w` overshoots by
+   * `w / 2`. Width 4 with a 6/2 pattern painted 6 + 2*4 = 14 on and 2 - 8 off
+   * instead of 6 + 4 = 10 and 2 - 4: a quarter wrong on both, at the model's
+   * own default cap.
+   *
+   * This test used to assert that `[6, 2]` reached the context, which is true of
+   * the broken behaviour and of the correct one alike — it pinned the arguments
+   * rather than the geometry, and passed throughout.
+   */
+  it('compensates a dashed inside-aligned stroke for the doubled-width cap', () => {
     const stub = installCanvasStub();
     renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
       stroke: { ...dashed, align: 'inside' },
     }), 40, 40);
 
-    expect(stub.strokes[0]).toMatchObject({ width: 8, cap: 'square', join: 'miter', miterLimit: 3, dash: [6, 2], clipped: true });
+    const call = stub.strokes[0];
+    expect(call).toMatchObject({ width: 8, cap: 'square', join: 'miter', miterLimit: 3, clipped: true });
+
+    // Authored 6 on / 2 off at width 4, emitted as 2 on / 6 off so the 4px of
+    // cap on each end brings the PAINTED run back to 6 + 4 = 10, with the 8px
+    // period preserved exactly.
+    const dash = call?.dash ?? [];
+    expect(dash).toEqual([2, 6]);
+    expect((dash[0] ?? 0) + 2 * 4).toBe(6 + 4);
+    expect((dash[0] ?? 0) + (dash[1] ?? 0)).toBe(6 + 2);
+  });
+
+  it('keeps an authored butt cap uncompensated, because it overshoots nothing', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
+      stroke: { ...dashed, align: 'inside', cap: 'butt' },
+    }), 40, 40);
+
+    expect(stub.strokes[0]).toMatchObject({ width: 8, cap: 'butt', dash: [6, 2] });
+  });
+
+  /**
+   * A dash no longer than the cap extension cannot be compensated — there is no
+   * positive length left to author. Falling back to a centred stroke is the
+   * wrong alignment with the right geometry; painting a quarter-wrong dash
+   * would be the reverse.
+   */
+  it('falls back to a centred stroke rather than paint a dash it cannot correct', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
+      stroke: { ...dashed, align: 'inside', dash: { pattern: [3, 9], offset: 0 } },
+    }), 40, 40);
+
+    // Centred: the authored width, the authored pattern, and no clip.
+    expect(stub.strokes[0]).toMatchObject({ width: 4, dash: [3, 9], clipped: false });
   });
 });
