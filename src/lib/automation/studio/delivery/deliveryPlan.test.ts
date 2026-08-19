@@ -218,6 +218,22 @@ describe('delivery matrix', () => {
     expect(result.plan.refusedCount).toBe(1);
   });
 
+  it('flags an aspect change only when the aspect actually changed', async () => {
+    // 800x1000 (8000 bp) to a 1080x1080 square is a real aspect change; the same
+    // design taken to a class of its own aspect is not. A flag that is always set
+    // and a flag that is never set both satisfy "the flag id exists".
+    const changed = await plan(['social-square'], null, 800, 1_000);
+    const outcome = changed.entries[0]!.outcome;
+    if (outcome.kind !== 'planned') throw new Error('expected a planned deliverable');
+    expect(outcome.flags).toContain('aspect-changed');
+
+    // social-story is 1080x1920; authoring at that exact aspect leaves it alone.
+    const same = await plan(['social-story'], null, 1_080, 1_920);
+    const unchanged = same.entries[0]!.outcome;
+    if (unchanged.kind !== 'planned') throw new Error('expected a planned deliverable');
+    expect(unchanged.flags).not.toContain('aspect-changed');
+  });
+
   it('reports the two scales per deliverable', async () => {
     const built = await plan(['social-square', 'social-story'], null, 800, 1_000);
     const [square, story] = built.entries;

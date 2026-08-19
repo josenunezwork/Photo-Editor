@@ -83,8 +83,19 @@ function hexWithAlpha(hex: string, alphaBp: number): string {
  * resolved values per run, so the step-level record is reconstructed from the
  * FIRST run that used the step. Runs of one step share size, family and tracking
  * by construction (the compiler resolves them from the step), so the first is
- * representative rather than arbitrary; only `fontWeight` can differ per run, and
- * the step's own weight is the one without a run's delta applied.
+ * representative rather than arbitrary for those three.
+ *
+ * `fontWeight` is the exception and is stated plainly rather than glossed. The
+ * compiler stores `step.weight + run.weightDelta` and does NOT keep the step's
+ * base weight anywhere on the plan, so what lands in the token is the first
+ * run's RESOLVED weight. Where that run carries a delta, the exported token is
+ * the step's weight plus that delta — not the weight the type scale declares.
+ *
+ * That is a limitation of reading a design system back out of a resolved plan,
+ * and the alternative (threading the specification in beside the plan) would put
+ * two sources of the same fact in one writer. It is recorded here, pinned by a
+ * test against the fixture's declared step weight so a run reorder cannot move a
+ * shipped token silently, and left as the deferred fix.
  */
 function typeTokens(plan: DesignMaterializationPlanV2): readonly DeliveryTypeTokenV1[] {
   const seen = new Map<DesignTypeStepIdV2, DeliveryTypeTokenV1>();

@@ -136,3 +136,37 @@ DT3's body-size evaluator can consume the same target when it lands.
 No UI. The delivery matrix is reachable from code and tests; nothing in the Studio workspace calls
 it yet, and the `design-delivery` chunk root is wired in `vite.config.ts` so the day a surface
 imports it the bytes land in the reserved root instead of `assets/`.
+
+### Adversarial pass (post-implementation)
+
+An adversarial review of the lane found five confirmed defects and eight lesser
+ones; all are fixed. The two that mattered were both the shape this program keeps
+finding — a number or a state reporting success about something visibly broken.
+
+1. **Crop marks were drawn on printed artwork for 8 of 8 print classes.** The
+   mark margin was a fixed 18 pt and the marks were measured outward from the
+   TRIM box, so any bleed over 6 pt put them inside the bleed. Every print class
+   carries a 3 mm bleed (8.5 pt), so all eight marks intruded on all eight
+   classes — while the file's own docblock said they never do. The margin now
+   clears the bleed and the extent is measured from the bleed edge. The old test
+   asserted the marks were outside the *trim*, which the construction guaranteed;
+   it now samples all eight segments against the bleed box, at a real 3 mm bleed,
+   across every print class in the catalogue.
+2. **The SVG handoff reported success while dropping four text behaviours.** It
+   writes one unwrapped, top-anchored line; the raster wraps, applies `valign`,
+   clips at `maxLines` and may shrink an auto-fit box. None of it was reported.
+   Four divergence ids now are, and the docblock claiming the compiler had
+   already resolved vertical alignment (it has not) is corrected.
+3. `summariseDeliveryExportV1` decided success from an empty failure list, so
+   `{total: 3, succeeded: 0, failed: []}` announced "Exported all 3 deliverables."
+4. The tokens package exported the first run's RESOLVED weight while its comment
+   promised the step's own weight; the plan does not carry the base weight, so
+   the comment is corrected and the value pinned rather than silently wrong.
+5. `pdf.ts` wrote the artwork offset with a bare `toString`, bypassing the
+   writer's four-decimal / no-exponent rule.
+
+The lesser findings were all unpinned constants — mutation testing showed the
+suite stayed green with the screen classes' minimum body sizes replaced by a
+constant, every SVG element moved to the origin on a transparent ground, the
+`aspect-changed` computation deleted, and the title word-boundary rule removed.
+Each now has a test that fails on that substitution.

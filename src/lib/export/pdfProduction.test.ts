@@ -36,7 +36,10 @@ describe('PDF production geometry', () => {
     const marked = pdfProductionGeometryV1({
       mediaWidthPx: 1_000, mediaHeightPx: 800, bleedPx: 10, dpi: 72, cropMarks: true,
     });
-    const margin = PDF_CROP_MARK_OFFSET_PT + PDF_CROP_MARK_LENGTH_PT;
+    // The margin clears the bleed as well as the gap and the mark, so it is
+    // derived from the bleed rather than being the bare 18 pt of mark furniture.
+    const bleedPt = 10;
+    const margin = bleedPt + PDF_CROP_MARK_OFFSET_PT + PDF_CROP_MARK_LENGTH_PT;
     expect(plain.artworkOffsetPt).toEqual([0, 0]);
     expect(marked.artworkOffsetPt).toEqual([margin, margin]);
     expect(marked.mediaBox[2]).toBeCloseTo(plain.mediaBox[2] + margin * 2, 4);
@@ -45,31 +48,70 @@ describe('PDF production geometry', () => {
     expect(marked.trimBox[0]).toBeCloseTo(plain.trimBox[0] + margin, 4);
   });
 
-  it('draws eight marks, all of them outside the trim and clear of it', () => {
+  it('draws eight marks that touch no printed pixel at a real 3 mm bleed', () => {
+    // 3 mm at 300 dpi. Deliberately NOT the toy 2 px @ 72 dpi case: a bleed that
+    // small is under PDF_CROP_MARK_OFFSET_PT, where drawing the marks from the
+    // trim edge and from the bleed edge happen to agree. Every real print class
+    // in the catalogue is above it, so a test that only exercises the toy case
+    // cannot see a mark laid across the artwork.
+    const bleedPx = Math.round((3 / 25.4) * 300);
     const geometry = pdfProductionGeometryV1({
-      mediaWidthPx: 400, mediaHeightPx: 300, bleedPx: 8, dpi: 72, cropMarks: true,
+      mediaWidthPx: 2_000, mediaHeightPx: 3_000, bleedPx, dpi: 300, cropMarks: true,
     });
-    const operators = pdfCropMarkOperatorsV1(geometry);
-    const lines = operators.split('\n').filter((line) => line.endsWith(' l S'));
-    expect(lines).toHaveLength(8);
-    const [left, bottom, right, top] = geometry.trimBox;
-    for (const line of lines) {
-      const numbers = line.split(' ').filter((token) => /^-?[\d.]+$/u.test(token)).map(Number);
-      const [x0, y0, x1, y1] = numbers as [number, number, number, number];
-      const horizontal = y0 === y1;
-      if (horizontal) {
-        // A horizontal mark sits on a trim edge and lives entirely outside it.
-        expect([y0 === bottom, y0 === top]).toContain(true);
-        expect(Math.max(x0, x1) <= left - PDF_CROP_MARK_OFFSET_PT
-          || Math.min(x0, x1) >= right + PDF_CROP_MARK_OFFSET_PT).toBe(true);
-      } else {
-        expect([x0 === left, x0 === right]).toContain(true);
-        expect(Math.max(y0, y1) <= bottom - PDF_CROP_MARK_OFFSET_PT
-          || Math.min(y0, y1) >= top + PDF_CROP_MARK_OFFSET_PT).toBe(true);
+    const bleedPt = (bleedPx * 72) / 300;
+    expect(bleedPt).toBeGreaterThan(PDF_CROP_MARK_OFFSET_PT);
+
+    const segments = pdfCropMarkOperatorsV1(geometry)
+      .split('\n')
+      .filter((line) => line.endsWith(' l S'))
+      .map((line) => {
+        const n = line.split(' ').filter((token) => /^-?[\d.]+$/u.test(token)).map(Number);
+        return { x0: n[0]!, y0: n[1]!, x1: n[2]!, y1: n[3]! };
+      });
+    expect(segments).toHaveLength(8);
+
+    const [bLeft, bBottom, bRight, bTop] = geometry.bleedBox;
+    const [mLeft, mBottom, mRight, mTop] = geometry.mediaBox;
+    const [tLeft, tBottom, tRight, tTop] = geometry.trimBox;
+    for (const segment of segments) {
+      // Sampled along its length, not just at its endpoints: a mark that crosses
+      // a corner of the artwork has both ends outside it.
+      for (let step = 0; step <= 20; step += 1) {
+        const t = step / 20;
+        const x = segment.x0 + (segment.x1 - segment.x0) * t;
+        const y = segment.y0 + (segment.y1 - segment.y0) * t;
+        // Never on printed artwork: the bleed box IS the ink.
+        expect(x > bLeft && x < bRight && y > bBottom && y < bTop).toBe(false);
+        // ...and never off the page either.
+        expect(x).toBeGreaterThanOrEqual(mLeft);
+        expect(x).toBeLessThanOrEqual(mRight);
+        expect(y).toBeGreaterThanOrEqual(mBottom);
+        expect(y).toBeLessThanOrEqual(mTop);
       }
+      // Still collinear with a trim edge, or it is not a cut line.
+      const horizontal = segment.y0 === segment.y1;
+      const collinear = horizontal
+        ? [tBottom, tTop].includes(segment.y0)
+        : [tLeft, tRight].includes(segment.x0);
+      expect(collinear).toBe(true);
     }
-    // Marks never intrude on the printed area.
-    expect(operators).toContain('0 G');
+    // Two marks per corner: one horizontal, one vertical.
+    expect(segments.filter((segment) => segment.y0 === segment.y1)).toHaveLength(4);
+  });
+
+  it('grows the page with the bleed, so marks never have to be squeezed onto ink', () => {
+    const wide = pdfProductionGeometryV1({
+      mediaWidthPx: 2_000, mediaHeightPx: 3_000, bleedPx: 100, dpi: 300, cropMarks: true,
+    });
+    const narrow = pdfProductionGeometryV1({
+      mediaWidthPx: 2_000, mediaHeightPx: 3_000, bleedPx: 10, dpi: 300, cropMarks: true,
+    });
+    // Same artwork, same density: the ONLY difference is how much of it is bleed.
+    expect(wide.artworkWidthPt).toBe(narrow.artworkWidthPt);
+    // The margin has to clear the bleed, so the bigger bleed gets the bigger page.
+    expect(wide.mediaBox[2]).toBeGreaterThan(narrow.mediaBox[2]);
+    const bleedDeltaPt = ((100 - 10) * 72) / 300;
+    expect(wide.mediaBox[2] - narrow.mediaBox[2]).toBeCloseTo(bleedDeltaPt * 2, 4);
   });
 
   it('draws nothing when marks were not asked for', () => {
@@ -116,8 +158,12 @@ describe('encodePdf with production geometry', () => {
     expect(text).toContain(pdfBoxEntryV1('TrimBox', geometry.trimBox));
     expect(text).toContain(pdfBoxEntryV1('ArtBox', geometry.artBox));
     // The artwork is translated into the crop-mark margin rather than sitting at
-    // the page origin.
-    expect(text).toContain('20 0 0 10 18 18 cm');
+    // the page origin. The offset is the geometry's own, not a typed constant:
+    // it moves with the bleed, and hard-coding it is what let a wrong margin sit
+    // in this file looking correct.
+    const [offsetX, offsetY] = geometry.artworkOffsetPt;
+    expect(offsetX).toBe(2 + PDF_CROP_MARK_OFFSET_PT + PDF_CROP_MARK_LENGTH_PT);
+    expect(text).toContain(`20 0 0 10 ${offsetX.toString()} ${offsetY.toString()} cm`);
     expect(text).toContain(' l S');
   });
 

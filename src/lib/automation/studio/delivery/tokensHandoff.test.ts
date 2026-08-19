@@ -88,6 +88,19 @@ describe('developer handoff package', () => {
     expect(css).toMatch(/--type-body-family: .*Georgia.*;/u);
   });
 
+  it('exports each step weight at the weight the type scale declares', async () => {
+    const handoff = buildDeliveryHandoffPackageV1(await planFixture());
+    const css = writeDeliveryTokensCssV1(handoff);
+    // The fixture's display step declares 800 and its headline step 700. The
+    // headline element's SECOND run carries weightDelta -100, so a token built
+    // from the wrong run of that step would export 700 under `display` and
+    // nothing here would look unusual — which is the whole hazard.
+    expect(css).toContain('--type-display-weight: 800;');
+    expect(css).toContain('--type-headline-weight: 700;');
+    const display = handoff.type.find((token) => token.id === 'display');
+    expect(display?.fontWeight).toBe(800);
+  });
+
   it('states the colour claim in both writers and claims nothing more', async () => {
     const handoff = buildDeliveryHandoffPackageV1(await planFixture());
     expect(handoff.colorProfile).toContain('sRGB IEC61966-2.1');

@@ -135,7 +135,12 @@ export async function runDeliveryExportV1(
  */
 export function summariseDeliveryExportV1(summary: BatchExportSummary): string {
   if (summary.total === 0) return 'There are no deliverables to export.';
-  if (summary.failed.length === 0) {
+  // "All of them succeeded" is `succeeded === total`, NOT "nothing was recorded
+  // as failing". An empty failure list on its own also describes a run that wrote
+  // nothing and noticed nothing, and this sentence would then announce a complete
+  // delivery that does not exist. Asked what it would say if the queue were
+  // broken, the weaker test answers "Exported all 3 deliverables."
+  if (summary.failed.length === 0 && summary.succeeded === summary.total) {
     return summary.total === 1
       ? 'Exported 1 deliverable.'
       : `Exported all ${summary.total.toString()} deliverables.`;

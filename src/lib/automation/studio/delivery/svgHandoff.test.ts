@@ -34,6 +34,61 @@ describe('SVG deliverable handoff', () => {
     expect(result.svg).not.toMatch(/href="https?:/u);
   });
 
+  it('reports the four text divergences the raster path applies and this writer does not', async () => {
+    const plan = await planFixture();
+    const result = written(writeDeliverySvgV1(plan, () => IMAGE_HREF));
+    const forElement = (id: string) => result.divergences
+      .filter((divergence) => divergence.elementId === id)
+      .map((divergence) => divergence.id)
+      .sort();
+    // The fixture's headline has a box, a 3-line limit and top alignment.
+    expect(forElement('headline')).toEqual(['text-max-lines-not-clipped', 'text-not-wrapped']);
+    // body-copy is valign middle and autofit: both are things the SVG does not do.
+    expect(forElement('body-copy')).toEqual(
+      ['text-autofit-not-applied', 'text-not-wrapped', 'text-valign-top-anchored'],
+    );
+    // caption is valign bottom and wrap clip — clipping needs no wrap report.
+    expect(forElement('caption')).toEqual(['text-valign-top-anchored']);
+    // These are derived from the plan, not from a list typed here.
+    const planned = plan.elements.filter((element) => element.kind === 'text');
+    expect(planned.some((element) => element.valign !== 'top')).toBe(true);
+    expect(planned.some((element) => element.maxLines !== null)).toBe(true);
+  });
+
+  it('places each element at its planned frame origin on the planned ground', async () => {
+    const plan = await planFixture();
+    const result = written(writeDeliverySvgV1(plan, () => IMAGE_HREF));
+    if (plan.background.kind !== 'color') throw new Error('expected a colour ground');
+    // A transparent ground and every element stacked at the origin would satisfy
+    // an ids-and-z-order test; it would not be the poster.
+    expect(result.svg).toContain(
+      `<rect x="0" y="0" width="400" height="500" fill="${plan.background.color.hex}"`,
+    );
+    for (const element of plan.elements) {
+      if (!('frame' in element)) continue;
+      if (element.frame.x === 0 && element.frame.y === 0) continue;
+      expect(result.svg).toContain(
+        `<g id="${element.id}" transform="translate(${element.frame.x.toString()} ${element.frame.y.toString()})"`,
+      );
+    }
+    // At least one element is genuinely offset, or the loop above proves nothing.
+    expect(plan.elements.some((element) => 'frame' in element && (element.frame.x !== 0 || element.frame.y !== 0)))
+      .toBe(true);
+  });
+
+  it('sets the first baseline one line box down, derived from the plan', async () => {
+    const plan = await planFixture();
+    const result = written(writeDeliverySvgV1(plan, () => IMAGE_HREF));
+    const headline = plan.elements.find((element) => element.id === 'headline');
+    if (!headline || headline.kind !== 'text') throw new Error('expected the headline');
+    // Rounded the way the writer rounds every coordinate, not to a typed literal.
+    const baseline = Math.round(headline.fontSizePx * headline.lineHeight * 10_000) / 10_000;
+    expect(baseline).toBeGreaterThan(0);
+    expect(result.svg).toContain(`y="${baseline.toString()}"`);
+    // A zero baseline would put the first line's feet on the frame top.
+    expect(result.svg).not.toContain('<text x="0" y="0"');
+  });
+
   it('carries every framed element as its own group, in z-order', async () => {
     const plan = await planFixture();
     const result = written(writeDeliverySvgV1(plan, () => IMAGE_HREF));
