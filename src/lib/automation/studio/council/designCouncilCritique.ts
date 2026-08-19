@@ -127,7 +127,7 @@ export interface DesignCouncilCritiqueRefusalRecordV2 {
 }
 
 export type DesignCouncilCritiqueRoundCodeV2 =
-  'completed' | 'cancelled' | 'invalid-input' | 'budget-exhausted';
+  'completed' | 'cancelled' | 'invalid-input' | 'budget-exhausted' | 'already-run';
 
 export interface DesignCouncilCritiqueRoundV2 {
   readonly version: typeof DESIGN_COUNCIL_V2;
@@ -281,7 +281,19 @@ export async function runDesignCouncilCritiqueRoundV2(input: Readonly<{
   if (new Set(digests).size !== digests.length) return roundResult(round, 'invalid-input', [], []);
 
   const prior = input.prior ?? [];
-  if (prior.some((entry) => entry.round === round)) return roundResult(round, 'budget-exhausted', [], []);
+  // "Already run" is not "out of budget", and a round that spent nothing is not
+  // run at all. Reporting both as `budget-exhausted` named the wrong cause, and
+  // treating a zero-cost failure as spent locked the council out permanently:
+  // a round 1 that came back `invalid-input` could never be retried (this guard
+  // said it had already run) and round 2 could never start (it requires a
+  // COMPLETED round 1), while `spent` stayed at 0 the whole time.
+  //
+  // The guard exists to stop double-spending, so it keys off what was actually
+  // spent. A round that cost a provider call is closed; one that cost nothing
+  // may be attempted again.
+  const spentRound = prior.filter((entry) => entry.round === round
+    && entry.entries.length + entry.refusals.length > 0);
+  if (spentRound.length > 0) return roundResult(round, 'already-run', [], []);
   if (round === 2 && !prior.some((entry) => entry.round === 1 && entry.code === 'completed')) {
     return roundResult(round, 'budget-exhausted', [], []);
   }

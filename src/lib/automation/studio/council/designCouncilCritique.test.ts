@@ -188,6 +188,32 @@ describe('a critique turn', () => {
     expect(outcome).toEqual({ ok: false, refusal: 'too-many-items' });
   });
 
+  /**
+   * The count is the refusal at ANY over-budget length.
+   *
+   * The parser used to read at `maxRevisionItems + 1`, which meant exactly one
+   * over-budget length reported `too-many-items` and every larger one fell
+   * through to `revision-grammar-refused` — the conflation the code's own
+   * comment claimed to prevent. The test above happens to use that one length,
+   * so it passed while the rule was broken for everything else.
+   */
+  it.each([8, 12, 40])('reports %i revisions as too many, not as bad grammar', async (count) => {
+    const turn = cassette(councilRevisionReplyText({
+      candidateDigest: CANDIDATE_A,
+      disposition: 'concern',
+      items: Array.from({ length: count }, () => ({
+        code: 'increase-contrast', elementId: 'hed', evidenceMetric: null,
+      })),
+      role: 'production',
+      round: 1,
+    }));
+    const outcome = await runDesignCouncilCritiqueTurnV2({
+      evidence: evidence(), role: 'production', round: 1, turn: turn.port,
+    });
+
+    expect(outcome).toEqual({ ok: false, refusal: 'too-many-items' });
+  });
+
   it('refuses a critique that answered about the wrong candidate, role or round', async () => {
     const wrongCandidate = cassette(supportOf('production', CANDIDATE_B));
     expect(await runDesignCouncilCritiqueTurnV2({
@@ -333,11 +359,38 @@ describe('critique rounds', () => {
     const repeat = await runDesignCouncilCritiqueRoundV2({
       prior: [first], round: 1, roles, subjects, turn: turn.port,
     });
-    expect(repeat.code).toBe('budget-exhausted');
+    // A round that spent provider calls is closed, and the code says which
+    // reason closed it: this one ran, it did not run out of budget.
+    expect(repeat.code).toBe('already-run');
 
     const early = await runDesignCouncilCritiqueRoundV2({ round: 2, roles, subjects, turn: turn.port });
     expect(early.code).toBe('budget-exhausted');
     expect(early.entries).toHaveLength(0);
+  });
+
+  /**
+   * A round that cost nothing must not close the council.
+   *
+   * `invalid-input` and `budget-exhausted` rounds carry zero entries and zero
+   * refusals — they spend nothing. Treating them as "already run" meant a bad
+   * first call locked round 1 out forever (this guard said it had run) AND
+   * round 2 out forever (it requires a COMPLETED round 1), while the spend
+   * counter sat at 0 and every refusal blamed a budget nobody had used.
+   */
+  it('lets a round that spent nothing be attempted again', async () => {
+    const turn = cassette((role, digest) => supportOf(role, digest));
+    const rejected = await runDesignCouncilCritiqueRoundV2({
+      round: 1, roles, subjects: [], turn: turn.port,
+    });
+    expect(rejected.code).toBe('invalid-input');
+    expect(rejected.entries).toHaveLength(0);
+    expect(rejected.refusals).toHaveLength(0);
+
+    const retry = await runDesignCouncilCritiqueRoundV2({
+      prior: [rejected], round: 1, roles, subjects, turn: turn.port,
+    });
+    expect(retry.code).toBe('completed');
+    expect(retry.entries.length).toBeGreaterThan(0);
   });
 
   it('stops at the critique budget rather than spending past it', async () => {
