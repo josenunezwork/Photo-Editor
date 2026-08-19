@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { homographyFromRect, invertHomography, type QuadCorners } from '@/lib/homography';
-import { createGroupLayer, createRasterLayer, type Layer, type LayerQuad } from '@/model/Layer';
+import {
+  createGroupLayer,
+  createRasterLayer,
+  DEFAULT_BLEND_IF,
+  OPEN_BLEND_IF_RANGE,
+  type Layer,
+  type LayerQuad,
+} from '@/model/Layer';
 
 import { Compositor } from './Compositor';
 import type { Texture } from './gl/texture';
@@ -92,8 +99,45 @@ describe('Compositor.drawTextureLayer without a quad', () => {
       'uBase', 'uLayer', 'uDocumentSize', 'uLayerOffset', 'uLayerSize', 'uLayerRotation',
       'uUseHomography',
       'uOpacity', 'uLayerIsDocument', 'uFIndex', 'uBlendSpace', 'uCompositeAtop',
-      'uLegacyComposite', 'uClampBlend', 'uHasMask', 'uHasClipBase',
+      'uLegacyComposite', 'uClampBlend', 'uHasBlendIf', 'uHasMask', 'uHasClipBase',
     ]);
+  });
+
+  it('sets only the Blend If enable flag for a layer with no Blend If, and the stops when it has one', () => {
+    const off = drawHarness();
+    draw(off, createRasterLayer({ name: 'Plain', width: 200, height: 80 }), texture(200, 80));
+    expect(uniform(off, 'uHasBlendIf')).toEqual({ kind: 'int', value: 0 });
+    expect(uniformNames(off)).not.toContain('uBlendIfThis');
+    expect(uniformNames(off)).not.toContain('uBlendIfUnder');
+    expect(uniformNames(off)).not.toContain('uBlendIfChannel');
+
+    // An open range is the same as no Blend If: it must stay on the cheap branch.
+    const open = drawHarness();
+    draw(
+      open,
+      { ...createRasterLayer({ name: 'Open', width: 200, height: 80 }), blendIf: DEFAULT_BLEND_IF },
+      texture(200, 80),
+    );
+    expect(uniform(open, 'uHasBlendIf')).toEqual({ kind: 'int', value: 0 });
+    expect(uniformNames(open)).not.toContain('uBlendIfThis');
+
+    const on = drawHarness();
+    draw(
+      on,
+      {
+        ...createRasterLayer({ name: 'Blend If', width: 200, height: 80 }),
+        blendIf: {
+          channel: 'blue',
+          thisLayer: { blackFull: 0, blackFade: 0, whiteFade: 128, whiteFull: 255 },
+          underlying: OPEN_BLEND_IF_RANGE,
+        },
+      },
+      texture(200, 80),
+    );
+    expect(uniform(on, 'uHasBlendIf')).toEqual({ kind: 'int', value: 1 });
+    expect(uniform(on, 'uBlendIfChannel')).toEqual({ kind: 'int', value: 3 });
+    expect(uniform(on, 'uBlendIfThis')).toEqual([0, 0, 128 / 255, 1]);
+    expect(uniform(on, 'uBlendIfUnder')).toEqual([0, 0, 1, 1]);
   });
 
   it('keeps the filtering switch driven by rotation and scale alone', () => {

@@ -1,0 +1,222 @@
+import { useCallback, useRef } from 'react';
+
+import * as SliderPrimitive from '@radix-ui/react-slider';
+
+import {
+  blendIfCoalesceKey,
+  blendIfStopAriaLabel,
+  blendIfTrackGradient,
+  BLEND_IF_BANDS,
+  BLEND_IF_BAND_LABEL,
+  BLEND_IF_CHANNEL_LABEL,
+  blendIfRangeToStops,
+  stopsToBlendIfRange,
+  type BlendIfBand,
+} from '@/lib/blendIfMeta';
+import {
+  BLEND_IF_CHANNELS,
+  DEFAULT_BLEND_IF,
+  isDefaultBlendIf,
+  OPEN_BLEND_IF_RANGE,
+  type BlendIf,
+  type BlendIfChannel,
+  type Layer,
+} from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { NumberInput } from '@/ui/primitives/NumberInput';
+import { Select } from '@/ui/primitives/Select';
+
+const CHANNEL_OPTIONS = BLEND_IF_CHANNELS.map((channel) => ({
+  value: channel,
+  label: BLEND_IF_CHANNEL_LABEL[channel],
+}));
+
+/**
+ * One four-stop band. Radix's Slider is natively multi-thumb and keeps its value array sorted, so
+ * the ascending stop order the shader treats as a precondition is maintained by the control itself
+ * rather than re-derived on every change. Overlapping thumbs are legal and are exactly what an
+ * un-split (hard-cut) Photoshop stop means.
+ *
+ * Photoshop hides the second half of each pair until you Alt-drag. Both halves are always shown and
+ * always focusable here: the split state is the whole point of the control, and an Alt-only affordance
+ * is neither discoverable nor reachable from a keyboard.
+ */
+function BlendIfBandTrack({
+  band,
+  channel,
+  layer,
+  onChange,
+  onCommit,
+}: {
+  band: BlendIfBand;
+  channel: BlendIfChannel;
+  layer: Layer;
+  onChange: (band: BlendIfBand, stops: readonly number[]) => void;
+  onCommit: () => void;
+}) {
+  const range = layer.blendIf?.[band] ?? OPEN_BLEND_IF_RANGE;
+  const stops = blendIfRangeToStops(range);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] text-secondary">{BLEND_IF_BAND_LABEL[band]}</span>
+      </div>
+      <SliderPrimitive.Root
+        className="relative flex h-5 w-full touch-none select-none items-center"
+        max={255}
+        min={0}
+        minStepsBetweenThumbs={0}
+        onKeyUp={(event) => {
+          // Radix can replace the controlled thumb after onValueChange, which detaches the element
+          // the keyup would otherwise land on. Commit from the surviving root so a keyboard nudge
+          // always closes its coalesced run — the same fix `Slider` carries.
+          if (['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home'].includes(event.key)) {
+            onCommit();
+          }
+        }}
+        onValueChange={(next) => onChange(band, next)}
+        onValueCommit={onCommit}
+        step={1}
+        value={[...stops]}
+      >
+        <SliderPrimitive.Track
+          className="relative h-2.5 grow overflow-hidden rounded border border-strong"
+          style={{ backgroundImage: blendIfTrackGradient(channel) }}
+        >
+          {/*
+            Radix's own Range spans the lowest thumb to the highest, which for four stops is very
+            nearly the whole track and says nothing. The informative span is the FULLY OPAQUE core
+            between the two inner stops, so it is drawn directly. The outer spans are the ramps.
+          */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 border-x-2 border-accent"
+            style={{
+              left: `${((stops[1] / 255) * 100).toString()}%`,
+              width: `${(((stops[2] - stops[1]) / 255) * 100).toString()}%`,
+            }}
+          />
+        </SliderPrimitive.Track>
+        {stops.map((stop, index) => (
+          <SliderPrimitive.Thumb
+            aria-label={blendIfStopAriaLabel(band, index)}
+            aria-valuetext={stop.toString()}
+            className="focus-ring block h-4 w-2 -translate-y-0 rounded-sm border border-border bg-primary shadow-sm transition-transform duration-150 ease-pro hover:scale-110"
+            key={`${band}-${index.toString()}`}
+          />
+        ))}
+      </SliderPrimitive.Root>
+      {/*
+        Two rows of a stop PAIR rather than four peers, because that is the mental model: each row
+        is one Photoshop stop, and "from"/"to" being different is what splits it into a ramp.
+        `NumberInput` renders its visible label in a fixed 32px span, so the visible text stays two
+        short words and the full description goes to `aria-label`.
+      */}
+      {([['Black', 0], ['White', 2]] as const).map(([pairLabel, first]) => (
+        <div className="grid grid-cols-[38px_1fr_1fr] items-center gap-1" key={`${band}-${pairLabel}`}>
+          <span className="text-[11px] text-muted">{pairLabel}</span>
+          {[first, first + 1].map((index) => (
+            <NumberInput
+              aria-label={blendIfStopAriaLabel(band, index)}
+              key={`${band}-input-${index.toString()}`}
+              label={index === first ? 'from' : 'to'}
+              max={255}
+              min={0}
+              onChange={(event) => {
+                const next = [...stops];
+                next[index] = Number(event.currentTarget.value);
+                onChange(band, next);
+                onCommit();
+              }}
+              value={stops[index]}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function BlendIfWidget({ layer }: { layer: Layer }) {
+  const setLayerBlendIf = useEditorStore((state) => state.setLayerBlendIf);
+  // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
+  // command's undo target, so a whole drag collapses to one history entry that returns to the
+  // pre-drag state. Model-only edits are explicitly allowed to do this — see
+  // `DocumentMutationOptions.undoDocument`.
+  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
+  const gestureId = useRef(0);
+  const blendIf = layer.blendIf ?? DEFAULT_BLEND_IF;
+
+  const write = useCallback((next: BlendIf, band: BlendIfBand | null) => {
+    if (!band) {
+      gesture.current = null;
+      setLayerBlendIf(layer.id, next);
+      return;
+    }
+
+    if (!gesture.current) {
+      const document = useEditorStore.getState().document;
+
+      if (!document) {
+        return;
+      }
+
+      gestureId.current += 1;
+      gesture.current = {
+        key: blendIfCoalesceKey(layer.id, band, gestureId.current),
+        undoDocument: document,
+      };
+    }
+
+    setLayerBlendIf(layer.id, next, {
+      coalesceKey: gesture.current.key,
+      undoDocument: gesture.current.undoDocument,
+    });
+  }, [layer.id, setLayerBlendIf]);
+
+  const changeBand = useCallback((band: BlendIfBand, stops: readonly number[]) => {
+    write({ ...blendIf, [band]: stopsToBlendIfRange(stops) }, band);
+  }, [blendIf, write]);
+
+  const commit = useCallback(() => {
+    gesture.current = null;
+  }, []);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-[1fr_110px] items-center gap-2">
+        <span className="text-[11px] text-secondary">Blend If</span>
+        <Select
+          label="Blend If channel"
+          onChange={(value) => write({ ...blendIf, channel: value as BlendIfChannel }, null)}
+          options={CHANNEL_OPTIONS}
+          value={blendIf.channel}
+        />
+      </div>
+      {BLEND_IF_BANDS.map((band) => (
+        <BlendIfBandTrack
+          band={band}
+          channel={blendIf.channel}
+          key={band}
+          layer={layer}
+          onChange={changeBand}
+          onCommit={commit}
+        />
+      ))}
+      <button
+        className="focus-ring min-h-9 w-full rounded border border-control bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+        disabled={isDefaultBlendIf(layer.blendIf)}
+        onClick={() => write(DEFAULT_BLEND_IF, null)}
+        type="button"
+      >
+        Reset Blend If
+      </button>
+      <p className="text-[11px] text-muted">
+        Stops are 0–255 in display values. Drag the two halves of a stop apart to feather the cut
+        instead of hard-clipping it. Gray tests Rec.709 luma — the same value the Histogram plots.
+      </p>
+    </div>
+  );
+}

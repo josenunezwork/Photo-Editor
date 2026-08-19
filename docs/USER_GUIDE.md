@@ -1138,12 +1138,44 @@ mode without pushing the editor wider or taller than the window.
 Raster layers hold pixels. Group layers organize layers. New groups default to Pass-through compositing, so child
 blend modes interact with the visible layers beneath the group just like a desktop editor's default group mode. Change
 the group blend mode to Normal or another blend mode when you want the group to render as its own isolated stack before
-compositing. Groups with opacity, masks, enabled effects or styles, or transforms are isolated until those aggregate
+compositing. Groups with opacity, masks, enabled effects or styles, transforms, or Blend If are isolated until those aggregate
 modifiers can be applied to pass-through output; hover the layer row metadata to see which modifier is isolating the
 group. Use Layer > Set Group Pass-through or Layer > Set Group Normal to
 switch the selected group quickly; right-click a group in the Layers panel for the same switches. The same commands are searchable from Cmd+K with phrases such as `passthrough group`
 or `isolated group mode`. Adjustment layers apply non-destructive effects in the stack. Text
 layers store editable text metadata and rasterize into a texture for compositing.
+### Blend If
+
+**Inspector > Blend If** hides parts of a layer by tone instead of by mask — Photoshop's Blending Options control, in
+the panel rather than a modal. It is the fast way to drop a sky in, knock a black background out of scanned line art,
+or keep a texture out of the highlights.
+
+Two bands, each with four stops in 0-255 display values:
+
+- **This Layer** tests the layer's own pixels. Raising its black stops hides the layer's shadows.
+- **Underlying Layer** tests everything composited beneath. Raising its black stops keeps the layer off dark backdrops.
+
+Each band has a **Black** row and a **White** row, and each row is a `from`/`to` pair. Leave the pair equal for a hard
+cut. Drag the halves apart and the cut becomes a linear ramp between them, which is what keeps an edge from looking
+stair-stepped — the same thing Alt-dragging a stop does in Photoshop, except both halves are always visible and both
+are reachable from the keyboard. The accent bracket on the track marks the fully-opaque span between the inner stops.
+
+The **channel** menu chooses what is tested: Gray, or a single Red, Green, or Blue channel. Gray uses Rec.709 luma on
+display values, which is exactly what the Histogram panel plots, so a stop tests the tone you can already see there.
+Photoshop's own Gray weights differ slightly, so a saturated colour can fall on the other side of a stop there.
+
+Blend If changes coverage, never colour, so it composes with layer opacity, masks, and clipping exactly like opacity
+does, and every blend mode honours it. Dragging a stop is one undo step for the whole drag. **Reset Blend If** returns
+both bands to fully open, which is identical to the layer never having carried the property.
+
+Layer styles are not attenuated by Blend If — a drop shadow stays put when the layer's own pixels are cut. On a
+clipping-mask base, the This Layer band tests the flattened clipping run rather than the base's own pixels.
+
+Blend If round-trips through PSD. Photoshop can store a gray band *and* a band per channel and multiplies them all;
+this editor carries one selector, so a file using more than one reports the extra bands as lossy on import rather than
+rendering only part of what the file asked for. A project that uses Blend If is written as format version 5, so keep a
+copy if you need to open it in an older build.
+
 Layer rows summarize important stack state such as opacity, blend mode, masks, live effects, layer styles, and color
 labels so styled or filtered layers are recognizable while scanning the stack. Group rows also show their direct child
 count, and their metadata tooltip repeats that count alongside compositing behavior, which helps collapsed stacks stay legible. Right-click a mergeable raster,

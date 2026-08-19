@@ -470,6 +470,10 @@ export class LayerStyleRenderer {
         ...layer,
         adjustmentScope: 'backdrop',
         blendMode: 'normal',
+        // This draw lands on a framebuffer that was just cleared to transparent, so every texel's
+        // backdrop reads (0,0,0). A non-default Underlying-Layer band would test against that black
+        // and annihilate the style source. Blend If belongs to the final composite, not here.
+        blendIf: undefined,
         clipToBelow: false,
         effects: [],
         opacity: 1,

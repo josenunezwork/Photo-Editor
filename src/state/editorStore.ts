@@ -76,7 +76,7 @@ import {
   type Document,
 } from '@/model/Document';
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, isDefaultBlendIf, layerSourceSize, layerStyleDefaultParams, normalizeBlendIf, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { srgbToLinearChannel } from '@/lib/color';
@@ -1969,6 +1969,17 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   commitLayerOpacityChange: (layerId: string) => void;
   setLayerBlendMode: (layerId: string, blendMode: BlendMode, includeSelection?: boolean) => void;
   setLayerClipToBelow: (layerId: string, clipToBelow: boolean) => void;
+  /**
+   * Blend If is model-only — no pixels, no GPU resources — so a live slider drag coalesces through
+   * `coalesceKey` + `undoDocument` rather than needing its own draft state. Pass a key stable for
+   * the whole gesture and the document captured at pointer-down, and the run collapses to one
+   * history entry whose undo returns to the pre-drag state.
+   */
+  setLayerBlendIf: (
+    layerId: string,
+    blendIf: BlendIf,
+    options?: { coalesceKey?: string; undoDocument?: Document },
+  ) => void;
   setAdjustmentScope: (layerId: string, scope: AdjustmentScope) => void;
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
@@ -5043,6 +5054,41 @@ export const useEditorStore = create<EditorState>((set, get) => {
             : { ...layer, blendMode }
         ));
       });
+    },
+    setLayerBlendIf: (layerId, blendIf, options) => {
+      const next = normalizeBlendIf(blendIf);
+      runDocumentCommand(
+        'Change Blend If',
+        (document) => {
+          const layerIds = operationLayerIdsForRequestedLayer(
+            document,
+            get().selectedLayerIds,
+            layerId,
+            'property',
+          );
+          return updateLayerSet(document, layerIds, (layer) => {
+            // A fully open Blend If is the absence of the property, not a value: dropping the key
+            // keeps an untouched layer byte-identical to one that never carried it.
+            if (isDefaultBlendIf(next)) {
+              if (!layer.blendIf) {
+                return layer;
+              }
+
+              const { blendIf: _blendIf, ...rest } = layer;
+              return rest;
+            }
+
+            return { ...layer, blendIf: next };
+          });
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        options?.coalesceKey
+          ? { coalesceKey: options.coalesceKey, undoDocument: options.undoDocument }
+          : undefined,
+      );
     },
     setLayerClipToBelow: (layerId, clipToBelow) => {
       runDocumentCommand(clipToBelow ? 'Create clipping mask' : 'Release clipping mask', (document) => {

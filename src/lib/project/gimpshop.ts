@@ -8,7 +8,7 @@ import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
-import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { SelectionBounds } from '@/model/Selection';
@@ -81,11 +81,21 @@ const RICH_TEXT_PROJECT_VERSION = 3;
  * See `docs/adr/0044-paragraph-typography-project-format.md`.
  */
 const PARAGRAPH_TEXT_PROJECT_VERSION = 4;
+/**
+ * IMP48 Blend If. Claimed only by a document where some layer carries a non-default `blendIf`,
+ * for the same reason V3 and V4 are conditional: a pre-IMP48 reader enumerates layer fields and
+ * would drop the property silently, changing how the document composites with no warning.
+ *
+ * There is deliberately NO migration from V2/V3/V4 to V5. Absent means fully open, which is what
+ * every older document already means.
+ */
+const BLEND_IF_PROJECT_VERSION = 5;
 const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   LEGACY_PROJECT_VERSION,
   PROJECT_VERSION,
   RICH_TEXT_PROJECT_VERSION,
   PARAGRAPH_TEXT_PROJECT_VERSION,
+  BLEND_IF_PROJECT_VERSION,
 ]);
 const MANIFEST_PATH = 'manifest.json';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
@@ -136,7 +146,7 @@ export interface GimpshopLutAssetManifest {
 
 export interface GimpshopManifest {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION;
+  version: typeof PROJECT_VERSION | typeof LEGACY_PROJECT_VERSION | typeof RICH_TEXT_PROJECT_VERSION | typeof PARAGRAPH_TEXT_PROJECT_VERSION | typeof BLEND_IF_PROJECT_VERSION;
   savedAt: string;
   document: {
     id: string;
@@ -353,11 +363,14 @@ export async function createGimpshopArchive({
   const carriesTextRuns = document.layers.some((layer) => (layer.text?.runs?.length ?? 0) > 0);
   const carriesParagraphTypography = document.layers.some((layer) => Boolean(layer.text)
     && (textCarriesParagraphTypography(layer.text!) || textCarriesRunDecoration(layer.text!)));
+  const carriesBlendIf = document.layers.some((layer) => !isDefaultBlendIf(layer.blendIf));
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
-    version: carriesParagraphTypography
-      ? PARAGRAPH_TEXT_PROJECT_VERSION
-      : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
+    version: carriesBlendIf
+      ? BLEND_IF_PROJECT_VERSION
+      : carriesParagraphTypography
+        ? PARAGRAPH_TEXT_PROJECT_VERSION
+        : carriesTextRuns ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: new Date().toISOString(),
     document: {
       id: document.id,
@@ -581,7 +594,7 @@ function parseManifest(value: unknown): GimpshopManifest {
     // reload sends them to fix the wrong thing.
     const forward = manifest.format === PROJECT_FORMAT
       && typeof manifest.version === 'number'
-      && manifest.version > PARAGRAPH_TEXT_PROJECT_VERSION;
+      && manifest.version > BLEND_IF_PROJECT_VERSION;
 
     throw new Error(forward
       ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
@@ -609,9 +622,11 @@ function parseManifest(value: unknown): GimpshopManifest {
     // Report the version actually read, not a constant: a V3 archive must not
     // claim to be V2. V1 normalizes up to V2 because the V1→V2 difference is a
     // parse-time default the reader has already applied.
-    version: manifest.version === PARAGRAPH_TEXT_PROJECT_VERSION
-      ? PARAGRAPH_TEXT_PROJECT_VERSION
-      : manifest.version === RICH_TEXT_PROJECT_VERSION ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
+    version: manifest.version === BLEND_IF_PROJECT_VERSION
+      ? BLEND_IF_PROJECT_VERSION
+      : manifest.version === PARAGRAPH_TEXT_PROJECT_VERSION
+        ? PARAGRAPH_TEXT_PROJECT_VERSION
+        : manifest.version === RICH_TEXT_PROJECT_VERSION ? RICH_TEXT_PROJECT_VERSION : PROJECT_VERSION,
     savedAt: stringValue(manifest.savedAt, new Date().toISOString()),
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
@@ -773,6 +788,7 @@ export function parseAnnotations(value: unknown, width: number, height: number):
 function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   const record = expectRecord(value, 'layer');
   const type = parseLayerType(record.type);
+  const blendIf = parseBlendIf(record.blendIf);
   const size = parseSize(record.size);
   const sourceSize = record.sourceSize === undefined || record.sourceSize === null
     ? size
@@ -812,12 +828,32 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     vector: validateVectorContent(record.vector) ?? undefined,
     parentId: nullableString(record.parentId),
     clipToBelow: booleanValue(record.clipToBelow, false),
+    // Additive optional field with a conditional version bump (the `runs`/`paragraphs`
+    // precedent, not `quad`'s silent-additive one) because a pre-IMP48 reader would drop it and
+    // silently change compositing. Unlike `vector`, malformed stops are CANONICALIZED rather than
+    // dropped: the shader treats ascending in-range stops as a precondition, and a hand-edited
+    // archive or a foreign PSD is the expected source of disorder, not corruption.
+    ...(blendIf ? { blendIf } : {}),
     adjustmentScope: parseAdjustmentScope(record.adjustmentScope),
     collapsed: booleanValue(record.collapsed, false),
     colorLabel: parseLayerColorLabel(record.colorLabel),
     rasterAsset: nullableString(record.rasterAsset),
     maskAsset: nullableString(record.maskAsset),
   };
+}
+
+/**
+ * A persisted Blend If, canonicalized. Returns `undefined` for anything absent, malformed, or
+ * fully open, so a layer that never carried the property and one that carried an open one are the
+ * same object shape in memory.
+ */
+function parseBlendIf(value: unknown): BlendIf | undefined {
+  if (!value || typeof value !== 'object') {
+    return undefined;
+  }
+
+  const normalized = normalizeBlendIf(value as Partial<BlendIf>);
+  return isDefaultBlendIf(normalized) ? undefined : normalized;
 }
 
 export function parseProjectBlendMode(layerType: LayerType, value: unknown): BlendMode {

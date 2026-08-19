@@ -18,6 +18,7 @@ const colorLabelNames: Record<LayerColorLabel, string> = {
   gray: 'Gray',
 };
 const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, string> = {
+  'has-blend-if': 'Blend If',
   'has-effects': 'enabled effects',
   'has-mask': 'an enabled mask',
   'has-opacity': 'opacity below 100%',
@@ -25,7 +26,7 @@ const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, st
   'has-transform': 'a group transform',
 };
 
-type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
+type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendIf' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
 type LayerStatusMeta = Pick<
   Layer,
   'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'vector' | 'visible' | 'locked'

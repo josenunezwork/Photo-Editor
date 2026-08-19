@@ -70,6 +70,76 @@ async function simpleProjectArchive(): Promise<Uint8Array> {
   });
 }
 
+async function blendIfArchive(blendIf: unknown): Promise<Uint8Array> {
+  const layer = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+  return createGimpshopArchive({
+    document: createDocument({
+      height: 10,
+      layers: [{ ...layer, ...(blendIf ? { blendIf } : {}) } as typeof layer],
+      name: 'Blend If project',
+      width: 10,
+    }),
+    readLayerPixels: () => null,
+    readMaskPixels: () => null,
+    viewport: { zoom: 1, panX: 0, panY: 0 },
+  });
+}
+
+function manifestVersion(archive: Uint8Array): number {
+  const bytes = unzipSync(archive)['manifest.json'];
+  return (JSON.parse(strFromU8(bytes!)) as { version: number }).version;
+}
+
+describe('.gimpshop Blend If', () => {
+  const narrow = {
+    channel: 'blue',
+    thisLayer: { blackFull: 32, blackFade: 96, whiteFade: 255, whiteFull: 255 },
+    underlying: { blackFull: 0, blackFade: 0, whiteFade: 128, whiteFull: 192 },
+  };
+
+  it('round-trips the stops and the channel', async () => {
+    const parsed = await parseGimpshopProject(projectFile(await blendIfArchive(narrow)));
+    expect(parsed.document.layers[0]?.blendIf).toEqual(narrow);
+  });
+
+  it('claims version 5 only when a layer actually carries a non-default Blend If', async () => {
+    // The conditional-bump doctrine: a pre-IMP48 reader enumerates layer fields and would drop the
+    // property silently, changing how the document composites. A document that does not use the
+    // feature must stay readable by older builds.
+    expect(manifestVersion(await blendIfArchive(narrow))).toBe(5);
+    expect(manifestVersion(await blendIfArchive(null))).toBeLessThan(5);
+    expect(manifestVersion(await blendIfArchive({
+      channel: 'red',
+      thisLayer: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
+      underlying: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
+    }))).toBeLessThan(5);
+  });
+
+  it('drops a fully open Blend If on read instead of materializing an inert property', async () => {
+    const parsed = await parseGimpshopProject(projectFile(await blendIfArchive({
+      channel: 'gray',
+      thisLayer: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
+      underlying: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
+    })));
+    expect(parsed.document.layers[0]).not.toHaveProperty('blendIf');
+  });
+
+  it('canonicalizes a hand-edited archive rather than trusting its stop order', async () => {
+    const parsed = await parseGimpshopProject(projectFile(await blendIfArchive({
+      channel: 'gray',
+      thisLayer: { blackFull: 200, blackFade: 10, whiteFade: 250, whiteFull: 60 },
+      underlying: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
+    })));
+    expect(parsed.document.layers[0]?.blendIf?.thisLayer)
+      .toEqual({ blackFull: 10, blackFade: 60, whiteFade: 200, whiteFull: 250 });
+  });
+
+  it('still opens a pre-IMP48 archive that has no Blend If at all', async () => {
+    const parsed = await parseGimpshopProject(projectFile(await simpleProjectArchive()));
+    expect(parsed.document.layers[0]).not.toHaveProperty('blendIf');
+  });
+});
+
 describe('.gimpshop archive safety', () => {
   it('round-trips multiple layout frames and a bounded text layer through a real archive', async () => {
     const text = createRasterLayer({ id: 'text', name: 'Headline', width: 100, height: 50 });
@@ -169,7 +239,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 5; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 6; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -1629,9 +1699,10 @@ describe('rich text runs in .gimpshop archives', () => {
     expect(opened.version).toBe(3);
   });
 
-  it('refuses a version past the paragraph-typography bump with a message naming the cause and the remedy', async () => {
+  it('refuses a version past the newest bump with a message naming the cause and the remedy', async () => {
+    // Tracks the highest shipped version, which IMP48's Blend If moved from 4 to 5.
     const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
-      manifest.version = 5;
+      manifest.version = 6;
     });
 
     await expect(parseGimpshopProject(projectFile(archive)))

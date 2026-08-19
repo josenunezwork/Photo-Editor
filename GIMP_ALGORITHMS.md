@@ -422,7 +422,98 @@ and derives the alpha from `[0,1]`-clamped channels. Current stable source: GIMP
 and subtractive
 [`CLIP_TO_BACKDROP` compositor](https://gitlab.gnome.org/GNOME/gimp/-/blob/6987b3853c10517eb581deeb20572fb5f99a7086/app/operations/layer-modes/gimpoperationlayermode-composite.c#L286-335).
 
-## 1.6 Canonical GLSL `blend()` dispatcher
+## 1.6 Blend If (Photoshop "Blending Options")
+
+**Not a GIMP algorithm.** GIMP has no equivalent, so there is no upstream source to be faithful to; this section
+records the Photoshop behaviour the implementation targets and the two places it deliberately departs from it.
+
+Blend If attenuates a layer's **coverage** per pixel by tone. It never changes colour. Two four-stop bands —
+*This Layer*, testing the layer's own pixel, and *Underlying Layer*, testing the accumulated backdrop — each
+produce a factor in `[0,1]`, and the two multiply.
+
+### Stops
+
+A band is four stops `a <= b <= c <= d`, held as integers in `0..255`:
+
+| Stop | Meaning |
+| --- | --- |
+| `a` `blackFull` | fully transparent at and below |
+| `b` `blackFade` | fully opaque at and above |
+| `c` `whiteFade` | fully opaque at and below |
+| `d` `whiteFull` | fully transparent at and above |
+
+`a == b` (or `c == d`) is Photoshop's **un-split** stop: a hard cut rather than a ramp. Alt-dragging a stop in
+Photoshop is what separates the halves; this app shows both halves always, because the split state is the point of
+the control and an Alt-only affordance is unreachable from a keyboard.
+
+### The factor
+
+```
+        ⎧ 0                   v < a
+        ⎪ (v − a) / (b − a)   a ≤ v < b
+f(v) =  ⎨ 1                   b ≤ v ≤ c
+        ⎪ (d − v) / (d − c)   c < v ≤ d
+        ⎩ 0                   v > d
+
+blendIf = f_this(value(layer.rgb)) × f_under(value(base.rgb))
+```
+
+**Branch order is load-bearing.** Testing `v < a || v > d` first means reaching the `(v−a)/(b−a)` quotient already
+implies `v >= a`, so an un-split stop can never divide by a zero width — the same argument §1.5.1 makes for Color
+erase. Ascending stop order is a **render-time precondition**: `normalizeBlendIfRange` clamps and sorts once at
+every IO boundary, and the shader assumes the result.
+
+### Value space — the whole feature
+
+This app composites in **linear light**; Photoshop's stops are **gamma-encoded 0-255**. The sample is therefore
+encoded before it is compared:
+
+```glsl
+vec3 s = linear_to_srgb(clamp(linearRgb, 0.0, 1.0));   // clamp first: RGBA16F legitimately holds
+                                                       // out-of-range values from the unclamped f family,
+                                                       // and pow() of a negative is undefined
+float v = (channel == 0) ? dot(s, vec3(0.2126, 0.7152, 0.0722)) : s[channel - 1];
+```
+
+This is independent of the mode's blend space (§1.4) **and** of the Default/Legacy family — `blend_rgba` receives
+linear inputs either way, so the encode is always required. Do not route it through `uBlendSpace`.
+
+Channel 0 is **LUMA** (§0: Rec.709 weights on *encoded* input), not LUMINANCE, and emphatically not `lumY()`,
+which carries GIMP's `0.2225/0.7169/0.0606` Luma-darken/lighten weighting — a different quantity.
+
+### Where it composes
+
+The factor folds into the **same coverage term** as layer opacity, mask, and clipping-base:
+
+```
+clamp(uOpacity * mask * clipBase * blendIf, 0.0, 1.0)
+```
+
+That single placement is why all 61 blend modes honour it, including the structural modes (Dissolve, Erase, Merge,
+Split, Anti-erase, Color erase) that return early inside `blend_rgba` — each computes `layer.a * opacity` before
+returning. An implementation that instead premultiplied `layer.rgb` would be wrong for every one of them and for
+every `compositeAtop` mode.
+
+Adjustment layers do not reach `blend_rgba` at all; `adjustmentMixFragmentShader` folds the same factor into its
+own `clamp(uOpacity * clipBase * blendIf, 0, 1)`, testing the adjusted result as *This Layer*.
+
+### Fidelity caveats
+
+1. **Gray uses Rec.709 luma, not Photoshop's composite gray.** Photoshop weights roughly `0.30/0.59/0.11` on
+   gamma values. Pure red reads `0.2126` here against `~0.30` there — enough to change whether a shadow band hides
+   it. Rec.709 is chosen for in-app consistency: it is what `histogram.ts` plots, so a Gray stop tests exactly the
+   value the Histogram panel shows. Stops round-trip through PSD byte-exactly; a **saturated-colour result** can
+   differ.
+2. **One band, not five.** PSD stores a composite-gray band *and* an independent band per channel, and Photoshop
+   multiplies all of them. This model exposes one selector, so exactly one non-default band is reconstructed on
+   import and the rest are reported lossy.
+3. **On a clipping-run base, *This Layer* tests the flattened run**, not the base layer's own pixels. The property
+   is deliberately stripped from the isolated base and re-applied once when the completed run meets the real
+   backdrop — correct for *Underlying Layer*, approximate for *This Layer*.
+4. **Layer styles are not attenuated.** Photoshop applies Blend If to the layer-plus-effects unit; here the shadow,
+   glow, stroke, and overlay passes composite through their own programs and are unaffected.
+
+## 1.7 Canonical GLSL `blend()` dispatcher
 
 Inputs are **linear-light straight-alpha** RGBA. Per-mode: convert into the blend space, run `f`, composite in
 linear.
@@ -477,7 +568,7 @@ vec4 blend(vec4 base, vec4 layer, float opacity, int mode) {
 `base`/`layer`/`comp` before the mix and `srgb_to_linear` after), clamp all `comp` to `0..1`, and route Overlay to
 the Soft-light `f`. Everything else is identical.
 
-## 1.7 Fidelity caveats (Blend modes)
+## 1.8 Fidelity caveats (Blend modes)
 
 - **`safe_div` must match exactly** (`|num|<=EPSILON→0`, clamp `±1e6`) or Dodge/Burn/Divide/Vivid-light highlights
   and zeros diverge.

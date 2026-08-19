@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAdjustmentNode } from '@/engine/ops/registry';
-import { createGroupLayer, createLayerStyle, createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createLayerStyle, createRasterLayer, DEFAULT_BLEND_IF } from '@/model/Layer';
 
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 
@@ -20,6 +20,39 @@ describe('passThroughGroupEligibility', () => {
       height: 10,
       blendMode: 'normal',
     })).reason).toBe('not-pass-through');
+  });
+
+  it('isolates a pass-through group that carries Blend If', () => {
+    // A pass-through group never materializes its own composited result, and Blend If needs one to
+    // test against the backdrop. Without isolation the property would silently do nothing.
+    const group = createGroupLayer({
+      name: 'Blend If',
+      width: 10,
+      height: 10,
+      blendMode: 'pass-through',
+      blendIf: {
+        channel: 'gray',
+        thisLayer: { blackFull: 32, blackFade: 96, whiteFade: 255, whiteFull: 255 },
+        underlying: { blackFull: 0, blackFade: 0, whiteFade: 255, whiteFull: 255 },
+      },
+    });
+
+    expect(passThroughGroupEligibility(group)).toEqual({ eligible: false, reason: 'has-blend-if' });
+    expect(passThroughGroupIsolationReasons(group)).toContain('has-blend-if');
+  });
+
+  it('does not isolate for a fully open Blend If', () => {
+    // An open range is the absence of the feature. Isolating for it would cost a full offscreen
+    // pass and change how children blend, for a property that changes nothing.
+    const group = createGroupLayer({
+      name: 'Open',
+      width: 10,
+      height: 10,
+      blendMode: 'pass-through',
+      blendIf: DEFAULT_BLEND_IF,
+    });
+
+    expect(passThroughGroupEligibility(group)).toEqual({ eligible: true, reason: 'pass-through' });
   });
 
   it('keeps aggregate group modifiers on the isolated compositing path', () => {

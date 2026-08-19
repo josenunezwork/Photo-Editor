@@ -1,4 +1,12 @@
-import { createId, createRasterLayer, normalizeLayerSourceSizes, type Layer, type LayerColorLabel } from './Layer';
+import {
+  createId,
+  createRasterLayer,
+  isDefaultBlendIf,
+  normalizeLayerBlendIf,
+  normalizeLayerSourceSizes,
+  type Layer,
+  type LayerColorLabel,
+} from './Layer';
 import { normalizeLayerClipping, normalizeLayerParentage } from './LayerClipping';
 import type { Guide } from './Guide';
 import type { Annotation } from './Annotation';
@@ -58,7 +66,7 @@ export function createDocument({
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
   lutAssets = {},
 }: CreateDocumentOptions): Document {
-  const normalizedLayers = normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers))));
+  const normalizedLayers = normalizeLayerBlendIf(normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)))));
 
   return {
     id,
@@ -143,7 +151,7 @@ export function replaceLayers(
   layers: Layer[],
   activeLayerId = document.activeLayerId,
 ): Document {
-  const normalizedLayers = normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers))));
+  const normalizedLayers = normalizeLayerBlendIf(normalizeLayerQuads(normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)))));
 
   return pruneUnreferencedLutAssets(bumpRevision({
     ...document,
@@ -403,6 +411,9 @@ function layerSearchText(document: Document, layer: Layer): string {
       : 'unmasked bare',
     layer.collapsed ? 'collapsed closed' : 'expanded open',
     layer.clipToBelow ? 'clipped clipping mask clip to below clipping base' : 'unclipped independent',
+    layer.blendIf && !isDefaultBlendIf(layer.blendIf)
+      ? 'blend if blending options ' + layer.blendIf.channel
+      : '',
     layer.type === 'adjustment'
       ? layer.adjustmentScope === 'group'
         ? 'adjustment scope parent group group only'
