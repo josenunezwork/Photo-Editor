@@ -364,6 +364,28 @@ export function foldDesignCouncilLedgerV2(input: Readonly<{
   rounds: readonly DesignCouncilCritiqueRoundV2[];
 }>): DesignCouncilLedgerV2 {
   const all = input.rounds.flatMap((round) => round.entries);
+
+  // Validate before folding. V1's `synthesizeCreativeCouncilV1` rejects duplicate
+  // (round, role, candidate) votes and unscheduled roles and returns null; this
+  // port dropped every one of those checks, so two entries from one role in one
+  // round both survived `latest`, were silently deduped on the support side and
+  // double-counted on the concern side, and produced a wrong score with no
+  // signal at all. These entries are harness-authored, so a duplicate is a
+  // producer bug rather than untrusted input — it throws rather than returning a
+  // quietly wrong ledger.
+  const known = new Set(input.candidateDigests);
+  const seen = new Set<string>();
+  for (const entry of all) {
+    if (!known.has(entry.candidateDigest)) {
+      throw new TypeError('Design council ledger: an entry names a candidate the fold was not given.');
+    }
+    const key = `${entry.candidateDigest}\u0000${entry.role}\u0000${String(entry.round)}`;
+    if (seen.has(key)) {
+      throw new TypeError('Design council ledger: one role voted twice on one candidate in one round.');
+    }
+    seen.add(key);
+  }
+
   const latest = all.filter((entry) => !all.some((other) => other.candidateDigest === entry.candidateDigest
     && other.role === entry.role && other.round > entry.round));
 
@@ -375,10 +397,21 @@ export function foldDesignCouncilLedgerV2(input: Readonly<{
     const supportingRoles = [...new Set(current
       .filter((entry) => entry.request.disposition === 'support' && !stickyBlockerRoles.includes(entry.role))
       .map((entry) => entry.role))];
-    const opposingRoles = [...new Set(current
-      .filter((entry) => entry.request.disposition !== 'support')
-      .map((entry) => entry.role))];
-    const concernCount = current.filter((entry) => entry.request.disposition === 'concern').length;
+    // Sticky blockers are opposition even when the role's LATEST word is
+    // support: the blocker is what suppressed that support in the first place.
+    // Without them a role that blocked in round 1 and supported in round 2
+    // appears in neither list, and the standing reads `blocked` with nobody
+    // opposing and nobody supporting.
+    const opposingRoles = [...new Set([
+      ...current.filter((entry) => entry.request.disposition !== 'support').map((entry) => entry.role),
+      ...stickyBlockerRoles,
+    ])];
+    // Counted by distinct ROLE, like support. Counting entries here while
+    // counting roles there made `score` a difference between two different
+    // units, so one role raising two concerns outweighed two roles supporting.
+    const concernCount = [...new Set(current
+      .filter((entry) => entry.request.disposition === 'concern')
+      .map((entry) => entry.role))].length;
     return {
       blockerCount: stickyBlockerRoles.length,
       candidateDigest,
