@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CreativeStudioRoot } from "./CreativeStudioRoot";
+import { CreativeStudioRoot, buildStudioBrandPolicy } from "./CreativeStudioRoot";
 import type { CreativeStudioReviewPresentationV1 } from "@/app/creativeStudioArtifactController";
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from "@/ui/canvas/CanvasActionsContext";
 import type { CreativeStudioCanvasPublicationResultV1 } from "@/ui/canvas/creativeStudioCanvasPublication";
@@ -486,5 +486,62 @@ describe("CreativeStudioRoot", () => {
     expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:second.webp");
     view.unmount();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:second.webp");
+  });
+});
+
+/**
+ * The Brief's brand fields.
+ *
+ * `brandPolicy` was hard-coded `null` here, so no operator could express a brand
+ * and every candidate resolved through the shipped system fallback. These tests
+ * hold the two rules that make the new fields refuse rather than repair, and
+ * one that matters more than either: whatever this builds must be something the
+ * shipped parser actually admits.
+ */
+describe("Brief brand policy", () => {
+  it("is absent when the operator asked for nothing", () => {
+    expect(buildStudioBrandPolicy("", "")).toEqual({ policy: null, error: null });
+    expect(buildStudioBrandPolicy("   ", "  ")).toEqual({ policy: null, error: null });
+  });
+
+  it("builds a policy the shipped parser admits", async () => {
+    const { policy, error } = buildStudioBrandPolicy("#1A2B3C, #F0F0F2", "Sofia Pro, sans-serif");
+    expect(error).toBeNull();
+    // Hex is normalised to the lowercase the grammar requires.
+    expect(policy?.allowedColors).toEqual(["#1a2b3c", "#f0f0f2"]);
+    expect(policy?.allowedFontFamilies).toEqual(["Sofia Pro, sans-serif"]);
+    // The real gate: the controller parses this, so an unparseable draft would
+    // fail at generation time instead of here.
+    const { parseBrandPolicyV1 } = await import("@/lib/automation/studio/contracts");
+    expect(parseBrandPolicyV1(policy)).not.toBeNull();
+  });
+
+  it("reports a malformed colour instead of dropping it", () => {
+    const { policy, error } = buildStudioBrandPolicy("#1a2b3c, #12345, rebeccapurple", "");
+    expect(policy).toBeNull();
+    // Named, so the operator can see which one it means.
+    expect(error).toContain("#12345");
+    expect(error).toContain("rebeccapurple");
+  });
+
+  it("refuses a brand the layouts could not resolve", () => {
+    // The V1 grammar reads brand-primary and brand-secondary positionally, so a
+    // one-colour brand leaves the second slot unresolvable and preparation dies.
+    expect(buildStudioBrandPolicy("#1a2b3c", "").error).toContain("at least two colours");
+    // A font on its own has the same problem.
+    expect(buildStudioBrandPolicy("", "Sofia Pro").error).toContain("at least two colours");
+  });
+
+  it("refuses more colours than the grammar carries", () => {
+    const nine = Array.from({ length: 9 }, (_value, index) => `#0000${index}${index}`).join(", ");
+    expect(buildStudioBrandPolicy(nine, "").error).toContain("at most eight");
+  });
+
+  it("allows colours with no font, because the font check is optional", async () => {
+    const { policy, error } = buildStudioBrandPolicy("#1a2b3c, #f0f0f2", "");
+    expect(error).toBeNull();
+    expect(policy?.allowedFontFamilies).toEqual([]);
+    const { parseBrandPolicyV1 } = await import("@/lib/automation/studio/contracts");
+    expect(parseBrandPolicyV1(policy)).not.toBeNull();
   });
 });

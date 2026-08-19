@@ -8,7 +8,7 @@ import {
 import type { CreativeStudioReviewPresentationV1, CreativeStudioSelectedIntentV1 } from "@/app/creativeStudioArtifactController";
 import { denseList } from "@/lib/automation/core/exactData";
 import { sha256Bytes } from "@/lib/automation/core/digest";
-import type { StudioDigest, StudioReferenceRoleV1 } from "@/lib/automation/studio/contracts";
+import type { BrandPolicyV1, StudioDigest, StudioReferenceRoleV1 } from "@/lib/automation/studio/contracts";
 import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
 import { Dialog } from "@/ui/primitives";
 
@@ -45,6 +45,57 @@ const fingerprint = (objective: string, audience: string, deliverable: string, s
   objective, audience, deliverable, supportingCopy,
   references.map((item) => [item.digest, item.role, item.summary, item.width, item.height]),
 ]);
+
+/** What the Brief stage makes of the two optional brand fields. */
+interface StudioBrandDraftV1 {
+  readonly policy: BrandPolicyV1 | null;
+  readonly error: string | null;
+}
+
+/**
+ * Build a brand policy from what the operator typed, or refuse with a reason.
+ *
+ * The Brief used to hard-code `brandPolicy: null`, so every candidate resolved
+ * its brand tokens through the shipped system fallback and no operator could
+ * express a brand at all. That also left the evidence pack's font check with
+ * nothing to measure against.
+ *
+ * Two rules here are refusals rather than repairs, which is this program's
+ * standing discipline:
+ *
+ * - A colour that is not six-digit hex is REPORTED, not dropped. Silently
+ *   discarding "#12345" would hand back a brand the operator did not describe.
+ * - A brand must carry at least two colours. The V1 grammar addresses them as
+ *   `brand-primary` and `brand-secondary` and reads them positionally, so a
+ *   one-colour brand leaves the second slot unresolvable and candidate
+ *   preparation fails. Saying so up front beats a generation that dies later.
+ */
+export function buildStudioBrandPolicy(colorsRaw: string, fontRaw: string): StudioBrandDraftV1 {
+  const colors = colorsRaw.split(",").map((value) => value.trim().toLowerCase()).filter((value) => value.length > 0);
+  const font = fontRaw.trim();
+  if (colors.length === 0 && font.length === 0) return { policy: null, error: null };
+
+  const malformed = colors.filter((value) => !/^#[0-9a-f]{6}$/u.test(value));
+  if (malformed.length > 0) {
+    return { policy: null, error: `Brand colours must be six-digit hex, like #1a2b3c. Not recognised: ${malformed.join(", ")}` };
+  }
+  if (colors.length < 2) {
+    return { policy: null, error: "A brand needs at least two colours: the layouts address a primary and a secondary." };
+  }
+  if (colors.length > 8) return { policy: null, error: "A brand carries at most eight colours." };
+  if (font.length > 256) return { policy: null, error: "A font family name is at most 256 characters." };
+
+  return {
+    policy: {
+      version: "creative-studio-v1", kind: "brand-policy",
+      summary: "Brand supplied in the Brief",
+      allowedColors: colors,
+      allowedFontFamilies: font.length > 0 ? [font] : [],
+      rules: [],
+    },
+    error: null,
+  };
+}
 
 function focusableDescendants(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(isActuallyVisibleFocusable);
@@ -96,6 +147,8 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   const [audience, setAudience] = useState("");
   const [deliverable, setDeliverable] = useState("");
   const [supportingCopy, setSupportingCopy] = useState("");
+  const [brandColors, setBrandColors] = useState("");
+  const [brandFont, setBrandFont] = useState("");
   const [references, setReferences] = useState<Reference[]>([]);
   const [artifactReview, setArtifactReview] = useState<CreativeStudioReviewPresentationV1 | null>(null);
   const [selectedCandidateDigest, setSelectedCandidateDigest] = useState<StudioDigest | null>(null);
@@ -130,7 +183,9 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
   const inputFingerprint = fingerprint(objective, audience, deliverable, supportingCopy, references);
   const selectedCandidate = artifactReview?.candidates.find((candidate) => candidate.candidateDigest === selectedCandidateDigest) ?? null;
   const approved = approvedCandidateDigest !== null && approvedCandidateDigest === selectedCandidateDigest;
-  const briefReady = [objective, audience, deliverable, supportingCopy].every((value) => value.trim().length > 0);
+  const brand = buildStudioBrandPolicy(brandColors, brandFont);
+  const briefReady = [objective, audience, deliverable, supportingCopy].every((value) => value.trim().length > 0)
+    && brand.error === null;
   const canContinue = stage === "brief" ? briefReady
     : stage === "references" ? !referenceAdmissionPending
     : stage === "directions" ? selectedCandidate !== null && presentedPreviews.has(selectedCandidate.candidateDigest)
@@ -239,7 +294,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
         objective: objective.trim(), audience: audience.trim(), deliverable: deliverable.trim(),
         hierarchy: [supportingCopy.trim()], requiredCopy: [supportingCopy.trim()], constraints: [], acceptanceCriteria: [],
       },
-      brandPolicy: null,
+      brandPolicy: brand.policy,
       references: {
         version: "creative-studio-v1", kind: "reference-board",
         references: references.map(({ digest, role, summary, width, height }) => ({ digest, role, summary, width, height })),
@@ -401,6 +456,10 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     <label className="text-[13px] text-secondary">Audience <span className="text-muted">Required</span><input aria-required="true" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setAudience(event.target.value)} placeholder="Who should this reach?" required value={audience} /></label>
     <label className="text-[13px] text-secondary">Deliverable <span className="text-muted">Required</span><input aria-required="true" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setDeliverable(event.target.value)} placeholder="What should be created?" required value={deliverable} /></label>
     <label className="text-[13px] text-secondary sm:col-span-2">Supporting Copy <span className="text-muted">Required</span><input aria-required="true" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setSupportingCopy(event.target.value)} placeholder="Exact supporting copy for the design" required value={supportingCopy} /></label>
+    <label className="text-[13px] text-secondary">Brand Colours <span className="text-muted">Optional</span><input aria-describedby="creative-studio-brand-help" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setBrandColors(event.target.value)} placeholder="#1a2b3c, #f0f0f2" value={brandColors} /></label>
+    <label className="text-[13px] text-secondary">Brand Font Family <span className="text-muted">Optional</span><input aria-describedby="creative-studio-brand-help" className="focus-ring mt-2 min-h-11 w-full rounded border border-control bg-input px-3 text-primary" maxLength={256} onChange={(event) => setBrandFont(event.target.value)} placeholder="Sofia Pro, sans-serif" value={brandFont} /></label>
+    <p className="text-[12px] text-secondary sm:col-span-2" id="creative-studio-brand-help">Leave both blank to use the reviewed system palette and type. A brand needs at least two colours, because the layouts address a primary and a secondary. Everything stays on this device.</p>
+    {brand.error ? <p className="text-[12px] text-danger sm:col-span-2" role="alert">{brand.error}</p> : null}
     <p className="text-[12px] text-secondary sm:col-span-2" id="creative-studio-brief-requirements">Complete all four required Brief fields to continue to local preview generation.</p>
   </div>;
   else if (stage === "references") body = <References onAdmissionChange={setReferenceAdmissionPending} references={references} setReferences={setReferences} onReview={(reference, trigger) => { reviewTriggerRef.current = trigger; setReview(reference); }} />;
