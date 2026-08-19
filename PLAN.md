@@ -8080,3 +8080,88 @@ four lanes is still inert by design.
 
 **Still inert:** nothing in the UI imports the V2 grammar, the compiler, the evaluators, the brand
 store or the Anthropic transport. Wiring is DT2 (council), DT6 (substrate), DT7 (delivery).
+
+### DT2, DT6a, DT6b, DT7, DT8 — wave two 🔵 (2026-08-18)
+
+Five lanes built in parallel worktrees. **The process failed twice and the recovery is the
+story**: the orchestrating workflow lost all five agents to transient API errors after ~55
+minutes, and a later fleet crashed the host machine twice. In both cases the worktrees survived
+with their work intact, so each lane was RESUMED from disk rather than restarted — recorded in
+`memory/workflow-agent-crash-recovery.md` because re-running would have orphaned the work and paid
+the cost twice. The final integration was done serially, by hand, for the same reason.
+
+| Lane | Branch | Landed |
+|---|---|---|
+| DT2 real council | `dt2-real-council` | 6 modules, 5 test files, ~4,100 lines |
+| DT6a typography | `dt6a-typography` | paragraph model, named styles, run controls, ADR 0044 |
+| DT6b vector | `dt6b-vector` | linear-light gradients, stroke align/cap/join/dash, radius, star |
+| DT7 delivery | `dt7-delivery-matrix` | 29 files, deliverable catalogue, declared reflow, manifest, ADR 0043 |
+| DT8 quality lab | `dt8-quality-lab` | 32-case corpus, scorecard, regression gate, blind-review apparatus |
+
+**Verified on the merged tree:** `tsc` clean · Vitest **10,380 passed / 3 skipped across 805
+files** (+421 since wave one) · `docs:check` (87 Markdown files) · `agent:parity:check` (416
+decisions) · `ui:contract:check` · production build · **bundle green**: entry 293.93/340, boot
+**513.71/520**, install-precached 1098.70/1115, Agent on-demand 271.92/300, non-Agent on-demand
+213.35/220 kB gzip. No fence was touched.
+
+**Two collisions only the merge could catch**, both recorded because each lane was green alone:
+1. **ADR number collision.** DT6a and DT7 independently created ADR 0043. DT7 committed first, so
+   DT6a renumbered to 0044 — the same failure the Creative Studio program already hit once with a
+   duplicate 0037.
+2. **`ResolvedRunStyle` break.** DT6a added four run-scoped fields; DT8's lab rasterizer test
+   constructs that type as a literal and stopped compiling. Fixed in `08dbb53`.
+
+**Boot budget:** DT6b and DT6a each spent from the same 9.42 kB of boot headroom independently.
+They proved additive and fit, but the margin is now **6.29 kB** and the next lane touching the
+eager editor path must measure before assuming room.
+
+#### Adversarial verification — 17 defects found, 5 fixed, 12 OPEN
+
+Four lanes were put through independent falsification. **The findings are recorded here as open
+work rather than quietly carried**, because every one of them is the shape this program exists to
+delete: a number that reports success about something visibly broken.
+
+**DT6b — verifier reproduced every gate number exactly and confirmed the core claims by mutation**
+(it recomputed both asserted gradient pixel rows by hand, reverted the linear conversion to prove
+the test falsifies, and broke 7 parity tests by injecting one materialized default). No blockers.
+Open: a dashed stroke with a non-butt cap under inside/outside alignment paints dashes **25% too
+long** because the doubled-width construction makes canvas extend each cap by `w` not `w/2`, and
+the one test covering it asserts only that arguments reached the context; a closed self-intersecting
+path measures zero area so alignment silently degrades to centred; a missing React dep; a
+full-document scratch canvas allocated per outside-aligned stroke; `starInnerRatio` repairs instead
+of refusing and is unreachable dead surface. Two overstatements to correct: "pixel-asserted" is
+really "asserted against a modelled canvas", and "at 45° the axis lands on the box corners" holds
+only for a square box.
+
+**DT7 — 27 mutation probes; reflow-declared-never-inferred, no new authority, determinism, PDF
+geometry, colour honesty and the catalogue all survived.** Open, and both are honesty defects:
+(a) the lane's **headline claim is unpinned** — setting `findingsFail = false` leaves all 148 tests
+green, and one deliverable in its own matrix is failing *only* because of a DT3 finding, so under
+that mutation it prints `[passing]`; (b) a **refused deliverable is recorded without its reason** —
+the outcome carries `code` and `elementId`, the manifest entry has nowhere to put them, so one
+refusal reads with no cause at all in the artifact whose docblock calls it "a RECORD, not a
+certificate". Also: `media-fit` cannot fail on anything it is asked about; no test ever fires a
+`dropAt` through the real plan builder; the spec's required e2e is absent and ADR 0043 does not
+record that.
+
+**DT2 — 7 defects, one serious.** `previewDisposition: 'attached'` is documented as "whether the
+reviewer saw pixels" and the prompt **tells the model the image is attached**, but DT2 implements
+no image egress at all — if egress were completely broken the field would still read `attached`.
+Also: a dead socket is reported as a bad-reply refusal (DT2's own board module gets this right and
+says why; the critique path does not); `foldDesignCouncilLedgerV2` mixes a distinct-role count with
+an entry count and dropped every validation the V1 fold performs; `seesFindings` is a hard-coded
+`true` nothing reads; `too-many-items` is reachable at exactly one input length; the duplicate-role
+board check is untested (its test passes for a different reason); a round that spent nothing is
+reported as `budget-exhausted` and one invalid round locks the council out permanently.
+
+**DT8 self-audit found and FIXED four defects in inherited work** before committing: a literal NUL
+byte made `labBlindReview.ts` a binary file that `grep` silently skipped; a test recorded
+`bytes.byteLength` instead of bytes, so it would have passed if every sheet were the same image;
+the ink guard counted pixels *visited* rather than *painted*, so a fully transparent run would have
+reported thousands of ink pixels. It also diagnosed `small-size-legibility` at 0.00% as an artifact
+of the lab's coverage-bar rasterizer rather than of the designs, left DT3 untouched, and made the
+scorecard print the method caveat beside the number.
+
+**Standing state:** every wave-two lane is inert — nothing in the UI imports the council, the
+delivery matrix, the lab, or the V2 compiler. The program still does not claim designer quality,
+and DT8 ships the apparatus that could one day earn it, not the claim.
