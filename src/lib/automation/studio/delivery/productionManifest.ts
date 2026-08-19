@@ -57,7 +57,9 @@ import {
   type DeliverableIntentV1,
   type DeliverableMediumV1,
 } from './deliverableCatalogue';
-import type { DeliveryFlagIdV1, DeliveryPlanEntryV1, DeliveryPlanV1 } from './deliveryPlan';
+import type {
+  DeliverableRefusalCodeV1, DeliveryFlagIdV1, DeliveryPlanEntryV1, DeliveryPlanV1,
+} from './deliveryPlan';
 
 export const DELIVERY_MANIFEST_V1 = 'delivery-manifest-v1' as const;
 
@@ -159,6 +161,18 @@ export interface DeliveryManifestEntryV1 {
   readonly flags: readonly DeliveryFlagIdV1[];
   readonly droppedElementIds: readonly string[];
   readonly undeclaredElementIds: readonly string[];
+  /**
+   * Why this deliverable was never produced, and which element caused it.
+   * Non-null exactly when `status === 'refused'`.
+   *
+   * The plan already knows both — `DeliverableOutcomeV1`'s refused arm carries
+   * `code` and `elementId` — and the manifest used to drop them on the floor,
+   * so a refused row read as `[refused] … findings=not-measured` with no cause
+   * at all. Two refusals in one package, one legible and one mute, in the
+   * artifact this module's own header calls a record rather than a certificate.
+   */
+  readonly refusalCode: DeliverableRefusalCodeV1 | null;
+  readonly refusalElementId: string | null;
   readonly status: DeliveryStatusV1;
 }
 
@@ -393,6 +407,8 @@ export function buildDeliveryManifestV1(input: Readonly<{
       flags: entry.outcome.kind === 'planned' ? entry.outcome.flags : Object.freeze([]),
       droppedElementIds: entry.outcome.kind === 'planned' ? entry.outcome.droppedElementIds : Object.freeze([]),
       undeclaredElementIds: entry.outcome.kind === 'planned' ? entry.outcome.undeclaredElementIds : Object.freeze([]),
+      refusalCode: entry.outcome.kind === 'refused' ? entry.outcome.code : null,
+      refusalElementId: entry.outcome.kind === 'refused' ? entry.outcome.elementId : null,
       status: statusFor(evaluation, checks, planned),
     }));
   }
@@ -434,8 +450,16 @@ export function describeDeliveryManifestV1(manifest: DeliveryManifestV1): readon
     const failedChecks = entry.classChecks
       .filter((check) => severeEnoughToFail(check.severity))
       .map((check) => `${check.check}:${check.severity}=${check.observedBp.toString()}`);
+    // A refused row must say WHY. Without this it reads `[refused] … findings=
+    // not-measured` and stops — the reader learns that nothing was measured but
+    // never that the design was, say, over the byte budget at this size and
+    // which element pushed it there.
+    const refusal = entry.refusalCode === null
+      ? ''
+      : ` refused=${entry.refusalCode}`
+        + (entry.refusalElementId === null ? '' : ` element=${entry.refusalElementId}`);
     lines.push(
-      `${entry.classId} [${entry.status}] ${size} ${entry.format} ${measured}`
+      `${entry.classId} [${entry.status}] ${size} ${entry.format} ${measured}${refusal}`
       + (failedChecks.length > 0 ? ` class-checks-failing=${failedChecks.join(',')}` : '')
       + (entry.flags.length > 0 ? ` flags=${entry.flags.join(',')}` : ''),
     );

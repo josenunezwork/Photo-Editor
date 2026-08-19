@@ -187,6 +187,29 @@ describe('production manifest', () => {
     // A refused deliverable has no design to identify, and says so.
     expect(poster.specDigest).toBeNull();
     expect(poster.resolutionDigest).toBeNull();
+
+    // ...but it DOES have a cause, and the record must carry it. Dropping the
+    // plan's `code`/`elementId` left a refused row saying only that nothing was
+    // measured — a mute entry beside legible ones, in a record whose whole
+    // purpose is to be read.
+    expect(poster.refusalCode).not.toBeNull();
+    expect(poster.status).toBe('refused');
+    const line = describeDeliveryManifestV1(record)[0]!;
+    expect(line).toContain('[refused]');
+    expect(line).toContain(`refused=${poster.refusalCode!}`);
+  });
+
+  it('leaves the refusal fields null for a deliverable that was produced', async () => {
+    const built = await planFor(cleanSpecV2(), ['social-square']);
+    const record = buildDeliveryManifestV1({
+      plan: built, format: 'pdf', evidenceDigest: EVIDENCE_DIGEST, kit: FIXTURE_BRAND_KIT_V2,
+      renders: honestRenders(built) as never,
+    });
+    const entry = entryFor(record, 'social-square');
+    expect(entry.status).not.toBe('refused');
+    expect(entry.refusalCode).toBeNull();
+    expect(entry.refusalElementId).toBeNull();
+    expect(describeDeliveryManifestV1(record)[0]).not.toContain('refused=');
   });
 
   it('reports a deliverable that fails its own class check as failing, not as delivered', async () => {
@@ -374,5 +397,46 @@ describe('production manifest', () => {
     expect(line).toContain('[failing]');
     expect(line).toContain('class-checks-failing=');
     expect(line).toContain('body-type-size:');
+  });
+});
+
+/**
+ * The manifest's headline claim, pinned where nothing else can satisfy it.
+ *
+ * `statusFor` fails a deliverable for either of two independent reasons: a DT7
+ * class check, or a DT3 finding. The acceptance matrix's specs all trip a
+ * safe-area class check, so every assertion there is satisfied by the class
+ * half alone — an adversarial pass proved it by replacing `findingsFail` with
+ * `false` and leaving all 148 tests green while a poster silently flipped to
+ * `[passing]`.
+ *
+ * `cleanSpecV2` is the fixture that can tell the two apart: one block well
+ * inside the page, so every class check passes and the ONLY thing that can
+ * fail it is what the evaluators measured.
+ */
+describe('a deliverable fails on measured findings alone', () => {
+  it('is failing when every class check passes and DT3 is severe', async () => {
+    const built = await planFor(cleanSpecV2(), ['social-square']);
+    const record = buildDeliveryManifestV1({
+      plan: built, format: 'pdf', evidenceDigest: EVIDENCE_DIGEST, kit: FIXTURE_BRAND_KIT_V2,
+      renders: honestRenders(built) as never,
+    });
+    const entry = entryFor(record, 'social-square');
+
+    // The class half is silent: nothing here can account for a failure.
+    expect(entry.classChecks.length).toBeGreaterThan(0);
+    expect(entry.classChecks.filter((check) => check.severity === 'concern' || check.severity === 'blocker'))
+      .toHaveLength(0);
+
+    // The evaluator half is not.
+    expect(entry.evaluation.kind).toBe('measured');
+    if (entry.evaluation.kind !== 'measured') throw new Error('expected a measured evaluation');
+    expect(['concern', 'blocker']).toContain(entry.evaluation.summary.worstSeverity);
+
+    // So the verdict has exactly one possible source, and the manifest says it.
+    expect(entry.status).toBe('failing');
+    expect(record.failingCount).toBe(1);
+    expect(record.passingCount).toBe(0);
+    expect(describeDeliveryManifestV1(record)[0]).toContain('[failing]');
   });
 });
