@@ -1198,10 +1198,16 @@ warping never resample the stored pixels, and adjustments are already live, edit
 Smart Object in this editor is the **contract** — a promise that the placed pixels stay the placed
 pixels — rather than a wrapper you need in order to work non-destructively.
 
-Not implemented: editing a Smart Object's contents as their own separate layer stack. A PSD's smart
-objects import with the marker set and Photoshop's rendered preview as their pixels; their embedded
-source is stored as a PSB, which this editor does not read. See
-[ADR 0045](adr/0045-smart-objects.md).
+**Edit Contents** opens the Smart Object's pixels as their own document tab, where you get the whole
+editor — layers, adjustments, every tool. **Commit Contents** flattens that tab back into the Smart
+Object and closes it, as a single undo step on the parent document. The contents must still be the
+same size when you commit; resize them back first if you changed the canvas.
+
+Two limits worth knowing. The contents are the layer's own pixels, so the layers you add while
+editing are flattened on commit rather than kept — reopening Edit Contents gives you the committed
+result, not the stack you built. And a PSD's smart objects import with the marker set and
+Photoshop's rendered preview as their pixels; their embedded source is stored as a PSB, which this
+editor does not read. See [ADR 0045](adr/0045-smart-objects.md).
 
 ### Replace Contents
 

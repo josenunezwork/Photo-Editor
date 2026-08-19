@@ -34,10 +34,27 @@ export interface DocumentTabSummary {
   memoryBytes: number;
 }
 
+/**
+ * Present while a tab is editing the contents of a Smart Object that lives in ANOTHER tab.
+ *
+ * The link is stored on the child rather than the parent because the child is the thing that has to
+ * know where to commit back to, and because a parent may be closed while the child is open — at
+ * which point the commit has to refuse rather than write into whatever tab took its place. Every
+ * field here is therefore an identity to re-verify at commit time, not a live reference.
+ */
+export interface SmartObjectContentsEdit {
+  readonly parentTabId: string;
+  /** Re-checked at commit: a tab id alone would not catch the parent being replaced. */
+  readonly parentDocumentId: string;
+  readonly layerId: string;
+  readonly layerName: string;
+}
+
 export interface DocumentTabSession extends DocumentTabSummary {
   session: EditorDocumentSession | null;
   /** The proven destination for the exact saved object; absent means no savepoint. */
   saveDestination?: DocumentSaveDestination;
+  smartObjectEdit?: SmartObjectContentsEdit;
 }
 
 export function createEmptyDocumentTab(id: string, title = 'No document'): DocumentTabSession {
