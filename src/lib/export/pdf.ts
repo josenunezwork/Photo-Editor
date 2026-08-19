@@ -2,6 +2,12 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { PixelBuffer } from './encode';
 import type { NormalizedExportMetadata } from './metadata';
+import {
+  pdfBoxEntryV1,
+  pdfCropMarkOperatorsV1,
+  pdfRealV1,
+  type PdfProductionGeometryV1,
+} from './pdfProduction';
 import { DEFAULT_EXPORT_DPI, normalizeImageDpi } from './resolution';
 
 export interface PdfJpegImage {
@@ -32,6 +38,16 @@ export interface EncodePdfOptions {
   metadata?: NormalizedExportMetadata | null;
   /** Authoring density in dots per inch, which fixes the page size. Defaults to 72. */
   resolution?: number;
+  /**
+   * Production page geometry: bleed / trim / art boxes and crop marks (DT7).
+   *
+   * Absent (the default) leaves this writer byte-for-byte as it was — one
+   * `/MediaBox` the size of the image. Present, the page grows by the crop-mark
+   * margin, the artwork is offset into it, and the boxes state where the page is
+   * cut. It carries its own density and pixel size, so `resolution` is ignored
+   * while it is present rather than being a second, disagreeing source.
+   */
+  production?: PdfProductionGeometryV1 | null;
 }
 
 interface PdfStream {
@@ -224,18 +240,43 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
     ? '[/ICCBased ' + profileObjectNumber.toString() + ' 0 R]'
     : '/DeviceRGB';
   const pageGroup = softMaskStream ? ' /Group << /S /Transparency /CS ' + colorSpace + ' >>' : '';
-  // Points per pixel: the image XObject always fills the page, so the page box
-  // and the content matrix carry the density and the samples stay untouched.
+  const production = options.production ?? null;
+  // A geometry measured against a different render would put the trim line
+  // somewhere nobody chose, and the resulting PDF would look entirely normal.
+  if (production && (production.mediaWidthPx !== width || production.mediaHeightPx !== height)) {
+    throw new Error('PDF production geometry does not match the image dimensions.');
+  }
+  // Points per pixel: the image XObject always fills the artwork rectangle, so
+  // the page boxes and the content matrix carry the density and the samples stay
+  // untouched.
   const pointsPerPixel = 72 / (normalizeImageDpi(options.resolution) ?? DEFAULT_EXPORT_DPI);
-  const pageWidth = pdfNumber(width * pointsPerPixel);
-  const pageHeight = pdfNumber(height * pointsPerPixel);
+  const pageWidth = pdfNumber(production ? production.artworkWidthPt : width * pointsPerPixel);
+  const pageHeight = pdfNumber(production ? production.artworkHeightPt : height * pointsPerPixel);
+  const offsetX = production ? production.artworkOffsetPt[0] : 0;
+  const offsetY = production ? production.artworkOffsetPt[1] : 0;
+  const cropMarks = production ? pdfCropMarkOperatorsV1(production) : '';
   const content = ascii(
     'q\n'
       + pageWidth
       + ' 0 0 '
       + pageHeight
-      + ' 0 0 cm\n/Im0 Do\nQ\n',
+      // Through `pdfRealV1`, not a bare `toString`: it clamps to four decimals
+      // and refuses exponent form. `pdfNumber` is the wrong guard here — it
+      // validates a page DIMENSION and rejects zero, and this offset is exactly
+      // zero on every page that has no crop-mark margin.
+      + ' '
+      + pdfRealV1(offsetX)
+      + ' '
+      + pdfRealV1(offsetY)
+      + ' cm\n/Im0 Do\nQ\n'
+      + (cropMarks ? cropMarks + '\n' : ''),
   );
+  const pageBoxes = production
+    ? pdfBoxEntryV1('MediaBox', production.mediaBox)
+      + ' ' + pdfBoxEntryV1('BleedBox', production.bleedBox)
+      + ' ' + pdfBoxEntryV1('TrimBox', production.trimBox)
+      + ' ' + pdfBoxEntryV1('ArtBox', production.artBox)
+    : '/MediaBox [0 0 ' + pageWidth + ' ' + pageHeight + ']';
   const imageDictionary = '/Type /XObject /Subtype /Image'
     + ' /Width ' + width.toString()
     + ' /Height ' + height.toString()
@@ -247,11 +288,9 @@ export async function encodePdf(image: PdfImage, options: EncodePdfOptions = {})
     indirectObject(1, [ascii('<< /Type /Catalog /Pages 2 0 R >>')]),
     indirectObject(2, [ascii('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')]),
     indirectObject(3, [ascii(
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '
-        + pageWidth
-        + ' '
-        + pageHeight
-        + '] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R'
+      '<< /Type /Page /Parent 2 0 R '
+        + pageBoxes
+        + ' /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R'
         + pageGroup
         + ' >>',
     )]),
