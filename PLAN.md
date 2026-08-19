@@ -8437,3 +8437,32 @@ session-restore path, which `quickMaskActive` skips and therefore leaks across a
 **Verified.** All gates green. In a browser, red/green/blue bands under the Red channel render
 white/black/black — the raw component, not a luma — the layer thumbnail keeps full colour, and
 restoring the composite eyeballs returns the canvas to colour with Red still the paint target.
+
+## IMP52 — Smart Objects (opened 2026-08-19) 🔵
+
+Fifth and last of the Photoshop-parity program. Owner authorized "build it all, raise the budget".
+ADR: [0045](docs/adr/0045-smart-objects.md). Spec staging follows the ADR's three stages.
+
+**The scoping finding, which changes the milestone.** The obvious reading of "no Smart Objects" is
+"this editor transforms destructively". That is false here, and checking it first was worth more than
+any amount of implementation planning:
+
+| Photoshop reaches for a Smart Object to get… | Already true here? |
+| --- | --- |
+| Transform without degrading pixels | **Yes.** `sourceSize` is the texture; `size` is the *display* size. `resetLayerTransform` restores one from the other without touching the texture, and `commitDocumentChange('Free transform', …)` is model-only. Scale to 10% and back and the pixels are pristine |
+| Filters that stay editable | **Yes.** `effects: AdjustmentNode[]` per layer, each with a permanent Fade |
+| Warp / perspective without baking | **Yes.** `Layer.quad`, ADR 0012 |
+| Knowing where placed art came from | **Partly.** `RasterSourceProvenance` already records name, type, byte size, modified time, and a fingerprint |
+
+So the genuinely missing capabilities are **Replace Contents**, **Edit Contents** (a source that is a
+whole layer stack — the only part that makes the model recursive), and a **destructive-edit guard**.
+Two of the four stages originally planned turned out to be redundant with what already ships.
+
+This matters beyond scheduling: the capability matrix must **not** claim Smart Objects add
+non-destructive transform here, because they do not, and a Photoshop user converting layers for a
+benefit they already have would be misled by the claim.
+
+**Stages:** A — Replace Contents (no nesting). B — smart-object identity and the destructive-edit
+guard. C — Edit Contents, where the recursion, not the editing, is the risk: a `Document` inside a
+`Layer` is seen by `createDocument`, `replaceLayers`, the normalizer chain, the `.gimpshop` writer
+and parser, recovery metadata, and byte admission.
