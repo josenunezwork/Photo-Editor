@@ -155,7 +155,11 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = text.color;
   ctx.textBaseline = 'top';
-  ctx.textAlign = text.align;
+  // The frozen fixture predates DT6a's `justify`, and nothing in the legacy
+  // corpus can carry it (no build that wrote those documents could produce the
+  // value). Narrowing here keeps the fixture compiling against the widened
+  // model type without changing a single pixel it renders.
+  ctx.textAlign = text.align === 'justify' ? 'left' : text.align;
   const weightValue = typeof text.fontWeight === 'number' && Number.isFinite(text.fontWeight)
     ? Math.min(1000, Math.max(1, text.fontWeight))
     : text.bold ? 700 : 400;

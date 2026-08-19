@@ -1,4 +1,4 @@
-import type { TextContent } from '@/model/Layer';
+import { parseTextAlign, type TextContent } from '@/model/Layer';
 
 import { DEFAULT_TEXT_FONT_FAMILY, TEXT_FONT_OPTIONS } from './textOptions';
 
@@ -278,7 +278,7 @@ export function textStylePatchMatchesToolOptions(
 const CUSTOM_TEXT_STYLE_PRESETS_KEY = 'gimpshop:customTextStylePresets';
 
 function isTextAlign(value: unknown): value is TextContent['align'] {
-  return value === 'left' || value === 'center' || value === 'right';
+  return parseTextAlign(value) !== undefined;
 }
 
 function parseTextStylePatch(value: unknown): TextStylePatch | null {

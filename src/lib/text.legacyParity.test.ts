@@ -94,10 +94,15 @@ describe('pre-CS3a layout parity for run-free documents', () => {
       const legacy = legacyResolveTextLayout(entry.text, legacyMeasurer.measure, legacyMeasurer.legacySetFontSize);
       const measurer = createMeasurer(entry.text.fontSize);
       // `resolveTextLayout` is gone; the same object is this one minus the two
-      // keys CS3a added.
-      const { editingLines: _editingLines, uniform: _uniform, ...next } = resolveTextEditingLayout(entry.text, measurer.measure, measurer.applyStyle);
+      // keys CS3a added and the one DT6a added.
+      const { editingLines: _editingLines, uniform: _uniform, legacy: takesLegacyPaint, ...next } = resolveTextEditingLayout(entry.text, measurer.measure, measurer.applyStyle);
 
       expect(next).toEqual(legacy);
+      // Not a formality: `legacy` is what routes this document to the
+      // single-`fillText` paint path the fixture above is frozen from. If DT6a
+      // ever flipped it false for a pre-DT6a document, the numbers here would
+      // still match while the pixels moved by an eighth of an em.
+      expect(takesLegacyPaint).toBe(true);
     });
 
     it('breaks and caret-indexes "' + entry.name + '" exactly as the pre-CS3a build did', () => {
