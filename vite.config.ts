@@ -338,6 +338,29 @@ export default defineConfig(({ command }) => {
             || id.endsWith('/src/lib/imagePyramid.ts')
           ) return 'whole-layer-pixel-ops';
           if (id.endsWith('/src/ui/projects/CullMode.tsx')) return 'cull-mode';
+          // Designer Team DT7. The delivery matrix is explicit first-use work
+          // reached only after a person has chosen a direction, and it pulls the
+          // V2 compiler and the evaluator registry behind it. DT0 reserved
+          // `design-delivery` for exactly this; naming the modules exact-path
+          // (the same discipline as the Creative Studio roots above) means the
+          // day a UI surface imports them the bytes land in the reserved root
+          // instead of silently minting an install-precached `assets/` chunk.
+          if (
+            id.endsWith('/src/lib/automation/studio/delivery/index.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/deliverableCatalogue.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/reflowSpecV2.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/reflowV2.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/deliveryPlan.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/productionManifest.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/deliveryPublication.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/deliveryExport.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/svgHandoff.ts')
+            || id.endsWith('/src/lib/automation/studio/delivery/tokensHandoff.ts')
+          ) return 'design-delivery';
+          // `src/lib/export/pdfProduction.ts` deliberately stays OUT of that
+          // list: `pdf.ts` imports it statically, so naming it here would make
+          // the ordinary PDF export path reach into a boot-forbidden on-demand
+          // root. It is ~2 kB of pure geometry and belongs with the writers.
           // Creative Studio is explicit first-use work. Keep both reviewed
           // roots exact: future similarly named modules remain install-cached
           // until their source and authority boundary is reviewed.
