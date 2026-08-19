@@ -82,3 +82,57 @@ editable tabs and one manifest, source document untouched.
 The program's original vertical slice, finally reachable: brief in → three distinct directions →
 one refined → delivered as a poster plus two social adaptations, all editable documents, with a
 manifest that reports each one's measured findings honestly.
+
+---
+
+## Implementation record (2026-08-18)
+
+Shipped as `src/lib/automation/studio/delivery/**` plus `src/lib/export/pdfProduction.ts` and an
+additive `production` option on `encodePdf`. ADR 0043 records the decisions. Where the plan above
+had to be sharpened, it is written down here rather than left as a difference nobody stated.
+
+### The 2048 px ceiling is real, and is reported rather than hidden
+
+`STUDIO_PREPARATION_LIMITS_V1` caps a prepared canvas at 2048 px per edge and 4.19 Mpx. An A2
+poster at 300 dpi is 5031 × 7086 px, so **no print-production density is producible in this
+build**. Rather than quietly downscaling and still calling it "A2 300 dpi" in a manifest, the
+catalogue carries both: the production classes, reported as over the limit with the exact overage,
+and proof classes at the density that does fit (A2 at 85 dpi, A3 at 120, US Tabloid at 118, A5 at
+200). Widening the limit is a safety decision and is recorded as deferred.
+
+### Reflow is a digest-pinned sidecar, not a grammar field
+
+The spec says reflow behaviour is "authored in the spec". It is authored in `DesignReflowSpecV2`,
+a separate record pinned to one specification by digest, because adding an optional field to
+`DesignCandidateSpecV2` obliges every reader to admit it with a parity test and five of those
+readers belong to other lanes. Folding it into V2 is the stated deferred alternative.
+
+### Frames scale by the contain ratio; the type divergence is measured
+
+The first implementation scaled frames by the canvas **min-edge** ratio, on the reasoning that
+type is sized off the min edge so boxes and copy should move together. Its own tests refused it:
+a portrait poster taken to a landscape canvas pushed every full-bleed element off the page, so
+"proportional" was a refusal in the common case. Frames now scale by the **contain ratio**
+`min(Wt/Ws, Ht/Hs)`, which is the unique scale at which the whole source page still fits, so no
+anchor ever needs a clamp.
+
+Type still scales by the min-edge ratio, because V2 pins `sizePm` there and rescaling the type
+scale would be inventing one. The two therefore diverge on an aspect change — 800×1000 → 1920×1080
+scales boxes by 1.08 and type by 1.35. That is a real consequence of a grammar this lane may not
+change, and the response is the `type-scale-divergence` class check, which is 10000 when it has not
+happened and 12500 in that example.
+
+### Class checks are DT7's, and are labelled as DT7's
+
+DT3's `typography`/`copy-fit` evaluators are still pending, and a lane that may not edit
+`evaluators/**` cannot fill them. The manifest therefore carries two lists: DT3's findings, measured
+at the deliverable's own size, and DT7's four class checks (`body-type-size`, `safe-area`,
+`media-fit`, `type-scale-divergence`), which need the physical density and the class's declared
+minimums that a design evaluator does not have. `deliverableBodySizeTargetPermilleV1` is exported so
+DT3's body-size evaluator can consume the same target when it lands.
+
+### Not built
+
+No UI. The delivery matrix is reachable from code and tests; nothing in the Studio workspace calls
+it yet, and the `design-delivery` chunk root is wired in `vite.config.ts` so the day a surface
+imports it the bytes land in the reserved root instead of `assets/`.

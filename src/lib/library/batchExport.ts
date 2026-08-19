@@ -44,31 +44,53 @@ export interface BatchExportPlanEntry {
   fileName: string;
 }
 
+/** The minimum a queue entry needs to be named: an id to key it and a title. */
+export interface NamedExportSubject {
+  id: string;
+  title: string;
+}
+
 /**
- * Assigns each document a unique `.png` filename, preserving input order. Names
- * that would collide (compared case-insensitively, matching how a download
- * folder would silently clobber) receive ` (2)`, ` (3)`… suffixes before the
- * extension. Pure: no IndexedDB, canvas, or DOM contact.
+ * Assigns each subject a unique filename under one extension, preserving input
+ * order. Names that would collide (compared case-insensitively, matching how a
+ * download folder would silently clobber) receive ` (2)`, ` (3)`… suffixes before
+ * the extension. Pure: no IndexedDB, canvas, or DOM contact.
+ *
+ * Extracted from {@link planProjectExport} rather than copied so the Designer
+ * Team's delivery queue (which writes `.pdf` and `.svg` beside `.png`) shares one
+ * collision rule with the project batch. Two implementations of "de-collide a
+ * filename" is how one of them ends up silently clobbering.
  */
-export function planProjectExport(documents: readonly LibraryDocumentRef[]): BatchExportPlanEntry[] {
+export function planUniqueExportNames(
+  subjects: readonly NamedExportSubject[],
+  extension: string,
+): BatchExportPlanEntry[] {
   const usedLower = new Set<string>();
   const plan: BatchExportPlanEntry[] = [];
 
-  for (const document of documents) {
-    const base = batchExportBaseName(document.title);
-    let fileName = `${base}${PNG_EXTENSION}`;
+  for (const subject of subjects) {
+    const base = batchExportBaseName(subject.title);
+    let fileName = `${base}${extension}`;
     let suffix = 2;
 
     while (usedLower.has(fileName.toLowerCase())) {
-      fileName = `${base} (${suffix.toString()})${PNG_EXTENSION}`;
+      fileName = `${base} (${suffix.toString()})${extension}`;
       suffix += 1;
     }
 
     usedLower.add(fileName.toLowerCase());
-    plan.push({ id: document.id, title: document.title, fileName });
+    plan.push({ id: subject.id, title: subject.title, fileName });
   }
 
   return plan;
+}
+
+/**
+ * Assigns each document a unique `.png` filename, preserving input order.
+ * Behaviour is unchanged: this is {@link planUniqueExportNames} bound to PNG.
+ */
+export function planProjectExport(documents: readonly LibraryDocumentRef[]): BatchExportPlanEntry[] {
+  return planUniqueExportNames(documents, PNG_EXTENSION);
 }
 
 /** A single document that could not be exported, with a short reason. */

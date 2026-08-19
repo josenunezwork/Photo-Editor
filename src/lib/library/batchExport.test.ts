@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   batchExportBaseName,
   planProjectExport,
+  planUniqueExportNames,
   projectExportTone,
   runProjectExport,
   summarizeProjectExport,
@@ -41,6 +42,32 @@ describe('batchExportBaseName', () => {
     expect(batchExportBaseName('')).toBe('document');
     expect(batchExportBaseName('   ')).toBe('document');
     expect(batchExportBaseName('///')).toBe('document');
+  });
+});
+
+describe('planUniqueExportNames', () => {
+  it('is exactly what planProjectExport does, bound to PNG', () => {
+    // The DT7 delivery queue shares this helper for `.pdf` / `.svg`, so the two
+    // must not drift into two collision rules.
+    const documents = [
+      docRef({ id: 'a', title: 'photo' }),
+      docRef({ id: 'b', title: 'Photo' }),
+      docRef({ id: 'c', title: 'photo' }),
+    ];
+    expect(planUniqueExportNames(documents, '.png')).toEqual(planProjectExport(documents));
+  });
+
+  it('de-collides under any extension, case-insensitively', () => {
+    const plan = planUniqueExportNames(
+      [{ id: 'a', title: 'poster' }, { id: 'b', title: 'POSTER' }],
+      '.pdf',
+    );
+    expect(plan.map((entry) => entry.fileName)).toEqual(['poster.pdf', 'POSTER (2).pdf']);
+  });
+
+  it('keeps a multi-part extension whole', () => {
+    expect(planUniqueExportNames([{ id: 'a', title: 'tokens' }], '.tokens.json')[0]?.fileName)
+      .toBe('tokens.tokens.json');
   });
 });
 
