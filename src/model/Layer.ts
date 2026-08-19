@@ -784,6 +784,125 @@ export interface LayerStyle {
   params: Record<string, number | string | boolean>;
 }
 
+/**
+ * One Blend If band: four stops in `0..255`, **sRGB-encoded display space**, ascending.
+ * Photoshop's sliders are gamma-encoded 0-255 while this app composites in linear light, so the
+ * comparison is made after `linear_to_srgb` — see `GIMP_ALGORITHMS.md` § Blend If.
+ *
+ * `blackFull === blackFade` (or `whiteFade === whiteFull`) is an un-split stop: a hard cut rather
+ * than a ramp. That is the Photoshop default; Alt-dragging a stop is what splits it.
+ */
+export interface BlendIfRange {
+  /** Fully transparent at and below. */
+  blackFull: number;
+  /** Fully opaque at and above. */
+  blackFade: number;
+  /** Fully opaque at and below. */
+  whiteFade: number;
+  /** Fully transparent at and above. */
+  whiteFull: number;
+}
+
+export type BlendIfChannel = 'gray' | 'red' | 'green' | 'blue';
+
+export interface BlendIf {
+  channel: BlendIfChannel;
+  /** Tests the layer's own pixel. */
+  thisLayer: BlendIfRange;
+  /** Tests the accumulated backdrop. */
+  underlying: BlendIfRange;
+}
+
+export const BLEND_IF_CHANNELS: readonly BlendIfChannel[] = ['gray', 'red', 'green', 'blue'];
+
+/** The fully open range: passes every value, so the feature is inert. */
+export const OPEN_BLEND_IF_RANGE: BlendIfRange = Object.freeze({
+  blackFull: 0,
+  blackFade: 0,
+  whiteFade: 255,
+  whiteFull: 255,
+});
+
+export const DEFAULT_BLEND_IF: BlendIf = Object.freeze({
+  channel: 'gray',
+  thisLayer: OPEN_BLEND_IF_RANGE,
+  underlying: OPEN_BLEND_IF_RANGE,
+});
+
+/**
+ * The channel encoding shared with `blend_if_value()` in the composite shader and
+ * `blendIfValueReference()` in the CPU reference. 0 = gray (LUMA), 1..3 = R/G/B.
+ */
+export function blendIfChannelIndex(channel: BlendIfChannel): number {
+  switch (channel) {
+    case 'red':
+      return 1;
+    case 'green':
+      return 2;
+    case 'blue':
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+/** The four stops divided by 255, ascending — the exact form the shader's `vec4` uniform takes. */
+export function blendIfRangeStops(range: BlendIfRange): [number, number, number, number] {
+  return [
+    range.blackFull / 255,
+    range.blackFade / 255,
+    range.whiteFade / 255,
+    range.whiteFull / 255,
+  ];
+}
+
+export function isOpenBlendIfRange(range: BlendIfRange): boolean {
+  return (
+    range.blackFull === 0 && range.blackFade === 0 && range.whiteFade === 255 && range.whiteFull === 255
+  );
+}
+
+/**
+ * A layer whose Blend If is default carries no coverage change at all, so the renderer, the project
+ * writer, and the PSD writer all skip it. The channel alone never makes it non-default.
+ */
+export function isDefaultBlendIf(blendIf: BlendIf | undefined): boolean {
+  return !blendIf || (isOpenBlendIfRange(blendIf.thisLayer) && isOpenBlendIfRange(blendIf.underlying));
+}
+
+function normalizeBlendIfStop(value: unknown): number {
+  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return Math.min(255, Math.max(0, Math.round(numeric)));
+}
+
+/**
+ * Clamps to `0..255` integers and sorts ascending. Stop order is an invariant the shader relies on
+ * (a zero-width ramp must never divide by zero), and neither a hostile archive nor a malformed PSD
+ * is trusted to preserve it.
+ */
+export function normalizeBlendIfRange(range: Partial<BlendIfRange> | undefined): BlendIfRange {
+  const [blackFull, blackFade, whiteFade, whiteFull] = [
+    normalizeBlendIfStop(range?.blackFull),
+    normalizeBlendIfStop(range?.blackFade ?? range?.blackFull),
+    normalizeBlendIfStop(range?.whiteFade ?? 255),
+    normalizeBlendIfStop(range?.whiteFull ?? range?.whiteFade ?? 255),
+  ].sort((a, b) => a - b);
+
+  return { blackFull, blackFade, whiteFade, whiteFull };
+}
+
+export function normalizeBlendIf(blendIf: Partial<BlendIf> | undefined): BlendIf {
+  const channel = BLEND_IF_CHANNELS.includes(blendIf?.channel as BlendIfChannel)
+    ? (blendIf?.channel as BlendIfChannel)
+    : 'gray';
+
+  return {
+    channel,
+    thisLayer: normalizeBlendIfRange(blendIf?.thisLayer),
+    underlying: normalizeBlendIfRange(blendIf?.underlying),
+  };
+}
+
 export interface Layer {
   id: string;
   name: string;
@@ -807,6 +926,12 @@ export interface Layer {
   maskLinked: boolean;
   effects: AdjustmentNode[];
   styles: LayerStyle[];
+  /**
+   * Photoshop-style Blend If. Absent means fully open, which is the same as no Blend If at all: the
+   * property is only materialized once it is non-default, so untouched layers cost nothing in the
+   * renderer, the archive, or the PSD writer.
+   */
+  blendIf?: BlendIf;
   text?: TextContent;
   /**
    * Live vector geometry for a shape/path layer. Present only on raster-family
@@ -860,6 +985,7 @@ export interface RasterLayerOptions {
   maskLinked?: boolean;
   colorLabel?: LayerColorLabel;
   clipToBelow?: boolean;
+  blendIf?: BlendIf;
   sourceSize?: Size;
   sourceProvenance?: RasterSourceProvenance;
 }
@@ -881,6 +1007,7 @@ export interface GroupLayerOptions {
   maskLinked?: boolean;
   colorLabel?: LayerColorLabel;
   clipToBelow?: boolean;
+  blendIf?: BlendIf;
   sourceSize?: Size;
 }
 
@@ -897,6 +1024,7 @@ export interface AdjustmentLayerOptions {
   rotation?: number;
   colorLabel?: LayerColorLabel;
   clipToBelow?: boolean;
+  blendIf?: BlendIf;
   adjustmentScope?: AdjustmentScope;
   sourceSize?: Size;
 }
@@ -946,6 +1074,7 @@ export function createRasterLayer({
   maskLinked = true,
   colorLabel = 'none',
   clipToBelow = false,
+  blendIf,
   sourceSize = { w: width, h: height },
   sourceProvenance,
 }: RasterLayerOptions): Layer {
@@ -969,6 +1098,7 @@ export function createRasterLayer({
     styles: [],
     parentId,
     clipToBelow,
+    ...(blendIf && !isDefaultBlendIf(blendIf) ? { blendIf } : {}),
     adjustmentScope: 'backdrop',
     collapsed: false,
     colorLabel,
@@ -992,6 +1122,7 @@ export function createGroupLayer({
   maskLinked = true,
   colorLabel = 'none',
   clipToBelow = false,
+  blendIf,
   sourceSize = { w: width, h: height },
 }: GroupLayerOptions): Layer {
   return {
@@ -1013,6 +1144,7 @@ export function createGroupLayer({
     styles: [],
     parentId,
     clipToBelow,
+    ...(blendIf && !isDefaultBlendIf(blendIf) ? { blendIf } : {}),
     adjustmentScope: 'backdrop',
     collapsed,
     colorLabel,
@@ -1032,6 +1164,7 @@ export function createAdjustmentLayer({
   rotation = 0,
   colorLabel = 'none',
   clipToBelow = false,
+  blendIf,
   adjustmentScope = clipToBelow ? 'clipping-base' : 'backdrop',
   sourceSize = { w: width, h: height },
 }: AdjustmentLayerOptions): Layer {
@@ -1054,6 +1187,7 @@ export function createAdjustmentLayer({
     styles: [],
     parentId,
     clipToBelow,
+    ...(blendIf && !isDefaultBlendIf(blendIf) ? { blendIf } : {}),
     adjustmentScope,
     collapsed: false,
     colorLabel,
@@ -1088,6 +1222,39 @@ export function layerSourceSize(layer: Pick<Layer, 'size' | 'sourceSize' | 'type
  * shortened) has its out-of-range paragraph entries dropped rather than silently
  * styling the wrong paragraph.
  */
+/**
+ * Canonicalizes `Layer.blendIf` across a layer list, and DROPS it when it is fully open so an
+ * untouched layer stays byte-identical to one that never carried the property.
+ *
+ * Identity-preserving, like its `normalizeLayerTextStyles` sibling: layers that need no change come
+ * back unchanged. This exists because the shader treats ascending, in-range stops as a
+ * precondition, and two persistence surfaces structured-clone a `Document` straight out of
+ * IndexedDB with no manifest and no schema version to gate on.
+ */
+export function normalizeLayerBlendIf(layers: readonly Layer[]): Layer[] {
+  return layers.map((layer) => {
+    if (!layer.blendIf) {
+      return layer;
+    }
+
+    if (isDefaultBlendIf(layer.blendIf)) {
+      const { blendIf: _blendIf, ...rest } = layer;
+      return rest;
+    }
+
+    const normalized = normalizeBlendIf(layer.blendIf);
+    const unchanged = normalized.channel === layer.blendIf.channel
+      && (['thisLayer', 'underlying'] as const).every((band) => (
+        normalized[band].blackFull === layer.blendIf?.[band].blackFull
+        && normalized[band].blackFade === layer.blendIf[band].blackFade
+        && normalized[band].whiteFade === layer.blendIf[band].whiteFade
+        && normalized[band].whiteFull === layer.blendIf[band].whiteFull
+      ));
+
+    return unchanged ? layer : { ...layer, blendIf: normalized };
+  });
+}
+
 export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
   return layers.map((layer) => {
     if (!layer.text) {

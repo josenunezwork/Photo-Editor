@@ -222,6 +222,10 @@ function canonicalStageLayer(
     maskEnabled: options.applyMask === true ? layer.maskEnabled : false,
     opacity: options.opacity ?? 1,
     blendMode: options.blend === true ? layer.blendMode : 'normal',
+    // Blend If is blend-stage coverage, so it follows `blend` exactly as blendMode does. An
+    // isolated stage renders onto transparent black, where an Underlying-Layer band would
+    // annihilate the very pixels the inspector is trying to attribute.
+    blendIf: options.blend === true ? layer.blendIf : undefined,
   };
 }
 

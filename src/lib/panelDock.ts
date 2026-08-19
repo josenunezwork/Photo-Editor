@@ -47,6 +47,7 @@ export const INSPECTOR_DISCLOSURE_IDS = [
   'layer-handoff',
   'histogram',
   'layer-effects',
+  'blend-if',
 ] as const;
 export type InspectorDisclosureId = (typeof INSPECTOR_DISCLOSURE_IDS)[number];
 export type InspectorDisclosurePrefs = Record<InspectorDisclosureId, boolean>;
@@ -60,6 +61,7 @@ export const DEFAULT_INSPECTOR_DISCLOSURE_PREFS: InspectorDisclosurePrefs = {
   'layer-handoff': false,
   histogram: false,
   'layer-effects': false,
+  'blend-if': false,
 };
 
 export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator' | 'project';

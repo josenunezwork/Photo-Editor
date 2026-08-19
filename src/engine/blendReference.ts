@@ -340,3 +340,93 @@ export function blendRgbaReference(
     ? compositeAtop(rgbOf(base), comp, base[3], layer[3], opacity)
     : compositeUnion(rgbOf(base), rgbOf(layer), comp, base[3], layer[3], opacity);
 }
+
+/**
+ * Rec.709 luma on **sRGB-encoded** input — `GIMP_ALGORITHMS.md` §0 calls this LUMA, as distinct
+ * from LUMINANCE (same weights, linear input). Deliberately *not* `lumY()`, which carries GIMP's
+ * 0.2225/0.7169/0.0606 weights for the Luma darken/lighten modes and is a different quantity.
+ *
+ * These are the weights `src/engine/histogram.ts:30` uses, so a Blend If Gray stop tests exactly
+ * the value the histogram's Luminance readout plots.
+ */
+export function blendIfLuma(srgb: Rgb): number {
+  return 0.2126 * srgb[0] + 0.7152 * srgb[1] + 0.0722 * srgb[2];
+}
+
+/**
+ * The tested value for one Blend If channel, in **sRGB-encoded 0..1**. Photoshop's stops are
+ * gamma-encoded 0-255 while this app composites in linear light, so the sample is encoded before
+ * it is compared. Mirrors `blend_if_value()` in `blendCompositeFragmentShader`.
+ */
+export function blendIfValueReference(channelIndex: number, linearRgb: Rgb): number {
+  const s = linearToSrgbRgb(clamp01Rgb(linearRgb));
+
+  switch (channelIndex) {
+    case 1:
+      return s[0];
+    case 2:
+      return s[1];
+    case 3:
+      return s[2];
+    default:
+      return blendIfLuma(s);
+  }
+}
+
+/**
+ * One Blend If band's coverage factor. `stops` are the four ascending stops **already divided by
+ * 255**, exactly as the shader receives them. Mirrors `blend_if_range()` in
+ * `blendCompositeFragmentShader`.
+ *
+ *        ⎧ 0                   v < a
+ *        ⎪ (v − a) / (b − a)   a ≤ v < b   (only when b > a)
+ * f(v) = ⎨ 1                   b ≤ v ≤ c
+ *        ⎪ (d − v) / (d − c)   c < v ≤ d   (only when d > c)
+ *        ⎩ 0                   v > d
+ *
+ * `a === b` and `c === d` are the un-split stops — a hard cut, not a ramp. The width guards are
+ * what keep a hard cut from dividing by zero.
+ */
+export function blendIfRangeReference(
+  stops: readonly [number, number, number, number],
+  value: number,
+): number {
+  const [a, b, c, d] = stops;
+
+  if (value < a || value > d) {
+    return 0;
+  }
+
+  if (value < b) {
+    const width = b - a;
+    return width > BLEND_EPSILON ? (value - a) / width : 0;
+  }
+
+  if (value > c) {
+    const width = d - c;
+    return width > BLEND_EPSILON ? (d - value) / width : 0;
+  }
+
+  return 1;
+}
+
+/**
+ * The complete Blend If coverage factor: both bands multiplied. Callers fold this into the same
+ * `opacity` term the compositor's `uOpacity` uniform carries, which is why every blend mode —
+ * including the structural ones that return early — honors it without further work.
+ *
+ * `baseLinearRgb` is the accumulated backdrop; where its alpha is zero the colour is undefined and
+ * reads as 0 (black), which is inert under the open default.
+ */
+export function blendIfFactorReference(
+  channelIndex: number,
+  thisLayerStops: readonly [number, number, number, number],
+  underlyingStops: readonly [number, number, number, number],
+  baseLinearRgb: Rgb,
+  layerLinearRgb: Rgb,
+): number {
+  return (
+    blendIfRangeReference(thisLayerStops, blendIfValueReference(channelIndex, layerLinearRgb))
+    * blendIfRangeReference(underlyingStops, blendIfValueReference(channelIndex, baseLinearRgb))
+  );
+}

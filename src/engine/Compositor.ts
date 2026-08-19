@@ -1,6 +1,12 @@
 import type { Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
-import { layerSourceSize, type Layer } from '@/model/Layer';
+import {
+  blendIfChannelIndex,
+  blendIfRangeStops,
+  isDefaultBlendIf,
+  layerSourceSize,
+  type Layer,
+} from '@/model/Layer';
 import { buildLayerSequence } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
 import type { CanvasSize, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
@@ -52,7 +58,13 @@ import { type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import { OpExecutor, type SelectionClip } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
-import { colorManagementGLSL, fullscreenVertexShader, utilityGLSL } from './shaders/common';
+import {
+  blendIfGLSL,
+  blendIfUniformsGLSL,
+  colorManagementGLSL,
+  fullscreenVertexShader,
+  utilityGLSL,
+} from './shaders/common';
 
 export type { ReadbackPixels, ReadbackPixels16 } from './CompositorReadback';
 
@@ -184,10 +196,15 @@ uniform int uBlendSpace;
 uniform int uCompositeAtop;
 uniform int uLegacyComposite;
 uniform int uClampBlend;
+// Blend If (Photoshop "Blending Options"). Stops arrive pre-divided by 255 and pre-sorted
+// ascending as (blackFull, blackFade, whiteFade, whiteFull); see src/model/Layer.ts.
+${blendIfUniformsGLSL}
 out vec4 outColor;
 
 ${colorManagementGLSL}
 ${blendModeGLSL}
+
+${blendIfGLSL}
 
 vec2 rotatePoint(vec2 p, float angle) {
   float s = sin(angle);
@@ -231,10 +248,15 @@ void main() {
   vec4 layer = texture(uLayer, layerUv);
   float mask = (uHasMask == 1) ? texture(uMask, layerUv).r : 1.0;
   float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
+  // Blend If changes COVERAGE, never colour, so it folds into the same term as opacity/mask/clip
+  // base. That is what makes every blend mode honour it — including the structural modes (erase,
+  // merge, split, anti-erase, colour erase) that return before the ordinary blend path.
+  // Where base.a is 0 the backdrop colour is undefined and reads as black; inert under the default.
+  float blendIf = blend_if_factor(uHasBlendIf, uBlendIfChannel, uBlendIfThis, uBlendIfUnder, layer.rgb, base.rgb);
   outColor = blend_rgba(
     base,
     layer,
-    clamp(uOpacity * mask * clipBase, 0.0, 1.0),
+    clamp(uOpacity * mask * clipBase * blendIf, 0.0, 1.0),
     uFIndex,
     uBlendSpace,
     uCompositeAtop,
@@ -361,12 +383,19 @@ const adjustmentMixFragmentShader = [
   'uniform sampler2D uClipBase;',
   'uniform float uOpacity;',
   'uniform int uHasClipBase;',
+  blendIfUniformsGLSL,
   'out vec4 outColor;',
+  colorManagementGLSL,
+  blendIfGLSL,
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',
   '  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;',
-  '  outColor = mix(base, adjusted, clamp(uOpacity * clipBase, 0.0, 1.0));',
+  // An adjustment layer's "This Layer" band tests its own adjusted result and "Underlying Layer"
+  // the backdrop it sits on, matching what Photoshop tests for an adjustment layer. This program
+  // does not go through blend_rgba, so the factor is folded in here by hand.
+  '  float blendIf = blend_if_factor(uHasBlendIf, uBlendIfChannel, uBlendIfThis, uBlendIfUnder, adjusted.rgb, base.rgb);',
+  '  outColor = mix(base, adjusted, clamp(uOpacity * clipBase * blendIf, 0.0, 1.0));',
   '}',
 ].join('\n');
 
@@ -550,6 +579,23 @@ const resampleFragmentShader = [
 export type DrawableKind = 'layer' | 'mask';
 
 type CompositeVariant = 'full' | 'effects-bypassed';
+
+/**
+ * Blend If uniforms for any program that declares `blendIfUniformsGLSL`. A default (fully open)
+ * Blend If takes the cheap branch and uploads nothing but the disable flag, so untouched layers
+ * pay one `uniform1i` and no shader work.
+ */
+function setBlendIfUniforms(program: Program, layer: Layer): void {
+  if (isDefaultBlendIf(layer.blendIf) || !layer.blendIf) {
+    program.setUniform('uHasBlendIf', { kind: 'int', value: 0 });
+    return;
+  }
+
+  program.setUniform('uHasBlendIf', { kind: 'int', value: 1 });
+  program.setUniform('uBlendIfChannel', { kind: 'int', value: blendIfChannelIndex(layer.blendIf.channel) });
+  program.setUniform('uBlendIfThis', blendIfRangeStops(layer.blendIf.thisLayer));
+  program.setUniform('uBlendIfUnder', blendIfRangeStops(layer.blendIf.underlying));
+}
 
 export class Compositor {
   private readonly gl: WebGL2RenderingContext;
@@ -2251,6 +2297,10 @@ export class Compositor {
         ...baseLayer,
         adjustmentScope: 'backdrop',
         blendMode: 'normal',
+        // Blend If joins blend mode and opacity here for the same reason: its Underlying-Layer band
+        // must test the REAL backdrop, not the empty run buffer. `runLayer` below re-applies it
+        // once, when the completed run meets that backdrop.
+        blendIf: undefined,
         clipToBelow: false,
         opacity: 1,
       };
@@ -2379,6 +2429,9 @@ export class Compositor {
           // without necessarily changing Document.revision.
           layer.type === 'raster' || layer.hasMask ? this.sourceRevisions.get(layer.id) ?? 0 : '',
           JSON.stringify(layer.effects), JSON.stringify(layer.styles),
+          // Blend If changes the composed result without changing any raster source, and this key
+          // deliberately does not trust document.revision alone — omitting it renders a stale frame.
+          layer.blendIf ? JSON.stringify(layer.blendIf) : '',
         ].join(':');
       });
     return `${document.id}:${document.revision}:${descendants.join('|')}`;
@@ -2446,6 +2499,7 @@ export class Compositor {
     this.adjustmentMixProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
     this.adjustmentMixProgram.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
     this.adjustmentMixProgram.setUniform('uOpacity', layer.opacity);
+    setBlendIfUniforms(this.adjustmentMixProgram, layer);
 
     if (clipBase) {
       clipBase.bind(2);
@@ -2549,6 +2603,8 @@ export class Compositor {
     this.compositeProgram.setUniform('uCompositeAtop', { kind: 'int', value: mode.compositeAtop ? 1 : 0 });
     this.compositeProgram.setUniform('uLegacyComposite', { kind: 'int', value: mode.family === 'legacy' ? 1 : 0 });
     this.compositeProgram.setUniform('uClampBlend', { kind: 'int', value: mode.clampBlend ? 1 : 0 });
+
+    setBlendIfUniforms(this.compositeProgram, layer);
 
     if (mask) {
       mask.bind(2);

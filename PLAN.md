@@ -8232,3 +8232,68 @@ skipped across 805 files** · docs:check (87 files) · build · bundle green (en
 **Verified after the repair pass:** `tsc` clean · Vitest **10,390 passed / 3 skipped across 805
 files** · `docs:check` (87 files) · production build · **bundle unchanged and green** (entry 293.93,
 boot 513.71/520, precached 1098.63, non-Agent on-demand 213.34).
+
+## IMP48 — Blend If (2026-08-19) ✅
+
+First milestone of the **Photoshop-parity program**, opened after a capability review named the three
+absences a compositing retoucher feels on day one: no Channels panel, no Smart Objects, no Blend If.
+Spec: `.codex/imp48-blend-if.md`. Planned order: IMP48 Blend If → IMP49 PSD layer-effects import →
+IMP50 PSD layer-effects export → IMP51 channels view/paint → IMP52 Smart Objects.
+
+**What shipped.** A per-layer `blendIf` property — This Layer / Underlying Layer bands, four stops
+each in 0-255 display values, split halves for a feathered cut, over Gray or one RGB channel —
+editable from a new **Inspector ▸ Blend If** disclosure, persisted, undoable, and round-tripping
+through PSD in both directions.
+
+**Why it was small.** The composite fragment shader already samples `uBase` and `uLayer` in one
+fragment and already funnels every coverage input through one term,
+`clamp(uOpacity * mask * clipBase, 0, 1)`. Adding one factor there means all 61 blend modes honour
+Blend If for free, including the five structural modes that return early inside `blend_rgba` — each
+computes `layer.a * opacity` before returning. `linear_to_srgb` was already injected, so the
+sRGB-encoded comparison space Photoshop uses needed no new helper.
+
+**The four traps, all found by adversarial recon before they shipped.**
+
+| Trap | Why it bites | Fix |
+| --- | --- | --- |
+| `drawClippingRun`'s `isolatedBase` | Applies the property against the *empty run buffer*, then again at the real backdrop | `blendIf: undefined` joins `blendMode`/`opacity` in the strip list; `runLayer` re-applies once |
+| `LayerStyleRenderer`'s `sourceLayer` | Draws onto a buffer cleared to transparent, where every backdrop texel reads black — a non-default Underlying band annihilates the drop shadow | Strip it; Blend If belongs to the final composite |
+| `groupEffectSourceKey` | Hand-lists layer properties because `document.revision` alone is insufficient there; omitting one renders a stale frame with no visible cause | Added to the key |
+| `drawAdjustmentLayer` | Uses a *separate* `adjustmentMixProgram` that never reaches `blend_rgba`, so the property would silently no-op on adjustment layers | Shared `blendIfGLSL` injected into both shaders |
+
+Also: `passThroughGroupIsolationReasons` gained `has-blend-if` (a pass-through group has no composited
+result to test against), and `pixelProvenance`'s `canonicalStageLayer` gates it on `blend` exactly as
+it gates `blendMode`.
+
+**Compile-time guards that earned their keep.** The exhaustive
+`Record<PassThroughGroupIsolationReason, string>` in `layerMeta.ts` caught the missing label
+immediately, and `Compositor.layerQuad.test.ts`'s exact uniform-name-sequence pin turned red the
+moment a uniform was added. `blendIf?` being *optional* means TypeScript flags none of the IO
+omissions — those were found by recon and by tests, not the compiler.
+
+**Persistence.** `.gimpshop` gained `BLEND_IF_PROJECT_VERSION = 5`, claimed **conditionally** — only
+when a layer actually carries a non-default value — following the `runs`/`paragraphs` doctrine rather
+than `quad`'s silent-additive one, because a pre-IMP48 reader enumerates layer fields and would drop
+the property while silently changing how the document composites. `normalizeLayerBlendIf` is composed
+into `createDocument`/`replaceLayers` for the IndexedDB surfaces that carry a `Document` with no
+manifest and no version to gate on.
+
+**Fidelity, stated rather than hidden** (`GIMP_ALGORITHMS.md` §1.6, renumbering the dispatcher to
+§1.7 and blend-mode caveats to §1.8):
+
+1. Gray is Rec.709 LUMA on encoded values — what `histogram.ts` plots — not Photoshop's ~0.30/0.59/0.11
+   composite gray. Stops round-trip byte-exactly; a saturated-colour *result* can differ.
+2. PSD stores a gray band *and* one per channel and multiplies them all; one selector here, extra
+   bands reported lossy.
+3. On a clipping-run base, This Layer tests the flattened run.
+4. Layer styles are not attenuated.
+
+**Verified.** `npm run typecheck`, `npm run build`, `npm run test`, `npm run docs:check` all green;
+bundle gate green (boot 513.93 → **516.04 kB** of 520.00 — headroom is now **3.96 kB**, which the rest
+of the program has to fit inside). GLSL is runtime-only, so it was exercised in a real browser: both
+programs compiled, a black→white ramp with This Layer `0→160` faded to transparency with a visible
+feather, a pointer drag produced **one** history entry, undo restored the exact pre-drag stops in one
+step, Reset returned to open and self-disabled, and the console stayed clean.
+
+**Deliberately not shipped:** independent per-channel ranges rendering simultaneously, Knockout, and
+"Blend Interior/Clipped Effects as Group".

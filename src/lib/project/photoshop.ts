@@ -25,8 +25,16 @@ import type { Guide } from '@/model/Guide';
 import {
   createGroupLayer,
   createRasterLayer,
+  isDefaultBlendIf,
+  isOpenBlendIfRange,
   layerSourceSize,
+  normalizeBlendIf,
+  normalizeBlendIfRange,
   normalizeTextRuns,
+  OPEN_BLEND_IF_RANGE,
+  type BlendIf,
+  type BlendIfChannel,
+  type BlendIfRange,
   type Layer,
   type LayerColorLabel,
   type TextContent,
@@ -141,6 +149,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Text', import: 'partial', export: 'none', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, colour, weight, italic, stretch, and tracking; underline, strikethrough, baseline shift, caps, vertical scale, kerning, per-run leading, and stroke are dropped and reported as lossy. Paragraph style runs are still reduced to the first. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
   { area: 'Layer effects', import: 'none', export: 'none', note: 'Photoshop effects are reported, not silently approximated.' },
+  { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-colour result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
   { area: 'PSB and unsupported color modes', import: 'none', export: 'none', note: 'Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error.' },
 ] satisfies readonly PhotoshopCapabilityEntry[];
@@ -661,6 +670,7 @@ function appendImportedSiblings(
 
     if (Array.isArray(source.children)) {
       const group = createGroupLayer({
+        blendIf: importBlendIf(source, context.warnings, { id, name }),
         blendMode: importBlendMode(source.blendMode, true, context.warnings, { id, name }),
         clipToBelow: source.clipping === true,
         collapsed: source.opened === false,
@@ -706,6 +716,7 @@ function appendImportedSiblings(
       ? importMask(maskSource, pixels.width, pixels.height, offset.x, offset.y, context, { id, name })
       : null;
     const raster = createRasterLayer({
+      blendIf: importBlendIf(source, context.warnings, { id, name }),
       blendMode: importBlendMode(source.blendMode, false, context.warnings, { id, name }),
       clipToBelow: source.clipping === true,
       colorLabel: importLayerColor(source.layerColor),
@@ -1096,6 +1107,142 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
   };
 }
 
+
+/**
+ * Photoshop's four-stop band is packed into a `number[4]` as two 16-bit pairs — `[a, b, c, d]` in
+ * 0-255 for an 8-bit document. Anything shorter, longer, or out of range is canonicalized by
+ * `normalizeBlendIfRange` rather than refused: a foreign PSD is the expected source of disorder.
+ */
+function importBlendIfRange(range: readonly number[] | undefined): BlendIfRange | null {
+  if (!Array.isArray(range) || range.length < 4) {
+    return null;
+  }
+
+  return normalizeBlendIfRange({
+    blackFull: range[0],
+    blackFade: range[1],
+    whiteFade: range[2],
+    whiteFull: range[3],
+  });
+}
+
+function blendIfRangeIsOpen(range: BlendIfRange | null): boolean {
+  return !range || isOpenBlendIfRange(range);
+}
+
+/**
+ * PSD carries a composite-gray band AND an independent band per channel, and Photoshop applies all
+ * of them multiplied together. This model exposes one selector, so exactly one non-default band can
+ * be reconstructed: gray wins, and any additional non-default channel band is reported lossy rather
+ * than silently ignored.
+ */
+function importBlendIf(
+  source: PsdLayer,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): BlendIf | undefined {
+  const ranges = source.blendingRanges;
+
+  if (!ranges) {
+    return undefined;
+  }
+
+  const grayThis = importBlendIfRange(ranges.compositeGrayBlendSource);
+  // ag-psd's own field name carries an upstream typo ("Graph", not "Gray"). Spelled verbatim.
+  const grayUnder = importBlendIfRange(ranges.compositeGraphBlendDestinationRange);
+  const channelBands = Array.isArray(ranges.ranges) ? ranges.ranges : [];
+  const nonDefaultChannels = channelBands.filter((band) => (
+    !blendIfRangeIsOpen(importBlendIfRange(band.sourceRange))
+    || !blendIfRangeIsOpen(importBlendIfRange(band.destRange))
+  ));
+  const grayIsDefault = blendIfRangeIsOpen(grayThis) && blendIfRangeIsOpen(grayUnder);
+
+  if (grayIsDefault && nonDefaultChannels.length === 0) {
+    return undefined;
+  }
+
+  if (!grayIsDefault && nonDefaultChannels.length > 0) {
+    addWarning(
+      warnings,
+      'blend-if-channel-ranges-not-imported',
+      `Blend If on "${layer.name}" also carries ${nonDefaultChannels.length.toString()} per-channel range(s). `
+      + 'Photoshop multiplies every range together; only the composite-gray range was imported.',
+      'lossy',
+      layer,
+    );
+  }
+
+  if (grayIsDefault) {
+    const first = nonDefaultChannels[0];
+
+    if (!first) {
+      return undefined;
+    }
+
+    if (nonDefaultChannels.length > 1) {
+      addWarning(
+        warnings,
+        'blend-if-channel-ranges-not-imported',
+        `Blend If on "${layer.name}" carries ${nonDefaultChannels.length.toString()} per-channel ranges. `
+        + 'Photoshop multiplies them together; only the first was imported.',
+        'lossy',
+        layer,
+      );
+    }
+
+    // Channel order in a PSD's blending ranges follows the document's channel order, so the first
+    // non-default band is red for an RGB file. A per-channel band cannot be attributed more
+    // precisely than that without the channel table, which ag-psd does not expose here.
+    const index = channelBands.indexOf(first);
+    const channel: BlendIfChannel = index === 1 ? 'green' : index === 2 ? 'blue' : 'red';
+
+    return normalizeBlendIf({
+      channel,
+      thisLayer: importBlendIfRange(first.sourceRange) ?? OPEN_BLEND_IF_RANGE,
+      underlying: importBlendIfRange(first.destRange) ?? OPEN_BLEND_IF_RANGE,
+    });
+  }
+
+  return normalizeBlendIf({
+    channel: 'gray',
+    thisLayer: grayThis ?? OPEN_BLEND_IF_RANGE,
+    underlying: grayUnder ?? OPEN_BLEND_IF_RANGE,
+  });
+}
+
+/**
+ * Always writes all four stops. ag-psd's writer coerces `undefined` to 0 with no validation, so a
+ * short array would silently become a fully-closed band that hides the layer in Photoshop.
+ */
+function exportBlendIfRange(range: BlendIfRange): number[] {
+  return [range.blackFull, range.blackFade, range.whiteFade, range.whiteFull];
+}
+
+function exportBlendingRanges(layer: Layer): PsdLayer['blendingRanges'] | undefined {
+  if (isDefaultBlendIf(layer.blendIf) || !layer.blendIf) {
+    return undefined;
+  }
+
+  const open = exportBlendIfRange(OPEN_BLEND_IF_RANGE);
+  const thisLayer = exportBlendIfRange(layer.blendIf.thisLayer);
+  const underlying = exportBlendIfRange(layer.blendIf.underlying);
+  const gray = layer.blendIf.channel === 'gray';
+  const channelIndex = layer.blendIf.channel === 'red' ? 0 : layer.blendIf.channel === 'green' ? 1 : 2;
+
+  return {
+    compositeGrayBlendSource: gray ? thisLayer : open,
+    compositeGraphBlendDestinationRange: gray ? underlying : open,
+    // Photoshop expects a band per channel; writing the open band for the others keeps the
+    // multiplied result equal to the single band this model carries.
+    ranges: gray
+      ? []
+      : [0, 1, 2].map((index) => ({
+        sourceRange: index === channelIndex ? thisLayer : open,
+        destRange: index === channelIndex ? underlying : open,
+      })),
+  };
+}
+
 function noteUnsupportedLayerMetadata(
   source: PsdLayer,
   warnings: PhotoshopWarning[],
@@ -1231,8 +1378,10 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       continue;
     }
 
+    const blendingRanges = exportBlendingRanges(layer);
     const common: PsdLayer = {
       blendMode: exportBlendMode(layer, context.warnings),
+      ...(blendingRanges ? { blendingRanges } : {}),
       clipping: layer.clipToBelow,
       hidden: !layer.visible,
       id: context.numericIdByLayerId.get(layer.id),

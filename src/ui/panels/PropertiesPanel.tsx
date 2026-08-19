@@ -72,6 +72,7 @@ import {
   emptyEffectQuickStartOptions,
   filterEffectPresets,
 } from '@/lib/effectMeta';
+import { blendIfSummary } from '@/lib/blendIfMeta';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import { effectSoloControlMeta } from '@/lib/effectSoloPreview';
 import {
@@ -161,6 +162,7 @@ import { ConfirmDialog, Dialog, DraftNumberInput, IconButton, NumberInput, Scrub
 import { resolveTextDraft } from '@/ui/primitives/draftInput';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { FontBrowser } from './FontBrowser';
+import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl } from './properties/ParamControl';
 import { HistogramStrip, formatNumber } from './properties/ToneWidgets';
 import { stackMoveTarget } from './stackReorder';
@@ -1291,6 +1293,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         title="Histogram"
       >
         <HistogramStrip histogram={histogram} />
+      </InspectorDisclosure>
+
+      <InspectorDisclosure
+        id="blend-if"
+        onOpenChange={(open) => setInspectorDisclosureOpen('blend-if', open)}
+        open={inspectorDisclosures['blend-if']}
+        summary={blendIfSummary(activeLayer.blendIf)}
+        title="Blend If"
+      >
+        <BlendIfWidget layer={activeLayer} />
       </InspectorDisclosure>
 
       {activeLayer.type === 'raster' ? (

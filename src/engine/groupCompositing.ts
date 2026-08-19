@@ -1,10 +1,16 @@
-import type { Layer } from '@/model/Layer';
+import { isDefaultBlendIf, type Layer } from '@/model/Layer';
 
 const OPAQUE_EPSILON = 1e-6;
 
-type PassThroughGroupCandidate = Pick<Layer, 'blendMode' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
+type PassThroughGroupCandidate = Pick<Layer, 'blendIf' | 'blendMode' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
 
-export type PassThroughGroupIsolationReason = 'has-opacity' | 'has-mask' | 'has-effects' | 'has-styles' | 'has-transform';
+export type PassThroughGroupIsolationReason =
+  | 'has-opacity'
+  | 'has-mask'
+  | 'has-effects'
+  | 'has-styles'
+  | 'has-transform'
+  | 'has-blend-if';
 
 export interface PassThroughGroupEligibility {
   eligible: boolean;
@@ -36,6 +42,12 @@ export function passThroughGroupIsolationReasons(layer: PassThroughGroupCandidat
 
   if (Math.abs(layer.rotation) > OPAQUE_EPSILON || layer.offset.x !== 0 || layer.offset.y !== 0) {
     reasons.push('has-transform');
+  }
+
+  // Blend If needs the group's own composited result to test against the backdrop, which a
+  // pass-through group never materializes. Carrying it forces isolation, exactly like opacity.
+  if (!isDefaultBlendIf(layer.blendIf)) {
+    reasons.push('has-blend-if');
   }
 
   return reasons;

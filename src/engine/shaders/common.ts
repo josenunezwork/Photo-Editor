@@ -41,3 +41,73 @@ vec3 checker(vec2 fragPx, float size) {
   return mix(darkCell, lightCell, mixValue);
 }
 `;
+
+/**
+ * Photoshop-style Blend If, shared by the layer composite and the adjustment-layer mix so both
+ * surfaces honour the same coverage math (`GIMP_ALGORITHMS.md` § Blend If).
+ *
+ * Requires `colorManagementGLSL` to be injected first — the comparison happens in sRGB-ENCODED
+ * space because Photoshop's stops are gamma-encoded 0-255 while this app composites in linear light.
+ *
+ * `EPSILON` is deliberately not reused from `blendModeGLSL`: this string is also injected into
+ * shaders that do not carry the blend-mode library, so it owns its own guard constant.
+ */
+export const blendIfGLSL = `
+const float BLEND_IF_EPSILON = 1e-6;
+
+// Channel 0 is LUMA — Rec.709 weights on ENCODED input (GIMP_ALGORITHMS.md §0), the same quantity
+// the histogram's Luminance readout plots, so a Gray stop tests the value the user can see there.
+// Deliberately not lumY(), which carries GIMP's Luma darken/lighten weights.
+float blend_if_value(vec3 linearRgb, int channel) {
+  vec3 s = linear_to_srgb(clamp(linearRgb, 0.0, 1.0));
+
+  if (channel == 1) return s.r;
+  if (channel == 2) return s.g;
+  if (channel == 3) return s.b;
+
+  return dot(s, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// One band's coverage factor. stops = (a, b, c, d), ascending, already divided by 255.
+// a == b (or c == d) is an un-split Photoshop stop: a hard cut, not a ramp. The width guards are
+// what keep a hard cut from dividing by zero.
+float blend_if_range(vec4 stops, float v) {
+  if (v < stops.x || v > stops.w) {
+    return 0.0;
+  }
+
+  if (v < stops.y) {
+    float width = stops.y - stops.x;
+    return width > BLEND_IF_EPSILON ? (v - stops.x) / width : 0.0;
+  }
+
+  if (v > stops.z) {
+    float width = stops.w - stops.z;
+    return width > BLEND_IF_EPSILON ? (stops.w - v) / width : 0.0;
+  }
+
+  return 1.0;
+}
+
+// Both bands multiplied. Where the backdrop alpha is 0 its colour is undefined and reads as black,
+// which is inert under the open default.
+float blend_if_factor(int enabled, int channel, vec4 thisStops, vec4 underStops, vec3 layerRgb, vec3 baseRgb) {
+  if (enabled != 1) {
+    return 1.0;
+  }
+
+  return blend_if_range(thisStops, blend_if_value(layerRgb, channel))
+    * blend_if_range(underStops, blend_if_value(baseRgb, channel));
+}
+`;
+
+/**
+ * The uniform block every Blend If-aware shader declares. Kept as one string so the composite and
+ * adjustment-mix programs can never drift apart in name or type.
+ */
+export const blendIfUniformsGLSL = `
+uniform int uHasBlendIf;
+uniform int uBlendIfChannel;
+uniform vec4 uBlendIfThis;
+uniform vec4 uBlendIfUnder;
+`;

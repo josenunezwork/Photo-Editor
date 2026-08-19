@@ -170,6 +170,7 @@ describe('adaptive panel dock geometry', () => {
 describe('adaptive Inspector disclosure preferences', () => {
   it('keeps large secondary surfaces collapsed by default', () => {
     expect(DEFAULT_INSPECTOR_DISCLOSURE_PREFS).toEqual({
+      'blend-if': false,
       histogram: false,
       'layer-effects': false,
       'layer-handoff': false,
