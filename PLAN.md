@@ -8501,3 +8501,40 @@ mid-session was chased down and proved to be a stale HMR generation, not a defec
 **Not verified:** the file-picker round trip itself, which opens a native OS dialog that cannot be
 driven from here. The decode, admission, upload, mask resample, and commit path is covered by
 typecheck and the suite but has not been exercised against a real chosen file.
+
+### IMP52 stage B — Smart-object identity and the destructive-edit guard ✅ (2026-08-19)
+
+**Layer ▸ Smart Object ▸ Convert to Smart Object / Rasterize Smart Object.** A `smartObject` marker
+on a raster layer; while set, every destructive pixel tool refuses the layer and says why. Both
+commands are model-only single undo steps that never touch a pixel.
+
+**A marker, not a container — and that is the honest shape.** ADR 0045 established that this editor
+already transforms, warps, adjusts, and filters every raster layer non-destructively, so a Smart
+Object here cannot sell non-destructive editing; that would be selling something the user already
+has. What it sells is the **contract**: the placed pixels stay the placed pixels.
+
+**One seam, with a message.** The guard sits at the pointer-down tool dispatch rather than inside
+`getDrawableTarget`, because returning no target would refuse *silently*. `SMART_OBJECT_REFUSED_TOOLS`
+extends the existing Quick Mask refusal set with brush/pencil/eraser, and the toast names the layer,
+what still works, and the way out. The layer's **mask** stays paintable — the check is on
+`kind === 'layer'` — which matches Photoshop and keeps masking a smart object possible.
+
+**No version bump**, by the project's own discriminator: an older reader that drops the marker
+renders the document identically and only loses the guard. That is the `vector`/`quad` case, not the
+`blendIf` case where appearance depends on the field.
+
+**PSD import now marks them.** A smart-object layer arrives with the marker set and Photoshop's
+rendered preview as its pixels, and its warning says plainly that the embedded source is not readable
+here — Photoshop stores it as a PSB, which `readPhotoshopHeader` rejects outright, so contents
+editing through PSD is a separate ADR rather than a stage.
+
+**Verified in a browser, which is the only place this could be proven.** The identical brush drag
+that painted the layer before conversion leaves it untouched after, and the notification reads:
+*"Smart probe.png" is a Smart Object, so its pixels are protected. Transform, adjust, mask, and style
+it freely, or use Layer ▸ Rasterize Smart Object to paint on it.* An earlier attempt looked like a
+guard failure and was not — the palette Return had never run Convert, and the history panel showed
+no entry for it. Worth recording: "the guard didn't fire" and "the command never ran" look identical
+from a screenshot.
+
+`typecheck`, `build`, `test` (10,541), `docs:check`, bundle gate green; command-catalog pin and both
+agent parity decisions updated.

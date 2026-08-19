@@ -502,6 +502,8 @@ export function MenuBar() {
   const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
   const rasterizeVectorLayer = useEditorStore((state) => state.rasterizeVectorLayer);
+  const convertToSmartObject = useEditorStore((state) => state.convertToSmartObject);
+  const rasterizeSmartObject = useEditorStore((state) => state.rasterizeSmartObject);
   const vectorLayerToSelection = useEditorStore((state) => state.vectorLayerToSelection);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
   const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
@@ -3124,6 +3126,37 @@ export function MenuBar() {
             ],
           },
           {
+            label: 'Smart Object',
+            children: [
+              {
+                label: 'Convert to Smart Object',
+                sideEffect: 'reversible-edit',
+                disabled: !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked
+                  || Boolean(activeLayer.smartObject) || Boolean(activeLayer.text) || Boolean(activeLayer.vector),
+                disabledReason: !activeLayer
+                  ? 'Select a layer first.'
+                  : activeLayer.smartObject
+                    ? 'This layer is already a Smart Object.'
+                    : activeLayer.text || activeLayer.vector
+                      ? 'Text and shape layers already re-draw from their own contents.'
+                      : activeLayer.type !== 'raster'
+                        ? 'Only raster layers can become Smart Objects.'
+                        : activeLayer.locked ? 'This layer is locked.' : undefined,
+                onSelect: () => activeLayer && convertToSmartObject(activeLayer.id),
+              },
+              {
+                // Undo restores the marker and the pixels never changed, so this is reversible.
+                label: 'Rasterize Smart Object',
+                sideEffect: 'reversible-edit',
+                disabled: !activeLayer?.smartObject || activeLayer.locked,
+                disabledReason: !activeLayer?.smartObject
+                  ? 'The selected layer is not a Smart Object.'
+                  : activeLayer.locked ? 'This layer is locked.' : undefined,
+                onSelect: () => activeLayer && rasterizeSmartObject(activeLayer.id),
+              },
+            ],
+          },
+          {
             label: 'Vector',
             children: [
               {
@@ -3567,6 +3600,7 @@ export function MenuBar() {
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette,
     quickMaskActive,
+    convertToSmartObject, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, redo, redoLabel, resetLayerTransform,
     rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,

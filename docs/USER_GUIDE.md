@@ -1181,6 +1181,28 @@ Normal blend mode where Photoshop's own default for a shadow is Multiply, and th
 called out in the export summary. And Photoshop keeps a single slot for Outer Glow, Inner Glow, and
 Bevel & Emboss, so if you stacked two of any of those only the first is written.
 
+### Smart Objects
+
+**Layer ▸ Smart Object ▸ Convert to Smart Object** protects a raster layer's pixels. Once marked,
+brush, pencil, eraser, bucket, gradient, clone, heal, dodge/burn, sponge, blur/sharpen, smudge, and
+liquify all refuse the layer and tell you why. **Rasterize Smart Object** removes the marker when you
+do want to paint. Both are single undo steps, and neither touches a pixel.
+
+Everything non-destructive stays available and unchanged: transform, warp, adjustments and filters,
+masks, layer styles, opacity, blend mode, and Blend If. The layer's **mask** is still paintable —
+only the layer's own pixels are protected.
+
+This is deliberately narrower than Photoshop's Smart Objects, and the reason is worth knowing: the
+things most people convert a layer *for* are already true of every layer here. Scaling, rotating, and
+warping never resample the stored pixels, and adjustments are already live, editable nodes. So a
+Smart Object in this editor is the **contract** — a promise that the placed pixels stay the placed
+pixels — rather than a wrapper you need in order to work non-destructively.
+
+Not implemented: editing a Smart Object's contents as their own separate layer stack. A PSD's smart
+objects import with the marker set and Photoshop's rendered preview as their pixels; their embedded
+source is stored as a PSB, which this editor does not read. See
+[ADR 0045](adr/0045-smart-objects.md).
+
 ### Replace Contents
 
 **File ▸ Replace Contents…** swaps the pixels behind the selected raster layer while keeping

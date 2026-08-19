@@ -617,6 +617,8 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   "editor.layer.new-layer": { tier: "agent-run", rationale: "manage_layer_stack add-layer with an optional bounded name." },
   "editor.layer.new-levels-adjustment-layer": { tier: "agent-run", rationale: "manage_layer_stack add-adjustment-layer with the levels op, admitted to the effect vocabulary by the bounded fixed-length parameter encoding." },
   "editor.layer.rasterize-text-layer": { tier: "manual-only", rationale: "Destructive; discards editable type." },
+  "editor.layer.convert-to-smart-object": { tier: "reviewed-local", rationale: "Model-only marker that protects pixels; a human confirms which layer becomes protected." },
+  "editor.layer.rasterize-smart-object": { tier: "manual-only", rationale: "Removes the guard that protects the placed pixels; the same reason rasterizing a vector layer is manual-only." },
   "editor.layer.rasterize-vector-layer": { tier: "manual-only", rationale: "Discards vector editability; masks-and-merge is manual-only for exactly this reason." },
   "editor.layer.rename-layer": { tier: "agent-run", rationale: "manage_layer_stack rename with a bounded name." },
   "editor.layer.reset-layer-transform": { tier: "reviewed-local", rationale: "Clears quad, offset, rotation, and size together; no typed operation does that." },

@@ -8,7 +8,7 @@ import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
-import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { SelectionBounds } from '@/model/Selection';
@@ -789,6 +789,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   const record = expectRecord(value, 'layer');
   const type = parseLayerType(record.type);
   const blendIf = parseBlendIf(record.blendIf);
+  const smartObject = normalizeSmartObject(record.smartObject);
   const size = parseSize(record.size);
   const sourceSize = record.sourceSize === undefined || record.sourceSize === null
     ? size
@@ -826,6 +827,10 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     // whole rather than repaired, so the layer keeps its persisted pixels and
     // simply stops being live-editable.
     vector: validateVectorContent(record.vector) ?? undefined,
+    // Additive with NO version bump, by the same discriminator: an older reader that drops the
+    // marker renders the document identically — it only loses the guard that refuses destructive
+    // paint. Unlike `blendIf`, nothing about the appearance depends on it.
+    ...(smartObject ? { smartObject } : {}),
     parentId: nullableString(record.parentId),
     clipToBelow: booleanValue(record.clipToBelow, false),
     // Additive optional field with a conditional version bump (the `runs`/`paragraphs`
