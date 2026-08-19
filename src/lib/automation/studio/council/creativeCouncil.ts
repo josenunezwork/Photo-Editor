@@ -16,6 +16,7 @@ import {
   CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1,
   type CreativeStudioSystemPresetIdV1,
 } from '../presets';
+import { COUNCIL_REFERENCE_ROLE_SCOPE_V2 } from './designCouncilRoles';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);
 export const CREATIVE_COUNCIL_V1 = 'creative-council-v1' as const;
@@ -58,11 +59,14 @@ const liveSessionsBySource = new WeakMap<object, Map<string, CreativeCouncilLive
 const ledgersByLiveSession = new WeakMap<CreativeCouncilLiveSessionCapabilityV1, CreativeCouncilSessionLedgerV1>();
 function copyStrings(values: readonly string[]): readonly string[] { return freeze([...values]); }
 function copyReferences(values: readonly ReferenceBoardItemV1[]): readonly Readonly<Pick<ReferenceBoardItemV1, 'digest' | 'role' | 'summary' | 'width' | 'height'>>[] { return freeze(values.map((reference) => freeze({ digest: reference.digest, role: reference.role, summary: reference.summary, width: reference.width, height: reference.height }))); }
+/**
+ * The allowlist lives in `designCouncilRoles.ts` (DT2) so exactly one table
+ * exists. Until DT2 there was no consumer that varied by role, and a second copy
+ * would have been free to drift the moment one of the two grew a role.
+ */
 function scopedReferences(role: StudioRoleV1, board: ReferenceBoardV1): readonly ReferenceBoardItemV1[] {
-  const allowed: Readonly<Record<StudioRoleV1, readonly ReferenceBoardItemV1['role'][]>> = {
-    'art-director': ['mood', 'composition', 'image-treatment', 'avoid'], 'layout-type': ['composition', 'typography', 'avoid'], 'image-color': ['mood', 'palette', 'image-treatment', 'avoid'], 'brand-accessibility': ['palette', 'typography', 'avoid'], production: ['composition', 'typography', 'palette', 'avoid'],
-  };
-  return board.references.filter((reference) => allowed[role].includes(reference.role));
+  const allowed = COUNCIL_REFERENCE_ROLE_SCOPE_V2[role];
+  return board.references.filter((reference) => allowed.includes(reference.role));
 }
 export function createCreativeCouncilRoleInputV1(input: Readonly<{ role: StudioRoleV1; brief: CreativeStudioBriefV1; brandPolicy: BrandPolicyV1 | null; references: ReferenceBoardV1 }>): CreativeCouncilRoleInputV1 {
   const brand = input.brandPolicy === null ? null : freeze({ summary: input.brandPolicy.summary, allowedColors: copyStrings(input.brandPolicy.allowedColors), allowedFontFamilies: copyStrings(input.brandPolicy.allowedFontFamilies), rules: copyStrings(input.brandPolicy.rules) });
