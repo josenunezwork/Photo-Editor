@@ -29,7 +29,7 @@ type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFo
 type CropToolOptions = Pick<ToolOptionsState, 'cropAspectRatio'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
-  'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
+  'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
 >;
 type GeometryGuideLayer = {
   locked: boolean;
@@ -1304,6 +1304,7 @@ const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> =
   line: 'Line',
   polygon: 'Polygon',
   rect: 'Rectangle',
+  star: 'Star',
 };
 
 export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
@@ -1312,7 +1313,13 @@ export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
     { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle.' },
     { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from corner to corner of the drag box.' },
     { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count.' },
+    { value: 'star', label: 'Star', ariaLabel: 'Draw star shapes', tooltip: 'Drag a star with the chosen point count.' },
   ];
+}
+
+/** Whether the shape tool's side-count field applies to this kind. */
+export function shapeKindUsesSides(kind: VectorToolOptions['shapeKind']): boolean {
+  return kind === 'polygon' || kind === 'star';
 }
 
 export function vectorFillToggleItems(): ToolToggleOptionMeta[] {
@@ -1356,7 +1363,11 @@ export function vectorStyleGuideText(options: VectorToolOptions): string {
 export function shapeToolGuideText(options: VectorToolOptions): string {
   const shape = options.shapeKind === 'polygon'
     ? SHAPE_KIND_STATUS_LABELS.polygon + ' ' + roundedInteger(options.shapeSides) + '-gon'
-    : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
+    : options.shapeKind === 'star'
+      ? SHAPE_KIND_STATUS_LABELS.star + ' ' + roundedInteger(options.shapeSides) + '-point'
+      : options.shapeKind === 'rect' && options.shapeCornerRadius > 0
+        ? SHAPE_KIND_STATUS_LABELS.rect + ' r' + roundedInteger(options.shapeCornerRadius)
+        : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
 
   return [
     shape,

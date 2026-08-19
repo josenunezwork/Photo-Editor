@@ -588,6 +588,7 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   textLineHeight: 1.25,
   shapeKind: 'rect',
   shapeSides: 5,
+  shapeCornerRadius: 0,
   vectorFillEnabled: true,
   vectorStrokeEnabled: false,
   vectorStrokeWidth: 4,
@@ -1971,7 +1972,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   addShapeLayer: (
     kind: VectorShapeKind,
     rect: { x: number; y: number; w: number; h: number },
-    options: { sides?: number; fill: VectorFill; stroke: VectorStroke },
+    options: { sides?: number; cornerRadius?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
   /**
@@ -5652,7 +5653,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const content = validateVectorContent({
         shapes: [{
           id: createId('shape'),
-          path: shapePathFromRect(kind, rect, options.sides),
+          path: shapePathFromRect(kind, rect, options.sides, { cornerRadius: options.cornerRadius }),
           fill: options.fill,
           stroke: options.stroke,
         }],

@@ -108,9 +108,31 @@ import {
   vectorSectionDisabledReason,
   type PropertiesPanelEmptyAction,
 } from '@/lib/propertiesPanelState';
-import { normalizeVectorHexColor, primaryVectorShape, vectorContentSummary, vectorLayerKindLabel } from '@/lib/vectorLayer';
+import {
+  normalizeVectorHexColor,
+  primaryVectorShape,
+  vectorContentSummary,
+  vectorGradientKindOptions,
+  vectorLayerKindLabel,
+  vectorStrokeAlignOptions,
+  vectorStrokeCapOptions,
+  vectorStrokeDashFor,
+  vectorStrokeDashLength,
+  vectorStrokeJoinOptions,
+} from '@/lib/vectorLayer';
 import { anchorAt, convertVectorAnchor, deleteVectorAnchor, vectorSelectionSummary } from '@/lib/vectorPathEdit';
-import { cloneVectorContent, type VectorContent } from '@/model/VectorContent';
+import {
+  cloneVectorContent,
+  createVectorGradient,
+  VECTOR_STROKE_DEFAULT_ALIGN,
+  VECTOR_STROKE_DEFAULT_CAP,
+  VECTOR_STROKE_DEFAULT_JOIN,
+  type VectorContent,
+  type VectorGradient,
+  type VectorStrokeAlign,
+  type VectorStrokeCap,
+  type VectorStrokeJoin,
+} from '@/model/VectorContent';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
 import {
   TEXT_STYLE_PRESETS,
@@ -2546,6 +2568,9 @@ function VectorSection({ layer }: { layer: Layer }) {
   const deleteDisabledReason = selectionDisabledReason
     ?? (deletePreview === null ? 'Refused: an open subpath needs at least 2 anchors and a closed one needs 3' : null);
   const selectedAnchorIsSmooth = Boolean(selectedAnchor && (selectedAnchor.hIn ?? selectedAnchor.hOut));
+  const gradient = shape?.fill.gradient ?? null;
+  const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
+  const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
 
   const applyToPrimaryShape = (
     patch: (current: NonNullable<ReturnType<typeof primaryVectorShape>>) => void,
@@ -2619,6 +2644,112 @@ function VectorSection({ layer }: { layer: Layer }) {
         />
       </div>
 
+      <div className="grid grid-cols-2 gap-2">
+        <VectorStyleToggle
+          checked={gradient !== null}
+          disabled={editDisabled}
+          disabledReason={editDisabledReason}
+          label="Gradient"
+          onChange={(enabled) => applyToPrimaryShape(
+            (target) => {
+              // Turning the gradient off leaves `color` exactly as it was: it
+              // is the declared solid fallback the whole time, not a value the
+              // gradient overwrote.
+              if (enabled) {
+                target.fill.gradient = createVectorGradient(target.fill.color);
+              } else {
+                delete target.fill.gradient;
+              }
+            },
+            enabled ? 'Enable vector gradient' : 'Disable vector gradient',
+          )}
+        />
+        <Select
+          disabled={editDisabled || gradient === null}
+          label="Gradient kind"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => {
+              const current = target.fill.gradient;
+
+              if (!current || current.kind === value) {
+                return;
+              }
+
+              // Re-seed the geometry for the new kind and carry the authored
+              // stops across, so switching kinds never silently drops a ramp.
+              const next = createVectorGradient(target.fill.color, value as VectorGradient['kind']);
+              target.fill.gradient = { ...next, stops: current.stops.map((stop) => ({ ...stop })) };
+            },
+            'Edit vector gradient kind',
+          )}
+          options={vectorGradientKindOptions()}
+          value={gradient?.kind ?? 'linear'}
+        />
+      </div>
+
+      {gradient ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <VectorColorField
+              color={gradientStart}
+              disabled={editDisabled}
+              label="Gradient start"
+              onChange={(color) => applyToPrimaryShape(
+                (target) => {
+                  const stop = target.fill.gradient?.stops[0];
+
+                  if (stop) {
+                    stop.color = normalizeVectorHexColor(color, stop.color);
+                  }
+                },
+                'Edit vector gradient start',
+              )}
+            />
+            <VectorColorField
+              color={gradientEnd}
+              disabled={editDisabled}
+              label="Gradient end"
+              onChange={(color) => applyToPrimaryShape(
+                (target) => {
+                  const stops = target.fill.gradient?.stops;
+                  const stop = stops?.[stops.length - 1];
+
+                  if (stop) {
+                    stop.color = normalizeVectorHexColor(color, stop.color);
+                  }
+                },
+                'Edit vector gradient end',
+              )}
+            />
+          </div>
+
+          {gradient.kind === 'linear' ? (
+            <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+              <span className="text-[11px] text-muted">Angle</span>
+              <NumberInput
+                disabled={editDisabled}
+                label="Gradient angle"
+                max={359}
+                min={0}
+                onChange={(event) => applyToPrimaryShape(
+                  (target) => {
+                    const current = target.fill.gradient;
+
+                    if (current?.kind === 'linear') {
+                      const angle = event.currentTarget.valueAsNumber || 0;
+                      current.angleDeg = ((angle % 360) + 360) % 360;
+                    }
+                  },
+                  'Edit vector gradient angle',
+                )}
+                step={1}
+                value={Math.round(gradient.kind === 'linear' ? gradient.angleDeg : 0)}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Width</span>
         <NumberInput
@@ -2632,6 +2763,63 @@ function VectorSection({ layer }: { layer: Layer }) {
           )}
           step={1}
           value={Math.round(shape?.stroke.width ?? 0)}
+        />
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <Select
+          disabled={editDisabled}
+          label="Stroke align"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => { target.stroke.align = value as VectorStrokeAlign; },
+            'Edit vector stroke align',
+          )}
+          options={vectorStrokeAlignOptions()}
+          value={shape?.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
+        />
+        <Select
+          disabled={editDisabled}
+          label="Stroke cap"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => { target.stroke.cap = value as VectorStrokeCap; },
+            'Edit vector stroke cap',
+          )}
+          options={vectorStrokeCapOptions()}
+          value={shape?.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
+        />
+        <Select
+          disabled={editDisabled}
+          label="Stroke join"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => { target.stroke.join = value as VectorStrokeJoin; },
+            'Edit vector stroke join',
+          )}
+          options={vectorStrokeJoinOptions()}
+          value={shape?.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
+        />
+      </div>
+
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Dash</span>
+        <NumberInput
+          disabled={editDisabled}
+          label="Stroke dash"
+          max={512}
+          min={0}
+          onChange={(event) => applyToPrimaryShape(
+            (target) => {
+              const dash = vectorStrokeDashFor(Math.max(0, event.currentTarget.valueAsNumber || 0));
+
+              if (dash) {
+                target.stroke.dash = dash;
+              } else {
+                delete target.stroke.dash;
+              }
+            },
+            'Edit vector stroke dash',
+          )}
+          step={1}
+          value={Math.round(vectorStrokeDashLength(shape?.stroke ?? {}))}
         />
       </div>
 
