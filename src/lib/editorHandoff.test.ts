@@ -19,6 +19,7 @@ const collapsedPanels: Record<PanelDockPanelId, boolean> = {
   color: false,
   scopes: true,
   navigator: true,
+  channels: true,
   project: true,
 };
 

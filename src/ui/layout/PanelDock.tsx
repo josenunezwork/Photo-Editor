@@ -56,6 +56,8 @@ import { HistoryPanel } from "@/ui/panels/HistoryPanel";
 import { LayersPanel } from "@/ui/panels/LayersPanel";
 import { NavigatorPanel } from "@/ui/panels/NavigatorPanel";
 import { PropertiesPanel } from "@/ui/panels/PropertiesPanel";
+import { channelBadgeLabel } from "@/lib/channelsMeta";
+import { ChannelsPanel } from "@/ui/panels/ChannelsPanel";
 import { ScopesPanel } from "@/ui/panels/ScopesPanel";
 import { Panel, Tooltip } from "@/ui/primitives";
 import { panelHeaderBadgeClassName } from "@/ui/primitives/Panel";
@@ -199,9 +201,12 @@ export function PanelDock() {
         viewport,
       ).coverageLabel
     : null;
+  const channelView = useEditorStore((state) => state.channelView);
+  const channelTarget = useEditorStore((state) => state.channelTarget);
   const badgeInput: PanelDockBadgeInput = {
     activeLayerKind: activeLayer?.text ? "text" : (activeLayer?.type ?? null),
     activeLayerName: activeLayer?.name ?? null,
+    channelSummaryLabel: channelBadgeLabel(channelView, channelTarget),
     effectCount: activeLayer?.effects.length ?? 0,
     hasDocument: document !== null,
     hiddenLayerCount,
@@ -518,6 +523,14 @@ export function PanelDock() {
           title="Navigator"
         >
           <NavigatorPanel />
+        </Panel>
+        <Panel
+          badge={panelDockBadgeMeta("channels", badgeInput)}
+          collapsed={collapsedPanels.channels}
+          onToggle={togglePanelHeader("channels")}
+          title="Channels"
+        >
+          <ChannelsPanel />
         </Panel>
         <Panel
           badge={{

@@ -1,0 +1,106 @@
+import {
+  ALL_CHANNELS_TARGETED,
+  ALL_CHANNELS_VISIBLE,
+  type ChannelTarget,
+  type ChannelView,
+  type ColorChannelId,
+} from '@/model/EditorValueTypes';
+
+type SetState<State> = (
+  partial: Partial<ChannelsSliceState> | ((state: State) => Partial<ChannelsSliceState>),
+) => void;
+
+export interface ChannelsSliceState {
+  channelTarget: ChannelTarget;
+  channelView: ChannelView;
+}
+
+/** The composite row, plus one row per colour channel and one for the composite's alpha. */
+export type ChannelRowId = 'composite' | ColorChannelId;
+
+export interface ChannelsSlice {
+  /**
+   * Which channels a brush, eraser, or fill may write. Kept SEPARATE from `channelView` exactly as
+   * Photoshop keeps the row selection separate from the eyeball column: you can turn the composite
+   * back on to watch the full-colour image while still painting into one channel. Deriving the
+   * write mask from visibility would mean hiding a channel silently stopped you editing it.
+   */
+  channelTarget: ChannelTarget;
+  /**
+   * Which channels the canvas is showing. Session-only view state: not persisted, not undoable, and
+   * reset whenever the document changes. It cannot reach the Document — that would drag in
+   * `.gimpshop` schema versioning and PSD round-trip for something that should not survive a reload.
+   */
+  channelView: ChannelView;
+  /** Eyeball column: visibility alone, leaving the paint target where it is. */
+  setChannelVisible(channel: ColorChannelId, visible: boolean): void;
+  /** Row click: targets that channel and shows it, which is what selecting a row does in Photoshop. */
+  selectChannelRow(row: ChannelRowId): void;
+  /** Back to the ordinary composite, targeting every colour channel. */
+  resetChannels(): void;
+}
+
+export interface ChannelsSlicePorts<State extends ChannelsSliceState> {
+  set: SetState<State>;
+  get: () => State;
+}
+
+export function createChannelsSlice<State extends ChannelsSliceState>(
+  ports: ChannelsSlicePorts<State>,
+): ChannelsSlice {
+  return {
+    channelTarget: ALL_CHANNELS_TARGETED,
+    channelView: ALL_CHANNELS_VISIBLE,
+
+    setChannelVisible: (channel, visible) => {
+      const view = ports.get().channelView;
+      // Alpha is an inspection of the composite's coverage, so showing it replaces the colour view
+      // rather than tinting it — the same exclusivity Photoshop gives an alpha channel row.
+      const next: ChannelView = channel === 'alpha'
+        ? { ...view, alpha: visible }
+        : { ...view, [channel]: visible, alpha: false };
+
+      // Compare the RESULT, not the one flag. Returning early on `view[channel] === visible` would
+      // make "show Red" a no-op while alpha is being inspected — red's flag is already true, so the
+      // guard would fire before the exclusivity rule could clear alpha.
+      if (
+        next.red === view.red && next.green === view.green
+        && next.blue === view.blue && next.alpha === view.alpha
+      ) {
+        return;
+      }
+
+      ports.set({ channelView: next });
+    },
+
+    selectChannelRow: (row) => {
+      if (row === 'composite') {
+        ports.set({ channelTarget: ALL_CHANNELS_TARGETED, channelView: ALL_CHANNELS_VISIBLE });
+        return;
+      }
+
+      if (row === 'alpha') {
+        // Alpha is not editable here, so selecting it only changes what you are looking at. Leaving
+        // the paint target alone is deliberate: it means clicking alpha to check coverage does not
+        // quietly re-aim the brush.
+        ports.set({ channelView: { alpha: true, blue: false, green: false, red: false } });
+        return;
+      }
+
+      ports.set({
+        channelTarget: { alpha: false, blue: row === 'blue', green: row === 'green', red: row === 'red' },
+        channelView: { alpha: false, blue: row === 'blue', green: row === 'green', red: row === 'red' },
+      });
+    },
+
+    resetChannels: () => {
+      ports.set({ channelTarget: ALL_CHANNELS_TARGETED, channelView: ALL_CHANNELS_VISIBLE });
+    },
+  };
+}
+
+/** The reset every document transition applies. Exported so each transition site uses one source. */
+export const CHANNELS_SLICE_RESET: ChannelsSliceState = Object.freeze({
+  channelTarget: ALL_CHANNELS_TARGETED,
+  channelView: ALL_CHANNELS_VISIBLE,
+});

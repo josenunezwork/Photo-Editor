@@ -100,6 +100,7 @@ describe('mode-visible panel ids', () => {
       'color',
       'scopes',
       'navigator',
+      'channels',
       'project',
     ]);
   });
@@ -329,6 +330,7 @@ describe('panel dock layout storage', () => {
         history: false,
         layers: false,
         navigator: false,
+        channels: false,
         properties: false,
         scopes: false,
         project: true,
@@ -386,6 +388,7 @@ describe('panel dock layout storage', () => {
           history: false,
           layers: true,
           navigator: false,
+          channels: false,
           properties: true,
           scopes: false,
           project: true,
@@ -401,6 +404,7 @@ describe('panel dock layout storage', () => {
         history: false,
         layers: true,
         navigator: false,
+        channels: false,
         properties: true,
         scopes: false,
         project: true,

@@ -220,3 +220,98 @@ export interface ToolOptionsState {
   vectorStrokeWidth: number;
   cropAspectRatio: AspectRatioPreset;
 }
+
+/**
+ * Which colour channels the canvas is showing, and which a paint stroke may write.
+ *
+ * Deliberately its own type rather than a reuse of `CurveChannel` / `BlendIfChannel`: those name a
+ * channel to *read* for an adjustment, and both carry members ('value', 'gray') that make no sense
+ * as a visibility flag. This is a set of independent booleans because Photoshop lets you view two
+ * channels at once.
+ *
+ * View state, not document state: it is not persisted, not undoable, and resets with the document —
+ * the same treatment the viewport gets. Nothing here changes a pixel, an export, or a histogram.
+ */
+export interface ChannelView {
+  red: boolean;
+  green: boolean;
+  blue: boolean;
+  /**
+   * Viewing alpha shows it as greyscale and supersedes the colour channels. This is the DOCUMENT
+   * composite's alpha, which is what the present pass has in hand — not the active layer's alpha,
+   * which differs the moment a second layer is visible and would need its own layer-scoped render.
+   */
+  alpha: boolean;
+}
+
+/**
+ * Which channels a paint stroke may write. Photoshop keeps this SEPARATE from the eyeball column:
+ * selecting the Red row targets red, and turning the composite eyeball back on lets you keep
+ * watching the full-colour image while you paint into red alone. Deriving the write mask from
+ * visibility instead would mean hiding a channel silently stopped you painting it.
+ */
+export type ChannelTarget = ChannelView;
+
+export const ALL_CHANNELS_TARGETED: ChannelTarget = Object.freeze({
+  red: true,
+  green: true,
+  blue: true,
+  alpha: false,
+});
+
+export const ALL_CHANNELS_VISIBLE: ChannelView = Object.freeze({
+  red: true,
+  green: true,
+  blue: true,
+  alpha: false,
+});
+
+export type ColorChannelId = 'red' | 'green' | 'blue' | 'alpha';
+
+export const COLOR_CHANNEL_IDS: readonly ColorChannelId[] = ['red', 'green', 'blue', 'alpha'];
+
+/** True when the view is the ordinary composite and no channel work is needed. */
+export function isCompositeChannelView(view: ChannelView): boolean {
+  return view.red && view.green && view.blue && !view.alpha;
+}
+
+/**
+ * The per-component paint write mask. Alpha is never a paint target here — the alpha row is an
+ * inspection of the composite, not an editable channel — so a colour selection leaves coverage
+ * alone and an all-colour selection is the ordinary unrestricted stroke.
+ */
+export function channelWriteMask(target: ChannelTarget): [number, number, number, number] {
+  if (target.red && target.green && target.blue) {
+    return [1, 1, 1, 1];
+  }
+
+  return [target.red ? 1 : 0, target.green ? 1 : 0, target.blue ? 1 : 0, 0];
+}
+
+/**
+ * The `(mode, mask)` pair the present shader takes.
+ *
+ * mode 0 = ordinary composite · 1 = a single colour channel as grey · 2 = a colour subset with the
+ * hidden components zeroed · 3 = alpha as grey. Alpha wins outright, matching Photoshop, where
+ * selecting the alpha channel replaces the colour view rather than tinting it.
+ */
+export function channelViewUniforms(view: ChannelView): { mode: number; mask: [number, number, number] } {
+  if (view.alpha) {
+    return { mode: 3, mask: [0, 0, 0] };
+  }
+
+  const mask: [number, number, number] = [
+    view.red ? 1 : 0,
+    view.green ? 1 : 0,
+    view.blue ? 1 : 0,
+  ];
+  const visible = mask[0] + mask[1] + mask[2];
+
+  if (visible === 3) {
+    return { mode: 0, mask };
+  }
+
+  // Nothing visible is still a legal state to pass through; it presents as black rather than
+  // falling back to the composite, which would silently contradict the panel's own checkboxes.
+  return { mode: visible === 1 ? 1 : 2, mask };
+}
