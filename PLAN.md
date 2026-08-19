@@ -8573,3 +8573,23 @@ the contents tab closes with no prompt, and the parent layer is still a Smart Ob
 refuses the brush.
 
 `typecheck`, `build`, `test` (10,541), `docs:check` green; bundle gate green with no constant raised.
+
+### PSD text colour — CMYK read as an inverted grey ✅ (2026-08-19)
+
+Found while writing IMP49's effect-colour converter and deliberately deferred rather than folded in.
+
+`psdColorToHex` tested `'r'`, then `'fr'`, then `'k'`. **CMYK also carries a `k`**, so every CMYK text
+colour was read as a grey — silently, with no warning. Worse, the two `k` axes are **inverted**:
+grayscale `k` is a luminance (255 = white) while CMYK `k` is ink coverage (255 = black). Plain black
+CMYK text therefore imported as **pure white**, which is about as visible as a colour bug gets.
+
+The fix is a dispatch order plus a real conversion rather than a refusal. ag-psd's text `decodeColor`
+produces exactly three shapes and scales all of them to 0..255 — grayscale `{k}`, RGB(A), and CMYK —
+and throws on anything else, so the ink fractions are known and a profile-free conversion is a real
+answer. It is still an approximation (a faithful one needs an ICC transform, out of scope per
+ADR 0017), so it reports `text-color-approximated`. The HSB/Lab fallback is unreachable from a real
+PSD but kept as defence, and is pinned by an existing fixture.
+
+**The regression test was checked against the old code before being trusted** — and that is what
+corrected the write-up: the first draft claimed pure-K "came out accidentally right". It did not. It
+came out inverted. A regression test that has never failed on the defect proves nothing.
