@@ -2438,10 +2438,35 @@ function psdColorToHex(
     return rgbHex(color.fr * 255, color.fg * 255, color.fb * 255);
   }
 
+  // CMYK BEFORE grayscale: a CMYK colour also carries a `k`, so testing `'k' in color` first read
+  // every CMYK text colour as a grey — silently, with no warning. And the two `k` axes are
+  // INVERTED: grayscale `k` is a luminance (255 = white) while CMYK `k` is ink coverage
+  // (255 = black), so plain black CMYK text imported as pure WHITE.
+  //
+  // The ranges are not guesswork here. ag-psd's text `decodeColor` produces exactly three shapes and
+  // scales all of them to 0..255: grayscale `{k}`, RGB(A) `{r,g,b[,a]}`, and CMYK `{c,m,y,k}`. So the
+  // ink fractions are known, and a naive profile-free conversion is a real answer rather than a
+  // guess — it is still an approximation, because a faithful one needs an ICC transform and
+  // `docs/adr/0017-color-managed-output.md` puts those out of scope.
+  if ('c' in color) {
+    const ink = (value: number) => 1 - clampNumber(value, 0, 255) / 255;
+    const black = ink(color.k);
+    addWarning(
+      warnings,
+      'text-color-approximated',
+      'A CMYK text color was converted without an ICC profile, so it is approximate.',
+      'lossy',
+      layer,
+    );
+    return rgbHex(255 * ink(color.c) * black, 255 * ink(color.m) * black, 255 * ink(color.y) * black);
+  }
+
   if ('k' in color) {
     return rgbHex(color.k, color.k, color.k);
   }
 
+  // Unreachable from a real PSD — `decodeColor` throws on anything else — but a hand-built or
+  // hostile parsed object can still land here, and white beats a wrong colour with no warning.
   addWarning(warnings, 'text-color-approximated', 'The Photoshop text color space is not directly representable and was replaced with white.', 'lossy', layer);
   return '#ffffff';
 }
