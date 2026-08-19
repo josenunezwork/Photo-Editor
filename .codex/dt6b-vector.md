@@ -41,8 +41,11 @@ Geometry is resolved against the shape's **flattened bounding box**, so a gradie
 moving, scaling and re-authoring the path:
 
 - linear: `angleDeg` measured clockwise in screen space (y down), `0°` = left→right. The gradient
-  axis is the bbox diameter along that direction, centred on the bbox centre, so `t = 0` and
-  `t = 1` land exactly on the box's extreme corners for any angle.
+  axis is the bbox diameter along that direction, centred on the bbox centre, so `t = 0` and `t = 1`
+  land on the box's extreme *extent* along that direction — the furthest the box reaches, projected
+  onto the axis. **Not** its corners, except on a square: a 40×20 box at 45° puts the endpoints at
+  (35, 25) and (5, −5), which are not corners. An earlier draft of this file said "corners" and was
+  wrong about every non-square box; the geometry it describes was correct throughout.
 - radial: centre at `(centerX, centerY)` in 0..1 of the bbox; radius =
   `radiusScale × max(bboxW, bboxH) / 2`, so `radiusScale = 1` on a square touches the edges and
   `√2` reaches the corners.
@@ -67,6 +70,14 @@ ramp against those three figures, so the constant is a checked bound rather than
 Falsifiable check, not a tautology: the midpoint of `#000000 → #ffffff` must be **188**
 (`linear_to_srgb(0.5) = 0.7354`), not 128. A test that only asserted "the function returns what the
 function computes" would pass under an sRGB mix; this one fails.
+
+**What those pixel values are asserted against, stated plainly.** Not a real rasteriser. The node
+suite has no canvas, so the emitted ramp is sampled through a hand-written model of what canvas does
+between stops (`GradientStub.colorAt` in `vector.test.ts`), and the assertions compare against that.
+The model is faithful and the test is load-bearing — reverting the linear conversion makes it fail
+on the exact sRGB row the comment predicts — but "asserted against a modelled canvas" is the honest
+description, and "pixel-asserted" would overstate it. A real-rasteriser check belongs in a browser
+canary.
 
 ### 2. Stroke properties
 

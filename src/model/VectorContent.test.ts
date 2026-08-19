@@ -488,17 +488,16 @@ describe('shapePathFromRect corner radius and star', () => {
     expect(anchors.every((anchor) => anchor.hIn === undefined && anchor.hOut === undefined)).toBe(true);
   });
 
-  it('scales the star inner radius and falls back for an out-of-range ratio', () => {
-    const secondVertexRadius = (innerRatio?: number) => {
-      const anchors = shapePathFromRect('star', { x: 0, y: 0, w: 100, h: 100 }, 4, { innerRatio }).subpaths[0]?.anchors ?? [];
-      return Math.hypot((anchors[1]?.x ?? 0) - 50, (anchors[1]?.y ?? 0) - 50);
-    };
+  it('builds every star on the one shipped inner radius', () => {
+    // There is no authored inner-radius knob: the option that used to exist had
+    // no caller and repaired out-of-range values instead of refusing them, so
+    // its coverage implied a capability that does not ship.
+    const anchors = shapePathFromRect('star', { x: 0, y: 0, w: 100, h: 100 }, 4).subpaths[0]?.anchors ?? [];
+    const secondVertexRadius = Math.hypot((anchors[1]?.x ?? 0) - 50, (anchors[1]?.y ?? 0) - 50);
 
-    expect(secondVertexRadius(1)).toBeCloseTo(50, 6);
-    expect(secondVertexRadius(0.2)).toBeCloseTo(10, 6);
-    for (const hostile of [undefined, 0, -1, 1.5, Number.NaN]) {
-      expect(secondVertexRadius(hostile)).toBeCloseTo(50 * VECTOR_STAR_DEFAULT_INNER_RATIO, 6);
-    }
+    expect(secondVertexRadius).toBeCloseTo(50 * VECTOR_STAR_DEFAULT_INNER_RATIO, 6);
+    // The outer vertices still reach the box.
+    expect(Math.hypot((anchors[0]?.x ?? 0) - 50, (anchors[0]?.y ?? 0) - 50)).toBeCloseTo(50, 6);
   });
 
   it('reuses the polygon side clamp for the star point count', () => {

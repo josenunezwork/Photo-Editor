@@ -254,14 +254,56 @@ export function pathEnclosedArea(path: VectorPath, maxError = DEFAULT_FLATTEN_MA
 const MIN_ENCLOSED_AREA = 1e-6;
 
 /**
+ * Whether a closed subpath spans two dimensions at all — i.e. whether any three
+ * of its points are non-collinear. A slit (out and back along one line) and a
+ * collapsed subpath do not; a bowtie does.
+ */
+function subpathHasExtent(points: readonly Readonly<{ x: number; y: number }>[]): boolean {
+  const first = points[0];
+  if (!first) return false;
+
+  for (let index = 1; index + 1 < points.length; index += 1) {
+    const a = points[index];
+    const b = points[index + 1];
+    if (!a || !b) continue;
+    const cross = (a.x - first.x) * (b.y - first.y) - (b.x - first.x) * (a.y - first.y);
+    if (Math.abs(cross) > MIN_ENCLOSED_AREA) return true;
+  }
+
+  return false;
+}
+
+/**
  * Whether the path has an interior for an inside/outside stroke to be aligned
  * against. A line, an open pen path, and a collapsed closed subpath do not —
  * the double-width-and-mask construction would paint nothing (`inside`) or a
  * stroke of twice the requested weight (`outside`), so those fall back to a
  * centred stroke.
+ *
+ * This asks the question the `nonzero` fill/clip answers, which is NOT the same
+ * question `pathEnclosedArea` answers. That function abs-es the shoelace sum
+ * once per subpath, so opposite-winding lobes WITHIN one subpath cancel before
+ * the abs: the closed bowtie (0,0)->(100,0)->(0,100)->(100,100) measures zero
+ * area and used to report "no interior", while `fill(path, 'nonzero')` — the
+ * very call this gate protects — paints both of its lobes. Inside/outside
+ * alignment therefore degraded silently to centred on a shape the renderer
+ * plainly fills, and a Pen-tool path reaches this case easily.
+ *
+ * The extent test is deliberately conservative for a self-intersecting path: it
+ * asks whether the subpath spans two dimensions, not what the winding number
+ * works out to. A figure traced forward and then exactly backward has extent and
+ * paints nothing, so it is admitted here and the mask simply removes nothing.
+ * Erring this way is the safe direction — the caller gets the alignment it
+ * asked for, where the old behaviour silently gave it a different one.
  */
 export function pathEnclosesArea(path: VectorPath, maxError = DEFAULT_FLATTEN_MAX_ERROR): boolean {
-  return pathEnclosedArea(path, maxError) > MIN_ENCLOSED_AREA;
+  if (pathEnclosedArea(path, maxError) > MIN_ENCLOSED_AREA) return true;
+
+  for (const subpath of flattenVectorPath(path, maxError)) {
+    if (subpath.closed && subpath.points.length >= 3 && subpathHasExtent(subpath.points)) return true;
+  }
+
+  return false;
 }
 
 /** One emitted ramp entry: `#rrggbb` plus its own 0..1 alpha. */
@@ -506,12 +548,105 @@ function applyStrokeState(ctx: CanvasRenderingContext2D, stroke: VectorStroke): 
   ctx.lineDashOffset = stroke.dash ? stroke.dash.offset : 0;
 }
 
+/**
+ * Apply stroke state for the DOUBLED-width aligned construction, compensating
+ * the dash pattern for the cap extension that doubling introduces.
+ *
+ * Canvas extends a `round` or `square` cap by `lineWidth / 2` beyond each end of
+ * every dash. The aligned construction strokes at `width * 2`, so each dash end
+ * overshoots by `w` where a true aligned stroke of width `w` would overshoot by
+ * `w / 2`. With `round` — which is this model's default cap — a 20/20 pattern at
+ * width 4 painted 28 on and 12 off instead of 24 and 16: a 25% error in both,
+ * on the most ordinary settings a caller can pick. The clip and the
+ * `destination-out` punch both run ALONG the path, so neither can trim an
+ * overshoot that runs past the dash end.
+ *
+ * A dash of authored length `d` paints `d + 2w` here and should paint `d + w`,
+ * so the pattern is authored down by `w` on every dash and up by `w` on every
+ * gap: the period is preserved, the painted lengths are exact, and the cap keeps
+ * its authored SHAPE — which shortening the width would not.
+ *
+ * Returns false when a dash is no longer than the cap extension itself. There is
+ * no compensation for that: the caller falls back to a centred stroke, which is
+ * the wrong alignment but the right geometry, rather than painting a dash whose
+ * length is a quarter wrong.
+ */
+function applyAlignedStrokeState(ctx: CanvasRenderingContext2D, stroke: VectorStroke): boolean {
+  applyStrokeState(ctx, stroke);
+  ctx.lineWidth = stroke.width * 2;
+
+  if (!stroke.dash) return true;
+  // A butt cap adds nothing past the dash end, so there is nothing to correct.
+  if ((stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP) === 'butt') return true;
+
+  // Canvas duplicates an odd-length pattern to make it even; doing the same
+  // here keeps dash/gap parity stable across repetitions.
+  const authored = [...stroke.dash.pattern];
+  const pattern = authored.length % 2 === 1 ? [...authored, ...authored] : authored;
+  const compensated: number[] = [];
+
+  for (let index = 0; index < pattern.length; index += 1) {
+    const value = pattern[index] ?? 0;
+    const isDash = index % 2 === 0;
+    const next = isDash ? value - stroke.width : value + stroke.width;
+    if (isDash && next <= 0) return false;
+    compensated.push(next);
+  }
+
+  ctx.setLineDash(compensated);
+  // The compensated dash starts half a cap later, so the pattern's phase along
+  // the path is unchanged.
+  ctx.lineDashOffset = stroke.dash.offset + stroke.width / 2;
+
+  return true;
+}
+
 function createRenderCanvas(width: number, height: number): HTMLCanvasElement | null {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
 
   return canvas.getContext('2d') ? canvas : null;
+}
+
+/**
+ * A scratch surface for outside-aligned strokes, created at most once per
+ * render and cleared between shapes.
+ *
+ * It used to be allocated inside `paintAlignedStroke`, which runs once per
+ * shape: a multi-shape sidecar with N outside-stroked shapes allocated N
+ * full-document canvases, sequentially, on every vector edit. On a 6000x4000
+ * document that is ~96 MB of backing store each. The Properties panel says
+ * outright that its controls "edit the first shape only", so multi-shape
+ * content is expected rather than exotic.
+ *
+ * Returns null when no scratch surface can be had at all, which the caller
+ * reports upward as a centred stroke rather than a missing one.
+ */
+type StrokeScratchV1 = () => Readonly<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> | null;
+
+function createStrokeScratchV1(width: number, height: number): StrokeScratchV1 {
+  let attempted = false;
+  let canvas: HTMLCanvasElement | null = null;
+  let ctx: CanvasRenderingContext2D | null = null;
+
+  return () => {
+    if (!attempted) {
+      attempted = true;
+      canvas = createRenderCanvas(width, height);
+      ctx = canvas?.getContext('2d') ?? null;
+    }
+    if (!canvas || !ctx) return null;
+    // Reset exactly the state the previous shape could have left behind, so a
+    // reused surface behaves exactly like a fresh one. That is the composite
+    // op, the alpha and the pixels — the three things `paintAlignedStroke`
+    // touches. No transform is reset because nothing here ever sets one; if
+    // that changes, this reset has to change with it.
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, width, height);
+    return { canvas, ctx };
+  };
 }
 
 /**
@@ -547,47 +682,46 @@ function paintAlignedStroke(
   stroke: VectorStroke,
   path: Path2D,
   align: 'inside' | 'outside',
-  width: number,
-  height: number,
+  scratchFor: StrokeScratchV1,
 ): boolean {
   if (align === 'inside') {
     ctx.save();
     ctx.clip(path, 'nonzero');
     ctx.globalAlpha = clamp01(stroke.alpha);
-    applyStrokeState(ctx, stroke);
-    ctx.lineWidth = stroke.width * 2;
+    if (!applyAlignedStrokeState(ctx, stroke)) {
+      ctx.restore();
+      return false;
+    }
     ctx.stroke(path);
     ctx.restore();
 
     return true;
   }
 
-  const scratch = createRenderCanvas(width, height);
-  const scratchCtx = scratch?.getContext('2d') ?? null;
+  const scratch = scratchFor();
 
   // No scratch buffer means no way to build the complement. Reporting that
   // upward gives the caller a centred stroke — visibly the wrong alignment, but
   // the right weight in the right place — rather than a silently missing one.
-  if (!scratch || !scratchCtx) {
+  if (!scratch) {
     return false;
   }
 
   // Full alpha in the scratch buffer so `destination-out` removes the interior
   // cleanly; the stroke's own alpha is applied once, on the way back in.
-  applyStrokeState(scratchCtx, stroke);
-  scratchCtx.lineWidth = stroke.width * 2;
-  scratchCtx.stroke(path);
-  scratchCtx.globalCompositeOperation = 'destination-out';
-  scratchCtx.fill(path, 'nonzero');
-  scratchCtx.globalCompositeOperation = 'source-over';
+  if (!applyAlignedStrokeState(scratch.ctx, stroke)) return false;
+  scratch.ctx.stroke(path);
+  scratch.ctx.globalCompositeOperation = 'destination-out';
+  scratch.ctx.fill(path, 'nonzero');
+  scratch.ctx.globalCompositeOperation = 'source-over';
 
   ctx.globalAlpha = clamp01(stroke.alpha);
-  ctx.drawImage(scratch, 0, 0);
+  ctx.drawImage(scratch.canvas, 0, 0);
 
   return true;
 }
 
-function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, width: number, height: number): void {
+function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFor: StrokeScratchV1): void {
   const path = shapeToPath2D(shape.path);
 
   if (shape.fill.enabled && shape.fill.alpha > 0) {
@@ -607,7 +741,7 @@ function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, width: nu
   // Alignment needs an interior to be aligned against, so the renderer measures
   // for one rather than guessing from the shape kind. A path that encloses no
   // area strokes centred, which is the only weight that stays correct.
-  if (align !== 'center' && pathEnclosesArea(shape.path) && paintAlignedStroke(ctx, shape.stroke, path, align, width, height)) {
+  if (align !== 'center' && pathEnclosesArea(shape.path) && paintAlignedStroke(ctx, shape.stroke, path, align, scratchFor)) {
     return;
   }
 
@@ -649,8 +783,12 @@ export function renderVectorToPixels(content: VectorContent, width: number, heig
   ctx.lineJoin = VECTOR_STROKE_DEFAULT_JOIN;
   ctx.lineCap = VECTOR_STROKE_DEFAULT_CAP;
 
+  // One scratch surface for the whole render, created only if an outside-aligned
+  // stroke actually asks for it.
+  const scratchFor = createStrokeScratchV1(canvasWidth, canvasHeight);
+
   for (const shape of content.shapes) {
-    paintShape(ctx, shape, canvasWidth, canvasHeight);
+    paintShape(ctx, shape, scratchFor);
   }
 
   ctx.globalAlpha = 1;
