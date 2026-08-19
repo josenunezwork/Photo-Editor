@@ -151,7 +151,7 @@ const PHOTOSHOP_CAPABILITY_ENTRIES = [
   { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
   { area: 'Text', import: 'partial', export: 'none', note: 'Character style runs import as editable runs over one layer-level default, but only for family, size, colour, weight, italic, stretch, and tracking; underline, strikethrough, baseline shift, caps, vertical scale, kerning, per-run leading, and stroke are dropped and reported as lossy. Paragraph style runs are still reduced to the first. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
   { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
-  { area: 'Layer effects', import: 'partial', export: 'none', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, colour overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-colour stroke fills are reported, not approximated. Export is still raster-only.' },
+  { area: 'Layer effects', import: 'partial', export: 'partial', note: 'Drop shadow, inner shadow, outer/inner glow, bevel, stroke, colour overlay, and gradient overlay import onto raster layers as editable layer styles, in Photoshop\'s paint order, with each effect\'s angle converted to this renderer\'s own convention. Effects on a GROUP are refused rather than attached, because layer styles render on raster layers only. Satin and Pattern Overlay have no counterpart. Per-effect blend modes, contours, spread/choke, noise, technique, gradients beyond two stops, and non-colour stroke fills are reported, not approximated. On export the same eight styles are written back as real Photoshop effects, reproducing what this renderer drew rather than Photoshop\'s authoring conventions: styles composite src-over here, so they are written Normal where Photoshop would customarily use Multiply or Screen, and that divergence is reported. Photoshop keeps one slot each for outer glow, inner glow, and bevel, so a second instance of those is dropped with a warning; disabled styles are omitted.' },
   { area: 'Blend If', import: 'partial', export: 'partial', note: 'The four-stop This Layer / Underlying Layer bands round-trip. Photoshop keeps a composite-gray band AND an independent band per channel and multiplies all of them; this model carries one selector, so exactly one non-default band is reconstructed and any additional band is reported lossy. Gray is Rec.709 luma on encoded values, matching the in-app histogram rather than Photoshop\'s composite gray, so stops round-trip exactly while a saturated-colour result can differ.' },
   { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
   { area: 'PSB and unsupported color modes', import: 'none', export: 'none', note: 'Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error.' },
@@ -1682,6 +1682,275 @@ function reportEffectImportLosses(
   }
 }
 
+
+/**
+ * ---------------------------------------------------------------------------
+ * IMP50 — this app's layer styles → Photoshop layer effects.
+ *
+ * The inverse of IMP49. Two of the three angle conversions are self-inverse (`180 - a` and `-a`)
+ * and the third is the identity, so the same functions serve both directions; they are re-exported
+ * under export-side names purely so a reader at the call site is not left wondering.
+ *
+ * What this export reproduces is **what this renderer drew**, not what Photoshop would customarily
+ * author. The clearest case is blend mode: Photoshop's convention is Multiply for a drop shadow,
+ * but `LayerStyleRenderer` composites shadows, glows, and overlays with plain src-over. Writing
+ * Multiply would make the file look different in Photoshop than it looked here, so Normal is
+ * written and the divergence from Photoshop's convention is reported instead.
+ * ---------------------------------------------------------------------------
+ */
+
+/** `180 - a` is its own inverse. */
+export function editorShadowAngleToPsd(angle: number): number {
+  return psdShadowAngleToEditor(angle);
+}
+
+/** `-a` is its own inverse. */
+export function editorBevelAngleToPsd(angle: number): number {
+  return psdBevelAngleToEditor(angle);
+}
+
+/** The gradient convention already matches Photoshop's, so this is the identity both ways. */
+export function editorGradientAngleToPsd(angle: number): number {
+  return psdGradientAngleToEditor(angle);
+}
+
+function styleNumber(params: LayerStyle['params'], key: string, fallback: number): number {
+  const value = params[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function styleHexToPsdColor(params: LayerStyle['params'], key: string, fallback: string): PsdColor {
+  const raw = typeof params[key] === 'string' ? String(params[key]).trim() : fallback;
+  const match = /^#?([0-9a-f]{6})$/i.exec(raw);
+  const value = parseInt(match ? match[1] : fallback.slice(1), 16);
+  return { r: (value >> 16) & 255, g: (value >> 8) & 255, b: value & 255 };
+}
+
+/** `unitsValue` THROWS on a bare number, so every measurement must be built as an object. */
+function pixelsValue(value: number): UnitsValue {
+  return { units: 'Pixels', value };
+}
+
+function styleOpacity(params: LayerStyle['params']): number {
+  // ag-psd's `unitsPercent` multiplies by 100 on the way out, exactly as its parse divides on the
+  // way in, so this stays the 0..1 fraction the model already holds.
+  return clampNumber(styleNumber(params, 'opacity', 1), 0, 1);
+}
+
+/**
+ * Builds the `effects` payload for one layer, or undefined when it carries no enabled styles.
+ *
+ * Photoshop keeps outer glow, inner glow, and bevel as single slots while allowing several drop
+ * shadows, inner shadows, colour overlays, gradient overlays, and strokes. This model allows
+ * several of everything, so the single-slot kinds keep their first instance and report the rest.
+ */
+function exportLayerEffects(
+  layer: Layer,
+  warnings: PhotoshopWarning[],
+): PsdLayer['effects'] | undefined {
+  const styles = (layer.styles ?? []).filter((style) => style.enabled);
+
+  if (styles.length === 0) {
+    return undefined;
+  }
+
+  const effects: NonNullable<PsdLayer['effects']> = { disabled: false, scale: 1 };
+  const dropShadow: NonNullable<PsdLayer['effects']>['dropShadow'] = [];
+  const innerShadow: NonNullable<PsdLayer['effects']>['innerShadow'] = [];
+  const solidFill: NonNullable<PsdLayer['effects']>['solidFill'] = [];
+  const gradientOverlay: NonNullable<PsdLayer['effects']>['gradientOverlay'] = [];
+  const stroke: NonNullable<PsdLayer['effects']>['stroke'] = [];
+  const droppedSingletons = new Set<string>();
+  let nonDefaultBlendMode = false;
+
+  for (const style of styles) {
+    const params = style.params;
+
+    switch (style.type) {
+      case 'drop-shadow':
+        dropShadow.push({
+          angle: editorShadowAngleToPsd(styleNumber(params, 'angle', 135)),
+          blendMode: 'normal',
+          color: styleHexToPsdColor(params, 'color', '#000000'),
+          distance: pixelsValue(styleNumber(params, 'distance', 8)),
+          enabled: true,
+          opacity: styleOpacity(params),
+          present: true,
+          size: pixelsValue(styleNumber(params, 'size', 8)),
+          useGlobalLight: false,
+        });
+        // Photoshop's own default for a drop shadow is Multiply; this renderer composites src-over.
+        nonDefaultBlendMode = true;
+        break;
+
+      case 'inner-shadow':
+        innerShadow.push({
+          angle: editorShadowAngleToPsd(styleNumber(params, 'angle', 135)),
+          blendMode: 'normal',
+          color: styleHexToPsdColor(params, 'color', '#000000'),
+          distance: pixelsValue(styleNumber(params, 'distance', 8)),
+          enabled: true,
+          opacity: styleOpacity(params),
+          present: true,
+          size: pixelsValue(styleNumber(params, 'size', 6)),
+          useGlobalLight: false,
+        });
+        nonDefaultBlendMode = true;
+        break;
+
+      case 'outer-glow':
+        if (effects.outerGlow) {
+          droppedSingletons.add('Outer Glow');
+          break;
+        }
+
+        effects.outerGlow = {
+          blendMode: 'normal',
+          color: styleHexToPsdColor(params, 'color', '#ffd24d'),
+          enabled: true,
+          opacity: styleOpacity(params),
+          present: true,
+          size: pixelsValue(styleNumber(params, 'size', 16)),
+        };
+        nonDefaultBlendMode = true;
+        break;
+
+      case 'inner-glow':
+        if (effects.innerGlow) {
+          droppedSingletons.add('Inner Glow');
+          break;
+        }
+
+        effects.innerGlow = {
+          blendMode: 'normal',
+          color: styleHexToPsdColor(params, 'color', '#ffe7a0'),
+          enabled: true,
+          opacity: styleOpacity(params),
+          present: true,
+          size: pixelsValue(styleNumber(params, 'size', 14)),
+        };
+        nonDefaultBlendMode = true;
+        break;
+
+      case 'bevel-emboss':
+        if (effects.bevel) {
+          droppedSingletons.add('Bevel & Emboss');
+          break;
+        }
+
+        effects.bevel = {
+          angle: editorBevelAngleToPsd(styleNumber(params, 'angle', 135)),
+          enabled: true,
+          // These two DO match what the renderer does, so they are written as-is.
+          highlightBlendMode: 'screen',
+          highlightColor: styleHexToPsdColor(params, 'highlightColor', '#ffffff'),
+          highlightOpacity: styleOpacity(params),
+          present: true,
+          shadowBlendMode: 'multiply',
+          shadowColor: styleHexToPsdColor(params, 'shadowColor', '#000000'),
+          shadowOpacity: styleOpacity(params),
+          size: pixelsValue(styleNumber(params, 'size', 8)),
+          strength: clampNumber(styleNumber(params, 'depth', 1), 0, 10),
+          style: 'inner bevel',
+          useGlobalLight: false,
+        };
+        break;
+
+      case 'stroke': {
+        const placement = params.placement;
+        stroke.push({
+          blendMode: 'normal',
+          color: styleHexToPsdColor(params, 'color', '#ffffff'),
+          enabled: true,
+          fillType: 'color',
+          opacity: styleOpacity(params),
+          position: placement === 'inside' || placement === 'center' ? placement : 'outside',
+          present: true,
+          size: pixelsValue(styleNumber(params, 'width', 3)),
+        });
+        break;
+      }
+
+      case 'color-overlay':
+        solidFill.push({
+          blendMode: 'normal',
+          color: styleHexToPsdColor(params, 'color', '#3b82f6'),
+          enabled: true,
+          opacity: styleOpacity(params),
+          present: true,
+        });
+        break;
+
+      case 'gradient-overlay':
+        gradientOverlay.push({
+          angle: editorGradientAngleToPsd(styleNumber(params, 'angle', 90)),
+          blendMode: 'normal',
+          enabled: true,
+          gradient: {
+            colorStops: [
+              { color: styleHexToPsdColor(params, 'color1', '#ff5e7a'), location: 0, midpoint: 50 },
+              { color: styleHexToPsdColor(params, 'color2', '#5b8cff'), location: 4096, midpoint: 50 },
+            ],
+            name: 'Gradient',
+            opacityStops: [
+              { location: 0, midpoint: 50, opacity: 1 },
+              { location: 4096, midpoint: 50, opacity: 1 },
+            ],
+            type: 'solid',
+          },
+          opacity: styleOpacity(params),
+          present: true,
+          type: 'linear',
+        });
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  if (dropShadow.length > 0) effects.dropShadow = dropShadow;
+  if (innerShadow.length > 0) effects.innerShadow = innerShadow;
+  if (solidFill.length > 0) effects.solidFill = solidFill;
+  if (gradientOverlay.length > 0) effects.gradientOverlay = gradientOverlay;
+  if (stroke.length > 0) effects.stroke = stroke;
+
+  if (droppedSingletons.size > 0) {
+    const names = [...droppedSingletons].sort().join(', ');
+    addWarning(
+      warnings,
+      'layer-style-singleton-dropped',
+      `"${layer.name}" carries more than one ${names}. Photoshop keeps a single slot for those, so only the first was written.`,
+      'lossy',
+      layer,
+    );
+  }
+
+  if (nonDefaultBlendMode) {
+    addWarning(
+      warnings,
+      'layer-style-blend-mode-normalized',
+      `Layer styles on "${layer.name}" were written with a Normal blend mode, which is how this editor composites them. Photoshop's own defaults are Multiply for shadows and Screen for glows, so the effect can look different there.`,
+      'lossy',
+      layer,
+    );
+  }
+
+  // A disabled style is not written at all: Photoshop would show an unchecked effect, but this
+  // model's disabled styles are frequently just scratch state rather than intent.
+  if (styles.length !== (layer.styles ?? []).length) {
+    addWarning(
+      warnings,
+      'disabled-layer-styles-not-exported',
+      `Disabled layer styles on "${layer.name}" were omitted.`,
+      'lossy',
+      layer,
+    );
+  }
+
+  return effects;
+}
+
 function noteUnsupportedLayerMetadata(
   source: PsdLayer,
   warnings: PhotoshopWarning[],
@@ -1821,9 +2090,13 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
     }
 
     const blendingRanges = exportBlendingRanges(layer);
+    // Groups never render styles here (`Compositor.hasActiveStyles` requires a raster layer), so
+    // exporting them would invent an appearance the document never had.
+    const layerEffects = layer.type === 'raster' ? exportLayerEffects(layer, context.warnings) : undefined;
     const common: PsdLayer = {
       blendMode: exportBlendMode(layer, context.warnings),
       ...(blendingRanges ? { blendingRanges } : {}),
+      ...(layerEffects ? { effects: layerEffects } : {}),
       clipping: layer.clipToBelow,
       hidden: !layer.visible,
       id: context.numericIdByLayerId.get(layer.id),
@@ -1887,9 +2160,6 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
       addWarning(context.warnings, 'adjustments-not-exported', 'Non-destructive editor effects are not written as Photoshop adjustments.', 'lossy', layer);
     }
 
-    if (layer.styles.some((style) => style.enabled)) {
-      addWarning(context.warnings, 'layer-styles-not-exported', 'Editor layer styles are not written as Photoshop layer effects.', 'lossy', layer);
-    }
 
     if (
       Math.abs(layer.rotation) > 1e-6

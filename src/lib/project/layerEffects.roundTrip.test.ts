@@ -7,12 +7,15 @@
  * union, and a paint order that is Photoshop's rather than ag-psd's key order.
  */
 
-import { initializeCanvas, writePsdUint8Array, type Layer as PsdLayer, type Psd } from 'ag-psd';
+import { initializeCanvas, readPsd, writePsdUint8Array, type Layer as PsdLayer, type Psd } from 'ag-psd';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 
 import {
+  createPhotoshopDocument,
   parsePhotoshopBuffer,
   psdBevelAngleToEditor,
   psdGradientAngleToEditor,
@@ -338,5 +341,111 @@ describe('what is refused, loudly', () => {
     const { codes, styles } = importStyles(undefined);
     expect(styles).toEqual([]);
     expect(codes.filter((code) => code.startsWith('effect-'))).toEqual([]);
+  });
+});
+
+describe('effect export', () => {
+  function exportStyles(styles: Layer['styles']) {
+    const layer = { ...createRasterLayer({ height: 2, id: 'art', name: 'Art', width: 2 }), styles };
+    const document = createDocument({ height: 2, layers: [layer], name: 'Styles', width: 2 });
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(2, 2),
+      readMergedPixels: () => pixels(2, 2),
+    });
+    return {
+      codes: result.warnings.map((warning) => warning.code),
+      data: result.data,
+      written: readPsd(result.data, { skipThumbnail: true, useImageData: true }).children?.[0]?.effects,
+    };
+  }
+
+  const style = (type: Layer['styles'][number]['type'], params: Layer['styles'][number]['params']) => ({
+    enabled: true, id: `s-${type}`, params, type,
+  });
+
+  it('writes a drop shadow Photoshop can read, with the angle converted back', () => {
+    const { written } = exportStyles([
+      style('drop-shadow', { angle: 60, color: '#0a141e', distance: 12, opacity: 0.4, size: 9 }),
+    ]);
+
+    expect(written?.dropShadow?.[0]).toMatchObject({
+      angle: 120, // the inverse of the import conversion — Photoshop's default light direction
+      color: { b: 30, g: 20, r: 10 },
+      distance: { units: 'Pixels', value: 12 },
+      opacity: 0.4,
+      size: { units: 'Pixels', value: 9 },
+    });
+  });
+
+  it('survives a full editor → PSD → editor cycle for every style type', () => {
+    const original = [
+      style('drop-shadow', { angle: 60, color: '#102030', distance: 12, opacity: 0.4, size: 9 }),
+      style('outer-glow', { color: '#ffcc00', opacity: 0.6, size: 16 }),
+      style('gradient-overlay', { angle: 45, color1: '#ff0000', color2: '#0000ff', opacity: 0.8 }),
+      style('color-overlay', { color: '#3366cc', opacity: 0.5 }),
+      style('inner-glow', { color: '#ffeeaa', opacity: 0.55, size: 14 }),
+      style('inner-shadow', { angle: 30, color: '#000000', distance: 6, opacity: 0.5, size: 5 }),
+      style('stroke', { color: '#ffffff', opacity: 1, placement: 'center', width: 4 }),
+      style('bevel-emboss', { angle: -120, depth: 2, highlightColor: '#ffffff', opacity: 0.75, shadowColor: '#000000', size: 10 }),
+    ];
+    const { data } = exportStyles(original);
+    const reimported = parsePhotoshopBuffer(data, { sourceName: 'Cycle.psd' }).document.layers[0]?.styles ?? [];
+
+    // Paint order is re-derived on import, and it happens to be the order authored above.
+    expect(reimported.map((entry) => entry.type)).toEqual(original.map((entry) => entry.type));
+
+    for (const [index, before] of original.entries()) {
+      // Every numeric and colour param must come back byte-identical: the angle conversions are
+      // self-inverse, colours are 8-bit either way, and measurements are whole pixels.
+      expect(reimported[index]?.params, before.type).toEqual(before.params);
+    }
+  });
+
+  it('drops a second outer glow, because Photoshop keeps one slot', () => {
+    const { codes, written } = exportStyles([
+      style('outer-glow', { color: '#ff0000', opacity: 1, size: 8 }),
+      style('outer-glow', { color: '#00ff00', opacity: 1, size: 20 }),
+    ]);
+
+    expect(written?.outerGlow?.color).toEqual({ b: 0, g: 0, r: 255 });
+    expect(codes).toContain('layer-style-singleton-dropped');
+  });
+
+  it('writes several drop shadows, because Photoshop allows those', () => {
+    const { written } = exportStyles([
+      style('drop-shadow', { angle: 0, color: '#000000', distance: 4, opacity: 1, size: 2 }),
+      style('drop-shadow', { angle: 0, color: '#000000', distance: 8, opacity: 1, size: 2 }),
+    ]);
+
+    expect(written?.dropShadow?.map((entry) => entry.distance?.value)).toEqual([4, 8]);
+  });
+
+  it('omits a disabled style and says so', () => {
+    const { codes, written } = exportStyles([
+      { ...style('drop-shadow', { angle: 0, distance: 4, opacity: 1, size: 2 }), enabled: false },
+      style('color-overlay', { color: '#123456', opacity: 1 }),
+    ]);
+
+    expect(written?.dropShadow).toBeUndefined();
+    expect(written?.solidFill).toHaveLength(1);
+    expect(codes).toContain('disabled-layer-styles-not-exported');
+  });
+
+  it('writes nothing at all for a layer with no styles', () => {
+    const { codes, written } = exportStyles([]);
+    expect(written).toBeUndefined();
+    expect(codes).not.toContain('layer-style-blend-mode-normalized');
+  });
+
+  it('reports the blend-mode divergence rather than inventing Photoshop\'s convention', () => {
+    // The renderer composites shadows src-over, so writing Multiply would make the file look
+    // different in Photoshop than it looked here.
+    const { codes, written } = exportStyles([
+      style('drop-shadow', { angle: 0, color: '#000000', distance: 4, opacity: 1, size: 2 }),
+    ]);
+
+    expect(written?.dropShadow?.[0]?.blendMode).toBe('normal');
+    expect(codes).toContain('layer-style-blend-mode-normalized');
   });
 });

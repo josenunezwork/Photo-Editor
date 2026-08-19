@@ -1171,7 +1171,15 @@ What does not come across is reported in the import summary rather than approxim
 - **Colours stored as CMYK, HSB, Lab, or Grayscale** keep the style's default colour: those carry
   ambiguous ranges in a PSD, and a wrong colour is worse than a stated one.
 
-Writing a PSD back out still rasterizes styles rather than exporting them as Photoshop effects.
+Writing a PSD back out now carries the styles with it: the same eight effects are written as real
+Photoshop Layer Style entries, so a colleague opens the file and finds an editable drop shadow rather
+than a flattened one. A round trip out and back returns every parameter unchanged.
+
+Two things to know about that direction. Export reproduces **what you saw here**, not what Photoshop
+would customarily author — layer styles composite normally in this editor, so they are written with a
+Normal blend mode where Photoshop's own default for a shadow is Multiply, and the difference is
+called out in the export summary. And Photoshop keeps a single slot for Outer Glow, Inner Glow, and
+Bevel & Emboss, so if you stacked two of any of those only the first is written.
 
 ### Blend If
 
