@@ -105,3 +105,128 @@ requests. Fallback tier engages with no provider configured and is labelled. No 
 A real brief produces three genuinely different, model-authored, grammar-valid directions with a
 receipt, in ≤ 6 provider calls, each measured by DT3 and critiqued once — and with no provider
 configured, the same flow still produces the preset tier, honestly labelled.
+
+---
+
+## Implementation record (2026-08-18, branch `dt2-real-council`)
+
+Written while building the lane. Everything above stands; this section pins the decisions the spec
+left open and records the places its wording could not be followed literally.
+
+### What shipped, and where
+
+Five modules under `src/lib/automation/studio/council/`, no integration module, no UI:
+
+| Module | What it owns |
+|---|---|
+| `designCouncilRoles.ts` | the five mandates, the brief/kit/reference slices, seating |
+| `designCouncilReply.ts` | the closed reply grammar, harness bindings, direction records |
+| `designCouncilPrompt.ts` | request assembly, and the ORDER a critique turn is shown in |
+| `designCouncilRevision.ts` | the closed revision vocabulary, citation rules, preview consent |
+| `designCouncilBoard.ts` | N role-scoped calls, measured distinctness, the labelled fallback |
+| `designCouncilCritique.ts` | rounds, ledger, and the V1 critique-port adapter |
+
+### The binding fields are the harness's, not the model's
+
+A `DesignCandidateSpecV2` carries seven fields that are *identity*, not design: `version`, `kind`,
+`briefDigest`, `brandKitDigest`, `referenceBoardDigest`, `source` and `directionDigest`. A model
+cannot know them (they are sha-256 over local artifacts) and must not author them.
+
+So a council reply carries a **body** — the spec minus those seven — under its own exact-shape
+grammar, and the harness composes `{...bindings, ...body}` and parses the result with the *pinned*
+`parseDesignCandidateSpecV2`. A body that names any binding field is **refused**, not stripped:
+`readExactDataRecord` admits an exact key set, so "the model tried to author its own briefDigest" is
+a refusal rather than a silent overwrite. This is not repair — nothing invalid is corrected; the
+harness supplies what only the harness knows, and refuses any attempt to supply it twice.
+
+### The direction stub carries no title — the spec's wording could not be followed literally
+
+The spec's earlier draft of this record said the direction stub was `(role, mandate, title,
+briefDigest)`. It ships as `(role, mandate, briefDigest)`, for two reasons.
+
+**Mechanical.** `requireStructuredOutputV1` classifies a reply inside a synchronous `try`, so only a
+synchronous throw earns the single corrective re-ask. A stub containing the model's title cannot be
+digested before the reply is read, so the parser would have to `await` — and its rejection would
+arrive *after* the retry had already been declined. The most likely failure of all, an invalid
+specification, would never earn the retry the whole retry contract exists for. Everything that can
+refuse now refuses synchronously; `specDigest` — a hash of an already-admitted specification, which
+cannot fail — is computed afterwards by `sealDesignCouncilDirectionV2`.
+
+**Semantic.** With the title in the stub, the corrective re-ask would bind the retried specification
+to a *different* direction identity whenever the model reworded its own title, so "the same
+direction, fixed" and "a different direction" would be indistinguishable. The identity of a council
+direction is which role was asked what about which brief. The title rides on the record.
+
+### Distinctness over fewer than two directions is not "distinct"
+
+`assessDesignSetDistinctnessV2` returns `distinct: true` for a one-entry set, which is true and
+proves nothing — exactly the "a number that reports success about something broken" shape this
+program exists to delete. The board therefore reports four states: `distinct` (≥2 directions, every
+pair measured, none collapsed), `collapsed` (maximal subset surfaced, the rest withheld with the
+measured reason), `not-comparable` (fewer than two valid directions, or a metric that refused the
+set; `pairsMeasured: 0`), and `not-measured` (the preset tier, whose V1 layouts the V2 metric does
+not take). A single surviving direction is never reported as a distinct board, and the pair count is
+checked against `n(n-1)/2` rather than trusted.
+
+### A withheld direction keeps its specification
+
+`withheld` carries the whole `DesignCouncilDirectionV2`, not just a digest. A refusal nobody can
+re-measure is an assertion, and `verifyDesignCouncilBoardV2` re-runs the collapse over
+`directions ∪ withheld` and requires the surfaced set to be exactly the subset the measurement
+admitted. That check is only possible if the specification is still there. A surface renders
+`directions`; `withheld` is the receipt.
+
+### `CreativeCouncilReadOnlyCritiquePortV1` is filled by adapter, and says when it cannot answer
+
+The declared port takes a **V1** candidate and artifact and returns a `DesignCritiqueV1` whose
+`rationale` is free text — two things DT2 must not produce (there are no DT3 findings for a V1 spec,
+and provider prose is the channel ADR 0041 closes). The port is implemented as an adapter over the
+V2 critique turn: the caller supplies `evidenceFor(candidateDigest)`, and
+
+- with V2 evidence, the adapter runs the real findings-first critique turn and projects the closed
+  revision request into `DesignCritiqueV1` — `rationale` composed by the **harness** from the closed
+  revision codes, `evidence` mapped to the closed clause vocabulary. No provider prose survives;
+- without V2 evidence — or with a candidate no V1 parser can identify — it returns `null` (the
+  port's own "no critique") rather than inventing an unmeasured opinion.
+
+### A critique may not cite a measurement nobody took
+
+The revision request is `(disposition, items[])` where each item is `(elementId, code,
+evidenceMetric)`. An `elementId` the candidate does not contain is refused; a non-null
+`evidenceMetric` that was not measured on that element (or on the whole composition) is refused.
+That second rule is only enforceable because findings are harness-computed and not model-writable —
+it is the asymmetry ADR 0041 buys, spent. `evidenceMetric: null` stays lawful, so "observed but
+unmeasured" and "measured" never blur.
+
+### Preview pixels: withheld by default, refused on a mismatched grant
+
+Egress of a rendered preview is ADR 0023 territory and this lane does not implement image egress.
+The critique turn carries a preview **descriptor** and an explicit disposition: `withheld` with no
+consent, `attached` only when an itemised grant names that exact preview digest and role, and a
+**refusal** when a grant names a different digest — a grant that does not match is an error, not a
+reason to quietly downgrade to `withheld`. No transport in this lane attaches bytes.
+
+### The fallback tier verifies the way its provenance permits
+
+Two provenance arms, each verified by what it can support. `local-system-preset` is regenerable, so
+it keeps V1's byte-identity check (regenerate, compare canonical JSON). `provider-authored` is not
+regenerable, so it is verified structurally: the closed reply grammar, the pinned spec parser, the
+harness-owned bindings, and a re-measured distinctness verdict. Loosening the preset arm to
+accommodate the authored one would have deleted the only check the preset arm can actually make.
+
+The two arms are different *types*, not one type with a flag: the preset arm has no `directions`
+field at all, so a preset cannot reach a caller through a field that says a model wrote it.
+
+### Only an empty council falls back
+
+`no-provider` and `all-directions-refused` are the two fallback reasons. A council where two of
+three roles answered returns two authored directions and says `2 of 3 directions valid` — it does
+not top up from the preset table. Substituting a preset for a missing direction is the failure this
+lane exists to make impossible.
+
+### Scope not taken
+
+No UI wiring (`src/ui/**` belongs to another lane, and the Studio controller still runs the V1
+path). No image egress. No live transport binding: the council takes a turn port, and every test
+drives it from a local cassette. `runCreativeCouncilCritiqueRoundV1` is left exactly as it was —
+DT2's adapter plugs into it, and the V1 round driver's session/ledger machinery is untouched.
