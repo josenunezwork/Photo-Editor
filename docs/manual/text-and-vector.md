@@ -43,10 +43,20 @@ compositor never learns about vectors, so a vector layer behaves like any other 
 stack.
 
 The geometry is a list of shapes. Each shape has a path (one or more subpaths of bezier
-anchors, each subpath open or closed), a fill (`#rrggbb`, alpha, on/off), and a stroke
-(`#rrggbb`, alpha, width in source pixels, on/off). Shapes paint in array order — index 0
-first, so later shapes sit on top. Fill uses the nonzero winding rule; stroke is
-center-aligned with round joins and caps.
+anchors, each subpath open or closed), a fill (`#rrggbb`, alpha, on/off, and optionally a
+gradient), and a stroke (`#rrggbb`, alpha, width in source pixels, on/off, plus alignment,
+caps, joins, miter limit, and an optional dash pattern). Shapes paint in array order — index
+0 first, so later shapes sit on top. Fill uses the nonzero winding rule.
+
+Every one of those style fields beyond the original colour/alpha/width is **optional**, and
+each one's default is the behaviour that shipped before it: a centred, solid, round-capped,
+round-joined stroke and a solid fill. A document saved before they existed opens and renders
+exactly as it did.
+
+**Gradients are mixed in linear light.** The editor's working space is linear sRGB, and the
+browser's own gradients interpolate in sRGB — which is what produces the classic muddy
+midpoint. The ramp is therefore sampled here first: the midpoint of a black-to-white gradient
+comes out at 188, not 128.
 
 Two labels appear throughout the UI, and they are derived, not chosen:
 
@@ -412,8 +422,9 @@ layer keeps its id, its type, and everything else about it.
 ## Drawing shapes
 
 1. Press **Shift+P** (or pick **Shape**).
-2. Choose **Rect**, **Ellipse**, **Line**, or **Polygon** in the options bar. Polygon adds a
-   **Sides** slider, 3–12, default 5.
+2. Choose **Rect**, **Ellipse**, **Line**, **Polygon**, or **Star** in the options bar.
+   Polygon adds a **Sides** slider and Star a **Points** slider, both 3–12, default 5. Rect
+   adds a **Radius** slider, 0–500 px, default 0.
 3. Choose **Fill** / **No fill** and **Stroke** / **No stroke**, and a **Width** (1–128) when
    stroke is on.
 4. Drag on the canvas.
@@ -445,8 +456,12 @@ added`.
 Geometry notes: an ellipse is four cubic quarter-arcs using the standard bezier circle
 constant, accurate to about 0.03 % of the radius. A polygon's first vertex sits at the top
 and the rest walk clockwise around the ellipse inscribed in the drag rect, so a non-square
-drag gives a stretched polygon. A line runs from the drag start to the drag end, so its
-direction is preserved where the other kinds normalize a backwards drag.
+drag gives a stretched polygon. A **star** is the same walk with `2n` alternating vertices,
+the inner ones at half the radius. A **rounded rect** is eight anchors — four straight edges
+and four quarter-arcs sharing the ellipse's circle constant — and the radius is clamped to
+half the drag's short edge, so an over-large value gives a stadium rather than a broken path.
+A line runs from the drag start to the drag end, so its direction is preserved where the
+other kinds normalize a backwards drag.
 
 ---
 
@@ -535,8 +550,29 @@ Controls:
 
 - **Fill** and **Stroke** on/off buttons, each reading `On` or `Off`.
 - **Fill color** and **Stroke color** swatches, showing the hex value.
+- **Gradient** on/off, a **Gradient kind** menu (Linear or Radial), **Gradient start** and
+  **Gradient end** swatches, and an **Angle** field (0–359, linear only).
 - **Width** — stroke width, 0–512.
+- **Stroke align** (Center, Inside, Outside), **Stroke cap** (Round, Butt, Square), and
+  **Stroke join** (Round, Miter, Bevel).
+- **Dash** — 0 for a solid stroke, or a dash length in pixels for an even dash/gap pattern.
 - **Vector path to selection** and **Rasterize vector layer** buttons.
+
+Turning **Gradient** on seeds a two-stop ramp from the fill colour fading to black; both ends
+are then editable. The **Fill color** swatch stays meaningful while a gradient is on — it is
+the declared solid fallback, used if the gradient cannot be built, and turning the gradient
+back off restores it untouched.
+
+**Stroke align** changes real geometry, not just appearance. An inside-aligned stroke of
+width *w* is exactly a centred stroke of width *2w* clipped to the shape's interior, and an
+outside-aligned one is that same double-width stroke with the interior removed — both exact
+rather than approximated. A path with no interior (a line, an open pen path) has nothing to
+be aligned against, so it is measured and drawn centred at its authored width instead of
+silently painting nothing or twice the weight.
+
+The model carries an arbitrary 1–16 entry dash pattern; the panel's single **Dash** field
+reads the first entry and writes an even on/off pair. A richer pattern that arrived through
+interchange survives untouched until you edit that field.
 
 Colors you pick are normalized to `#rrggbb` before they reach the document. This matters:
 the store validates vector content all-or-nothing and silently does nothing on a value it
@@ -544,7 +580,8 @@ cannot parse, so normalization is what keeps an edit from disappearing without f
 
 Each change is its own History step with a descriptive label — *Enable vector fill*,
 *Disable vector stroke*, *Edit vector fill color*, *Edit vector stroke color*, *Edit vector
-stroke width*.
+stroke width*, *Enable vector gradient*, *Edit vector gradient start*, *Edit vector stroke
+align*, *Edit vector stroke dash*, and so on.
 
 Two limits are stated in the UI rather than hidden:
 
@@ -668,7 +705,7 @@ Useful searches, with the terms that actually match:
 | `text` | the whole Layer ▸ Text family plus the Text tool |
 | `handoff`, `css`, `html`, `svg`, `clipboard` | the five **Copy Text …** commands |
 | `pen`, `bezier`, `anchor`, `curve` | the **Pen** tool |
-| `shape`, `rectangle`, `ellipse`, `polygon`, `square`, `circle` | the **Shape** tool |
+| `shape`, `rectangle`, `ellipse`, `polygon`, `star`, `square`, `circle` | the **Shape** tool |
 | `vector path to selection`, `marching ants`, `outline alpha` | **Vector Path to Selection** |
 | `rasterize vector layer`, `flatten`, `bake`, `detach` | **Rasterize Vector Layer** |
 | `type style`, `typography`, or a trait such as `italic`, `center`, `size 72` | the six **Apply … Type Style** commands |
