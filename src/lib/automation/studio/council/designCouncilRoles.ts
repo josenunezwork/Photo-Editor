@@ -123,7 +123,6 @@ export interface DesignCouncilRoleMandateV2 {
   readonly kitSections: readonly CouncilKitSectionIdV2[];
   readonly referenceRoles: readonly ReferenceRoleV1[];
   /** Whether this role is shown DT3's measured findings when they exist. */
-  readonly seesFindings: boolean;
 }
 
 export const DESIGN_COUNCIL_MANDATES_V2: Readonly<Record<StudioRoleV1, DesignCouncilRoleMandateV2>> = Object.freeze({
@@ -134,7 +133,6 @@ export const DESIGN_COUNCIL_MANDATES_V2: Readonly<Record<StudioRoleV1, DesignCou
     briefClauses: Object.freeze(['objective', 'audience', 'deliverable', 'hierarchy', 'required-copy', 'constraints', 'acceptance-criteria'] as const),
     kitSections: Object.freeze(['colors', 'fonts', 'voice', 'do-not'] as const),
     referenceRoles: COUNCIL_REFERENCE_ROLE_SCOPE_V2['art-director'],
-    seesFindings: true,
   }),
   'brand-accessibility': Object.freeze({
     role: 'brand-accessibility',
@@ -143,7 +141,6 @@ export const DESIGN_COUNCIL_MANDATES_V2: Readonly<Record<StudioRoleV1, DesignCou
     briefClauses: Object.freeze(['deliverable', 'constraints', 'acceptance-criteria'] as const),
     kitSections: Object.freeze(['colors', 'fonts', 'type-scale', 'voice', 'do-not'] as const),
     referenceRoles: COUNCIL_REFERENCE_ROLE_SCOPE_V2['brand-accessibility'],
-    seesFindings: true,
   }),
   'image-color': Object.freeze({
     role: 'image-color',
@@ -152,7 +149,6 @@ export const DESIGN_COUNCIL_MANDATES_V2: Readonly<Record<StudioRoleV1, DesignCou
     briefClauses: Object.freeze(['objective', 'audience'] as const),
     kitSections: Object.freeze(['colors', 'do-not'] as const),
     referenceRoles: COUNCIL_REFERENCE_ROLE_SCOPE_V2['image-color'],
-    seesFindings: true,
   }),
   'layout-type': Object.freeze({
     role: 'layout-type',
@@ -161,7 +157,6 @@ export const DESIGN_COUNCIL_MANDATES_V2: Readonly<Record<StudioRoleV1, DesignCou
     briefClauses: Object.freeze(['hierarchy', 'required-copy', 'constraints'] as const),
     kitSections: Object.freeze(['fonts', 'type-scale', 'spacing', 'do-not'] as const),
     referenceRoles: COUNCIL_REFERENCE_ROLE_SCOPE_V2['layout-type'],
-    seesFindings: true,
   }),
   production: Object.freeze({
     role: 'production',
@@ -170,7 +165,6 @@ export const DESIGN_COUNCIL_MANDATES_V2: Readonly<Record<StudioRoleV1, DesignCou
     briefClauses: Object.freeze(['deliverable', 'constraints', 'acceptance-criteria'] as const),
     kitSections: Object.freeze(['type-scale', 'spacing', 'do-not'] as const),
     referenceRoles: COUNCIL_REFERENCE_ROLE_SCOPE_V2.production,
-    seesFindings: true,
   }),
 });
 

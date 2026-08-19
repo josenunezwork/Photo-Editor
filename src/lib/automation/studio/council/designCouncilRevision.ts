@@ -40,6 +40,16 @@ import type { CreativeCouncilBriefClauseV1 } from './creativeCouncil';
 import type { StudioCritiqueDispositionV1, StudioDigest, StudioRoleV1 } from '../contracts';
 import { DESIGN_COUNCIL_BUDGETS_V2, DESIGN_COUNCIL_V2 } from './designCouncilRoles';
 
+/**
+ * How many revision rows the parser will look at before it stops counting.
+ *
+ * Comfortably above `maxRevisionItems` so an over-budget reply is reported as
+ * over budget at any length, and still bounded so a hostile reply cannot make
+ * the parser walk an unbounded array. Past this the count itself is the
+ * refusal — `too-many-items` is true of a 7-row reply and of a 700-row one.
+ */
+export const DESIGN_COUNCIL_REVISION_ITEM_READ_LIMIT_V2 = 64;
+
 export const DESIGN_COUNCIL_DISPOSITIONS_V2 = Object.freeze(
   ['support', 'concern', 'blocker'] as const,
 ) satisfies readonly StudioCritiqueDispositionV1[];
@@ -192,9 +202,17 @@ export function createDesignCouncilRevisionParserV2(expect: Readonly<{
     if (!(DESIGN_COUNCIL_DISPOSITIONS_V2 as readonly unknown[]).includes(record.disposition)) {
       throw refuse('revision-grammar-refused');
     }
-    // Read one over budget so "too many" is distinguishable from "not an array".
-    const rows = readDenseDataArray(record.items, DESIGN_COUNCIL_BUDGETS_V2.maxRevisionItems + 1);
-    if (!rows) throw refuse('revision-grammar-refused');
+    // Read well past the budget so "too many" is distinguishable from "not an
+    // array" for EVERY over-budget length, not just one.
+    //
+    // Reading at `max + 1` looked like it did that and did not:
+    // `readDenseDataArray` returns null above its bound, so a 7-item reply
+    // refused as `too-many-items` and an 8-item reply refused as
+    // `revision-grammar-refused` — the exact conflation the comment claimed to
+    // prevent, for every length but one. The reader still bounds the work; it
+    // just bounds it far enough out that the count is the thing being reported.
+    const rows = readDenseDataArray(record.items, DESIGN_COUNCIL_REVISION_ITEM_READ_LIMIT_V2);
+    if (!rows) throw refuse('too-many-items');
     if (rows.length > DESIGN_COUNCIL_BUDGETS_V2.maxRevisionItems) throw refuse('too-many-items');
 
     const items: DesignCouncilRevisionItemV2[] = [];
