@@ -25,6 +25,11 @@ import {
   type CreativeStudioSelectedIntentV1,
   type CreativeStudioSelectedReviewMaterialV1,
 } from '@/app/creativeStudioArtifactController';
+import { designWcagContrastRatioV1 } from '@/lib/automation/studio/evaluators/designColorMetrics';
+import {
+  designFramePixelRectV1, extractDesignRegionV1, splitDesignRegionByOtsuV1,
+} from '@/lib/automation/studio/evaluators/designRenderSampling';
+import type { DesignRenderSampleV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
 import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson, sha256Bytes } from '@/lib/automation/core/digest';
 import {
@@ -212,14 +217,79 @@ async function pngBytes(width: number, height: number, data: Uint8Array): Promis
   return frozen({ blob, bytes });
 }
 
-function qaFor(compiled: VerifiedCandidateMaterializationRequestV1) {
+/**
+ * WCAG 2.2 SC 1.4.3 (Contrast Minimum), body threshold, x100 to stay integral.
+ *
+ * The body threshold rather than the large-text 3:1, deliberately: a V1
+ * materialization step carries a frame but no type size, so which threshold
+ * applies cannot be known here. Holding everything to the stricter bar can only
+ * report a concern that a size-aware check would forgive; the reverse would
+ * pass text that fails, which is the direction that matters.
+ */
+const STUDIO_QA_CONTRAST_TARGET_BP = 450;
+
+/**
+ * Measure what the composited candidate can actually be asked, and say
+ * "unmeasurable" about the rest.
+ *
+ * This function used to return `text: pass`, `palette: pass` and `font: pass`
+ * as literals — three verdicts about checks that never ran, in the shipped
+ * product, in an evidence pack whose whole purpose is to be believed. They were
+ * the reason the Designer Team program exists. `complete: false` plus
+ * `unmeasurable` is what "we did not look" is supposed to look like here, and
+ * the evidence parser already refuses `complete: false` alongside `pass`.
+ *
+ * What IS measured now, from the same composited pixels the preview is encoded
+ * from:
+ *
+ * - **contrast** — every text slot is separated into ink and ground by Otsu and
+ *   scored with the shipped WCAG ratio. The worst slot is the verdict.
+ * - **text** — a slot that cannot be separated into two populations has no ink
+ *   in it; a broken text painter must not read as a clean render.
+ *
+ * What is not, and why:
+ *
+ * - **palette** — a V1 candidate authors a four-token enum that resolves through
+ *   the system fallback when no brand policy is set, so there is no authored
+ *   colour to hold the render against. DT4's brand kit and the V2 grammar carry
+ *   one; this path does not.
+ * - **font** — the V1 preparer paints every candidate in one hard-coded stack.
+ *   "Pass" against a single shipped value is not a measurement of anything.
+ */
+export function studioEvidenceQaForV1(compiled: VerifiedCandidateMaterializationRequestV1, render: DesignRenderSampleV1 | null) {
   const textFrames = compiled.steps.filter((step) => step.kind === 'add-editable-text-slot').map((step) => step.frame);
   const safeArea = textFrames.every((frame) => frame.x >= 500 && frame.y >= 500 && frame.x + frame.width <= 9_500 && frame.y + frame.height <= 9_500);
+
+  let inkComplete = false;
+  let inkPresent = true;
+  let contrastComplete = false;
+  let worstRatioBp = Number.POSITIVE_INFINITY;
+
+  if (render && textFrames.length > 0) {
+    inkComplete = true;
+    contrastComplete = true;
+    for (const frame of textFrames) {
+      const rect = designFramePixelRectV1(frame, render.width, render.height);
+      const region = rect && extractDesignRegionV1(render, rect);
+      const split = region && splitDesignRegionByOtsuV1(region);
+      if (!split) {
+        // No two populations in a slot that is supposed to hold type: there is
+        // nothing to measure the contrast of, and nothing was painted.
+        inkPresent = false;
+        contrastComplete = false;
+        break;
+      }
+      worstRatioBp = Math.min(worstRatioBp, Math.round(designWcagContrastRatioV1(split.ink, split.ground) * 100));
+    }
+  }
+
+  const contrastPass = contrastComplete && worstRatioBp >= STUDIO_QA_CONTRAST_TARGET_BP;
+
   return frozen({ classes: Object.freeze([
-    frozen({ id: 'text' as const, complete: true, status: 'pass' as const }),
-    frozen({ id: 'contrast' as const, complete: false, status: 'unmeasurable' as const }),
-    frozen({ id: 'palette' as const, complete: true, status: 'pass' as const }),
-    frozen({ id: 'font' as const, complete: true, status: 'pass' as const }),
+    frozen({ id: 'text' as const, complete: inkComplete, status: inkComplete ? (inkPresent ? 'pass' as const : 'warn' as const) : 'unmeasurable' as const }),
+    frozen({ id: 'contrast' as const, complete: contrastComplete, status: contrastComplete ? (contrastPass ? 'pass' as const : 'warn' as const) : 'unmeasurable' as const }),
+    frozen({ id: 'palette' as const, complete: false, status: 'unmeasurable' as const }),
+    frozen({ id: 'font' as const, complete: false, status: 'unmeasurable' as const }),
     frozen({ id: 'safe-area' as const, complete: safeArea, status: safeArea ? 'pass' as const : 'warn' as const }),
   ] as const) });
 }
@@ -328,7 +398,7 @@ function createHost(dependencies: CreativeStudioCanvasArtifactDependenciesV1): C
             compiled: request.compiled,
             artifact,
             images: Object.freeze([image('full', encodedFull.bytes), image('before', encodedBefore.bytes), image('diff', encodedDiff.bytes)]),
-            qa: qaFor(request.compiled),
+            qa: studioEvidenceQaForV1(request.compiled, frozen({ width: full.width, height: full.height, rgba: new Uint8ClampedArray(fullPixels.buffer.slice(0)) })),
           });
           const verified = evidence && await verifyStudioEvidencePackV1(evidence);
           if (!verified || !sourceCurrent(dependencies, set.source)) return null;

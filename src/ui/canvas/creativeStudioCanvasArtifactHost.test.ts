@@ -43,6 +43,7 @@ import {
   completeCreativeStudioCanvasPublicationV1,
   releaseCreativeStudioCanvasPublicationV1,
   releaseCreativeStudioCanvasReviewV1,
+  studioEvidenceQaForV1,
   type CreativeStudioCanvasEnvironmentV1,
 } from './creativeStudioCanvasArtifactHost';
 
@@ -380,4 +381,92 @@ describe('Creative Studio Canvas artifact host', () => {
       expect(value.disposeLayerResource).not.toHaveBeenCalled();
     },
   );
+});
+
+/**
+ * The QA verdict the evidence pack carries.
+ *
+ * This function used to return `text: pass`, `palette: pass` and `font: pass`
+ * as literals: three verdicts about checks that never ran, shipped inside a
+ * record whose entire purpose is to be believed. These tests exist so that
+ * cannot come back — every `pass` below is one a measurement produced, and the
+ * two classes that still cannot be measured say so out loud.
+ */
+describe('studio evidence QA', () => {
+  const textStep = (x: number, y: number, width: number, height: number) => ({
+    kind: 'add-editable-text-slot' as const, frame: { x, y, width, height },
+  });
+  const compiledWith = (...steps: ReturnType<typeof textStep>[]) =>
+    ({ steps }) as unknown as Parameters<typeof studioEvidenceQaForV1>[0];
+
+  /** A `width`x`height` sRGB field, with one rectangle painted in `ink`. */
+  const renderWith = (
+    width: number, height: number, ground: readonly [number, number, number],
+    ink: readonly [number, number, number] | null,
+    box: Readonly<{ x: number; y: number; w: number; h: number }> | null,
+  ) => {
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let index = 0; index < width * height; index += 1) {
+      const px = index % width;
+      const py = Math.floor(index / width);
+      const inside = ink && box && px >= box.x && px < box.x + box.w && py >= box.y && py < box.y + box.h;
+      const [r, g, b] = inside && ink ? ink : ground;
+      rgba[index * 4] = r; rgba[index * 4 + 1] = g; rgba[index * 4 + 2] = b; rgba[index * 4 + 3] = 255;
+    }
+    return { width, height, rgba };
+  };
+
+  const classOf = (qa: ReturnType<typeof studioEvidenceQaForV1>, id: string) =>
+    qa.classes.find((entry) => entry.id === id)!;
+
+  it('never claims a palette or font verdict, because neither is measured here', () => {
+    const qa = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)),
+      renderWith(40, 40, [255, 255, 255], [0, 0, 0], { x: 4, y: 4, w: 32, h: 32 }));
+
+    for (const id of ['palette', 'font']) {
+      expect(classOf(qa, id)).toMatchObject({ complete: false, status: 'unmeasurable' });
+    }
+  });
+
+  it('measures real contrast and passes black type on white', () => {
+    const qa = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)),
+      renderWith(40, 40, [255, 255, 255], [0, 0, 0], { x: 6, y: 6, w: 28, h: 28 }));
+
+    // 21:1, comfortably past the 4.5:1 body minimum.
+    expect(classOf(qa, 'contrast')).toMatchObject({ complete: true, status: 'pass' });
+    expect(classOf(qa, 'text')).toMatchObject({ complete: true, status: 'pass' });
+  });
+
+  it('warns on type that does not clear the body minimum', () => {
+    // #949494 on #ffffff is about 3.0:1 — legible-ish, and below 4.5:1.
+    const qa = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)),
+      renderWith(40, 40, [255, 255, 255], [148, 148, 148], { x: 6, y: 6, w: 28, h: 28 }));
+
+    expect(classOf(qa, 'contrast')).toMatchObject({ complete: true, status: 'warn' });
+  });
+
+  it('refuses to call an empty text slot a clean render', () => {
+    // Uniform ground: nothing was painted where type was supposed to be.
+    const qa = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)),
+      renderWith(40, 40, [255, 255, 255], null, null));
+
+    expect(classOf(qa, 'text')).toMatchObject({ complete: true, status: 'warn' });
+    // ...and with no ink there is nothing whose contrast could be measured.
+    expect(classOf(qa, 'contrast')).toMatchObject({ complete: false, status: 'unmeasurable' });
+  });
+
+  it('says unmeasurable rather than pass when there is no render at all', () => {
+    const qa = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)), null);
+
+    expect(classOf(qa, 'text')).toMatchObject({ complete: false, status: 'unmeasurable' });
+    expect(classOf(qa, 'contrast')).toMatchObject({ complete: false, status: 'unmeasurable' });
+  });
+
+  it('still reports the geometric safe-area check it always could', () => {
+    const outside = studioEvidenceQaForV1(compiledWith(textStep(0, 0, 9_000, 9_000)), null);
+    expect(classOf(outside, 'safe-area')).toMatchObject({ complete: false, status: 'warn' });
+
+    const inside = studioEvidenceQaForV1(compiledWith(textStep(1_000, 1_000, 8_000, 8_000)), null);
+    expect(classOf(inside, 'safe-area')).toMatchObject({ complete: true, status: 'pass' });
+  });
 });
