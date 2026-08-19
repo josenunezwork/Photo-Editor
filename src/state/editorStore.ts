@@ -76,7 +76,7 @@ import {
   type Document,
 } from '@/model/Document';
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { srgbToLinearChannel } from '@/lib/color';
@@ -588,6 +588,7 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   textLineHeight: 1.25,
   shapeKind: 'rect',
   shapeSides: 5,
+  shapeCornerRadius: 0,
   vectorFillEnabled: true,
   vectorStrokeEnabled: false,
   vectorStrokeWidth: 4,
@@ -694,13 +695,53 @@ function clampFiniteNumber(value: number | undefined, fallback: number, min: num
   return Math.round(clamped * precision) / precision;
 }
 
+/**
+ * Drops `paragraphs` and every DT6a typography default from a text record, so
+ * the caller can re-admit them through the model's parsers instead of letting an
+ * unvalidated value ride a spread into the store.
+ */
+function omitTextTypographyKeys<T extends Partial<TextContent>>(value: T): Omit<T, 'paragraphs' | typeof TEXT_TYPOGRAPHY_DEFAULT_FIELDS[number]> {
+  const rest = { ...value };
+
+  delete rest.paragraphs;
+
+  for (const field of TEXT_TYPOGRAPHY_DEFAULT_FIELDS) {
+    delete rest[field];
+  }
+
+  return rest;
+}
+
 function normalizeTextUpdate(current: TextContent, partial: Partial<TextContent>, width: number, height: number): TextContent {
   const maxX = Math.max(0, width - 1);
   const maxY = Math.max(0, height - 1);
+  const content = partial.content ?? current.content;
+  // DT6a defaults go through the model's single admitter. A refused value keeps
+  // the CURRENT one rather than being clamped into range or dropped: this is an
+  // edit path, and an empty number input must not silently erase a stated
+  // indent. Every value is reachable — `caps: 'none'`, `underline: false`,
+  // `spaceBefore: 0` all survive admission — so nothing becomes unclearable.
+  //
+  // The raw keys are stripped from BOTH records below, so `typography` is the
+  // only way a DT6a default can reach the result. Spreading the patch first and
+  // letting this override it would leave a refused value in place whenever the
+  // current document did not already state that field — a cleared number input
+  // sends `NaN`, and `NaN` in the store makes the inspector's own input
+  // uncontrolled while every layout number still reads plausibly.
+  const typography = { ...parseTextTypographyDefaults(current), ...parseTextTypographyDefaults(partial) };
+  // Paragraph ordinals are content-relative, so a content edit that removes a
+  // line must drop the entries that no longer address a paragraph. Leaving them
+  // would silently move an author's spacing onto a paragraph they never touched.
+  const paragraphs = normalizeTextParagraphs(content, partial.paragraphs ?? current.paragraphs);
+  const base = omitTextTypographyKeys(current);
+  const patch = omitTextTypographyKeys(partial);
 
   return {
-    ...current,
-    ...partial,
+    ...base,
+    ...patch,
+    ...typography,
+    ...(paragraphs ? { paragraphs } : {}),
+    align: parseTextAlign(partial.align) ?? current.align,
     color: partial.color === undefined ? current.color : normalizeHexColor(partial.color) ?? current.color,
     fontFamily: partial.fontFamily === undefined ? current.fontFamily : partial.fontFamily.trim() || current.fontFamily,
     fontSize: clampFiniteNumber(partial.fontSize, current.fontSize, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE),
@@ -1971,7 +2012,7 @@ interface EditorState extends AlphaSelectionSlice, AnnotationSlice, BrushTipLibr
   addShapeLayer: (
     kind: VectorShapeKind,
     rect: { x: number; y: number; w: number; h: number },
-    options: { sides?: number; fill: VectorFill; stroke: VectorStroke },
+    options: { sides?: number; cornerRadius?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
   addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => void;
   /**
@@ -5652,7 +5693,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const content = validateVectorContent({
         shapes: [{
           id: createId('shape'),
-          path: shapePathFromRect(kind, rect, options.sides),
+          path: shapePathFromRect(kind, rect, options.sides, { cornerRadius: options.cornerRadius }),
           fill: options.fill,
           stroke: options.stroke,
         }],

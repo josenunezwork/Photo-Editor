@@ -1,10 +1,25 @@
 import { describe, expect, it } from 'vitest';
 
-import { primaryVectorShape, vectorContentSummary, vectorLayerKind, vectorLayerKindLabel } from './vectorLayer';
+import {
+  primaryVectorShape,
+  vectorContentSummary,
+  vectorGradientKindOptions,
+  vectorLayerKind,
+  vectorLayerKindLabel,
+  vectorStrokeAlignOptions,
+  vectorStrokeCapOptions,
+  vectorStrokeDashFor,
+  vectorStrokeDashLength,
+  vectorStrokeJoinOptions,
+} from './vectorLayer';
 import {
   createVectorFill,
   createVectorStroke,
   shapePathFromRect,
+  validateVectorContent,
+  VECTOR_STROKE_DEFAULT_ALIGN,
+  VECTOR_STROKE_DEFAULT_CAP,
+  VECTOR_STROKE_DEFAULT_JOIN,
   type VectorContent,
   type VectorPath,
 } from '@/model/VectorContent';
@@ -84,5 +99,68 @@ describe('primaryVectorShape', () => {
 
   it('returns null for empty content', () => {
     expect(primaryVectorShape({ shapes: [] })).toBeNull();
+  });
+});
+
+describe('vector style option lists', () => {
+  it('leads every list with the model default, so the panel and the parser agree on "unset"', () => {
+    expect(vectorStrokeAlignOptions()[0]?.value).toBe(VECTOR_STROKE_DEFAULT_ALIGN);
+    expect(vectorStrokeCapOptions()[0]?.value).toBe(VECTOR_STROKE_DEFAULT_CAP);
+    expect(vectorStrokeJoinOptions()[0]?.value).toBe(VECTOR_STROKE_DEFAULT_JOIN);
+  });
+
+  it('offers exactly the values the parser admits, and no others', () => {
+    expect(vectorStrokeAlignOptions().map((option) => option.value).sort()).toEqual(['center', 'inside', 'outside']);
+    expect(vectorStrokeCapOptions().map((option) => option.value).sort()).toEqual(['butt', 'round', 'square']);
+    expect(vectorStrokeJoinOptions().map((option) => option.value).sort()).toEqual(['bevel', 'miter', 'round']);
+    expect(vectorGradientKindOptions().map((option) => option.value).sort()).toEqual(['linear', 'radial']);
+  });
+
+  it('gives every option a non-empty label', () => {
+    for (const option of [...vectorStrokeAlignOptions(), ...vectorStrokeCapOptions(), ...vectorStrokeJoinOptions(), ...vectorGradientKindOptions()]) {
+      expect(option.label.length, option.value).toBeGreaterThan(0);
+    }
+  });
+
+  it('round-trips every offered value through the parser rather than being refused', () => {
+    const shape = contentFromPath(shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 })).shapes[0]!;
+
+    for (const align of vectorStrokeAlignOptions()) {
+      for (const cap of vectorStrokeCapOptions()) {
+        for (const join of vectorStrokeJoinOptions()) {
+          const parsed = validateVectorContent({
+            shapes: [{ ...shape, stroke: { ...shape.stroke, align: align.value, cap: cap.value, join: join.value } }],
+          });
+
+          expect(parsed?.shapes[0]?.stroke.align, align.value + '/' + cap.value + '/' + join.value).toBe(align.value);
+        }
+      }
+    }
+  });
+});
+
+describe('vector stroke dash field', () => {
+  it('reads the head of the pattern, and zero for a solid stroke', () => {
+    expect(vectorStrokeDashLength({})).toBe(0);
+    expect(vectorStrokeDashLength({ dash: { pattern: [12, 4], offset: 0 } })).toBe(12);
+    // A multi-entry pattern reports the dash it is about to edit, not a summary
+    // that would claim the pattern is simpler than it is.
+    expect(vectorStrokeDashLength({ dash: { pattern: [8, 3, 1, 3], offset: 0 } })).toBe(8);
+  });
+
+  it('writes an even on/off pair and clears the dash at zero', () => {
+    expect(vectorStrokeDashFor(6)).toEqual({ pattern: [6, 6], offset: 0 });
+    expect(vectorStrokeDashFor(0)).toBeUndefined();
+    expect(vectorStrokeDashFor(-4)).toBeUndefined();
+    expect(vectorStrokeDashFor(Number.NaN)).toBeUndefined();
+  });
+
+  it('round-trips through the field it feeds, and through the parser', () => {
+    const dash = vectorStrokeDashFor(9);
+    const shape = contentFromPath(shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 })).shapes[0]!;
+
+    expect(vectorStrokeDashLength({ dash })).toBe(9);
+    expect(validateVectorContent({ shapes: [{ ...shape, stroke: { ...shape.stroke, dash } }] })?.shapes[0]?.stroke.dash)
+      .toEqual({ pattern: [9, 9], offset: 0 });
   });
 });

@@ -48,6 +48,7 @@ import {
   wandSampleSourceToggleItems,
   wandScopeToggleItems,
   shapeKindToggleItems,
+  shapeKindUsesSides,
   shapeToolGuideText,
   penToolGuideText,
   vectorFillToggleItems,
@@ -591,7 +592,20 @@ describe('text option metadata', () => {
         tooltip: 'Align text to the right edge of the text box.',
         value: 'right',
       },
+      {
+        ariaLabel: 'Justify text',
+        label: 'Justify',
+        tooltip: 'Spread each line to both edges of the text box by widening its word spaces. Needs a fixed text box; the last line of a paragraph stays ragged.',
+        value: 'justify',
+      },
     ]);
+  });
+
+  it('explains the next underline and strikethrough toggle action from active state', () => {
+    expect(textStyleToggleMeta('underline', false).ariaLabel).toBe('Turn underline on');
+    expect(textStyleToggleMeta('underline', true).ariaLabel).toBe('Turn underline off');
+    expect(textStyleToggleMeta('strikethrough', false).ariaLabel).toBe('Turn strikethrough on');
+    expect(textStyleToggleMeta('strikethrough', true).ariaLabel).toBe('Turn strikethrough off');
   });
 
   it('explains the next bold toggle action from active state', () => {
@@ -1210,8 +1224,9 @@ describe('cropToolGuideText', () => {
 
 const vectorOptions: Pick<
   ToolOptionsState,
-  'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
+  'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
 > = {
+  shapeCornerRadius: 0,
   shapeKind: 'rect',
   shapeSides: 5,
   vectorFillEnabled: true,
@@ -1220,8 +1235,13 @@ const vectorOptions: Pick<
 };
 
 describe('vector tool option toggles', () => {
-  it('offers the four shape primitives in drawing order', () => {
-    expect(shapeKindToggleItems().map((item) => item.value)).toEqual(['rect', 'ellipse', 'line', 'polygon']);
+  it('offers the five shape primitives in drawing order', () => {
+    expect(shapeKindToggleItems().map((item) => item.value)).toEqual(['rect', 'ellipse', 'line', 'polygon', 'star']);
+  });
+
+  it('reads the side count for the kinds that have one, and only those', () => {
+    expect(shapeKindToggleItems().filter((item) => shapeKindUsesSides(item.value as never)).map((item) => item.value))
+      .toEqual(['polygon', 'star']);
   });
 
   it('gives every vector toggle a label, aria label, and tooltip', () => {
@@ -1263,6 +1283,15 @@ describe('shapeToolGuideText', () => {
 
   it('reports the side count for polygons', () => {
     expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'polygon', shapeSides: 7 })).toContain('Polygon 7-gon');
+  });
+
+  it('reports the point count for stars and the radius for a rounded rect', () => {
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'star', shapeSides: 6 })).toContain('Star 6-point');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeCornerRadius: 12 })).toContain('Rectangle r12');
+    // A square-cornered rect says nothing extra, so the chip does not grow a
+    // field that reports a radius the shape does not have.
+    expect(shapeToolGuideText(vectorOptions)).toContain('Rectangle ·');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'star', shapeCornerRadius: 12 })).not.toContain('r12');
   });
 });
 

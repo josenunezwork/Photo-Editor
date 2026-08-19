@@ -50,6 +50,7 @@ import {
   magneticSampleSourceToggleItems,
   selectionToolGuideText,
   shapeKindToggleItems,
+  shapeKindUsesSides,
   textAlignToggleItems,
   textStyleToggleMeta,
   textToolGuideText,
@@ -66,7 +67,7 @@ import {
 import { pickerLastPickMeta } from '@/lib/pickerLastPickMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
-import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES } from '@/model/VectorContent';
+import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -937,16 +938,28 @@ export function ToolOptionsBar() {
               value={options.shapeKind}
             />
           ) : null}
-          {activeTool === 'shape' && options.shapeKind === 'polygon' ? (
+          {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
             <SliderField
-              ariaLabel="Polygon sides"
+              ariaLabel={options.shapeKind === 'star' ? 'Star points' : 'Polygon sides'}
               defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
-              label="Sides"
+              label={options.shapeKind === 'star' ? 'Points' : 'Sides'}
               max={VECTOR_POLYGON_MAX_SIDES}
               min={VECTOR_POLYGON_MIN_SIDES}
               onChange={(shapeSides) => updateToolOptions({ shapeSides })}
-              tooltip="How many sides the regular polygon gets."
+              tooltip={options.shapeKind === 'star' ? 'How many points the star gets.' : 'How many sides the regular polygon gets.'}
               value={options.shapeSides}
+            />
+          ) : null}
+          {activeTool === 'shape' && options.shapeKind === 'rect' ? (
+            <SliderField
+              ariaLabel="Rectangle corner radius"
+              defaultValue={0}
+              label="Radius"
+              max={VECTOR_SHAPE_MAX_CORNER_RADIUS}
+              min={0}
+              onChange={(shapeCornerRadius) => updateToolOptions({ shapeCornerRadius })}
+              tooltip="Corner radius in document pixels; clamped to half the drag's short edge."
+              value={options.shapeCornerRadius}
             />
           ) : null}
           <ToggleGroup

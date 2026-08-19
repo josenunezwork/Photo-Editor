@@ -7,11 +7,17 @@ import {
   createRasterLayer,
   createTextContent,
   layerSourceSize,
+  MAX_TEXT_PARAGRAPHS_PER_LAYER,
   MAX_TEXT_RUNS_PER_LAYER,
   normalizeLayerSourceSizes,
-  normalizeLayerTextRuns,
+  normalizeLayerTextStyles,
+  normalizeTextParagraphs,
   normalizeTextRuns,
+  parseTextTypographyDefaults,
+  resolveParagraphStyle,
   resolveRunStyle,
+  textCarriesParagraphTypography,
+  textCarriesRunDecoration,
   type LayerStyleType,
   type TextContent,
 } from './Layer';
@@ -586,7 +592,9 @@ describe('resolveRunStyle', () => {
   it('returns the layer default in full when no run covers the character', () => {
     const text = textFixture({ bold: true, fontStretch: 120, fontWeight: 250, italic: true, letterSpacing: 2 });
     expect(resolveRunStyle(text, undefined)).toEqual({
+      baselineShift: 0,
       bold: true,
+      caps: 'none',
       color: '#ffffff',
       fontFamily: 'Inter',
       fontSize: 16,
@@ -594,6 +602,8 @@ describe('resolveRunStyle', () => {
       fontWeight: 250,
       italic: true,
       letterSpacing: 2,
+      strikethrough: false,
+      underline: false,
     });
   });
 
@@ -619,13 +629,143 @@ describe('resolveRunStyle', () => {
   });
 });
 
-describe('normalizeLayerTextRuns', () => {
+describe('normalizeTextParagraphs', () => {
+  const content = 'One\nTwo\nThree';
+
+  it('returns undefined for every shape that is not a populated array', () => {
+    for (const value of [undefined, null, 'nope', 42, {}, []]) {
+      expect(normalizeTextParagraphs(content, value)).toBeUndefined();
+    }
+  });
+
+  it('refuses an ordinal that does not address a paragraph, rather than snapping it to one that does', () => {
+    // `content` has three paragraphs. Clamping 9 to 2 would attach the author's
+    // spacing to a paragraph they never touched, which is worse than losing it.
+    expect(normalizeTextParagraphs(content, [{ index: 9, style: { spaceBefore: 4 } }])).toBeUndefined();
+    expect(normalizeTextParagraphs(content, [{ index: -1, style: { spaceBefore: 4 } }])).toBeUndefined();
+    expect(normalizeTextParagraphs(content, [{ index: 1.5, style: { spaceBefore: 4 } }])).toBeUndefined();
+    expect(normalizeTextParagraphs(content, [{ index: '1', style: { spaceBefore: 4 } }])).toBeUndefined();
+  });
+
+  it('refuses an out-of-range metric instead of clamping it to the limit', () => {
+    expect(normalizeTextParagraphs(content, [{ index: 0, style: { spaceBefore: 10_001 } }])).toBeUndefined();
+    expect(normalizeTextParagraphs(content, [{ index: 0, style: { spaceAfter: -1 } }])).toBeUndefined();
+    expect(normalizeTextParagraphs(content, [{ index: 0, style: { firstLineIndent: Number.NaN } }])).toBeUndefined();
+    expect(normalizeTextParagraphs(content, [{ index: 0, style: { align: 'diagonal' } }])).toBeUndefined();
+    // A hanging indent is a real typographic form, not a malformed positive one.
+    expect(normalizeTextParagraphs(content, [{ index: 0, style: { firstLineIndent: -240 } }]))
+      .toEqual([{ index: 0, style: { firstLineIndent: -240 } }]);
+  });
+
+  it('sorts by ordinal and keeps the first entry for a repeated one', () => {
+    expect(normalizeTextParagraphs(content, [
+      { index: 2, style: { align: 'right' } },
+      { index: 0, style: { align: 'center' } },
+      { index: 0, style: { align: 'justify' } },
+      { index: 1, style: {} },
+      'not a paragraph',
+    ])).toEqual([
+      { index: 0, style: { align: 'center' } },
+      { index: 2, style: { align: 'right' } },
+    ]);
+  });
+
+  it('caps the list and is idempotent', () => {
+    const long = Array.from({ length: 5 }, () => 'x').join('\n');
+    const messy = [
+      { index: 3, style: { spaceAfter: 2 } },
+      { index: 0, style: { align: 'justify', spaceBefore: 1 } },
+      { index: 3, style: { spaceAfter: 9 } },
+      { index: 99, style: { spaceAfter: 9 } },
+    ];
+    const once = normalizeTextParagraphs(long, messy);
+
+    expect(once).toEqual([
+      { index: 0, style: { align: 'justify', spaceBefore: 1 } },
+      { index: 3, style: { spaceAfter: 2 } },
+    ]);
+    expect(JSON.stringify(normalizeTextParagraphs(long, once))).toBe(JSON.stringify(once));
+
+    const overflowing = Array.from({ length: MAX_TEXT_PARAGRAPHS_PER_LAYER + 40 }, (_value, index) => ({ index, style: { spaceBefore: 1 } }));
+    const capped = normalizeTextParagraphs(Array.from({ length: 400 }, () => 'x').join('\n'), overflowing);
+
+    expect(capped).toHaveLength(MAX_TEXT_PARAGRAPHS_PER_LAYER);
+  });
+});
+
+describe('resolveParagraphStyle', () => {
+  it('merges a single level over the layer defaults with no cascade', () => {
+    const text = textFixture({ align: 'center', firstLineIndent: 12, spaceAfter: 6, spaceBefore: 4 });
+
+    expect(resolveParagraphStyle(text, undefined)).toEqual({
+      align: 'center', firstLineIndent: 12, spaceAfter: 6, spaceBefore: 4,
+    });
+    expect(resolveParagraphStyle(text, { align: 'justify', spaceBefore: 0 })).toEqual({
+      align: 'justify', firstLineIndent: 12, spaceAfter: 6, spaceBefore: 0,
+    });
+  });
+
+  it('reads absent as the pre-DT6a document exactly', () => {
+    expect(resolveParagraphStyle(textFixture(), undefined)).toEqual({
+      align: 'left', firstLineIndent: 0, spaceAfter: 0, spaceBefore: 0,
+    });
+  });
+});
+
+describe('parseTextTypographyDefaults', () => {
+  it('admits the seven DT6a defaults and nothing else', () => {
+    expect(parseTextTypographyDefaults({
+      baselineShift: -12, caps: 'small', firstLineIndent: -24, letterSpacing: 4,
+      spaceAfter: 6, spaceBefore: 8, strikethrough: true, underline: false,
+    })).toEqual({
+      baselineShift: -12, caps: 'small', firstLineIndent: -24, spaceAfter: 6, spaceBefore: 8, strikethrough: true, underline: false,
+    });
+  });
+
+  it('drops what it cannot admit instead of clamping or defaulting it', () => {
+    expect(parseTextTypographyDefaults({
+      baselineShift: 1_001, caps: 'title', firstLineIndent: Number.POSITIVE_INFINITY,
+      spaceAfter: -0.5, spaceBefore: 10_001, strikethrough: 'yes', underline: 1,
+    })).toEqual({});
+
+    for (const value of [null, undefined, 'nope', 7, []]) {
+      expect(parseTextTypographyDefaults(value)).toEqual({});
+    }
+  });
+});
+
+describe('textCarriesParagraphTypography / textCarriesRunDecoration', () => {
+  it('is false for a document written before DT6a, including one that states the old values', () => {
+    const plain = textFixture({ runs: [{ start: 0, end: 4, style: { bold: true } }] });
+
+    expect(textCarriesParagraphTypography(plain)).toBe(false);
+    expect(textCarriesRunDecoration(plain)).toBe(false);
+
+    // Explicit pre-DT6a values say exactly what an absent key says.
+    const stated = textFixture({ baselineShift: 0, caps: 'none', firstLineIndent: 0, spaceAfter: 0, spaceBefore: 0, strikethrough: false, underline: false });
+    expect(textCarriesParagraphTypography(stated)).toBe(false);
+    expect(textCarriesRunDecoration(stated)).toBe(false);
+  });
+
+  it('is true the moment a layer states typography, at layer level or inside a run', () => {
+    expect(textCarriesParagraphTypography(textFixture({ align: 'justify' }))).toBe(true);
+    expect(textCarriesParagraphTypography(textFixture({ spaceBefore: 1 }))).toBe(true);
+    expect(textCarriesParagraphTypography(textFixture({ firstLineIndent: -1 }))).toBe(true);
+    expect(textCarriesParagraphTypography(textFixture({ paragraphs: [{ index: 0, style: { align: 'right' } }] }))).toBe(true);
+
+    expect(textCarriesRunDecoration(textFixture({ underline: true }))).toBe(true);
+    expect(textCarriesRunDecoration(textFixture({ caps: 'small' }))).toBe(true);
+    expect(textCarriesRunDecoration(textFixture({ runs: [{ start: 0, end: 4, style: { strikethrough: false } }] }))).toBe(true);
+  });
+});
+
+describe('normalizeLayerTextStyles', () => {
   it('preserves layer identity for run-free documents', () => {
     const plain = createRasterLayer({ height: 10, id: 'a', name: 'A', width: 10 });
     const withText = createRasterLayer({ height: 10, id: 'b', name: 'B', width: 10 });
     withText.text = textFixture();
     const layers = [plain, withText];
-    const normalized = normalizeLayerTextRuns(layers);
+    const normalized = normalizeLayerTextStyles(layers);
     expect(normalized[0]).toBe(plain);
     expect(normalized[1]).toBe(withText);
   });
@@ -638,15 +778,53 @@ describe('normalizeLayerTextRuns', () => {
         { start: 0, end: 9_000, style: { bold: true } },
       ],
     });
-    const [normalized] = normalizeLayerTextRuns([layer]);
+    const [normalized] = normalizeLayerTextStyles([layer]);
     expect(normalized?.text?.runs).toEqual([{ start: 0, end: 20, style: { bold: true } }]);
   });
 
   it('drops the runs key entirely when nothing survives', () => {
     const layer = createRasterLayer({ height: 10, id: 'd', name: 'D', width: 10 });
     layer.text = textFixture({ runs: [{ start: 4, end: 2, style: { bold: true } }] });
-    const [normalized] = normalizeLayerTextRuns([layer]);
+    const [normalized] = normalizeLayerTextStyles([layer]);
     expect(normalized?.text).toBeDefined();
     expect(normalized?.text && 'runs' in normalized.text).toBe(false);
+  });
+
+  it('re-validates paragraph entries and DT6a defaults, because IndexedDB has no version to gate on', () => {
+    const layer = createRasterLayer({ height: 10, id: 'e', name: 'E', width: 10 });
+    layer.text = textFixture({
+      content: 'One\nTwo',
+      // Written by a build that let these through, or hand-edited in devtools.
+      spaceBefore: 99_999,
+      caps: 'title' as never,
+      underline: true,
+      paragraphs: [
+        { index: 0, style: { align: 'justify' } },
+        // Ordinal 4 does not exist in a two-paragraph document: an older build
+        // that shortened the content would leave exactly this behind.
+        { index: 4, style: { spaceAfter: 10 } },
+      ],
+    });
+    const [normalized] = normalizeLayerTextStyles([layer]);
+
+    expect(normalized?.text?.paragraphs).toEqual([{ index: 0, style: { align: 'justify' } }]);
+    expect(normalized?.text).not.toHaveProperty('spaceBefore');
+    expect(normalized?.text).not.toHaveProperty('caps');
+    expect(normalized?.text?.underline).toBe(true);
+  });
+
+  it('leaves valid DT6a typography exactly as it found it', () => {
+    const layer = createRasterLayer({ height: 10, id: 'f', name: 'F', width: 10 });
+    layer.text = textFixture({
+      content: 'One\nTwo',
+      caps: 'small',
+      spaceBefore: 12,
+      paragraphs: [{ index: 1, style: { firstLineIndent: -8 } }],
+    });
+    // Value equality, not reference equality: `normalizeTextRuns` has always
+    // rebuilt the array for a layer that carries one, so reference identity is
+    // contracted only for the run- and paragraph-free layers the case above
+    // covers. What must not happen is a value moving on the way through.
+    expect(normalizeLayerTextStyles([layer])[0]).toEqual(layer);
   });
 });

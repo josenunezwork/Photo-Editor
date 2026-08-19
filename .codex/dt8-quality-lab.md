@@ -75,3 +75,76 @@ it can and cannot prove.
 
 `npm run design:eval` prints a scorecard and exits non-zero on an unexplained regression; a blinded
 review has a protocol, a de-identified export, and a results schema, even if the humans come later.
+
+---
+
+## Implementation record (DT8 build, 2026-08-18)
+
+Written before the code, per the CLAUDE.md plan-first agreement. Everything below is a decision the
+build is bound by; where a decision weakens a claim, the weakening is stated rather than hidden.
+
+### The blocking problem: DT1 cannot render offline
+
+`prepareDesignCandidateV2` reaches `renderTextToPixels` (needs `document.createElement('canvas')`)
+and `renderVectorToPixels` (returns an all-zero buffer with no DOM — silently). DT3's evaluators
+need a `DesignRenderSampleV1`, i.e. real composited pixels. So an offline corpus cannot use DT1's
+preparer, and a lab that pretended otherwise would be scoring a black rectangle.
+
+**Decision.** The lab drives DT1's *compiler* — `compileDesignCandidateV2`, which is pure and is
+where every colour, font, size, frame and refusal actually lives — and rasterizes the resulting
+`DesignMaterializationPlanV2` with its own deterministic software rasterizer, `labRaster.ts`.
+
+Consequences, stated plainly because they bound every number the scorecard prints:
+
+- **Refusals are DT1's, not the lab's.** Every compile refusal in the scorecard came out of the
+  shipped compiler. The lab's own render refusals are counted separately and never merged.
+- **Wrapping, line counting, auto-fit and the `maxLines` clamp are the shipped wrapper's.**
+  `resolveTextEditingLayout` takes an injected `measureText`, so the lab supplies a deterministic
+  advance model (`labTextMetrics.ts`) and the real wrapper does the layout. Only glyph *advances* are
+  modelled.
+- **Glyph shapes are a coverage model, not outlines.** Ink is painted as per-character stems over the
+  x-height band at a weight-derived stem ratio. Contrast is therefore measured between real
+  composited ink and real composited ground, at modelled glyph coverage.
+- **The treatment layer is not rasterized.** A document-wide adjustment needs the GPU op graph. The
+  lab counts every candidate carrying one and prints that count beside the contrast numbers, so a
+  reader can see how many results a treatment could move.
+- **Paper is opaque white.** A `background: {kind:'none'}` spec has no ground; the sample must be an
+  opaque composite. `LAB_PAPER_COLOR_V1` is the stated lab convention, not a value any spec authored.
+
+### The anti-fiction guards
+
+The wave-one adversarial pass found three "numbers that reported success about something visibly
+broken". Each guard below exists so a *broken lab* fails loudly instead of scoring:
+
+1. **Text that paints no ink is a refusal, not a pass.** If a text element's line boxes produce zero
+   ink pixels, the render refuses with `text-ink-not-painted`. Without this, a broken glyph painter
+   would leave Otsu splitting two shades of a gradient and reporting a contrast ratio for text that
+   is not there.
+2. **`measured` and `silent` are never collapsed.** A per-evaluator pass rate is computed over the
+   candidates that evaluator actually measured, and the silent count is printed next to it. "Ten
+   evaluators, all green" over a corpus nobody measured is the failure mode.
+3. **Adherence is capped, not maximised.** A degenerate-candidate detector counts candidates that are
+   structurally empty — no image, at most one non-text element, one effective hue, no gradient, no
+   stroke. A run fails when distinctness collapses or the degenerate share rises, *regardless of
+   adherence*.
+4. **The baseline is bound to the corpus.** The baseline records a corpus digest; a corpus that
+   changed makes the comparison invalid and the gate says so instead of comparing anyway. Deleting
+   the awkward cases must not read as an improvement.
+5. **`--update` cannot quietly re-baseline a drop.** Recording a regressed metric requires an
+   `acceptedRegressions` entry naming the metric, its exact new value, and a written reason, in the
+   same file and therefore the same commit.
+
+### What ships and what does not
+
+Shipped: the corpus, `npm run design:eval`, the scorecard, the regression gate, the reward-hacking
+cap, the blinded-review apparatus (de-identified export, anchored form, taste-compatible results
+schema, written protocol), and the DT2 cassette seam.
+
+**Not shipped, and why:** spec item 5 (designer-goal Agent Run evals in
+`scripts/agent-run-gemini-eval.ts`) is outside the build list this lane was given and touches a live
+provider script; spec item 4 (real Studio sessions feeding the corpus) needs a UI opt-in surface and
+`src/ui/**` is off limits to this lane — the results schema is taste-memory compatible so the loop
+can be closed later without changing the lab.
+
+**Still refused:** the program does not claim designer quality. DT8 ships the apparatus for the
+blinded review; no review has run.

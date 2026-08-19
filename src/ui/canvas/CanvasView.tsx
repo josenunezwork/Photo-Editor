@@ -3728,7 +3728,12 @@ export function CanvasView() {
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
         // rubber band: the same `shapePathFromRect` the store calls, flattened.
-        const preview = shapePathFromRect(toolOptions.shapeKind, interaction.rect, toolOptions.shapeSides);
+        const preview = shapePathFromRect(
+          toolOptions.shapeKind,
+          interaction.rect,
+          toolOptions.shapeSides,
+          { cornerRadius: toolOptions.shapeCornerRadius },
+        );
         context.setLineDash([]);
         context.lineWidth = 1;
         context.strokeStyle = '#5a98ff';

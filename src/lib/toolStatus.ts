@@ -29,7 +29,7 @@ type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFo
 type CropToolOptions = Pick<ToolOptionsState, 'cropAspectRatio'>;
 type VectorToolOptions = Pick<
   ToolOptionsState,
-  'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
+  'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
 >;
 type GeometryGuideLayer = {
   locked: boolean;
@@ -122,7 +122,7 @@ export interface PickerLayerSampleWarningMeta {
 
 export type PickerLayerSampleAvailability = 'available' | 'locked' | 'missing';
 
-export type TextStyleToggleField = 'bold' | 'italic';
+export type TextStyleToggleField = 'bold' | 'italic' | 'underline' | 'strikethrough';
 
 export interface TextStyleToggleMeta {
   ariaLabel: string;
@@ -190,6 +190,7 @@ const GRADIENT_BLEND_SPACE_STATUS_LABELS: Record<GradientToolOptions['gradientBl
 };
 const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
   center: 'Center',
+  justify: 'Justify',
   left: 'Left',
   right: 'Right',
 };
@@ -713,6 +714,12 @@ export function textAlignToggleItems(): ToolToggleOptionMeta[] {
       tooltip: 'Align text to the right edge of the text box.',
       value: 'right',
     },
+    {
+      ariaLabel: 'Justify text',
+      label: 'Justify',
+      tooltip: 'Spread each line to both edges of the text box by widening its word spaces. Needs a fixed text box; the last line of a paragraph stays ragged.',
+      value: 'justify',
+    },
   ];
 }
 
@@ -726,6 +733,30 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
       : {
           ariaLabel: 'Turn bold text on',
           tooltip: 'Apply bold weight to new text.',
+        };
+  }
+
+  if (field === 'underline') {
+    return active
+      ? {
+          ariaLabel: 'Turn underline off',
+          tooltip: 'Underline is enabled; click to remove the rule under the text.',
+        }
+      : {
+          ariaLabel: 'Turn underline on',
+          tooltip: 'Draw a rule under the text.',
+        };
+  }
+
+  if (field === 'strikethrough') {
+    return active
+      ? {
+          ariaLabel: 'Turn strikethrough off',
+          tooltip: 'Strikethrough is enabled; click to remove the rule through the text.',
+        }
+      : {
+          ariaLabel: 'Turn strikethrough on',
+          tooltip: 'Draw a rule through the text.',
         };
   }
 
@@ -1304,6 +1335,7 @@ const SHAPE_KIND_STATUS_LABELS: Record<VectorToolOptions['shapeKind'], string> =
   line: 'Line',
   polygon: 'Polygon',
   rect: 'Rectangle',
+  star: 'Star',
 };
 
 export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
@@ -1312,7 +1344,13 @@ export function shapeKindToggleItems(): ToolToggleOptionMeta[] {
     { value: 'ellipse', label: 'Ellipse', ariaLabel: 'Draw ellipse shapes', tooltip: 'Drag an ellipse; Shift constrains it to a circle.' },
     { value: 'line', label: 'Line', ariaLabel: 'Draw line shapes', tooltip: 'Drag a straight line from corner to corner of the drag box.' },
     { value: 'polygon', label: 'Polygon', ariaLabel: 'Draw regular polygon shapes', tooltip: 'Drag a regular polygon with the chosen side count.' },
+    { value: 'star', label: 'Star', ariaLabel: 'Draw star shapes', tooltip: 'Drag a star with the chosen point count.' },
   ];
+}
+
+/** Whether the shape tool's side-count field applies to this kind. */
+export function shapeKindUsesSides(kind: VectorToolOptions['shapeKind']): boolean {
+  return kind === 'polygon' || kind === 'star';
 }
 
 export function vectorFillToggleItems(): ToolToggleOptionMeta[] {
@@ -1356,7 +1394,11 @@ export function vectorStyleGuideText(options: VectorToolOptions): string {
 export function shapeToolGuideText(options: VectorToolOptions): string {
   const shape = options.shapeKind === 'polygon'
     ? SHAPE_KIND_STATUS_LABELS.polygon + ' ' + roundedInteger(options.shapeSides) + '-gon'
-    : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
+    : options.shapeKind === 'star'
+      ? SHAPE_KIND_STATUS_LABELS.star + ' ' + roundedInteger(options.shapeSides) + '-point'
+      : options.shapeKind === 'rect' && options.shapeCornerRadius > 0
+        ? SHAPE_KIND_STATUS_LABELS.rect + ' r' + roundedInteger(options.shapeCornerRadius)
+        : SHAPE_KIND_STATUS_LABELS[options.shapeKind];
 
   return [
     shape,

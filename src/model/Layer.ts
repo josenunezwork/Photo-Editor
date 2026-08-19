@@ -3,13 +3,32 @@ import type { BlendMode, LayerType, Point, Size } from './types';
 import type { VectorContent } from './VectorContent';
 
 /**
+ * Horizontal alignment. `justify` is DT6a's addition and is paragraph-shaped:
+ * it only means anything against a finite `boxWidth`, and the renderer
+ * distributes the slack into the line's interior word gaps rather than handing
+ * the word "justify" to something else.
+ */
+export type TextAlign = 'left' | 'center' | 'right' | 'justify';
+
+/** Capitalization transform applied at paint and at measurement time. */
+export type TextCaps = 'none' | 'all' | 'small';
+
+export const TEXT_CAPS_VALUES = ['none', 'all', 'small'] as const satisfies readonly TextCaps[];
+
+/** Baseline shift is a typographic nudge, not a layout escape hatch. */
+export const MAX_TEXT_BASELINE_SHIFT_PX = 1000;
+/** Paragraph spacing and indents are document-scale distances. */
+export const MAX_TEXT_PARAGRAPH_METRIC_PX = 10_000;
+
+/**
  * Per-run style overrides. Every field is optional; an absent field inherits the
  * layer-level default on `TextContent`. There is no cascade and no nesting: a run
  * either states a value or takes the layer's.
  *
- * `align`, `lineHeight`, `x`, `y`, `boxWidth`, `boxHeight`, and `overflow` are
- * deliberately absent — they are paragraph/box level and never run-scoped.
- * See `.codex/cs3a-rich-text-runs.md` §2.
+ * `align`, `lineHeight`, `x`, `y`, `boxWidth`, `boxHeight`, `overflow`, and the
+ * three paragraph metrics are deliberately absent — they are paragraph/box level
+ * and never run-scoped. See `.codex/cs3a-rich-text-runs.md` §2 and
+ * `.codex/dt6a-typography.md` §2.
  */
 export interface TextRunStyle {
   readonly fontFamily?: string;
@@ -22,6 +41,11 @@ export interface TextRunStyle {
   /** CSS width percentage; variable fonts use this as their `wdth` axis. */
   readonly fontStretch?: number;
   readonly letterSpacing?: number;
+  /** Px offset of this run's baseline; positive raises. */
+  readonly baselineShift?: number;
+  readonly underline?: boolean;
+  readonly strikethrough?: boolean;
+  readonly caps?: TextCaps;
 }
 
 /**
@@ -52,6 +76,52 @@ export interface ResolvedRunStyle {
   readonly fontWeight: number;
   readonly fontStretch: number;
   readonly letterSpacing: number;
+  readonly baselineShift: number;
+  readonly underline: boolean;
+  readonly strikethrough: boolean;
+  readonly caps: TextCaps;
+}
+
+/**
+ * Per-paragraph overrides. A paragraph is a `'\n'`-delimited segment of
+ * `content`; these are the properties that belong to that segment as a whole and
+ * can never be run-scoped.
+ *
+ * Every field optional, absent means "the layer default" — the same relationship
+ * `TextRunStyle` has to the layer's character fields.
+ */
+export interface TextParagraphStyle {
+  readonly align?: TextAlign;
+  /** Px inserted above the paragraph's first line. */
+  readonly spaceBefore?: number;
+  /** Px inserted below the paragraph's last line. */
+  readonly spaceAfter?: number;
+  /** Px indent of the paragraph's first line; negative hangs it. */
+  readonly firstLineIndent?: number;
+}
+
+/**
+ * A styled paragraph, addressed by **ordinal** — its index into
+ * `content.split('\n')`.
+ *
+ * Runs are offset-addressed because a run is an arbitrary span. A paragraph is a
+ * structural unit whose boundaries the content already determines, so an offset
+ * address would only ever be snapped back to the paragraph containing it; the
+ * ordinal is that answer directly, and it survives editing inside a paragraph
+ * without rewriting every later entry.
+ */
+export interface TextParagraph {
+  /** `0 <= index < content.split('\n').length`. */
+  readonly index: number;
+  readonly style: TextParagraphStyle;
+}
+
+/** A paragraph style merged over the layer defaults: every field concrete. */
+export interface ResolvedParagraphStyle {
+  readonly align: TextAlign;
+  readonly spaceBefore: number;
+  readonly spaceAfter: number;
+  readonly firstLineIndent: number;
 }
 
 export interface TextContent {
@@ -62,7 +132,8 @@ export interface TextContent {
   fontFamily: string;
   fontSize: number;
   color: string;
-  align: 'left' | 'center' | 'right';
+  /** Default for every paragraph that states no `align` of its own. */
+  align: TextAlign;
   bold: boolean;
   italic: boolean;
   /** Numeric CSS weight; variable fonts use this as their `wght` axis. */
@@ -70,7 +141,17 @@ export interface TextContent {
   /** CSS width percentage; variable fonts use this as their `wdth` axis. */
   fontStretch?: number;
   letterSpacing: number;
+  /** DT6a character defaults; absent means the pre-DT6a value (0 / false / 'none'). */
+  baselineShift?: number;
+  underline?: boolean;
+  strikethrough?: boolean;
+  caps?: TextCaps;
   lineHeight: number;
+  // --- Layer-level PARAGRAPH defaults. Absent means 0, which is the pre-DT6a
+  //     layout exactly. A `paragraphs` entry overrides these per paragraph. ---
+  spaceBefore?: number;
+  spaceAfter?: number;
+  firstLineIndent?: number;
   x: number;
   y: number;
   /** Optional fixed-width text box. Omit for legacy point text. */
@@ -86,6 +167,13 @@ export interface TextContent {
    * the layer default — never serialize an empty array, omit the key.
    */
   runs?: readonly TextRun[];
+
+  /**
+   * Sorted, unique paragraph ordinals carrying an override. Gaps are legal and
+   * mean "the layer defaults". ABSENT means every paragraph takes them — never
+   * serialize an empty array, omit the key.
+   */
+  paragraphs?: readonly TextParagraph[];
 }
 
 /**
@@ -102,16 +190,56 @@ export interface TextContent {
  */
 export const MAX_TEXT_RUNS_PER_LAYER = 256;
 
+/**
+ * Per-layer styled-paragraph cap, measured against the same budget
+ * `MAX_TEXT_RUNS_PER_LAYER` was measured against.
+ *
+ * A fully specified entry —
+ * `{"index":1024,"style":{"align":"justify","spaceBefore":10000,"spaceAfter":10000,"firstLineIndent":-10000}}`
+ * — is 106 JSON bytes. At 256 entries a worst-case layer costs 27.4 kB, below the
+ * 48.8 kB a worst-case run array already costs against the 4 MB
+ * `MAX_RECOVERY_METADATA_BYTES` budget, so the argument recorded for runs covers
+ * this addition with room left rather than being re-derived from nothing.
+ */
+export const MAX_TEXT_PARAGRAPHS_PER_LAYER = 256;
+
 const TEXT_RUN_STYLE_FIELDS = [
   'fontFamily', 'fontSize', 'color', 'bold', 'italic', 'fontWeight', 'fontStretch', 'letterSpacing',
+  'baselineShift', 'underline', 'strikethrough', 'caps',
 ] as const satisfies readonly (keyof TextRunStyle)[];
+
+const TEXT_ALIGN_VALUES = new Set<string>(['left', 'center', 'right', 'justify']);
+const TEXT_CAPS_SET = new Set<string>(TEXT_CAPS_VALUES);
 
 function clampNumeric(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
 /**
- * Keeps only the eight run-scoped fields, applying the same bounds
+ * A finite number inside `[min, max]`, or `undefined`.
+ *
+ * Out-of-range is **refused**, not clamped: a stated bound that silently becomes
+ * its own limit is a value the author never wrote. The pre-existing
+ * `fontWeight` / `fontStretch` clamps below are deliberately left alone — they
+ * describe documents already on disk, and changing them would change those
+ * documents, which is a different decision from how a new field behaves.
+ */
+function boundedNumber(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : undefined;
+}
+
+/** Parses `TextAlign`, admitting DT6a's `justify`. */
+export function parseTextAlign(value: unknown): TextAlign | undefined {
+  return typeof value === 'string' && TEXT_ALIGN_VALUES.has(value) ? value as TextAlign : undefined;
+}
+
+/** Parses `TextCaps`. */
+export function parseTextCaps(value: unknown): TextCaps | undefined {
+  return typeof value === 'string' && TEXT_CAPS_SET.has(value) ? value as TextCaps : undefined;
+}
+
+/**
+ * Keeps only the twelve run-scoped fields, applying the same bounds
  * `parseTextContent` applies to the layer default. Returns `undefined` when the
  * record states no usable override, so an empty style can never become a run.
  */
@@ -150,6 +278,67 @@ function sanitizeTextRunStyle(value: unknown): TextRunStyle | undefined {
     style.letterSpacing = source.letterSpacing;
   }
 
+  const baselineShift = boundedNumber(source.baselineShift, -MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_BASELINE_SHIFT_PX);
+
+  if (baselineShift !== undefined) {
+    style.baselineShift = baselineShift;
+  }
+  if (typeof source.underline === 'boolean') {
+    style.underline = source.underline;
+  }
+  if (typeof source.strikethrough === 'boolean') {
+    style.strikethrough = source.strikethrough;
+  }
+
+  const caps = parseTextCaps(source.caps);
+
+  if (caps !== undefined) {
+    style.caps = caps;
+  }
+
+  return Object.keys(style).length > 0 ? style : undefined;
+}
+
+/**
+ * Keeps only the four paragraph-scoped fields, with the same refusal discipline.
+ * Returns `undefined` when the record states no usable override, so an empty
+ * style can never become a paragraph entry.
+ */
+function sanitizeTextParagraphStyle(value: unknown): TextParagraphStyle | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined;
+  }
+
+  const source = value as Record<string, unknown>;
+  const style: {
+    -readonly [K in keyof TextParagraphStyle]: TextParagraphStyle[K];
+  } = {};
+  const align = parseTextAlign(source.align);
+
+  if (align !== undefined) {
+    style.align = align;
+  }
+
+  const spaceBefore = boundedNumber(source.spaceBefore, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+
+  if (spaceBefore !== undefined) {
+    style.spaceBefore = spaceBefore;
+  }
+
+  const spaceAfter = boundedNumber(source.spaceAfter, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+
+  if (spaceAfter !== undefined) {
+    style.spaceAfter = spaceAfter;
+  }
+
+  // Negative is a hanging indent, which is a real typographic form rather than a
+  // malformed positive one.
+  const firstLineIndent = boundedNumber(source.firstLineIndent, -MAX_TEXT_PARAGRAPH_METRIC_PX, MAX_TEXT_PARAGRAPH_METRIC_PX);
+
+  if (firstLineIndent !== undefined) {
+    style.firstLineIndent = firstLineIndent;
+  }
+
   return Object.keys(style).length > 0 ? style : undefined;
 }
 
@@ -185,7 +374,63 @@ export function resolveRunStyle(text: TextContent, style: TextRunStyle | undefin
       ? clampNumeric(mergedStretch, 50, 200)
       : 100,
     letterSpacing: Number.isFinite(letterSpacing) ? letterSpacing : 0,
+    baselineShift: boundedNumber(style?.baselineShift ?? text.baselineShift, -MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_BASELINE_SHIFT_PX) ?? 0,
+    underline: style?.underline ?? text.underline ?? false,
+    strikethrough: style?.strikethrough ?? text.strikethrough ?? false,
+    caps: style?.caps ?? text.caps ?? 'none',
   };
+}
+
+/**
+ * Single-level merge of a paragraph style over the layer defaults. Same rule as
+ * `resolveRunStyle`: one level, no cascade.
+ */
+export function resolveParagraphStyle(text: TextContent, style: TextParagraphStyle | undefined): ResolvedParagraphStyle {
+  return {
+    align: style?.align ?? parseTextAlign(text.align) ?? 'left',
+    spaceBefore: boundedNumber(style?.spaceBefore ?? text.spaceBefore, 0, MAX_TEXT_PARAGRAPH_METRIC_PX) ?? 0,
+    spaceAfter: boundedNumber(style?.spaceAfter ?? text.spaceAfter, 0, MAX_TEXT_PARAGRAPH_METRIC_PX) ?? 0,
+    firstLineIndent: boundedNumber(style?.firstLineIndent ?? text.firstLineIndent, -MAX_TEXT_PARAGRAPH_METRIC_PX, MAX_TEXT_PARAGRAPH_METRIC_PX) ?? 0,
+  };
+}
+
+/** The stated override for one paragraph ordinal, or `undefined` for "layer defaults". */
+export function paragraphStyleAt(text: TextContent, index: number): TextParagraphStyle | undefined {
+  return text.paragraphs?.find((paragraph) => paragraph.index === index)?.style;
+}
+
+/**
+ * True when this layer states any paragraph-level typography beyond the pre-DT6a
+ * model — a justified default, a nonzero spacing/indent default, or any
+ * paragraph entry at all.
+ *
+ * This is the predicate the project writer's conditional version bump and the
+ * renderer's legacy-path decision both key off, so it is spelled once.
+ */
+export function textCarriesParagraphTypography(text: TextContent): boolean {
+  if ((text.paragraphs?.length ?? 0) > 0 || text.align === 'justify') {
+    return true;
+  }
+
+  const defaults = resolveParagraphStyle(text, undefined);
+  return defaults.spaceBefore !== 0 || defaults.spaceAfter !== 0 || defaults.firstLineIndent !== 0;
+}
+
+/**
+ * True when this layer states any DT6a *character* typography — at layer level or
+ * inside a run.
+ */
+export function textCarriesRunDecoration(text: TextContent): boolean {
+  const layer = resolveRunStyle(text, undefined);
+
+  if (layer.baselineShift !== 0 || layer.underline || layer.strikethrough || layer.caps !== 'none') {
+    return true;
+  }
+
+  return (text.runs ?? []).some((run) => run.style.baselineShift !== undefined
+    || run.style.underline !== undefined
+    || run.style.strikethrough !== undefined
+    || run.style.caps !== undefined);
 }
 
 /**
@@ -316,15 +561,170 @@ export function normalizeTextRuns(content: string, runs: unknown): readonly Text
   return resolved.length > 0 ? resolved : undefined;
 }
 
+/** Number of `'\n'`-delimited paragraphs in `content`; always at least 1. */
+export function textParagraphCount(content: string): number {
+  let count = 1;
+
+  for (let index = 0; index < content.length; index += 1) {
+    if (content.charCodeAt(index) === 10) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
+/**
+ * Sorts by ordinal; drops entries that are not records, whose index is not an
+ * integer inside `[0, paragraphCount)`, or whose style resolves to no override;
+ * keeps the FIRST entry for a repeated ordinal (the same "earlier wins" rule
+ * `normalizeTextRuns` applies to a contested character); caps the count at
+ * `MAX_TEXT_PARAGRAPHS_PER_LAYER`; returns `undefined` when nothing survives, so
+ * a layer with no paragraph typography carries no `paragraphs` key at all.
+ *
+ * Idempotent by construction: `normalize(normalize(x))` equals `normalize(x)`.
+ */
+export function normalizeTextParagraphs(content: string, paragraphs: unknown): readonly TextParagraph[] | undefined {
+  if (!Array.isArray(paragraphs) || paragraphs.length === 0) {
+    return undefined;
+  }
+
+  const limit = textParagraphCount(content);
+  const candidates: TextParagraph[] = [];
+
+  for (const entry of paragraphs) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+      continue;
+    }
+
+    const record = entry as Record<string, unknown>;
+    const index = record.index;
+
+    // Refused, not rounded and not clamped into range: a paragraph that does not
+    // exist has no style, and inventing the nearest one that does would attach
+    // the author's spacing to a paragraph they never touched.
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= limit) {
+      continue;
+    }
+
+    const style = sanitizeTextParagraphStyle(record.style);
+
+    if (!style) {
+      continue;
+    }
+
+    candidates.push({ index, style });
+  }
+
+  if (candidates.length === 0) {
+    return undefined;
+  }
+
+  // Stable sort keeps the earlier of two entries with the same ordinal first,
+  // which is what makes "first wins" below deterministic for a hand-authored array.
+  candidates.sort((a, b) => a.index - b.index);
+
+  const resolved: TextParagraph[] = [];
+
+  for (const candidate of candidates) {
+    if (resolved[resolved.length - 1]?.index === candidate.index) {
+      continue;
+    }
+
+    resolved.push(candidate);
+
+    if (resolved.length >= MAX_TEXT_PARAGRAPHS_PER_LAYER) {
+      break;
+    }
+  }
+
+  return resolved.length > 0 ? resolved : undefined;
+}
+
+/**
+ * The DT6a layer-level typography defaults, as one list.
+ *
+ * Spelling them once is the point: three prior regressions in this repo came
+ * from an optional text field admitted by one reader and forgotten by another,
+ * so `parseTextContent` (`.gimpshop`) and `normalizeLayerTextStyles` (IndexedDB)
+ * both go through `parseTextTypographyDefaults` rather than re-listing bounds.
+ */
+export const TEXT_TYPOGRAPHY_DEFAULT_FIELDS = [
+  'baselineShift', 'underline', 'strikethrough', 'caps', 'spaceBefore', 'spaceAfter', 'firstLineIndent',
+] as const;
+
+export type TextTypographyDefaults = Partial<Pick<TextContent, typeof TEXT_TYPOGRAPHY_DEFAULT_FIELDS[number]>>;
+
+/**
+ * Admits the DT6a layer-level defaults from an untrusted record, with the same
+ * refusal discipline `sanitizeTextRunStyle` applies to a run: out of range or
+ * off-enum is dropped, never clamped, so the key is simply absent and the
+ * pre-DT6a meaning (0 / false / 'none') applies.
+ */
+export function parseTextTypographyDefaults(value: unknown): TextTypographyDefaults {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+
+  const source = value as Record<string, unknown>;
+  const defaults: { -readonly [K in keyof TextTypographyDefaults]: TextTypographyDefaults[K] } = {};
+  const baselineShift = boundedNumber(source.baselineShift, -MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_BASELINE_SHIFT_PX);
+
+  if (baselineShift !== undefined) {
+    defaults.baselineShift = baselineShift;
+  }
+  if (typeof source.underline === 'boolean') {
+    defaults.underline = source.underline;
+  }
+  if (typeof source.strikethrough === 'boolean') {
+    defaults.strikethrough = source.strikethrough;
+  }
+
+  const caps = parseTextCaps(source.caps);
+
+  if (caps !== undefined) {
+    defaults.caps = caps;
+  }
+
+  const spaceBefore = boundedNumber(source.spaceBefore, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+
+  if (spaceBefore !== undefined) {
+    defaults.spaceBefore = spaceBefore;
+  }
+
+  const spaceAfter = boundedNumber(source.spaceAfter, 0, MAX_TEXT_PARAGRAPH_METRIC_PX);
+
+  if (spaceAfter !== undefined) {
+    defaults.spaceAfter = spaceAfter;
+  }
+
+  const firstLineIndent = boundedNumber(source.firstLineIndent, -MAX_TEXT_PARAGRAPH_METRIC_PX, MAX_TEXT_PARAGRAPH_METRIC_PX);
+
+  if (firstLineIndent !== undefined) {
+    defaults.firstLineIndent = firstLineIndent;
+  }
+
+  return defaults;
+}
+
 /** Deep-clones runs so a checkpoint never shares an array with the live document. */
 function cloneTextRuns(runs: readonly TextRun[] | undefined): TextRun[] | undefined {
   return runs ? runs.map((run) => ({ start: run.start, end: run.end, style: { ...run.style } })) : undefined;
 }
 
-/** Deep-clones a `TextContent`, including its runs. */
+function cloneTextParagraphs(paragraphs: readonly TextParagraph[] | undefined): TextParagraph[] | undefined {
+  return paragraphs ? paragraphs.map((paragraph) => ({ index: paragraph.index, style: { ...paragraph.style } })) : undefined;
+}
+
+/** Deep-clones a `TextContent`, including its runs and paragraph styles. */
 export function cloneTextContent(text: TextContent): TextContent {
   const runs = cloneTextRuns(text.runs);
-  return runs ? { ...text, runs } : { ...text };
+  const paragraphs = cloneTextParagraphs(text.paragraphs);
+  return {
+    ...text,
+    ...(runs ? { runs } : {}),
+    ...(paragraphs ? { paragraphs } : {}),
+  };
 }
 
 /**
@@ -677,25 +1077,48 @@ export function layerSourceSize(layer: Pick<Layer, 'size' | 'sourceSize' | 'type
 }
 
 /**
- * Re-validates every layer's text runs, for the two persistence surfaces that
- * structured-clone `Document` straight in and out of IndexedDB with no manifest
- * and no version to bump. Identity-preserving for run-free layers — which is
- * every pre-CS3a document — so a restore does not churn the layer array.
+ * Re-validates every layer's text runs **and paragraph styles**, for the two
+ * persistence surfaces that structured-clone `Document` straight in and out of
+ * IndexedDB with no manifest and no version to bump. Identity-preserving for
+ * layers that carry neither — which is every pre-CS3a document — so a restore
+ * does not churn the layer array.
+ *
+ * Paragraph ordinals are content-relative, so this is the surface where a
+ * document whose text was edited by an older build (runs re-indexed, content
+ * shortened) has its out-of-range paragraph entries dropped rather than silently
+ * styling the wrong paragraph.
  */
-export function normalizeLayerTextRuns(layers: readonly Layer[]): Layer[] {
+export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
   return layers.map((layer) => {
     if (!layer.text) {
       return layer;
     }
 
     const runs = normalizeTextRuns(layer.text.content, layer.text.runs);
+    const paragraphs = normalizeTextParagraphs(layer.text.content, layer.text.paragraphs);
+    const defaults = parseTextTypographyDefaults(layer.text);
+    const text = layer.text;
+    const defaultsUnchanged = TEXT_TYPOGRAPHY_DEFAULT_FIELDS.every((field) => text[field] === defaults[field]);
 
-    if (runs === layer.text.runs) {
+    if (runs === text.runs && paragraphs === text.paragraphs && defaultsUnchanged) {
       return layer;
     }
 
-    const { runs: _discarded, ...rest } = layer.text;
-    return { ...layer, text: runs ? { ...rest, runs } : rest };
+    const {
+      runs: _runs, paragraphs: _paragraphs,
+      baselineShift: _baselineShift, underline: _underline, strikethrough: _strikethrough, caps: _caps,
+      spaceBefore: _spaceBefore, spaceAfter: _spaceAfter, firstLineIndent: _firstLineIndent,
+      ...rest
+    } = text;
+    return {
+      ...layer,
+      text: {
+        ...rest,
+        ...defaults,
+        ...(runs ? { runs } : {}),
+        ...(paragraphs ? { paragraphs } : {}),
+      },
+    };
   });
 }
 
