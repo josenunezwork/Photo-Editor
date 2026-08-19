@@ -8297,3 +8297,61 @@ step, Reset returned to open and self-disabled, and the console stayed clean.
 
 **Deliberately not shipped:** independent per-channel ranges rendering simultaneously, Knockout, and
 "Blend Interior/Clipped Effects as Group".
+
+## IMP49 — PSD layer-effects import (2026-08-19) ✅
+
+Second of the Photoshop-parity program. Spec: `.codex/imp49-psd-layer-effects-import.md`.
+
+**What shipped.** Photoshop effects stop being discarded. Drop shadow, inner shadow, outer/inner
+glow, bevel, stroke, colour overlay, and gradient overlay rebuild as ordinary editable layer styles
+on raster layers, in Photoshop's paint order, with multiple instances of one effect becoming
+multiple styles. The capability row moves `import: 'none'` → `'partial'`.
+
+**Why it was a mapping, not a feature.** `LayerStyleRenderer` already draws all eight styles and
+`render()` already iterates every enabled one, splitting into a below-layer pass (drop-shadow,
+outer-glow) and an above-layer pass. ag-psd already parsed `layer.effects`; the adapter just warned
+and threw it away. Nothing new is drawn — the risk was entirely in the units.
+
+**The angle is three different conversions, and two lanes of recon disagreed about it.**
+
+One recon lane asserted "the angle is already correct — copy `effect.angle` straight through". That
+is wrong, and it was settled by rendering rather than by argument:
+
+| Param | Renderer's meaning | Conversion | How it was verified |
+| --- | --- | --- | --- |
+| drop-shadow / inner-shadow `angle` | direction the shadow **falls**, clockwise from east | `180 − a` | the app's own 135° renders lower-**left**; Photoshop's 135° renders lower-**right**. Setting 60° (= convert(120)) renders lower-right, matching Photoshop's default |
+| bevel-emboss `angle` | a **light vector**, `uLight = (cos a, −sin a)`, highlighting edges whose outward normal is `(cos a, sin a)` screen-y-down | `−a` | at 135° the app highlights left+bottom; Photoshop highlights top+left |
+| gradient-overlay `angle` | `(cos a, +sin a)` in y-up UV — already counter-clockwise from east | unchanged | direction matches at 0° and 90° |
+
+The app is internally inconsistent by 180° between its own shadow and bevel conventions. That is
+pre-existing and deliberately **not** changed here: altering it would silently move the shadows in
+every existing document. The importer absorbs the difference instead.
+
+**Other traps recon caught.**
+
+- **Group effects render nothing.** `Compositor.hasActiveStyles` requires `layer.type === 'raster'`,
+  so styles attached to a group inspect correctly, save correctly, and draw nothing. Groups keep a
+  dedicated `group-layer-effects-not-imported` refusal rather than a silently inert model.
+- **`size` is not one quantity.** Gaussian σ = size×0.5 for drop-shadow/outer-glow, a ring-sample
+  radius for inner-shadow/inner-glow/stroke, a normal-probe half-width for bevel. Only the first
+  family is a true match; the rest are documented approximations.
+- **Measurements are `UnitsValue`, not numbers.** `Number(effect.size)` is `NaN`, which the renderer
+  silently turns into its clamp floor. Physical units resolve through document DPI (hoisted above
+  the layer walk for this); non-lengths are refused with a warning.
+- **`opacity` is already 0..1** — ag-psd's `parsePercent` divides by 100 and returns 1 for absent.
+  A second divide would have made every effect nearly invisible; a copy assuming 0..100 would have
+  clamped every effect to fully opaque. A second recon lane got this wrong too.
+- **CMYK carries a `k` field**, so the existing `psdColorToHex` renders CMYK as near-black. This
+  milestone uses a dedicated converter that handles RGB/FRGB exactly and refuses the ambiguous
+  spaces; the text-path bug is filed separately.
+- **Style ids need their own counter** — `nextLayerId` doubles as the fallback name index, and
+  `gimpshop.ts` throws on a duplicate style id at save time.
+- **Paint order is semantic**, and ag-psd's key order is not it.
+- **No style cap existed anywhere.** Effect arrays are unbounded and bypass every byte gate, so a
+  hostile PSD could queue thousands of full-document GPU passes per frame. Capped at 32 per layer.
+
+**Verified.** `typecheck`, `build`, `test`, `docs:check` green; 24 new tests. In a real browser, an
+app angle of 60 — exactly `psdShadowAngleToEditor(120)` — renders the shadow lower-right, matching
+Photoshop's default, with a clean console.
+
+**Not in scope:** export (IMP50), and approximating anything in the refused list.

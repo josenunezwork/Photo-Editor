@@ -500,10 +500,12 @@ describe('Photoshop PSD import', () => {
         'darker-color-approximated',
         'grid-settings-not-imported',
         'group-mask-not-imported',
+        // IMP49: the fixture's effects sit on a GROUP, and layer styles render on raster layers
+        // only, so the refusal is now group-specific rather than a blanket "not reconstructed".
+        'group-layer-effects-not-imported',
         'invalid-layer-coordinate',
         'invalid-opacity',
         'layer-coordinate-clamped',
-        'layer-effects-not-imported',
         'lighter-color-approximated',
         'linked-files-ignored',
         'mask-properties-not-editable',
