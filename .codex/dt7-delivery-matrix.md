@@ -82,3 +82,91 @@ editable tabs and one manifest, source document untouched.
 The program's original vertical slice, finally reachable: brief in → three distinct directions →
 one refined → delivered as a poster plus two social adaptations, all editable documents, with a
 manifest that reports each one's measured findings honestly.
+
+---
+
+## Implementation record (2026-08-18)
+
+Shipped as `src/lib/automation/studio/delivery/**` plus `src/lib/export/pdfProduction.ts` and an
+additive `production` option on `encodePdf`. ADR 0043 records the decisions. Where the plan above
+had to be sharpened, it is written down here rather than left as a difference nobody stated.
+
+### The 2048 px ceiling is real, and is reported rather than hidden
+
+`STUDIO_PREPARATION_LIMITS_V1` caps a prepared canvas at 2048 px per edge and 4.19 Mpx. An A2
+poster at 300 dpi is 5031 × 7086 px, so **no print-production density is producible in this
+build**. Rather than quietly downscaling and still calling it "A2 300 dpi" in a manifest, the
+catalogue carries both: the production classes, reported as over the limit with the exact overage,
+and proof classes at the density that does fit (A2 at 85 dpi, A3 at 120, US Tabloid at 118, A5 at
+200). Widening the limit is a safety decision and is recorded as deferred.
+
+### Reflow is a digest-pinned sidecar, not a grammar field
+
+The spec says reflow behaviour is "authored in the spec". It is authored in `DesignReflowSpecV2`,
+a separate record pinned to one specification by digest, because adding an optional field to
+`DesignCandidateSpecV2` obliges every reader to admit it with a parity test and five of those
+readers belong to other lanes. Folding it into V2 is the stated deferred alternative.
+
+### Frames scale by the contain ratio; the type divergence is measured
+
+The first implementation scaled frames by the canvas **min-edge** ratio, on the reasoning that
+type is sized off the min edge so boxes and copy should move together. Its own tests refused it:
+a portrait poster taken to a landscape canvas pushed every full-bleed element off the page, so
+"proportional" was a refusal in the common case. Frames now scale by the **contain ratio**
+`min(Wt/Ws, Ht/Hs)`, which is the unique scale at which the whole source page still fits, so no
+anchor ever needs a clamp.
+
+Type still scales by the min-edge ratio, because V2 pins `sizePm` there and rescaling the type
+scale would be inventing one. The two therefore diverge on an aspect change — 800×1000 → 1920×1080
+scales boxes by 1.08 and type by 1.35. That is a real consequence of a grammar this lane may not
+change, and the response is the `type-scale-divergence` class check, which is 10000 when it has not
+happened and 12500 in that example.
+
+### Class checks are DT7's, and are labelled as DT7's
+
+DT3's `typography`/`copy-fit` evaluators are still pending, and a lane that may not edit
+`evaluators/**` cannot fill them. The manifest therefore carries two lists: DT3's findings, measured
+at the deliverable's own size, and DT7's four class checks (`body-type-size`, `safe-area`,
+`media-fit`, `type-scale-divergence`), which need the physical density and the class's declared
+minimums that a design evaluator does not have. `deliverableBodySizeTargetPermilleV1` is exported so
+DT3's body-size evaluator can consume the same target when it lands.
+
+### Not built
+
+No UI. The delivery matrix is reachable from code and tests; nothing in the Studio workspace calls
+it yet, and the `design-delivery` chunk root is wired in `vite.config.ts` so the day a surface
+imports it the bytes land in the reserved root instead of `assets/`.
+
+### Adversarial pass (post-implementation)
+
+An adversarial review of the lane found five confirmed defects and eight lesser
+ones; all are fixed. The two that mattered were both the shape this program keeps
+finding — a number or a state reporting success about something visibly broken.
+
+1. **Crop marks were drawn on printed artwork for 8 of 8 print classes.** The
+   mark margin was a fixed 18 pt and the marks were measured outward from the
+   TRIM box, so any bleed over 6 pt put them inside the bleed. Every print class
+   carries a 3 mm bleed (8.5 pt), so all eight marks intruded on all eight
+   classes — while the file's own docblock said they never do. The margin now
+   clears the bleed and the extent is measured from the bleed edge. The old test
+   asserted the marks were outside the *trim*, which the construction guaranteed;
+   it now samples all eight segments against the bleed box, at a real 3 mm bleed,
+   across every print class in the catalogue.
+2. **The SVG handoff reported success while dropping four text behaviours.** It
+   writes one unwrapped, top-anchored line; the raster wraps, applies `valign`,
+   clips at `maxLines` and may shrink an auto-fit box. None of it was reported.
+   Four divergence ids now are, and the docblock claiming the compiler had
+   already resolved vertical alignment (it has not) is corrected.
+3. `summariseDeliveryExportV1` decided success from an empty failure list, so
+   `{total: 3, succeeded: 0, failed: []}` announced "Exported all 3 deliverables."
+4. The tokens package exported the first run's RESOLVED weight while its comment
+   promised the step's own weight; the plan does not carry the base weight, so
+   the comment is corrected and the value pinned rather than silently wrong.
+5. `pdf.ts` wrote the artwork offset with a bare `toString`, bypassing the
+   writer's four-decimal / no-exponent rule.
+
+The lesser findings were all unpinned constants — mutation testing showed the
+suite stayed green with the screen classes' minimum body sizes replaced by a
+constant, every SVG element moved to the origin on a transparent ground, the
+`aspect-changed` computation deleted, and the title word-boundary rule removed.
+Each now has a test that fails on that substitution.

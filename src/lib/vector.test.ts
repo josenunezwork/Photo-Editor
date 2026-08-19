@@ -1,15 +1,26 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { linearToSrgbChannel } from '@/lib/color';
 import { rasterizePolygon } from '@/model/Selection';
 import {
   createVectorFill,
   createVectorStroke,
   shapePathFromRect,
   type VectorContent,
+  type VectorGradient,
   type VectorPath,
 } from '@/model/VectorContent';
 
-import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from './vector';
+import {
+  decimatePolyline,
+  flattenVectorPath,
+  pathEnclosedArea,
+  pathEnclosesArea,
+  renderVectorToPixels,
+  sampleVectorGradientRamp,
+  VECTOR_GRADIENT_RAMP_SAMPLES,
+  vectorPathBounds,
+} from './vector';
 
 interface Point {
   x: number;
@@ -254,12 +265,100 @@ interface StrokeCall {
   alpha: number;
   join: string;
   cap: string;
+  miterLimit?: number;
+  dash?: number[];
+  dashOffset?: number;
+  composite?: string;
+  clipped?: boolean;
 }
 
 interface FillCall {
   color: string;
   alpha: number;
   rule: string;
+  gradient?: GradientStub;
+  composite?: string;
+}
+
+/**
+ * A recording `CanvasGradient`. It keeps its geometry and its emitted stops so
+ * a test can both inspect what the renderer asked for and evaluate the ramp at
+ * a pixel — the sampling between adjacent emitted stops is done in **sRGB**
+ * here on purpose, because that is what the browser does. The whole point of
+ * the dense ramp is that this sRGB step is too small to matter.
+ */
+class GradientStub {
+  readonly stops: Array<{ offset: number; color: [number, number, number, number] }> = [];
+
+  constructor(
+    readonly kind: 'linear' | 'radial',
+    readonly geometry: number[],
+  ) {}
+
+  addColorStop(offset: number, color: string): void {
+    const match = /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(color);
+
+    if (!match) {
+      throw new Error('gradient stop is not an rgba() string: ' + color);
+    }
+
+    this.stops.push({
+      offset,
+      color: [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])],
+    });
+  }
+
+  /** Colour at a point in canvas space, as the browser would resolve it. */
+  colorAt(x: number, y: number): [number, number, number, number] {
+    const t = this.kind === 'linear' ? this.linearT(x, y) : this.radialT(x, y);
+    const first = this.stops[0];
+    const last = this.stops[this.stops.length - 1];
+
+    if (!first || !last) {
+      return [0, 0, 0, 0];
+    }
+
+    let lowIndex = 0;
+
+    for (let index = 1; index < this.stops.length; index += 1) {
+      if ((this.stops[index]?.offset ?? 1) > t) {
+        break;
+      }
+
+      lowIndex = index;
+    }
+
+    const low = this.stops[lowIndex] ?? first;
+    const high = this.stops[lowIndex + 1] ?? low;
+    const span = high.offset - low.offset;
+    const local = span > 0 ? Math.max(0, Math.min(1, (t - low.offset) / span)) : 0;
+
+    return [0, 1, 2, 3].map((channel) => {
+      const from = low.color[channel] ?? 0;
+      const to = high.color[channel] ?? 0;
+
+      return from + (to - from) * local;
+    }) as [number, number, number, number];
+  }
+
+  private linearT(x: number, y: number): number {
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = this.geometry;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const lengthSquared = dx * dx + dy * dy;
+
+    if (lengthSquared <= 0) {
+      return 0;
+    }
+
+    return Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / lengthSquared));
+  }
+
+  private radialT(x: number, y: number): number {
+    const [x0 = 0, y0 = 0, , , , r1 = 0] = this.geometry;
+
+    return r1 > 0 ? Math.max(0, Math.min(1, Math.hypot(x - x0, y - y0) / r1)) : 0;
+  }
 }
 
 class StubPath2D {
@@ -316,58 +415,134 @@ function subpathsFromCommands(commands: readonly PathCommand[]): Array<{ points:
   return subpaths;
 }
 
+interface ClipCall {
+  rule: string;
+  commands: PathCommand[];
+}
+
 interface CanvasStub {
   fills: FillCall[];
   strokes: StrokeCall[];
   paths: StubPath2D[];
+  clips: ClipCall[];
+  gradients: GradientStub[];
+  drawImages: number;
+  canvases: number;
   cleared: number;
 }
 
 function installCanvasStub(): CanvasStub {
-  const stub: CanvasStub = { fills: [], strokes: [], paths: [], cleared: 0 };
+  const stub: CanvasStub = { fills: [], strokes: [], paths: [], clips: [], gradients: [], drawImages: 0, canvases: 0, cleared: 0 };
   const globals = globalThis as unknown as { document?: unknown; Path2D?: unknown };
 
   globals.Path2D = StubPath2D;
   globals.document = {
     createElement: () => {
+      stub.canvases += 1;
       const canvas = { width: 1, height: 1, getContext: () => context };
-      const coverage = { data: new Float32Array(0), rgb: new Uint8Array(0) };
+      const coverage = { data: new Float32Array(0), rgb: new Float32Array(0) };
+      const saved: Array<{ alpha: number; fillStyle: unknown; clipped: boolean }> = [];
+      let clipped = false;
+
+      const paint = (path: StubPath2D, alpha: number, colorAt: (x: number, y: number) => [number, number, number, number]) => {
+        for (const subpath of subpathsFromCommands(path.commands)) {
+          if (subpath.points.length < 3) {
+            continue;
+          }
+
+          const mask = rasterizePolygon(subpath.points, { width: canvas.width, height: canvas.height, antialias: true });
+
+          for (let index = 0; index < coverage.data.length; index += 1) {
+            // Pixel centres, so a gradient is sampled where the pixel actually
+            // sits rather than at its top-left corner. A stop's own alpha
+            // multiplies globalAlpha, which is what canvas does.
+            const [r, g, b, a] = colorAt((index % canvas.width) + 0.5, Math.floor(index / canvas.width) + 0.5);
+            const value = (mask.data[index] ?? 0) * alpha * a;
+
+            if (value > 0) {
+              coverage.data[index] = Math.max(coverage.data[index] ?? 0, value);
+              coverage.rgb[index * 3] = r;
+              coverage.rgb[index * 3 + 1] = g;
+              coverage.rgb[index * 3 + 2] = b;
+            }
+          }
+        }
+      };
+
       const context = {
         canvas,
         globalAlpha: 1,
-        fillStyle: '#000000',
+        globalCompositeOperation: 'source-over',
+        fillStyle: '#000000' as unknown,
         strokeStyle: '#000000',
         lineWidth: 1,
         lineJoin: '',
         lineCap: '',
+        miterLimit: 10,
+        lineDashOffset: 0,
+        lineDash: [] as number[],
         clearRect: () => {
           stub.cleared += 1;
           coverage.data = new Float32Array(canvas.width * canvas.height);
-          coverage.rgb = new Uint8Array(canvas.width * canvas.height * 3);
+          coverage.rgb = new Float32Array(canvas.width * canvas.height * 3);
+        },
+        save: () => {
+          saved.push({ alpha: context.globalAlpha, fillStyle: context.fillStyle, clipped });
+        },
+        restore: () => {
+          const previous = saved.pop();
+
+          if (previous) {
+            context.globalAlpha = previous.alpha;
+            context.fillStyle = previous.fillStyle;
+            clipped = previous.clipped;
+          }
+        },
+        clip: (path: StubPath2D, rule: string) => {
+          stub.clips.push({ rule, commands: [...path.commands] });
+          clipped = true;
+        },
+        setLineDash: (pattern: number[]) => {
+          context.lineDash = [...pattern];
+        },
+        createLinearGradient: (x0: number, y0: number, x1: number, y1: number) => {
+          const gradient = new GradientStub('linear', [x0, y0, x1, y1]);
+          stub.gradients.push(gradient);
+
+          return gradient;
+        },
+        createRadialGradient: (x0: number, y0: number, r0: number, x1: number, y1: number, r1: number) => {
+          const gradient = new GradientStub('radial', [x0, y0, r0, x1, y1, r1]);
+          stub.gradients.push(gradient);
+
+          return gradient;
+        },
+        drawImage: () => {
+          stub.drawImages += 1;
         },
         fill: (path: StubPath2D, rule: string) => {
+          const gradient = context.fillStyle instanceof GradientStub ? context.fillStyle : null;
           stub.paths.push(path);
-          stub.fills.push({ color: String(context.fillStyle), alpha: context.globalAlpha, rule });
-          const [r, g, b] = [1, 3, 5].map((offset) => Number.parseInt(String(context.fillStyle).slice(offset, offset + 2), 16) || 0);
+          stub.fills.push({
+            color: gradient ? '' : String(context.fillStyle),
+            alpha: context.globalAlpha,
+            rule,
+            ...(gradient ? { gradient } : {}),
+            ...(context.globalCompositeOperation === 'source-over' ? {} : { composite: context.globalCompositeOperation }),
+          });
 
-          for (const subpath of subpathsFromCommands(path.commands)) {
-            if (subpath.points.length < 3) {
-              continue;
-            }
-
-            const mask = rasterizePolygon(subpath.points, { width: canvas.width, height: canvas.height, antialias: true });
-
-            for (let index = 0; index < coverage.data.length; index += 1) {
-              const value = (mask.data[index] ?? 0) * context.globalAlpha;
-
-              if (value > 0) {
-                coverage.data[index] = Math.max(coverage.data[index] ?? 0, value);
-                coverage.rgb[index * 3] = r ?? 0;
-                coverage.rgb[index * 3 + 1] = g ?? 0;
-                coverage.rgb[index * 3 + 2] = b ?? 0;
-              }
-            }
+          if (context.globalCompositeOperation !== 'source-over') {
+            return;
           }
+
+          const solid = [1, 3, 5].map((offset) => Number.parseInt(String(context.fillStyle).slice(offset, offset + 2), 16) || 0);
+          paint(
+            path,
+            context.globalAlpha,
+            gradient
+              ? (x, y) => gradient.colorAt(x, y)
+              : () => [solid[0] ?? 0, solid[1] ?? 0, solid[2] ?? 0, 1],
+          );
         },
         stroke: (path: StubPath2D) => {
           stub.paths.push(path);
@@ -377,15 +552,20 @@ function installCanvasStub(): CanvasStub {
             alpha: context.globalAlpha,
             join: context.lineJoin,
             cap: context.lineCap,
+            miterLimit: context.miterLimit,
+            dash: [...context.lineDash],
+            dashOffset: context.lineDashOffset,
+            composite: context.globalCompositeOperation,
+            clipped,
           });
         },
         getImageData: (_x: number, _y: number, width: number, height: number) => {
           const data = new Uint8ClampedArray(width * height * 4);
 
           for (let index = 0; index < coverage.data.length; index += 1) {
-            data[index * 4] = coverage.rgb[index * 3] ?? 0;
-            data[index * 4 + 1] = coverage.rgb[index * 3 + 1] ?? 0;
-            data[index * 4 + 2] = coverage.rgb[index * 3 + 2] ?? 0;
+            data[index * 4] = Math.round(coverage.rgb[index * 3] ?? 0);
+            data[index * 4 + 1] = Math.round(coverage.rgb[index * 3 + 1] ?? 0);
+            data[index * 4 + 2] = Math.round(coverage.rgb[index * 3 + 2] ?? 0);
             data[index * 4 + 3] = Math.round((coverage.data[index] ?? 0) * 255);
           }
 
@@ -522,7 +702,21 @@ describe('renderVectorToPixels drawing protocol', () => {
 
     expect(stub.cleared).toBe(1);
     expect(stub.fills).toEqual([{ color: '#3b82f6', alpha: 1, rule: 'nonzero' }]);
-    expect(stub.strokes).toEqual([{ color: '#ececf0', alpha: 1, width: 4, join: 'round', cap: 'round' }]);
+    // The whole default stroke state, not just the two fields that predate
+    // DT6b: this is the assertion that would fail if a new optional field ever
+    // started defaulting to something other than today's shipped behaviour.
+    expect(stub.strokes).toEqual([{
+      color: '#ececf0',
+      alpha: 1,
+      width: 4,
+      join: 'round',
+      cap: 'round',
+      miterLimit: 10,
+      dash: [],
+      dashOffset: 0,
+      composite: 'source-over',
+      clipped: false,
+    }]);
   });
 
   it('skips the stroke when it is disabled, transparent, or zero width', () => {
@@ -583,5 +777,441 @@ describe('renderVectorToPixels drawing protocol', () => {
 
     expect(stub.paths[0]?.commands[0]).toEqual({ op: 'moveTo', args: [0, 0] });
     expect(stub.paths[0]?.commands.filter((command) => command.op === 'moveTo')).toHaveLength(1);
+  });
+});
+
+function blackToWhite(overrides: Partial<Extract<VectorGradient, { kind: 'linear' }>> = {}): VectorGradient {
+  return {
+    kind: 'linear',
+    angleDeg: 0,
+    stops: [{ offset: 0, color: '#000000', alpha: 1 }, { offset: 1, color: '#ffffff', alpha: 1 }],
+    ...overrides,
+  };
+}
+
+describe('sampleVectorGradientRamp', () => {
+  it('mixes in linear light, so the midpoint of black to white is 188 and not 128', () => {
+    const ramp = sampleVectorGradientRamp(blackToWhite(), 2);
+
+    // linear_to_srgb(0.5) = 0.7354 -> 188. An sRGB mix — which is what canvas
+    // does natively, and what this ramp exists to avoid — would return 128.
+    // That is what makes this assertion falsifiable rather than a tautology.
+    expect(ramp.map((stop) => stop.color)).toEqual(['#000000', '#bcbcbc', '#ffffff']);
+    expect(Number.parseInt('bc', 16)).toBe(188);
+  });
+
+  it('lands hand-computed bytes on every quarter of the ramp', () => {
+    // linear_to_srgb at 0.25 / 0.5 / 0.75 = 0.5371 / 0.7354 / 0.8808, so
+    // 137 / 188 / 225. An sRGB mix would give 64 / 128 / 191.
+    expect(sampleVectorGradientRamp(blackToWhite(), 4).map((stop) => stop.color)).toEqual([
+      '#000000',
+      '#898989',
+      '#bcbcbc',
+      '#e1e1e1',
+      '#ffffff',
+    ]);
+    expect([0x89, 0xbc, 0xe1]).toEqual([137, 188, 225]);
+  });
+
+  it('emits samples + 1 uniform offsets and defaults to the shipped sample count', () => {
+    expect(sampleVectorGradientRamp(blackToWhite(), 8)).toHaveLength(9);
+    expect(sampleVectorGradientRamp(blackToWhite())).toHaveLength(VECTOR_GRADIENT_RAMP_SAMPLES + 1);
+    expect(sampleVectorGradientRamp(blackToWhite(), 4).map((stop) => stop.offset)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  });
+
+  /**
+   * The justification for `VECTOR_GRADIENT_RAMP_SAMPLES`, measured rather than
+   * asserted. Canvas lerps in sRGB between two emitted stops, so what a viewer
+   * sees is that lerp — this reconstructs it from the ramp the shipped function
+   * actually returns and compares it to the true linear-light ramp. Black to
+   * white is the worst case, the transfer curve being steepest next to black.
+   */
+  function worstRampErrorOf255(samples: number): number {
+    const ramp = sampleVectorGradientRamp(blackToWhite(), samples);
+    let worst = 0;
+
+    for (let index = 0; index + 1 < ramp.length; index += 1) {
+      const low = ramp[index];
+      const high = ramp[index + 1];
+
+      if (!low || !high) {
+        continue;
+      }
+
+      const lowValue = Number.parseInt(low.color.slice(1, 3), 16) / 255;
+      const highValue = Number.parseInt(high.color.slice(1, 3), 16) / 255;
+
+      for (let step = 0; step <= 64; step += 1) {
+        const local = step / 64;
+        const painted = lowValue + (highValue - lowValue) * local;
+        const truth = linearToSrgbChannel(low.offset + (high.offset - low.offset) * local);
+        worst = Math.max(worst, Math.abs(truth - painted) * 255);
+      }
+    }
+
+    return worst;
+  }
+
+  it('keeps the shipped sample count below one 8-bit level where 64 samples band visibly', () => {
+    expect(worstRampErrorOf255(64)).toBeGreaterThan(4);
+    expect(worstRampErrorOf255(128)).toBeGreaterThan(1);
+    expect(worstRampErrorOf255(VECTOR_GRADIENT_RAMP_SAMPLES)).toBeLessThan(1);
+  });
+
+  it('holds the nearest authored colour flat outside the authored range', () => {
+    const ramp = sampleVectorGradientRamp({
+      kind: 'linear',
+      angleDeg: 0,
+      stops: [{ offset: 0.25, color: '#ff0000', alpha: 1 }, { offset: 0.75, color: '#0000ff', alpha: 1 }],
+    }, 4);
+
+    expect(ramp.map((stop) => stop.color)).toEqual(['#ff0000', '#ff0000', '#bc00bc', '#0000ff', '#0000ff']);
+  });
+
+  it('renders equal offsets as a hard step rather than a ramp', () => {
+    const ramp = sampleVectorGradientRamp({
+      kind: 'linear',
+      angleDeg: 0,
+      stops: [
+        { offset: 0, color: '#000000', alpha: 1 },
+        { offset: 0.5, color: '#000000', alpha: 1 },
+        { offset: 0.5, color: '#ffffff', alpha: 1 },
+        { offset: 1, color: '#ffffff', alpha: 1 },
+      ],
+    }, 4);
+
+    expect(ramp.map((stop) => stop.color)).toEqual(['#000000', '#000000', '#ffffff', '#ffffff', '#ffffff']);
+  });
+
+  it('lerps alpha directly, because alpha is not gamma-encoded', () => {
+    const ramp = sampleVectorGradientRamp({
+      kind: 'linear',
+      angleDeg: 0,
+      stops: [{ offset: 0, color: '#ffffff', alpha: 0 }, { offset: 1, color: '#ffffff', alpha: 1 }],
+    }, 4);
+
+    expect(ramp.map((stop) => stop.alpha)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  });
+
+  it('falls back to the shipped sample count for a non-positive or non-finite request', () => {
+    expect(sampleVectorGradientRamp(blackToWhite(), 0)).toHaveLength(VECTOR_GRADIENT_RAMP_SAMPLES + 1);
+    expect(sampleVectorGradientRamp(blackToWhite(), Number.NaN)).toHaveLength(VECTOR_GRADIENT_RAMP_SAMPLES + 1);
+  });
+});
+
+describe('vectorPathBounds', () => {
+  it('measures a rect and a line exactly', () => {
+    expect(vectorPathBounds(shapePathFromRect('rect', { x: 10, y: 20, w: 30, h: 40 })))
+      .toEqual({ x: 10, y: 20, w: 30, h: 40 });
+    expect(vectorPathBounds(shapePathFromRect('line', { x: 40, y: 60, w: -30, h: -40 })))
+      .toEqual({ x: 10, y: 20, w: 30, h: 40 });
+  });
+
+  it('keeps an ellipse inside its drag box, because the bezier arcs bow inward', () => {
+    const bounds = vectorPathBounds(shapePathFromRect('ellipse', { x: 0, y: 0, w: 100, h: 50 }));
+
+    expect(bounds?.x).toBeCloseTo(0, 6);
+    expect(bounds?.y).toBeCloseTo(0, 6);
+    expect(bounds?.w).toBeCloseTo(100, 6);
+    expect(bounds?.h).toBeCloseTo(50, 6);
+  });
+
+  it('returns null for a path with no points at all', () => {
+    expect(vectorPathBounds({ subpaths: [] })).toBeNull();
+    expect(vectorPathBounds({ subpaths: [{ closed: true, anchors: [] }] })).toBeNull();
+  });
+});
+
+describe('pathEnclosedArea', () => {
+  it('measures hand-computable areas rather than guessing from the shape kind', () => {
+    // A 10x10 rect is 100. A 4-gon inscribed in a 40x40 box is 2 * 20 * 20 = 800.
+    expect(pathEnclosedArea(shapePathFromRect('rect', { x: 3, y: 7, w: 10, h: 10 }))).toBeCloseTo(100, 9);
+    expect(pathEnclosedArea(shapePathFromRect('polygon', { x: 0, y: 0, w: 40, h: 40 }, 4))).toBeCloseTo(800, 9);
+    // An inscribed polygon is always *smaller* than the circle it approximates,
+    // so pi * 20 * 20 = 1256.64 is a hard ceiling here, not a target; at the
+    // 0.25 px flattening tolerance the chords give up 0.6 % of it.
+    const disc = pathEnclosedArea(shapePathFromRect('ellipse', { x: 0, y: 0, w: 40, h: 40 }));
+
+    expect(disc).toBeLessThan(Math.PI * 20 * 20);
+    expect(disc).toBeGreaterThan(Math.PI * 20 * 20 * 0.99);
+  });
+
+  it('scores zero for geometry with no interior', () => {
+    expect(pathEnclosedArea(shapePathFromRect('line', { x: 0, y: 0, w: 40, h: 40 }))).toBe(0);
+    expect(pathEnclosedArea({ subpaths: [{ closed: true, anchors: [{ x: 4, y: 4 }, { x: 20, y: 20 }] }] })).toBe(0);
+    expect(pathEnclosedArea({ subpaths: [{ closed: true, anchors: [{ x: 0, y: 5 }, { x: 10, y: 5 }, { x: 20, y: 5 }] }] }))
+      .toBeCloseTo(0, 9);
+  });
+
+  it('sums two oppositely wound subpaths instead of cancelling them to nothing', () => {
+    const forward = shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 }).subpaths[0]!;
+    const reversed = shapePathFromRect('rect', { x: 40, y: 40, w: 10, h: 10 }).subpaths[0]!;
+
+    // Both paint under the nonzero rule; a signed sum across subpaths would
+    // report 0 here and call a plainly filled shape interior-free.
+    expect(pathEnclosedArea({
+      subpaths: [forward, { closed: true, anchors: [...reversed.anchors].reverse() }],
+    })).toBeCloseTo(200, 9);
+  });
+
+  it('gates inside/outside alignment on measured area, not on shape kind', () => {
+    expect(pathEnclosesArea(shapePathFromRect('rect', { x: 0, y: 0, w: 1, h: 1 }))).toBe(true);
+    expect(pathEnclosesArea(shapePathFromRect('line', { x: 0, y: 0, w: 40, h: 40 }))).toBe(false);
+    expect(pathEnclosesArea({ subpaths: [{ closed: false, anchors: [{ x: 0, y: 0 }, { x: 9, y: 9 }, { x: 0, y: 9 }] }] })).toBe(false);
+  });
+});
+
+describe('renderVectorToPixels gradient fills', () => {
+  afterEach(removeCanvasStub);
+
+  /**
+   * A 4 px-wide box is chosen so every pixel centre lands exactly on an emitted
+   * ramp stop: (x + 0.5) / 4 is 0.125 / 0.375 / 0.625 / 0.875, and each of those
+   * times 256 is a whole number. So these are the ramp's own bytes with no
+   * interpolation in the way, and they are hand-computable from
+   * linear_to_srgb: 0.3886 / 0.6461 / 0.8124 / 0.9429 of 255.
+   */
+  it('paints hand-computed linear-light bytes across the shape, not an sRGB ramp', () => {
+    installCanvasStub();
+    const pixels = renderVectorToPixels(
+      shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 4, h: 4 }), {
+        fill: createVectorFill({ color: '#3b82f6', gradient: blackToWhite() }),
+      }),
+      4,
+      4,
+    );
+    const row = [0, 1, 2, 3].map((x) => pixels[(2 * 4 + x) * 4]);
+
+    expect(row).toEqual([99, 165, 207, 240]);
+    // The same four samples mixed in sRGB — what canvas does when handed the
+    // two authored stops directly — would be 32 / 96 / 159 / 223.
+    expect(row).not.toEqual([32, 96, 159, 223]);
+  });
+
+  it('runs the linear axis corner to corner at 45 degrees and edge to edge at 0 and 90', () => {
+    const stub = installCanvasStub();
+    const box = { x: 0, y: 0, w: 40, h: 40 };
+
+    for (const angleDeg of [0, 90, 45]) {
+      renderVectorToPixels(
+        shapeContent(shapePathFromRect('rect', box), { fill: createVectorFill({ gradient: blackToWhite({ angleDeg }) }) }),
+        40,
+        40,
+      );
+    }
+
+    expect(stub.gradients.map((gradient) => gradient.kind)).toEqual(['linear', 'linear', 'linear']);
+    expect(stub.gradients[0]?.geometry).toEqual([0, 20, 40, 20]);
+    stub.gradients[1]?.geometry.forEach((value, index) => expect(value).toBeCloseTo([20, 0, 20, 40][index]!, 9));
+    // 40 * cos45 + 40 * sin45 = 56.5685, half of it along (0.7071, 0.7071) from
+    // the centre — which is the box's own corners, exactly as documented.
+    stub.gradients[2]?.geometry.forEach((value, index) => expect(value).toBeCloseTo([0, 0, 40, 40][index]!, 9));
+  });
+
+  it('centres a radial gradient on the box and scales its radius off the long edge', () => {
+    const stub = installCanvasStub();
+    const content = shapeContent(shapePathFromRect('rect', { x: 10, y: 10, w: 40, h: 20 }), {
+      fill: createVectorFill({
+        gradient: { kind: 'radial', centerX: 0.5, centerY: 0.5, radiusScale: 1, stops: blackToWhite().stops },
+      }),
+    });
+
+    renderVectorToPixels(content, 80, 80);
+
+    // Centre (30, 20); radius = 1 * max(40, 20) / 2 = 20.
+    expect(stub.gradients[0]?.kind).toBe('radial');
+    expect(stub.gradients[0]?.geometry).toEqual([30, 20, 0, 30, 20, 20]);
+  });
+
+  it('follows an off-centre radial origin in box-relative units', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 40, h: 40 }), {
+      fill: createVectorFill({
+        gradient: { kind: 'radial', centerX: 0.25, centerY: 0.75, radiusScale: Math.SQRT2, stops: blackToWhite().stops },
+      }),
+    }), 40, 40);
+
+    expect(stub.gradients[0]?.geometry[0]).toBeCloseTo(10, 9);
+    expect(stub.gradients[0]?.geometry[1]).toBeCloseTo(30, 9);
+    expect(stub.gradients[0]?.geometry[5]).toBeCloseTo(28.284271, 5);
+  });
+
+  it('hands canvas the dense ramp rather than the two authored stops', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(
+      shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 40, h: 40 }), {
+        fill: createVectorFill({ gradient: blackToWhite() }),
+      }),
+      40,
+      40,
+    );
+
+    expect(stub.gradients[0]?.stops).toHaveLength(VECTOR_GRADIENT_RAMP_SAMPLES + 1);
+  });
+
+  it('multiplies the fill alpha over each stop alpha instead of replacing it', () => {
+    installCanvasStub();
+    const pixels = renderVectorToPixels(
+      shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 4, h: 4 }), {
+        fill: createVectorFill({
+          alpha: 0.5,
+          gradient: {
+            kind: 'linear',
+            angleDeg: 0,
+            stops: [{ offset: 0, color: '#ffffff', alpha: 0.5 }, { offset: 1, color: '#ffffff', alpha: 0.5 }],
+          },
+        }),
+      }),
+      4,
+      4,
+    );
+
+    // Canvas multiplies the stop's own alpha by globalAlpha: 0.5 * 0.5 = 0.25.
+    expect(pixels[(2 * 4 + 1) * 4 + 3]).toBeGreaterThan(58);
+    expect(pixels[(2 * 4 + 1) * 4 + 3]).toBeLessThan(70);
+  });
+
+  it('falls back to the declared solid when the box has no axis for the gradient to run along', () => {
+    const stub = installCanvasStub();
+    // A collapsed box has no extent along any axis, so there is no gradient to
+    // build; `color` is the declared fallback for exactly this case.
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 5, y: 5, w: 0, h: 0 }), {
+      fill: createVectorFill({ color: '#ff0000', gradient: blackToWhite() }),
+    }), 40, 40);
+
+    expect(stub.gradients).toHaveLength(0);
+    expect(stub.fills).toEqual([{ color: '#ff0000', alpha: 1, rule: 'nonzero' }]);
+  });
+
+  it('leaves a fill with no gradient painting exactly the solid it always did', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 })), 20, 20);
+
+    expect(stub.gradients).toHaveLength(0);
+    expect(stub.fills).toEqual([{ color: '#3b82f6', alpha: 1, rule: 'nonzero' }]);
+  });
+});
+
+/**
+ * Stroke geometry is asserted at the drawing-protocol level: the software
+ * canvas stand-in rasterizes fills through the project's own scanline
+ * rasterizer, but it cannot rasterize a *stroke* — there is no polygon to
+ * hand it — so a pixel assertion here would be measuring nothing. What is
+ * checked instead is the construction itself: the clip, the doubled width, the
+ * destination-out punch, and the measured-area branch that chooses between
+ * them. Each is exactly the step that would be missing if alignment were
+ * silently centred.
+ */
+describe('renderVectorToPixels stroke properties', () => {
+  afterEach(removeCanvasStub);
+
+  const dashed = createVectorStroke({
+    enabled: true,
+    width: 4,
+    cap: 'square',
+    join: 'miter',
+    miterLimit: 3,
+    dash: { pattern: [6, 2], offset: -1 },
+  });
+
+  it('carries cap, join, miter limit, and dash through to the context', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 }), { stroke: dashed }), 20, 20);
+
+    expect(stub.strokes[0]).toMatchObject({ cap: 'square', join: 'miter', miterLimit: 3, dash: [6, 2], dashOffset: -1 });
+  });
+
+  it('does not leak one shape dash pattern into the next shape painted', () => {
+    const stub = installCanvasStub();
+    const path = shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 });
+
+    renderVectorToPixels({
+      shapes: [
+        { id: 'dashed', path, fill: createVectorFill({ enabled: false }), stroke: dashed },
+        { id: 'solid', path, fill: createVectorFill({ enabled: false }), stroke: createVectorStroke({ enabled: true, width: 4 }) },
+      ],
+    }, 20, 20);
+
+    expect(stub.strokes[0]?.dash).toEqual([6, 2]);
+    expect(stub.strokes[1]?.dash).toEqual([]);
+    expect(stub.strokes[1]?.dashOffset).toBe(0);
+  });
+
+  it('copies the dash pattern rather than handing the model array to canvas', () => {
+    const stub = installCanvasStub();
+    const stroke = createVectorStroke({ enabled: true, width: 4, dash: { pattern: [6, 2], offset: 0 } });
+
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 10, h: 10 }), { stroke }), 20, 20);
+    stroke.dash!.pattern[0] = 99;
+
+    expect(stub.strokes[0]?.dash).toEqual([6, 2]);
+  });
+
+  it('strokes an inside-aligned shape at double width inside a nonzero clip', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
+      stroke: createVectorStroke({ enabled: true, width: 4, align: 'inside' }),
+    }), 40, 40);
+
+    expect(stub.clips).toHaveLength(1);
+    expect(stub.clips[0]?.rule).toBe('nonzero');
+    expect(stub.strokes).toHaveLength(1);
+    expect(stub.strokes[0]).toMatchObject({ width: 8, clipped: true });
+    expect(stub.drawImages).toBe(0);
+  });
+
+  it('punches the interior out of a double-width stroke for an outside-aligned shape', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
+      fill: createVectorFill({ enabled: false }),
+      stroke: createVectorStroke({ enabled: true, width: 4, align: 'outside' }),
+    }), 40, 40);
+
+    // One scratch canvas beyond the destination, a double-width stroke into it,
+    // the interior removed with destination-out, then one composite back in.
+    expect(stub.canvases).toBe(2);
+    expect(stub.strokes[0]).toMatchObject({ width: 8 });
+    // The punch is a mask: the scratch context's fill style is irrelevant and
+    // deliberately never set, so it is still canvas's own default black.
+    expect(stub.fills).toEqual([{ color: '#000000', alpha: 1, rule: 'nonzero', composite: 'destination-out' }]);
+    expect(stub.drawImages).toBe(1);
+    expect(stub.clips).toHaveLength(0);
+  });
+
+  it('centres the stroke by default, with no clip, no scratch canvas, and the authored width', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
+      stroke: createVectorStroke({ enabled: true, width: 4 }),
+    }), 40, 40);
+
+    expect(stub.clips).toHaveLength(0);
+    expect(stub.canvases).toBe(1);
+    expect(stub.drawImages).toBe(0);
+    expect(stub.strokes[0]).toMatchObject({ width: 4, clipped: false });
+  });
+
+  it.each(['inside', 'outside'] as const)('falls back to a centred %s stroke on a path that encloses no area', (align) => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('line', { x: 2, y: 2, w: 30, h: 30 }), {
+      fill: createVectorFill({ enabled: false }),
+      stroke: createVectorStroke({ enabled: true, width: 4, align }),
+    }), 40, 40);
+
+    // A line has no interior: the doubled-width construction would paint
+    // nothing inside and twice the weight outside, so the measured-area gate
+    // sends it down the centred path at its authored width.
+    expect(stub.clips).toHaveLength(0);
+    expect(stub.canvases).toBe(1);
+    expect(stub.drawImages).toBe(0);
+    expect(stub.strokes[0]).toMatchObject({ width: 4, clipped: false });
+  });
+
+  it('honours cap, join, and dash on an inside-aligned stroke too', () => {
+    const stub = installCanvasStub();
+    renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 20, h: 20 }), {
+      stroke: { ...dashed, align: 'inside' },
+    }), 40, 40);
+
+    expect(stub.strokes[0]).toMatchObject({ width: 8, cap: 'square', join: 'miter', miterLimit: 3, dash: [6, 2], clipped: true });
   });
 });

@@ -34,20 +34,31 @@ function canvasLayout(text: TextContent): TextEditingLayout {
   return resolveTextEditingLayout(text, context, applyStyle);
 }
 
+/**
+ * Box-relative left edge of one line.
+ *
+ * Read off the LINE, not the layer: a paragraph may state its own alignment,
+ * and a first-line indent moves only the line that carries it. For every
+ * document written before DT6a `line.align` is `text.align` and `line.indent`
+ * is 0, so this is the shipped expression unchanged.
+ */
 function lineOffsetX(layout: TextEditingLayout, line: TextEditingLayout['editingLines'][number], text: TextContent): number {
   const last = line.caretStops[line.caretStops.length - 1]?.x ?? 0;
   const box = text.boxWidth;
-  if (!box) return 0;
-  return text.align === 'center' ? (box - last) / 2 : text.align === 'right' ? box - last : 0;
+  if (!box) return line.indent;
+  return line.align === 'center' ? (box - last) / 2 : line.align === 'right' ? box - last : line.indent;
 }
 
 type Affinity = 'upstream' | 'downstream';
-function positionForOffset(layout: TextEditingLayout, text: TextContent, offset: number, affinity: Affinity): { line: number; x: number } {
+function positionForOffset(layout: TextEditingLayout, text: TextContent, offset: number, affinity: Affinity): { line: number; x: number; top: number; height: number } {
   const lineIndex = layout.editingLines.findIndex((line, index) => (affinity === 'downstream' && line.start === offset) || (affinity === 'upstream' && line.end === offset) || (line.start < offset && offset < line.end) || index === layout.editingLines.length - 1);
   const line = layout.editingLines[Math.max(0, lineIndex)]!;
   let chosen = line.caretStops[0]!;
   for (const stop of line.caretStops) { if (stop.offset < offset || (stop.offset === offset && stop.affinity === affinity)) chosen = stop; else if (stop.offset > offset) break; }
-  return { line: Math.max(0, lineIndex), x: lineOffsetX(layout, line, text) + chosen.x };
+  // `line.top` / `line.height`, never `index * lineHeight`: paragraph spacing
+  // breaks that arithmetic outright, and it was already wrong for a stack whose
+  // lines carry different sizes.
+  return { line: Math.max(0, lineIndex), x: lineOffsetX(layout, line, text) + chosen.x, top: line.top, height: line.height };
 }
 
 export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight, inputRef, onChange, onCancel, onCommit, onCompositionChange }: Props) {
@@ -82,7 +93,10 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     const rect = event.currentTarget.getBoundingClientRect();
     const y = (event.clientY - rect.top) / zoom;
     const x = (event.clientX - rect.left) / zoom;
-    const lineIndex = Math.max(0, Math.min(visibleLines.length - 1, Math.floor(y / layout.lineHeight)));
+    // Hit-test against the measured line boxes rather than dividing by a
+    // constant: with paragraph spacing the stack no longer advances by one.
+    const hit = visibleLines.findIndex((candidate) => y < candidate.top + candidate.height);
+    const lineIndex = Math.max(0, hit === -1 ? visibleLines.length - 1 : hit);
     const line = visibleLines[lineIndex];
     if (!line) return;
     const target = x - lineOffsetX(layout, line, text);
@@ -100,12 +114,12 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   };
   const selectionRects = (() => {
     const start = Math.min(selection.anchor, selection.focus); const end = Math.max(selection.anchor, selection.focus);
-    if (start === end) return [] as Array<{ left: number; top: number; width: number }>;
+    if (start === end) return [] as Array<{ left: number; top: number; height: number; width: number }>;
     return visibleLines.flatMap((line, index) => {
       const from = Math.max(start, line.start); const to = Math.min(end, line.end);
       if (from >= to) return [];
       const a = positionForOffset(layout, text, from, line.start === from ? 'downstream' : selection.anchorAffinity); const b = positionForOffset(layout, text, to, line.end === to ? 'upstream' : selection.focusAffinity);
-      return [{ left: Math.min(a.x, b.x), top: index * layout.lineHeight, width: Math.max(2, Math.abs(b.x - a.x)) }];
+      return [{ left: Math.min(a.x, b.x), top: line.top, height: line.height, width: Math.max(2, Math.abs(b.x - a.x)) }];
     });
   })();
   const caret = positionForOffset(layout, text, selection.focus, selection.focusAffinity);
@@ -144,10 +158,10 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   };
   return <div className="relative" data-inline-text-editor="true" onPointerDown={setCursorAt} style={{ width: width * zoom, height: height * zoom }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true" style={{ color: text.color, fontFamily: text.fontFamily, fontSize: layout.effectiveFontSize, fontStyle: text.italic ? 'italic' : 'normal', fontWeight: text.fontWeight ?? (text.bold ? 700 : 400), fontStretch: (text.fontStretch ?? 100).toString() + '%', letterSpacing: text.letterSpacing, lineHeight: layout.lineHeight.toString() + 'px' }}>
-      {visibleLines.map((line, index) => <span key={line.start.toString() + ':' + line.end.toString()} className="absolute whitespace-pre" style={{ left: lineOffsetX(layout, line, text), top: index * layout.lineHeight, lineHeight: layout.lineHeight.toString() + 'px' }}>{line.text}</span>)}
-      {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: layout.lineHeight }} />)}
-      {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.line * layout.lineHeight, height: layout.lineHeight }} /> : null}
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible" data-inline-text-layout-preview="true" style={{ color: text.color, fontFamily: text.fontFamily, fontSize: layout.effectiveFontSize, fontStyle: text.italic ? 'italic' : 'normal', fontWeight: text.fontWeight ?? (text.bold ? 700 : 400), fontStretch: (text.fontStretch ?? 100).toString() + '%', letterSpacing: text.letterSpacing, lineHeight: layout.lineHeight.toString() + 'px', textTransform: text.caps === 'all' ? 'uppercase' : 'none', fontVariantCaps: text.caps === 'small' ? 'small-caps' : 'normal', textDecorationLine: [text.underline ? 'underline' : '', text.strikethrough ? 'line-through' : ''].filter(Boolean).join(' ') || 'none' }}>
+      {visibleLines.map((line) => <span key={line.start.toString() + ':' + line.end.toString()} className="absolute whitespace-pre" style={{ left: lineOffsetX(layout, line, text), top: line.top, lineHeight: line.height.toString() + 'px' }}>{line.text}</span>)}
+      {selectionRects.map((rect, index) => <span className="absolute bg-accent-veil" key={'selection-' + index.toString()} style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }} />)}
+      {selection.anchor === selection.focus ? <span className="absolute w-px bg-primary" data-inline-text-caret="true" style={{ left: caret.x, top: caret.top, height: caret.height }} /> : null}
     </div>
     <textarea aria-label={ariaLabel} className="focus-ring absolute inset-0 block h-full w-full resize-none opacity-0" data-inline-text-input="true" onChange={(event) => onChange(event.currentTarget.value)} onCompositionEnd={() => { composing.current = false; onCompositionChange?.(false); readSelection(); }} onCompositionStart={() => { composing.current = true; onCompositionChange?.(true); }} onKeyDown={onKeyDown} onSelect={readSelection} ref={(node) => { (inputRef as { current: HTMLTextAreaElement | null }).current = node; }} spellCheck value={value} style={{ caretColor: 'transparent', color: 'transparent', pointerEvents: 'none' }} />
     </div>

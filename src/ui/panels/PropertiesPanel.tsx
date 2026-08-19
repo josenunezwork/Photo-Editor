@@ -7,6 +7,7 @@ import {
   AlignHorizontalJustifyCenter,
   AlignHorizontalJustifyEnd,
   AlignHorizontalJustifyStart,
+  AlignJustify,
   AlignLeft,
   AlignRight,
   AlignVerticalJustifyCenter,
@@ -17,6 +18,7 @@ import {
   ArrowRight,
   ArrowUp,
   Bold,
+  CaseUpper,
   Copy,
   Crop,
   ChevronDown,
@@ -39,7 +41,9 @@ import {
   SlidersHorizontal,
   Sparkles,
   Spline,
+  Strikethrough,
   Trash2,
+  Underline,
   X,
 } from 'lucide-react';
 
@@ -108,9 +112,31 @@ import {
   vectorSectionDisabledReason,
   type PropertiesPanelEmptyAction,
 } from '@/lib/propertiesPanelState';
-import { normalizeVectorHexColor, primaryVectorShape, vectorContentSummary, vectorLayerKindLabel } from '@/lib/vectorLayer';
+import {
+  normalizeVectorHexColor,
+  primaryVectorShape,
+  vectorContentSummary,
+  vectorGradientKindOptions,
+  vectorLayerKindLabel,
+  vectorStrokeAlignOptions,
+  vectorStrokeCapOptions,
+  vectorStrokeDashFor,
+  vectorStrokeDashLength,
+  vectorStrokeJoinOptions,
+} from '@/lib/vectorLayer';
 import { anchorAt, convertVectorAnchor, deleteVectorAnchor, vectorSelectionSummary } from '@/lib/vectorPathEdit';
-import { cloneVectorContent, type VectorContent } from '@/model/VectorContent';
+import {
+  cloneVectorContent,
+  createVectorGradient,
+  VECTOR_STROKE_DEFAULT_ALIGN,
+  VECTOR_STROKE_DEFAULT_CAP,
+  VECTOR_STROKE_DEFAULT_JOIN,
+  type VectorContent,
+  type VectorGradient,
+  type VectorStrokeAlign,
+  type VectorStrokeCap,
+  type VectorStrokeJoin,
+} from '@/model/VectorContent';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
 import {
   TEXT_STYLE_PRESETS,
@@ -121,7 +147,7 @@ import {
 } from '@/lib/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
-import { createId, layerSourceSize, layerStyleDefaultParams, type Layer, type LayerStyleType } from '@/model/Layer';
+import { createId, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
@@ -2100,6 +2126,8 @@ function TextEditorSection({
   const maxTextY = Math.max(0, textSourceSize.h - 1);
   const boldMeta = textStyleToggleMeta('bold', text.bold);
   const italicMeta = textStyleToggleMeta('italic', text.italic);
+  const underlineMeta = textStyleToggleMeta('underline', text.underline ?? false);
+  const strikethroughMeta = textStyleToggleMeta('strikethrough', text.strikethrough ?? false);
   const locked = layer.locked;
   const textStylePresetPendingDelete = customTextStylePresets.find((preset) => preset.id === deleteTextStylePresetId) ?? null;
   const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
@@ -2326,6 +2354,59 @@ function TextEditorSection({
           value={text.align}
         />
       </div>
+      {text.align === 'justify' && !text.boxWidth
+        ? <p className="text-[10px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
+        : null}
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="Space before"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX}
+          min={0}
+          onChange={(event) => update({ spaceBefore: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.spaceBefore ?? 0)}
+        />
+        <NumberInput
+          label="Space after"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX}
+          min={0}
+          onChange={(event) => update({ spaceAfter: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.spaceAfter ?? 0)}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="Indent"
+          max={MAX_TEXT_PARAGRAPH_METRIC_PX}
+          min={-MAX_TEXT_PARAGRAPH_METRIC_PX}
+          onChange={(event) => update({ firstLineIndent: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.firstLineIndent ?? 0)}
+        />
+        <NumberInput
+          label="Baseline"
+          max={MAX_TEXT_BASELINE_SHIFT_PX}
+          min={-MAX_TEXT_BASELINE_SHIFT_PX}
+          onChange={(event) => update({ baselineShift: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.baselineShift ?? 0)}
+        />
+      </div>
+      <p className="text-[10px] leading-4 text-muted">Paragraph spacing and indent apply to every paragraph in this layer; a negative indent hangs the first line.</p>
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Caps</span>
+        <Select
+          label="Letter case"
+          onChange={(value) => update({ caps: value as NonNullable<NonNullable<Layer['text']>['caps']> })}
+          options={[
+            { value: 'none', label: 'As typed' },
+            { value: 'all', label: 'All caps' },
+            { value: 'small', label: 'Small caps' },
+          ]}
+          value={text.caps ?? 'none'}
+        />
+      </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Color</span>
         <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
@@ -2347,6 +2428,27 @@ function TextEditorSection({
           icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ italic: !text.italic })}
           tooltip={italicMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.underline ?? false}
+          ariaLabel={underlineMeta.ariaLabel}
+          icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ underline: !(text.underline ?? false) })}
+          tooltip={underlineMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.strikethrough ?? false}
+          ariaLabel={strikethroughMeta.ariaLabel}
+          icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
+          tooltip={strikethroughMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={(text.caps ?? 'none') === 'all'}
+          ariaLabel={(text.caps ?? 'none') === 'all' ? 'Turn all caps off' : 'Turn all caps on'}
+          icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
+          tooltip={(text.caps ?? 'none') === 'all' ? 'All caps is enabled; click to paint the characters as typed.' : 'Paint every character as a capital. The stored text keeps its own case.'}
         />
       </div>
       <InspectorInlineDisclosure
@@ -2546,6 +2648,9 @@ function VectorSection({ layer }: { layer: Layer }) {
   const deleteDisabledReason = selectionDisabledReason
     ?? (deletePreview === null ? 'Refused: an open subpath needs at least 2 anchors and a closed one needs 3' : null);
   const selectedAnchorIsSmooth = Boolean(selectedAnchor && (selectedAnchor.hIn ?? selectedAnchor.hOut));
+  const gradient = shape?.fill.gradient ?? null;
+  const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
+  const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
 
   const applyToPrimaryShape = (
     patch: (current: NonNullable<ReturnType<typeof primaryVectorShape>>) => void,
@@ -2619,6 +2724,112 @@ function VectorSection({ layer }: { layer: Layer }) {
         />
       </div>
 
+      <div className="grid grid-cols-2 gap-2">
+        <VectorStyleToggle
+          checked={gradient !== null}
+          disabled={editDisabled}
+          disabledReason={editDisabledReason}
+          label="Gradient"
+          onChange={(enabled) => applyToPrimaryShape(
+            (target) => {
+              // Turning the gradient off leaves `color` exactly as it was: it
+              // is the declared solid fallback the whole time, not a value the
+              // gradient overwrote.
+              if (enabled) {
+                target.fill.gradient = createVectorGradient(target.fill.color);
+              } else {
+                delete target.fill.gradient;
+              }
+            },
+            enabled ? 'Enable vector gradient' : 'Disable vector gradient',
+          )}
+        />
+        <Select
+          disabled={editDisabled || gradient === null}
+          label="Gradient kind"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => {
+              const current = target.fill.gradient;
+
+              if (!current || current.kind === value) {
+                return;
+              }
+
+              // Re-seed the geometry for the new kind and carry the authored
+              // stops across, so switching kinds never silently drops a ramp.
+              const next = createVectorGradient(target.fill.color, value as VectorGradient['kind']);
+              target.fill.gradient = { ...next, stops: current.stops.map((stop) => ({ ...stop })) };
+            },
+            'Edit vector gradient kind',
+          )}
+          options={vectorGradientKindOptions()}
+          value={gradient?.kind ?? 'linear'}
+        />
+      </div>
+
+      {gradient ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <VectorColorField
+              color={gradientStart}
+              disabled={editDisabled}
+              label="Gradient start"
+              onChange={(color) => applyToPrimaryShape(
+                (target) => {
+                  const stop = target.fill.gradient?.stops[0];
+
+                  if (stop) {
+                    stop.color = normalizeVectorHexColor(color, stop.color);
+                  }
+                },
+                'Edit vector gradient start',
+              )}
+            />
+            <VectorColorField
+              color={gradientEnd}
+              disabled={editDisabled}
+              label="Gradient end"
+              onChange={(color) => applyToPrimaryShape(
+                (target) => {
+                  const stops = target.fill.gradient?.stops;
+                  const stop = stops?.[stops.length - 1];
+
+                  if (stop) {
+                    stop.color = normalizeVectorHexColor(color, stop.color);
+                  }
+                },
+                'Edit vector gradient end',
+              )}
+            />
+          </div>
+
+          {gradient.kind === 'linear' ? (
+            <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+              <span className="text-[11px] text-muted">Angle</span>
+              <NumberInput
+                disabled={editDisabled}
+                label="Gradient angle"
+                max={359}
+                min={0}
+                onChange={(event) => applyToPrimaryShape(
+                  (target) => {
+                    const current = target.fill.gradient;
+
+                    if (current?.kind === 'linear') {
+                      const angle = event.currentTarget.valueAsNumber || 0;
+                      current.angleDeg = ((angle % 360) + 360) % 360;
+                    }
+                  },
+                  'Edit vector gradient angle',
+                )}
+                step={1}
+                value={Math.round(gradient.kind === 'linear' ? gradient.angleDeg : 0)}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Width</span>
         <NumberInput
@@ -2632,6 +2843,63 @@ function VectorSection({ layer }: { layer: Layer }) {
           )}
           step={1}
           value={Math.round(shape?.stroke.width ?? 0)}
+        />
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <Select
+          disabled={editDisabled}
+          label="Stroke align"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => { target.stroke.align = value as VectorStrokeAlign; },
+            'Edit vector stroke align',
+          )}
+          options={vectorStrokeAlignOptions()}
+          value={shape?.stroke.align ?? VECTOR_STROKE_DEFAULT_ALIGN}
+        />
+        <Select
+          disabled={editDisabled}
+          label="Stroke cap"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => { target.stroke.cap = value as VectorStrokeCap; },
+            'Edit vector stroke cap',
+          )}
+          options={vectorStrokeCapOptions()}
+          value={shape?.stroke.cap ?? VECTOR_STROKE_DEFAULT_CAP}
+        />
+        <Select
+          disabled={editDisabled}
+          label="Stroke join"
+          onChange={(value) => applyToPrimaryShape(
+            (target) => { target.stroke.join = value as VectorStrokeJoin; },
+            'Edit vector stroke join',
+          )}
+          options={vectorStrokeJoinOptions()}
+          value={shape?.stroke.join ?? VECTOR_STROKE_DEFAULT_JOIN}
+        />
+      </div>
+
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Dash</span>
+        <NumberInput
+          disabled={editDisabled}
+          label="Stroke dash"
+          max={512}
+          min={0}
+          onChange={(event) => applyToPrimaryShape(
+            (target) => {
+              const dash = vectorStrokeDashFor(Math.max(0, event.currentTarget.valueAsNumber || 0));
+
+              if (dash) {
+                target.stroke.dash = dash;
+              } else {
+                delete target.stroke.dash;
+              }
+            },
+            'Edit vector stroke dash',
+          )}
+          step={1}
+          value={Math.round(vectorStrokeDashLength(shape?.stroke ?? {}))}
         />
       </div>
 
@@ -3061,6 +3329,10 @@ function textAlignIcon(align: NonNullable<Layer['text']>['align']): ReactNode {
 
   if (align === 'right') {
     return <AlignRight aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (align === 'justify') {
+    return <AlignJustify aria-hidden="true" className="h-3.5 w-3.5" />;
   }
 
   return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;

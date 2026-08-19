@@ -40,9 +40,12 @@ The document model lives under src/model/.
 - Layer: raster/group/adjustment layer metadata, visibility, lock state, opacity, blend mode, transform, mask state,
   effect stack, style stack, text content, group parent/collapsed state, clipping membership, explicit adjustment scope,
   and optional immutable raster-source provenance. Text content carries one layer-level default style plus optional
-  per-character `runs` — sorted, non-overlapping spans in UTF-16 code units, each overriding some of the eight
+  per-character `runs` — sorted, non-overlapping spans in UTF-16 code units, each overriding some of the twelve
   character-level fields; an absent `runs` key is exactly the pre-rich-text document
-  ([ADR 0039](./adr/0039-rich-text-run-project-format.md)).
+  ([ADR 0039](./adr/0039-rich-text-run-project-format.md)). It also carries optional `paragraphs` — ordinal-addressed
+  entries into `content.split('\n')` with their own alignment (including `justify`), space before/after and first-line
+  indent — plus layer-level defaults for those and for baseline shift, underline, strikethrough and caps
+  ([ADR 0044](./adr/0044-paragraph-typography-project-format.md)).
 - AdjustmentNode: a non-destructive operation with type, params, and enabled.
 - Selection: document-wide mask data and bounds, with helpers for combine, feather, grow, shrink, invert, and border operations.
 - HistogramData: histogram readback data used by panels and auto-enhance actions.
@@ -678,9 +681,11 @@ File and project IO lives under src/lib/.
   active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
 - project/gimpshop.ts: native `.gimpshop` ZIP format with manifest, image assets, source/display geometry, and ICC data.
   The manifest version is bumped conditionally: version 2 for a document whose text layers carry no per-character
-  style runs (the whole pre-rich-text corpus, so those archives stay byte-identical), version 3 the moment one does.
-  Rationale, refusal messages, and the reader's deliberate refusal to gate on the number:
-  [ADR 0039](./adr/0039-rich-text-run-project-format.md).
+  style runs (the whole pre-rich-text corpus, so those archives stay byte-identical), version 3 the moment one does,
+  and version 4 the moment one carries paragraph typography or a DT6a character field. Rationale, refusal messages,
+  and the reader's deliberate refusal to gate on the number:
+  [ADR 0039](./adr/0039-rich-text-run-project-format.md) and
+  [ADR 0044](./adr/0044-paragraph-typography-project-format.md).
 - project/openRaster.ts: OpenRaster 0.0.6 layered interchange, required merged image/thumbnail, hierarchy,
   common blend mappings, an explicit one-layer flattened export, and structured fidelity/compatibility warnings.
 - project/photoshop.ts: lazily imported `ag-psd` adapter for the documented common PSD subset, with size/decode bounds,

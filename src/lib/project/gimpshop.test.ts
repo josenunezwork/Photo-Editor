@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PNG } from 'pngjs';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType, type TextContent, type TextRun } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, type LayerStyleType, type TextContent, type TextParagraph, type TextRun } from '@/model/Layer';
 import { createDocument } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -169,7 +169,7 @@ describe('.gimpshop archive safety', () => {
       message: RegExp;
     }> = [
       { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 4; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.version = 5; }, message: /unsupported .* project version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -1379,6 +1379,63 @@ describe('project vector layer sidecar', () => {
     expect(parsed.document.layers[0]?.vector).toEqual(VECTOR);
   });
 
+  it('round-trips every DT6b style field through a real archive', async () => {
+    const styled = {
+      shapes: [{
+        id: 'shape-1',
+        path: VECTOR.shapes[0]!.path,
+        fill: {
+          color: '#3b82f6',
+          alpha: 0.75,
+          enabled: true,
+          gradient: {
+            kind: 'linear',
+            angleDeg: 135,
+            stops: [
+              { offset: 0, color: '#ff0000', alpha: 1 },
+              { offset: 0.5, color: '#00ff00', alpha: 0.5 },
+              { offset: 0.5, color: '#0000ff', alpha: 0.5 },
+              { offset: 1, color: '#ffffff', alpha: 0 },
+            ],
+          },
+        },
+        stroke: {
+          color: '#ececf0',
+          alpha: 0.5,
+          width: 6,
+          enabled: true,
+          align: 'outside',
+          cap: 'square',
+          join: 'miter',
+          miterLimit: 2.5,
+          dash: { pattern: [8, 3, 1, 3], offset: -4 },
+        },
+      }],
+    };
+    const parsed = await roundTrip(styled);
+
+    // Additive still: the new fields ride along without a version bump, and the
+    // parity obligation is "nothing was dropped" — hence deep equality on the
+    // whole sidecar rather than a spot check of one field.
+    expect(parsed.manifest.version).toBe(2);
+    expect(parsed.document.layers[0]?.vector).toEqual(styled);
+  });
+
+  it('drops the whole sidecar for a malformed DT6b style field rather than repairing it', async () => {
+    const base = VECTOR.shapes[0]!;
+
+    for (const shape of [
+      { ...base, fill: { ...base.fill, gradient: { kind: 'linear', angleDeg: 0, stops: [{ offset: 0, color: '#fff', alpha: 1 }] } } },
+      { ...base, fill: { ...base.fill, gradient: { kind: 'conic', angleDeg: 0, stops: [{ offset: 0, color: '#ffffff', alpha: 1 }, { offset: 1, color: '#000000', alpha: 1 }] } } },
+      { ...base, stroke: { ...base.stroke, align: 'middle' } },
+      { ...base, stroke: { ...base.stroke, dash: { pattern: [0, 0], offset: 0 } } },
+    ]) {
+      const parsed = await roundTrip({ shapes: [shape] });
+
+      expect(parsed.document.layers[0]?.vector).toBeUndefined();
+    }
+  });
+
   it('omits the field entirely for a layer with no vector content', async () => {
     const parsed = await roundTrip(undefined);
 
@@ -1572,9 +1629,9 @@ describe('rich text runs in .gimpshop archives', () => {
     expect(opened.version).toBe(3);
   });
 
-  it('refuses a version past the rich-text bump with a message naming the cause and the remedy', async () => {
+  it('refuses a version past the paragraph-typography bump with a message naming the cause and the remedy', async () => {
     const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
-      manifest.version = 4;
+      manifest.version = 5;
     });
 
     await expect(parseGimpshopProject(projectFile(archive)))
@@ -1641,5 +1698,156 @@ describe('rich text runs in .gimpshop archives', () => {
       .toEqual([{ start: 0, end: 2, style: { bold: true } }]);
     expect(parseTextContent({ content: 'Hi there' })).not.toHaveProperty('runs');
     expect(parseTextContent({ content: 'Hi there', runs: 'nope' })).not.toHaveProperty('runs');
+  });
+
+  // ---- DT6a: paragraph and character typography ----
+
+  const PARAGRAPHS: readonly TextParagraph[] = [
+    { index: 0, style: { align: 'justify', firstLineIndent: 24 } },
+    { index: 1, style: { spaceAfter: 12, spaceBefore: 18 } },
+  ];
+  const TWO_PARAGRAPH_TEXT: TextContent = { ...LEGACY_TEXT, content: 'Launch the thing\nnow, at last' };
+
+  /**
+   * The migration guarantee, proved rather than asserted.
+   *
+   * Not "the parsed text equals the literal" — that would pass just as happily
+   * if the reader had invented `spaceBefore: 0` and the literal happened to be
+   * compared loosely. The assertion is on the KEY SET: a pre-DT6a document must
+   * come back carrying not one key it did not go in with, because a stamped-in
+   * default is what turns the next save into a silent rewrite.
+   */
+  it('opens a pre-DT6a document without gaining a single DT6a key', async () => {
+    for (const version of [1, 2, 3]) {
+      const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+        manifest.version = version;
+      });
+      const parsed = await parseGimpshopProject(projectFile(archive));
+      const text = parsed.document.layers[0]!.text!;
+
+      expect(Object.keys(text).sort()).toEqual(Object.keys(LEGACY_TEXT).sort());
+      expect(text).toEqual(LEGACY_TEXT);
+    }
+  });
+
+  it('keeps writing version 2 and 3 for documents with no DT6a typography', async () => {
+    expect(manifestOf(await textArchive(LEGACY_TEXT)).version).toBe(2);
+    expect(manifestOf(await textArchive({ ...LEGACY_TEXT, runs: HEADLINE_RUNS })).version).toBe(3);
+    // Explicitly-stated pre-DT6a values are not typography: they say exactly
+    // what an absent key says, so they must not move the corpus off V2.
+    expect(manifestOf(await textArchive({
+      ...LEGACY_TEXT, baselineShift: 0, caps: 'none', firstLineIndent: 0, spaceAfter: 0, spaceBefore: 0, strikethrough: false, underline: false,
+    })).version).toBe(2);
+  });
+
+  it('round-trips paragraph styles losslessly and bumps the archive to version 4', async () => {
+    const rich: TextContent = { ...TWO_PARAGRAPH_TEXT, paragraphs: PARAGRAPHS };
+    const archive = await textArchive(rich);
+
+    expect(manifestOf(archive).version).toBe(4);
+
+    const parsed = await parseGimpshopProject(projectFile(archive));
+    const text = parsed.document.layers[0]!.text!;
+
+    expect(parsed.manifest.version).toBe(4);
+    expect(text.paragraphs).toEqual(PARAGRAPHS);
+    expect(text).toEqual(rich);
+  });
+
+  it('round-trips the four DT6a character fields at layer level and inside a run', async () => {
+    const rich: TextContent = {
+      ...LEGACY_TEXT,
+      baselineShift: -4,
+      caps: 'small',
+      strikethrough: true,
+      underline: true,
+      runs: [{ start: 0, end: 6, style: { baselineShift: 9, caps: 'all', strikethrough: false, underline: false } }],
+    };
+    const archive = await textArchive(rich);
+
+    expect(manifestOf(archive).version).toBe(4);
+
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.document.layers[0]!.text).toEqual(rich);
+  });
+
+  it('bumps to version 4 for a justified layer that carries no paragraph entry at all', async () => {
+    expect(manifestOf(await textArchive({ ...LEGACY_TEXT, align: 'justify' })).version).toBe(4);
+    expect(manifestOf(await textArchive({ ...LEGACY_TEXT, spaceBefore: 8 })).version).toBe(4);
+    expect(manifestOf(await textArchive({ ...LEGACY_TEXT, caps: 'all' })).version).toBe(4);
+  });
+
+  it('re-saves a round-tripped paragraph document to an identical manifest modulo savedAt', async () => {
+    const rich: TextContent = { ...TWO_PARAGRAPH_TEXT, paragraphs: PARAGRAPHS, underline: true };
+    const opened = await reopenedManifest(await textArchive(rich));
+    const reopened = await reopenedManifest(await archiveDocument(
+      (await parseGimpshopProject(projectFile(await textArchive(rich)))).document,
+    ));
+
+    expect(JSON.stringify(reopened)).toBe(JSON.stringify(opened));
+    expect(opened.version).toBe(4);
+  });
+
+  it('reads paragraph typography out of a version-2 archive rather than gating on the version number', async () => {
+    // Same writer-rule-not-reader-invariant argument as runs: IndexedDB carries
+    // `Document` with no manifest, so a build that never looked can spread a
+    // paragraph-styled layer into a V2 archive.
+    const archive = rewriteProjectArchive(await textArchive({ ...TWO_PARAGRAPH_TEXT, paragraphs: PARAGRAPHS }), (manifest) => {
+      manifest.version = 2;
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.manifest.version).toBe(2);
+    expect(parsed.document.layers[0]!.text!.paragraphs).toEqual(PARAGRAPHS);
+  });
+
+  it('refuses out-of-range and off-enum DT6a values instead of clamping them', () => {
+    const parsed = parseTextContent({
+      content: 'Hi there',
+      align: 'diagonal',
+      baselineShift: 5_000,
+      caps: 'title',
+      firstLineIndent: Number.NaN,
+      spaceAfter: -1,
+      spaceBefore: 10_001,
+      strikethrough: 'yes',
+      underline: 1,
+    })!;
+
+    // Every one of these is absent, not present-at-its-limit. A clamped
+    // `spaceBefore: 10000` would be 10000px of spacing the author never asked
+    // for, which is a worse answer than none.
+    for (const key of ['baselineShift', 'caps', 'firstLineIndent', 'spaceAfter', 'spaceBefore', 'strikethrough', 'underline']) {
+      expect(parsed).not.toHaveProperty(key);
+    }
+
+    expect(parsed.align).toBe('left');
+    expect(parseTextContent({ content: 'Hi there', align: 'justify' })!.align).toBe('justify');
+  });
+
+  it('drops paragraph entries that no longer address a paragraph of the content', async () => {
+    const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+      (manifest.layers[0]!.text as Record<string, unknown>).paragraphs = [
+        // The fixture is a single paragraph, so ordinal 1 does not exist.
+        { index: 1, style: { spaceBefore: 20 } },
+        { index: 0.5, style: { spaceBefore: 20 } },
+        { index: 0, style: { align: 'justify' } },
+        'not a paragraph',
+      ];
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.document.layers[0]!.text!.paragraphs).toEqual([{ index: 0, style: { align: 'justify' } }]);
+  });
+
+  it('drops the paragraphs key entirely when no entry survives normalization', async () => {
+    const archive = rewriteProjectArchive(await textArchive(LEGACY_TEXT), (manifest) => {
+      (manifest.layers[0]!.text as Record<string, unknown>).paragraphs = [{ index: 7, style: { spaceBefore: 4 } }];
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.document.layers[0]!.text).toEqual(LEGACY_TEXT);
+    expect(parsed.document.layers[0]!.text).not.toHaveProperty('paragraphs');
   });
 });

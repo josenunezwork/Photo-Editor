@@ -254,4 +254,159 @@ describe('browser text raster layout parity', () => {
       }
     } finally { await browser.close(); }
   });
+
+  // ---- DT6a: the parts only a real engine can settle ----
+  //
+  // Underline placement, small-caps synthesis and case-aware measurement are
+  // approximations against real font metrics. The node suite deliberately does
+  // not assert them — a stub measurer would agree with itself — so they are
+  // measured here, on Chromium, against Arial.
+  //
+  // Every control below carries a plain colour run so it takes the SAME
+  // fragment paint path as the decorated arm. Comparing a decorated layer with
+  // a run-free one would fold in the CS3a top-vs-alphabetic divergence the test
+  // above measures (fontSize/8) and read it as decoration geometry.
+
+  it('places underline below the baseline and strikethrough above it, at the documented em fractions', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage(); await page.goto(origin);
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text.ts")') as typeof import('./text');
+        const width = 220; const height = 120; const fontSize = 40;
+        // 'nnnn' has no descender, so its ink stops at the baseline and any row
+        // of ink below that can only be a rule.
+        const base: TextContent = { content: 'nnnn', fontFamily: 'Arial', fontSize, color: '#ffffff', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 20, y: 10 };
+        const profile = (text: TextContent) => {
+          const pixels = module.renderTextToPixels(text, width, height);
+          const rows: number[] = [];
+          let top = -1; let bottom = -1;
+          for (let y = 0; y < height; y += 1) {
+            let count = 0;
+            for (let x = 0; x < width; x += 1) if (pixels[(y * width + x) * 4 + 3]! > 0) count += 1;
+            rows.push(count);
+            if (count > 0) { if (top < 0) top = y; bottom = y; }
+          }
+          return { bottom, rows, top, widest: Math.max(...rows) };
+        };
+        const canvas = document.createElement('canvas').getContext('2d')!;
+        const layout = module.resolveTextEditingLayout(base, canvas, (style) => { canvas.font = module.fragmentFontShorthand(style); });
+        return {
+          baseline: base.y + layout.editingLines[0]!.baseline,
+          control: profile({ ...base, runs: [{ start: 0, end: 2, style: { color: '#fefefe' } }] }),
+          fontSize,
+          struck: profile({ ...base, strikethrough: true }),
+          underlined: profile({ ...base, underline: true }),
+        };
+      });
+
+      const em = result.fontSize;
+      // Underline: ink appears below everything the undecorated arm painted,
+      // and it appears in the band the named constants predict — 0.12em below
+      // the baseline, 0.06em thick.
+      expect(result.underlined.bottom).toBeGreaterThan(result.control.bottom);
+      const ruleRows = result.underlined.rows
+        .map((count, y) => ({ count, y }))
+        .filter((row) => row.y > result.control.bottom && row.count > 0);
+      expect(ruleRows.length).toBeGreaterThan(0);
+      // A rule spans the fragment, not a stray antialiased pixel or two.
+      expect(Math.max(...ruleRows.map((row) => row.count))).toBeGreaterThan(result.control.widest * 0.9);
+      expect(Math.min(...ruleRows.map((row) => row.y))).toBeGreaterThanOrEqual(Math.floor(result.baseline + em * 0.12) - 1);
+      expect(Math.max(...ruleRows.map((row) => row.y))).toBeLessThanOrEqual(Math.ceil(result.baseline + em * 0.18) + 1);
+
+      // Strikethrough adds no ink below the baseline; it thickens a row that is
+      // already inside the glyphs, roughly 0.28em above the baseline.
+      expect(result.struck.bottom).toBeLessThanOrEqual(result.control.bottom);
+      expect(result.struck.widest).toBeGreaterThan(result.control.widest);
+      const struckRow = result.struck.rows.indexOf(result.struck.widest);
+      expect(struckRow).toBeGreaterThan(result.control.top);
+      expect(struckRow).toBeLessThan(result.control.bottom);
+      expect(Math.abs(struckRow - (result.baseline - em * 0.28))).toBeLessThanOrEqual(2);
+    } finally { await browser.close(); }
+  });
+
+  it('measures and wraps all-caps text against the capitals it actually paints', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage(); await page.goto(origin);
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text.ts")') as typeof import('./text');
+        const measure = document.createElement('canvas').getContext('2d')!;
+        measure.font = 'normal 400 32px Arial';
+        const lower = measure.measureText('warm winter').width;
+        const upper = measure.measureText('WARM WINTER').width;
+        // A box between the two: it holds the phrase as typed and cannot hold
+        // it in capitals, so the break is decided by which string the measurer
+        // was handed.
+        const boxWidth = Math.ceil((lower + upper) / 2);
+        const base: TextContent = { content: 'warm winter', fontFamily: 'Arial', fontSize: 32, color: '#ffffff', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 4, y: 4, boxWidth, boxHeight: 200, overflow: 'clip' };
+        // A layout with no applier measures against the canvas default font
+        // (10px sans-serif) and would fit anything; the applier is what makes
+        // this a measurement of Arial at 32px.
+        const linesOf = (text: TextContent) => {
+          const canvas = document.createElement('canvas').getContext('2d')!;
+          return module.resolveTextEditingLayout(text, canvas, (style) => { canvas.font = module.fragmentFontShorthand(style); }).lines;
+        };
+        return { boxWidth, capped: linesOf({ ...base, caps: 'all' }), lower, plain: linesOf(base), upper };
+      });
+
+      expect(result.upper).toBeGreaterThan(result.lower);
+      expect(result.plain).toEqual(['warm winter']);
+      // Measuring the source string would have produced one line here too.
+      // `lines` is the source-mode break, which keeps the separator on the line
+      // it ended; `paintEnd` is what trims it before painting.
+      expect(result.capped).toEqual(['warm ', 'winter']);
+    } finally { await browser.close(); }
+  });
+
+  it('keeps a small-caps fragment on its own font instead of inheriting the previous one', async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage(); await page.goto(origin);
+      const result = await page.evaluate(async () => {
+        const module = await (0, eval)('import("/src/lib/text.ts")') as typeof import('./text');
+        const probe = document.createElement('canvas').getContext('2d')!;
+        probe.font = 'normal 400 48px Arial';
+        probe.font = module.fragmentFontShorthand({
+          baselineShift: 0, bold: false, caps: 'small', color: '#fff', fontFamily: 'Arial',
+          fontSize: 12, fontStretch: 100, fontWeight: 400, italic: false, letterSpacing: 0,
+          strikethrough: false, underline: false,
+        });
+        const width = 360; const height = 140;
+        // A 48px fragment followed by a 12px small-caps one. If the small-caps
+        // shorthand were rejected, canvas would silently keep the 48px font and
+        // paint the tail four times too big while every layout number stayed
+        // plausible — which is precisely what the readback fallback exists to
+        // stop, in whichever of the two branches this engine takes.
+        const text: TextContent = {
+          content: 'HH tail', fontFamily: 'Arial', fontSize: 48, color: '#ffffff', align: 'left',
+          bold: false, italic: false, letterSpacing: 0, lineHeight: 1.25, x: 8, y: 8,
+          runs: [{ start: 3, end: 7, style: { caps: 'small', fontSize: 12 } }],
+        };
+        const canvas = document.createElement('canvas').getContext('2d')!;
+        const layout = module.resolveTextEditingLayout(text, canvas, (style) => { canvas.font = module.fragmentFontShorthand(style); });
+        const line = layout.editingLines[0]!;
+        const tail = line.fragments.find((fragment) => fragment.start === 3)!;
+        const pixels = module.renderTextToPixels(text, width, height);
+        const left = Math.ceil(line.left + tail.x) + 1;
+        let top = -1; let bottom = -1;
+        for (let y = 0; y < height; y += 1) {
+          for (let x = left; x < width; x += 1) {
+            if (pixels[(y * width + x) * 4 + 3]! > 0) { if (top < 0) top = y; bottom = y; break; }
+          }
+        }
+        return { bottom, small: probe.font.includes('small-caps'), tailWidth: tail.width, top };
+      });
+
+      // Recorded rather than asserted either way: this is which branch a real
+      // engine takes, and the fallback has to be correct in both.
+      expect(typeof result.small).toBe('boolean');
+      // Ink for the 12px tail cannot be anywhere near 48px tall. A stale font
+      // would put the whole 48px cap height in this column range.
+      expect(result.top).toBeGreaterThanOrEqual(0);
+      expect(result.bottom - result.top).toBeLessThan(20);
+      expect(result.tailWidth).toBeGreaterThan(0);
+      expect(result.tailWidth).toBeLessThan(60);
+    } finally { await browser.close(); }
+  });
 });
