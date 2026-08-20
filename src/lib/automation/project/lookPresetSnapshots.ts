@@ -105,6 +105,7 @@ function isDenseArray(value: unknown): value is unknown[] {
  * The `try`/`catch` is the second local requirement: `dataDescriptors` interrogates
  * descriptors, and a Proxy may throw from its traps.
  */
+// eslint-disable-next-line no-restricted-syntax -- deliberately STRICTER than @/lib/automation/guards' isPlainRecord: it requires Object.prototype exactly and so rejects a null-prototype bag, which the shared tier accepts. Folding it in would be a weakening. See the comment above.
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   try {
     return value !== null && typeof value === 'object' && !Array.isArray(value)

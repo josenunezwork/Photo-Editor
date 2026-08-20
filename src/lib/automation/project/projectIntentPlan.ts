@@ -174,6 +174,7 @@ export function projectIntentToolClassification(toolName: string): ProjectIntent
  * property. A durable plan is a canonical JSON document; neither shared tier can
  * stand in for this without changing which plans parse.
  */
+// eslint-disable-next-line no-restricted-syntax -- deliberately STRICTER than @/lib/automation/guards' isPlainRecord: it requires Object.prototype exactly and so rejects a null-prototype bag, which the shared tier accepts. Folding it in would be a weakening. See the comment above.
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype || Object.getOwnPropertySymbols(value).length > 0) return false;
   return Object.values(Object.getOwnPropertyDescriptors(value)).every((descriptor) => 'value' in descriptor);
@@ -187,6 +188,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * `isPlainRecord`, which accepts a null prototype and own symbol keys that this
  * rejects — repointing it there would weaken the argument boundary.
  */
+// eslint-disable-next-line no-restricted-syntax -- deliberately STRICTER than @/lib/automation/guards' isPlainRecord: it requires Object.prototype exactly and so rejects a null-prototype bag, which the shared tier accepts. Folding it in would be a weakening. See the comment above.
 function isPlainRecordContainer(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype && Object.getOwnPropertySymbols(value).length === 0;
 }

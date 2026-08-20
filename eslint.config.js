@@ -113,4 +113,41 @@ export default tseslint.config(
     ignores: ['**/*.test.{ts,tsx}'],
     rules: { 'no-console': 'error' },
   },
+
+  // The record-guard vocabulary, kept from drifting a second time.
+  //
+  // IMP56 Stage B found this predicate existing as 25 private copies that had diverged into six
+  // semantics under two names — including two functions *named* `isPlainRecord` whose bodies did no
+  // prototype check at all, and two halves of one ADR contract enforcing different tiers on the same
+  // bytes. Consolidating them was the fix; this rule is what stops it happening again, because
+  // nothing in the repo would otherwise notice the 26th copy.
+  //
+  // Three modules are exempt because they ARE the vocabulary: `src/lib/guards.ts` (`isRecord`) and
+  // `src/lib/automation/guards.ts` (`isPlainRecord`, `isExactDataRecord`).
+  //
+  // Legitimate exceptions exist and carry an inline disable naming the reason — a guard that is
+  // deliberately *stricter* than the shared tier must not be folded into it, since that would be a
+  // weakening. `isObjectLike` is deliberately absent from this list: that name was chosen in IMP56
+  // precisely to mean "not a record guard — arrays pass", so banning it would punish the fix.
+  {
+    files: ['src/**/*.{ts,tsx}', 'scripts/**/*.ts'],
+    ignores: ['src/lib/guards.ts', 'src/lib/automation/guards.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'FunctionDeclaration[id.name=/^(isRecord|isPlainRecord|isExactDataRecord|isPlainObject|isPlainRecordContainer|ownRecord)$/]',
+          message:
+            'Do not declare a local record guard. Import `isRecord` from @/lib/guards, or `isPlainRecord`/`isExactDataRecord` from @/lib/automation/guards. If yours is deliberately STRICTER than the shared tier, keep it and add an eslint-disable saying exactly how it differs — a stricter guard must never be folded into a weaker one.',
+        },
+        {
+          selector:
+            'VariableDeclarator[id.name=/^(isRecord|isPlainRecord|isExactDataRecord|isPlainObject|isPlainRecordContainer|ownRecord)$/] > :matches(ArrowFunctionExpression, FunctionExpression)',
+          message:
+            'Do not declare a local record guard. Import `isRecord` from @/lib/guards, or `isPlainRecord`/`isExactDataRecord` from @/lib/automation/guards. If yours is deliberately STRICTER than the shared tier, keep it and add an eslint-disable saying exactly how it differs — a stricter guard must never be folded into a weaker one.',
+        },
+      ],
+    },
+  },
 );

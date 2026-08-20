@@ -73,6 +73,7 @@ function isCanonicalUtcIso(value: unknown): value is string {
  * artifact is a canonical JSON document, and one module cannot hold two answers to
  * "is this a record". Repointing this at the shared tier would split them.
  */
+// eslint-disable-next-line no-restricted-syntax -- deliberately STRICTER than @/lib/automation/guards' isPlainRecord: it requires Object.prototype exactly and so rejects a null-prototype bag, which the shared tier accepts. Folding it in would be a weakening. See the comment above.
 function isPlainRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype; }
 function exactKeys(value: Record<string, unknown>, expected: Set<string>): boolean {
   const keys = Reflect.ownKeys(value);

@@ -88,6 +88,7 @@ export { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from './projectIntentPlanningSchem
  * property. Neither shared tier can replace it without changing what a provider DTO
  * is allowed to be.
  */
+// eslint-disable-next-line no-restricted-syntax -- deliberately STRICTER than @/lib/automation/guards' isPlainRecord: it requires Object.prototype exactly and so rejects a null-prototype bag, which the shared tier accepts. Folding it in would be a weakening. See the comment above.
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
     && Object.getOwnPropertySymbols(value).length === 0 && Object.values(Object.getOwnPropertyDescriptors(value)).every((entry) => 'value' in entry);
