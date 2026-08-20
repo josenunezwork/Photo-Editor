@@ -91,6 +91,7 @@ import {
 import { captureAdaptiveAgentPreview } from './agentPreviewCapture';
 import { ProcedureRoleBindingsV2 } from './ProcedureRoleBindingsV2';
 import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';
+import { joinReviewedProcedureArray, mapReviewedProcedureArray } from './reviewedProcedureArrays';
 import { ProcedureSkillLibraryPanel } from './ProcedureSkillLibraryPanel';
 
 const MAX_IMPORT_BYTES = 262_144;
@@ -1768,42 +1769,6 @@ type V2Preview = Readonly<{
   digest: string;
 }>;
 
-/** V2 admission deliberately detaches Array.prototype. Never call instance
- * methods or rely on iteration for the immutable procedure IR in this UI.
- *
- * Retained as an export with no out-of-file consumer today: the doc comment
- * above states a UI-wide rule, and `ReviewedProcedureWorkspaceV3.tsx` renders
- * the same untrusted procedure IR without either helper. This is the one
- * hardened implementation, so it stays reachable by the sibling that should
- * adopt it. */
-export function mapReviewedProcedureArray<T, U>(
-  items: readonly T[],
-  project: (item: T, index: number) => U,
-): readonly U[] {
-  // Do not let a poisoned numeric Array.prototype setter intercept the first
-  // projected role/candidate. Restore the ordinary prototype only after every
-  // own indexed slot is established for the presentation-only consumer.
-  const output: U[] = [];
-  Object.setPrototypeOf(output, null);
-  for (let index = 0; index < items.length; index += 1)
-    output[output.length] = project(items[index]!, index);
-  Object.setPrototypeOf(output, Array.prototype);
-  return Object.freeze(output);
-}
-
-/** V2/V3 admission deliberately detaches Array.prototype from immutable IR.
- * Retained as an export for the same reason as `mapReviewedProcedureArray`. */
-export function joinReviewedProcedureArray(
-  items: readonly string[],
-  separator: string,
-): string {
-  let output = '';
-  for (let index = 0; index < items.length; index += 1) {
-    if (index) output += separator;
-    output += items[index]!;
-  }
-  return output;
-}
 
 function countReviewedProcedureMutations(
   steps: AgentProcedureV2['steps'],

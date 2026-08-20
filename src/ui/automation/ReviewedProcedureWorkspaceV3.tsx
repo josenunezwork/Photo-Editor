@@ -69,6 +69,7 @@ import {
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { captureAdaptiveAgentPreview } from './agentPreviewCapture';
 import { reviewedProcedureV3RunCoordinator } from '@/app/reviewedProcedureV3RunCoordinator';
+import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
 
 interface ExecutionLease {
   readonly generation: number;
@@ -2145,7 +2146,7 @@ export function ReviewedProcedureWorkspaceV3({
       </div>
       <p className="break-all text-xs text-[var(--text-secondary)]">
         {reviewPlan?.reviewPolicy === 'human-approved-checked-local-milestones'
-          ? `${milestonePlanApproved ? 'Approved' : 'Approval required for'} checked-local milestones · up to ${reviewPlan.maxUncheckedMutations} mutations per review · checked: ${reviewPlan.checkedLocalInvariantKinds.join(', ')}`
+          ? `${milestonePlanApproved ? 'Approved' : 'Approval required for'} checked-local milestones · up to ${reviewPlan.maxUncheckedMutations} mutations per review · checked: ${joinReviewedProcedureArray(reviewPlan.checkedLocalInvariantKinds, ', ')}`
           : 'Policy: after every mutation'} · source <code>{audit.sourceDigest}</code>
       </p>
       <fieldset
