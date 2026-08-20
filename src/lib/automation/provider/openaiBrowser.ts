@@ -20,7 +20,7 @@ import {
   openAiAutomationSmokeInstruction,
 } from './openaiSmoke';
 import { annotateOpenAiAutomationVisionGrid } from './visionGrid';
-import type { AutomationPhotoActionId } from '../recipe/recipes';
+import type { AutomationPhotoActionId } from '../recipe/recipeTypes';
 
 export { OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from '../recipe/bridge';
 

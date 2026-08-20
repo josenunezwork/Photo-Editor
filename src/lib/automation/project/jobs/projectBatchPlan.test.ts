@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationRecipe } from '../../recipe/recipes';
+import type { AutomationRecipe } from '../../recipe/recipeTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, buildProjectBatchSubmission, decodeProjectBatchPlan, validateProjectBatchSubmissionReview } from './projectBatchPlan';
 import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';

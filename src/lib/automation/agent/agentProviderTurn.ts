@@ -34,7 +34,7 @@ import {
   type OpenAiAutomationFunctionTool,
   type OpenAiResponsesRequest,
 } from '../provider/responsesProtocol';
-import { automationApiSafeToolName, automationCanonicalToolName } from '../recipe/recipes';
+import { automationApiSafeToolName, automationCanonicalToolName } from '../recipe/llmToolManifest';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 import { AGENT_TOOL_SURFACE_V1, type AgentToolNameV1 } from './agentToolSurface';
 

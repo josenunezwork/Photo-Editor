@@ -1,4 +1,5 @@
 import type { ToolId } from '@/model/EditorValueTypes';
+import { toolHasFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/keymap';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
@@ -28,10 +29,6 @@ export interface ToolHintStatusMeta {
   tooltip: string;
 }
 
-const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser']);
-const EFFECT_BRUSH_TOOLS = new Set<ToolId>(['dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
-const SELECTION_TOOLS = new Set<ToolId>(['marquee', 'lasso', 'wand']);
-
 function canEditRasterLayer(context: ToolHintContext): boolean {
   return context.activeLayer?.type === 'raster' && !context.activeLayer.locked;
 }
@@ -49,7 +46,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Open, paste, or create a document to start editing.';
   }
 
-  if (PAINT_TOOLS.has(activeTool)) {
+  if (toolHasFamily(activeTool, 'basic-paint')) {
     if (!canEditRasterLayer(context)) {
       return 'Select an unlocked raster layer to paint.';
     }
@@ -57,7 +54,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Drag to paint ' + targetName(context) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes brush size.';
   }
 
-  if (EFFECT_BRUSH_TOOLS.has(activeTool)) {
+  if (toolHasFamily(activeTool, 'effect-brush')) {
     if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select unlocked raster-layer pixels to use this brush.';
     }
@@ -108,7 +105,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Click to drop anchors that snap to edges; Backspace removes the last, Enter closes.' + selectionClearHint(context);
   }
 
-  if (SELECTION_TOOLS.has(activeTool)) {
+  if (toolHasFamily(activeTool, 'selection')) {
     return 'Drag to define the selection; use the options bar for New/Add/Subtract/Intersect.' + selectionClearHint(context);
   }
 

@@ -7,7 +7,7 @@ import {
   type AutomationRuntime,
   type ProjectDocumentMaterializationDeps,
 } from './runtime';
-import type { AutomationRecipe } from './recipes';
+import type { AutomationRecipe } from './recipeTypes';
 import { captureLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { captureSourceFileContentWitness } from '../core/sourceFileWitness';

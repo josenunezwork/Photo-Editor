@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AutomationPhotoActionId, AutomationRecipe } from '../recipe/recipes';
+import type { AutomationPhotoActionId, AutomationRecipe } from '../recipe/recipeTypes';
 import {
   PROJECT_BATCH_ACTION_POLICY_ERROR,
   PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS,

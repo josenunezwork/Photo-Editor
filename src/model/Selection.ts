@@ -1,3 +1,4 @@
+import type { Document } from '@/model/Document';
 import { clamp01 } from '@/lib/mathUtils';
 
 export { clamp01 };
@@ -577,4 +578,59 @@ function convolveVertical(
   }
 
   return result;
+}
+
+/**
+ * Retained-byte accounting for selection masks.
+ *
+ * A selection's authoritative storage is `Selection.data`, a `Float32Array` of
+ * `width × height` — **4 bytes per pixel**, on the JS heap. That is a different
+ * cost from a layer mask, whose only full-resolution copy is the R8 GPU texture
+ * `ResourceManager.uploadSelection` writes, so the two must not share a
+ * bytes-per-pixel constant even though both are "a mask".
+ *
+ * On a 6000 × 4000 document one selection mask is 96 MB, against a history
+ * budget that believes it has 512 MB to spend.
+ */
+
+/** Bytes the mask itself occupies, or 0 when there is no selection. */
+export function selectionRetainedBytes(selection: Selection | null | undefined): number {
+  return selection ? selection.data.byteLength : 0;
+}
+
+/**
+ * Bytes a `before`/`after` document-pair command adds to the retained history
+ * footprint.
+ *
+ * History commands chain: the document a command publishes is the document the
+ * next command is planned from, so `after_i` and `before_{i+1}` are the same
+ * object. Two obvious rules are therefore both wrong:
+ *
+ * - Billing `before` double-counts, because a command that does not touch the
+ *   selection has `before.selection === after.selection` and bills the same
+ *   mask its neighbour already billed.
+ * - Billing both `before` and `after` double-counts everything, for the same
+ *   reason.
+ *
+ * The rule that is right in both directions is to bill the mask a command
+ * *introduces*. A selection op pays for its new mask exactly once; a paint op
+ * pays nothing; and after an undo the command sits in the redo stack still
+ * owning `after`, where history is that mask's only owner — so the same number
+ * stays correct with the stacks reversed.
+ *
+ * One mask is deliberately unbilled: whatever selection existed before the
+ * oldest command in the stack, which no command introduced. That is a fixed
+ * one-mask error rather than a per-state one, and while it is unbilled here it
+ * is the live document's own selection, which `estimateDocumentMemoryBytes`
+ * counts separately.
+ */
+export function documentPairSelectionBytes(
+  before: Document | null | undefined,
+  after: Document | null | undefined,
+): number {
+  if (!after || before?.selection === after.selection) {
+    return 0;
+  }
+
+  return selectionRetainedBytes(after.selection);
 }

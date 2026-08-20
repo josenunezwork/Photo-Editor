@@ -1,10 +1,18 @@
 import type { Document } from '@/model/Document';
 import type { DocumentSaveDestination } from '@/lib/documentTabs';
 import { layerSourceSize } from '@/model/Layer';
+import { selectionRetainedBytes } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 
 const RGBA16F_BYTES_PER_PIXEL = 8;
+/**
+ * A layer mask's only full-resolution storage is its R8 GPU texture
+ * (`ResourceManager.uploadSelection` -> `maskToR8`), so one byte per pixel is
+ * the honest figure for it. The *selection* is deliberately not counted with
+ * this constant: its authoritative copy is a CPU `Float32Array`, four times
+ * larger, and `selectionRetainedBytes` reads that length directly.
+ */
 const MASK_BYTES_PER_PIXEL = 1;
 
 export function estimateDocumentMemoryBytes(document: Document | null, history?: HistoryState): number {
@@ -26,9 +34,7 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
     }
   }
 
-  if (document.selection) {
-    bytes += document.selection.width * document.selection.height * MASK_BYTES_PER_PIXEL;
-  }
+  bytes += selectionRetainedBytes(document.selection);
   bytes += documentLutAssetBytes(document.lutAssets);
 
   return bytes + (history?.estimatedMemoryBytes ?? 0);

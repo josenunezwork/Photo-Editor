@@ -2,31 +2,16 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 
 import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
 
-import {
-  AUTOMATION_LLM_TOOL_MANIFEST,
-  AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
-  BUILT_IN_AUTOMATION_RECIPES,
-  CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
-  automationRecipeDefaultVariables,
-  automationAgentPlaybookMarkdown,
-  automationDesignerLoopTaskPackCommandJson,
-  automationLlmPrompt,
-  automationRecipeParameterIds,
-  automationRecipeJson,
-  automationRecipeMarkdown,
-  automationRecipeStats,
-  automationRecipeStepLabel,
-  automationRecipeWithUniqueId,
-  loadCustomAutomationRecipes,
-  parseAutomationRecipeJson,
-  parseAutomationVariantQueueJson,
-  parseAutomationVariablesJson,
-  persistCustomAutomationRecipes,
-  validateAutomationRecipe,
-  type AutomationRecipe,
-  type AutomationRecipeVariables,
-  type AutomationDesignerLoopTaskPack,
-} from '@/lib/automation/recipe/recipes';
+import { automationAgentPlaybookMarkdown } from '@/lib/automation/recipe/agentPlaybook';
+import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackCommandJson } from '@/lib/automation/recipe/designerLoopTaskPacks';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
+import { automationRecipeJson, automationRecipeMarkdown } from '@/lib/automation/recipe/recipeMarkdown';
+import { automationRecipeStats, automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
+import { CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, loadCustomAutomationRecipes, persistCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
+import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
+import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { automationRecipeDefaultVariables, automationRecipeParameterIds, parseAutomationVariablesJson, parseAutomationVariantQueueJson } from '@/lib/automation/recipe/recipeVariables';
 import {
   automationCreativeBriefExample,
 } from '@/lib/automation/recipe/briefs';

@@ -12,20 +12,14 @@ import {
   automationJobSheetIndex,
   automationJobSheetRun,
 } from './jobSheets';
-import {
-  AUTOMATION_AGENT_COMMAND_EXAMPLES,
-  AUTOMATION_AGENT_CAPABILITIES,
-  AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
-  AUTOMATION_LLM_TOOL_MANIFEST,
-  BUILT_IN_AUTOMATION_RECIPES,
-  automationApiSafeToolName,
-  automationApiToolDefinitions,
-  automationRecipeStats,
-  parseAutomationRecipeJson,
-  validateAutomationRecipe,
-  type AutomationAgentCapability,
-  type AutomationRecipe,
-} from './recipes';
+import { AUTOMATION_AGENT_CAPABILITIES, type AutomationAgentCapability } from './agentCapabilities';
+import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './agentCommandSchema';
+import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiSafeToolName, automationApiToolDefinitions } from './llmToolManifest';
+import { automationRecipeStats } from './recipeStats';
+import { type AutomationRecipe } from './recipeTypes';
+import { parseAutomationRecipeJson, validateAutomationRecipe } from './recipeValidation';
 import { AUTOMATION_EVENT_COMMANDS } from './bridge';
 import { AUTOMATION_COMMAND_MANIFEST, type AutomationCommandDescriptorShape } from './commandManifest';
 import { automationTaskPackIndex } from './taskPacks';

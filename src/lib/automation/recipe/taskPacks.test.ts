@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './recipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
 import {
   automationTaskPackAgentHandoff,
   automationTaskPackBundle,

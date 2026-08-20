@@ -10,7 +10,7 @@ import {
   type OpenAiAutomationRunResult,
 } from './responsesProtocol';
 import { openAiAutomationErrorLines } from '../recipe/reports';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '../recipe/recipes';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '../recipe/recipeTypes';
 import type { AutomationOpenImageDataUrlPayload } from '../recipe/commands';
 
 export type OpenAiAutomationSmokeMode = 'live' | 'mock';

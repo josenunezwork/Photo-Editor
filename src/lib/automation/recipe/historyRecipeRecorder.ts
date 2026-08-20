@@ -8,12 +8,8 @@
  */
 import type { Command } from '@/state/history';
 
-import {
-  AUTOMATION_MINTED_RECIPE_TAG,
-  validateAutomationRecipe,
-  type AutomationRecipe,
-  type AutomationRecipeStep,
-} from './recipes';
+import { type AutomationRecipe, type AutomationRecipeStep } from './recipeTypes';
+import { AUTOMATION_MINTED_RECIPE_TAG, validateAutomationRecipe } from './recipeValidation';
 import { readHistoryRecipeMintWitnessV1, type HistoryRecipeMintLineageV1 } from './historyRecipeMintWitness';
 export { historyRecipeDigestV1 } from './historyRecipeDigest';
 

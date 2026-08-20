@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
@@ -97,7 +97,7 @@ const COLOR_SWATCHES = [
   '#3a3a44',
 ];
 
-export function ColorPanel() {
+function ColorPanelBody() {
   const actions = useCanvasActions();
   const [activeColorTarget, setActiveColorTarget] = useState<ColorTarget>('foreground');
   const [clearSavedColorsOpen, setClearSavedColorsOpen] = useState(false);
@@ -688,6 +688,14 @@ export function ColorPanel() {
     </div>
   );
 }
+
+// Memo is safe here for one reason only: every call site renders `<ColorPanel />` with
+// ZERO props (PanelDock's Pro dock, and the Essentials focus dock's panel switch), so the
+// shallow prop compare can never fail and a re-render can only come from this component's
+// own subscriptions, local state, or the CanvasActions context — none of which memo
+// intercepts. Do not copy this onto a panel that receives inline arrow-function props:
+// there the compare fails on every parent render and memo is pure overhead.
+export const ColorPanel = memo(ColorPanelBody);
 
 function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point sample' : sampleSize.toString() + 'x' + sampleSize.toString() + ' average';

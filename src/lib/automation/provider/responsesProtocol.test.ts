@@ -24,7 +24,8 @@ import {
   type OpenAiAutomationRunResult,
 } from './responsesProtocol';
 import { createOpenAiAutomationVisionGrid, openAiAutomationVisionGridProviderMetadata } from './visionGrid';
-import { parseAutomationRecipeJson, type AutomationRecipe } from '../recipe/recipes';
+import { type AutomationRecipe } from '../recipe/recipeTypes';
+import { parseAutomationRecipeJson } from '../recipe/recipeValidation';
 import { runAutomationRecipe, type AutomationRuntime } from '../recipe/runtime';
 import { aiTreatmentPlanningToolDefinitionsForRound } from '../recipe/toolCatalog';
 import { automationToolCallToAgentCommand } from '../recipe/toolCalls';

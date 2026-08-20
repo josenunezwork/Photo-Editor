@@ -1,0 +1,503 @@
+/**
+ * canvas2d overlay painters, their document-space geometry, and the ruler chrome.
+ *
+ * Everything here is module scope: pure geometry plus 2D-context draw calls that
+ * receive the context, the document->screen mapping, and the data to paint as
+ * arguments. Nothing reads component state, the editor store, or a ref, so this
+ * module cannot change render timing — it is the same code the render loop
+ * already called, addressed by import instead of by lexical scope.
+ *
+ * `RulerOverlay` is presentational: props in, JSX out, no hooks. `RULER_TOP_HEIGHT`
+ * stays private to it because the vertical ruler's tick offsets are the only
+ * consumer; `CANVAS_GUIDE_DRAFT_ID` is exported because the canvas also tests
+ * guide ids against it while painting the draft guide.
+ */
+
+import { flattenVectorPath } from '@/lib/vector';
+import { penAnchorsClose } from '@/lib/penDraft';
+import { sourceToDocumentPoint } from '@/lib/layerTransform';
+import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
+import type { RulerTick } from '@/lib/rulers';
+import type { PickedColorReadout } from '@/model/EditorValueTypes';
+import type { Guide } from '@/model/Guide';
+import type { Layer } from '@/model/Layer';
+import type { Selection } from '@/model/Selection';
+import type { VectorContent } from '@/model/VectorContent';
+import { coverageToTextureBytes } from '@/tools/paint/brush';
+import type { LocalPoint } from '../geometry/rectTransform';
+import type { GuideDragSession, PenDraftAnchor } from '../hooks/interactionTypes';
+import { selectionValue, type DrawableTarget } from '../pixelOps/coverage';
+
+const RULER_TOP_HEIGHT = 24;
+export const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
+
+export interface OverlayPolyline {
+  points: readonly LocalPoint[];
+  closed: boolean;
+}
+
+export function strokeDocumentPolylines(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  polylines: readonly OverlayPolyline[],
+): void {
+  for (const polyline of polylines) {
+    if (polyline.points.length < 2) {
+      continue;
+    }
+
+    context.beginPath();
+    polyline.points.forEach((point, index) => {
+      const screen = toScreen(point);
+
+      if (index === 0) {
+        context.moveTo(screen.x, screen.y);
+      } else {
+        context.lineTo(screen.x, screen.y);
+      }
+    });
+
+    if (polyline.closed) {
+      context.closePath();
+    }
+
+    context.stroke();
+  }
+}
+
+/**
+ * Anchor squares plus handle arms. `cursor` is the live pointer position; when it
+ * is within the close radius of the first anchor that anchor lights up as the
+ * closing target, the magnetic-lasso affordance.
+ */
+export function drawPenAnchors(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  anchors: readonly PenDraftAnchor[],
+  cursor: LocalPoint | null,
+): void {
+  const first = anchors[0];
+  const canClose = anchors.length >= 2 && Boolean(first) && cursor !== null && penAnchorsClose(first as PenDraftAnchor, cursor);
+
+  for (const anchor of anchors) {
+    const screen = toScreen(anchor);
+
+    for (const handle of [anchor.hIn, anchor.hOut]) {
+      if (!handle) {
+        continue;
+      }
+
+      const handleScreen = toScreen(handle);
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.strokeStyle = 'rgba(122,168,255,0.8)';
+      context.beginPath();
+      context.moveTo(screen.x, screen.y);
+      context.lineTo(handleScreen.x, handleScreen.y);
+      context.stroke();
+      context.fillStyle = '#7aa8ff';
+      context.beginPath();
+      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  anchors.forEach((anchor, index) => {
+    const screen = toScreen(anchor);
+    const isClosingTarget = index === 0 && canClose;
+    context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
+    context.strokeStyle = '#5a98ff';
+    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
+    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+  });
+}
+
+/** One committed anchor in document space with its addressing triple preserved (IMP33). */
+export interface VectorEditAnchor {
+  ref: VectorAnchorRef;
+  point: LocalPoint;
+  hIn: LocalPoint | null;
+  hOut: LocalPoint | null;
+}
+
+/**
+ * Maps committed vector anchors from layer-local source pixels into document
+ * space through the quad-aware layer transform (ADR 0012), so a warped shape
+ * layer shows its anchors on the warped outline.
+ *
+ * `content` is explicit rather than read off the layer so the same function
+ * maps committed geometry and a drag's `previewContent`, and the
+ * (shape, subpath, anchor) triple survives the mapping — flattening it away is
+ * what made "highlight *this* anchor" unreachable downstream.
+ */
+export function vectorAnchorsInDocumentSpace(layer: Layer, content: VectorContent): VectorEditAnchor[] {
+  const mapHandle = (handle: LocalPoint | null | undefined): LocalPoint | null => (
+    handle ? sourceToDocumentPoint(layer, handle) : null
+  );
+
+  return content.shapes.flatMap((shape, shapeIndex) => shape.path.subpaths.flatMap((subpath, subpathIndex) => subpath.anchors.map((anchor, anchorIndex) => ({
+    ref: { shapeIndex, subpathIndex, anchorIndex },
+    point: sourceToDocumentPoint(layer, anchor),
+    hIn: mapHandle(anchor.hIn),
+    hOut: mapHandle(anchor.hOut),
+  }))));
+}
+
+export function vectorPolylinesInDocumentSpace(layer: Layer, content: VectorContent): OverlayPolyline[] {
+  return content.shapes.flatMap((shape) => flattenVectorPath(shape.path).map((subpath) => ({
+    closed: subpath.closed,
+    points: subpath.points.map((point) => sourceToDocumentPoint(layer, point)),
+  })));
+}
+
+/**
+ * Anchor squares plus handle arms for COMMITTED geometry, with the Direct
+ * Selection highlight. Deliberately separate from {@link drawPenAnchors}: that
+ * function draws the in-progress Pen draft, takes a flat anchor list, and is
+ * not what this milestone is changing.
+ */
+export function drawVectorEditAnchors(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  anchors: readonly VectorEditAnchor[],
+  selected: VectorAnchorRef | null,
+): void {
+  for (const anchor of anchors) {
+    const screen = toScreen(anchor.point);
+
+    for (const handle of [anchor.hIn, anchor.hOut]) {
+      if (!handle) {
+        continue;
+      }
+
+      const handleScreen = toScreen(handle);
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.strokeStyle = 'rgba(122,168,255,0.8)';
+      context.beginPath();
+      context.moveTo(screen.x, screen.y);
+      context.lineTo(handleScreen.x, handleScreen.y);
+      context.stroke();
+      context.fillStyle = '#7aa8ff';
+      context.beginPath();
+      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  for (const anchor of anchors) {
+    const screen = toScreen(anchor.point);
+    const isSelected = sameAnchorRef(anchor.ref, selected);
+    context.fillStyle = isSelected ? '#3b82f6' : '#1f1f22';
+    context.strokeStyle = isSelected ? '#93bbff' : '#5a98ff';
+    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
+    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+  }
+}
+
+export function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
+  return target === 'foreground' ? 'FG' : 'BG';
+}
+
+export function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
+  return source === 'merged' ? 'Merged' : 'Layer';
+}
+
+export function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
+  return sampleSize === 1 ? 'Point' : sampleSize.toString() + 'x' + sampleSize.toString();
+}
+
+export function eraseCoverageForTarget(target: DrawableTarget, documentSelection: Selection | null): Uint8Array {
+  const data = new Float32Array(target.width * target.height);
+
+  for (let y = 0; y < target.height; y += 1) {
+    for (let x = 0; x < target.width; x += 1) {
+      const documentPoint = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
+      data[y * target.width + x] = selectionValue(documentSelection, documentPoint.x, documentPoint.y);
+    }
+  }
+
+  return coverageToTextureBytes(data);
+}
+
+export function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {
+  const displayed = guides.map((guide) => (
+    draft?.guideId === guide.id ? { ...guide, position: draft.position } : guide
+  ));
+
+  if (draft?.guideId === null) {
+    displayed.push({
+      id: CANVAS_GUIDE_DRAFT_ID,
+      orientation: draft.orientation,
+      position: draft.position,
+    });
+  }
+
+  return displayed;
+}
+
+export function guideAccessibleLabel(guide: Guide): string {
+  const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
+  const arrows = guide.orientation === 'vertical' ? 'Left and Right' : 'Up and Down';
+
+  return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels. Use the Move tool to drag it, ' + arrows + ' arrows to nudge, Shift for 10 pixels, or Delete to remove.';
+}
+
+export function RulerOverlay({
+  horizontalTicks,
+  verticalTicks,
+}: {
+  horizontalTicks: RulerTick[];
+  verticalTicks: RulerTick[];
+}) {
+  return (
+    <>
+      <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm">
+        <div className="absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
+        {horizontalTicks.map((tick) => (
+          <div
+            className="absolute bottom-0 w-px bg-border"
+            key={'x-' + tick.value.toString()}
+            style={{ height: tick.major ? 12 : 6, left: tick.position }}
+          />
+        ))}
+        {horizontalTicks.map((tick) => (
+          tick.label ? (
+            <span
+              className="numeric absolute top-1 -translate-x-1/2 text-[10px] text-muted"
+              key={'x-label-' + tick.value.toString()}
+              style={{ left: tick.position }}
+            >
+              {tick.label}
+            </span>
+          ) : null
+        ))}
+      </div>
+      <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
+        {verticalTicks.map((tick) => (
+          <div
+            className="absolute right-0 h-px bg-border"
+            key={'y-' + tick.value.toString()}
+            style={{ top: tick.position - RULER_TOP_HEIGHT, width: tick.major ? 12 : 6 }}
+          />
+        ))}
+        {verticalTicks.map((tick) => (
+          tick.label ? (
+            <span
+              className="numeric absolute right-3 origin-center -translate-y-1/2 -rotate-90 text-[10px] text-muted"
+              key={'y-label-' + tick.value.toString()}
+              style={{ top: tick.position - RULER_TOP_HEIGHT }}
+            >
+              {tick.label}
+            </span>
+          ) : null
+        ))}
+      </div>
+    </>
+  );
+}
+
+const MAX_SELECTION_BOUNDARY_SEGMENTS = 200_000;
+const MAX_SELECTION_BOUNDARY_RASTER_PIXELS = 4_000_000;
+
+export type SelectionBoundary =
+  | { readonly kind: 'path'; readonly path: Path2D }
+  | {
+    readonly canvas: HTMLCanvasElement;
+    readonly drawHeight: number;
+    readonly drawWidth: number;
+    readonly kind: 'raster';
+  };
+
+function rasterSelectionBoundary(
+  selection: Selection,
+  viewport: { zoom: number; panX: number; panY: number },
+  canvasSize: { width: number; height: number },
+  appearance: 'committed' | 'preview',
+): SelectionBoundary {
+  const drawWidth = Math.max(1, Math.ceil(canvasSize.width));
+  const drawHeight = Math.max(1, Math.ceil(canvasSize.height));
+  const rasterScale = Math.min(
+    1,
+    Math.sqrt(MAX_SELECTION_BOUNDARY_RASTER_PIXELS / (drawWidth * drawHeight)),
+  );
+  const width = Math.max(1, Math.ceil(drawWidth * rasterScale));
+  const height = Math.max(1, Math.ceil(drawHeight * rasterScale));
+  const coverage = new Uint8Array(width * height);
+
+  // Collapse the exact mask only to the visible overlay resolution. At zooms
+  // below 100%, a raster pixel represents a document-pixel range and stays on
+  // when any selected source pixel contributes, so sparse/non-contiguous masks
+  // are not replaced by a misleading bounding rectangle.
+  for (let y = 0; y < height; y += 1) {
+    const screenTop = y / rasterScale;
+    const screenBottom = (y + 1) / rasterScale;
+    const minY = Math.max(0, Math.floor((screenTop - viewport.panY) / viewport.zoom));
+    const maxY = Math.min(selection.height - 1, Math.ceil((screenBottom - viewport.panY) / viewport.zoom) - 1);
+    if (maxY < minY) continue;
+
+    for (let x = 0; x < width; x += 1) {
+      const screenLeft = x / rasterScale;
+      const screenRight = (x + 1) / rasterScale;
+      const minX = Math.max(0, Math.floor((screenLeft - viewport.panX) / viewport.zoom));
+      const maxX = Math.min(selection.width - 1, Math.ceil((screenRight - viewport.panX) / viewport.zoom) - 1);
+      if (maxX < minX) continue;
+
+      let selected = false;
+      for (let sourceY = minY; sourceY <= maxY && !selected; sourceY += 1) {
+        const row = sourceY * selection.width;
+        for (let sourceX = minX; sourceX <= maxX; sourceX += 1) {
+          if ((selection.data[row + sourceX] ?? 0) >= 0.5) {
+            selected = true;
+            break;
+          }
+        }
+      }
+      coverage[y * width + x] = selected ? 1 : 0;
+    }
+  }
+
+  const raster = globalThis.document.createElement('canvas');
+  raster.width = width;
+  raster.height = height;
+  const rasterContext = raster.getContext('2d');
+  if (!rasterContext) {
+    return { kind: 'path', path: new Path2D() };
+  }
+
+  const image = rasterContext.createImageData(width, height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (!coverage[index]) continue;
+
+      const boundary = x === 0
+        || y === 0
+        || x === width - 1
+        || y === height - 1
+        || !coverage[index - 1]
+        || !coverage[index + 1]
+        || !coverage[index - width]
+        || !coverage[index + width];
+      if (!boundary) continue;
+
+      const pixel = index * 4;
+      if (appearance === 'preview') {
+        image.data[pixel] = 122;
+        image.data[pixel + 1] = 168;
+        image.data[pixel + 2] = 255;
+        image.data[pixel + 3] = 174;
+      } else {
+        const light = (x + y) % 8 < 4;
+        image.data[pixel] = light ? 255 : 0;
+        image.data[pixel + 1] = light ? 255 : 0;
+        image.data[pixel + 2] = light ? 255 : 0;
+        image.data[pixel + 3] = light ? 242 : 230;
+      }
+    }
+  }
+  rasterContext.putImageData(image, 0, 0);
+
+  return { canvas: raster, drawHeight, drawWidth, kind: 'raster' };
+}
+
+/**
+ * Extracts the selection edge once per mask/viewport change. The animation loop
+ * then only strokes this cached result instead of rescanning every mask pixel
+ * on every frame. Pathological pixel-noise masks switch after a fixed segment
+ * budget to a faithful, visible-resolution raster boundary so a hover preview
+ * cannot create an unbounded Path2D or misrepresent the mask as its bounds.
+ */
+export function selectionBoundary(
+  selection: Selection,
+  viewport: { zoom: number; panX: number; panY: number },
+  canvasSize: { width: number; height: number },
+  appearance: 'committed' | 'preview',
+): SelectionBoundary {
+  const path = new Path2D();
+  const bounds = selection.bounds;
+  if (!bounds) {
+    return { kind: 'path', path };
+  }
+
+  const minX = Math.max(0, bounds.x - 1);
+  const minY = Math.max(0, bounds.y - 1);
+  const maxX = Math.min(selection.width - 1, bounds.x + bounds.w - 1);
+  const maxY = Math.min(selection.height - 1, bounds.y + bounds.h - 1);
+  let segments = 0;
+
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const value = (selection.data[y * selection.width + x] ?? 0) >= 0.5;
+      const right = x + 1 < selection.width ? (selection.data[y * selection.width + x + 1] ?? 0) >= 0.5 : false;
+      const down = y + 1 < selection.height ? (selection.data[(y + 1) * selection.width + x] ?? 0) >= 0.5 : false;
+      const sx = viewport.panX + x * viewport.zoom;
+      const sy = viewport.panY + y * viewport.zoom;
+
+      if (value && x === 0) {
+        path.moveTo(sx, sy);
+        path.lineTo(sx, sy + viewport.zoom);
+        segments += 1;
+      }
+
+      if (value && y === 0) {
+        path.moveTo(sx, sy);
+        path.lineTo(sx + viewport.zoom, sy);
+        segments += 1;
+      }
+
+      if (value !== right) {
+        const px = sx + viewport.zoom;
+        path.moveTo(px, sy);
+        path.lineTo(px, sy + viewport.zoom);
+        segments += 1;
+      }
+
+      if (value !== down) {
+        const py = sy + viewport.zoom;
+        path.moveTo(sx, py);
+        path.lineTo(sx + viewport.zoom, py);
+        segments += 1;
+      }
+
+      if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
+        return rasterSelectionBoundary(selection, viewport, canvasSize, appearance);
+      }
+    }
+  }
+
+  return { kind: 'path', path };
+}
+
+export function drawMarchingAnts(
+  context: CanvasRenderingContext2D,
+  boundary: SelectionBoundary,
+  phase: number,
+  appearance: 'committed' | 'preview' = 'committed',
+): void {
+  if (boundary.kind === 'raster') {
+    context.save();
+    context.imageSmoothingEnabled = false;
+    context.drawImage(boundary.canvas, 0, 0, boundary.drawWidth, boundary.drawHeight);
+    context.restore();
+    return;
+  }
+
+  const drawSegments = (strokeStyle: string, offset: number, dash: readonly [number, number]) => {
+    context.save();
+    context.strokeStyle = strokeStyle;
+    context.lineWidth = 1;
+    context.setLineDash([...dash]);
+    context.lineDashOffset = -phase + offset;
+    context.stroke(boundary.path);
+    context.restore();
+  };
+
+  if (appearance === 'preview') {
+    drawSegments('rgba(14,14,16,0.35)', 0, [3, 5]);
+    drawSegments('rgba(122,168,255,0.68)', 4, [3, 5]);
+  } else {
+    drawSegments('rgba(0,0,0,0.9)', 0, [4, 4]);
+    drawSegments('rgba(255,255,255,0.95)', 4, [4, 4]);
+  }
+}

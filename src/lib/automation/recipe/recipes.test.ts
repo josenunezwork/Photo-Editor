@@ -1,38 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  AUTOMATION_AGENT_COMMAND_EXAMPLES,
-  AUTOMATION_AGENT_CAPABILITIES,
-  AUTOMATION_AGENT_COMMAND_SCHEMA,
-  AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
-  AUTOMATION_LLM_TOOL_MANIFEST,
-  AUTOMATION_PHOTO_ACTIONS,
-  AUTOMATION_RECIPE_SCHEMA,
-  AUTOMATION_VARIANT_QUEUE_SCHEMA,
-  AUTOMATION_VARIABLES_SCHEMA,
-  BUILT_IN_AUTOMATION_RECIPES,
-  automationApiSafeToolName,
-  automationApiToolDefinitions,
-  automationCanonicalToolName,
-  automationRecipeDefaultVariables,
-  automationAgentPlaybookMarkdown,
-  automationDesignerLoopTaskPackCommandJson,
-  automationLlmPrompt,
-  automationRecipeJson,
-  automationRecipeMarkdown,
-  automationRecipeStats,
-  automationRecipeWithUniqueId,
-  bindAutomationRecipeParameters,
-  loadCustomAutomationRecipes,
-  parseAutomationRecipeJson,
-  parseAutomationVariantQueueJson,
-  parseAutomationVariablesJson,
-  persistCustomAutomationRecipes,
-  persistCustomAutomationRecipesChecked,
-  persistCustomAutomationRecipesResult,
-  validateAutomationRecipe,
-} from './recipes';
-import type { AutomationRecipe } from './recipes';
+import { AUTOMATION_AGENT_CAPABILITIES } from './agentCapabilities';
+import { AUTOMATION_AGENT_COMMAND_EXAMPLES, AUTOMATION_AGENT_COMMAND_SCHEMA } from './agentCommandSchema';
+import { automationAgentPlaybookMarkdown } from './agentPlaybook';
+import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackCommandJson } from './designerLoopTaskPacks';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiSafeToolName, automationApiToolDefinitions, automationCanonicalToolName, automationLlmPrompt } from './llmToolManifest';
+import { automationRecipeJson, automationRecipeMarkdown } from './recipeMarkdown';
+import { AUTOMATION_RECIPE_SCHEMA, AUTOMATION_VARIABLES_SCHEMA, AUTOMATION_VARIANT_QUEUE_SCHEMA } from './recipeSchemas';
+import { automationRecipeStats } from './recipeStats';
+import { loadCustomAutomationRecipes, persistCustomAutomationRecipes, persistCustomAutomationRecipesChecked, persistCustomAutomationRecipesResult } from './recipeStorage';
+import { AUTOMATION_PHOTO_ACTIONS } from './recipeTypes';
+import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from './recipeValidation';
+import { automationRecipeDefaultVariables, bindAutomationRecipeParameters, parseAutomationVariablesJson, parseAutomationVariantQueueJson } from './recipeVariables';
+import type { AutomationRecipe } from './recipeTypes';
 import { AUTOMATION_EVENT_COMMANDS } from './bridge';
 
 describe('automation recipes', () => {

@@ -1,0 +1,232 @@
+// @vitest-environment jsdom
+//
+// A structural pin on the whole menu tree.
+//
+// `MenuBar.commandCatalogPin.test.tsx` pins command *ids* and their side-effect
+// class — the automation fingerprint. It deliberately says nothing about what
+// the operator sees: labels, separators, nesting depth, shortcut hints, checked
+// state, and every `disabled` flag can all change with that pin still green.
+//
+// That gap matters because MenuBar builds its entire tree inside one ~1,500-line
+// `useMemo` in a 4,962-line component. Any decomposition of that memo — moving
+// menu construction into a pure module, splitting it per menu, changing what it
+// closes over — is exactly the kind of refactor that silently drops a separator
+// or flips a `disabled` predicate. This test renders the real component across
+// four surfaces and pins the resulting tree, so such a refactor has to prove
+// itself rather than be trusted.
+//
+// Regenerate deliberately, and read the diff, with:
+//   UPDATE_MENU_TREE_PIN=1 npx vitest run src/ui/layout/MenuBar.menuTreePin.test.tsx
+import { cleanup, render } from '@testing-library/react';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+interface CapturedItem {
+  label: string;
+  children?: CapturedItem[];
+  checked?: boolean;
+  commandId?: string;
+  disabled?: boolean;
+  disabledReason?: string;
+  humanOnly?: boolean;
+  opensDialog?: boolean;
+  shortcut?: string;
+  sideEffect?: string;
+}
+
+interface CapturedMenu {
+  label: string;
+  items: CapturedItem[];
+}
+
+const captured: CapturedMenu[] = [];
+
+/**
+ * Radix only mounts dropdown items while the menu is open, so the tree is read
+ * from the `items` model handed to the primitive rather than from the DOM. The
+ * trigger's text is the menu's name.
+ */
+function TestDropdown({ items, trigger }: { items: CapturedItem[]; trigger: React.ReactNode }) {
+  const label = triggerLabel(trigger);
+
+  captured.push({ items, label });
+
+  return <div data-menu={label} />;
+}
+
+function triggerLabel(trigger: React.ReactNode): string {
+  const node = trigger as { props?: { children?: unknown } } | null;
+  const children = node?.props?.children;
+
+  return typeof children === 'string' ? children : '(unnamed)';
+}
+
+vi.mock('@/ui/primitives', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+  ConfirmDialog: () => null,
+  Dialog: () => null,
+  DialogButtons: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Dropdown: TestDropdown,
+  Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
+vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
+  useEditorCommandRegistry: () => ({
+    clearCommands: vi.fn(),
+    getCommands: () => [],
+    getSnapshot: () => ({ commands: [], state: 'unpopulated', surfaceScope: null }),
+    registerCommands: vi.fn(() => ({ release: vi.fn() })),
+  }),
+}));
+vi.mock('@/ui/layout/CommandPalette', () => ({ CommandPalette: () => null }));
+vi.mock('@/ui/hosted/HostedAccessGate', () => ({ HostedAccountButton: () => null }));
+vi.mock('@/ui/canvas/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BAR_PORTAL_ID: 'test-contextual-actions', ContextualActionBar: () => null }));
+vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
+vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
+vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
+vi.mock('@/ui/dialogs/DuplicateLayerDialog', () => ({ DuplicateLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/RenameLayerDialog', () => ({ RenameLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/TextLayerDialog', () => ({ TextLayerDialog: () => null }));
+vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
+vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
+vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null }));
+vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
+
+import { MenuBar } from './MenuBar';
+import { createDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+
+// jsdom's `import.meta.url` is not a file URL, so the pin is resolved from the repo root.
+const PIN_PATH = resolve(process.cwd(), 'src/ui/layout/MenuBar.menuTreePin.json');
+const REGENERATE_HINT = 'UPDATE_MENU_TREE_PIN=1 npx vitest run src/ui/layout/MenuBar.menuTreePin.test.tsx';
+
+/**
+ * Only the fields an operator can perceive or a command can be keyed by. Order
+ * is preserved exactly — separators included, because a lost `-` silently
+ * reflows a menu into different visual groups.
+ */
+function serializeItems(items: readonly CapturedItem[]): unknown[] {
+  return items.map((item) => {
+    const row: Record<string, unknown> = { label: item.label };
+
+    if (item.shortcut !== undefined) row.shortcut = item.shortcut;
+    if (item.checked !== undefined) row.checked = item.checked;
+    if (item.disabled !== undefined) row.disabled = item.disabled;
+    if (item.disabledReason !== undefined) row.disabledReason = item.disabledReason;
+    if (item.commandId !== undefined) row.commandId = item.commandId;
+    if (item.sideEffect !== undefined) row.sideEffect = item.sideEffect;
+    if (item.opensDialog !== undefined) row.opensDialog = item.opensDialog;
+    if (item.humanOnly !== undefined) row.humanOnly = item.humanOnly;
+    if (item.children !== undefined) row.children = serializeItems(item.children);
+
+    return row;
+  });
+}
+
+interface Surface {
+  name: string;
+  apply: () => void;
+}
+
+/**
+ * Four surfaces, chosen because each one flips a different family of branches:
+ * the Essentials/Pro split changes which menus and panel labels exist, and
+ * having a document decides most `disabled` predicates in the tree.
+ */
+const SURFACES: readonly Surface[] = [
+  {
+    name: 'essentials-no-document',
+    apply: () => useEditorStore.setState({ document: null, experienceMode: 'essentials', hubOpen: false, showPanels: true }),
+  },
+  {
+    name: 'pro-no-document',
+    apply: () => useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: false, showPanels: true }),
+  },
+  {
+    name: 'pro-with-document',
+    apply: () => useEditorStore.setState({ document: createDocument({ height: 48, name: 'Pin', width: 64 }), experienceMode: 'pro', hubOpen: false, showPanels: true }),
+  },
+  {
+    name: 'hub-open',
+    apply: () => useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: true, showPanels: true }),
+  },
+];
+
+function captureSurface(surface: Surface): Record<string, unknown> {
+  surface.apply();
+  captured.length = 0;
+  render(<MenuBar />);
+  cleanup();
+
+  // A surface renders each menu once; a re-render would append duplicates, so
+  // the last occurrence of each label is the settled tree.
+  const byLabel = new Map<string, CapturedMenu>();
+
+  for (const menu of captured) {
+    byLabel.set(menu.label, menu);
+  }
+
+  return {
+    menus: [...byLabel.values()].map((menu) => ({ items: serializeItems(menu.items), label: menu.label })),
+    surface: surface.name,
+  };
+}
+
+function captureAll(): unknown {
+  return SURFACES.map(captureSurface);
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('MenuBar menu tree', () => {
+  it('matches the pinned tree across every surface', () => {
+    const live = captureAll();
+    const serialized = JSON.stringify(live, null, 2) + '\n';
+
+    if (process.env.UPDATE_MENU_TREE_PIN === '1') {
+      writeFileSync(PIN_PATH, serialized);
+      expect(true).toBe(true);
+
+      return;
+    }
+
+    let pinned: string;
+
+    try {
+      pinned = readFileSync(PIN_PATH, 'utf8');
+    } catch {
+      throw new Error('No menu-tree pin exists yet. Create it with:\n  ' + REGENERATE_HINT);
+    }
+
+    expect(
+      serialized,
+      'The rendered menu tree no longer matches MenuBar.menuTreePin.json.\n\n'
+      + 'This pin covers what the operator sees — labels, separators, nesting, shortcut\n'
+      + 'hints, checked state, and every disabled flag and reason — none of which the\n'
+      + 'command-catalog pin can see. A decomposition of the menus useMemo should leave\n'
+      + 'it byte-identical.\n\n'
+      + 'If the change is intended, regenerate and read the diff:\n  ' + REGENERATE_HINT,
+    ).toBe(pinned);
+  });
+
+  it('pins a tree substantial enough to be worth pinning', () => {
+    const live = captureAll() as Array<{ menus: Array<{ items: unknown[] }> }>;
+
+    const countRows = (items: unknown[]): number => items.reduce<number>((total, item) => {
+      const children = (item as { children?: unknown[] }).children;
+
+      return total + 1 + (children ? countRows(children) : 0);
+    }, 0);
+
+    const rows = live.reduce((total, surface) => total + surface.menus.reduce((sum, menu) => sum + countRows(menu.items), 0), 0);
+
+    // Guards against the capture silently going empty — a broken mock or a
+    // renamed prop would otherwise "pass" by pinning nothing.
+    expect(rows).toBeGreaterThan(400);
+    expect(live.length).toBe(SURFACES.length);
+  });
+});

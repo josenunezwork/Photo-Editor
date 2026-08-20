@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HistoryRecipeRecorderDialog } from './HistoryRecipeRecorderDialog';
 import { bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { createBlankDocument } from '@/model/Document';
-import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipes';
+import { loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
 import type { Command } from '@/state/history';
 import { TooltipProvider } from '@/ui/primitives';
 

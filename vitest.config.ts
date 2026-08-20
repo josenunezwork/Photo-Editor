@@ -76,11 +76,44 @@ export default defineConfig({
         // Initial measured UI coverage is 17.41 statements/lines, 73.78
         // branches, and 43.38 functions. The conservative floor starts a
         // ratchet without pretending the pre-existing UI suite is core-level.
+        //
+        // Kept as the aggregate backstop, but it is no longer the only UI gate.
+        // See the two globs below for why.
         'src/ui/**': {
           statements: 15,
           branches: 70,
           functions: 40,
           lines: 15,
+        },
+        // The aggregate above was hiding a real gap, because more than half of
+        // `src/ui` is one subsystem. Measured 2026-08-19 (IMP55):
+        //
+        //   src/ui/**  (261 files)   46.15 stmts  78.48 br  55.55 fn
+        //   src/ui/automation/**     60.81        78.32     70.92   (115 files)
+        //   everything else          34.24        78.74     42.60   (146 files)
+        //
+        // Automation is 51.8% of `src/ui` by line count and nearly twice as well
+        // covered as the editor's own UI, so the combined figure is carried by
+        // it: the canvas, panels, layout, dialogs and hub could fall from 34%
+        // to the 15% floor and the single aggregate would still be green. Two
+        // globs, each at its own measured floor rounded DOWN, keep one
+        // subsystem's coverage from paying for another's.
+        //
+        // Neither floor is lower than the aggregate it splits.
+        'src/ui/automation/**': {
+          statements: 60,
+          branches: 78,
+          functions: 70,
+          lines: 60,
+        },
+        // `!(automation)` rather than a hand-listed directory set: a new
+        // `src/ui/<thing>/` must be gated the day it appears, not the day
+        // someone remembers to add it here.
+        'src/ui/!(automation)/**': {
+          statements: 34,
+          branches: 78,
+          functions: 42,
+          lines: 34,
         },
         // TODO(owner): set measured floors after the next coverage run.
         // These three globs are reported but ungated on purpose: no coverage

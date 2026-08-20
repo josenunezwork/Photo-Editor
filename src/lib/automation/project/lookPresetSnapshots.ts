@@ -2,7 +2,7 @@ import { getOpDefinition, hasOp, opUsesSeed, type OpDefinition, type ParamSpec }
 import type { OpPreset } from '@/engine/ops/presets';
 import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, GradientRamp, LevelsMap } from '@/model/AdjustmentNode';
 
-import type { AutomationRecipe } from '../recipe/recipes';
+import type { AutomationRecipe } from '../recipe/recipeTypes';
 import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
 
 export const LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION = 2 as const;

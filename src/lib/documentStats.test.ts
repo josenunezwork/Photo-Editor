@@ -15,16 +15,19 @@ import { createLayerStyle, type Layer } from '@/model/Layer';
 import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Selection } from '@/model/Selection';
+import { estimateDocumentRetainedBytes } from '@/lib/documentTabs';
 import type { HistoryState } from '@/state/history';
 
 const RGBA16F_BYTES_PER_PIXEL = 8;
 const MASK_BYTES_PER_PIXEL = 1;
+/** A selection mask is a CPU `Float32Array`, not the R8 texture a layer mask is. */
+const SELECTION_BYTES_PER_PIXEL = 4;
 
 function makeDoc(layers: Layer[]): Document {
   return createDocument({ name: 'Test', width: 100, height: 100, layers });
 }
 
-/** A Selection is normally backed by a Float32Array, but the estimator only reads width/height. */
+/** Backed by a real Float32Array: the estimator reads `data.byteLength`, not width * height. */
 function fakeSelection(width: number, height: number): Selection {
   return {
     id: 'sel-test',
@@ -117,16 +120,29 @@ describe('estimateDocumentMemoryBytes', () => {
     expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBe(expected);
   });
 
-  it('adds selection mask bytes (width * height * 1)', () => {
+  it('counts a selection at its real Float32Array size, not one byte per pixel', () => {
     const layer = makeRasterLayer({ name: 'L' });
     const doc = { ...makeDoc([layer]), selection: fakeSelection(5, 4) };
-    const expected = 10 * 10 * RGBA16F_BYTES_PER_PIXEL + 5 * 4 * MASK_BYTES_PER_PIXEL;
+    const expected = 10 * 10 * RGBA16F_BYTES_PER_PIXEL + 5 * 4 * SELECTION_BYTES_PER_PIXEL;
     expect(estimateDocumentMemoryBytes(doc)).toBe(expected);
+    // The figure this replaced. A selection is the one mask the CPU owns
+    // outright, so counting it like an R8 layer mask under-read it 4x.
+    expect(estimateDocumentMemoryBytes(doc)).not.toBe(10 * 10 * RGBA16F_BYTES_PER_PIXEL + 5 * 4 * MASK_BYTES_PER_PIXEL);
+  });
+
+  it('agrees with documentTabs on what a selection costs', () => {
+    // `estimateDocumentRetainedBytes` already read `selection.data.byteLength`;
+    // this estimator was the one counting it like an R8 layer mask, so the two
+    // figures the app showed for the same document disagreed by 4x. Pin the
+    // agreement rather than leaving it to two independent constants again.
+    const doc = { ...makeDoc([]), selection: fakeSelection(9, 6) };
+
+    expect(estimateDocumentMemoryBytes(doc)).toBe(estimateDocumentRetainedBytes(doc));
   });
 
   it('counts only the selection when there are no layers', () => {
     const doc = { ...makeDoc([]), selection: fakeSelection(7, 7) };
-    expect(estimateDocumentMemoryBytes(doc)).toBe(7 * 7 * MASK_BYTES_PER_PIXEL);
+    expect(estimateDocumentMemoryBytes(doc)).toBe(7 * 7 * SELECTION_BYTES_PER_PIXEL);
   });
 
   it('adds history.estimatedMemoryBytes on top of document bytes', () => {
@@ -149,7 +165,7 @@ describe('estimateDocumentMemoryBytes', () => {
     const expected =
       10 * 10 * RGBA16F_BYTES_PER_PIXEL + // raster pixels
       10 * 10 * MASK_BYTES_PER_PIXEL + // raster mask
-      2 * 2 * MASK_BYTES_PER_PIXEL + // selection
+      2 * 2 * SELECTION_BYTES_PER_PIXEL + // selection
       999; // history
     expect(estimateDocumentMemoryBytes(doc, fakeHistory(999))).toBe(expected);
   });

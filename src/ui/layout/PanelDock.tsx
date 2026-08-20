@@ -20,6 +20,7 @@ import {
   type ReactNode,
 } from "react";
 
+import type { Document } from "@/model/Document";
 import { useEditorStore } from "@/state/editorStore";
 import { useLibraryStore } from "@/state/libraryStore";
 import { historyMemoryUsageMeta } from "@/lib/historySummary";
@@ -148,16 +149,78 @@ const PRO_DOCK_STACK_FLOOR_PX =
 const PRO_DOCK_INSPECTOR_RESERVE_PX = 240;
 const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px))`;
 
+// `document.layers` is the flat, all-depths array, so this is the same lookup the badge
+// input has always used. It lives at module scope because each of the four active-layer
+// badge scalars is its own primitive selector, and a selector may not close over render
+// state.
+function activeLayerOf(document: Document | null) {
+  return (
+    document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null
+  );
+}
+
 export function PanelDock() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
-  const document = useEditorStore((state) => state.document);
-  const history = useEditorStore((state) => state.history);
-  const historyThumbnailCache = useEditorStore((state) => state.historyThumbnailCache);
+  // The dock renders badges out of a handful of scalars, so it subscribes to those
+  // scalars and nothing else. Subscribing to whole `document` / `history` / `viewport` /
+  // `canvasSize` objects re-rendered the dock on every stroke and every pan tick, and a
+  // dock render is a render of all eight panel bodies. Each selector below MUST return a
+  // primitive: a fresh object or array fails Zustand's Object.is on every store publish
+  // and makes the waste worse than the whole-object subscription it replaced.
+  const hasDocument = useEditorStore((state) => state.document !== null);
+  const layerCount = useEditorStore((state) => state.document?.layers.length ?? 0);
+  const visibleLayerCount = useEditorStore((state) =>
+    state.document
+      ? state.document.layers.reduce(
+          (count, layer) => (layer.visible ? count + 1 : count),
+          0,
+        )
+      : 0,
+  );
+  const activeLayerKind = useEditorStore(
+    (state): PanelDockBadgeInput["activeLayerKind"] => {
+      const activeLayer = activeLayerOf(state.document);
+      return activeLayer?.text ? "text" : (activeLayer?.type ?? null);
+    },
+  );
+  const activeLayerName = useEditorStore(
+    (state) => activeLayerOf(state.document)?.name ?? null,
+  );
+  const activeLayerEffectCount = useEditorStore(
+    (state) => activeLayerOf(state.document)?.effects.length ?? 0,
+  );
+  const activeLayerStyleCount = useEditorStore(
+    (state) => activeLayerOf(state.document)?.styles.length ?? 0,
+  );
+  const historyUndoCount = useEditorStore(
+    (state) => state.history.undoStack.length,
+  );
+  const historyRedoCount = useEditorStore(
+    (state) => state.history.redoStack.length,
+  );
+  const historyMemoryPercentLabel = useEditorStore(
+    (state) =>
+      historyMemoryUsageMeta(
+        state.history,
+        state.historyThumbnailCache.memoryBytes,
+      ).percentLabel,
+  );
+  // The thumbnail cache is mutated in place, so its own identity never changes; the
+  // version counter is what publishes a redraw. Kept as a bare subscription.
   useEditorStore((state) => state.historyThumbnailVersion);
-  const canvasSize = useEditorStore((state) => state.canvasSize);
-  const viewport = useEditorStore((state) => state.viewport);
-  const savedColors = useEditorStore((state) => state.savedColors);
-  const recentColors = useEditorStore((state) => state.recentColors);
+  const navigatorCoverageLabel = useEditorStore((state) =>
+    state.document
+      ? navigatorViewSummary(
+          state.document.width,
+          state.document.height,
+          state.canvasSize.width,
+          state.canvasSize.height,
+          state.viewport,
+        ).coverageLabel
+      : null,
+  );
+  const savedColorCount = useEditorStore((state) => state.savedColors.length);
+  const recentColorCount = useEditorStore((state) => state.recentColors.length);
   const activeEssentialPanel = useEditorStore(
     (state) => state.activeEssentialPanel,
   );
@@ -182,42 +245,24 @@ export function PanelDock() {
     startPercent: number;
     startY: number;
   } | null>(null);
-  const activeLayer =
-    document?.layers.find((layer) => layer.id === document.activeLayerId) ??
-    null;
-  const visibleLayerCount =
-    document?.layers.filter((layer) => layer.visible).length ?? 0;
-  const hiddenLayerCount = document
-    ? document.layers.length - visibleLayerCount
-    : 0;
-  const historyMemoryPercentLabel =
-    historyMemoryUsageMeta(history, historyThumbnailCache.memoryBytes).percentLabel;
-  const navigatorCoverageLabel = document
-    ? navigatorViewSummary(
-        document.width,
-        document.height,
-        canvasSize.width,
-        canvasSize.height,
-        viewport,
-      ).coverageLabel
-    : null;
+  const hiddenLayerCount = hasDocument ? layerCount - visibleLayerCount : 0;
   const channelView = useEditorStore((state) => state.channelView);
   const channelTarget = useEditorStore((state) => state.channelTarget);
   const badgeInput: PanelDockBadgeInput = {
-    activeLayerKind: activeLayer?.text ? "text" : (activeLayer?.type ?? null),
-    activeLayerName: activeLayer?.name ?? null,
+    activeLayerKind,
+    activeLayerName,
     channelSummaryLabel: channelBadgeLabel(channelView, channelTarget),
-    effectCount: activeLayer?.effects.length ?? 0,
-    hasDocument: document !== null,
+    effectCount: activeLayerEffectCount,
+    hasDocument,
     hiddenLayerCount,
     historyMemoryPercentLabel,
-    historyRedoCount: history.redoStack.length,
-    historyUndoCount: history.undoStack.length,
-    layerCount: document?.layers.length ?? 0,
+    historyRedoCount,
+    historyUndoCount,
+    layerCount,
     navigatorCoverageLabel,
-    recentColorCount: recentColors.length,
-    savedColorCount: savedColors.length,
-    styleCount: activeLayer?.styles.length ?? 0,
+    recentColorCount,
+    savedColorCount,
+    styleCount: activeLayerStyleCount,
     visibleLayerCount,
   };
   const setAutomationPanelCollapsed = (collapsed: boolean) => {

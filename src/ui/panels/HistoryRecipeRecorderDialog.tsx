@@ -5,12 +5,9 @@ import {
   historyRecipeStepLabel,
   mintHistoryRecipeV1,
 } from '@/lib/automation/recipe/historyRecipeRecorder';
-import {
-  BUILT_IN_AUTOMATION_RECIPES,
-  automationRecipeWithUniqueId,
-  loadCustomAutomationRecipes,
-  persistCustomAutomationRecipesResult,
-} from '@/lib/automation/recipe/recipes';
+import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
+import { loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
+import { automationRecipeWithUniqueId } from '@/lib/automation/recipe/recipeValidation';
 import type { Command } from '@/state/history';
 import { Dialog } from '@/ui/primitives';
 

@@ -6,33 +6,12 @@ import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop
 
 export type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 
-export type ToolId =
-  | 'move'
-  | 'transform'
-  | 'marquee'
-  | 'lasso'
-  | 'magneticLasso'
-  | 'wand'
-  | 'crop'
-  | 'brush'
-  | 'pencil'
-  | 'eraser'
-  | 'bucket'
-  | 'gradient'
-  | 'clone'
-  | 'heal'
-  | 'dodgeBurn'
-  | 'sponge'
-  | 'blurSharpen'
-  | 'smudge'
-  | 'liquify'
-  | 'text'
-  | 'pen'
-  | 'directSelect'
-  | 'shape'
-  | 'picker'
-  | 'zoom'
-  | 'hand';
+/**
+ * Re-exported from the tool registry, which is the single source of truth for every per-tool fact.
+ * Kept here so the ~16 existing `import type { ToolId } from '@/model/EditorValueTypes'` sites and
+ * the `ToolOptionsState` shape below stay together.
+ */
+export type { ToolId } from '@/model/toolRegistry';
 
 export interface Viewport {
   zoom: number;

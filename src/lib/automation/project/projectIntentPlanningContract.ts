@@ -9,13 +9,9 @@ import {
   type ProjectIntentProjectV1,
   type ProjectIntentTargetV1,
 } from './projectIntentPlan';
-import {
-  AUTOMATION_LLM_TOOL_MANIFEST,
-  AUTOMATION_PHOTO_ACTIONS,
-  automationRecipeMintedStepIngestionErrors,
-  validateAutomationRecipe,
-  type AutomationRecipe,
-} from '../recipe/recipes';
+import { AUTOMATION_LLM_TOOL_MANIFEST } from '../recipe/llmToolManifest';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '../recipe/recipeTypes';
+import { automationRecipeMintedStepIngestionErrors, validateAutomationRecipe } from '../recipe/recipeValidation';
 import {
   PROJECT_INTENT_ONE_OFF_TOOL_NAMES,
   PROJECT_INTENT_PROVIDER_DTO_SCHEMA,

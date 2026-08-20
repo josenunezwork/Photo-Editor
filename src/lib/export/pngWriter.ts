@@ -1,0 +1,201 @@
+import { zlibSync } from 'fflate';
+
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+
+/**
+ * An exact 8-bit RGBA PNG writer.
+ *
+ * ## Why this exists rather than reusing the canvas encoder
+ *
+ * `encodePixelsToBlob(..., { format: 'png' })` encodes by way of
+ * `putImageData` into a 2D canvas and then `convertToBlob`. A 2D canvas backing
+ * store is **premultiplied 8-bit**, so straight-alpha RGB is multiplied by
+ * alpha on the way in, rounded, and divided back out on the way to the encoder.
+ * The error is bounded by roughly `255 / (2a)`: one code value at alpha 128,
+ * four at alpha 32, sixteen at alpha 8, and total colour destruction below
+ * that — measured in Chromium, `(200, 100, 37, 1)` comes back out of the PNG as
+ * `(255, 0, 0, 1)`.
+ *
+ * That is tolerable for a flattened export, where the viewer sees the composite
+ * anyway. It is not tolerable for a project file, whose whole purpose is to
+ * hand back the exact layer the editor had: soft brush edges, feathered masks
+ * and anti-aliased text edges all live in the low-alpha band where the loss is
+ * largest, and a save/open cycle bakes it in.
+ *
+ * Nothing here touches a canvas, so the bytes written are the bytes handed in.
+ *
+ * ## Scope
+ *
+ * Colour type 6 (truecolour with alpha), bit depth 8, no interlacing — exactly
+ * the profile both project writers already emit and both readers already
+ * accept. It is deliberately not a general PNG library: no palettes, no 16-bit,
+ * no ancillary chunks. `finalizeBrowserExport` remains the place metadata and
+ * pixel density are attached.
+ */
+
+const SIGNATURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const BYTES_PER_PIXEL = 4;
+const COLOR_TYPE_RGBA = 6;
+const BIT_DEPTH_8 = 8;
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+
+  for (let index = 0; index < 256; index += 1) {
+    let value = index;
+
+    for (let bit = 0; bit < 8; bit += 1) {
+      value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    }
+
+    table[index] = value >>> 0;
+  }
+
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+
+  for (let index = 0; index < bytes.length; index += 1) {
+    crc = (CRC_TABLE[(crc ^ (bytes[index] ?? 0)) & 0xff] ?? 0) ^ (crc >>> 8);
+  }
+
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function chunk(type: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(data.length + 12);
+  const view = new DataView(out.buffer);
+
+  view.setUint32(0, data.length, false);
+
+  for (let index = 0; index < 4; index += 1) {
+    out[4 + index] = type.charCodeAt(index);
+  }
+
+  out.set(data, 8);
+  view.setUint32(data.length + 8, crc32(out.subarray(4, data.length + 8)), false);
+
+  return out;
+}
+
+/** PNG's Paeth predictor (RFC 2083 §6.6), on the three already-reconstructed neighbours. */
+function paeth(left: number, up: number, upLeft: number): number {
+  const estimate = left + up - upLeft;
+  const dLeft = Math.abs(estimate - left);
+  const dUp = Math.abs(estimate - up);
+  const dUpLeft = Math.abs(estimate - upLeft);
+
+  if (dLeft <= dUp && dLeft <= dUpLeft) {
+    return left;
+  }
+
+  return dUp <= dUpLeft ? up : upLeft;
+}
+
+/**
+ * Per-scanline adaptive filtering with libpng's minimum-sum-of-absolute-values
+ * heuristic. Filtering does not change the decoded pixels — it only feeds
+ * deflate a more compressible stream — but skipping it would roughly double a
+ * project archive, and archives store these entries uncompressed.
+ */
+function filterScanlines(pixels: Uint8Array, width: number, height: number): Uint8Array {
+  const stride = width * BYTES_PER_PIXEL;
+  const out = new Uint8Array((stride + 1) * height);
+  const candidate = new Uint8Array(stride);
+  let outOffset = 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * stride;
+    const previous = row - stride;
+    let bestFilter = 0;
+    let bestScore = Number.POSITIVE_INFINITY;
+    let bestBytes = new Uint8Array(0);
+
+    for (let filter = 0; filter <= 4; filter += 1) {
+      let score = 0;
+
+      for (let index = 0; index < stride; index += 1) {
+        const raw = pixels[row + index] ?? 0;
+        const left = index >= BYTES_PER_PIXEL ? pixels[row + index - BYTES_PER_PIXEL] ?? 0 : 0;
+        const up = y > 0 ? pixels[previous + index] ?? 0 : 0;
+        const upLeft = y > 0 && index >= BYTES_PER_PIXEL ? pixels[previous + index - BYTES_PER_PIXEL] ?? 0 : 0;
+        let value: number;
+
+        if (filter === 0) value = raw;
+        else if (filter === 1) value = raw - left;
+        else if (filter === 2) value = raw - up;
+        else if (filter === 3) value = raw - ((left + up) >> 1);
+        else value = raw - paeth(left, up, upLeft);
+
+        const byte = value & 0xff;
+
+        candidate[index] = byte;
+        // Signed magnitude: the heuristic scores how close the residual is to zero.
+        score += byte < 128 ? byte : 256 - byte;
+      }
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestFilter = filter;
+        bestBytes = candidate.slice(0);
+      }
+    }
+
+    out[outOffset] = bestFilter;
+    outOffset += 1;
+    out.set(bestBytes, outOffset);
+    outOffset += stride;
+  }
+
+  return out;
+}
+
+/** Structurally identical to `PixelBuffer`, declared here so the encoder and the writer do not import each other. */
+export interface Rgba8Pixels {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export interface PngWriterOptions {
+  /** fflate deflate level, 0-9. Defaults to 6, matching the project ZIP writer. */
+  level?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+}
+
+/**
+ * Encodes straight-alpha RGBA8 pixels to PNG bytes with no colour conversion,
+ * no premultiplication, and no canvas anywhere on the path.
+ */
+export function encodeRgba8Png(pixels: Rgba8Pixels, options: PngWriterOptions = {}): Uint8Array {
+  const expectedLength = checkedRgba8BufferByteLength(pixels.width, pixels.height, 'PNG image');
+
+  if (pixels.data.byteLength !== expectedLength) {
+    throw new Error('Pixel buffer size does not match PNG image dimensions.');
+  }
+
+  const header = new Uint8Array(13);
+  const headerView = new DataView(header.buffer);
+
+  headerView.setUint32(0, pixels.width, false);
+  headerView.setUint32(4, pixels.height, false);
+  header[8] = BIT_DEPTH_8;
+  header[9] = COLOR_TYPE_RGBA;
+  header[10] = 0; // deflate
+  header[11] = 0; // adaptive filtering
+  header[12] = 0; // no interlace
+
+  const ihdr = chunk('IHDR', header);
+  const idat = chunk('IDAT', zlibSync(filterScanlines(pixels.data, pixels.width, pixels.height), { level: options.level ?? 6 }));
+  const iend = chunk('IEND', new Uint8Array(0));
+  const out = new Uint8Array(SIGNATURE.length + ihdr.length + idat.length + iend.length);
+  let offset = 0;
+
+  for (const part of [SIGNATURE, ihdr, idat, iend]) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+
+  return out;
+}

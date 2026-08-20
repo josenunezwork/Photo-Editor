@@ -156,20 +156,26 @@ describe('MenuBar memoization dependency audit', () => {
 
   it('finds a dependency that is deliberately removed', () => {
     // Proves the audit fails closed rather than passing on an empty scan.
+    //
+    // The canary is `hasDocument`: a scalar the menu body reads throughout. It
+    // used to be `document` itself, until that whole object stopped being a
+    // dependency — the tree only ever needed `document.guides.length`, and
+    // depending on the object rebuilt every menu on every pixel edit.
+    const CANARY = 'hasDocument';
     const memo = readMemo('  const menusWithDisabledReasons = useMemo(() => {');
 
     expect(memo.deps.size).toBeGreaterThan(100);
-    expect(memo.deps.has('document')).toBe(true);
+    expect(memo.deps.has(CANARY)).toBe(true);
 
     const bindings = componentBindingsBefore(memo.bodyStart);
     const referenced = identifiersIn(stripLiterals(LINES.slice(memo.bodyStart - 1, memo.bodyEnd).join('\n')));
-    const withoutDocument = new Set(memo.deps);
-    withoutDocument.delete('document');
+    const withoutCanary = new Set(memo.deps);
+    withoutCanary.delete(CANARY);
 
     const wouldMiss = [...referenced].filter(
-      (name) => bindings.has(name) && !memo.local.has(name) && !withoutDocument.has(name),
+      (name) => bindings.has(name) && !memo.local.has(name) && !withoutCanary.has(name),
     );
 
-    expect(wouldMiss).toEqual(['document']);
+    expect(wouldMiss).toEqual([CANARY]);
   });
 });

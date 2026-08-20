@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 import { clsx } from 'clsx';
 import { Eye, EyeOff } from 'lucide-react';
 
@@ -15,7 +17,7 @@ import { Tooltip } from '@/ui/primitives';
  * result. Spot channels and stored alpha channels are out of scope — Save/Load Selection already
  * covers stored selections.
  */
-export function ChannelsPanel() {
+function ChannelsPanelBody() {
   const channelView = useEditorStore((state) => state.channelView);
   const channelTarget = useEditorStore((state) => state.channelTarget);
   const selectChannelRow = useEditorStore((state) => state.selectChannelRow);
@@ -55,6 +57,13 @@ export function ChannelsPanel() {
     </div>
   );
 }
+
+// Memo is safe here for one reason only: the sole call site renders `<ChannelsPanel />`
+// with ZERO props, so the shallow prop compare can never fail and a re-render can only
+// come from this component's own subscriptions — none of which memo intercepts. Do not
+// copy this onto a panel that receives inline arrow-function props: there the compare
+// fails on every parent render and memo is pure overhead.
+export const ChannelsPanel = memo(ChannelsPanelBody);
 
 function ChannelRowItem({
   disabled,

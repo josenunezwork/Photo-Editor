@@ -273,6 +273,33 @@ export default defineConfig(({ command }) => {
             id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')
             || id.endsWith('/src/lib/automation/recipe/historyRecipeRecorder.ts')
           ) return 'history-recipe-recorder';
+          // ONE chunk for the recipe catalog.
+          //
+          // IMP55 split the 3,123-line `recipes.ts` into modules named for what
+          // they hold. Rollup then emitted five extra install-precached chunks
+          // for the same code. Naming them back into one unit takes the build
+          // from 66 chunks to 62 at the same total bytes (1117.13 -> 1117.10 kB
+          // gzip, i.e. the byte cost of the split is NOT per-chunk overhead —
+          // measured, not assumed). It is kept for the request count and because
+          // the catalog really is one first-use unit: a menu action that touches
+          // any of it pulls most of it. The source split is for people; the chunk
+          // boundary is for the network, and they do not have to agree.
+          if (
+            id.includes('/src/lib/automation/recipe/recipeTypes.')
+            || id.includes('/src/lib/automation/recipe/recipeValidation.')
+            || id.includes('/src/lib/automation/recipe/recipeStats.')
+            || id.includes('/src/lib/automation/recipe/recipeMarkdown.')
+            || id.includes('/src/lib/automation/recipe/recipeVariables.')
+            || id.includes('/src/lib/automation/recipe/recipeStorage.')
+            || id.includes('/src/lib/automation/recipe/recipeSchemas.')
+            || id.includes('/src/lib/automation/recipe/builtInRecipes.')
+            || id.includes('/src/lib/automation/recipe/agentCommandSchema.')
+            || id.includes('/src/lib/automation/recipe/agentCapabilities.')
+            || id.includes('/src/lib/automation/recipe/agentPlaybook.')
+            || id.includes('/src/lib/automation/recipe/designerLoopTaskPacks.')
+            || id.includes('/src/lib/automation/recipe/llmToolManifest.')
+            || id.includes('/src/lib/automation/recipe/recipes.ts')
+          ) return 'recipe-catalog';
           // A LUT asset can be restored and rendered entirely by the regular
           // offline engine. Only parsing a newly person-selected `.cube` file
           // is optional, so this exact module gets a stable first-use root.

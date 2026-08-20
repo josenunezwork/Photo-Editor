@@ -1,7 +1,8 @@
 # Build Plan & Milestones
 
-Implementation by **Codex (gpt-5.5)**; planning/research/review by **Claude**.
-Each milestone is handed to Codex as a self-contained spec, then verified before the next.
+Planning, implementation, and review by **Claude** (working agreement of 2026-08-11, recorded in
+`CLAUDE.md`; it supersedes the earlier "Claude plans, Codex implements" split).
+Each milestone is still written as a self-contained spec in `.codex/` first, then verified before the next.
 
 Status legend: ⬜ todo · 🔵 in progress · ✅ done · ⚠️ needs rework
 
@@ -8593,3 +8594,337 @@ PSD but kept as defence, and is pinned by an existing fixture.
 **The regression test was checked against the old code before being trusted** — and that is what
 corrected the write-up: the first draft claimed pure-K "came out accidentally right". It did not. It
 came out inverted. A regression test that has never failed on the defect proves nothing.
+
+## IMP53 — Single-source tool registry (2026-08-19) ✅
+
+Spec: `.codex/imp53-tool-registry.md`. Not a Photoshop-parity feature — this closes the structural
+debt the codebase audit ranked as the worst thing about the tools layer: adding a tool was a
+documented 14-file shotgun edit, and `021e8f0` (Magnetic Lasso) proved it, touching 14 `src/` files
+of which only three carried behaviour.
+
+Every per-tool *fact* now lives once, in `src/model/toolRegistry.ts`: id, canonical label, status-bar
+label, paint-chip label, shortcut-help copy, shortcut binding, toolbar group, and behavioural family.
+`ToolId` is derived from that array (`EditorValueTypes.ts` re-exports it, so ~16 import sites were
+untouched), and nine consumers now read the registry instead of keeping a copy. Net −214 lines across
+the consumers.
+
+**The duplication was not theoretical. It had already shipped three defects, all fixed here.**
+
+1. **Drift.** `TOOL_LABELS` existed twice — `keymap.ts` and `statusBar.ts` — and disagreed: `bucket`
+   was `'Bucket Fill'` in one and `'Bucket'` in the other. Both compiled, both were exhaustive
+   `Record<ToolId, string>`, and nothing noticed. Resolved by *declaring* the divergence rather than
+   picking a winner: the status bar is width-constrained, so `statusLabel` is a registry field and
+   the bar still reads `Bucket` while menus read `Bucket Fill`.
+2. **Dead code that was still being maintained.** `DEFAULT_TOOL_OPTIONS` existed twice; the
+   `editorStore.ts` copy was never read (`grep -c` = 1, the definition), yet `021e8f0` dutifully
+   added two magnetic-lasso fields to it. Deleted, 81 lines.
+3. **A shortcut that did nothing.** `TOOL_SHORTCUTS.directSelect = 'A'` and the help-dialog row
+   shipped, but `toolForKey()` had no `'a'` branch. Now wired — and verified with a real key event in
+   a browser, not a synthetic dispatch.
+
+**Two decisions worth keeping.**
+
+1. **Type exhaustiveness cannot catch this class of bug, so the guard reads source.**
+   `Record<ToolId, …>` forces a copy to stay *complete*; it never notices the copy *exists* — which
+   is exactly how two `TOOL_LABELS` drifted with every test green. `toolRegistry.contract.test.ts`
+   scans `src/**` for any `Record<ToolId, …>` literal or `new Set<ToolId>([…])` outside the registry,
+   with a one-entry allowlist (`Toolbar.tsx`'s `toolIcons` — icons are React components the model
+   layer must not import) that carries its reason inline. Proven to fail closed by injecting both
+   forms into a real source file: it named the file, line, binding, and the registry field to use.
+2. **The registry reproduces old behaviour rather than tidying it.** `toolForKey` was never uniform:
+   keys with a Shift sibling matched exactly, keys without one fired regardless of Shift, and `clone`
+   alone was `key === 's' && !shiftKey`. That last is now the `exactShift` flag, and Shift+S stays
+   unbound. An equivalence test proved all 26 labels, all 26 shortcut strings, all 52 key/shift
+   dispatch pairs, the six family sets, and the toolbar arrays identical *before* any consumer was
+   rewritten, so the one intended behaviour change stood alone.
+
+**Bundle: boot budget raised 520 → 521 kB, with the measured argument the gate demands.**
+Consolidation *relocates* bytes: the metadata previously shipped twice (editor-core, boot; and
+EditorChrome, lazy) and now ships once, but in boot, because `keymap.ts` needs `toolForKey` at
+startup. Boot 519.62 → 520.05 kB; total shipped JS +0.09 kB with one duplicate copy eliminated.
+Shaving attempts and their numbers are recorded in `scripts/check-bundle-budget.ts`. The identified
+follow-up is logged there too: `KEYBOARD_SHORTCUT_SECTIONS` is ~1 kB of help-dialog copy sitting in
+boot whose only non-test consumer (MenuBar) is lazy — moving it would put boot back *under* the old
+520 fence. It was left out because it restructures the shortcut-help surface, which has nothing to do
+with the tool registry.
+
+**Verified in a browser end to end:** `A` selects Direct Selection; Cmd+A still selects all without
+changing tool; the status bar reads `Bucket (Shift+G)` while the palette reads `Bucket Fill`; a
+second `M` still cycles the marquee shape; Shift+S is still unbound and `S` still selects Clone; the
+shortcut-help Tools section lists all 26 rows in toolbar order. Console clean.
+
+`typecheck`, `build`, `test`, `docs:check` green; the editor-command catalog pin is unchanged.
+
+**Docs:** `docs/ARCHITECTURE.md`'s "When adding a tool" checklist rewritten — step 1 is now one
+registry entry, and steps 2-6 are the irreducible per-tool code. `docs/USER_GUIDE.md` gained the
+missing Direct Selection row.
+
+## IMP54 — God-component decomposition, and what the render-cost claim actually is (2026-08-19) ✅
+
+Spec: `.codex/imp54-god-component-decomposition.md`. Structural debt, not a feature. An audit named
+the three biggest `src/ui` files and claimed MenuBar's whole-`document`/`history` subscriptions made
+every mutation expensive. Two of those claims survived measurement; one did not, and this entry says
+so rather than shipping churn to satisfy it.
+
+**Measured first, in a real browser, before anything was changed.** MenuBar was instrumented with a
+render counter and a synchronous timer around the menu memo:
+
+| scenario | renders | menu-tree rebuilds | ms per rebuild |
+|---|---|---|---|
+| 5 × duplicate layer | 22 | 14 | 0.31 |
+| 8 × select all | 26 | 20 | 0.28 |
+| 5-notch wheel zoom | 16 | 0 | — |
+
+A rebuild costs **a third of a millisecond**. An earlier reading of 62 ms was an artefact of timing
+with `queueMicrotask`, which measures to the end of the whole task; it was re-run synchronously
+before any conclusion was drawn. **The size and churn claims did hold**: CanvasView 8,687 lines /
+137 commits in 2026, MenuBar 4,962 / 117, AgentRunWorkspace 8,911 / 90 — and 77 commits touched two
+or more of them. Zero `React.memo` in all of `src/ui` was exactly true.
+
+**The real hot path is slider drags, not commands.** `withTransientRevision`
+(`editorStore.ts:1224`) returns `{ ...document, revision }` — a new Document object — on **every
+pointermove tick** of an effect or opacity drag, so every whole-`document` subscriber re-renders per
+frame: MenuBar, `PanelDock`, and through it eight unmemoized panel bodies.
+
+**Three decisions worth keeping.**
+
+1. **A pin was built before a single line was moved.** `commandCatalogPin` covers command *ids* and
+   side-effect class — the automation fingerprint — and is blind to everything an operator sees.
+   `MenuBar.menuTreePin.test.tsx` renders the real component across four surfaces and pins **1,230
+   rows**: labels, separators, nesting, shortcuts, checked state, and every `disabled` flag and
+   reason. All four surfaces were verified to genuinely differ, and the pin was proven to fail
+   closed by deleting one `-` separator. The MenuBar extraction then landed with that pin
+   **unchanged and not regenerated**, which is the actual proof it was behaviour-neutral.
+2. **Only the seams where a mistake cannot be silent.** CanvasView lost 915 lines to three
+   module-scope, zero-closure modules (`overlay/overlayPainters.tsx`, `exportRegions.ts`,
+   `snapshotEncode.ts`). Every moved line is byte-identical to HEAD — machine-verified by
+   reconstructing each module from `git show HEAD` at the original ranges — and CanvasView's diff is
+   36 insertions, all of them imports, against 951 deletions. Nothing inside the component body
+   moved, so no effect order, ref identity, or transient `getState()` read could change. MenuBar
+   lost 253 lines the same way (`paletteDisabledReason`, a pure title→reason dispatcher that lived
+   inside the memo for no reason).
+3. **The negatives are recorded, because they are the expensive part to rediscover.** `LayerRow`'s
+   call site passes **sixteen inline arrow functions**, so `memo(LayerRow)` would compare a fresh
+   identity every time and never bail out — it is pure cost until every callback is stabilised.
+   `EffectRow` has the same shape with eleven. And `visiblePanelIds` *looks* like a fresh array in
+   the memo's dep list but `visiblePanelDockPanelIds` returns one of two module-level constants — it
+   was checked before being "fixed".
+
+**Honest scorecard on the memo dependency work.** The 1,551-line memo listed `document` and
+`history` among ~203 dependencies while using exactly three facts from them (`guides.length`, the two
+stack lengths). Those are now scalars and the objects are gone from the array. **Rebuild counts are
+identical before and after** — eight `*Meta` values in the array come from lib helpers returning
+fresh object literals keyed on `document`, so they carry the dependency transitively. It is right
+that a computation of that size no longer claims to depend on a whole document to read one array
+length, but it is hygiene, not a measured win. The one measured win is smaller and separate: the
+size-draft effect now keys on `[documentId, documentWidth, documentHeight]` instead of `[document]`,
+so it stops firing eight `setState`s per frame during a slider drag — and stops resetting a
+half-typed Canvas Size draft under the operator mid-drag.
+
+**Render waste actually removed.** `ColorPanel` and `ChannelsPanel` are the first two `React.memo`
+uses in the repo, chosen because they are rendered with zero props and subscribe to nothing on the
+hot path, so the eliminated work is provably total. `PanelDock` narrowed from six whole-object
+subscriptions to eleven primitive selectors, each verified to return a string/number/boolean so
+`Object.is` does real work. That lane **added 101 net lines and reported it as a negative number**
+rather than manufacturing a line-count win; its `PanelDock.badgeParity.test.tsx` recomputes every
+badge from the original in-render derivations and was falsified before being trusted.
+
+**Not done, deliberately.** CanvasView's *component body* stays intact: commit `8e03623` already took
+this file 10,991 → ~6,100 by extracting hooks, and that extraction **shipped a production
+regression** (PLAN.md:5479-5484) where a lifetime-scoped Proxy froze `DocumentTabStrip` because React
+context propagates by identity; IMP17 then declined further splitting (PLAN.md:6140). What remains
+inside is bound to the WebGL2 lifecycle, two rAF loops whose registration order is load-bearing, and
+the `dirtyRef`/`compositorRef`/`latestRef` triad. **AgentRunWorkspace stays intact for the opposite
+reason** — its view-model extraction already happened: 291 imported symbols from 111 modules, ~10,040
+lines already under `runWorkspace/`, and what is left is an authority spine with 93 refs across 949
+read/write sites, refs read during render on purpose, and observable effect ordering. It is big
+because the surface is big. **The slider-drag path is diagnosed, not fixed** — the two candidate
+fixes are stabilising eight `*Meta` memos across transient revisions, or giving whole-document
+subscribers an equality function that ignores transient ticks, and the second risks freezing the very
+previews the transient revision exists to drive. That wants its own milestone with frame timings.
+
+**Net:** CanvasView 8,687 → 7,772, MenuBar 4,962 → 4,727. 1,168 lines out of the two god-components,
+into four modules that are unit-testable for the first time.
+
+**Verified in a browser end to end:** editor boots and composites; rulers and marching ants — both
+moved painters — draw correctly; dock badges stay reactive (layer count 7 → 8 on duplicate, history
+badge updating); the memoized ColorPanel still swaps foreground/background on `X`; and the extracted
+dispatcher renders "Rasterize Text Layer unavailable · Select an editable text layer first" in the
+palette. Console clean apart from stale HMR transients, confirmed stale by re-fetching the module.
+
+`typecheck`, `build`, `test` (10,606), `docs:check` green; both MenuBar pins unchanged; bundle gate
+green with no constant raised (boot 520.63 kB against the 521 kB fence).
+
+## IMP55 — The audit remainder: budget truth, GPU truth, lossless project pixels, and two structure claims (2026-08-19) ✅
+
+Spec: `.codex/imp55-audit-remainder.md`. Five findings survived the audit that produced IMP53 and
+IMP54: two correctness bugs, one verification hole, and two structural claims about size. They share
+nothing but provenance, so each is its own stage with its own proof. **Every claim was re-verified in
+this repo before any code was written**, and where a claim needed a correction the correction is
+recorded rather than quietly applied.
+
+### A — Selection masks were invisible to the 512 MB undo budget ✅
+
+Verified, and **wider than claimed**. `Selection.data` is a `Float32Array` — 4 bytes per pixel, 96 MB
+on a 6000 × 4000 document — and `applySelection` / `setSelectionDirect` hand `executeCommand` a
+before/after document pair with no `memoryBytes`, so `estimateStackMemory` counted them as zero. The
+second place, not in the finding: `estimateDocumentMemoryBytes` *did* count the live selection, at
+`MASK_BYTES_PER_PIXEL = 1` — right for a layer mask (whose only full-resolution copy is its R8
+texture), **4× under** for the selection, whose authoritative copy is the CPU array. The repo already
+had the right answer twenty lines away: `documentTabs.ts`'s `estimateDocumentRetainedBytes` reads
+`selection.data.byteLength`, so the app was showing two different figures for the same document. The
+agreement is now pinned instead of left to two independent constants.
+
+The accounting rule is the substance. Commands *chain* — `after_i` is the same object as
+`before_{i+1}` — so billing `before`, or billing both, charges the same mask twice on every ordinary
+paint command. The rule that is right in both directions is **bill the mask a command introduces**:
+`after.selection` when it differs from `before.selection`. A selection op pays once; a paint op pays
+nothing; after an undo the command still owns `after` in the redo stack, where history is its only
+owner, so the number stays correct with the stacks reversed. One mask is deliberately unbilled and
+the reason is written down.
+
+It is billed at the **two central push points**, not the fourteen call sites, so a new selection op
+cannot forget to opt in. `selectionMemoryBilling.contract.test.ts` fails closed on a third push
+point, on a push point that stops billing, and on billing *after* the push (which would let an
+over-budget push through untrimmed) — all three proven by injecting the defect.
+
+### B — `.gimpshop` and `.ora` save was lossy for semi-transparent pixels ✅
+
+Verified in Chromium **on the encoded bytes**, by decoding the produced PNG's IDAT directly so the
+readback could not be blamed: **25 of 33 straight-alpha samples came back wrong**, and
+`(200, 100, 37, 1)` came back as `(255, 0, 0, 1)`. The cause is that `encodePixelsToBlob(…, 'png')`
+goes `putImageData` → `convertToBlob`, and a 2D canvas backing store is premultiplied 8-bit. The
+error is bounded by ≈ `255 / (2α)`: one code value at α 128, four at 32, sixteen at 8, total colour
+destruction below that — exactly where soft brush edges, feathered masks and anti-aliased text live.
+The finding's correction holds: decode is clean (`createImageBitmap` with `premultiplyAlpha: 'none'`
+straight to WebGL), so the loss was one-time on save, not compounding.
+
+`src/lib/export/pngWriter.ts` is now an exact 8-bit RGBA PNG writer — IHDR/IDAT/IEND, adaptive
+per-scanline filtering, fflate's `zlibSync`, no canvas anywhere on the path. Both project writers use
+it. **The seam the finding called untested is now tested against the production encoder with no test
+seam at all**: every existing project test passes an `encodePixels`/`encodePng` seam, which is
+precisely how it went unnoticed that the production encoder was a canvas.
+`projectPixelFidelity.test.ts` decodes the archive entry with pngjs and compares bytes, and first
+asserts that the pixels it is testing *are* ones a premultiplied encoder would have damaged —
+otherwise the comparison proves nothing. Re-running it against a deliberately premultiplying encoder
+turns it red.
+
+**Beyond the finding, flagged as such:** the same encoder serves PNG *export*, so unscaled
+transparent exports had the identical defect. That path now uses the same writer (scaled exports
+still go through the canvas, where the premultiplied step is intrinsic to the resample). Verified in
+a real browser: 0 of 36 pixels changed, and the file came out **smaller** — 106 bytes against the
+canvas encoder's 207 on the same input.
+
+### C — GPU-truth verification gap ✅
+
+Verified. The blend and Blend If parity canaries are carefully built — the epsilon is modelled term
+by term and asserted from both sides — but their pixel assertions sat behind
+`describe.skipIf(parityGl === null)` in a suite that runs under `environment: 'node'`, which has no
+WebGL. **They had never executed.** The files even exported their tables "so a browser-side runner
+can drive them"; that runner was never written.
+
+The harness now lives in shipped modules (`blendParityHarness.ts`, `blendIfParityHarness.ts`) that
+nothing in the app imports — confirmed by the build: neither appears in any chunk. The Node tests
+keep the source pins and the epsilon model; `tests/e2e/blend.parity.browser.spec.ts` runs the pixels
+in real Chromium and **fails rather than skips** if no float-renderable context exists.
+
+Coverage went from 4 modes to **18**, admitted by a stated test — closed form, no `safe_div`, no
+discontinuity a sample could land on — with the exclusions pinned so a later sweep cannot quietly
+inherit an epsilon built for other modes. The four piecewise additions (Overlay, Hard light, Linear
+light, Pin light) have their branch-point continuity *checked*, not assumed.
+
+**Running the never-run assertions immediately found a bug in the epsilon model.** It set
+`OUTPUT_QUANTIZATION = 2 ** -12`, half a binary16 step, assuming the RGBA16F write rounds to nearest.
+It does not: Chromium returned `0.735840` where the reference had `0.736310`, and `0.735840` is the
+*lower* neighbour — `0.736328` is nearer by a factor of 26. The write truncates toward zero, so the
+term is a **full** step and the model had been 2× optimistic for as long as it went unrun. Corrected
+to `2 ** -11`, with `EPSILON_HEADROOM` lowered 3 → 1.5 because the dominant term is now measured
+rather than estimated. A magnitude-aware `parityTolerance` was added for the unclamped modes whose
+composited value leaves [0, 1], where binary16's step doubles per binade — identical to the flat
+epsilon for every displayable value, and the browser spec additionally requires every in-range case
+to clear the unscaled epsilon on its own. Measured across 90 cases: worst delta 7.55e-4 (linear
+light, a result of 1.2595), worst in-range 4.72e-4, median 4.8e-5, against a 1e-3 epsilon. A 0.001
+drift injected into the pin-light shader turns the spec red.
+
+### D — `recipes.ts` was a 3,123-line god module ✅
+
+Verified: types, the built-in recipe table, stats and labels, markdown rendering, validation, four
+JSON parsers, `localStorage` persistence, eleven JSON wire schemas, the agent command schema and its
+examples, the designer-loop task packs, the agent playbook, the capability table and the LLM tool
+manifest — read by **42 non-test value importers**, every one of which pulled the whole body.
+
+A pin came first, because "nothing changed" had to be checkable rather than asserted:
+`recipes.surfacePin.test.ts` captures every wire schema, the capability table, the tool manifest, the
+rendered playbook and per-recipe markdown, and the *exact* validation and parse error strings —
+831 kB of pinned contract. It was proven to ignore a no-op edit and to catch a one-character change
+to the mint tag. The module then split into **13 modules named for what they hold**, and the pin went
+through **byte-identical**. All 65 importing files were repointed at the specific module they need;
+**zero files import the barrel** now.
+
+Two consequences, both handled rather than absorbed: the bundle gate's `recipes.` entry-fence would
+have been left guarding an orphan while the catalog walked into the entry chunk under any of the new
+names, so all 13 are now fenced by name; and the split cost **+2.06 kB gzip** of install-time bytes
+for zero new code. That cost was chased down before it was priced in — it is *not* per-chunk overhead
+(naming the catalog back into one chunk took the build 66 → 62 chunks and moved 0.03 kB) and *not*
+the ten small internal symbols the split had to promote to cross-module exports. It is the module
+boundaries themselves. Precache repriced 1116 → 1118 kB with that measurement written down.
+
+### E — "The automation subsystem has become a second application" ✅
+
+Every number in the finding is exactly right: `src/ui/automation` is 228 files / 84,900 lines —
+**51.8% of `src/ui`** and **2.7× `src/ui/canvas`** — beside 556 files / 168,223 lines under
+`src/lib/automation`.
+
+**But proportion is a measurement, not a defect, and this milestone did not manufacture one.** The
+subsystem costs no install-time bytes it has not already paid for: Agent Run ships as an on-demand
+segment under its own fence, and the entry chunk is forbidden by name from reaching
+`automation/provider/`, `procedure/`, `project/`, and the whole recipe catalog.
+
+Where the proportion *does* cause a real defect is the test gate, and the size of that defect was
+measured rather than assumed:
+
+| glob | files | statements | branches | functions |
+|---|---:|---:|---:|---:|
+| `src/ui/**` | 261 | 46.15% | 78.48% | 55.55% |
+| `src/ui/automation/**` | 115 | **60.81%** | 78.32% | **70.92%** |
+| everything else in `src/ui` | 146 | **34.24%** | 78.74% | **42.60%** |
+
+`vitest.config.ts` gated `src/ui/**` as one aggregate at 15% statements / 40% functions. Automation
+is nearly **twice as well covered** as the editor's own UI and outweighs it, so the aggregate is
+carried by it: canvas, panels, layout, dialogs and hub could fall from 34% to the 15% floor and the
+gate would stay green. The threshold now splits `src/ui/automation/**` (60/78/70/60) from
+`src/ui/!(automation)/**` (34/78/42/34), each at its own measured floor rounded down. Neither is
+lower than the aggregate it splits, and the aggregate is kept as a backstop. The negation glob was
+verified to be honoured by vitest — by setting it to an impossible value and watching the run name
+it — rather than assumed to work. `docs/ARCHITECTURE.md` records the measurements and names
+automation as its own application boundary, so the next audit compares against a number instead of
+re-deriving one.
+
+### Also fixed in passing
+
+The bundle gate carried a recorded follow-up claiming `KEYBOARD_SHORTCUT_SECTIONS` (~1 kB of
+help-dialog copy in boot) could be moved out because "its only non-test consumer is MenuBar, which is
+lazy". **It is not lazy** — `dist/assets/index-*.js.map` lists `MenuBar.tsx` among the entry chunk's
+own sources. The split was implemented, measured at **0.12 kB worse**, and reverted; the note is now
+a withdrawal with the measurement, so nobody spends a day on it again.
+
+**Verification.** `typecheck` clean; `build` clean; full suite **826 files / 10,640 tests passed,
+1 skipped**, run under coverage so the two new thresholds were evaluated on real numbers (exit 0, no
+threshold errors); `docs:check`, `automation:check`, `ui:contract:check` and `agent:parity:check`
+clean; Playwright `chromium-desktop` **106 passed**, including both new GPU parity specs. Bundle gate
+green: entry 298.88 kB, boot 521.22/522, install-precached 1117.10/1118, on-demand 272.17/300, shape
+guard clean. The editor-command catalog pin, the MenuBar menu-tree pin and the new recipes surface
+pin are all unchanged.
+
+**Verified in the app, not only in Node.** On a 900 × 700 blank document the memory readout goes
+5,040,000 B → 10,080,000 B on Select All (document 5,040,000 + live mask 2,520,000 + billed history
+mask 2,520,000, exactly) and +2,520,000 for the next selection command — one mask per selection
+state, matching the rule. Before this it would have read 5,670,000 B. `A` selects Direct Selection
+from real keyboard input (IMP53's fix, re-verified after it had to be rebuilt mid-milestone). A full
+`.gimpshop` save → reopen round trip through the real `createGimpshopArchive` — which now reaches the
+writer through a dynamic import, a failure mode Node cannot see — returned **0 of 36 pixels changed**
+across the alpha sweep.
+
+Every guard added here was proven to fail closed by injecting the defect it exists to catch: the
+selection billing (three separate defects), the project fidelity test, the recipes surface pin, and
+the GPU parity spec.

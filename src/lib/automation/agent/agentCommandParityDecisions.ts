@@ -52,7 +52,7 @@
  * entries are one per line and ordered by id exactly as the pin is ordered, so a
  * diff against `editorCommandCatalogPin.ts` reads line for line.
  */
-import type { AutomationPhotoActionId } from '../recipe/recipes';
+import type { AutomationPhotoActionId } from '../recipe/recipeTypes';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import type { AgentAdjustmentOpV1 } from './agentAdjustment';
 import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1, type AgentCapabilityAvailability } from './agentCapabilityCatalog';

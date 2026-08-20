@@ -1,5 +1,6 @@
 import { assertLookPresetSnapshotCoverage, type LookPresetSnapshotV1 } from './lookPresetSnapshots';
-import { validateAutomationRecipe, type AutomationRecipe } from '../recipe/recipes';
+import { type AutomationRecipe } from '../recipe/recipeTypes';
+import { validateAutomationRecipe } from '../recipe/recipeValidation';
 import { inspectPortableStringSafety } from '../core/planningGoalSafety';
 
 export const PROJECT_INTENT_PLAN_V1_KIND = 'gimpshop-project-intent-plan' as const;

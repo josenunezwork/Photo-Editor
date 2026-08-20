@@ -6,6 +6,11 @@ import {
   antiEraseReference,
   blendF,
   blendRgbaReference,
+  channelHardLight,
+  channelLinearLight,
+  channelOverlay,
+  channelPinLight,
+  channelSoftLight,
   colorEraseReference,
   compositeAtop,
   compositeUnion,
@@ -79,8 +84,41 @@ describe('blendF per-channel references', () => {
   });
 
   it('refuses to guess at a mode without a proven reference', () => {
-    expect(() => blendF(BLEND_F.SOFT_LIGHT, base, layer)).toThrow(/no CPU reference/);
+    // The admission test is "closed form, no safe_div, no cliff a sample could land on".
+    // Divide is built on safe_div, Hard mix is a step, and the LCh family needs a hue budget.
+    expect(() => blendF(BLEND_F.DIVIDE, base, layer)).toThrow(/no CPU reference/);
+    expect(() => blendF(BLEND_F.HARD_MIX, base, layer)).toThrow(/f-index 22/);
     expect(() => blendF(BLEND_F.LCH_HUE, base, layer)).toThrow(/f-index 28/);
+  });
+
+  it('mirrors the arithmetic family branch for branch', () => {
+    // Each expectation is the GLSL formula evaluated by hand, so a transliteration slip in
+    // blendReference cannot be hidden by reusing blendReference's own arithmetic.
+    expect(blendF(BLEND_F.DIFFERENCE, base, layer)).toEqual([
+      Math.abs(0.2 - 0.6), Math.abs(0.5 - 0.4), Math.abs(0.8 - 0.1),
+    ]);
+    expect(blendF(BLEND_F.ADDITION, base, layer)).toEqual([0.2 + 0.6, 0.5 + 0.4, 0.8 + 0.1]);
+    expect(blendF(BLEND_F.SUBTRACT, base, layer)).toEqual([0.2 - 0.6, 0.5 - 0.4, 0.8 - 0.1]);
+
+    // Overlay switches on the *base*: 0.2 takes the multiply arm, 0.5 and 0.8 the screen arm —
+    // and the two arms agree at exactly 0.5, which is what makes the branch safe to sample.
+    const overlay = blendF(BLEND_F.OVERLAY, base, layer);
+    expect(overlay[0]).toBeCloseTo(2 * 0.2 * 0.6, 12);
+    expect(overlay[1]).toBeCloseTo(1 - 2 * (1 - 0.4) * (1 - 0.5), 12);
+    expect(channelOverlay(0.5, 0.37)).toBeCloseTo(0.37, 12);
+
+    // Hard light switches on the *layer*, and clamps inside f.
+    expect(channelHardLight(0.5, 0.5)).toBeCloseTo(0.5, 12);
+    expect(channelHardLight(0.9, 0.95)).toBeCloseTo(0.99, 12);
+    // The clamp only bites on an out-of-range operand, which linear blend space can produce.
+    expect(channelHardLight(1.5, 0.4)).toBe(1);
+
+    // Linear light and Pin light are likewise continuous where their pieces meet.
+    expect(channelLinearLight(0.4, 0.5)).toBeCloseTo(0.4, 12);
+    expect(channelPinLight(0.4, 0.5)).toBeCloseTo(0.4, 12);
+
+    // Soft light is the multiply/screen interpolation, weighted by the base.
+    expect(channelSoftLight(0.25, 0.75)).toBeCloseTo((1 - 0.25) * (0.25 * 0.75) + 0.25 * (1 - 0.75 * 0.25), 12);
   });
 
   // Whole-pixel luma selection (§1.2): the shader picks the darker/lighter *triple*, and a

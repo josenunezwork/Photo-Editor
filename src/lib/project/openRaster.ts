@@ -1,7 +1,6 @@
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { blobToUint8Array, encodePixelsToBlob } from '@/lib/export/encode';
 import { ArchiveLimitError, assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
 import { checkedRgba8BufferByteLength, validateProjectDimension } from '@/lib/dimensions';
 import { clamp01 } from '@/lib/mathUtils';
@@ -1166,8 +1165,13 @@ async function encodeAndValidatePng(
   return png;
 }
 
+/** Exact straight-alpha PNG bytes, for the same reason `.gimpshop` uses them. */
 async function encodeOpenRasterPng(pixels: ReadbackPixels): Promise<Uint8Array> {
-  return blobToUint8Array(await encodePixelsToBlob(pixels, { format: 'png' }));
+  // Loaded on demand: the writer is only needed when a project is actually saved, and a
+  // static import here would put it (and fflate's deflate) in the boot chunk for every visitor.
+  const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
+
+  return encodeRgba8Png(pixels);
 }
 
 function validatePixels(pixels: ReadbackPixels, label: string): void {

@@ -13,7 +13,7 @@ import {
   type AutomationTaskPackOutputFormat,
 } from '../src/lib/automation/recipe/taskPacks';
 import { validateAutomationCommandText } from '../src/lib/automation/recipe/validation';
-import type { AutomationRecipeVariables } from '../src/lib/automation/recipe/recipes';
+import type { AutomationRecipeVariables } from '../src/lib/automation/recipe/recipeTypes';
 
 interface ParsedArgs {
   bundleDir?: string;

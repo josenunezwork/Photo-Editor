@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTOMATION_LLM_TOOL_MANIFEST, AUTOMATION_PHOTO_ACTIONS, validateAutomationRecipe } from '../recipe/recipes';
+import { AUTOMATION_LLM_TOOL_MANIFEST } from '../recipe/llmToolManifest';
+import { AUTOMATION_PHOTO_ACTIONS } from '../recipe/recipeTypes';
+import { validateAutomationRecipe } from '../recipe/recipeValidation';
 import { parseProjectIntentPlanV1Json, serializeProjectIntentPlanV1 } from './projectIntentPlan';
 import {
   PROJECT_INTENT_PROVIDER_DTO_SCHEMA,

@@ -14,13 +14,8 @@ import {
   AI_TREATMENT_MUTATION_STEP_TYPES,
   validateAiTreatmentPortableLookSnapshots,
 } from './aiTreatmentPlan';
-import {
-  validateAutomationRecipe,
-  parseAutomationRecipeJson,
-  type AutomationRecipe,
-  type AutomationRecipeStep,
-  type AutomationRecipeVariables,
-} from '../recipe/recipes';
+import { type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables } from '../recipe/recipeTypes';
+import { parseAutomationRecipeJson, validateAutomationRecipe } from '../recipe/recipeValidation';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { captureSourceFileContentWitness, type SourceFileWitness } from '../core/sourceFileWitness';
 import {

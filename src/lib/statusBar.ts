@@ -6,6 +6,7 @@ import { TOOL_SHORTCUTS } from '@/lib/keymap';
 import { vectorLayerKindLabel } from '@/lib/vectorLayer';
 import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import { toolStatusLabel } from '@/model/toolRegistry';
 import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
 
 export interface StatusBarMeta {
@@ -25,35 +26,6 @@ interface PickerStatusColors {
 }
 
 const RAD_TO_DEG = 180 / Math.PI;
-
-const TOOL_LABELS: Record<ToolId, string> = {
-  move: 'Move',
-  transform: 'Free Transform',
-  marquee: 'Marquee',
-  lasso: 'Lasso',
-  magneticLasso: 'Magnetic Lasso',
-  directSelect: 'Direct Selection',
-  wand: 'Magic Wand',
-  crop: 'Crop',
-  brush: 'Brush',
-  pencil: 'Pencil',
-  eraser: 'Eraser',
-  bucket: 'Bucket',
-  gradient: 'Gradient',
-  clone: 'Clone',
-  heal: 'Healing Brush',
-  dodgeBurn: 'Dodge / Burn',
-  sponge: 'Sponge',
-  blurSharpen: 'Blur / Sharpen',
-  smudge: 'Smudge',
-  liquify: 'Liquify',
-  text: 'Text',
-  pen: 'Pen',
-  shape: 'Shape',
-  picker: 'Color Picker',
-  zoom: 'Zoom',
-  hand: 'Hand',
-};
 
 function rounded(value: number, fractionDigits = 0): string {
   const multiplier = 10 ** fractionDigits;
@@ -124,7 +96,10 @@ function pickerTargetStatusColor(target: PickedColorReadout['target'], colors?: 
 }
 
 export function statusBarToolMeta(activeTool: ToolId): StatusBarMeta {
-  const label = TOOL_LABELS[activeTool];
+  // Status labels, not canonical labels: the bar is width-constrained, so `bucket` reads 'Bucket'
+  // here while menus and the palette say 'Bucket Fill'. That divergence is declared in the registry
+  // on purpose - do not "unify" it back to TOOL_LABELS.
+  const label = toolStatusLabel(activeTool);
   const shortcut = TOOL_SHORTCUTS[activeTool];
 
   return {

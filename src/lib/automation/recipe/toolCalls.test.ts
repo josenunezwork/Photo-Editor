@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { automationCreativeBriefExample } from './briefs';
-import { automationApiToolDefinitions } from './recipes';
+import { automationApiToolDefinitions } from './llmToolManifest';
 import {
   automationToolCallExample,
   automationPhotoActionToolCallExample,

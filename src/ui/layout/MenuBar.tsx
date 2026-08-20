@@ -119,6 +119,7 @@ import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, DialogButtons, Dropdown, IconButton, Select, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
@@ -279,12 +280,9 @@ const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
   border: 6,
 };
 
-// Content-Aware Fill / Smooth Fill have a dedicated paletteDisabledReason branch
-// (they also require a raster layer), so they are intentionally not in this set.
 /** Live-preview debounce; a full-document by-colour scan is CPU work. */
 const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
 
-const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']);
 const visibleDialogCommandTitles = new Set([
   'About GIMPshop Web',
   'Apply Layer Mask',
@@ -817,6 +815,13 @@ export function MenuBar() {
   const canAddLayerMaskFromSelection = canAddLayerMask && hasSelection;
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
+  // The menu tree needs three facts from `document` and `history`, not the objects.
+  // Depending on the objects rebuilt the whole ~1,500-line tree on every pixel edit,
+  // because an immutable store replaces both on any change; these scalars only move
+  // when a menu row's enabled state or label actually changes.
+  const canUndo = history.undoStack.length > 0;
+  const canRedo = history.redoStack.length > 0;
+  const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
       workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
@@ -907,20 +912,31 @@ export function MenuBar() {
       })
     : undefined;
 
+  // Seeds the size dialogs' drafts. Keyed on the document's identity and size, not on the
+  // document object: `withTransientRevision` replaces that object on every pointermove tick of a
+  // slider drag, so depending on it re-ran these eight setState calls per frame — and reset a
+  // half-typed Canvas Size draft under the operator if a dialog happened to be open. `documentId`
+  // is here so that opening a different document of the same size still re-seeds.
+  const documentId = document?.id ?? null;
+  const documentWidth = document?.width ?? null;
+  const documentHeight = document?.height ?? null;
+
   useEffect(() => {
-    if (!document) {
+    if (documentWidth === null || documentHeight === null) {
       return;
     }
 
-    setCanvasWidth(document.width);
-    setCanvasHeight(document.height);
-    setScaleWidth(document.width);
-    setScaleHeight(document.height);
-    setScaleAspectRatio(document.height > 0 ? document.width / document.height : 1);
-    setCasWidth(document.width);
-    setCasHeight(document.height);
-    setCasAspectRatio(document.height > 0 ? document.width / document.height : 1);
-  }, [document]);
+    const aspectRatio = documentHeight > 0 ? documentWidth / documentHeight : 1;
+
+    setCanvasWidth(documentWidth);
+    setCanvasHeight(documentHeight);
+    setScaleWidth(documentWidth);
+    setScaleHeight(documentHeight);
+    setScaleAspectRatio(aspectRatio);
+    setCasWidth(documentWidth);
+    setCasHeight(documentHeight);
+    setCasAspectRatio(aspectRatio);
+  }, [documentHeight, documentId, documentWidth]);
 
   const openNewDialog = useCallback(() => {
     setMenuDialogsMounted(true);
@@ -2295,271 +2311,20 @@ export function MenuBar() {
       };
     };
 
-    const paletteDisabledReason = (menuLabel: string, title: string): string => {
-      const documentReason = 'Open or create a document first';
-      const layerReason = 'Select a layer first';
-      const selectionReason = 'Make a selection first';
-      const currentStateReason = 'Unavailable in the current document state';
-
-      if (title.startsWith('Undo') || title === 'Step Backward') {
-        return 'Nothing to undo';
-      }
-
-      if (title.startsWith('Redo') || title === 'Step Forward') {
-        return 'Nothing to redo';
-      }
-
-      if (title === 'Clear History') {
-        return 'No undo or redo history';
-      }
-
-      if (title === 'Reset Workspace') {
-        return 'Workspace already matches the default layout';
-      }
-
-      if (title === 'Collapse All Panels') {
-        return 'All panels are already collapsed';
-      }
-
-      if (title === 'Expand All Panels') {
-        return 'All panels are already expanded';
-      }
-
-      if (title.startsWith('Focus ') && title.endsWith(' Panel')) {
-        return title.replace(/^Focus /, '') + ' is already focused';
-      }
-
-      if (title === 'Cut Pixels') {
-        if (!activeLayer) {
-          return 'Select an unlocked raster layer first';
-        }
-
-        if (activeLayer.type !== 'raster') {
-          return 'Select a raster layer first';
-        }
-
-        if (activeLayer.locked) {
-          return 'Unlock the active raster layer first';
-        }
-
-        return currentStateReason;
-      }
-
-      if (title === 'Merge Down') {
-        return mergeDownMeta.disabledReason ?? 'Select a non-group layer above another non-group layer';
-      }
-
-      if (title === 'Ungroup Layer') {
-        return 'Select a group layer first';
-      }
-
-      if (title === 'Set Group Pass-through' || title === 'Set Group Normal') {
-        if (!activeGroup) {
-          return 'Select a group layer first';
-        }
-
-        return title === 'Set Group Pass-through' ? 'Group already uses Pass-through' : 'Group already uses Normal';
-      }
-
-      if (title === 'Rasterize Text Layer') {
-        if (!activeLayer) {
-          return 'Select an editable text layer first';
-        }
-
-        if (!activeLayer.text) {
-          return 'Select an editable text layer first';
-        }
-
-        if (activeLayer.locked) {
-          return 'Unlock the active text layer first';
-        }
-
-        return currentStateReason;
-      }
-
-      if (
-        title === 'Copy Text CSS' ||
-        title === 'Copy Text Content' ||
-        title === 'Copy Text HTML' ||
-        title === 'Copy Text HTML and CSS' ||
-        title === 'Copy Text SVG' ||
-        title === 'Text to Selection' ||
-        title === 'Add Text to Selection' ||
-        title === 'Subtract Text from Selection' ||
-        title === 'Intersect Text with Selection'
-      ) {
-        if (!activeLayer?.text) {
-          return 'Select an editable text layer first';
-        }
-
-        if ((title === 'Subtract Text from Selection' || title === 'Intersect Text with Selection') && !hasSelection) {
-          return selectionReason;
-        }
-
-        return currentStateReason;
-      }
-
-      if (
-        title === 'Center Text in Canvas' ||
-        title === 'Center Text Horizontally' ||
-        title === 'Center Text Vertically' ||
-        title === 'Fit Text to Canvas' ||
-        title === 'Fit Text to Selection' ||
-        title === 'Fit Text to Canvas Width' ||
-        title === 'Fit Text to Selection Width'
-      ) {
-        if (!activeLayer?.text) {
-          return 'Select an editable text layer first';
-        }
-
-        if (activeLayer.locked) {
-          return 'Unlock the active text layer first';
-        }
-
-        if ((title === 'Fit Text to Selection' || title === 'Fit Text to Selection Width') && !hasSelection) {
-          return selectionReason;
-        }
-
-        return currentStateReason;
-      }
-
-      if (
-        title === 'Fit Layer to Canvas' ||
-        title === 'Fit Layer to Selection' ||
-        title === 'Fill Layer to Canvas' ||
-        title === 'Fill Layer to Selection' ||
-        title === 'Crop Layer to Canvas' ||
-        title === 'Crop Layer to Selection'
-      ) {
-        if (!activeLayer || activeLayer.type !== 'raster') {
-          return 'Select a pixel layer first';
-        }
-
-        if (activeLayer.text) {
-          if (title.startsWith('Fit')) {
-            return 'Use Fit Text commands for editable text';
-          }
-
-          return title.startsWith('Fill') ? 'Use pixel layers for fill commands' : 'Use pixel layers for crop commands';
-        }
-
-        if (activeLayer.locked) {
-          return 'Unlock the active pixel layer first';
-        }
-
-        if (
-          (title === 'Fit Layer to Selection' ||
-            title === 'Fill Layer to Selection' ||
-            title === 'Crop Layer to Selection') &&
-          !hasSelection
-        ) {
-          return selectionReason;
-        }
-
-        return currentStateReason;
-      }
-
-      if (title.includes('Layer Mask') || title.includes('Mask from Selection')) {
-        if (!activeLayer) {
-          return layerReason;
-        }
-
-        if (title === 'Add Mask from Selection' && !hasSelection) {
-          return selectionReason;
-        }
-
-        if (title.startsWith('Add') && activeLayer.hasMask) {
-          return 'Active layer already has a mask';
-        }
-
-        if (!activeLayer.hasMask) {
-          return 'Add a layer mask first';
-        }
-
-        if (title === 'Apply Layer Mask' && activeLayer.type !== 'raster') {
-          return 'Select a raster layer with a mask first';
-        }
-
-        return currentStateReason;
-      }
-
-      if (menuLabel === 'Filter' || title.startsWith('Auto ')) {
-        if (!activeLayer) {
-          return layerReason;
-        }
-
-        if (activeLayer.type === 'group') {
-          return 'Select a non-group layer first';
-        }
-
-        return currentStateReason;
-      }
-
-      if (title === 'Content-Aware Fill' || title === 'Smooth Fill (Poisson)') {
-        if (!activeLayer || activeLayer.type !== 'raster') {
-          return 'Select a raster layer first';
-        }
-        if (activeLayer.locked) {
-          return 'Unlock the active raster layer first';
-        }
-        return selectionReason;
-      }
-
-      if (
-        title.startsWith('Adaptive Equalize') ||
-        title === 'Dehaze' ||
-        title === 'Surface Blur' ||
-        title === 'Pixel Sort' ||
-        title === 'Quantize Colors' ||
-        title === 'Dither (Floyd–Steinberg)' ||
-        title === 'Superpixel Mosaic' ||
-        title === 'Low Poly' ||
-        title === 'Ink Sketch (XDoG)' ||
-        title === 'Denoise (Non-Local Means)' ||
-        title === 'Retinex (MSRCR)' ||
-        title === 'Edge-Preserving Smooth (Anisotropic)' ||
-        title === 'Stipple (Weighted Voronoi)' ||
-        title === 'Painterly (Anisotropic Kuwahara)' ||
-        title === 'CMYK Halftone' ||
-        title === 'Canny Edges' ||
-        title === 'Normal Map' ||
-        title === 'Total Variation Denoise' ||
-        title === 'Crosshatch Sketch' ||
-        title === 'Median Filter' ||
-        title === 'Pixel Art' ||
-        title === 'Equalize' ||
-        title === 'Match Color to Layer Below'
-      ) {
-        if (!activeLayer || activeLayer.type !== 'raster') {
-          return 'Select a raster layer first';
-        }
-        if (activeLayer.locked) {
-          return 'Unlock the active raster layer first';
-        }
-        if (title === 'Match Color to Layer Below' && !hasRasterBelow) {
-          return 'No raster layer below to match colour from';
-        }
-        return currentStateReason;
-      }
-
-      if (selectionRequiredPaletteCommands.has(title)) {
-        return !hasDocument ? documentReason : selectionReason;
-      }
-
-      if (menuLabel === 'Layer') {
-        if (!hasDocument && (title.startsWith('New ') || title === 'Show All Layers')) {
-          return documentReason;
-        }
-
-        return !activeLayer ? layerReason : currentStateReason;
-      }
-
-      if (menuLabel === 'File' || menuLabel === 'Image' || menuLabel === 'Select' || menuLabel === 'View') {
-        return documentReason;
-      }
-
-      return currentStateReason;
+    // Explicit capture list: the dispatcher is pure, so every binding it reads is
+    // named here rather than closed over. Two arrive narrowed — the group as a
+    // presence flag, the merge meta as its reason string — because nothing else
+    // of those values is consulted.
+    const paletteDisabledReasonContext: PaletteDisabledReasonContext = {
+      activeLayer,
+      hasActiveGroup: activeGroup !== null,
+      hasDocument,
+      hasRasterBelow,
+      hasSelection,
+      mergeDownReason: mergeDownMeta.disabledReason,
     };
+    const paletteDisabledReason = (menuLabel: string, title: string): string =>
+      resolvePaletteDisabledReason(menuLabel, title, paletteDisabledReasonContext);
 
     const menus: Array<{ label: string; items: DropdownItem[] }> = [
       {
@@ -2641,11 +2406,11 @@ export function MenuBar() {
         items: [
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => setCommandPaletteOpen(true) },
           { label: '-' },
-          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: history.undoStack.length === 0, onSelect: undo },
-          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: history.redoStack.length === 0, onSelect: redo },
-          { label: 'Step Backward', disabled: history.undoStack.length === 0, onSelect: undo },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: history.redoStack.length === 0, onSelect: redo },
-          { label: 'Clear History', sideEffect: 'destructive', disabled: history.undoStack.length === 0 && history.redoStack.length === 0, onSelect: () => setClearHistoryDialogOpen(true) },
+          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: undo },
+          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: redo },
+          { label: 'Step Backward', disabled: !canUndo, onSelect: undo },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: redo },
+          { label: 'Clear History', sideEffect: 'destructive', disabled: !canUndo && !canRedo, onSelect: () => setClearHistoryDialogOpen(true) },
           { label: '-' },
           {
             commandId: 'editor.edit.cut-pixels',
@@ -3477,8 +3242,8 @@ export function MenuBar() {
           { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
           {
             label: 'Clear Guides',
-            disabled: !document || document.guides.length === 0,
-            disabledReason: !document ? 'Open or create a document first' : 'Add a guide before clearing guides',
+            disabled: !hasDocument || !hasGuides,
+            disabledReason: !hasDocument ? 'Open or create a document first' : 'Add a guide before clearing guides',
             onSelect: clearGuides,
           },
           { commandId: 'editor.view.toggle-pixel-grid', label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
@@ -3604,18 +3369,18 @@ export function MenuBar() {
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMatchColor, canMergeDown, canRasterizeText,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
-    canTextToSelection, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
+    canRedo, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
     copyLastPickedColor, copyLayerStackSummary, copyLlmAutomationPrompt, copyNavigatorViewSummary,
     copyRecentColorCssTokens, copyRecentColors, copySavedPalette, copySavedPaletteCssTokens,
-    copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropLayerToBounds, document,
+    copySelectionStatus, copySingleColorCssToken, copyWorkspaceSummary, cropLayerToBounds,
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasRasterBelow, hasSelection,
-    history, invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
+    flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasGuides, hasRasterBelow, hasSelection,
+    invertSelection, isolateLayerVisibility, lastPickDisabledReason, lastPickedColor,
     layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog,

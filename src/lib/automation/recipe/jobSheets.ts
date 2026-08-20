@@ -8,7 +8,7 @@ import {
   type AutomationTaskPackJobOverride,
 } from './taskPacks';
 import { validateAutomationCommandText, type AutomationValidationReport } from './validation';
-import type { AutomationRecipeVariables } from './recipes';
+import type { AutomationRecipeVariables } from './recipeTypes';
 
 export interface AutomationJobSheetJob {
   bundleDir?: string;

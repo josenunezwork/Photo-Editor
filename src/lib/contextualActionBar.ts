@@ -3,6 +3,7 @@ import { MAX_CONTEXTUAL_COMMANDS } from './contextualCommands';
 import type { ExperienceMode } from './experienceMode';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from './recentCommands';
 import type { ToolId } from '@/model/EditorValueTypes';
+import { toolHasFamily } from '@/model/toolRegistry';
 
 export const CONTEXTUAL_ACTION_BAR_MAX_ITEMS = MAX_CONTEXTUAL_COMMANDS;
 
@@ -63,7 +64,6 @@ export interface ContextualActionBarRecentCommandAdapter {
   persist: (ids: readonly string[]) => void;
 }
 
-const DIRECT_MANIPULATION_TOOLS = new Set<ToolId>(['crop', 'transform']);
 const browserRecentCommandAdapter: ContextualActionBarRecentCommandAdapter = {
   load: loadRecentCommands,
   persist: persistRecentCommands,
@@ -97,7 +97,7 @@ export function contextualActionBarVisibilityMeta(
     hiddenReason = 'zen-mode';
   } else if (input.commandCenterOpen) {
     hiddenReason = 'command-center';
-  } else if (DIRECT_MANIPULATION_TOOLS.has(input.activeTool)) {
+  } else if (toolHasFamily(input.activeTool, 'direct-manipulation')) {
     hiddenReason = 'direct-manipulation';
   } else if (!Number.isFinite(input.suggestionCount) || input.suggestionCount <= 0) {
     hiddenReason = 'no-suggestions';

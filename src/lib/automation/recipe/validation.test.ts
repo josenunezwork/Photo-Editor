@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, BUILT_IN_AUTOMATION_RECIPES, automationRecipeJson } from './recipes';
+import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
+import { automationRecipeJson } from './recipeMarkdown';
 import { automationCreativeBriefExample } from './briefs';
 import { automationJobSheetExample } from './jobSheets';
 import {
@@ -12,7 +14,7 @@ import {
   validateAutomationRecipeText,
 } from './validation';
 import { AUTOMATION_COMMAND_MANIFEST, type AutomationCommandDescriptorShape } from './commandManifest';
-import type { AutomationAgentCapability } from './recipes';
+import type { AutomationAgentCapability } from './agentCapabilities';
 
 /**
  * A capability entry that matches the manifest, used as the mismatch baseline.

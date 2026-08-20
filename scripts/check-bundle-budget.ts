@@ -106,8 +106,83 @@ const { evaluateProjectMissionLazyArtifact } = await import('./check-project-mis
 // directories Lanes A and B evicted.
 const KB = 1000;
 export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
-export const BOOT_GZIP_BUDGET_BYTES = 520 * KB;
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1115 * KB;
+// IMP53 raised BOOT from 520 to 521 kB. The measured argument, per the rule above:
+//
+// Consolidating the eleven duplicated per-tool metadata records into
+// `src/model/toolRegistry.ts` moved boot from 519.62 to 520.05 kB (+0.43). The
+// bytes are not new — they are relocated. Before, the tool metadata shipped
+// TWICE: one copy in editor-core (boot) and a second in EditorChrome (lazy),
+// verified by grepping both chunks for 'Magnetic Lasso'. Now one copy exists,
+// and it lands in boot because `keymap.ts` needs `toolForKey` at startup, so the
+// shared module resolves into a boot chunk. Total shipped JS moved +0.09 kB
+// while one duplicate copy of the labels was eliminated. That duplication was
+// not theoretical: the two copies had already drifted on Bucket Fill's name, and
+// a shortcut published in the help dialog dispatched to nothing.
+//
+// Alternatives tried, with numbers:
+//   • Dropped 8 redundant `paintChipLabel` fields (all equalled the label): -0.02 kB.
+//   • Collapsed five derivation passes into one loop: 0.00 kB (gzip noise).
+//   • Replaced the three single-consumer 26-entry records (status, shortcut-help,
+//     paint-chip labels) with accessors: -0.03 kB. Kept — leaner and no worse to read.
+//   • Deriving the sentence-case shortcut-help labels from the canonical ones
+//     instead of storing them: rejected. It saves ~0.05 kB by making user-visible
+//     copy implicit, and 'Clone stamp' and 'Direct Selection (edit path anchors)'
+//     are not derivable anyway, so it buys a rule with two exceptions.
+//
+// Recorded here as the identified follow-up, and WITHDRAWN at IMP55 after being
+// measured: `KEYBOARD_SHORTCUT_SECTIONS` is ~1 kB of help-dialog copy in boot,
+// and the note claimed its only non-test consumer, MenuBar, was lazy. It is not.
+// `dist/assets/index-*.js.map` lists `src/ui/layout/MenuBar.tsx` among the ENTRY
+// chunk's sources, so moving the table to its own module relocates bytes into a
+// module the entry still pulls: measured at IMP55, boot went 522.12 -> 522.24 kB,
+// i.e. 0.12 kB WORSE, and the split was reverted. Do not spend a day on this
+// again without first checking which chunk MenuBar is actually in.
+//
+// Repriced to 522 kB at IMP55 against a measured 521.22 kB, and precache to
+// 1116 kB against 1115.04 kB. What was bought, and what each piece cost:
+//   • +1.02 kB precached (0.00 boot): `src/lib/export/pngWriter.ts`, an exact
+//     RGBA8 PNG writer. The project writers encoded layer pixels through a 2D
+//     canvas, whose backing store is premultiplied 8-bit, so straight-alpha RGB
+//     was quantized by alpha on every `.gimpshop` / `.ora` save — measured in
+//     Chromium on the produced PNG's IDAT, 25 of 33 samples came back wrong and
+//     `(200, 100, 37, 1)` came back as `(255, 0, 0, 1)`. It is precached but NOT
+//     booted: both project writers and the export path load it with a dynamic
+//     import, which took it out of the modulepreload set (7 preloads -> 6) and
+//     recovered 1.02 kB of the first measurement's 1.49 kB boot regression.
+//   • +0.11 kB boot: routing unscaled transparent PNG *export* through the same
+//     writer. Same defect, same fix, and nothing is resampled on that path so
+//     the canvas was pure loss. Scaled exports still use the canvas.
+//   • +0.11 kB boot: selection-mask byte accounting in `Selection.ts`, which the
+//     store bills at history-push time. Boot-resident because history push is.
+//     It stops a 512 MB undo budget from under-counting by a full-resolution
+//     Float32Array (96 MB on a 6000 x 4000 document) per selection state.
+// Alternatives measured and rejected: leaving the export path on the canvas
+// (saves 0.11 kB and boot is still over, so it buys nothing while keeping a
+// known data-loss path); folding the accounting into a lazy module (the store
+// is boot, so it would follow it back in).
+//
+// Precache repriced again in the same milestone, 1116 -> 1118 kB against a
+// measured 1117.10 kB, for the `recipes.ts` decomposition. Splitting the
+// 3,123-line god module into 13 modules named for what they hold cost
+// +2.06 kB gzip of install-time bytes for zero new code. Where it went, and
+// where it did not:
+//   • NOT per-chunk overhead. Rollup first emitted five extra chunks; naming
+//     the catalog back into one `recipe-catalog` chunk in vite.config.ts took
+//     the build 66 -> 62 chunks and moved the total by 0.03 kB. Kept anyway,
+//     for the request count.
+//   • NOT the ten internal symbols the split had to promote to cross-module
+//     exports (three numeric caps, two patterns, five small helpers).
+//   • It is the module boundaries themselves: what used to be one file Rollup
+//     could shake as a unit is now thirteen, and a consumer chunk that reached
+//     one corner of the old file now carries whole modules.
+// The trade is 2.06 kB gzip of install cost against a file that 42 non-test
+// importers had to read in full to use any part of, and whose contents ranged
+// from localStorage persistence to LLM prompt copy. Every importer is now
+// pointed at the specific module it needs, and `recipes.surfacePin.test.ts`
+// (831 kB of pinned schemas, capability tables, rendered markdown and exact
+// validation errors) went through the split byte-identical.
+export const BOOT_GZIP_BUDGET_BYTES = 522 * KB;
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1118 * KB;
 export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
@@ -160,8 +235,28 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   'src/lib/automation/procedure/',
   'src/lib/automation/project/',
   // IMP13 Lane B: the 105 kB recipe catalog is menu-action data, loaded on
-  // demand inside MenuBar's callbacks (file-level prefix: recipes.ts).
+  // demand inside MenuBar's callbacks. It was one `recipes.ts`, so a file-level
+  // prefix fenced the whole catalog. IMP55 split that god module into modules
+  // named for what they hold, and every importer was repointed at them — which
+  // would have left this rule guarding an orphan barrel while the catalog itself
+  // walked into the entry chunk through any of the new names. Each piece is
+  // fenced by name instead, so adding a module to the catalog means adding it
+  // here too (deliberately: a new catalog module is exactly the thing that
+  // should have to justify itself).
   'src/lib/automation/recipe/recipes.',
+  'src/lib/automation/recipe/agentCapabilities.',
+  'src/lib/automation/recipe/agentCommandSchema.',
+  'src/lib/automation/recipe/agentPlaybook.',
+  'src/lib/automation/recipe/builtInRecipes.',
+  'src/lib/automation/recipe/designerLoopTaskPacks.',
+  'src/lib/automation/recipe/llmToolManifest.',
+  'src/lib/automation/recipe/recipeMarkdown.',
+  'src/lib/automation/recipe/recipeSchemas.',
+  'src/lib/automation/recipe/recipeStats.',
+  'src/lib/automation/recipe/recipeStorage.',
+  'src/lib/automation/recipe/recipeTypes.',
+  'src/lib/automation/recipe/recipeValidation.',
+  'src/lib/automation/recipe/recipeVariables.',
   // IMP13 Lane B: the panel graph loads with the lazy EditorChrome barrel.
   'src/ui/panels/',
   // IMP16 Lane F: the photographic merges (Exposure Fusion / Focus Stacking) are

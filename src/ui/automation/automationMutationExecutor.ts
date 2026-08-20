@@ -5,7 +5,8 @@ import { parseAutomationCommand, type AutomationPanelCommand } from '@/lib/autom
 import type { AutomationEditorCommandRunRequest } from '@/lib/automation/recipe/editorCommands';
 import { executePreparedEditorCommand, prepareEditorCommandExecution, type AutomationEditorCommand, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
-import { parseAutomationRecipeJson, type AutomationRecipe, type AutomationRecipeVariables, type AutomationVariantJob } from '@/lib/automation/recipe/recipes';
+import { type AutomationRecipe, type AutomationRecipeVariables, type AutomationVariantJob } from '@/lib/automation/recipe/recipeTypes';
+import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { AutomationToolCallAdapterResult } from '@/lib/automation/recipe/toolCalls';
 

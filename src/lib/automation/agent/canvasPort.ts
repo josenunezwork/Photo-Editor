@@ -24,7 +24,7 @@ import type { AgentLayerBindingV1 } from './agentDocumentGraph';
 import type { AgentRasterTransformV1 } from './agentRasterTransform';
 import type { AgentColorRangeSelectionV1 } from './agentColorRangeSelection';
 import type { Selection } from '@/model/Selection';
-import type { AutomationPhotoActionMethod } from '../recipe/recipes';
+import type { AutomationPhotoActionMethod } from '../recipe/recipeTypes';
 
 export type ExportScope = 'active-layer' | 'document' | 'selection';
 

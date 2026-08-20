@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Saving a **.gimpshop** or **.ora** project no longer alters the colour of semi-transparent pixels. Layer pixels were encoded through a 2D canvas, which stores colour multiplied by alpha, so a soft brush edge, a feathered mask, or anti-aliased text lost colour accuracy on the way to disk — up to sixteen values per channel at very low opacity, and total colour loss below that. Projects are now written with an exact encoder, so reopening one returns the pixels the editor had. Files saved before this keep whatever was written at the time; re-saving them repairs nothing that is already lost.
+
+- Exporting a **PNG** at full size with transparency is likewise exact now, and the files are usually slightly smaller. Scaled PNG exports are unchanged.
+
+- The undo history's memory budget now counts selection masks. A selection stores one value per pixel, so on a large document a single selection state can be tens of megabytes — and the budget that decides when to discard old undo steps was treating them as free. Long selection-heavy sessions could therefore hold far more memory than the limit suggests. The **Est. memory** readout in the performance HUD and the per-tab memory figure were under-reporting the same thing, and now report it correctly.
+
+- The **Canvas Size**, **Image Size**, and **Content-Aware Scale** dialogs no longer reset a half-typed width or height when an adjustment or opacity slider is dragged behind them. The dialogs re-seed from the document when it is opened or resized, as intended, rather than on every frame of a drag.
+
+- Pressing **A** now selects the **Direct Selection** tool. The shortcut has been listed in the keyboard-shortcut help dialog since the tool shipped, but no dispatch branch honored it, so the key did nothing.
+
+- The keyboard-shortcut help dialog's **Tools** section is now listed in toolbar order, so **Bucket Fill** appears before **Gradient** exactly as the toolbar shows them.
+
+- Each tool's name, shortcut, toolbar slot, and behavior are now declared once instead of being restated for every surface that needs them. That fixes a drift nothing was catching: the status bar and the menus disagreed about the **Bucket Fill** tool's name. The status bar keeps the shorter **Bucket** readout, now as a declared choice rather than an accident.
+
 - **Batch Treatment** now downloads its local project matcher only after **Start Batch Treatment** is chosen, then retains it in the browser runtime cache for later offline use. A cold-offline first open fails inside AI Treatment with retry/back controls and cannot freeze a match set, contact a provider, or change a document or job.
 
 - **Creative Studio** adds a full-stage local planning workspace for a brief, local-only references, three explicit visual directions, exact preview approval, and a separate **Create Editable Document** action. That human-only action creates one fresh dirty, unsaved editable tab with empty History while retaining the source tab; nothing is stored, synced, uploaded, or exposed to Agent Run.
