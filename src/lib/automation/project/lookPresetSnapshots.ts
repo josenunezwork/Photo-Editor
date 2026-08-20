@@ -473,7 +473,7 @@ export function validateLookPresetSnapshotV1(value: unknown): { snapshot: LookPr
   return { snapshot: { schemaVersion: LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION, id: migrated.id, label: migrated.label, nodes: nodes as LookPresetSnapshotNodeV1[] }, errors: [] };
 }
 
-export function assertValidLookPresetSnapshotV1(value: unknown): LookPresetSnapshotV1 {
+function assertValidLookPresetSnapshotV1(value: unknown): LookPresetSnapshotV1 {
   const result = validateLookPresetSnapshotV1(value);
   if (!result.snapshot) throw new Error(result.errors.join(' '));
   return cloneSnapshot(result.snapshot);

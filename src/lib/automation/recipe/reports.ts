@@ -82,7 +82,7 @@ function hasStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
-export function isAutomationRunResult(value: unknown): value is AutomationRunResult {
+function isAutomationRunResult(value: unknown): value is AutomationRunResult {
   return isRecord(value)
     && typeof value.recipeId === 'string'
     && typeof value.recipeName === 'string'
@@ -92,7 +92,7 @@ export function isAutomationRunResult(value: unknown): value is AutomationRunRes
     && isRecord(value.parameters);
 }
 
-export function isAutomationBatchRunResult(value: unknown): value is AutomationBatchRunResult {
+function isAutomationBatchRunResult(value: unknown): value is AutomationBatchRunResult {
   return isRecord(value)
     && typeof value.recipeId === 'string'
     && typeof value.recipeName === 'string'
@@ -102,7 +102,7 @@ export function isAutomationBatchRunResult(value: unknown): value is AutomationB
     && hasStringArray(value.notes);
 }
 
-export function isAutomationVariantRunResult(value: unknown): value is AutomationVariantRunResult {
+function isAutomationVariantRunResult(value: unknown): value is AutomationVariantRunResult {
   return isRecord(value)
     && typeof value.recipeId === 'string'
     && typeof value.recipeName === 'string'
@@ -112,7 +112,7 @@ export function isAutomationVariantRunResult(value: unknown): value is Automatio
     && hasStringArray(value.notes);
 }
 
-export function aiTreatmentPlanReplayProvenanceFromUnknown(value: unknown): AiTreatmentPlanReplayProvenance | null {
+function aiTreatmentPlanReplayProvenanceFromUnknown(value: unknown): AiTreatmentPlanReplayProvenance | null {
   const descriptors = strictOwnDataRecord(value, ['kind', 'planFingerprint']);
 
   if (!descriptors) {

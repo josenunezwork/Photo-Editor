@@ -13,7 +13,7 @@ import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
  * is derived from the memory layer's own capability→action map instead of
  * being restated per tool.
  */
-export function outcomeToolProjection(
+function outcomeToolProjection(
   capabilityId: AgentOperationClassV1,
   effect: OutcomeEffect,
 ): Readonly<{

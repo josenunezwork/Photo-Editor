@@ -47,7 +47,7 @@ export function automationCreativeBriefInputFromUnknown(value: unknown): { brief
   return automationCreativeBriefFromUnknown(source);
 }
 
-export function automationCreativeBriefAgentPlan(brief: AutomationCreativeBrief): AutomationCreativeBriefAgentPlan {
+function automationCreativeBriefAgentPlan(brief: AutomationCreativeBrief): AutomationCreativeBriefAgentPlan {
   const plan = automationJobSheetFromCreativeBrief(brief);
   const run = automationJobSheetRun(plan.sheet);
   const firstCommandFile = run.bundles[0]?.bundle.files.find((file) => file.path === 'agent-command.json');

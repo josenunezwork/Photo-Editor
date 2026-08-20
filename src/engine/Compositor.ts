@@ -293,30 +293,6 @@ void main() {
 }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- dead duplicate of the shader `CompositorReadback` owns and compiles; retained here rather than deleted because IMP56 Stage A is lint-only.
-const thumbnailFragmentShader = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-
-in vec2 vUv;
-uniform sampler2D uSource;
-uniform int uMaskOnly;
-out vec4 outColor;
-
-${colorManagementGLSL}
-
-void main() {
-  vec4 source = texture(uSource, vec2(vUv.x, 1.0 - vUv.y));
-
-  if (uMaskOnly == 1) {
-    outColor = vec4(vec3(source.r), 1.0);
-    return;
-  }
-
-  outColor = vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
-}
-`;
-
 const presentFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;

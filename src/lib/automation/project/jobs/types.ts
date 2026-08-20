@@ -766,7 +766,7 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
   return decoded;
 }
 
-export function decodeAutomationJobAttempt(value: unknown): AutomationJobAttempt | null {
+function decodeAutomationJobAttempt(value: unknown): AutomationJobAttempt | null {
   if (!isObject(value) || !hasOnlyKeys(value, ['status', 'number', 'ownerId', 'fencingEpoch', 'startedAt', 'endedAt', 'error'])) return null;
   if (!isNonEmptyString(value.status, 30) || !isNonNegativeInteger(value.number) || value.number < 1 || !isNonEmptyString(value.ownerId) || !isNonNegativeInteger(value.fencingEpoch) || !isFiniteNumber(value.startedAt)) return null;
   if (value.status === 'running') {
@@ -777,7 +777,7 @@ export function decodeAutomationJobAttempt(value: unknown): AutomationJobAttempt
   return value as unknown as AutomationJobAttempt;
 }
 
-export function decodeAutomationJobStep(value: unknown): AutomationJobStep | null {
+function decodeAutomationJobStep(value: unknown): AutomationJobStep | null {
   if (!isObject(value) || !hasOnlyKeys(value, ['status', 'id', 'label', 'sideEffect', 'startedAt', 'endedAt', 'error'])) return null;
   if (!isNonEmptyString(value.status, 30) || !isNonEmptyString(value.id) || !isNonEmptyString(value.label) || !['none', 'external'].includes(String(value.sideEffect))) return null;
   if (value.status === 'pending') return value.startedAt === null && value.endedAt === null && value.error === null ? value as unknown as AutomationJobStep : null;
@@ -848,7 +848,7 @@ export function decodeAutomationJobItem(value: unknown): AutomationJobItem | nul
   return value.skipReason !== null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
 }
 
-export function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSummary | null {
+function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSummary | null {
   if (!isObject(value) || !hasOnlyKeys(value, ['total', 'completed', 'processed', 'skipped', 'exported', 'nextOrdinal', 'activeOrdinal', 'activeTimeMs', 'resumeSafety'])
     || ![value.total, value.completed, value.processed, value.skipped, value.exported, value.nextOrdinal].every(isNonNegativeInteger)
     || !((): boolean => { const s = value as unknown as AutomationJobBatchSummary; return s.total <= 10_000 && s.completed <= s.total && s.processed <= s.total && s.skipped <= s.total && s.processed + s.skipped === s.completed && s.nextOrdinal <= s.total && (s.activeOrdinal === null || (isNonNegativeInteger(s.activeOrdinal) && s.activeOrdinal < s.total)) && (s.activeTimeMs === null || isFiniteNumber(s.activeTimeMs) && s.activeTimeMs >= 0); })()

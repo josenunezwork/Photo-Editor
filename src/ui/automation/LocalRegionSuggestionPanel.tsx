@@ -21,7 +21,7 @@ const CLOSED_ERROR = 'Region suggestions could not be completed. Keep working wi
 export const REGION_SUGGESTION_CONSENT_LABEL = 'Send one displayed preview-and-query request to Google.';
 export const REGION_SUGGESTION_CONSENT_POLICY = 'The only user content sent to Google is exactly the displayed low-resolution PNG and exact query. It does not include a Before/After pair, full-resolution source, result, local file names or paths, project IDs, source hashes, or Library history. The browser never receives the API key; the local companion authenticates separately. Do not send sensitive imagery: on unpaid quota, content may be used to improve Google products; paid-service terms, charges, and abuse monitoring may apply.';
 
-export function regionSuggestionConsentDescribedBy(): string {
+function regionSuggestionConsentDescribedBy(): string {
   return 'region-suggestion-consent-policy';
 }
 

@@ -386,7 +386,7 @@ function recipeHasExactShape(recipe: Record<string, unknown>, errors: string[]):
 }
 
 /** Central import/compile invariant for context-free Project Intent V1 batches. */
-export function projectIntentReplayableRecipePolicyErrors(recipe: AutomationRecipe): string[] {
+function projectIntentReplayableRecipePolicyErrors(recipe: AutomationRecipe): string[] {
   const forbidden = [...new Set(recipe.steps.flatMap((step) => (
     step.type === 'apply-photo-action' && PROJECT_INTENT_REPLAYABLE_BATCH_FORBIDDEN_PHOTO_ACTIONS.has(step.action)
       ? [step.action]

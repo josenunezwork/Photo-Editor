@@ -25,14 +25,14 @@ import type { ProposalReviewDetails } from './types';
  * on an inherited method or invoke a value accessor while it is only rendering
  * an approval summary.
  */
-export function reviewedOwnDataValue(record: object, key: string): unknown {
+function reviewedOwnDataValue(record: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
   return descriptor && descriptor.enumerable && 'value' in descriptor
     ? descriptor.value
     : undefined;
 }
 
-export function reviewedArrayLength(value: readonly unknown[]): number {
+function reviewedArrayLength(value: readonly unknown[]): number {
   const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
   return descriptor &&
     'value' in descriptor &&
@@ -41,7 +41,7 @@ export function reviewedArrayLength(value: readonly unknown[]): number {
     : 0;
 }
 
-export function reviewedValue(value: unknown): string {
+function reviewedValue(value: unknown): string {
   if (value === null) return 'none';
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean')
@@ -67,7 +67,7 @@ export function reviewedValue(value: unknown): string {
   return 'unavailable';
 }
 
-export function reviewedArgumentValue(key: string, value: unknown): string {
+function reviewedArgumentValue(key: string, value: unknown): string {
   if (
     value === null ||
     typeof value === 'string' ||
@@ -258,7 +258,7 @@ export function proposalPreviewableRequest(
   return null;
 }
 
-export function proposalConversationStep(
+function proposalConversationStep(
   proposal: AgentProposalV1,
 ): AgentConversationStepV1 {
   if (proposal.kind === 'local-region-review')

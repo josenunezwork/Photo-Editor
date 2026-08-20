@@ -169,6 +169,12 @@ function cloneReceipt(value:unknown):AgentProcedureReceiptV1|null{
     ||typeof r.revisionAfter!=='number'||!Number.isSafeInteger(r.revisionAfter)||r.revisionAfter<0||r.revisionAfter>MAX_REVISION)return null;
   return Object.freeze({code:'executed',sideEffect:'mutation',step:r.step,tool:r.tool as AgentProcedureTool,revisionBefore:r.revisionBefore,revisionAfter:r.revisionAfter});
 }
+/** Closed parser for untrusted resume data: it re-derives every receipt against
+ * the procedure and digest rather than trusting the stored `nextStep`.
+ * Exported by contract, not by accident — ADR 0005 names this module's surface
+ * as the closed "parser, digest, checkpoint" trio, and this is the checkpoint
+ * third. Keep it exported even while `runAgentProcedureV1` is its only caller;
+ * dropping it would narrow a declared parser surface. */
 export function parseAgentProcedureCheckpointV1(value:unknown, procedure:AgentProcedureV1, digest:string):AgentProcedureCheckpointV1|null{
   const r=record(value), rs=r&&array(r.receipts,MAX_AGENT_PROCEDURE_MUTATIONS), nextStep=r?.nextStep, finalRevision=r?.revision;
   if(!r||Object.keys(r).length!==5||r.version!==AGENT_PROCEDURE_VERSION||r.digest!==digest||!HASH.test(digest)
