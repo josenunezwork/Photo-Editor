@@ -1,6 +1,6 @@
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { Document } from '@/model/Document';
-import { createAdjustmentLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, findLayerById, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 import {
@@ -118,7 +118,7 @@ function targetLayer(document: Document, binding: AgentLayerBindingV1 | unknown,
   if (!safeBinding) return 'handle-invalid';
   const resolved = resolveAgentLayerHandleV1(document, safeBinding);
   if (!resolved.ok) return resolved.reason;
-  const layer = document.layers.find((entry) => entry.id === resolved.layerId);
+  const layer = findLayerById(document.layers, resolved.layerId);
   if (!layer) return 'handle-invalid';
   if (layer.locked) return 'target-locked';
   // Adjustment layers already model document/backdrop behavior; a V1 layer

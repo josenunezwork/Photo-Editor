@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { Layer, LayerQuad } from '@/model/Layer';
+import { findLayerById, type Layer, type LayerQuad } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { Point, Size } from '@/model/types';
 
@@ -467,7 +467,7 @@ export function layerHasVisibleAncestry(document: Document, layer: Layer): boole
     }
 
     visited.add(parentId);
-    const parent = document.layers.find((candidate) => candidate.id === parentId);
+    const parent = findLayerById(document.layers, parentId);
 
     if (!parent || parent.type !== 'group' || !parent.visible || parent.opacity <= 0) {
       return false;
@@ -489,7 +489,7 @@ export function nearestLayerGroup(document: Document, layer: Layer): Layer | nul
     }
 
     visited.add(parentId);
-    const parent = document.layers.find((candidate) => candidate.id === parentId) ?? null;
+    const parent = findLayerById(document.layers, parentId) ?? null;
 
     if (!parent) {
       return null;

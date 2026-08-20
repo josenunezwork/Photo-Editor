@@ -9054,3 +9054,95 @@ milestone. Also deferred to Stage C, each currently disabled-with-reason rather 
 `Compositor.ts` (a dead duplicate of the shader `CompositorReadback.ts` actually compiles — confirmed
 dead, and confirmed *not* a defect), and the staged evidence-ladder scaffolding in
 `scripts/agent-run-evidence-ladder.ts`.
+
+### Stage B — one guard vocabulary, and a layer lookup ✅
+
+Two shared surfaces, **156 call sites repointed**, across 7 lanes partitioned by disjoint file
+ownership. Every behaviour-changing edit was audited by an independent reviewer prompted to refute
+it; **both audits came back clean**.
+
+**B1 — the guards had already drifted into a hardening gap.** The audit reported `isRecord` copied
+13× beside the exported one. Reading all 23 relevant definitions (13 `isRecord` + 10 `isPlainRecord`)
+showed they had drifted into **six distinct semantics under two names**, and the drift had already
+produced a real defect: `provider/structuredOutcome.ts` declared a function **named `isPlainRecord`
+whose body performed no prototype check at all**. A reader trusting that name got a guard admitting
+`Object.create({ polluted: 1 })`.
+
+Two tiers now live in `src/lib/automation/guards.ts` — automation-side, because `src/lib/guards.ts`
+is entry-chunk-resident and boot had 0.78 kB free:
+`isPlainRecord` (prototype is `Object.prototype` **or null**) and `isExactDataRecord` (+ no own
+symbols + every own property an enumerable **data** property). 20 table-driven tests pin every tier
+against an adversarial corpus (inherited prototype, class instance, accessor, non-enumerable, symbol
+key, `Proxy`, and a `JSON.parse`d own-`__proto__` payload), assert the tiers stay strictly nested,
+and prove the accessor case is rejected **without invoking the getter**.
+
+**Neither tier rejects a null prototype, and that was measured rather than chosen.**
+`Object.create(null)` appears **214 times** in `src` as the house idiom for an opaque DTO, and
+`src/test/agentWireFixture.ts` deliberately feeds null-prototype objects to wire parsers. A tier
+rejecting them would reject values the app builds on purpose.
+
+23 copies became **6 deliberate outliers plus one rename**, each now carrying a comment saying
+exactly why it differs:
+- Five files in `automation/project/` require `Object.prototype` **exactly**, so they are *stricter*
+  than the shared tier. Repointing them would **weaken** them, which the milestone forbids. Kept.
+- `runWorkspace/hostedProviderTransport.ts`'s copy omitted the array check, so **arrays passed it**.
+  The defect was the misleading name, not the predicate: renamed to **`isObjectLike`**, predicate
+  untouched.
+
+**A second realised instance of the drift, found by a lane rather than by the spec.**
+`agent/agentRunPlan.ts` and `agent/agentRunProtocol.ts` are two halves of one ADR 0013 contract over
+the same bytes, and they were enforcing **different tiers** — `agentRunPlan` had no descriptor check.
+A test asserting the two agree was passing only because its corpus contained no accessor or
+non-enumerable shape. Repointing `agentRunPlan` at `isExactDataRecord` restores the invariant that
+test claims to hold; the audit confirmed the weakening set is empty. `Object.freeze`d literals still
+pass (a frozen property remains an enumerable data property), and an explicit assertion now pins
+that, because the codebase's pervasive `freeze({...})` idiom depends on it.
+
+**A 24th copy exists and is deliberately kept.** `agent/agentProtocolJson.ts`'s `ownRecord` admits
+exactly the same values as `isExactDataRecord` but is built from primordials captured at module load
+and walks keys with an index loop, because that module refuses to depend on mutable
+`Array.prototype` methods while canonicalizing an untrusted procedure. The shared tier reaches
+through live `Object.values`/`every`, so repointing it would be a **weakening**. It now carries a
+comment saying so by name, so a later sweep cannot mistake it for a missed dedup.
+
+**B2 — `findLayerById` / `activeLayerOf`.** `document.layers.find((c) => c.id === someId)` was
+written out **186 times** (140 in production code) — the audit's "19+" was a substantial undercount,
+and 53 of them were specifically *"find the active layer"*. Both helpers went into the existing
+`src/model/Layer.ts` rather than a new module: IMP55 measured module boundaries alone at **+2.06 kB
+gzip**, and `Layer.ts` already carries 44 runtime exports, imports **only types**, and is already
+value-imported by 122 files.
+
+**The helper was not a hypothesis — the codebase had already invented it.** `PanelDock.tsx` carried a
+module-scope `activeLayerOf(document)` whose body was character-for-character the shared one, and
+`recipe/mintedSteps.ts` and `state/slices/presetSlices.ts` each had their own `activeLayer` copy.
+All three were deleted and repointed.
+
+**The signature was widened after the first version proved wrong at the call site.**
+`findLayerById` originally required a definite array, and twelve sites had to write
+`doc ? findLayerById(doc.layers, id) ?? null : null` or `doc?.layers ?? []` around it. Accepting an
+optional array collapsed **33** such workarounds. The lesson is recorded in the helper's own doc
+comment.
+
+**Two repoints that the obvious reading would have got wrong**, both caught by lanes rather than by
+tests: `LayersPanel.tsx:874` and `PropertiesPanel.tsx:320` read the **store-level** `activeLayerId`
+mirror (`editorStore.ts:307`), which is populated separately from `document.activeLayerId` —
+collapsing them to `activeLayerOf(document)` would have silently swapped the id source. And seven of
+MenuBar's ten sites had **no** trailing `?? null`, so they must keep yielding `undefined`;
+`activeLayerOf` would have changed their shape to `null`.
+
+**Verification.** `npm run lint` 0 errors · `npm run typecheck` clean · `npm run build` clean ·
+`npx vitest run --no-file-parallelism` **829 files / 10,675 passed / 1 skipped** · all five contract
+gates pass · all three surface pins byte-identical.
+
+**Deduplication made the bundle smaller on every class**, which is the argument against the fear
+that shared helpers cost bytes — 23 guard bodies and 156 inline arrow predicates collapsed into two
+functions and two calls:
+
+| class | IMP55 baseline | after Stage A | after Stage B | budget |
+|---|---:|---:|---:|---:|
+| entry | 298.87 | 298.05 | **297.81** | 340.00 |
+| boot | 521.22 | 521.20 | **520.79** | 522.00 |
+| install-precached | 1117.06 | 1117.08 | **1116.54** | 1118.00 |
+| on-demand Agent Run | 272.17 | 272.14 | **272.01** | 300.00 |
+
+Boot headroom went from **0.78 kB to 1.21 kB** and precached from 0.94 to 1.46.

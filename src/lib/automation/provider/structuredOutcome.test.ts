@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   STRUCTURED_OUTPUT_CORRECTIONS_V1,
@@ -33,6 +33,10 @@ function scripted(replies: readonly string[]): { asks: StructuredOutputAttemptV1
 }
 
 describe('structured provider output', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('accepts a reply that parses under the closed parser on the first attempt', async () => {
     const script = scripted(['{"direction":"quiet monochrome"}']);
     await expect(requireStructuredOutputV1({ ask: script.ask, parse: parseDirection })).resolves.toEqual({
@@ -81,6 +85,46 @@ describe('structured provider output', () => {
       await expect(requireStructuredOutputV1({ allowRetry: false, ask: script.ask, parse: parseDirection }))
         .rejects.toMatchObject({ code });
     }
+  });
+
+  /**
+   * IMP56. This module used to declare its own `isPlainRecord` whose body performed no prototype
+   * check at all — byte-for-byte the weak `isRecord` — so a reader trusting the name got a guard
+   * that admitted `Object.create({ polluted: 1 })`. It now uses the real tier from
+   * `@/lib/automation/guards`.
+   *
+   * The guard sits directly behind `JSON.parse`, and `JSON.parse` can only ever hand it an object
+   * backed by `Object.prototype` (a `"__proto__"` key in the text becomes an *own* data property,
+   * not a prototype). So no scripted reply can put a prototype-inherited record in front of the
+   * guard, and stubbing that one boundary is the only way to assert which of the two — the JSON
+   * parser or the guard — is doing the refusing. Against the old body this fails: the record was
+   * admitted, `parse` ran on it, and the refusal came back as `grammar-refused`.
+   */
+  it('refuses a record whose fields are inherited from a prototype', async () => {
+    const inherited: Record<string, unknown> = Object.create({ direction: 'smuggled via the prototype' });
+    vi.spyOn(JSON, 'parse').mockReturnValue(inherited);
+
+    const script = scripted(['{"direction":"quiet"}']);
+    await expect(requireStructuredOutputV1({ allowRetry: false, ask: script.ask, parse: parseDirection }))
+      .rejects.toMatchObject({ code: 'not-an-object' });
+  });
+
+  /**
+   * The other half of the same rule, and the reason the shared tier is not stricter still:
+   * `Object.create(null)` is this codebase's standing idiom for an opaque, prototype-free DTO, and
+   * `src/test/agentWireFixture.ts` deliberately hands wire parsers null-prototype objects. A guard
+   * that rejected them would be a behaviour change dressed up as a hardening.
+   */
+  it('still admits a null-prototype record, which carries no inherited keys at all', async () => {
+    const nullPrototype: Record<string, unknown> = Object.assign(Object.create(null), { direction: 'quiet monochrome' });
+    vi.spyOn(JSON, 'parse').mockReturnValue(nullPrototype);
+
+    const script = scripted(['{"direction":"quiet monochrome"}']);
+    await expect(requireStructuredOutputV1({ allowRetry: false, ask: script.ask, parse: parseDirection })).resolves.toEqual({
+      attempts: 1,
+      correctedWith: null,
+      value: { direction: 'quiet monochrome' },
+    });
   });
 
   it('refuses an oversize reply against its own byte ceiling', async () => {

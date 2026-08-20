@@ -16,6 +16,7 @@
  * `mcpInboxProtocol`; nothing is maintained twice.
  */
 
+import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   LOCAL_AI_COMPANION_NONCE_HEADER,
   localAiCompanionNonce,
@@ -45,15 +46,6 @@ export interface AgentCompanionInboxOptions {
   readonly fetcher?: typeof fetch;
   readonly locationRef?: Pick<Location, 'origin'>;
   readonly signal?: AbortSignal;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value) as unknown;
-  if (prototype !== Object.prototype && prototype !== null) return false;
-  if (Object.getOwnPropertySymbols(value).length !== 0) return false;
-  return Object.values(Object.getOwnPropertyDescriptors(value))
-    .every((descriptor) => 'value' in descriptor && descriptor.enumerable);
 }
 
 function localUrl(path: string, locationRef: Pick<Location, 'origin'>): URL {
@@ -132,7 +124,7 @@ export async function fetchAgentCompanionInbox(
 
   let value: unknown = null;
   try { value = JSON.parse(wire.text); } catch { return null; }
-  if (!isRecord(value)) return null;
+  if (!isExactDataRecord(value)) return null;
 
   const parsed = parseMcpInboxSnapshotV1(value.snapshot);
   return parsed.code === null ? parsed.value : null;

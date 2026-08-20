@@ -13,7 +13,7 @@ import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { documentToSourcePoint, layerDocumentBounds } from '@/lib/layerTransform';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { getLayerAndDescendantIds, type Document as EditorDocument } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { activeLayerOf, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { ExportScope } from './CanvasActionsContext';
 import { intersectRects, selectionValue } from './pixelOps/coverage';
@@ -112,7 +112,7 @@ export function scopedExportPixels(compositor: Compositor, document: EditorDocum
  * scoped-export paths.
  */
 function isolatedActiveLayerDocument(document: EditorDocument): { isolated: EditorDocument; includedIds: ReadonlySet<string> } {
-  const active = document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const active = activeLayerOf(document);
 
   if (!active) {
     throw new Error('Select a layer before exporting the active layer.');

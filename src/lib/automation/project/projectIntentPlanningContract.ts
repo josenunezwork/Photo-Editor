@@ -77,6 +77,17 @@ export interface ProjectIntentDescribeResult {
 
 export { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from './projectIntentPlanningSchema';
 
+/**
+ * Deliberately kept local rather than repointed at `@/lib/automation/guards`
+ * (IMP56 B1). It is stricter than that module's `isPlainRecord` on the prototype:
+ * the shared tier accepts `Object.create(null)` — the codebase's opaque-DTO idiom —
+ * while this one requires `Object.prototype` **exactly**, so a null-prototype bag is
+ * rejected. It is also not `isExactDataRecord`: the two are incomparable, because
+ * that tier accepts a null prototype but rejects a non-enumerable data property,
+ * whereas this one rejects the null prototype and accepts the non-enumerable
+ * property. Neither shared tier can replace it without changing what a provider DTO
+ * is allowed to be.
+ */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
     && Object.getOwnPropertySymbols(value).length === 0 && Object.values(Object.getOwnPropertyDescriptors(value)).every((entry) => 'value' in entry);

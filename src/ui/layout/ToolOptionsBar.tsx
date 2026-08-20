@@ -6,7 +6,7 @@ import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
 import type { SelectionCombineMode } from '@/model/Selection';
-import type { TextContent } from '@/model/Layer';
+import { activeLayerOf, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboardText';
@@ -116,7 +116,7 @@ export function ToolOptionsBar() {
   const actualSize = useEditorStore((state) => state.actualSize);
   const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
   const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
-  const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster'

@@ -163,11 +163,30 @@ export function projectIntentToolClassification(toolName: string): ProjectIntent
   return known ? { ...known } : classification(toolName, 'active-document', 'interactive', 'confirm-side-effect', 'unsupported', 'never-after-dispatch');
 }
 
+/**
+ * Deliberately kept local rather than repointed at `@/lib/automation/guards`
+ * (IMP56 B1). It is stricter than that module's `isPlainRecord` on the prototype:
+ * the shared tier accepts `Object.create(null)` — the codebase's opaque-DTO idiom —
+ * while this one requires `Object.prototype` **exactly**, so a null-prototype bag is
+ * rejected. It is also not `isExactDataRecord`: the two are incomparable, because
+ * that tier accepts a null prototype but rejects a non-enumerable data property,
+ * whereas this one rejects the null prototype and accepts the non-enumerable
+ * property. A durable plan is a canonical JSON document; neither shared tier can
+ * stand in for this without changing which plans parse.
+ */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype || Object.getOwnPropertySymbols(value).length > 0) return false;
   return Object.values(Object.getOwnPropertyDescriptors(value)).every((descriptor) => 'value' in descriptor);
 }
 
+/**
+ * The container tier used while walking one-off action arguments: same prototype
+ * and symbol rules as {@link isPlainRecord} above, but the descriptor check is
+ * deferred to `cloneOneOffArgument`, which inspects each property individually so it
+ * can report the offending path. Also deliberately not `@/lib/automation/guards`'s
+ * `isPlainRecord`, which accepts a null prototype and own symbol keys that this
+ * rejects — repointing it there would weaken the argument boundary.
+ */
 function isPlainRecordContainer(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype && Object.getOwnPropertySymbols(value).length === 0;
 }

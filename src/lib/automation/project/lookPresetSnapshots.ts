@@ -90,6 +90,21 @@ function isDenseArray(value: unknown): value is unknown[] {
   }
 }
 
+/**
+ * Deliberately stricter than `isPlainRecord` and `isExactDataRecord` in
+ * `@/lib/automation/guards`, and kept local for that reason (IMP56 B1).
+ *
+ * The single difference is the prototype: both shared tiers accept
+ * `Object.getPrototypeOf(value) === null`, because `Object.create(null)` is this
+ * codebase's standing idiom for an opaque DTO. This guard requires
+ * `Object.prototype` **exactly**, so a null-prototype bag is rejected — a snapshot
+ * is a JSON document, and every production feed here is a `JSON.parse` result or a
+ * literal built in this module. Repointing it at either shared tier would widen
+ * what a look preset snapshot is allowed to be, so do not "tidy" it onto them.
+ *
+ * The `try`/`catch` is the second local requirement: `dataDescriptors` interrogates
+ * descriptors, and a Proxy may throw from its traps.
+ */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   try {
     return value !== null && typeof value === 'object' && !Array.isArray(value)

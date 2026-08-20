@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/agentExactStoreCommand';
 import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   useCanvasActions,
@@ -53,14 +54,14 @@ export function useAutomationRuntime(): AutomationRuntime {
       hasDocument: () => useEditorStore.getState().document !== null,
       measureAdaptiveTarget: () => {
         const document = useEditorStore.getState().document;
-        const layer = document?.layers.find((entry) => entry.id === document.activeLayerId);
+        const layer = activeLayerOf(document);
         if (!layer) return null;
         return { 'opacity-basis-points': Math.round(layer.opacity * 10_000), 'visibility-basis-points': layer.visible ? 10_000 : 0 };
       },
       applyAdaptiveDecision: async (decision, authority, executionAuthority?: AutomationExecutionAuthority) => {
         authority?.assertActive();
         const before = useEditorStore.getState().document;
-        const layer = before?.layers.find((entry) => entry.id === before.activeLayerId);
+        const layer = activeLayerOf(before);
         if (!before || !layer || layer.locked) return false;
         const exact = await executeExactAgentDocumentCommand<{ readonly revisionBefore: number; readonly revisionAfter: number }, 'invalid-decision' | 'no-op'>({
           expectedDocument: before,
@@ -70,7 +71,7 @@ export function useAutomationRuntime(): AutomationRuntime {
           executionAuthority,
           rejectionCodes: ['invalid-decision', 'no-op'] as const,
           build: (current) => {
-          const target = current.layers.find((entry) => entry.id === current.activeLayerId);
+          const target = activeLayerOf(current);
           if (!target || target.id !== layer.id || target.locked) return { ok: false, code: 'invalid-decision' };
           let layers = current.layers;
           for (const entry of decision) {

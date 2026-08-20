@@ -16,6 +16,7 @@
  * Pure and synchronous: no DOM, no storage, no I/O, no wall clock. The
  * `localStorage` channel lives in `agentOperationPolicyStore.ts`.
  */
+import { isPlainRecord } from '@/lib/automation/guards';
 import { AUTOMATION_CORE_BUDGETS } from '../core/budgets';
 import { AutomationCoreValidationError, canonicalStableJson } from '../core/canonicalJson';
 import {
@@ -308,12 +309,6 @@ function hasForbiddenKey(record: object): boolean {
   const names = Object.getOwnPropertyNames(record);
   for (const name of names) if (FORBIDDEN_KEYS.includes(name)) return true;
   return Object.getOwnPropertySymbols(record).length > 0;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value) as unknown;
-  return prototype === Object.prototype || prototype === null;
 }
 
 function refuse(code: AgentOperationPolicyRefusalCodeV1): AgentOperationPolicyParseResultV1 {

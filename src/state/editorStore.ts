@@ -50,7 +50,7 @@ import {
   type Document,
 } from '@/model/Document';
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, isDefaultBlendIf, layerSourceSize, layerStyleDefaultParams, normalizeBlendIf, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, layerStyleDefaultParams, normalizeBlendIf, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { srgbToLinearChannel } from '@/lib/color';
@@ -425,12 +425,8 @@ function billRetainedSelectionMask(command: Command, before: Document | null, af
   }
 }
 
-function activeLayer(document: Document): Layer | null {
-  return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
-}
-
 function documentWithActiveLayerInvariant(document: Document | null): Document | null {
-  if (!document || activeLayer(document)) {
+  if (!document || activeLayerOf(document)) {
     return document;
   }
 
@@ -446,7 +442,7 @@ function colorSamplerContext(
   document: Document | null,
   readout: PickedColorReadout,
 ): ColorSamplerDocumentContext {
-  const layer = document && readout.source === 'layer' ? activeLayer(document) : null;
+  const layer = readout.source === 'layer' ? activeLayerOf(document) : null;
 
   return {
     documentId: document?.id ?? null,
@@ -641,7 +637,7 @@ function setDocumentForLayerMutation(
   | 'selectedEffectId'
 > {
   const targetLayer = state.activeEditTarget
-    ? document.layers.find((layer) => layer.id === state.activeEditTarget?.layerId) ?? null
+    ? findLayerById(document.layers, state.activeEditTarget?.layerId) ?? null
     : null;
   const activeEditTarget = targetLayer && (state.activeEditTarget?.kind === 'layer' || targetLayer.hasMask)
     ? state.activeEditTarget
@@ -652,9 +648,7 @@ function setDocumentForLayerMutation(
   const activeLayerChanged = document.activeLayerId !== state.activeLayerId;
   const selectedEffectId = !activeLayerChanged
     && state.selectedEffectId
-    && document.layers
-      .find((layer) => layer.id === document.activeLayerId)
-      ?.effects.some((effect) => effect.id === state.selectedEffectId)
+    && activeLayerOf(document)?.effects.some((effect) => effect.id === state.selectedEffectId)
     ? state.selectedEffectId
     : null;
   const effectSoloTarget = !activeLayerChanged
@@ -677,7 +671,7 @@ function setDocumentForLayerMutation(
 }
 
 function parentForNewLayer(document: Document): string | null {
-  const active = activeLayer(document);
+  const active = activeLayerOf(document);
 
   if (!active) {
     return null;
@@ -803,11 +797,11 @@ function insertClonesAfterSourceAnchors(
 
 function getLayerAncestorIds(document: Document, layerId: string): Set<string> {
   const ancestorIds = new Set<string>();
-  let parentId = document.layers.find((layer) => layer.id === layerId)?.parentId ?? null;
+  let parentId = findLayerById(document.layers, layerId)?.parentId ?? null;
 
   while (parentId) {
     ancestorIds.add(parentId);
-    parentId = document.layers.find((layer) => layer.id === parentId)?.parentId ?? null;
+    parentId = findLayerById(document.layers, parentId)?.parentId ?? null;
   }
 
   return ancestorIds;
@@ -848,7 +842,7 @@ export function normalizeSelectedLayerIds(
 export type LayerSelectionOperationKind = 'property' | 'structural';
 
 function clippingRunIdsForLayer(document: Document, layerId: string): string[] {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer) {
     return [];
@@ -1009,7 +1003,7 @@ function reorderLayerSet(
     return document;
   }
 
-  const target = document.layers.find((layer) => layer.id === targetId);
+  const target = findLayerById(document.layers, targetId);
 
   if (!target || (position === 'inside' && target.type !== 'group')) {
     return document;
@@ -1039,7 +1033,7 @@ function reorderLayerSet(
 }
 
 function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1): Document {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer) {
     return document;
@@ -1067,7 +1061,7 @@ function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1
 }
 
 function moveLayerToSiblingBoundary(document: Document, layerId: string, direction: -1 | 1): Document {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer) {
     return document;
@@ -1193,7 +1187,7 @@ function resetEffectParamsValue(document: Document, layerId: string, nodeId: str
 }
 
 function resetLayerStyleParamsValue(document: Document, layerId: string, styleId: string): Document {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
   const style = layer?.styles.find((candidate) => candidate.id === styleId);
 
   if (!layer || !style) {
@@ -1225,7 +1219,7 @@ function cloneEffectNode(node: AdjustmentNode): AdjustmentNode {
 }
 
 function duplicateEffectNode(document: Document, layerId: string, nodeId: string): { document: Document; node: AdjustmentNode } | null {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
   const nodeIndex = layer?.effects.findIndex((effect) => effect.id === nodeId) ?? -1;
 
   if (!layer || nodeIndex < 0) {
@@ -1249,7 +1243,7 @@ function duplicateEffectNode(document: Document, layerId: string, nodeId: string
 }
 
 function setEffectStackEnabledValue(document: Document, layerId: string, enabled: boolean): Document {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer || layer.effects.length === 0 || layer.effects.every((effect) => effect.enabled === enabled)) {
     return document;
@@ -1277,7 +1271,7 @@ function cloneLayerStyle(style: LayerStyle): LayerStyle {
 }
 
 function duplicateLayerStyleInActiveLayer(document: Document, styleId: string): { document: Document; style: LayerStyle } | null {
-  const layer = activeLayer(document);
+  const layer = activeLayerOf(document);
   const styleIndex = layer?.styles.findIndex((style) => style.id === styleId) ?? -1;
 
   if (!layer || layer.type === 'group' || styleIndex < 0) {
@@ -1301,7 +1295,7 @@ function duplicateLayerStyleInActiveLayer(document: Document, styleId: string): 
 }
 
 function setLayerStylesEnabledValue(document: Document, layerId: string, enabled: boolean): Document {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer || layer.styles.length === 0 || layer.styles.every((style) => style.enabled === enabled)) {
     return document;
@@ -1333,7 +1327,7 @@ function reorderLayerStyle(
     return document;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
   const fromIndex = layer?.styles.findIndex((style) => style.id === styleId) ?? -1;
   const toIndex = layer?.styles.findIndex((style) => style.id === targetStyleId) ?? -1;
 
@@ -1369,7 +1363,7 @@ function reorderEffect(
     return document;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
   const fromIndex = layer?.effects.findIndex((effect) => effect.id === nodeId) ?? -1;
   const toIndex = layer?.effects.findIndex((effect) => effect.id === targetNodeId) ?? -1;
 
@@ -1395,7 +1389,7 @@ function reorderEffect(
 }
 
 function findLayerEffect(document: Document, layerId: string, nodeId: string) {
-  return document.layers.find((layer) => layer.id === layerId)?.effects.find((effect) => effect.id === nodeId) ?? null;
+  return findLayerById(document.layers, layerId)?.effects.find((effect) => effect.id === nodeId) ?? null;
 }
 
 type DocumentStartContext = 'blank-canvas' | null;
@@ -2848,7 +2842,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
     const before = get().document;
-    const layer = before ? activeLayer(before) : null;
+    const layer = activeLayerOf(before);
 
     if (!before || !layer || layer.type === 'group') {
       return;
@@ -2874,7 +2868,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
   const buildAutoNode = (label: string, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode) => {
     const document = get().document;
-    const layer = document ? activeLayer(document) : null;
+    const layer = activeLayerOf(document);
 
     if (!document || !layer || layer.type === 'group') {
       return;
@@ -2893,7 +2887,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     if (preset.styles.length === 0) return;
     const styles = instantiateStylePreset(preset);
     runDocumentCommand('Apply ' + preset.label, (document) => {
-      const layer = activeLayer(document);
+      const layer = activeLayerOf(document);
       return !layer || layer.type === 'group'
         ? document
         : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
@@ -2902,13 +2896,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
   const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions) => {
     const renderTextLayer = (document: Document) => {
-      const layer = activeLayer(document);
+      const layer = activeLayerOf(document);
       if (layer?.text) renderTextLayerPixels(layer);
     };
     runDocumentCommand(
       'Apply ' + preset.label + ' text style',
       (document) => {
-        const layer = activeLayer(document);
+        const layer = activeLayerOf(document);
         if (!layer?.text) return document;
         return updateLayer(document, layer.id, (current) => current.text
           ? (() => { const sourceSize = layerSourceSize(current); return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) }; })()
@@ -4181,7 +4175,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      const parentId = activeLayer(before)?.parentId ?? null;
+      const parentId = activeLayerOf(before)?.parentId ?? null;
       const group = createGroupLayer({
         name: options.name?.trim() || layerName(before, 'Group'),
         width: before.width,
@@ -4195,7 +4189,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     duplicateActiveLayer: (options = {}, includeSelection = true) => {
       const beforeState = get();
       const before = beforeState.document;
-      const active = before ? activeLayer(before) : null;
+      const active = activeLayerOf(before);
 
       if (!before || !active) {
         return;
@@ -4423,7 +4417,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setLayerName: (layerId, name) => {
       const trimmed = name.trim();
       const document = get().document;
-      const layer = document?.layers.find((candidate) => candidate.id === layerId);
+      const layer = document ? findLayerById(document.layers, layerId) : undefined;
 
       if (!trimmed || !layer || layer.name === trimmed) {
         return;
@@ -4435,7 +4429,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     setLayerColorLabel: (layerId, colorLabel) => {
       runDocumentCommand('Set layer color label', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
+        const layer = findLayerById(document.layers, layerId);
 
         if (!layer || layer.colorLabel === colorLabel) {
           return document;
@@ -4455,7 +4449,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       };
 
       runDocumentCommand('Move layer', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
+        const layer = findLayerById(document.layers, layerId);
 
         if (!layer || layer.type !== 'raster' || layer.locked || layer.offset.x === nextOffset.x && layer.offset.y === nextOffset.y) {
           return document;
@@ -4469,7 +4463,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       runDocumentCommand(label, (document) => {
         const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+        const layer = findLayerById(document.layers, targetId) ?? null;
         const bounds = layerAlignTargetBounds(document, target);
 
         if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
@@ -4487,7 +4481,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     snapLayerToAnchor: (layerId, anchor, target = 'canvas') => {
       runDocumentCommand(layerAnchorLabel(anchor, target), (document) => {
         const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+        const layer = findLayerById(document.layers, targetId) ?? null;
         const bounds = layerAlignTargetBounds(document, target);
 
         if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
@@ -4505,7 +4499,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     centerLayer: (layerId, target = 'canvas') => {
       runDocumentCommand(LAYER_CENTER_LABELS[target], (document) => {
         const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+        const layer = findLayerById(document.layers, targetId) ?? null;
         const bounds = layerAlignTargetBounds(document, target);
 
         if (!layer || layer.type !== 'raster' || layer.locked || !bounds || layer.size.w <= 0 || layer.size.h <= 0) {
@@ -4523,7 +4517,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     resetLayerTransform: (layerId) => {
       runDocumentCommand('Reset layer transform', (document) => {
         const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+        const layer = findLayerById(document.layers, targetId) ?? null;
 
         if (!layer || layer.type !== 'raster' || layer.locked) {
           return document;
@@ -4560,7 +4554,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const document = get().document;
       const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = document && targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !bridge || !layer || layer.type !== 'raster' || layer.locked) {
         return;
@@ -4587,7 +4581,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     fitLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = document && targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
       if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
@@ -4617,7 +4611,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     fillLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = document && targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
       if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
@@ -4648,7 +4642,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const document = get().document;
       const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
-      const layer = document && targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
       if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
@@ -4742,7 +4736,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const delta = degrees * DEG_TO_RAD;
       runDocumentCommand(layerRotateCommandLabel(degrees), (document) => {
         const targetId = layerId ?? document.activeLayerId ?? undefined;
-        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+        const layer = findLayerById(document.layers, targetId) ?? null;
 
         if (!layer || layer.type !== 'raster' || layer.locked) {
           return document;
@@ -4758,7 +4752,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       runDocumentCommand('Rotate layer', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
+        const layer = findLayerById(document.layers, layerId);
 
         if (!layer || layer.type !== 'raster' || layer.locked || Math.abs(layer.rotation - rotation) < 1e-6) {
           return document;
@@ -4847,8 +4841,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       const changed = draft.layerIds.some((targetId) => (
-        draft.before.layers.find((layer) => layer.id === targetId)?.opacity
-        !== after.layers.find((layer) => layer.id === targetId)?.opacity
+        findLayerById(draft.before.layers, targetId)?.opacity
+        !== findLayerById(after.layers, targetId)?.opacity
       ));
       const afterSelectedLayerIds = normalizeSelectedLayerIds(after, get().selectedLayerIds);
       set((state) => {
@@ -4930,7 +4924,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     convertToSmartObject: (layerId) => {
       runDocumentCommand('Convert to Smart Object', (document) => {
         const targetId = layerId ?? document.activeLayerId;
-        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+        const layer = findLayerById(document.layers, targetId) ?? null;
 
         if (!layer || layer.type !== 'raster' || layer.locked || layer.smartObject) {
           return document;
@@ -4951,7 +4945,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     rasterizeSmartObject: (layerId) => {
       runDocumentCommand('Rasterize Smart Object', (document) => {
         const targetId = layerId ?? document.activeLayerId;
-        const layer = targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+        const layer = findLayerById(document.layers, targetId) ?? null;
 
         if (!layer || !layer.smartObject || layer.locked) {
           return document;
@@ -4967,7 +4961,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     setLayerClipToBelow: (layerId, clipToBelow) => {
       runDocumentCommand(clipToBelow ? 'Create clipping mask' : 'Release clipping mask', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
+        const layer = findLayerById(document.layers, layerId);
 
         if (
           !layer
@@ -4988,7 +4982,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     setAdjustmentScope: (layerId, scope) => {
       runDocumentCommand('Set adjustment scope', (document) => {
-        const layer = document.layers.find((candidate) => candidate.id === layerId);
+        const layer = findLayerById(document.layers, layerId);
 
         if (!layer || layer.type !== 'adjustment') {
           return document;
@@ -5023,7 +5017,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     addEffectToActiveLayer: (type) => {
       const before = get().document;
-      const layer = before ? activeLayer(before) : null;
+      const layer = activeLayerOf(before);
 
       if (!before || !layer || layer.type === 'group') {
         return;
@@ -5050,7 +5044,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     addLutEffect: (asset, expected) => {
       const before = get().document;
-      const layer = before ? activeLayer(before) : null;
+      const layer = activeLayerOf(before);
       if (!before || before.id !== expected.documentId || before.revision !== expected.revision || !layer || layer.id !== expected.layerId || layer.type === 'group') return false;
       const canonical = lutAssetForDigest(before.lutAssets, asset.digest) ?? asset;
       const node = createAdjustmentNode('3d-lut');
@@ -5068,7 +5062,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     applyPresetDefinition: (preset, options) => {
       const before = get().document;
-      const layer = before ? activeLayer(before) : null;
+      const layer = activeLayerOf(before);
 
       if (!before || !layer || layer.type === 'group' || preset.nodes.length === 0) {
         return;
@@ -5190,7 +5184,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     addLayerStyle: (type) => {
       const style = createLayerStyle(type);
       runDocumentCommand('Add layer style', (document) => {
-        const layer = activeLayer(document);
+        const layer = activeLayerOf(document);
 
         if (!layer || layer.type === 'group') {
           return document;
@@ -5201,7 +5195,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     toggleLayerStyle: (styleId) => {
       runDocumentCommand('Toggle layer style', (document) => {
-        const layer = activeLayer(document);
+        const layer = activeLayerOf(document);
 
         if (!layer) {
           return document;
@@ -5245,7 +5239,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     setLayerStyleParam: (styleId, param, value) => {
       runDocumentCommand('Change layer style', (document) => {
-        const layer = activeLayer(document);
+        const layer = activeLayerOf(document);
 
         if (!layer) {
           return document;
@@ -5260,14 +5254,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
     resetLayerStyleParams: (layerId, styleId) => {
       const document = get().document;
       const style = document
-        ? document.layers.find((layer) => layer.id === layerId)?.styles.find((candidate) => candidate.id === styleId) ?? null
+        ? findLayerById(document.layers, layerId)?.styles.find((candidate) => candidate.id === styleId) ?? null
         : null;
       const label = style ? 'Reset ' + LAYER_STYLE_LABELS[style.type] : 'Reset layer style';
       runDocumentCommand(label, (doc) => resetLayerStyleParamsValue(doc, layerId, styleId));
     },
     deleteLayerStyle: (styleId) => {
       runDocumentCommand('Delete layer style', (document) => {
-        const layer = activeLayer(document);
+        const layer = activeLayerOf(document);
 
         if (!layer) {
           return document;
@@ -5369,7 +5363,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     rasterizeTextLayer: (layerId) => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer?.text || layer.locked) {
         return;
@@ -5385,7 +5379,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     textLayerToSelection: (layerId, mode = 'replace') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer?.text) {
         return;
@@ -5404,7 +5398,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     layerBoundsToSelection: (layerId, mode = 'replace') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer || layer.type === 'group' || layer.size.w <= 0 || layer.size.h <= 0) {
         return;
@@ -5424,7 +5418,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     centerTextLayer: (layerId, axis = 'both') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer?.text || layer.locked) {
         return;
@@ -5446,13 +5440,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
             : current
         )),
         (_before, after) => {
-          const nextLayer = after.layers.find((entry) => entry.id === targetId);
+          const nextLayer = findLayerById(after.layers, targetId);
           if (nextLayer?.text) {
             renderTextLayerPixels(nextLayer);
           }
         },
         (beforeDoc) => {
-          const previousLayer = beforeDoc.layers.find((entry) => entry.id === targetId);
+          const previousLayer = findLayerById(beforeDoc.layers, targetId);
           if (previousLayer?.text) {
             renderTextLayerPixels(previousLayer);
           }
@@ -5462,7 +5456,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     fitTextLayerToWidth: (layerId, target = 'canvas') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer?.text || layer.locked) {
         return;
@@ -5504,13 +5498,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
             : current
         )),
         (_before, after) => {
-          const nextLayer = after.layers.find((entry) => entry.id === targetId);
+          const nextLayer = findLayerById(after.layers, targetId);
           if (nextLayer?.text) {
             renderTextLayerPixels(nextLayer);
           }
         },
         (beforeDoc) => {
-          const previousLayer = beforeDoc.layers.find((entry) => entry.id === targetId);
+          const previousLayer = findLayerById(beforeDoc.layers, targetId);
           if (previousLayer?.text) {
             renderTextLayerPixels(previousLayer);
           }
@@ -5520,7 +5514,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     fitTextLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer?.text || layer.locked) {
         return;
@@ -5566,13 +5560,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
             : current
         )),
         (_before, after) => {
-          const nextLayer = after.layers.find((entry) => entry.id === targetId);
+          const nextLayer = findLayerById(after.layers, targetId);
           if (nextLayer?.text) {
             renderTextLayerPixels(nextLayer);
           }
         },
         (beforeDoc) => {
-          const previousLayer = beforeDoc.layers.find((entry) => entry.id === targetId);
+          const previousLayer = findLayerById(beforeDoc.layers, targetId);
           if (previousLayer?.text) {
             renderTextLayerPixels(previousLayer);
           }
@@ -5591,13 +5585,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return { ...current, text: normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h) };
         }),
         (_before, after) => {
-          const layer = after.layers.find((entry) => entry.id === layerId);
+          const layer = findLayerById(after.layers, layerId);
           if (layer?.text) {
             renderTextLayerPixels(layer);
           }
         },
         (beforeDoc) => {
-          const layer = beforeDoc.layers.find((entry) => entry.id === layerId);
+          const layer = findLayerById(beforeDoc.layers, layerId);
           if (layer?.text) {
             renderTextLayerPixels(layer);
           }
@@ -5642,7 +5636,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     updateVectorContent: (layerId, content, label, options) => {
       const document = get().document;
-      const layer = document?.layers.find((entry) => entry.id === layerId) ?? null;
+      const layer = findLayerById(document?.layers, layerId) ?? null;
 
       if (!document || !layer?.vector || layer.locked) {
         return;
@@ -5660,13 +5654,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
           current.vector && !current.locked ? { ...current, vector: next } : current
         )),
         (_before, after) => {
-          const nextLayer = after.layers.find((entry) => entry.id === layerId);
+          const nextLayer = findLayerById(after.layers, layerId);
           if (nextLayer?.vector) {
             renderVectorLayerPixels(nextLayer);
           }
         },
         (beforeDoc) => {
-          const previousLayer = beforeDoc.layers.find((entry) => entry.id === layerId);
+          const previousLayer = findLayerById(beforeDoc.layers, layerId);
           if (previousLayer?.vector) {
             renderVectorLayerPixels(previousLayer);
           }
@@ -5689,7 +5683,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     rasterizeVectorLayer: (layerId) => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer?.vector || layer.locked) {
         return;
@@ -5708,7 +5702,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     vectorLayerToSelection: (layerId) => {
       const document = get().document;
       const targetId = layerId ?? document?.activeLayerId ?? null;
-      const layer = document?.layers.find((entry) => entry.id === targetId) ?? null;
+      const layer = findLayerById(document?.layers, targetId) ?? null;
 
       if (!document || !targetId || !layer?.vector) {
         return;
@@ -5967,7 +5961,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     addLayerMask: (fill) => {
       const before = get().document;
-      const layer = before ? activeLayer(before) : null;
+      const layer = activeLayerOf(before);
       const beforeTarget = get().activeEditTarget;
 
       if (!before || !layer || layer.hasMask || !get().resourceBridge) {
@@ -6045,7 +6039,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     deleteLayerMask: (layerId) => {
       const document = get().document;
-      const layer = document?.layers.find((candidate) => candidate.id === layerId) ?? null;
+      const layer = findLayerById(document?.layers, layerId) ?? null;
 
       if (!layer?.hasMask) {
         return;
@@ -6072,7 +6066,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     toggleLayerMaskEnabled: (layerId) => {
       const document = get().document;
-      const layer = document?.layers.find((candidate) => candidate.id === layerId) ?? null;
+      const layer = findLayerById(document?.layers, layerId) ?? null;
 
       if (!layer?.hasMask) {
         return;
@@ -6084,7 +6078,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     applyLayerMask: (layerId) => {
       const before = get().document;
-      const layer = before?.layers.find((candidate) => candidate.id === layerId) ?? null;
+      const layer = findLayerById(before?.layers, layerId) ?? null;
 
       if (!before || !layer?.hasMask || layer.type !== 'raster') {
         return;
@@ -6112,7 +6106,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     selectFromActiveLayerMask: () => {
       const document = get().document;
-      const layer = document ? activeLayer(document) : null;
+      const layer = activeLayerOf(document);
       const readback = layer?.hasMask ? get().resourceBridge?.readMaskPixels?.(layer) : null;
       if (!document || !layer || !readback) return;
       const data = new Float32Array(readback.width * readback.height);
@@ -6122,7 +6116,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     selectLuminosity: () => {
       const document = get().document;
-      const layer = document ? activeLayer(document) : null;
+      const layer = activeLayerOf(document);
       const readback = layer?.type === 'raster' ? get().resourceBridge?.readLayerPixels?.(layer) : null;
       if (!document || !layer || !readback) return;
       // A continuous luma ramp retains highlight/midtone/shadow coverage; this
@@ -6142,7 +6136,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     groupActiveLayer: (includeSelection = true) => {
       const beforeState = get();
       const before = beforeState.document;
-      const layer = before ? activeLayer(before) : null;
+      const layer = activeLayerOf(before);
 
       if (!before || !layer) {
         return;
@@ -6158,7 +6152,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const activeRootId = rootIds.find((rootId) => (
         getLayerAndDescendantIds(before, rootId).has(layer.id)
       )) ?? rootIds[0];
-      const activeRoot = before.layers.find((candidate) => candidate.id === activeRootId) ?? layer;
+      const activeRoot = findLayerById(before.layers, activeRootId) ?? layer;
 
       const group = createGroupLayer({
         name: layerName(before, 'Group'),
@@ -6181,7 +6175,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       runDocumentCommand(
         'Ungroup layer',
         (document) => {
-          const group = document.layers.find((layer) => layer.id === layerId);
+          const group = findLayerById(document.layers, layerId);
 
           if (!group || group.type !== 'group') {
             return document;

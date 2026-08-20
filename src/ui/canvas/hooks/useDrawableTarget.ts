@@ -1,13 +1,13 @@
 import { useCallback } from 'react';
 
-import { layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { ActiveEditTarget } from '@/state/editorStore';
 
 import type { DrawableTarget } from '../pixelOps/coverage';
 
 function activeRasterLayer(document: Document | null): Layer | null {
-  const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  const layer = activeLayerOf(document);
   return layer?.type === 'raster' && !layer.locked ? layer : null;
 }
 

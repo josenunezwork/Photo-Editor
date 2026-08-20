@@ -5,6 +5,7 @@
  * ask for a bounded set of opaque detail tiles; it cannot select targets,
  * describe pixels, or author any work.
  */
+import { isPlainRecord } from '@/lib/automation/guards';
 import {
   inspectPlanningGoalSafety,
   PLANNING_GOAL_MAX_LENGTH,
@@ -41,13 +42,6 @@ export type ProjectVisualAnalysisFunctionTool = Readonly<{
 
 const DETAIL_TOKEN_PATTERN = /^S[12]-[A-F][1-6]$/;
 const OWN = Object.prototype.hasOwnProperty;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
 
 function hasOnlyKeys(
   value: Record<string, unknown>,
@@ -191,7 +185,7 @@ export function normalizeProjectVisualAnalysisResult(
 ): ProjectVisualAnalysisResult {
   const allowed = normalizedAllowedTokens(allowedDetailTokens);
   if (
-    !isRecord(value) ||
+    !isPlainRecord(value) ||
     !hasOnlyKeys(value, ['outcome', 'detailTokens']) ||
     !OWN.call(value, 'outcome') ||
     !OWN.call(value, 'detailTokens') ||
@@ -233,7 +227,7 @@ function parseCallArguments(value: unknown): unknown {
 
 function opaqueThoughtItem(value: unknown): boolean {
   if (
-    !isRecord(value) ||
+    !isPlainRecord(value) ||
     (value.type !== 'reasoning' && value.type !== 'thought') ||
     !hasOnlyKeys(value, ['type', 'thoughtSignature', 'partMetadata'])
   )
@@ -243,12 +237,12 @@ function opaqueThoughtItem(value: unknown): boolean {
     !isOpaqueProviderValue(value.thoughtSignature)
   )
     return false;
-  return value.partMetadata === undefined || isRecord(value.partMetadata);
+  return value.partMetadata === undefined || isPlainRecord(value.partMetadata);
 }
 
 function extractFunctionCall(value: unknown): unknown | null {
   if (
-    !isRecord(value) ||
+    !isPlainRecord(value) ||
     value.type !== 'function_call' ||
     !hasOnlyKeys(value, [
       'type',
@@ -296,7 +290,7 @@ export function extractProjectVisualAnalysisTerminalResponse(
   allowedDetailTokens: ReadonlySet<string>,
 ): ProjectVisualAnalysisResult {
   if (
-    !isRecord(response) ||
+    !isPlainRecord(response) ||
     !hasOnlyKeys(response, ['id', 'output', 'output_text']) ||
     !OWN.call(response, 'id') ||
     !OWN.call(response, 'output') ||

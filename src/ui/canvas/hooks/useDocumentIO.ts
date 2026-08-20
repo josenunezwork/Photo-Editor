@@ -83,7 +83,7 @@ import type {
 } from '@/state/editorStore';
 import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
-import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '../snapshotLayerHydration';
@@ -1894,7 +1894,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
 
     const targetId = layerId ?? parentDocument.activeLayerId;
-    const layer = targetId ? parentDocument.layers.find((candidate) => candidate.id === targetId) ?? null : null;
+    const layer = findLayerById(parentDocument.layers, targetId) ?? null;
     const smartObject = layer?.smartObject ?? null;
 
     if (!layer || !smartObject) {
@@ -1980,7 +1980,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     await switchDocumentTab(link.parentTabId);
 
     const parentDocument = useEditorStore.getState().document;
-    const layer = parentDocument?.layers.find((candidate) => candidate.id === link.layerId) ?? null;
+    const layer = findLayerById(parentDocument?.layers, link.layerId) ?? null;
 
     if (!parentDocument || parentDocument.id !== link.parentDocumentId || !layer?.smartObject) {
       throw new Error(`"${link.layerName}" is no longer a Smart Object in that document, so the contents were not committed.`);
@@ -2866,8 +2866,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Replace Contents accepts a PNG, JPEG, or WebP image.');
     }
 
-    const targetId = currentDocument.activeLayerId;
-    const target = targetId ? currentDocument.layers.find((layer) => layer.id === targetId) ?? null : null;
+    const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
       throw new Error('Select a raster layer before replacing its contents.');

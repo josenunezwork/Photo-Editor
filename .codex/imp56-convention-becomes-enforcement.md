@@ -219,6 +219,50 @@ handled individually, never in a batch. `vi.spyOn(module, 'name')` needs a real 
 scan already covers it: the symbol name appears as a string literal in the spying test, and the
 token index reads string contents.
 
+### Then the candidates were read, and most of them are not debt at all
+
+Splitting the 321 by **what kind of thing they are** changes the stage a second time, and this is the
+finding that matters most:
+
+| kind | count | share |
+|---|---:|---:|
+| **CONSTANT** (`*_V1`, `*_MAX_*_BYTES`, `*_RETENTION_MS`, reason/outcome tables) | **255** | **79%** |
+| function | 61 | 19% |
+| class / other value | 4 | 1% |
+
+**Four fifths of the "dead export" finding is a declared-surface convention, not debt.** Every
+Creative Studio module opens by declaring its own version tag —
+`export const DELIVERY_CATALOGUE_V1 = 'delivery-catalogue-v1' as const;`,
+`export const DESIGN_LAB_SEED_V1 = 'design-lab-seed-v1' as const;` — and the same style runs through
+`automation/project` and `automation/spatial` for tunable limits and enum tables
+(`PROJECT_VISUAL_ANALYSIS_MAX_ENCODED_BYTES`, `SPATIAL_MASK_UNREFERENCED_RETENTION_MS`,
+`PLANNING_GOAL_SAFETY_REASONS`). `BRAND_KIT_LEGEND_V1` is documented in place as the legend that
+*"must accompany any model-facing rendering of a kit"* — a contract that is currently unrendered
+because the Studio is pre-release, which is not the same as unused.
+
+Un-exporting or deleting these would hide a documented limit from the next reader and from any test
+that wants to assert against it. **It would be vandalism dressed as cleanup**, and the fact that a
+reference-counting scan cannot tell the difference is precisely why the scan is a candidate
+generator and not a work list.
+
+**29 of the 31 "referenced nowhere at all" symbols are Creative Studio version tags**, and the other
+two (`AGENT_LOCAL_PLANNER_LEXICON_BREADTH_V1`, `AUTOMATION_JOB_NARRATION_VERSION`) are the same
+pattern. So the population of genuinely deletable dead *code* is close to zero, and the honest
+scope of Stage C is:
+
+- **52 unreferenced functions outside Creative Studio** — the real target, each verified individually.
+- **The dead code Stage A found and deferred here with evidence**: `restoreRuntimeFrames` (78 lines,
+  superseded by `replayCheckpoint`), `thumbnailFragmentShader` in `Compositor.ts` (a dead duplicate
+  of the shader `CompositorReadback.ts` actually compiles — confirmed dead *and* confirmed not a
+  defect), `detachedKeyCopy`, `exactQuotedContentInGoal`, and the evidence-ladder scaffolding.
+- **`immer`**, a declared runtime dependency with zero imports. Verified three ways: the only five
+  `immer` matches in `src` are the word *immersive*; nothing imports `zustand/middleware/immer`; and
+  zustand declares `immer` as an **optional** peer, so removing our direct declaration changes no
+  installed tree.
+- **Creative Studio (`src/lib/automation/studio/**`) is out of scope**, with the reason recorded —
+  the same reasoning that excludes generated code. A pre-release declared grammar's surface is not
+  measured by who imports it today.
+
 **Deletion protocol — nothing is deleted on the scan alone.** The scan is a *candidate* generator;
 a candidate is only removed after a per-symbol proof:
 

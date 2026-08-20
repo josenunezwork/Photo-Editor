@@ -1,4 +1,5 @@
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
+import { findLayerById } from '@/model/Layer';
 
 export interface LayerDeleteSummary {
   body: string;
@@ -34,7 +35,7 @@ export function layerDeleteSummary(document: Document | null, layerId: string | 
     return null;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer) {
     return null;
@@ -78,7 +79,7 @@ export function layerMaskDeleteSummary(document: Document | null, layerId: strin
     return null;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer?.hasMask) {
     return null;
@@ -100,7 +101,7 @@ export function layerMaskApplySummary(document: Document | null, layerId: string
     return null;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
 
   if (!layer?.hasMask || layer.type !== 'raster') {
     return null;

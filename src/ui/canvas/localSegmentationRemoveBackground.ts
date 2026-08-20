@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { activeLayerOf, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/editorStore';
 
@@ -34,7 +34,7 @@ export function prepareRemoveBackgroundReview(
   if (!resourceBridge) {
     return { status: 'unavailable', reason: 'The canvas backing store is unavailable. Restore the canvas before creating a layer mask.' };
   }
-  const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  const layer = activeLayerOf(document);
   if (!layer || layer.type !== 'raster') {
     return { status: 'unavailable', reason: 'Select a pixel layer before removing its background.' };
   }
@@ -65,7 +65,7 @@ export function removeBackgroundReviewIsCurrent(
   resourceBridge: LayerResourceBridge | null,
 ): boolean {
   if (document !== binding.document || document?.revision !== binding.revision || canvasGeneration !== binding.canvasGeneration || resourceBridge !== binding.resourceBridge) return false;
-  const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  const layer = activeLayerOf(document);
   return layer === binding.layer
     && layer.type === 'raster'
     && !layer.locked

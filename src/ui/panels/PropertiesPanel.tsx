@@ -148,7 +148,7 @@ import {
 } from '@/lib/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
-import { createId, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
+import { createId, findLayerById, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
@@ -317,7 +317,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   );
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [inspectorDisclosures, setInspectorDisclosures] = useState<InspectorDisclosurePrefs>(loadInspectorDisclosurePrefs);
-  const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
+  const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
   const hasSelection = Boolean(document?.selection?.bounds);
   const categories = useMemo(

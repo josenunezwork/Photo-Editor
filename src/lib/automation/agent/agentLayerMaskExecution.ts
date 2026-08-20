@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 import { parseAgentManageLayerMaskV1, type AgentLayerMaskOperationV1 } from './agentLayerMask';
@@ -19,7 +20,7 @@ export async function executeAgentManageLayerMaskV1(input: unknown, options: Exe
     expectedDocument: observed, label: 'Manage Agent Layer Mask', signal: options.signal, assertActive: options.assertActive, onExactPublication: options.onExactPublication,
     rejectionCodes: ['active-layer-missing', 'target-locked', 'mask-already-exists', 'selection-missing', 'mask-missing', 'no-op'] as const,
     build: (before) => {
-      const layerId = before.activeLayerId; const layer = layerId ? before.layers.find((candidate) => candidate.id === layerId) : null;
+      const layer = activeLayerOf(before);
       if (!layer) return { ok: false as const, code: 'active-layer-missing' as const };
       if (layer.locked) return { ok: false as const, code: 'target-locked' as const };
       if (action.operation !== 'set-mask-enabled' && layer.hasMask) return { ok: false as const, code: 'mask-already-exists' as const };

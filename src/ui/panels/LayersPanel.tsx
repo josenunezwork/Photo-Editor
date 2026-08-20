@@ -67,7 +67,7 @@ import {
   type Document,
   type LayerColorFilter,
 } from '@/model/Document';
-import type { AdjustmentScope, Layer, LayerColorLabel } from '@/model/Layer';
+import { findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
 import type { BlendMode } from '@/model/types';
@@ -871,7 +871,7 @@ export function LayersPanel() {
   const [layerColorFilter, setLayerColorFilter] = useState<LayerColorFilter>('all');
   const selectionAnchorRef = useRef<string | null>(null);
   const layerListRef = useRef<HTMLDivElement | null>(null);
-  const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
+  const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const blendTargetLayers = useMemo(() => {
     if (!document || !activeLayer) {
       return [];
@@ -1299,7 +1299,7 @@ export function LayersPanel() {
       return;
     }
 
-    const layer = document?.layers.find((candidate) => candidate.id === layerId);
+    const layer = findLayerById(document?.layers, layerId);
     const trimmed = renameValue.trim();
 
     if (trimmed && trimmed !== layer?.name) {

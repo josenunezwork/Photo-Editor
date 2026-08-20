@@ -1,3 +1,4 @@
+import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   AGENT_RUN_PROFILE,
   AGENT_TURN_STREAM_MAX_EVENTS,
@@ -97,7 +98,7 @@ export function isAgentCompanionFailureCode(value: unknown): value is AgentCompa
 
 export function isAgentCompanionFailureError(value: unknown): value is AgentCompanionFailureError {
   return value instanceof AgentCompanionFailureError
-    || (isRecord(value) && isAgentCompanionFailureCode(value.code));
+    || (isExactDataRecord(value) && isAgentCompanionFailureCode(value.code));
 }
 
 function agentCompanionFailureMessage(code: AgentCompanionFailureCode): string {
@@ -116,16 +117,9 @@ function agentCompanionFailureMessage(code: AgentCompanionFailureCode): string {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null || Object.getOwnPropertySymbols(value).length !== 0) return false;
-  return Object.values(Object.getOwnPropertyDescriptors(value)).every((descriptor) => 'value' in descriptor && descriptor.enumerable);
-}
-
 function requestAllowsPreview(value: unknown): boolean {
-  const request = isRecord(value) ? value : null;
-  const observation = request && isRecord(request.observation) ? request.observation : null;
+  const request = isExactDataRecord(value) ? value : null;
+  const observation = request && isExactDataRecord(request.observation) ? request.observation : null;
   return observation !== null && Object.prototype.hasOwnProperty.call(observation, 'preview');
 }
 
@@ -173,7 +167,7 @@ function agentCompanionWire(value: unknown): JsonWireValue {
     }
     return Object.setPrototypeOf(output, null);
   }
-  if (!isRecord(value)) throw new TypeError('Validated Agent Run protocol contains a non-JSON value.');
+  if (!isExactDataRecord(value)) throw new TypeError('Validated Agent Run protocol contains a non-JSON value.');
   const output: Record<string, JsonWireValue> = Object.create(null);
   for (const key of Object.keys(value)) output[key] = agentCompanionWire(value[key]);
   return output;
@@ -406,7 +400,7 @@ async function consumeAgentTurnStream(
 }
 
 function statusFromWire(value: unknown): AgentCompanionStatus {
-  if (!isRecord(value) || value.ready !== true) return { ready: false };
+  if (!isExactDataRecord(value) || value.ready !== true) return { ready: false };
   if (value.model !== LOCAL_AGENT_COMPANION_MODEL || value.profile !== AGENT_RUN_PROFILE) {
     return Object.freeze({ ready: false, reason: 'incompatible' });
   }
@@ -414,7 +408,7 @@ function statusFromWire(value: unknown): AgentCompanionStatus {
 }
 
 function failureFromWire(value: unknown): AgentCompanionFailureCode | null {
-  if (!isRecord(value) || !isAgentCompanionFailureCode(value.code)) return null;
+  if (!isExactDataRecord(value) || !isAgentCompanionFailureCode(value.code)) return null;
   return value.code;
 }
 
@@ -539,7 +533,7 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
     let value: unknown = null;
     try { value = text === null ? null : JSON.parse(text); } catch { /* closed below */ }
     if (!response.ok) throw new AgentCompanionFailureError(failureFromWire(value) ?? 'companion-unavailable');
-    proposal = isRecord(value) ? value.proposal : null;
+    proposal = isExactDataRecord(value) ? value.proposal : null;
   }
   const localDocumentId = request.observation.localBinding?.documentId;
   let parsed: AgentTurnResponseV1 | null;

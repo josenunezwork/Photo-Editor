@@ -2,7 +2,7 @@ import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 
 export interface EffectSoloTarget {
   documentId: string;
@@ -45,7 +45,7 @@ function soloCandidate(document: Document, target: EffectSoloTarget): SoloCandid
     return null;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === target.layerId) ?? null;
+  const layer = findLayerById(document.layers, target.layerId) ?? null;
   if (!layer) {
     return null;
   }

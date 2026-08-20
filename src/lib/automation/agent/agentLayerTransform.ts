@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 import {
   alignedLayerOffset,
   centeredLayerOffset,
@@ -147,7 +147,7 @@ export function agentLayerTransformAllowedOnQuadV1(
 }
 
 function transformableActiveRaster(document: Document, layerId: string): Layer | null {
-  const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null;
+  const layer = findLayerById(document.layers, layerId) ?? null;
   if (!layer || document.activeLayerId !== layerId || layer.type !== 'raster' || layer.text || layer.locked) return null;
   if (!Number.isFinite(layer.offset.x) || !Number.isFinite(layer.offset.y) || !Number.isFinite(layer.rotation)
     || !Number.isFinite(layer.size.w) || !Number.isFinite(layer.size.h) || layer.size.w <= 0 || layer.size.h <= 0) return null;

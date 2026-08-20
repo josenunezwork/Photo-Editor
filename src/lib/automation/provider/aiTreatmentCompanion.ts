@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/guards';
+
 import {
   AI_TREATMENT_MAX_PROJECT_REF_CHARS,
   AI_TREATMENT_MAX_SELECTED_PROJECT_REF_CHARS,
@@ -145,10 +147,6 @@ function aiTreatmentCompanionFailureFromJsonWire(value: unknown): AiTreatmentCom
 
 /** @deprecated Use isLocalPlanningFailureCode. */
 export const isAiTreatmentCompanionFailureCode = isLocalPlanningFailureCode;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;

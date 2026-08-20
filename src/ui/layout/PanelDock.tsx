@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import type { Document } from '@/model/Document';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { historyMemoryUsageMeta } from '@/lib/historySummary';
@@ -148,16 +148,6 @@ const PRO_DOCK_STACK_FLOOR_PX =
 // clamp collapses the floor and the plain fr split takes over unchanged.
 const PRO_DOCK_INSPECTOR_RESERVE_PX = 240;
 const PRO_DOCK_STACK_MIN_TRACK = `max(0px, min(${PRO_DOCK_STACK_FLOOR_PX}px, 100% - ${PRO_DOCK_INSPECTOR_RESERVE_PX}px))`;
-
-// `document.layers` is the flat, all-depths array, so this is the same lookup the badge
-// input has always used. It lives at module scope because each of the four active-layer
-// badge scalars is its own primitive selector, and a selector may not close over render
-// state.
-function activeLayerOf(document: Document | null) {
-  return (
-    document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null
-  );
-}
 
 export function PanelDock() {
   const experienceMode = useEditorStore((state) => state.experienceMode);

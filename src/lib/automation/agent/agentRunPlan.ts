@@ -36,6 +36,7 @@
  * Pure and synchronous: no DOM, no React, no storage, no I/O, no wall clock —
  * every time value arrives through an injected `now` or an explicit `nowMs`.
  */
+import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   AGENT_PLAN_MAX_STEPS_V1,
   AGENT_PLAN_MIN_STEPS_V1,
@@ -243,13 +244,6 @@ export type AgentRunPlanStepsParseV1 =
 
 const TARGET_KINDS = new Set<string>(AGENT_PLAN_TARGET_KINDS_V1);
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value) as unknown;
-  if (prototype !== Object.prototype && prototype !== null) return false;
-  return Object.getOwnPropertySymbols(value).length === 0;
-}
-
 function hasExactOwnKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
   const actual = Object.getOwnPropertyNames(record);
   if (actual.length !== keys.length) return false;
@@ -277,7 +271,14 @@ export function parseAgentRunPlanStepsV1(value: unknown): AgentRunPlanStepsParse
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
     if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return refuseSteps('plan-malformed');
     const step: unknown = descriptor.value;
-    if (!isPlainRecord(step) || (!hasExactOwnKeys(step, ['tool', 'targetKind']) && !hasExactOwnKeys(step, ['tool', 'targetKind', 'operation']))) return refuseSteps('plan-malformed');
+    // `isExactDataRecord`, not the looser plain-record tier: this parse is
+    // pinned to agree with the wire parse in `agentRunProtocol.ts`, whose
+    // `ownRecord` demands the same enumerable-data descriptors the loop above
+    // already demands of the array's own slots. Reading `step.tool` through an
+    // accessor would run wire-supplied code; `hasExactOwnKeys` reads
+    // `getOwnPropertyNames`, so a non-enumerable key would otherwise satisfy
+    // the exact-key check and then be read.
+    if (!isExactDataRecord(step) || (!hasExactOwnKeys(step, ['tool', 'targetKind']) && !hasExactOwnKeys(step, ['tool', 'targetKind', 'operation']))) return refuseSteps('plan-malformed');
     const tool = step.tool;
     // `typeof` first: a regex or a Set lookup on a non-string coerces, and a
     // coerced match is a silent guess.

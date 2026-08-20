@@ -57,7 +57,7 @@ import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { AspectRatioPreset, CursorPosition, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { getLayerAndDescendantIds, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { Guide, GuideOrientation } from '@/model/Guide';
-import { createId, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
   rasterizeEllipse,
@@ -891,7 +891,7 @@ function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): 
 }
 
 function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
-  if (mode === 'off') return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  if (mode === 'off') return activeLayerOf(document);
   const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
   return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
 }
@@ -3254,7 +3254,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+    const layer = activeLayerOf(document);
     store.setVectorSelection(layer?.vector ? reconcileAnchorRef(layer.vector, ref) : null);
   }, [document]);
 
@@ -3599,8 +3599,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ? 'Perspective transform'
         : draft.mode === 'edge' ? 'Skew transform' : 'Free transform';
       const after = claimDragPreviewForCommit(draft.before);
-      const beforeLayer = draft.before.layers.find((layer) => layer.id === draft.layerId) ?? null;
-      const afterLayer = after?.layers.find((layer) => layer.id === draft.layerId) ?? null;
+      const beforeLayer = findLayerById(draft.before.layers, draft.layerId) ?? null;
+      const afterLayer = findLayerById(after?.layers, draft.layerId) ?? null;
       const unchanged = !beforeLayer || !afterLayer || transformCorners(afterLayer).every(
         (corner, index) => {
           const startCorner = transformCorners(beforeLayer)[index];
@@ -3623,8 +3623,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const commitRotation = useCallback(
     (draft: TransformInteraction) => {
       const after = claimDragPreviewForCommit(draft.before);
-      const beforeLayer = draft.before.layers.find((layer) => layer.id === draft.layerId) ?? null;
-      const afterLayer = after?.layers.find((layer) => layer.id === draft.layerId) ?? null;
+      const beforeLayer = findLayerById(draft.before.layers, draft.layerId) ?? null;
+      const afterLayer = findLayerById(after?.layers, draft.layerId) ?? null;
 
       if (after && beforeLayer && afterLayer && Math.abs(afterLayer.rotation - beforeLayer.rotation) >= 1e-6) {
         commitDocumentChange('Free transform', draft.before, after);
@@ -4026,7 +4026,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         position: docPoint,
       });
       const createdLayerId = useEditorStore.getState().document?.activeLayerId ?? null;
-      const createdLayer = useEditorStore.getState().document?.layers.find((layer) => layer.id === createdLayerId) ?? null;
+      const createdDocument = useEditorStore.getState().document;
+      const createdLayer = findLayerById(createdDocument?.layers, createdLayerId) ?? null;
       if (createdLayer?.text) {
         beginInlineTextEdit(createdLayer);
       }
@@ -4075,7 +4076,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'directSelect') {
-      const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+      const layer = activeLayerOf(document);
       const content = layer?.vector ?? null;
 
       if (!layer || !content) {
@@ -4526,7 +4527,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const rawOffset = { x: move.offset.x + dx, y: move.offset.y + dy };
-      const movingLayer = move.before.layers.find((layer) => layer.id === move.layerId) ?? null;
+      const movingLayer = findLayerById(move.before.layers, move.layerId) ?? null;
       let nextOffset = rawOffset;
 
       if (movingLayer?.type === 'raster' && showGuides && snapToGuides && !event.altKey) {
@@ -4685,7 +4686,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (interaction?.type === 'vectorEdit' && interaction.pointerId === event.pointerId) {
       const currentDocument = useEditorStore.getState().document;
-      const layer = currentDocument?.layers.find((candidate) => candidate.id === interaction.layerId) ?? null;
+      const layer = findLayerById(currentDocument?.layers, interaction.layerId) ?? null;
 
       if (!layer) {
         event.preventDefault();
@@ -4902,7 +4903,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // `ownedAfter` is the exact last preview object this drag published,
           // so no same-document History or automation edit can be overwritten
           // while rebasing the drag-start predecessor for the commit.
-          const movedLayer = move.before.layers.find((layer) => layer.id === move.layerId);
+          const movedLayer = findLayerById(move.before.layers, move.layerId);
           commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, ownedAfter);
         }
       }
@@ -5206,7 +5207,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ) {
         const store = useEditorStore.getState();
         const currentDocument = store.document;
-        const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+        const layer = activeLayerOf(currentDocument);
         const ref = store.vectorSelection;
 
         if (!currentDocument || !layer?.vector || layer.locked || !ref) {
@@ -5251,7 +5252,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (activeTool === 'move' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
         const currentDocument = useEditorStore.getState().document;
-        const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+        const layer = activeLayerOf(currentDocument);
 
         if (!currentDocument || !layer || layer.locked || layer.type === 'adjustment') {
           return;

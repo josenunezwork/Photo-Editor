@@ -18,6 +18,7 @@
  * the deployed function and the workspace falls back to the keyless planner.
  */
 
+import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   AGENT_RUN_PROFILE,
   fingerprintAgentResponseCorrelationV2,
@@ -96,13 +97,6 @@ export function getHostedAgentTransportStatus(gate: HostedAgentTransportGate): A
 
 type JsonWireValue = boolean | number | string | null | JsonWireValue[] | { readonly [key: string]: JsonWireValue };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null || Object.getOwnPropertySymbols(value).length !== 0) return false;
-  return Object.values(Object.getOwnPropertyDescriptors(value)).every((descriptor) => 'value' in descriptor && descriptor.enumerable);
-}
-
 /**
  * Inert-copy defense identical in intent to the local transport's copier:
  * rebuild validated protocol values into null-prototype JSON containers before
@@ -130,7 +124,7 @@ function inertWire(value: unknown): JsonWireValue {
     }
     return Object.setPrototypeOf(output, null);
   }
-  if (!isRecord(value)) throw new TypeError('Validated Agent Run protocol contains a non-JSON value.');
+  if (!isExactDataRecord(value)) throw new TypeError('Validated Agent Run protocol contains a non-JSON value.');
   const output: Record<string, JsonWireValue> = Object.create(null);
   for (const key of Object.keys(value)) output[key] = inertWire(value[key]);
   return output;
@@ -161,8 +155,8 @@ function utf8ByteLengthExceeds(text: string, maximum: number): boolean {
 }
 
 function requestAllowsPreview(value: unknown): boolean {
-  const request = isRecord(value) ? value : null;
-  const observation = request && isRecord(request.observation) ? request.observation : null;
+  const request = isExactDataRecord(value) ? value : null;
+  const observation = request && isExactDataRecord(request.observation) ? request.observation : null;
   return observation !== null && Object.prototype.hasOwnProperty.call(observation, 'preview');
 }
 
@@ -173,10 +167,10 @@ function requestAllowsPreview(value: unknown): boolean {
  * known companion code; everything else fails closed as unavailable.
  */
 function failureFromHostedWire(value: unknown, status: number): AgentCompanionFailureError {
-  if (isRecord(value) && isAgentCompanionFailureCode(value.code)) {
+  if (isExactDataRecord(value) && isAgentCompanionFailureCode(value.code)) {
     return new AgentCompanionFailureError(value.code);
   }
-  const errorRecord = isRecord(value) && isRecord(value.error) ? value.error : null;
+  const errorRecord = isExactDataRecord(value) && isExactDataRecord(value.error) ? value.error : null;
   const hostedCode = errorRecord && typeof errorRecord.code === 'string' ? errorRecord.code : null;
   if (status === 429 || hostedCode === 'agent_turn_quota_exceeded' || hostedCode === 'rate_limit_exceeded') {
     return new AgentCompanionFailureError('rate-limited');
@@ -280,7 +274,7 @@ export async function requestHostedAgentTurn(
   let value: unknown = null;
   try { value = text === null ? null : JSON.parse(text); } catch { /* closed below */ }
   if (!ok) throw failureFromHostedWire(value, status);
-  const proposal = isRecord(value) ? value.proposal : null;
+  const proposal = isExactDataRecord(value) ? value.proposal : null;
 
   const localDocumentId = request.observation.localBinding?.documentId;
   let parsed: AgentTurnResponseV1 | null;
