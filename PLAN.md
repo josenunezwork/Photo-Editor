@@ -8934,7 +8934,7 @@ the GPU parity spec.
 Spec: `.codex/imp56-convention-becomes-enforcement.md`. Structural debt, not a feature. Three
 stages, run serially: **A — the lint tier** ✅ · **B — one guard vocabulary, and a layer lookup** ✅ ·
 **C — the dead surface the marker count hides** ✅ · **D — the anti-drift rule** ✅ (added after review
-asked the obvious question: what stops copy 26?).
+asked the obvious question: what stops copy 26?) · **E — the V2/V3 array-hardening claim, settled** ✅.
 
 An audit of code quality found this repo's idiom is excellent and **entirely unenforced**: 14 `any`
 across 1,669 files, zero `@ts-ignore`, zero empty catches out of 1,286, ten `console.*` calls in all
@@ -9301,3 +9301,67 @@ gates pass. Bundle improved again as five more copies collapsed: entry **297.81*
 **True copy count, for the record:** ~29 across `src` and `scripts`, not the 23 Stage B measured.
 The gap was methodological — Stage B searched `src` for two names. Any future vocabulary audit should
 search every plausible name (`ownRecord`, `isPlainObject`, …) across `scripts/` as well as `src/`.
+
+### Stage E — the V2/V3 array-hardening claim, settled ✅
+
+Stage C deferred this with a task chip rather than fixing it inside a lint milestone. Settled here,
+and the investigation changed the explanation twice.
+
+**The inconsistency.** `ReviewedProcedureWorkspace.tsx` (V2) documented a UI-wide rule — *"V2
+admission deliberately detaches Array.prototype. Never call instance methods or rely on iteration for
+the immutable procedure IR in this UI"* — with a sibling helper naming **"V2/V3"** explicitly. But
+`ReviewedProcedureWorkspaceV3.tsx` imported neither helper while calling `.join(', ')`.
+
+**First correction: the helpers could not simply be shared, because V2 already imports V3**
+(`ReviewedProcedureWorkspace.tsx:93` — V2 is the single mounted entry point and hands off to V3 by
+version). Exporting them from V2 for V3 to consume would have closed an import cycle. They moved to
+`src/ui/automation/reviewedProcedureArrays.ts`, which both import. V3's single `.join` now uses the
+helper, so **V3 has zero raw `Array.prototype` calls over the IR** and the inconsistency is gone
+rather than merely explained away.
+
+**Second correction, and the interesting one: the documented rationale was backwards.** Running the
+first version of the regression test against a deliberately naive implementation turned only *one* of
+eight assertions red, which is a finding rather than a weak test. Measured directly:
+
+| how the array is built | intercepted by a numeric setter on `Object.prototype`? |
+|---|---|
+| `arr[index] = value` | **yes** |
+| `arr.push(value)` | **yes** |
+| `items.map(project)` | **no** |
+
+`Array.prototype.map` writes through `CreateDataPropertyOrThrow` (`[[DefineOwnProperty]]`), which
+bypasses inherited setters entirely. So a plain `.map()` was never exposed to the setter vector, and
+**the helper's own hand-rolled `output[output.length] = …` loop is what introduces that exposure** —
+the null-prototype window closes a hole the manual loop opened.
+
+That does not make the helpers pointless; it means their real justification is the *other* vector.
+A replaced `Array.prototype.map`/`.join` returns whatever an attacker wants, and hand-rolling calls
+no `Array.prototype` method at all. **Method replacement is the only vector that distinguishes these
+helpers from the built-ins**, and it is what the tests now pin. The module comment says all of this
+explicitly, including the counter-intuitive `.map()` fact, so the next reader does not re-derive it
+backwards.
+
+**11 tests, each poison paired with a CONTROL proving it would otherwise land** — a control-free
+version of this test would pass just as happily in an environment where the attack never worked.
+Injecting naive implementations turns exactly the two discriminating assertions red. One incidental
+lesson worth keeping: a numeric setter parked on `Object.prototype` in an `afterEach` **took the test
+runner itself down**, because it intercepts every array write in the process; the poison window has
+to be a few synchronous statements wide, restored in a `finally`.
+
+**Scope, restated honestly.** The rule is *"do not build an array from untrusted procedure IR with
+`Array.prototype` attached, and do not render one through an `Array.prototype` instance method"* — a
+rule about array construction and rendering, not about a file. V3 performs **zero** array-constructing
+operations over the IR, which is why it needs only the `join` helper; V2 has four and uses both. The
+old "V2/V3" wording was aspirational, and the pre-existing note calling the helpers *"retained as an
+export with no out-of-file consumer"* is now simply false — they have two.
+
+This is **defence in depth and is not justified by a live exploit**: thirteen parser sites in
+`src/lib/automation` already reject `__proto__`/`constructor`/`prototype` keys. Second walls on a
+consent surface do not need a reachable attack to earn their place — but they should not be described
+as more than they are, which is the whole point of this stage.
+
+**Verification.** `npm run lint` 0 errors · `npm run typecheck` clean · `npm run build` clean ·
+`npx vitest run --no-file-parallelism` **831 files / 10,703 passed / 1 skipped** · all five contract
+gates pass. Bundle: entry **297.81**/340 · boot **520.80**/522 · install-precached **1116.53**/1118 ·
+on-demand Agent Run **271.99**/300. The new module boundary cost **+0.06 kB gzip** — three orders of
+magnitude below IMP55's 13-way split, because it is one small leaf rather than a fan-out.
