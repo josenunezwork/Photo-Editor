@@ -1,7 +1,7 @@
 import { tileRectsForDirtyRect, type RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import { sourceSelectionToDocument } from '@/lib/layerTransform';
 import type { Document } from '@/model/Document';
-import { layerSourceSize } from '@/model/Layer';
+import { findLayerById, layerSourceSize } from '@/model/Layer';
 import {
   clamp01,
   createSelectionFromNormalizedMask,
@@ -284,7 +284,7 @@ export function createAlphaSelectionSlice<State extends AlphaSelectionSliceState
       }
 
       const targetId = layerId ?? document.activeLayerId ?? null;
-      const layer = targetId ? document.layers.find((entry) => entry.id === targetId) ?? null : null;
+      const layer = findLayerById(document.layers, targetId) ?? null;
 
       // Only raster layers own a source texture with meaningful alpha; groups
       // and adjustment layers are composited, not stored.

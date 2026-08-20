@@ -1,3 +1,4 @@
+import { isPlainRecord } from '@/lib/automation/guards';
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_TOOL_NAMES,
@@ -247,12 +248,6 @@ export function deriveAgentRunRollbackLedgerV1(
 
 function refuse(reason: AgentRunRollbackRefusalCodeV1): AgentRunRollbackPlanV1 {
   return Object.freeze({ status: 'unavailable' as const, reason });
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }
 
 function isBoundedInt(value: unknown, min: number, max: number): value is number {

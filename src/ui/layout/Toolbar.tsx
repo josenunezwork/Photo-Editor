@@ -32,6 +32,7 @@ import {
 
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
 import type { ToolId } from '@/model/EditorValueTypes';
+import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
 import { toolTooltipMeta } from '@/lib/toolHints';
@@ -106,7 +107,7 @@ export function Toolbar() {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const swapColors = useEditorStore((state) => state.swapColors);
   const resetColors = useEditorStore((state) => state.resetColors);
-  const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const hintContext = {
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type } : null,

@@ -33,6 +33,19 @@ export function appendArrayItem<T>(target: T[], item: T): void {
   defineOwn(target, String(target.length), { configurable: true, enumerable: true, value: item, writable: true });
 }
 
+/**
+ * Do **not** replace this with `isExactDataRecord` from `@/lib/automation/guards`, even though the
+ * two admit exactly the same values. IMP56 consolidated 23 drifted copies of that predicate onto two
+ * shared tiers; this is the 24th, and it is deliberately not one of them.
+ *
+ * The shared tier is written as `Object.values(…).every(…)`, so it reaches through live
+ * `Object.values` and a mutable `Array.prototype.every` at call time. This one is built entirely
+ * from primordials captured at module load (`objectKeys`, `ownDescriptors`, `ownSymbols`,
+ * `objectPrototypeOf`, `arrayIsArray`, `own`) and walks the keys with an index loop, per this
+ * module's rule about not depending on mutable prototype methods while canonicalizing an untrusted
+ * procedure. Repointing it would therefore be a *weakening*, which IMP56 forbids — and it returns
+ * the narrowed record or `null` rather than a boolean, so it is not even the same shape.
+ */
 export function ownRecord(value: unknown): Record<string, unknown> | null {
   if (value === null || typeof value !== 'object' || arrayIsArray(value)) return null;
   const prototype = objectPrototypeOf(value);

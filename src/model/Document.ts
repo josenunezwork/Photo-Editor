@@ -1,6 +1,7 @@
 import {
   createId,
   createRasterLayer,
+  findLayerById,
   isDefaultBlendIf,
   normalizeLayerBlendIf,
   normalizeLayerSourceSizes,
@@ -210,7 +211,7 @@ export function getLayerDepth(document: Document, layer: Layer): number {
     }
 
     seen.add(parentId);
-    const parent = document.layers.find((candidate) => candidate.id === parentId);
+    const parent = findLayerById(document.layers, parentId);
 
     if (!parent) {
       break;

@@ -2,7 +2,7 @@ import { getLayerStylePreset, loadCustomLayerStylePresets, persistCustomLayerSty
 import { getPreset, isSupportedOpPresetNode, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { getTextStylePreset, loadCustomTextStylePresets, persistCustomTextStylePresets, TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/textStylePresets';
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { activeLayerOf } from '@/model/Layer';
 
 type SetState<State> = (partial: Partial<PresetSliceState> | ((state: State) => Partial<PresetSliceState>)) => void;
 
@@ -60,10 +60,6 @@ export interface TextStylePresetSlice {
   deleteCustomTextStylePreset(presetId: string): void;
 }
 
-function activeLayer(document: Document | null): Layer | null {
-  return document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
-}
-
 export function createOperationPresetSlice<State extends PresetSliceState>(ports: OperationPresetPorts<State>): OperationPresetSlice {
   const { set, get, createId, customPresetLabel, applyPreset } = ports;
   return {
@@ -73,7 +69,7 @@ export function createOperationPresetSlice<State extends PresetSliceState>(ports
       if (preset?.nodes.length) applyPreset(preset, options);
     },
     saveCurrentLayerAsPreset: (label) => {
-      const layer = activeLayer(get().document);
+      const layer = activeLayerOf(get().document);
       if (!layer || layer.type === 'group' || !layer.effects.length) return;
       // A 3D LUT refers to local binary data and cannot be faithfully embedded
       // in a reusable Look. Keep the remaining procedural effects portable.
@@ -103,7 +99,7 @@ export function createLayerStylePresetSlice<State extends PresetSliceState>(port
       if (preset?.styles.length) applyLayerStylePreset(preset, options);
     },
     saveCurrentLayerStylesAsPreset: (label) => {
-      const layer = activeLayer(get().document);
+      const layer = activeLayerOf(get().document);
       if (!layer || layer.type === 'group' || !layer.styles.length) return;
       const styles = layer.styles.map((style) => ({ type: style.type, enabled: style.enabled, params: JSON.parse(JSON.stringify(style.params)) as LayerStylePreset['styles'][number]['params'] }));
       const currentPresets = get().customLayerStylePresets;
@@ -128,7 +124,7 @@ export function createTextStylePresetSlice<State extends PresetSliceState>(ports
       if (preset) applyTextStylePreset(preset, options);
     },
     saveCurrentTextStyleAsPreset: (label) => {
-      const layer = activeLayer(get().document);
+      const layer = activeLayerOf(get().document);
       if (!layer?.text) return;
       const patch: TextStylePreset['patch'] = { align: layer.text.align, bold: layer.text.bold, color: layer.text.color, fontFamily: layer.text.fontFamily, fontSize: layer.text.fontSize, fontWeight: layer.text.fontWeight, fontStretch: layer.text.fontStretch, italic: layer.text.italic, letterSpacing: layer.text.letterSpacing, lineHeight: layer.text.lineHeight };
       const currentPresets = get().customTextStylePresets;

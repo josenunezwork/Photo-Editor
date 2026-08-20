@@ -126,6 +126,15 @@ function buildProjectIntentReplayableRecipeSchema(): JsonSchema {
  */
 export const PROJECT_INTENT_REPLAYABLE_RECIPE_SCHEMA = buildProjectIntentReplayableRecipeSchema();
 
+/**
+ * Deliberately stricter than `isPlainRecord` in `@/lib/automation/guards`, and kept
+ * local for that reason (IMP56 B1). The shared tier accepts a null prototype —
+ * `Object.create(null)` is this codebase's opaque-DTO idiom — whereas this one
+ * requires `Object.prototype` **exactly**, so a null-prototype bag is rejected.
+ * The values validated here are JSON Schema documents and `JSON.parse`d provider
+ * arguments, both of which always carry `Object.prototype`; repointing this at the
+ * shared tier would widen the grammar for no caller that needs it.
+ */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 }

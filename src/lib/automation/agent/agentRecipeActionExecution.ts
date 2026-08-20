@@ -1,7 +1,7 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { renderTextToPixels } from '@/lib/text';
-import { layerSourceSize } from '@/model/Layer';
+import { findLayerById, layerSourceSize } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -73,7 +73,7 @@ function activeOpaqueTarget(document: Document, binding: AgentLayerBindingV1 | u
   if (!resolved.ok) return resolved.reason;
   if (requiredHandle && ownEnumerableDataString(binding, 'handle') !== requiredHandle) return 'handle-invalid';
   if (resolved.layerId !== document.activeLayerId) return 'target-incompatible';
-  const layer = document.layers.find((candidate) => candidate.id === resolved.layerId);
+  const layer = findLayerById(document.layers, resolved.layerId);
   if (!layer) return 'handle-invalid';
   if (layer.locked) return 'target-locked';
   return layer.type === 'raster' ? layer : 'target-incompatible';

@@ -38,6 +38,8 @@
  * Pure: no capability, no I/O, no clock, no network, no randomness beyond the
  * stated seed.
  */
+import { isRecord } from '@/lib/guards';
+
 import type { Sha256Hex } from '../../core/digest';
 import type { DesignCopySourceV2 } from '../grammar/designResolutionV2';
 import type { DesignRenderSampleV1 } from '../evaluators/evaluatorPort';
@@ -369,10 +371,6 @@ export interface BlindReviewResultsV1 {
   readonly version: typeof DESIGN_LAB_BLIND_REVIEW_V1;
   readonly seed: string;
   readonly scores: readonly BlindReviewScoreV1[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

@@ -21,6 +21,8 @@
  * line of defense against a key that reached a body some other way, not the
  * first.
  */
+import { isRecord } from '@/lib/guards';
+
 import { sha256Text, type Sha256Hex } from '../core/digest';
 
 export const PROVIDER_CASSETTE_VERSION = 'provider-cassette-v1' as const;
@@ -247,10 +249,6 @@ export async function recordProviderCassetteV1(input: RecordCassetteInputV1): Pr
 export function serializeProviderCassetteV1(cassette: ProviderCassetteV1): string {
   const body = stableCassetteJson(cassette);
   return body.slice(0, -1) + ',' + JSON.stringify('digest') + ':' + JSON.stringify(cassette.digest) + '}';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

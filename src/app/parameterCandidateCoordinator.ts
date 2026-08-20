@@ -23,7 +23,7 @@ import {
   type AutomationExecutionGate,
 } from '@/lib/automation/recipe/executionGate';
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 export interface ParameterCandidateCoordinatorRuntime {
@@ -70,7 +70,7 @@ function opacityRequest(values: readonly number[]): ParameterCandidateRequestV1 
 }
 
 function targetLayer(document: Document, id: string): Layer | null {
-  const layer = document.layers.find((entry) => entry.id === id) ?? null;
+  const layer = findLayerById(document.layers, id) ?? null;
   return layer && !layer.locked ? layer : null;
 }
 

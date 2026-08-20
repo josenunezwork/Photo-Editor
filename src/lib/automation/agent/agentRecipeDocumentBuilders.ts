@@ -3,7 +3,7 @@ import { shiftGuidesForCanvas } from '@/lib/guides';
 import { flipGuides, rotateGuides90 } from '@/lib/guides';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import { bumpRevision, replaceLayers, updateLayer, type Document } from '@/model/Document';
-import { createRasterLayer, createTextContent, type Layer, type TextContent } from '@/model/Layer';
+import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from './agentDocumentGraph';
 
@@ -161,7 +161,7 @@ export function isRepresentableAgentRecipeDocumentV1(document: Document): boolea
     while (parentId !== null) {
       if (seen.has(parentId) || !ids.has(parentId)) return false;
       seen.add(parentId);
-      parentId = document.layers.find((candidate) => candidate.id === parentId)?.parentId ?? null;
+      parentId = findLayerById(document.layers, parentId)?.parentId ?? null;
     }
   }
   return true;

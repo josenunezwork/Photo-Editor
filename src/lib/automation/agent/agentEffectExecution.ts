@@ -1,7 +1,7 @@
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
-import { createAdjustmentLayer } from '@/model/Layer';
+import { createAdjustmentLayer, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { agentEffectParamsForNodeV1, parseAgentManageEffectV1, type AgentEffectDocumentBindingV1, type AgentManageEffectV1 } from './agentEffect';
@@ -43,7 +43,7 @@ function target(document: Document, binding: AgentLayerBindingV1 | unknown, effe
   if (effect.target !== 'layer') return 'target-incompatible'; const safeBinding = exactDataBinding(binding, ['documentId', 'revision', 'handle']);
   if (!safeBinding || typeof safeBinding.documentId !== 'string' || !Number.isSafeInteger(safeBinding.revision) || typeof safeBinding.handle !== 'string' || safeBinding.handle !== effect.layer) return 'handle-invalid';
   const resolved = resolveAgentLayerHandleV1(document, safeBinding); if (!resolved.ok) return resolved.reason;
-  const layer = document.layers.find((entry) => entry.id === resolved.layerId); if (!layer) return 'handle-invalid';
+  const layer = findLayerById(document.layers, resolved.layerId); if (!layer) return 'handle-invalid';
   if (layer.locked) return 'target-locked'; return layer.type === 'raster' || layer.type === 'group' || layer.type === 'adjustment' ? layer : 'target-incompatible';
 }
 function afterDocument(before: Document, binding: AgentLayerBindingV1 | unknown, effect: AgentManageEffectV1): Document | AgentEffectExecutionCodeV1 {

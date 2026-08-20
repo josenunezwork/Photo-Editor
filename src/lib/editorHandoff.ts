@@ -1,5 +1,6 @@
 import { getLayerChildren, type Document } from '@/model/Document';
 import type { Viewport } from '@/model/EditorValueTypes';
+import { activeLayerOf } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 import type { DocumentSaveDestination } from '@/lib/documentTabs';
 
@@ -112,7 +113,7 @@ export function editorHandoffPayload(input: EditorHandoffPayloadInput): EditorHa
   ];
 
   if (input.document) {
-    const activeLayer = input.document.layers.find((layer) => layer.id === input.document?.activeLayerId) ?? null;
+    const activeLayer = activeLayerOf(input.document);
     const activeLayerChildCount = activeLayer?.type === 'group'
       ? getLayerChildren(input.document, activeLayer.id).length
       : undefined;

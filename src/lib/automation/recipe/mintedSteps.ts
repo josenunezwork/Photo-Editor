@@ -18,7 +18,7 @@ import { createAdjustmentNode } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
-import { createAdjustmentLayer } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -57,10 +57,6 @@ export function assertMintedStepReplayAuthority(recipe: Pick<AutomationRecipe, '
   }
 }
 
-function activeLayer(document: Document): Layer | null {
-  return document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
-}
-
 /** Pure model transform for one minted step; a string is a closed rejection. */
 function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep): Document | 'invalid-minted-step' | 'target-incompatible' {
   if (step.type === 'minted-layer-property') {
@@ -73,7 +69,7 @@ function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep):
       ...(step.blendMode !== undefined ? { blendMode: step.blendMode } : {}),
     });
     if (!properties) return 'invalid-minted-step';
-    const layer = activeLayer(before);
+    const layer = activeLayerOf(before);
     if (!layer || layer.locked) return 'target-incompatible';
     if (properties.blendMode !== undefined
       && (layer.type === 'adjustment' || (properties.blendMode === 'pass-through' && layer.type !== 'group'))) {
@@ -144,7 +140,7 @@ function buildAfterDocument(before: Document, step: AutomationMintedRecipeStep):
     };
   }
 
-  const layer = activeLayer(before);
+  const layer = activeLayerOf(before);
   if (!layer || layer.locked) return 'target-incompatible';
   if (layer.type !== 'raster' && layer.type !== 'group' && layer.type !== 'adjustment') return 'target-incompatible';
   return {

@@ -63,6 +63,16 @@ function isCanonicalUtcIso(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
   const time = Date.parse(value); return !Number.isNaN(time) && new Date(time).toISOString() === value;
 }
+/**
+ * Deliberately stricter than `isPlainRecord` in `@/lib/automation/guards`, and kept
+ * local for that reason (IMP56 B1). The shared tier accepts a null prototype
+ * (`Object.create(null)`, this codebase's opaque-DTO idiom); this one requires
+ * `Object.prototype` **exactly**, so a null-prototype bag is rejected. That matches
+ * the prototype rule `copySafe` already enforces one branch below
+ * (`Object.getPrototypeOf(value) !== Object.prototype` ⇒ `INVALID`): an approval
+ * artifact is a canonical JSON document, and one module cannot hold two answers to
+ * "is this a record". Repointing this at the shared tier would split them.
+ */
 function isPlainRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype; }
 function exactKeys(value: Record<string, unknown>, expected: Set<string>): boolean {
   const keys = Reflect.ownKeys(value);

@@ -224,6 +224,56 @@ describe('agent run plan — closed parse', () => {
     expect(parseAgentRunPlanStepsV1(sparse).ok).toBe(false);
   });
 
+  // IMP56: this parse used to accept a step whose own properties were accessors
+  // or non-enumerable, because its local guard checked the prototype and symbol
+  // keys but not the descriptors. The wire parse it is pinned to agree with
+  // always refused both. These four shapes fail against that old body.
+  it('refuses a step that is not an exact data record', () => {
+    let accessorReads = 0;
+    const accessorStep = Object.defineProperty({ targetKind: 'none' }, 'tool', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        accessorReads += 1;
+        return 'gimpshop.inspect_image';
+      },
+    });
+    expect(parseAgentRunPlanStepsV1([accessorStep, effectStep]))
+      .toEqual({ ok: false, code: 'plan-malformed' });
+    // Refused without ever invoking the wire-supplied getter.
+    expect(accessorReads).toBe(0);
+
+    // `hasExactOwnKeys` reads `getOwnPropertyNames`, so a non-enumerable key
+    // satisfies the exact-key check; only the descriptor tier catches it.
+    const nonEnumerableStep = Object.defineProperty({ targetKind: 'none' }, 'tool', {
+      configurable: true,
+      enumerable: false,
+      value: 'gimpshop.inspect_image',
+      writable: true,
+    });
+    expect(Object.getOwnPropertyNames(nonEnumerableStep).sort()).toEqual(['targetKind', 'tool']);
+    expect(parseAgentRunPlanStepsV1([nonEnumerableStep, effectStep]))
+      .toEqual({ ok: false, code: 'plan-malformed' });
+
+    // Still accepted: a frozen literal and a null-prototype bag are ordinary
+    // data records, and the app builds both on purpose.
+    expect(parseAgentRunPlanStepsV1([Object.freeze({ ...readStep }), Object.freeze({ ...effectStep })]).ok)
+      .toBe(true);
+    expect(parseAgentRunPlanStepsV1([Object.assign(Object.create(null), readStep), effectStep]).ok)
+      .toBe(true);
+  });
+
+  it('agrees with the wire parser on the exact-data-record tier too', () => {
+    const accessorStep = Object.defineProperty({ targetKind: 'none' }, 'tool', {
+      configurable: true,
+      enumerable: true,
+      get: () => 'gimpshop.inspect_image',
+    });
+    const steps = [accessorStep, effectStep];
+    expect(parseAgentProposalV1({ kind: 'plan-proposal', steps })).toBeNull();
+    expect(parseAgentRunPlanStepsV1(steps).ok).toBe(false);
+  });
+
   it('bounds the step count without truncating', () => {
     expect(parseAgentRunPlanStepsV1([readStep])).toEqual({ ok: false, code: 'plan-too-short' });
     const tooLong = Array.from({ length: AGENT_PLAN_MAX_STEPS_V1 + 1 }, (_, index) => index % 2 === 0 ? readStep : effectStep);

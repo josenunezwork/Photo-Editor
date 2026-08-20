@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
 import type { ToolId } from '@/model/EditorValueTypes';
+import { activeLayerOf } from '@/model/Layer';
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effectSoloPreview';
@@ -774,7 +775,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       // Bare digit keys set the active layer's opacity (1–9 → 10–90%, 0 → 100%),
       // matching the Photoshop/GIMP shortcut.
       if (/^[0-9]$/.test(event.key)) {
-        const activeLayer = store.document?.layers.find((layer) => layer.id === store.document?.activeLayerId);
+        const activeLayer = activeLayerOf(store.document);
 
         if (activeLayer) {
           store.setLayerOpacity(activeLayer.id, event.key === '0' ? 1 : Number(event.key) / 10);

@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import { layerSourceSize } from '@/model/Layer';
+import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { borderSelection, boundsFromMask, combineSelections, createFullSelection, featherSelection, growSelection, invertSelection, rasterizePolygon, shrinkSelection, type Selection } from '@/model/Selection';
 import { layerDocumentCorners, sourceSelectionToDocument } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
@@ -159,7 +159,7 @@ function loadedSelection(document: Document, action: AgentManageSelectionV1, rec
 }
 
 function geometrySelection(document: Document, action: AgentManageSelectionV1): Selection | null {
-  const layer = document.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  const layer = activeLayerOf(document);
   if (!layer) return null;
   if (action.source === 'layer-bounds') {
     if (layer.type === 'group' || layer.size.w <= 0 || layer.size.h <= 0) return null;

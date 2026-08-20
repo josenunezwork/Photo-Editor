@@ -61,7 +61,15 @@ export interface HostedAgentRunTransportV1 {
   ): Promise<AgentTurnResponseV1>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/**
+ * Object-like, not "record": an array passes, deliberately. This duck-checks an
+ * opaque SDK object whose shape we do not own, so it asks only the question the
+ * reads below depend on — "can I look up a property on this?" — and leaves the
+ * rejecting to the per-field checks. Named `isObjectLike` rather than `isRecord`
+ * (IMP56 B1) precisely because it is not the house `isRecord` from `@/lib/guards`,
+ * which excludes arrays.
+ */
+function isObjectLike(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object';
 }
 
@@ -75,13 +83,13 @@ async function readSessionAccessToken(
 ): Promise<string | null> {
   try {
     const client = access.getSyncClient?.();
-    if (!isRecord(client) || !isRecord(client.auth)) return null;
+    if (!isObjectLike(client) || !isObjectLike(client.auth)) return null;
     const getSession = client.auth.getSession;
     if (typeof getSession !== 'function') return null;
     const result: unknown = await getSession.call(client.auth);
-    if (!isRecord(result) || !isRecord(result.data)) return null;
+    if (!isObjectLike(result) || !isObjectLike(result.data)) return null;
     const session = result.data.session;
-    if (!isRecord(session)) return null;
+    if (!isObjectLike(session)) return null;
     const token = session.access_token;
     return typeof token === 'string' && token.length > 0 ? token : null;
   } catch {

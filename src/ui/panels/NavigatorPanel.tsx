@@ -18,6 +18,7 @@ import {
 } from '@/lib/navigator';
 import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/viewportZoom';
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/zoomSlider';
+import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Slider, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -88,7 +89,7 @@ export function NavigatorPanel() {
   const documentWidth = useEditorStore((state) => state.document?.width ?? 0);
   const documentHeight = useEditorStore((state) => state.document?.height ?? 0);
   const selectionBounds = useEditorStore((state) => state.document?.selection?.bounds ?? null);
-  const activeLayer = useEditorStore((state) => state.document?.layers.find((layer) => layer.id === state.document?.activeLayerId) ?? null);
+  const activeLayer = useEditorStore((state) => activeLayerOf(state.document));
   const zoomTo = useEditorStore((state) => state.zoomTo);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
@@ -301,8 +302,7 @@ export function NavigatorPanel() {
   }, [fitTarget]);
 
   const fitActiveLayer = useCallback(() => {
-    const document = useEditorStore.getState().document;
-    const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+    const layer = activeLayerOf(useEditorStore.getState().document);
 
     if (!layer || layer.type === 'group') {
       return;

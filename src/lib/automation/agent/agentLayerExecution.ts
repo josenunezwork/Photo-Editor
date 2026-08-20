@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 import {
@@ -79,7 +79,7 @@ function canApplyPlan(layer: Layer, plan: AgentSetLayerPropertiesMutationPlanV1)
 }
 
 function buildAfterDocument(before: Document, plan: AgentSetLayerPropertiesMutationPlanV1): Document | null {
-  const layer = before.layers.find((candidate) => candidate.id === plan.layerId);
+  const layer = findLayerById(before.layers, plan.layerId);
   if (!layer || !canApplyPlan(layer, plan)) return null;
   const nextLayer = layerAfterPlan(layer, plan);
   if (

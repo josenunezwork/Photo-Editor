@@ -1,6 +1,6 @@
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import type { Document } from '@/model/Document';
-import { createGroupLayer, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle } from '@/model/Layer';
+import { createGroupLayer, createId, findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle } from '@/model/Layer';
 import { canLayerClipToBelow, normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
@@ -97,7 +97,7 @@ export function buildAgentLayerStackPlanV1(document: Document | null | undefined
   if (command.action === 'add-layer' || command.action === 'add-adjustment-layer') return failure('target-incompatible');
   const bindingHandle = data(binding, 'handle'); if (bindingHandle !== command.layer) return failure('handle-invalid');
   const resolution = resolveAgentLayerHandleV1(document, binding); if (!resolution.ok) return failure(resolution.reason);
-  const target = document.layers.find((layer) => layer.id === resolution.layerId); if (!target) return failure('handle-invalid');
+  const target = findLayerById(document.layers, resolution.layerId); if (!target) return failure('handle-invalid');
   if (target.locked && command.action !== 'set-lock') return failure('target-locked');
   const replace = (layer: Layer): AgentLayerStackPlanV1 => frozen({ ok: true as const, after: normalize(document, document.layers.map((candidate) => candidate.id === target.id ? layer : candidate)), action: frozen({ action: command.action }) });
   if (command.action === 'rename') return target.name === command.name ? failure('no-op') : replace({ ...target, name: command.name });

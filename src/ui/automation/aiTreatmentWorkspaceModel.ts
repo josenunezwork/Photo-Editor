@@ -16,6 +16,7 @@ import type {
 } from '@/lib/automation/provider/aiTreatmentCompanion';
 import type { AiTreatmentPlanningActivity } from '@/lib/automation/provider/aiTreatmentCompanion';
 import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
+import { isRecord } from '@/lib/guards';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import {
   buildAutomationPlanningReceiptFromLocalPlan,
@@ -663,10 +664,6 @@ export function aiTreatmentProjectTeachingReviewCopy(
 }
 
 /** Never surface an invented quality option: the local companion advertises its safe choices. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function safePlanningModel(value: unknown): string | null {
   return isRecord(value) &&
     typeof value.model === 'string' &&

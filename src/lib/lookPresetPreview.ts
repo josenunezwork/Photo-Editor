@@ -6,7 +6,7 @@ import {
 import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 
 export interface LookPresetPreview {
   baseRevision: number;
@@ -35,7 +35,7 @@ function previewTarget(document: Document, layerId: string): Layer | null {
     return null;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === layerId) ?? null;
+  const layer = findLayerById(document.layers, layerId) ?? null;
   return layer?.type === 'group' ? null : layer;
 }
 

@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { findLayerById, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 
 /**
@@ -31,7 +31,7 @@ function previewTarget(
     return null;
   }
 
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const layer = findLayerById(document.layers, layerId);
   if (
     !layer
     || layer.type === 'adjustment'

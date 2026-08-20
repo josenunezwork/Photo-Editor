@@ -3,6 +3,7 @@ import {
 } from '@/state/editorStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/documentStats';
 import { getLayerChildren } from '@/model/Document';
+import { activeLayerOf } from '@/model/Layer';
 import { navigatorViewSummary } from '@/lib/navigator';
 import {
   statusBarColorPipelineMeta,
@@ -70,7 +71,7 @@ export function StatusBar() {
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
-  const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const activeLayer = activeLayerOf(document);
   const activeGroupChildCount = document && activeLayer?.type === 'group'
     ? getLayerChildren(document, activeLayer.id).length
     : undefined;

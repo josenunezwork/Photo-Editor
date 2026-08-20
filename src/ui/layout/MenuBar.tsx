@@ -59,7 +59,7 @@ import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry'
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import type { LayerColorLabel, TextContent } from '@/model/Layer';
+import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } from '@/model/Layer';
 import { preferencesSummary } from '@/lib/preferences';
 // IMP30 Lane A — the Agent workspace's open/close state. Deliberately a tiny
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
@@ -748,7 +748,7 @@ export function MenuBar() {
     () => effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects),
     [compareEffectsEnabled, document],
   );
-  const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const activeLayer = activeLayerOf(document);
   const activeLayerIndex = activeLayer && document ? document.layers.findIndex((layer) => layer.id === activeLayer.id) : -1;
   const hasActiveLayer = activeLayer !== null;
   const activeLayerCanClip = Boolean(activeLayer && document && canLayerClipToBelow(document.layers, activeLayer.id));
@@ -987,7 +987,7 @@ export function MenuBar() {
 
   const openRenameLayerDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!currentDocument || !layer) {
       return;
@@ -1000,7 +1000,7 @@ export function MenuBar() {
 
   const openDuplicateLayerDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!currentDocument || !layer) {
       return;
@@ -1013,7 +1013,7 @@ export function MenuBar() {
 
   const openDeleteLayerDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!layer) {
       return;
@@ -1043,7 +1043,7 @@ export function MenuBar() {
 
   const openApplyLayerMaskDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!layer?.hasMask || layer.type !== 'raster') {
       return;
@@ -1057,7 +1057,7 @@ export function MenuBar() {
 
   const openDeleteLayerMaskDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!layer?.hasMask) {
       return;
@@ -1452,7 +1452,7 @@ export function MenuBar() {
 
   const copyActiveTextLayer = useCallback((format: TextLayerClipboardFormat) => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!layer?.text) {
       actions?.showToast('Select an editable text layer first.', 'error');
@@ -1470,7 +1470,7 @@ export function MenuBar() {
 
   const copyActiveLayerHandoff = useCallback((format: LayerClipboardFormat) => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+    const layer = findLayerById(currentDocument?.layers, currentDocument?.activeLayerId);
 
     if (!layer) {
       actions?.showToast('Select a layer before copying layer CSS.', 'error');
@@ -1827,7 +1827,7 @@ export function MenuBar() {
   const copyActiveLayerStatus = useCallback(() => {
     const state = useEditorStore.getState();
     const currentDocument = state.document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+    const layer = activeLayerOf(currentDocument);
 
     if (!currentDocument || !layer) {
       actions?.showToast('Select a layer before copying layer status', 'error');
@@ -1891,7 +1891,7 @@ export function MenuBar() {
 
   const fitViewToActiveLayer = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+    const layer = activeLayerOf(currentDocument);
     if (!layer || layer.type === 'group') {
       return;
     }

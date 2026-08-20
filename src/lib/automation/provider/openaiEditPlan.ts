@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/guards';
+
 import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   OpenAiAutomationIncompleteRunError,
@@ -26,10 +28,6 @@ const PLAN_HANDOFF_COMMANDS = new Set([
   'create-and-run-recipe-json',
   'create-and-run-recipe-json-variants',
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function isCompletedValidatedPlanExecution(execution: OpenAiAutomationCommandExecution): boolean {
   const command = execution.agentCommand.command;

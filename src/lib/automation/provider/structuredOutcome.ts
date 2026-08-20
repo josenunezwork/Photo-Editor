@@ -16,6 +16,7 @@
  * its output, arguments, IDs, or prose into the next provider request") and the
  * shape of `agentRetryRegistry.ts`.
  */
+import { isPlainRecord } from '@/lib/automation/guards';
 
 export const STRUCTURED_OUTPUT_REFUSALS_V1 = [
   'empty-output',
@@ -110,10 +111,6 @@ export interface StructuredOutputResultV1<TResult> {
 
 export const STRUCTURED_OUTPUT_DEFAULT_MAX_BYTES_V1 = 256 * 1024;
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 type Classification<TResult> = { ok: true; value: TResult } | { ok: false; code: Exclude<StructuredOutputRefusalV1, 'retry-exhausted'> };
 
 /**
@@ -139,6 +136,12 @@ function classifyReply<TResult>(
   // A bare array or scalar is refused rather than wrapped: the closed grammars
   // this guards are all records, and wrapping would be the caller inventing the
   // shape the model failed to produce.
+  //
+  // The tier is `isPlainRecord`, not `isRecord`, so the name means what it says.
+  // `JSON.parse` cannot itself hand back an inherited-key object, so this is a
+  // guarantee for whatever reaches this line next rather than a live refusal —
+  // which is exactly how the old local copy came to have no prototype check at
+  // all without anyone noticing (IMP56).
   if (!isPlainRecord(parsed)) return { code: 'not-an-object', ok: false };
 
   try {

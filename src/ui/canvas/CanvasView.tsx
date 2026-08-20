@@ -11,7 +11,7 @@ import {
   transformAgentLayerResourceSnapshot,
 } from '@/engine/agentResourceSnapshot';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
-import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   createSelectionFromMask,
   type RectShape,
@@ -706,7 +706,7 @@ function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
 }
 
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
-  const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  const layer = activeLayerOf(document);
   return layer?.type === 'raster' && !layer.locked ? layer : null;
 }
 
@@ -746,7 +746,7 @@ function redEyeSelectionRegion(
 
 /** The active layer when it carries a vector sidecar (shape or path layer). */
 function activeVectorLayer(document: EditorDocument | null): Layer | null {
-  const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  const layer = activeLayerOf(document);
   return layer?.vector ? layer : null;
 }
 
@@ -832,7 +832,7 @@ export function assessAgentRasterTransformTarget(
   } catch {
     return 'incompatible';
   }
-  const layer = document.layers.find((candidate) => candidate.id === resolvedLayerId) ?? null;
+  const layer = findLayerById(document.layers, resolvedLayerId) ?? null;
   if (!layer || layer.type !== 'raster') return 'incompatible';
   if (document.activeLayerId !== resolvedLayerId || layer.locked) return 'locked';
   const sourceSize = layerSourceSize(layer);
@@ -1392,7 +1392,7 @@ export function CanvasView() {
       return;
     }
 
-    const layer = document?.layers.find((candidate) => candidate.id === inlineTextEdit.layerId) ?? null;
+    const layer = findLayerById(document?.layers, inlineTextEdit.layerId) ?? null;
 
     if (!layer?.text || layer.locked) {
       setInlineTextEdit(null);
@@ -1504,7 +1504,7 @@ export function CanvasView() {
     effectSoloPreviewRef.current = nextPreview;
     const summary = effectSoloPreviewSummary(nextPreview);
     setEffectSoloPreviewState(summary);
-    const layerName = currentDocument.layers.find((layer) => layer.id === target.layerId)?.name ?? 'active layer';
+    const layerName = findLayerById(currentDocument.layers, target.layerId)?.name ?? 'active layer';
     const bypassedCopy = nextPreview.bypassedEnabledCount === 0
       ? 'no sibling effect nodes are changed'
       : nextPreview.bypassedEnabledCount === 1
@@ -3364,7 +3364,8 @@ export function CanvasView() {
       return;
     }
 
-    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.id === edit.layerId) ?? null;
+    const storeDocument = useEditorStore.getState().document;
+    const layer = findLayerById(storeDocument?.layers, edit.layerId) ?? null;
     setInlineTextEdit(null);
 
     if (!layer?.text || layer.locked || edit.draft === edit.original) {
@@ -3860,7 +3861,7 @@ export function CanvasView() {
         const sourcePixels = scope === 'selection' && currentDocument.selection?.bounds
           ? Math.ceil(currentDocument.selection.bounds.w) * Math.ceil(currentDocument.selection.bounds.h)
           : scope === 'active-layer'
-            ? (() => { const layer = currentDocument.layers.find((candidate) => candidate.id === currentDocument.activeLayerId); return layer ? layer.size.w * layer.size.h : 0; })()
+            ? (() => { const layer = findLayerById(currentDocument.layers, currentDocument.activeLayerId); return layer ? layer.size.w * layer.size.h : 0; })()
             : currentDocument.width * currentDocument.height;
         if (!Number.isSafeInteger(sourcePixels) || sourcePixels < 1 || sourcePixels > maxPixels) return null;
 
@@ -4268,7 +4269,7 @@ export function CanvasView() {
               // inspection never allocates a document-sized CPU readback.
               let sampledDocument = currentDocument;
               if (scope === 'active-layer') {
-                const active = currentDocument.layers.find((layer) => layer.id === currentDocument.activeLayerId) ?? null;
+                const active = activeLayerOf(currentDocument);
                 if (!active || active.type === 'adjustment') throw new Error('Select a pixel layer before inspecting it.');
                 const includedIds = active.type === 'group'
                   ? getLayerAndDescendantIds(currentDocument, active.id)
@@ -4443,7 +4444,7 @@ export function CanvasView() {
         return Object.freeze({ code: 'stale' });
       }
 
-      const layer = observed.layers.find((current) => current.id === resolvedLayerId) ?? null;
+      const layer = findLayerById(observed.layers, resolvedLayerId) ?? null;
       const runtime = compositorRef.current;
       if (!layer || !runtime || runtime.isContextLost()) return Object.freeze({ code: 'capability' });
 
@@ -6320,7 +6321,7 @@ export function CanvasView() {
         compositor.invalidate();
 
         const inputs = summary.layerIds.map((layerId, index) => {
-          const layer = currentDocument.layers.find((candidate) => candidate.id === layerId);
+          const layer = findLayerById(currentDocument.layers, layerId);
 
           if (!layer) {
             throw new Error('A selected merge input disappeared.');
@@ -7017,7 +7018,7 @@ export function CanvasView() {
         >
           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-normal text-muted">Layers under pointer</div>
           {layerPicker.layerIds.map((layerId) => {
-            const layer = document.layers.find((candidate) => candidate.id === layerId);
+            const layer = findLayerById(document.layers, layerId);
 
             if (!layer) {
               return null;

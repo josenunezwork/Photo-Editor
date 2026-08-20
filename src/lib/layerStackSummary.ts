@@ -1,5 +1,5 @@
 import { getLayerChildren, getLayerDepth, flattenLayerTreeTopDown, type Document } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
+import { activeLayerOf, type Layer } from '@/model/Layer';
 
 import { layerRowMetaText } from './layerMeta';
 
@@ -56,7 +56,7 @@ export function layerStackSummaryCopyMeta(hasDocument: boolean, filtered = false
 export function layerStackSummaryPayload(document: Document, options: LayerStackSummaryOptions = {}): LayerStackSummaryPayload {
   const rows = options.scope?.layers ?? flattenLayerTreeTopDown(document);
   const scopeLabel = options.scope?.label.trim();
-  const activeLayer = document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const activeLayer = activeLayerOf(document);
   const rowLines = rows.length > 0
     ? rows.map((layer, index) => layerStackSummaryRow(document, layer, index))
     : ['No layer rows match the active filters.'];

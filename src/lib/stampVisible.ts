@@ -1,4 +1,5 @@
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
+import { findLayerById } from '@/model/Layer';
 
 export interface StampVisibleActionMeta {
   disabled: boolean;
@@ -36,10 +37,10 @@ function uniqueLayerName(document: Document, base: string): string {
 
 function topLevelAncestorId(document: Document, layerId: string): string {
   let currentId = layerId;
-  let current = document.layers.find((layer) => layer.id === currentId) ?? null;
+  let current = findLayerById(document.layers, currentId) ?? null;
 
   while (current?.parentId) {
-    const parent = document.layers.find((layer) => layer.id === current?.parentId) ?? null;
+    const parent = findLayerById(document.layers, current?.parentId) ?? null;
 
     if (!parent) {
       break;

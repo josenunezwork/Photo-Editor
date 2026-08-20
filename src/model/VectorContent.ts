@@ -8,6 +8,7 @@
  * `TextContent.x/y` uses — so the layer transform, including ADR 0012's
  * perspective quad, applies to vector layers untouched.
  */
+import { isRecord } from '@/lib/guards';
 
 /** A single path anchor. An absent (or null) handle means a corner point on that side. */
 export interface VectorAnchor {
@@ -171,10 +172,6 @@ export function createVectorFill(overrides: Partial<VectorFill> = {}): VectorFil
 /** Fresh default stroke (light chrome, 2 px, off — fill-only is the common shape default). */
 export function createVectorStroke(overrides: Partial<VectorStroke> = {}): VectorStroke {
   return { color: '#ececf0', alpha: 1, width: 2, enabled: false, ...overrides };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function finiteNumber(value: unknown): number | null {

@@ -13,6 +13,7 @@
  * closed refusal union. Nothing is repaired, coerced, or truncated — an
  * oversized result is refused whole rather than stored as a prefix.
  */
+import { isExactDataRecord } from '@/lib/automation/guards';
 
 /** Statuses a parked request moves through. Closed and terminal-aware. */
 export const MCP_INBOX_STATUSES = [
@@ -111,19 +112,6 @@ function accept<T>(value: T): McpInboxParseSuccessV1<T> {
   return Object.freeze({ code: null, value });
 }
 
-/**
- * Own-property, prototype-clean record probe. Inherited accessors and symbol
- * keys are rejected outright rather than read.
- */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value) as unknown;
-  if (prototype !== Object.prototype && prototype !== null) return false;
-  if (Object.getOwnPropertySymbols(value).length !== 0) return false;
-  return Object.values(Object.getOwnPropertyDescriptors(value))
-    .every((descriptor) => 'value' in descriptor && descriptor.enumerable);
-}
-
 function hasOnlyKeys(record: Record<string, unknown>, allowed: readonly string[]): boolean {
   return Object.keys(record).every((key) => allowed.includes(key));
 }
@@ -168,7 +156,7 @@ const SNAPSHOT_KEYS = ['entries', 'generatedAt'] as const;
 const RESULT_REPORT_KEYS = ['id', 'outcome', 'resultText'] as const;
 
 function parseSnapshotEntry(value: unknown): McpInboxSnapshotEntryV1 | null {
-  if (!isPlainRecord(value) || !hasOnlyKeys(value, SNAPSHOT_ENTRY_KEYS)) return null;
+  if (!isExactDataRecord(value) || !hasOnlyKeys(value, SNAPSHOT_ENTRY_KEYS)) return null;
   if (typeof value.command !== 'string' || value.command.length === 0) return null;
   if (typeof value.commandJson !== 'string' || value.commandJson.length === 0) return null;
   if (!isMcpInboxRequestIdV1(value.id)) return null;
@@ -190,7 +178,7 @@ function parseSnapshotEntry(value: unknown): McpInboxSnapshotEntryV1 | null {
  * a partially-read inbox would silently hide external work from the operator.
  */
 export function parseMcpInboxSnapshotV1(value: unknown): McpInboxParseResultV1<McpInboxSnapshotV1> {
-  if (!isPlainRecord(value) || !hasOnlyKeys(value, SNAPSHOT_KEYS)) return refuse('invalid-request');
+  if (!isExactDataRecord(value) || !hasOnlyKeys(value, SNAPSHOT_KEYS)) return refuse('invalid-request');
   if (!isSafeTimestamp(value.generatedAt)) return refuse('invalid-request');
   if (!Array.isArray(value.entries)) return refuse('invalid-request');
   if (value.entries.length > MCP_INBOX_MAX_SNAPSHOT_ENTRIES) return refuse('queue-full');
@@ -210,7 +198,7 @@ export function parseMcpInboxSnapshotV1(value: unknown): McpInboxParseResultV1<M
 
 /** Fail-closed result report parser. Oversize refuses; it never truncates. */
 export function parseMcpInboxResultReportV1(value: unknown): McpInboxParseResultV1<McpInboxResultReportV1> {
-  if (!isPlainRecord(value) || !hasOnlyKeys(value, RESULT_REPORT_KEYS)) return refuse('invalid-request');
+  if (!isExactDataRecord(value) || !hasOnlyKeys(value, RESULT_REPORT_KEYS)) return refuse('invalid-request');
   if (!isMcpInboxRequestIdV1(value.id)) return refuse('invalid-request');
   if (!isMcpInboxOutcomeV1(value.outcome)) return refuse('invalid-request');
 

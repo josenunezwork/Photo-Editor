@@ -28,6 +28,8 @@
  * Pure: parsing, comparison and serialization only. Reading and writing the file
  * belongs to `scripts/design-eval.ts`.
  */
+import { isRecord } from '@/lib/guards';
+
 import type { LabMetricV1, LabScorecardV1 } from './labScorecard';
 
 export const DESIGN_LAB_BASELINE_V1 = 'design-lab-baseline-v1' as const;
@@ -48,10 +50,6 @@ export interface LabBaselineV1 {
   readonly corpusDigest: string;
   readonly metrics: Readonly<Record<string, number>>;
   readonly acceptedRegressions: readonly LabAcceptedRegressionV1[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function parseLabBaselineV1(value: unknown): LabBaselineV1 | null {
