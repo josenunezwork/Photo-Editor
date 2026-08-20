@@ -52,7 +52,7 @@ function projectBusyLabel(projectId: string): string | undefined {
 }
 
 /** Maps a project to its serializable summary, threading its current busy label. */
-export function automationProjectSummary(
+function automationProjectSummary(
   project: Parameters<typeof toLibraryProjectSummary>[0],
 ): AutomationLibraryProjectSummary {
   return toLibraryProjectSummary(project, projectBusyLabel(project.id));

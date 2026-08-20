@@ -108,7 +108,7 @@ export interface AutomationAgentKit {
  * This deliberately describes capabilities and consent boundaries, rather
  * than becoming another browser command bridge or a provider tool schema.
  */
-export function agentRunCapabilityManifestV1() {
+function agentRunCapabilityManifestV1() {
   const intents: readonly AgentCapabilityIntent[] = [
     'inspect', 'adjust', 'layers', 'selection', 'transform', 'text', 'retouch', 'canvas-and-output',
   ];

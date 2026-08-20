@@ -98,7 +98,7 @@ export function parseProcedureSkillCompanionRequestV1(value: unknown): Procedure
   return parsedSummary ? Object.freeze({ version: PROCEDURE_SKILL_COMPANION_VERSION, kind: PROCEDURE_SKILL_COMPANION_KIND, allowRemoteContent: true, goal: source.goal, summary: parsedSummary, summaryDigest: source.summaryDigest as Sha256Hex }) : null;
 }
 
-export async function procedureSkillCompanionSummaryDigestV1(summary: ProcedureSkillProviderSummaryV1): Promise<Sha256Hex> {
+async function procedureSkillCompanionSummaryDigestV1(summary: ProcedureSkillProviderSummaryV1): Promise<Sha256Hex> {
   return digestCanonicalJson(summary, AUTOMATION_CORE_BUDGETS.parser, { domain: PROCEDURE_SKILL_COMPANION_KIND });
 }
 export async function createProcedureSkillCompanionRequestV1(goal: unknown, summaryValue: unknown): Promise<ProcedureSkillCompanionRequestV1 | null> {

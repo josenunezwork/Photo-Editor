@@ -299,7 +299,7 @@ function unionCoverage(suggestions: readonly RegionSuggestion[]): number {
   return area;
 }
 
-export function parseRegionSuggestionProviderDto(value: unknown): RegionSuggestionProviderDto {
+function parseRegionSuggestionProviderDto(value: unknown): RegionSuggestionProviderDto {
   const raw = strictObject(value, ['outcome', 'suggestions'], ['outcome']);
   if (raw.outcome === 'suggestions') {
     if (!own(raw, 'suggestions')) fail('missing suggestions');
@@ -331,7 +331,7 @@ async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(result), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export async function fingerprintRegionSuggestionArtifactV1(value: unknown): Promise<string> { return sha256(canonical(value)); }
+async function fingerprintRegionSuggestionArtifactV1(value: unknown): Promise<string> { return sha256(canonical(value)); }
 
 /** Snapshots and validates every caller-controlled field before its first await. */
 export async function createRegionSuggestionArtifactV1(value: unknown): Promise<RegionSuggestionArtifactV1> {

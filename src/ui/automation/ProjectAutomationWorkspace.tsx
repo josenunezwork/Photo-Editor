@@ -82,7 +82,7 @@ export interface ProjectAutomationQueuedReceiptPresentation {
 }
 
 /** A receipt is an immutable acknowledgement; live durable status is projected separately. */
-export function projectAutomationQueuedReceiptPresentation(
+function projectAutomationQueuedReceiptPresentation(
   receipt: ProjectAutomationJobReceipt,
 ): ProjectAutomationQueuedReceiptPresentation {
   if (receipt.status === 'created') {
@@ -185,7 +185,7 @@ export function projectAutomationActivationFocusWorkspace(
     : null;
 }
 
-export function projectAutomationWorkspaceSurfaceProps(
+function projectAutomationWorkspaceSurfaceProps(
   surface: ProjectAutomationWorkspaceSurface,
 ): HTMLAttributes<HTMLElement> {
   const hidden = surface !== 'visible';

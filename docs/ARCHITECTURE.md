@@ -52,6 +52,26 @@ The document model lives under src/model/.
 
 The model intentionally stores metadata and command state, not raw WebGL handles. GPU resources are owned by the engine/canvas layer and addressed by layer ids.
 
+Because layers are addressed by id, "find the layer with this id" is the single most common operation
+in the codebase — it was written out by hand 186 times before IMP56. Use the two helpers in
+`src/model/Layer.ts` rather than a fresh `.find()`:
+
+- `findLayerById(layers, layerId)` → `Layer | undefined`. Both arguments tolerate `null`/`undefined`,
+  so an optional document needs no ternary. Returns `undefined`, matching the `Array.prototype.find`
+  it replaces, so a caller's own `?? null` still decides the shape.
+- `activeLayerOf(document)` → `Layer | null`. Takes a structural `{ layers, activeLayerId }` rather
+  than `Document` — `Document.ts` imports `Layer.ts`, so the reverse import would close a cycle.
+
+The `undefined`/`null` asymmetry is deliberate: `activeLayerOf`'s callers overwhelmingly feed a prop
+typed `Layer | null`, so it absorbs the coalesce that 53 sites were writing by hand. **Preserve the
+shape when repointing a site** — swapping one helper for the other silently changes `undefined` to
+`null`, and `tsc` will not always catch it because many consumers accept both.
+
+One trap worth knowing: `state.activeLayerId` (the store-level mirror at `editorStore.ts`) and
+`document.activeLayerId` are populated separately. `activeLayerOf(document)` reads the latter, so a
+component holding the former must use `findLayerById` instead — collapsing it would swap the id
+source.
+
 ### Creative Studio grammar (pre-release)
 
 `src/lib/automation/studio/` provides a parser-only, local data grammar for
@@ -461,6 +481,59 @@ Two things follow, and both are enforced rather than advisory:
   coverage could rise while canvas and panel coverage fell and the gate stayed
   green. `vitest.config.ts` now gates `src/ui/automation/**` separately from the
   rest of `src/ui/**`, each at its own measured floor.
+
+### Record guards: two shared tiers, and the copies that must stay copies
+
+Automation parses untrusted provider output, so "is this a record?" is a security question and not a
+convenience. IMP56 found that predicate existing as **23 private copies** that had drifted into
+**six semantics under two names** — including one in `provider/structuredOutcome.ts` *named*
+`isPlainRecord` whose body performed no prototype check at all.
+
+The vocabulary is now three tiers, and picking the right one is a real decision:
+
+| use | tier | where |
+|---|---|---|
+| "can I index string keys on this?" | `isRecord` | `@/lib/guards` (entry chunk) |
+| parsed off a wire, before its fields are read | `isPlainRecord` | `@/lib/automation/guards` |
+| about to be enumerated, digested, or re-serialised | `isExactDataRecord` | `@/lib/automation/guards` |
+
+`isPlainRecord` adds "prototype is `Object.prototype` **or null**"; `isExactDataRecord` adds "no own
+symbol keys, and every own property is an enumerable **data** property" — so reading a field cannot
+run foreign code. The hardened tiers deliberately live on the automation side rather than in
+`@/lib/guards`, which is entry-chunk-resident; only automation needs them, and boot is the scarcest
+budget class.
+
+**Both shared tiers accept a null prototype, and that is load-bearing.** `Object.create(null)` is
+this codebase's idiom for an opaque DTO (214 uses in `src`), and `src/test/agentWireFixture.ts`
+feeds null-prototype objects to wire parsers on purpose. A stricter shared tier would reject values
+the app constructs itself.
+
+**Three groups of local copies survive on purpose, and each says why in place.** Do not "finish the
+dedup" by folding them in — every one of these would be a *weakening*, which is the one thing the
+consolidation forbids:
+
+- Five files in `lib/automation/project/` require `Object.prototype` **exactly**, rejecting a null
+  prototype, because they validate JSON Schema documents and `JSON.parse`d provider arguments.
+- `agent/agentProtocolJson.ts`'s `ownRecord` admits exactly what `isExactDataRecord` admits, but is
+  built from primordials captured at module load and walks keys with an index loop — it refuses to
+  depend on a mutable `Array.prototype.every` while canonicalizing an untrusted procedure.
+- `runWorkspace/hostedProviderTransport.ts`'s guard lets **arrays** pass, deliberately, because it
+  duck-checks an opaque SDK object. It is named `isObjectLike` so the difference is visible.
+
+### An unreferenced export here usually is not dead code
+
+A reference scan over the whole repo finds ~446 exported symbols nobody imports, three quarters of
+them in automation. **Reading them is the point: 79% are constants** — per-module version tags
+(`DELIVERY_CATALOGUE_V1`), tunable limits (`SPATIAL_MASK_UNREFERENCED_RETENTION_MS`), and
+reason/outcome tables. This subsystem's style is to *declare* its versions, limits and enumerations
+as a named surface whether or not another module imports them today, and the Creative Studio grammar
+(pre-release, parser-only) does it for every module it has.
+
+So a reference count is a **candidate generator, not a work list**. Deleting or un-exporting these
+would hide documented values from the next reader and from any test that wants to assert against
+them. When auditing dead surface here, separate constants from functions first; only the functions
+are worth the per-symbol deletion protocol in
+`.codex/imp56-convention-becomes-enforcement.md`.
 
 ### Execution and authority flow
 

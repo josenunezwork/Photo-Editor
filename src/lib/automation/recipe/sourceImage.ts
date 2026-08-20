@@ -10,7 +10,7 @@ export function automationSourceImageMimeType(dataUrl: string): string {
   return match[1].toLowerCase();
 }
 
-export function automationSourceImageExtension(mimeType: string): string {
+function automationSourceImageExtension(mimeType: string): string {
   return mimeType === 'image/png'
     ? 'png'
     : mimeType === 'image/webp'

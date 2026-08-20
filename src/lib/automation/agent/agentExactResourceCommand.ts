@@ -199,7 +199,7 @@ export async function executeExactAgentResourceCommand<TPlan, TSnapshot>(
 }
 
 /** @internal Call only while the provided cross-tab gate is exclusively held. */
-export function executeExactAgentResourceCommandWhileExclusive<TPlan, TSnapshot>(
+function executeExactAgentResourceCommandWhileExclusive<TPlan, TSnapshot>(
   options: ExecuteExactAgentResourceCommandOptions<TPlan, TSnapshot>,
 ): ExactAgentResourceCommandResult {
   if (!active(options)) return result('cancelled');

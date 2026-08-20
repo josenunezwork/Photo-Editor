@@ -1769,7 +1769,13 @@ type V2Preview = Readonly<{
 }>;
 
 /** V2 admission deliberately detaches Array.prototype. Never call instance
- * methods or rely on iteration for the immutable procedure IR in this UI. */
+ * methods or rely on iteration for the immutable procedure IR in this UI.
+ *
+ * Retained as an export with no out-of-file consumer today: the doc comment
+ * above states a UI-wide rule, and `ReviewedProcedureWorkspaceV3.tsx` renders
+ * the same untrusted procedure IR without either helper. This is the one
+ * hardened implementation, so it stays reachable by the sibling that should
+ * adopt it. */
 export function mapReviewedProcedureArray<T, U>(
   items: readonly T[],
   project: (item: T, index: number) => U,
@@ -1785,7 +1791,8 @@ export function mapReviewedProcedureArray<T, U>(
   return Object.freeze(output);
 }
 
-/** V2/V3 admission deliberately detaches Array.prototype from immutable IR. */
+/** V2/V3 admission deliberately detaches Array.prototype from immutable IR.
+ * Retained as an export for the same reason as `mapReviewedProcedureArray`. */
 export function joinReviewedProcedureArray(
   items: readonly string[],
   separator: string,

@@ -40,7 +40,7 @@ export const GEMINI_PLANNING_PROFILE_ROUTES: Readonly<Record<GeminiPlanningProfi
 };
 
 /** Normalize absent profile input before it can influence routing. */
-export function normalizeGeminiPlanningProfile(value: unknown): GeminiPlanningProfile {
+function normalizeGeminiPlanningProfile(value: unknown): GeminiPlanningProfile {
   return typeof value === 'string' && (GEMINI_PLANNING_PROFILES as readonly string[]).includes(value)
     ? value as GeminiPlanningProfile
     : 'fast';

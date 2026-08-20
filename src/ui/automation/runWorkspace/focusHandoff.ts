@@ -123,7 +123,7 @@ export type FocusHandoffReader<Name extends string> = (
 export type FocusHandoffScheduler = (callback: () => void) => void;
 
 /** The default: hand focus over on the frame that settles the new surface. */
-export const animationFrameFocusScheduler: FocusHandoffScheduler = (
+const animationFrameFocusScheduler: FocusHandoffScheduler = (
   callback,
 ) => {
   window.requestAnimationFrame(callback);
@@ -189,10 +189,10 @@ export function focusHandoffTypingActive(
 }
 
 /** The default: whatever the document says has focus, or nothing outside a DOM. */
-export const documentActiveElementReader = (): FocusHandoffActiveElement | null =>
+const documentActiveElementReader = (): FocusHandoffActiveElement | null =>
   typeof document === 'undefined' ? null : document.activeElement;
 
-export function focusHandoffLayerActive(
+function focusHandoffLayerActive(
   active: FocusHandoffActiveElement | null | undefined,
 ): boolean {
   return active?.closest?.(OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR) != null;

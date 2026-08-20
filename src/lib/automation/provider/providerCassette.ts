@@ -153,7 +153,7 @@ function utf8Bytes(text: string): number {
 }
 
 /** Refuses rather than scrubs; see CREDENTIAL_SENTINELS. */
-export function assertCassetteBodyRedacted(body: string): void {
+function assertCassetteBodyRedacted(body: string): void {
   for (const sentinel of CREDENTIAL_SENTINELS) {
     if (sentinel.test(body)) throw new ProviderCassetteError('cassette-redaction-refused');
   }
@@ -177,7 +177,7 @@ export function cassetteTransportForPath(path: string): ProviderCassetteTranspor
 }
 
 /** Extracts the path, discarding host, origin, query, and fragment. */
-export function cassettePathForEndpoint(endpoint: string): string {
+function cassettePathForEndpoint(endpoint: string): string {
   let url: URL;
   try {
     url = new URL(endpoint);

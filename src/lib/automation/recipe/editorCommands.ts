@@ -31,7 +31,7 @@ export interface EditorCommandAutomationMeta {
  * expression: adding a side-effect class must not compile until someone has
  * decided, in this one place, whether an agent may run it unconfirmed.
  */
-export function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSideEffect): boolean {
+function editorCommandSideEffectRequiresConfirmation(sideEffect: EditorCommandSideEffect): boolean {
   switch (sideEffect) {
     // Data loss, or an effect the user sees outside the editor (clipboard,
     // downloads, the file system). An agent must preview, then set `confirmed`.

@@ -254,7 +254,7 @@ export async function executeExactAgentDocumentCommand<TReceipt extends object, 
 }
 
 /** @internal Call only while the supplied automation execution gate is exclusively held. */
-export function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object, TRejection extends string = 'plan-rejected'>(
+function executeExactAgentDocumentCommandWhileExclusive<TReceipt extends object, TRejection extends string = 'plan-rejected'>(
   options: ExecuteExactAgentDocumentCommandOptions<TReceipt, TRejection> & { readonly rejectionCodes?: readonly TRejection[] },
 ): ExactAgentDocumentCommandResult<TReceipt, TRejection> {
   if (!active(options)) return result('cancelled');

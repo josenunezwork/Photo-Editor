@@ -8929,11 +8929,11 @@ Every guard added here was proven to fail closed by injecting the defect it exis
 selection billing (three separate defects), the project fidelity test, the recipes surface pin, and
 the GPU parity spec.
 
-## IMP56 — Convention becomes enforcement (opened 2026-08-20) 🔵
+## IMP56 — Convention becomes enforcement (2026-08-20) ✅
 
 Spec: `.codex/imp56-convention-becomes-enforcement.md`. Structural debt, not a feature. Three
-stages, run serially: **A — the lint tier** ✅ · **B — one guard vocabulary, and a layer lookup** ⬜ ·
-**C — the dead surface the marker count hides** ⬜.
+stages, run serially: **A — the lint tier** ✅ · **B — one guard vocabulary, and a layer lookup** ✅ ·
+**C — the dead surface the marker count hides** ✅.
 
 An audit of code quality found this repo's idiom is excellent and **entirely unenforced**: 14 `any`
 across 1,669 files, zero `@ts-ignore`, zero empty catches out of 1,286, ten `console.*` calls in all
@@ -9146,3 +9146,103 @@ functions and two calls:
 | on-demand Agent Run | 272.17 | 272.14 | **272.01** | 300.00 |
 
 Boot headroom went from **0.78 kB to 1.21 kB** and precached from 0.94 to 1.46.
+
+### Stage C — the dead surface the marker count hides ✅
+
+**The headline is that the finding was mostly wrong, and saying so is the result.** A reference scan
+over every tracked file found **446 exported symbols referenced nowhere outside their defining
+file** — 72% of them in automation. Read as "446 pieces of dead code", that number would have
+licensed a large, confident, and destructive deletion. Reading the symbols instead changed the
+conclusion three times, and each narrowing is recorded because the next audit will hit the same
+trap.
+
+**First narrowing — delete vs un-export.** Counting each symbol's uses *inside* its own file splits
+the 321 automation candidates into 31 referenced nowhere at all and **290 that are live code with an
+over-broad `export`**. Only the first population is dead code; for the second the correct action is
+dropping a keyword, which deletes nothing.
+
+**Second narrowing — what kind of thing they are.** **255 of 321 (79%) are CONSTANTS**: per-module
+version tags (`DELIVERY_CATALOGUE_V1`, `DESIGN_LAB_SEED_V1`), tunable limits
+(`PROJECT_VISUAL_ANALYSIS_MAX_ENCODED_BYTES`, `SPATIAL_MASK_UNREFERENCED_RETENTION_MS`), and
+reason/outcome tables. This subsystem's style is to **declare** its versions, limits and enumerations
+as a named surface whether or not anything imports them today, and `BRAND_KIT_LEGEND_V1` says so in
+its own doc comment — *"the legend that must accompany any model-facing rendering of a kit"*, a
+contract that is unrendered because Creative Studio is pre-release, which is not the same as unused.
+**29 of the 31 "dead" symbols were Creative Studio version tags.** Deleting or un-exporting these
+would hide documented values from the next reader and from any test that wants to assert them.
+
+**Third narrowing — the real target.** 53 unreferenced **functions** outside Creative Studio, run
+through the four-check protocol individually across 6 lanes.
+
+**Result: 5 deletions (111 lines), ~30 un-exports, and 15 candidates deliberately kept.** Every
+deletion was then handed to an independent reviewer told to assume it was wrong; **all five were
+cleared, none refuted**. The deletions:
+`restoreRuntimeFrames` (81 lines — supersession by `replayCheckpoint` was *verified* rather than
+trusted: `replayCheckpoint` is stricter in every dimension including the empty-receipt-chain case,
+so removing the weaker parallel restore is a small hardening as well as a cleanup),
+`thumbnailFragmentShader` (24 lines of GLSL — a dead duplicate of the shader `CompositorReadback.ts`
+actually compiles, worth removing precisely because an editor of that copy would change nothing
+while believing they had), and three evidence-ladder scaffolds.
+
+**Why the kept ones were kept matters more than the count.** Guards, parsers and validators were held
+to a higher bar than ordinary functions, because a validator nobody calls *yet* is a different thing
+from dead code — `parseAgentProcedureCheckpointV1` is named by ADR 0005's declared module surface,
+`parseAiTreatmentNdjsonEnvelope` is the sole fail-closed gate on companion NDJSON, and
+`isMcpInboxOutcomeV1` narrows a type that crosses the process boundary into `scripts/mcp-companion.ts`.
+Two `ProjectMissionWorkspace` draft validators were kept exported because that module's convention is
+to export admission logic for its colocated test — these two are the members that never got the test,
+and un-exporting them would have cemented the gap instead of recording it.
+
+**A systematic blind spot in the scan, worth knowing before the next audit.** Two candidates *are*
+referenced in a tracked file, and a `\b<name>\b` grep could not see it: `.codex` specs habitually
+elide shared prefixes when listing a symbol family —
+``aiTreatmentProjectMissionScopeIsFrozen`/`...ScopeForHandoff`/`...HasMaterialChange`` — so only the
+first member matches. The passage in question was a dated deviation record concluding those exports
+were kept *on purpose*. Every remaining candidate was re-checked with loose prefix/suffix patterns
+and the ellipsis form.
+
+**Two Stage A hand-offs were already resolved.** `detachedKeyCopy` and `exactQuotedContentInGoal`
+were deleted outright by Stage A rather than deferred, so this stage re-ran check 4 against those
+upstream removals instead of re-deleting: `appendArrayItem` is still live at 12 call sites, and the
+quoted-content gate still runs through the strictly stronger path at `agentExecutionPolicy.ts:606-633`,
+which additionally rejects content containing quote characters and a second quoted phrase.
+
+**`immer` removed** from `dependencies` — a declared runtime dependency with zero imports. Verified
+three ways: the only five `immer` matches in `src` are the word *immersive*; nothing imports
+`zustand/middleware/immer`; and zustand declares `immer` as an **optional** peer, so no installed
+tree changes. `package-lock.json` lost its entry entirely.
+
+**Verification.** `npm run lint` 0 errors · `npm run typecheck` clean · `npm run build` clean ·
+`npx vitest run --no-file-parallelism` **829 files / 10,675 passed / 1 skipped** · all five contract
+gates pass. Bundle: entry **297.81**/340 · boot **520.80**/522 · install-precached **1116.53**/1118 ·
+on-demand Agent Run **272.01**/300 · non-Agent on-demand **214.30**/220; shape guard clean.
+
+### One finding deferred out of IMP56, with a task chip
+
+`ReviewedProcedureWorkspace.tsx:1771` documents a UI-wide rule — *"V2 admission deliberately
+detaches Array.prototype. Never call instance methods or rely on iteration for the immutable
+procedure IR in this UI"* — and its sibling helper's comment names **"V2/V3"** explicitly. But
+`ReviewedProcedureWorkspaceV3.tsx` imports neither helper and defines no equivalent, while calling
+`.join(', ')` at line 2148.
+
+Checked before filing rather than reported as alarming: that array is **not** raw untrusted IR — it
+is built locally at `ReviewedProcedureWorkspaceV3.tsx:332` with `Object.freeze` over a closed enum
+(`AgentProcedureCheckedLocalInvariantKindV3`). So the exposure is far narrower than "V3 renders
+untrusted IR unhardened", and this is likely a stale comment rather than a live vulnerability.
+Settling it needs the actual threat model — whether `Array.prototype` method replacement is reachable
+at all given that the parsers already reject `__proto__`/`constructor`/`prototype` keys — which
+decides both whether V2's hardening is load-bearing and whether V3 needs it. That is its own piece of
+work, not a drive-by edit inside a lint-and-dedup milestone.
+
+### What IMP56 changed about the audit that prompted it
+
+Three of the audit's four quality claims survived contact with the code, and one did not:
+
+- *"Two god-components plus a god-store"* — **stands**, untouched here. `CanvasView` is still a
+  ~6,900-line function body; IMP54 already measured why extraction is a program, not a cleanup.
+- *"Systematic copy-paste of small primitives"* — **stands, and understated it.** The copies were not
+  redundant; they had drifted into six semantics and had already produced a hardening gap.
+- *"186 hand-written layer lookups"* — the audit said "19+". **Understated by an order of magnitude**,
+  and the codebase had independently re-invented the helper three times.
+- *"483 dead exports"* — **the measurement was right and the interpretation was wrong.** Four fifths
+  are a declared-surface convention. The actionable remainder was 5 symbols.

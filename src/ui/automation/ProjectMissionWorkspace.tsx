@@ -200,7 +200,7 @@ function fnv1a64(source: string): string {
  * correlation only and deliberately hashes metadata instead of retaining IDs,
  * titles, or thumbnail material in the helper component.
  */
-export function projectMissionPlannerProjectWitness(
+function projectMissionPlannerProjectWitness(
   project: LibraryProject,
 ): string {
   const metadata = JSON.stringify({
@@ -262,7 +262,7 @@ function predicateValue(
 const ADVANCED_RATING_RULE_VALUE = '__advanced-rating-rule__';
 
 /** The quick title input can faithfully express only a contains predicate. */
-export function projectMissionTitleQuickValue(
+function projectMissionTitleQuickValue(
   criteria: ProjectTargetCriteriaV1,
 ): string {
   const predicate = criteria.predicates.find(
@@ -272,7 +272,7 @@ export function projectMissionTitleQuickValue(
 }
 
 /** The quick control can faithfully express only “at least” ratings (and exact five stars). */
-export function projectMissionRatingQuickValue(
+function projectMissionRatingQuickValue(
   criteria: ProjectTargetCriteriaV1,
 ): string {
   const predicate = criteria.predicates.find(
@@ -287,6 +287,18 @@ export function projectMissionRatingQuickValue(
 const PATH_LIKE_TITLE =
   /[\\/]|(?:^|\s)~|(?:^|[^.])\.\.(?:[^.]|$)|^[A-Za-z]:|^[A-Za-z][A-Za-z0-9+.-]*:\/\//u;
 
+/**
+ * Admission guards for the two free-text criteria drafts. Both gate
+ * confirmation (see `criteriaInputError`), and the title guard is the boundary
+ * that keeps a path or URL literal out of a rule the optional Rule Helper may
+ * be asked to interpret.
+ *
+ * Deliberately exported with no current out-of-file consumer: this module's
+ * convention is that its admission logic is exported so the colocated test can
+ * assert it (`projectMissionPreviewIsAvailable`, `normalizeProjectMissionGoal`
+ * and `projectMissionBlockedReason` all are). These two have no coverage yet;
+ * un-exporting them would cement that gap rather than record it.
+ */
 export function projectMissionTitleDraftError(value: string): string | null {
   if (!value) return null;
   if (value.normalize('NFC').length > 128 || projectMissionTextHasUnsafeControls(value))
@@ -527,7 +539,7 @@ export interface ProjectMissionTargetPage {
   readonly start: number;
 }
 
-export function projectMissionTargetPage(
+function projectMissionTargetPage(
   total: number,
   requestedPage: number,
 ): ProjectMissionTargetPage {
