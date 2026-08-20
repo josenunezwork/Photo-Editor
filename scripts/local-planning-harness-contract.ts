@@ -4,12 +4,10 @@
  * filesystem, or network dependencies.
  */
 import type { OpenAiAutomationFunctionCall } from '../src/lib/automation/provider/responsesProtocol';
+import { isRecord } from '../src/lib/guards';
 
 type Capability = { argumentHint?: unknown; batchRecipeHint?: unknown; toolName: string };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function isPlainJsonRecord(value: unknown): value is Record<string, unknown> {
   return isRecord(value) && Object.getPrototypeOf(value) === Object.prototype

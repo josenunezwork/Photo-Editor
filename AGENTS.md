@@ -278,6 +278,14 @@ The lint tier is deliberately small and deliberately **not** type-aware — see
   directive and its reason. Omitting the setting re-enables that.
 - **A new `eslint-disable` must carry a reason**: `// eslint-disable-next-line <rule> -- <why>`.
   A silenced rule with no stated reason is worse than the violation it hides.
+- **Never declare a local record guard.** `no-restricted-syntax` bans local `isRecord` /
+  `isPlainRecord` / `isExactDataRecord` / `isPlainObject` / `isPlainRecordContainer` / `ownRecord`
+  across `src/**` and `scripts/**`. Import `isRecord` from `@/lib/guards`, or `isPlainRecord` /
+  `isExactDataRecord` from `@/lib/automation/guards`. IMP56 found ~29 copies that had drifted into
+  six semantics, including three functions *named* `isPlainRecord` that performed no prototype
+  check; this rule is what stops copy 30. If yours is deliberately **stricter** than the shared
+  tier, keep it and disable-with-reason stating exactly how it differs — a stricter guard must never
+  be folded into a weaker one. `src/lib/automation/guards.lint.test.ts` proves the rule fails closed.
 
 `react-hooks/exhaustive-deps` is intentionally a **warning**, not an error: 134 pre-existing cases
 are real debt, but converting them wholesale is a behavioural change, not a lint fix. Do not add to

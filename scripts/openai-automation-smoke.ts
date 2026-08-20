@@ -13,6 +13,7 @@ import { assertProviderModelMatch } from '../src/lib/automation/provider/provide
 import type { AutomationPhotoActionId } from '../src/lib/automation/recipe/recipeTypes';
 import { createProviderImageDecoder } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
+import { isRecord } from '../src/lib/guards';
 
 interface ParsedArgs {
   expectedAction: AutomationPhotoActionId;
@@ -67,9 +68,6 @@ function usage(): string {
   ].join('\n');
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 function asString(value: unknown): string {
   return typeof value === 'string' ? value : '';

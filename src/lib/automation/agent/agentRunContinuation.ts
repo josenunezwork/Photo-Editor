@@ -1,3 +1,4 @@
+import { isExactDataRecord } from '@/lib/automation/guards';
 import {
   AGENT_TOOL_NAMES,
   MAX_AGENT_JOURNAL_ENTRIES,
@@ -46,16 +47,16 @@ export interface AgentRunContinuationSeedV1 {
   readonly mutationDigest: readonly AgentRunContinuationMutationDigestEntryV1[];
 }
 
-function ownRecord(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
-  const prototype = Object.getPrototypeOf(value);
-  if ((prototype !== Object.prototype && prototype !== null) || Object.getOwnPropertySymbols(value).length > 0) return null;
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  for (const key of Object.keys(descriptors)) {
-    const descriptor = descriptors[key];
-    if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return null;
-  }
-  return value as Record<string, unknown>;
+/**
+ * Narrowing wrapper so the three call sites below keep their `record ?? bail` shape.
+ *
+ * The predicate itself is `isExactDataRecord`. This file's former local copy was the 25th
+ * hand-written record guard in the repo and — unlike its namesake in `agentProtocolJson.ts`, which
+ * is deliberately built from primordials captured at module load — it read live `Object.*`, so it
+ * was exactly the shared tier written out longhand.
+ */
+function asExactDataRecord(value: unknown): Record<string, unknown> | null {
+  return isExactDataRecord(value) ? value : null;
 }
 
 function exact(record: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -75,7 +76,7 @@ function parseCodeCounts(
   const counts: AgentRunContinuationCodeCountV1[] = [];
   const seen = new Set<string>();
   for (const item of value) {
-    const record = ownRecord(item);
+    const record = asExactDataRecord(item);
     if (!record || !exact(record, ['code', 'count'])) return null;
     const code = enumValue(record.code, choices);
     const count = record.count;
@@ -92,7 +93,7 @@ function parseMutationDigest(
   if (!Array.isArray(value) || value.length > MAX_AGENT_MUTATIONS) return null;
   const entries: AgentRunContinuationMutationDigestEntryV1[] = [];
   for (const item of value) {
-    const record = ownRecord(item);
+    const record = asExactDataRecord(item);
     if (!record || !exact(record, ['tool', 'summaryCode', 'outcome'])) return null;
     const tool = enumValue(record.tool, AGENT_TOOL_NAMES);
     const summaryCode = enumValue(record.summaryCode, SUMMARY_CODES);
@@ -109,7 +110,7 @@ export function isAgentRunContinuationEligibleV1(value: unknown): value is Agent
 
 /** Strictly parses the local seed before it can reach UI state. */
 export function parseAgentRunContinuationSeedV1(value: unknown): AgentRunContinuationSeedV1 | null {
-  const record = ownRecord(value);
+  const record = asExactDataRecord(value);
   if (!record || !exact(record, ['version', 'goal', 'outcomeCode', 'summaryCodes', 'errorCodes', 'mutationCount', 'finalRevision', 'mutationDigest'])) return null;
   const goal = safeAgentRunGoalTextV1(record.goal, 1, 2000);
   const outcomeCode = enumValue(record.outcomeCode, OUTCOME_CODES);

@@ -8933,7 +8933,8 @@ the GPU parity spec.
 
 Spec: `.codex/imp56-convention-becomes-enforcement.md`. Structural debt, not a feature. Three
 stages, run serially: **A — the lint tier** ✅ · **B — one guard vocabulary, and a layer lookup** ✅ ·
-**C — the dead surface the marker count hides** ✅.
+**C — the dead surface the marker count hides** ✅ · **D — the anti-drift rule** ✅ (added after review
+asked the obvious question: what stops copy 26?).
 
 An audit of code quality found this repo's idiom is excellent and **entirely unenforced**: 14 `any`
 across 1,669 files, zero `@ts-ignore`, zero empty catches out of 1,286, ten `console.*` calls in all
@@ -9246,3 +9247,57 @@ Three of the audit's four quality claims survived contact with the code, and one
   and the codebase had independently re-invented the helper three times.
 - *"483 dead exports"* — **the measurement was right and the interpretation was wrong.** Four fifths
   are a declared-surface convention. The actionable remainder was 5 symbols.
+
+### Stage D — the anti-drift rule ✅
+
+**Stage B consolidated the guard vocabulary; nothing stopped it drifting again.** A milestone titled
+"convention becomes enforcement" that fixes 25 copies and adds no rule has done half a job — the 26th
+copy would have landed silently, exactly as the first 25 did. `eslint.config.js` now carries a
+`no-restricted-syntax` pair banning local declarations of `isRecord`, `isPlainRecord`,
+`isExactDataRecord`, `isPlainObject`, `isPlainRecordContainer` and `ownRecord` across `src/**` and
+`scripts/**`, exempting only the two modules that *are* the vocabulary. Both the
+`function foo()` and `const foo = () =>` forms are banned, because the arrow form is the obvious way
+around a rule that only matched declarations.
+
+`isObjectLike` is deliberately **absent** from the ban list: IMP56 chose that name for the one guard
+that lets arrays through, precisely so it reads as "not a record guard". Banning it would punish the
+fix.
+
+**Turning the rule on immediately found five more copies that Stage B's scan had missed** — the scan
+searched `src` for two names, and these were in a third name or outside `src`:
+
+| site | what it was | action |
+|---|---|---|
+| `agent/agentRunContinuation.ts` | a **25th** copy named `ownRecord`, using *live* `Object.*` — exactly `isExactDataRecord` written longhand | repointed to a narrowing wrapper, renamed `asExactDataRecord` |
+| `scripts/openai-automation-smoke.ts` | plain `isRecord` | repointed to `../src/lib/guards` |
+| `scripts/local-ai-companion-plugin.ts` | plain `isRecord` | repointed |
+| `scripts/local-planning-harness-contract.ts` | plain `isRecord` | repointed |
+| `scripts/mcp-companion.ts` | **a third instance of the mis-naming defect** — named `isPlainRecord`, body did no prototype check | repointed to the shared `isRecord`, call sites renamed |
+
+**A documented constraint turned out to be overstated, and the correction is worth keeping.**
+`mcp-companion.ts` claimed it "may take only `import type` from application code" because Vite's
+config loads it before the `@` alias resolver exists. The binding constraint is the **alias**, not
+the import kind: a relative runtime import is fine provided the imported module and its whole
+transitive graph avoid `@/`. `src/lib/guards.ts` qualifies — it is a leaf with **zero imports** — and
+`local-ai-companion-plugin.ts` was already doing exactly this. Proven empirically by building with
+the new import in the config load path. `@/lib/automation/guards` does **not** qualify, because it
+reaches its base tier through the alias; that is now recorded in the file's own header.
+
+Seven sites keep local guards and carry an `eslint-disable` naming the precise difference: the six in
+`automation/project/` that require `Object.prototype` **exactly** (so they reject a null-prototype
+bag the shared tier accepts — folding them in would be a *weakening*), and `agentProtocolJson.ts`'s
+`ownRecord`, built from primordials captured at module load.
+
+**The rule is proven to fail closed.** `src/lib/automation/guards.lint.test.ts` runs ESLint's own API
+over synthetic sources: 17 assertions covering every banned name in both declaration forms, the
+`scripts/` scope, both exempt modules, a legitimate import, a call site, and two names that must NOT
+trip it. Disabling the rule turns **16 of the 17 red** — the survivor is the negative test, correctly.
+
+**Verification.** `npm run lint` 0 errors · `npm run typecheck` clean · `npm run build` clean ·
+`npx vitest run --no-file-parallelism` **830 files / 10,692 passed / 1 skipped** · all five contract
+gates pass. Bundle improved again as five more copies collapsed: entry **297.81**/340 · boot
+**520.79**/522 · install-precached **1116.47**/1118 · on-demand Agent Run **271.98**/300.
+
+**True copy count, for the record:** ~29 across `src` and `scripts`, not the 23 Stage B measured.
+The gap was methodological — Stage B searched `src` for two names. Any future vocabulary audit should
+search every plausible name (`ownRecord`, `isPlainObject`, …) across `scripts/` as well as `src/`.

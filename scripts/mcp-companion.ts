@@ -8,8 +8,13 @@
  * in the browser tab and runs it through the unchanged browser gates.
  *
  * Like `local-ai-companion-plugin.ts`, this module is loaded by Vite's config
- * before the `@` alias resolver exists, so it may take only `import type` from
- * application code. Every runtime bound, tool, and parser is injected by the
+ * before the `@` alias resolver exists. The binding constraint is therefore the
+ * **alias**, not the import kind: a relative runtime import is fine as long as the
+ * imported module and its whole transitive graph avoid `@/` too. `../src/lib/guards`
+ * qualifies — it is a leaf with zero imports — which is why the record guard here is
+ * shared rather than a 26th local copy. `@/lib/automation/guards` does NOT qualify,
+ * because it reaches its base tier through the alias. Every runtime bound, tool, and
+ * parser is still injected by the
  * plugin from `server.ssrLoadModule`, so no cap is maintained twice.
  *
  * No npm dependency is used. The protocol subset is:
@@ -25,6 +30,7 @@ import type {
   McpInboxTransitionV1,
 } from '../src/lib/automation/agent/mcpInboxProtocol';
 import type { McpToolV1 } from '../src/lib/automation/agent/mcpToolCatalog';
+import { isRecord } from '../src/lib/guards';
 
 /** The inbound MCP route. Deliberately outside `LOCAL_AI_COMPANION_PATH`. */
 export const MCP_COMPANION_ROUTE = '/__gimpshop/mcp';
@@ -213,9 +219,6 @@ export interface McpCompanionV1 {
   sessionsForTest(): readonly string[];
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function jsonResponse(
   response: ServerResponse,
@@ -369,7 +372,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const tool = loaded.tools.find((candidate) => candidate.name === name);
     if (!tool) return toolResult({ code: 'unknown-tool', outcome: 'refused', tool: name }, true);
 
-    if (args !== undefined && !isPlainRecord(args)) {
+    if (args !== undefined && !isRecord(args)) {
       return toolResult({ code: 'invalid-request', outcome: 'refused', tool: name }, true);
     }
 
@@ -493,7 +496,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
           })),
         };
       case 'tools/call': {
-        if (!isPlainRecord(params)) {
+        if (!isRecord(params)) {
           return { code: MCP_JSON_RPC_INVALID_PARAMS, message: 'tools/call requires a params object.' };
         }
         return await callTool(sessionId, params.name, params.arguments);
@@ -568,11 +571,11 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
       return;
     }
 
-    if (!isPlainRecord(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
+    if (!isRecord(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
       jsonResponse(
         response,
         400,
-        rpcError(isPlainRecord(body) ? body.id : null, {
+        rpcError(isRecord(body) ? body.id : null, {
           code: MCP_JSON_RPC_INVALID_REQUEST,
           message: 'Expected a JSON-RPC 2.0 request object.',
         }),

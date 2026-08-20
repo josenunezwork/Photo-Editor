@@ -135,6 +135,7 @@ export const PROJECT_INTENT_REPLAYABLE_RECIPE_SCHEMA = buildProjectIntentReplaya
  * arguments, both of which always carry `Object.prototype`; repointing this at the
  * shared tier would widen the grammar for no caller that needs it.
  */
+// eslint-disable-next-line no-restricted-syntax -- deliberately STRICTER than @/lib/automation/guards' isPlainRecord: it requires Object.prototype exactly and so rejects a null-prototype bag, which the shared tier accepts. Folding it in would be a weakening. See the comment above.
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 }
