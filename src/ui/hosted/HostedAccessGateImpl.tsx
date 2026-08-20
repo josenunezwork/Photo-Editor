@@ -95,7 +95,7 @@ function clientInstanceId(): string {
   return generated;
 }
 
-function billingReturnUrl(intent: 'checkout' | 'portal'): string {
+function billingReturnUrl(_intent: 'checkout' | 'portal'): string {
   const url = new URL(window.location.href);
   url.hash = '';
   url.searchParams.delete('code');

@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from 'react';
 
-import type { AutomationJobStatus } from "@/lib/automation/project/jobs/index";
+import type { AutomationJobStatus } from '@/lib/automation/project/jobs/index';
 
 import {
   AUTOMATION_JOB_NARRATION_IDLE_V1,
   nextAutomationJobNarrationV1,
   type AutomationJobNarrationStateV1,
-} from "./automationJobNarration";
+} from './automationJobNarration';
 
 /**
  * The polite narration channel for one durable job.
@@ -69,7 +69,7 @@ export function AutomationJobLiveRegion({
       data-automation-job-narration={announced?.reason ?? undefined}
       role="status"
     >
-      {announced?.message ?? ""}
+      {announced?.message ?? ''}
     </p>
   );
 }

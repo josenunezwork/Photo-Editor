@@ -1,35 +1,35 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ActiveLayerOpacityCandidateSession } from "@/app/parameterCandidateCoordinator";
-import type { ProposalStrengthVariantEntryV1 } from "@/app/proposalPreviewCoordinator";
+import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import type { ProposalStrengthVariantEntryV1 } from '@/app/proposalPreviewCoordinator';
 
-import { AgentCandidateContactSheet, AgentProposalVariantContactSheet } from "./AgentCandidateContactSheet";
+import { AgentCandidateContactSheet, AgentProposalVariantContactSheet } from './AgentCandidateContactSheet';
 
 function session(overrides: Partial<ActiveLayerOpacityCandidateSession> = {}): ActiveLayerOpacityCandidateSession {
   const applySelected = vi.fn(async (index: number) => index === 1
-    ? { code: "applied" as const, opacity: 0.6, revisionAfter: 5 }
-    : { code: "selection-stale" as const });
+    ? { code: 'applied' as const, opacity: 0.6, revisionAfter: 5 }
+    : { code: 'selection-stale' as const });
   return {
     advisoryRanking: [1, 0],
     contactSheet: {
-      kind: "parameter-candidate-contact-sheet",
-      operation: "active-layer-opacity",
-      parameter: "opacity",
+      kind: 'parameter-candidate-contact-sheet',
+      operation: 'active-layer-opacity',
+      parameter: 'opacity',
       previews: [
-        { byteLength: 1, digest: "one", height: 10, index: 0, mimeType: "image/png", value: 0.4, width: 10 },
-        { byteLength: 1, digest: "two", height: 10, index: 1, mimeType: "image/png", value: 0.6, width: 10 },
+        { byteLength: 1, digest: 'one', height: 10, index: 0, mimeType: 'image/png', value: 0.4, width: 10 },
+        { byteLength: 1, digest: 'two', height: 10, index: 1, mimeType: 'image/png', value: 0.6, width: 10 },
       ],
       totalByteLength: 2,
       version: 1,
     },
     previews: [
-      { bytes: new Uint8Array([1]), mimeType: "image/png" },
-      { bytes: new Uint8Array([2]), mimeType: "image/png" },
+      { bytes: new Uint8Array([1]), mimeType: 'image/png' },
+      { bytes: new Uint8Array([2]), mimeType: 'image/png' },
     ],
-    targetLayerId: "layer-1",
+    targetLayerId: 'layer-1',
     applySelected,
     discard: vi.fn(),
     ...overrides,
@@ -38,56 +38,56 @@ function session(overrides: Partial<ActiveLayerOpacityCandidateSession> = {}): A
 
 afterEach(cleanup);
 
-describe("AgentCandidateContactSheet", () => {
-  it("renders keyboard-selectable local candidates, keeps advice visibly non-authoritative, and applies only after a selection", async () => {
-    const createObjectUrl = vi.fn(() => "blob:preview");
+describe('AgentCandidateContactSheet', () => {
+  it('renders keyboard-selectable local candidates, keeps advice visibly non-authoritative, and applies only after a selection', async () => {
+    const createObjectUrl = vi.fn(() => 'blob:preview');
     const revokeObjectUrl = vi.fn();
     Object.assign(URL, { createObjectURL: createObjectUrl, revokeObjectURL: revokeObjectUrl });
     const candidateSession = session();
     const user = userEvent.setup();
     render(<AgentCandidateContactSheet session={candidateSession} />);
 
-    expect((screen.getByRole("button", { name: "Apply Selected" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Apply Selected' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/advisory only/i)).not.toBeNull();
-    await user.click(screen.getByRole("radio", { name: /60% opacity/i }));
-    await user.click(screen.getByRole("button", { name: "Apply Selected" }));
+    await user.click(screen.getByRole('radio', { name: /60% opacity/i }));
+    await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
 
     expect(candidateSession.applySelected).toHaveBeenCalledWith(1);
-    expect(screen.getByRole("status").textContent).toMatch(/Applied 60% opacity/i);
+    expect(screen.getByRole('status').textContent).toMatch(/Applied 60% opacity/i);
     cleanup();
     expect(candidateSession.discard).toHaveBeenCalledTimes(1);
     expect(revokeObjectUrl).toHaveBeenCalledTimes(2);
   });
 
-  it("does not claim a mutation when applying a stale candidate fails", async () => {
-    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => undefined });
-    const candidateSession = session({ advisoryRanking: null, applySelected: async () => ({ code: "selection-stale" }) });
+  it('does not claim a mutation when applying a stale candidate fails', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => undefined });
+    const candidateSession = session({ advisoryRanking: null, applySelected: async () => ({ code: 'selection-stale' }) });
     const user = userEvent.setup();
     render(<AgentCandidateContactSheet session={candidateSession} />);
-    await user.click(screen.getByRole("radio", { name: /40% opacity/i }));
-    await user.click(screen.getByRole("button", { name: "Apply Selected" }));
-    expect(screen.getByRole("status").textContent).toMatch(/document changed/i);
+    await user.click(screen.getByRole('radio', { name: /40% opacity/i }));
+    await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
+    expect(screen.getByRole('status').textContent).toMatch(/document changed/i);
   });
 
-  it("offers an explicit discard path for a stale session", async () => {
-    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => undefined });
+  it('offers an explicit discard path for a stale session', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => undefined });
     const onDiscard = vi.fn();
-    const candidateSession = session({ applySelected: async () => ({ code: "document-changed" }) });
+    const candidateSession = session({ applySelected: async () => ({ code: 'document-changed' }) });
     const user = userEvent.setup();
     render(<AgentCandidateContactSheet onDiscard={onDiscard} session={candidateSession} />);
-    await user.click(screen.getByRole("radio", { name: /40% opacity/i }));
-    await user.click(screen.getByRole("button", { name: "Apply Selected" }));
-    await user.click(screen.getByRole("button", { name: "Discard Candidate Sheet" }));
+    await user.click(screen.getByRole('radio', { name: /40% opacity/i }));
+    await user.click(screen.getByRole('button', { name: 'Apply Selected' }));
+    await user.click(screen.getByRole('button', { name: 'Discard Candidate Sheet' }));
     expect(onDiscard).toHaveBeenCalledOnce();
   });
 
-  it("always exposes a non-mutating discard action before any candidate is selected", async () => {
-    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => undefined });
+  it('always exposes a non-mutating discard action before any candidate is selected', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => undefined });
     const onDiscard = vi.fn();
     const candidateSession = session();
     const user = userEvent.setup();
     render(<AgentCandidateContactSheet onDiscard={onDiscard} session={candidateSession} />);
-    const discard = screen.getByRole("button", { name: "Discard Candidate Sheet" });
+    const discard = screen.getByRole('button', { name: 'Discard Candidate Sheet' });
     expect((discard as HTMLButtonElement).disabled).toBe(false);
     await user.click(discard);
     expect(onDiscard).toHaveBeenCalledOnce();
@@ -96,23 +96,23 @@ describe("AgentCandidateContactSheet", () => {
 });
 
 function variantEntry(scalePercent: 50 | 100 | 150, opacityBps: number): ProposalStrengthVariantEntryV1 {
-  const proposal = Object.freeze({ layer: "layer-1", opacityBps });
+  const proposal = Object.freeze({ layer: 'layer-1', opacityBps });
   return Object.freeze({
     scalePercent,
-    family: "set-layer-properties" as const,
+    family: 'set-layer-properties' as const,
     fingerprint: `fingerprint-${scalePercent}`,
     exactValues: Object.freeze([
       Object.freeze({
-        parameter: "opacityBps",
-        label: "Opacity",
+        parameter: 'opacityBps',
+        label: 'Opacity',
         value: opacityBps / 100,
-        suffix: "%",
+        suffix: '%',
       }),
     ]),
     proposal,
     request: Object.freeze({
-      family: "set-layer-properties" as const,
-      layerBinding: Object.freeze({ documentId: "doc-1", revision: 4, handle: "layer-1" }),
+      family: 'set-layer-properties' as const,
+      layerBinding: Object.freeze({ documentId: 'doc-1', revision: 4, handle: 'layer-1' }),
       proposal,
     }),
     committed: false as const,
@@ -120,36 +120,36 @@ function variantEntry(scalePercent: 50 | 100 | 150, opacityBps: number): Proposa
       bytes: new Uint8Array([scalePercent]),
       byteLength: 1,
       height: 10,
-      mimeType: "image/png" as const,
+      mimeType: 'image/png' as const,
       width: 10,
     }),
     sourceRevision: 4,
   });
 }
 
-describe("AgentProposalVariantContactSheet", () => {
-  it("opens on Proposed, shows one exact hero preview, and hands back only the chosen concrete option", async () => {
+describe('AgentProposalVariantContactSheet', () => {
+  it('opens on Proposed, shows one exact hero preview, and hands back only the chosen concrete option', async () => {
     const variants = [variantEntry(50, 8_000), variantEntry(100, 6_000), variantEntry(150, 4_000)];
     const onSelectVariant = vi.fn();
     const user = userEvent.setup();
     render(<AgentProposalVariantContactSheet onSelectVariant={onSelectVariant} variants={variants} />);
 
-    const proposed = screen.getByRole("radio", {
-      name: "Proposed, Opacity 60%",
+    const proposed = screen.getByRole('radio', {
+      name: 'Proposed, Opacity 60%',
     }) as HTMLInputElement;
     expect(proposed.checked).toBe(true);
     expect(screen.getByText(/approval stays separate/i)).not.toBeNull();
     // Only the selected option becomes a hero image; the three-up image wall
     // is gone and bounded bytes still render as a local data URL.
-    expect(screen.getAllByRole("img")).toHaveLength(1);
-    const preview = screen.getByRole("img", {
-      name: "Uncommitted local preview: Proposed, Opacity 60%",
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    const preview = screen.getByRole('img', {
+      name: 'Uncommitted local preview: Proposed, Opacity 60%',
     }) as HTMLImageElement;
-    expect(preview.src.startsWith("data:image/png;base64,")).toBe(true);
+    expect(preview.src.startsWith('data:image/png;base64,')).toBe(true);
 
-    await user.click(screen.getByRole("radio", { name: "Subtle, Opacity 80%" }));
+    await user.click(screen.getByRole('radio', { name: 'Subtle, Opacity 80%' }));
     await user.click(
-      screen.getByRole("button", { name: "Use Subtle · Opacity 80%" }),
+      screen.getByRole('button', { name: 'Use Subtle · Opacity 80%' }),
     );
 
     // Choosing yields the exact concrete variant object; nothing is applied.
@@ -158,28 +158,28 @@ describe("AgentProposalVariantContactSheet", () => {
     expect(onSelectVariant).toHaveBeenCalledWith(variants[0]);
   });
 
-  it("renders plan-aware exact-value copy and offers an always-enabled return path", async () => {
+  it('renders plan-aware exact-value copy and offers an always-enabled return path', async () => {
     const onDiscard = vi.fn();
     const onSelectVariant = vi.fn();
     const user = userEvent.setup();
     render(<AgentProposalVariantContactSheet onDiscard={onDiscard} onSelectVariant={onSelectVariant} planRelation="matched" target={'Active layer “Portrait”'} variants={[variantEntry(100, 6_000), variantEntry(150, 4_000)]} />);
 
     expect(screen.getByText('Active layer “Portrait”')).not.toBeNull();
-    expect(screen.getByText("This keeps the reviewed plan unchanged.")).not.toBeNull();
-    await user.click(screen.getByRole("radio", { name: "Strong, Opacity 40%" }));
+    expect(screen.getByText('This keeps the reviewed plan unchanged.')).not.toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Strong, Opacity 40%' }));
     expect(screen.getByText(/reviewed plan will end/i)).not.toBeNull();
     expect(
-      screen.getByRole("region", { name: "Selected option exact values" })
+      screen.getByRole('region', { name: 'Selected option exact values' })
         .textContent,
     ).toMatch(/Opacity40%/);
-    const discard = screen.getByRole("button", { name: "Back to Proposal" }) as HTMLButtonElement;
+    const discard = screen.getByRole('button', { name: 'Back to Proposal' }) as HTMLButtonElement;
     expect(discard.disabled).toBe(false);
     await user.click(discard);
     expect(onDiscard).toHaveBeenCalledOnce();
     expect(onSelectVariant).not.toHaveBeenCalled();
   });
 
-  it("keeps departed-plan copy truthful across repeated comparisons", () => {
+  it('keeps departed-plan copy truthful across repeated comparisons', () => {
     render(
       <AgentProposalVariantContactSheet
         onSelectVariant={() => undefined}
@@ -190,15 +190,15 @@ describe("AgentProposalVariantContactSheet", () => {
 
     expect(
       screen.getByText(
-        "These values are outside the reviewed plan. Any approval ends that plan and uses ordinary one-at-a-time limits.",
+        'These values are outside the reviewed plan. Any approval ends that plan and uses ordinary one-at-a-time limits.',
       ),
     ).not.toBeNull();
     expect(
-      screen.queryByText("This keeps the reviewed plan unchanged."),
+      screen.queryByText('This keeps the reviewed plan unchanged.'),
     ).toBeNull();
   });
 
-  it("binds and moves initial focus to the Proposed radio instead of an unnamed wrapper", () => {
+  it('binds and moves initial focus to the Proposed radio instead of an unnamed wrapper', () => {
     const initialOptionRef = vi.fn();
     render(
       <AgentProposalVariantContactSheet
@@ -207,14 +207,14 @@ describe("AgentProposalVariantContactSheet", () => {
         variants={[variantEntry(50, 8_000), variantEntry(100, 6_000)]}
       />,
     );
-    const proposed = screen.getByRole("radio", {
-      name: "Proposed, Opacity 60%",
+    const proposed = screen.getByRole('radio', {
+      name: 'Proposed, Opacity 60%',
     });
     expect(initialOptionRef).toHaveBeenCalledWith(proposed);
     expect(document.activeElement).toBe(proposed);
   });
 
-  it("lets Escape dismiss from the autofocused Proposed radio", () => {
+  it('lets Escape dismiss from the autofocused Proposed radio', () => {
     const onDiscard = vi.fn();
     render(
       <AgentProposalVariantContactSheet
@@ -223,16 +223,16 @@ describe("AgentProposalVariantContactSheet", () => {
         variants={[variantEntry(50, 8_000), variantEntry(100, 6_000)]}
       />,
     );
-    const proposed = screen.getByRole("radio", {
-      name: "Proposed, Opacity 60%",
+    const proposed = screen.getByRole('radio', {
+      name: 'Proposed, Opacity 60%',
     });
 
-    fireEvent.keyDown(proposed, { key: "Escape" });
+    fireEvent.keyDown(proposed, { key: 'Escape' });
 
     expect(onDiscard).toHaveBeenCalledOnce();
   });
 
-  it("uses native radio arrow keys to move the selected hero option", async () => {
+  it('uses native radio arrow keys to move the selected hero option', async () => {
     render(
       <AgentProposalVariantContactSheet
         onSelectVariant={() => undefined}
@@ -243,26 +243,26 @@ describe("AgentProposalVariantContactSheet", () => {
         ]}
       />,
     );
-    const proposed = screen.getByRole("radio", {
-      name: "Proposed, Opacity 60%",
+    const proposed = screen.getByRole('radio', {
+      name: 'Proposed, Opacity 60%',
     });
     proposed.focus();
-    fireEvent.keyDown(proposed, { key: "ArrowRight" });
+    fireEvent.keyDown(proposed, { key: 'ArrowRight' });
 
     expect(
-      (screen.getByRole("radio", {
-        name: "Strong, Opacity 40%",
+      (screen.getByRole('radio', {
+        name: 'Strong, Opacity 40%',
       }) as HTMLInputElement).checked,
     ).toBe(true);
     expect(
-      screen.getByRole("img", {
-        name: "Uncommitted local preview: Strong, Opacity 40%",
+      screen.getByRole('img', {
+        name: 'Uncommitted local preview: Strong, Opacity 40%',
       }),
     ).not.toBeNull();
   });
 });
 
-describe("contact sheet grids are container-driven", () => {
+describe('contact sheet grids are container-driven', () => {
   // Both sheets are mounted inside the resizable Agent Run column (380–640px),
   // where the `sm:` viewport breakpoint is always true — the old
   // `sm:grid-cols-2 lg:grid-cols-3` meant a fixed two-up even at the column's
@@ -270,14 +270,14 @@ describe("contact sheet grids are container-driven", () => {
   // sheet's own container width (`.cq-grid-thumbs` + `.cq-inline`,
   // src/index.css; breakpoints pinned in containerQueryLayout.test.ts).
   it("drives the opacity candidate rail from the sheet's own width", () => {
-    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => undefined });
+    Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => undefined });
     render(<AgentCandidateContactSheet session={session()} />);
-    const rail = screen.getByRole("radiogroup", { name: "Opacity candidates" });
-    expect(rail.className.split(" ")).toContain("cq-grid-thumbs");
+    const rail = screen.getByRole('radiogroup', { name: 'Opacity candidates' });
+    expect(rail.className.split(' ')).toContain('cq-grid-thumbs');
     expect(rail.className).not.toMatch(/(?:sm|md|lg|xl):grid-cols/);
     expect(
-      (rail.closest("section") as HTMLElement).className.split(" "),
-    ).toContain("cq-inline");
+      (rail.closest('section') as HTMLElement).className.split(' '),
+    ).toContain('cq-inline');
   });
 
   it("drives the compact option rail from the sheet's own width", () => {
@@ -287,13 +287,13 @@ describe("contact sheet grids are container-driven", () => {
         variants={[variantEntry(100, 6_000)]}
       />,
     );
-    const rail = screen.getByRole("group", { name: "Edit options" }).querySelector(
-      ".cq-grid-options",
+    const rail = screen.getByRole('group', { name: 'Edit options' }).querySelector(
+      '.cq-grid-options',
     ) as HTMLElement;
-    expect(rail.className.split(" ")).toContain("cq-grid-options");
+    expect(rail.className.split(' ')).toContain('cq-grid-options');
     expect(rail.className).not.toMatch(/(?:sm|md|lg|xl):grid-cols/);
     expect(
-      (rail.closest("section") as HTMLElement).className.split(" "),
-    ).toContain("cq-inline");
+      (rail.closest('section') as HTMLElement).className.split(' '),
+    ).toContain('cq-inline');
   });
 });

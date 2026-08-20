@@ -579,7 +579,8 @@ export async function appendProjectDocument(
   projectId: string,
   ref: LibraryDocumentRef,
   updatedAt: number,
-  now = Date.now(),
+  // Kept for signature stability; the tile bookkeeping below no longer reads a clock.
+  _now = Date.now(),
 ): Promise<ProjectMutationResult> {
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const project = rows.projects.find((candidate) => candidate.id === projectId);
@@ -797,7 +798,8 @@ export async function restoreProjectDocumentVersion(
 export async function duplicateProjectWithTileIntegrity(
   sourceProjectId: string,
   buildDuplicate: (source: LibraryProject) => LibraryProject,
-  now = Date.now(),
+  // Kept for signature stability; the tile bookkeeping below no longer reads a clock.
+  _now = Date.now(),
 ): Promise<LibraryProject | null> {
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const source = rows.projects.find((candidate) => candidate.id === sourceProjectId);

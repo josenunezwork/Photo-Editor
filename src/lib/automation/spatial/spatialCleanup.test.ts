@@ -73,6 +73,7 @@ describe('spatial cleanup V1', () => {
     expect(getCalls).toBe(0);
     const inspectionTrap = new Proxy(structuredClone(op), { getOwnPropertyDescriptor() { throw new Error('trap'); } });
     await expect(verifySpatialCleanupOperationV1(inspectionTrap)).rejects.toThrow('object inspection');
+    // eslint-disable-next-line no-sparse-arrays -- the hole is the fixture: fingerprinting must reject a sparse array, and writing `undefined` would make it dense and test something else.
     await expect(fingerprintSpatialCleanupV1([op, , op])).rejects.toThrow();
     await expect(fingerprintSpatialCleanupV1([op])).rejects.toThrow('fingerprint expected plain object');
     const approvalValue = await approval(op);

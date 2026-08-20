@@ -1,13 +1,13 @@
 import {
   AGENT_LOCAL_PLANNER_REFUSAL_COPY,
   type AgentLocalPlannerRefusalCodeV1,
-} from "@/lib/automation/agent/agentLocalPlanner";
+} from '@/lib/automation/agent/agentLocalPlanner';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
   type AgentLocalPlannerCompositeRecipeV1,
   type AgentLocalPlannerIntentIdV1,
-} from "@/lib/automation/agent/agentLocalPlannerLexicon";
+} from '@/lib/automation/agent/agentLocalPlannerLexicon';
 
 /**
  * The production discovery surface is projected from the planner's own
@@ -15,25 +15,25 @@ import {
  */
 const GOAL_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
   Object.freeze({
-    "adjust-exposure": "Set exposure to 1 stop.",
-    "adjust-brightness-contrast": "Set brightness to 0.1 and contrast to 0.1.",
-    "adjust-vibrance": "Set vibrance to 0.1.",
-    "adjust-color-temperature": "Set temperature to 0.1.",
-    "adjust-sharpen": "Add a sharpen adjustment to the whole image with std dev 0.9.",
+    'adjust-exposure': 'Set exposure to 1 stop.',
+    'adjust-brightness-contrast': 'Set brightness to 0.1 and contrast to 0.1.',
+    'adjust-vibrance': 'Set vibrance to 0.1.',
+    'adjust-color-temperature': 'Set temperature to 0.1.',
+    'adjust-sharpen': 'Add a sharpen adjustment to the whole image with std dev 0.9.',
     // IMP38 deliberate change: six registry-effect intents join the lexicon;
     // these starters are the intents' own policy-proven example commands.
-    "adjust-vignette":
-      "Add a vignette effect to the whole image with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.",
-    "adjust-clarity":
-      "Add a clarity effect to the whole image with amount 0.3 and radius 40.",
-    "adjust-posterize": "Add a posterize effect to the whole image with levels 4.",
-    "adjust-solarize": "Add a solarize effect to the whole image with threshold 0.5.",
-    "adjust-invert": "Apply an invert filter to the whole image.",
-    "adjust-sepia": "Add a sepia effect to the whole image with amount 0.8.",
-    "layer-opacity": "Set the active layer opacity to 80%.",
-    "layer-visibility-hide": "Hide the active layer.",
-    "layer-visibility-show": "Show the active layer.",
-    "layer-blend-mode": "Set the active layer blend mode to multiply.",
+    'adjust-vignette':
+      'Add a vignette effect to the whole image with amount -0.3, midpoint 0.5, roundness 0.5, and feather 0.6.',
+    'adjust-clarity':
+      'Add a clarity effect to the whole image with amount 0.3 and radius 40.',
+    'adjust-posterize': 'Add a posterize effect to the whole image with levels 4.',
+    'adjust-solarize': 'Add a solarize effect to the whole image with threshold 0.5.',
+    'adjust-invert': 'Apply an invert filter to the whole image.',
+    'adjust-sepia': 'Add a sepia effect to the whole image with amount 0.8.',
+    'layer-opacity': 'Set the active layer opacity to 80%.',
+    'layer-visibility-hide': 'Hide the active layer.',
+    'layer-visibility-show': 'Show the active layer.',
+    'layer-blend-mode': 'Set the active layer blend mode to multiply.',
   });
 
 /**
@@ -44,36 +44,36 @@ const GOAL_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
  */
 const TITLE_BY_INTENT: Readonly<Record<AgentLocalPlannerIntentIdV1, string>> =
   Object.freeze({
-    "adjust-exposure": "Exposure",
-    "adjust-brightness-contrast": "Brightness and Contrast",
-    "adjust-vibrance": "Vibrance",
-    "adjust-color-temperature": "Color Temperature",
-    "adjust-sharpen": "Sharpen",
+    'adjust-exposure': 'Exposure',
+    'adjust-brightness-contrast': 'Brightness and Contrast',
+    'adjust-vibrance': 'Vibrance',
+    'adjust-color-temperature': 'Color Temperature',
+    'adjust-sharpen': 'Sharpen',
     // IMP38 deliberate change: titles for the six registry-effect intents.
-    "adjust-vignette": "Vignette",
-    "adjust-clarity": "Clarity",
-    "adjust-posterize": "Posterize",
-    "adjust-solarize": "Solarize",
-    "adjust-invert": "Invert",
-    "adjust-sepia": "Sepia",
-    "layer-opacity": "Layer Opacity",
-    "layer-visibility-hide": "Hide the Layer",
-    "layer-visibility-show": "Show the Layer",
-    "layer-blend-mode": "Blend Mode",
+    'adjust-vignette': 'Vignette',
+    'adjust-clarity': 'Clarity',
+    'adjust-posterize': 'Posterize',
+    'adjust-solarize': 'Solarize',
+    'adjust-invert': 'Invert',
+    'adjust-sepia': 'Sepia',
+    'layer-opacity': 'Layer Opacity',
+    'layer-visibility-hide': 'Hide the Layer',
+    'layer-visibility-show': 'Show the Layer',
+    'layer-blend-mode': 'Blend Mode',
   });
 
 type AgentLocalPlannerCompositeRecipeIdV1 =
-  AgentLocalPlannerCompositeRecipeV1["id"];
+  AgentLocalPlannerCompositeRecipeV1['id'];
 
 /** Human labels for the planner's five fixed, already-admitted plans. */
 const TITLE_BY_COMPOSITE: Readonly<
   Record<AgentLocalPlannerCompositeRecipeIdV1, string>
 > = Object.freeze({
-  "warm-vintage": "Warm Vintage Look",
-  "isolate-and-adjust-background": "Mask and Vignette the Background",
-  "punchy-contrast": "Punchy Contrast Look",
-  "black-white-toned": "Black-and-White Tone",
-  "portrait-warm-soft": "Warm, Soft Portrait",
+  'warm-vintage': 'Warm Vintage Look',
+  'isolate-and-adjust-background': 'Mask and Vignette the Background',
+  'punchy-contrast': 'Punchy Contrast Look',
+  'black-white-toned': 'Black-and-White Tone',
+  'portrait-warm-soft': 'Warm, Soft Portrait',
 });
 
 const SINGLE_EDIT_STARTERS_V1 = AGENT_LOCAL_PLANNER_INTENTS_V1.map((intent) =>
@@ -81,7 +81,7 @@ const SINGLE_EDIT_STARTERS_V1 = AGENT_LOCAL_PLANNER_INTENTS_V1.map((intent) =>
     goal: GOAL_BY_INTENT[intent.id],
     id: intent.id,
     intent,
-    kind: "single-edit" as const,
+    kind: 'single-edit' as const,
     stepCount: 1,
     title: TITLE_BY_INTENT[intent.id],
   }),
@@ -92,7 +92,7 @@ const REVIEWED_PLAN_STARTERS_V1 =
     Object.freeze({
       goal: recipe.exampleGoal,
       id: `plan-${recipe.id}`,
-      kind: "reviewed-plan" as const,
+      kind: 'reviewed-plan' as const,
       recipe,
       stepCount: recipe.steps.length,
       title: TITLE_BY_COMPOSITE[recipe.id],
@@ -117,10 +117,10 @@ export const KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1 =
  * itself stays provider-free; the suggestion is added here, where companion
  * availability is a known fact.
  */
-const COMPANION_SUGGESTION_CODE: AgentLocalPlannerRefusalCodeV1 = "goal-unmatched";
+const COMPANION_SUGGESTION_CODE: AgentLocalPlannerRefusalCodeV1 = 'goal-unmatched';
 
 /** Appended verbatim, and only when the source it names can be chosen. */
-const COMPANION_SUGGESTION_V1 = " The Gemini source may handle it.";
+const COMPANION_SUGGESTION_V1 = ' The Gemini source may handle it.';
 
 /**
  * Refusal copy for display: the closed local string, plus the provider

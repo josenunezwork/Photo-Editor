@@ -693,7 +693,7 @@ describe('OpenAI Responses protocol', () => {
     expect(grid.cells).toHaveLength(36);
     expect(grid.cells[0]?.normalized).toEqual({ height: 1 / 6, width: 1 / 6, x: 0, y: 0 });
     expect(descriptor.visionGrid).toEqual(openAiAutomationVisionGridProviderMetadata(grid));
-    expect(JSON.stringify(descriptor.visionGrid)).not.toMatch(/\"cells\"|\"normalized\"|\"x\"|\"y\"|\"column\"|\"row\"/);
+    expect(JSON.stringify(descriptor.visionGrid)).not.toMatch(/"cells"|"normalized"|"x"|"y"|"column"|"row"/);
   });
 
   it('parses OpenAI function_call output items and assistant text', () => {

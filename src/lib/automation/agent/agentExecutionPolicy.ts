@@ -230,10 +230,6 @@ function result(disposition: AgentExecutionDisposition, code: AgentExecutionPoli
   return { code, disposition, message: MESSAGES[code], normalizedCall, photoAction };
 }
 
-function stringValue(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
-}
-
 function hasProviderAuthority(args: Record<string, unknown>): boolean {
   return Object.keys(args).some((key) => {
     const compact = key.replace(/[^a-z0-9]/giu, '').toLocaleLowerCase('en-US');
@@ -918,10 +914,6 @@ function goalExplicitlyAllowsPortableLook(goal: unknown, action: AgentApplyPorta
   ).test(normalized);
   return Boolean(directLook) && hasDirectCommandClause(normalized ?? '', ['apply', 'use', 'add'])
     && !status.selection?.active && hasCompatibleActiveRaster(status, activeLayerHandle) && action.layer === activeLayerHandle;
-}
-
-function exactQuotedContentInGoal(goal: string, content: string): boolean {
-  return goal.includes(`“${content}”`) || goal.includes(`"${content}"`);
 }
 
 const CLOSED_TEXT_NAMED_COLORS = Object.freeze({

@@ -1,8 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AlertCircle, Box, Check, ClipboardList, Download, FileDown, LoaderCircle, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertCircle, Box, Check, ClipboardList, FileDown, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -60,7 +59,7 @@ import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry'
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
-import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
+import type { LayerColorLabel, TextContent } from '@/model/Layer';
 import { preferencesSummary } from '@/lib/preferences';
 // IMP30 Lane A — the Agent workspace's open/close state. Deliberately a tiny
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
@@ -117,7 +116,7 @@ import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsCon
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
-import { ConfirmDialog, Dialog, DialogButtons, Dropdown, IconButton, Select, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, DialogButtons, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';

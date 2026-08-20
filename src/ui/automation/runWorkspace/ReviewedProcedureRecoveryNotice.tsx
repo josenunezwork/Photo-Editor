@@ -1,4 +1,4 @@
-import type { ReviewedProcedureV3RunPresentation } from "@/app/reviewedProcedureV3RunCoordinator";
+import type { ReviewedProcedureV3RunPresentation } from '@/app/reviewedProcedureV3RunCoordinator';
 
 type ReviewedProcedureRecoveryNoticeProps = Readonly<{
   busy: boolean;
@@ -12,7 +12,7 @@ export function ReviewedProcedureRecoveryNotice({
   onRevert,
   presentation,
 }: ReviewedProcedureRecoveryNoticeProps) {
-  if (presentation.phase === "recovery-required") {
+  if (presentation.phase === 'recovery-required') {
     return (
       <section
         aria-label="Reviewed Procedure recovery"
@@ -33,13 +33,13 @@ export function ReviewedProcedureRecoveryNotice({
           onClick={onRevert}
           type="button"
         >
-          {busy ? "Reverting Exact Native Edit…" : "Revert Exact Native Edit"}
+          {busy ? 'Reverting Exact Native Edit…' : 'Revert Exact Native Edit'}
         </button>
       </section>
     );
   }
 
-  if (presentation.phase === "quarantined") {
+  if (presentation.phase === 'quarantined') {
     return (
       <p
         className="mt-2 rounded border border-danger bg-panel p-2 text-[11px] leading-4 text-secondary"

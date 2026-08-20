@@ -1,66 +1,66 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Download, Upload } from "lucide-react";
-import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
-import { AI_TREATMENT_REMOTE_DATA_DISCLOSURE } from "./aiTreatmentWorkspaceModel";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Download, Upload } from 'lucide-react';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { AI_TREATMENT_REMOTE_DATA_DISCLOSURE } from './aiTreatmentWorkspaceModel';
 import {
   resolveGeminiPlanningProfile,
   type GeminiPlanningProfile,
-} from "@/lib/automation/provider/providerDefaults";
+} from '@/lib/automation/provider/providerDefaults';
 import {
   PROJECT_INTENT_PLAN_V1_MAX_BYTES,
   parseProjectIntentPlanV1Json,
   serializeProjectIntentPlanV1,
   type ProjectIntentPlanV1,
-} from "@/lib/automation/project/projectIntentPlan";
-import type { ProjectIntentCapabilityIndexEntry } from "@/lib/automation/project/projectIntentPlanningContract";
-import { saveTextFile } from "@/lib/export/encode";
-import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
-import type { LibraryProject } from "@/lib/library/types";
+} from '@/lib/automation/project/projectIntentPlan';
+import type { ProjectIntentCapabilityIndexEntry } from '@/lib/automation/project/projectIntentPlanningContract';
+import { saveTextFile } from '@/lib/export/encode';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import type { LibraryProject } from '@/lib/library/types';
 import {
   LocalPlanningFailureError,
   localPlanningFailure,
   type LocalPlanningFailure,
-} from "@/lib/automation/provider/localPlanningFailure";
-import { inspectPlanningGoalSafety } from "@/lib/automation/core/planningGoalSafety";
-import type { ProjectIntentCompanionPlanRequest } from "@/lib/automation/provider/projectIntentCompanion";
+} from '@/lib/automation/provider/localPlanningFailure';
+import { inspectPlanningGoalSafety } from '@/lib/automation/core/planningGoalSafety';
+import type { ProjectIntentCompanionPlanRequest } from '@/lib/automation/provider/projectIntentCompanion';
 import {
   AutomationMemoryDatabase,
   providerOutcomeExemplarProjectionV1,
   type OutcomeTaskProfileV1,
   type ProviderOutcomeExemplarV1,
-} from "@/lib/automation/project/memory";
+} from '@/lib/automation/project/memory';
 import {
   rankProcedureSkillsForGoalV1,
   type RankedProcedureSkillV1,
   type ProcedureSkillProviderSummaryV1,
-} from "@/lib/automation/project/memory/procedureSkillRetrieval";
-import { AGENT_LAYER_BLEND_MODE_IDS } from "@/lib/automation/agent/agentDocumentGraph";
+} from '@/lib/automation/project/memory/procedureSkillRetrieval';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
   PROCEDURE_SKILL_HANDOFF_ACK_EVENT,
-} from "@/app/procedureSkillHandoff";
+} from '@/app/procedureSkillHandoff';
 import {
   PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_REVEALS,
   createProjectVisualAnalysisSelection,
   renderProjectVisualAnalysisBundle,
   type ProjectVisualAnalysisBundle,
   type ProjectVisualAnalysisSelection,
-} from "@/lib/automation/project/projectVisualAnalysis";
+} from '@/lib/automation/project/projectVisualAnalysis';
 import {
   projectIntentPlanFilename,
   projectIntentPlanningContextForProject,
   projectIntentReviewLanes,
   validateProjectIntentPlanForProject,
   type ProjectIntentReviewAction,
-} from "./projectIntentPlanningModel";
+} from './projectIntentPlanningModel';
 import {
   PROJECT_INTENT_REVIEW_SUMMARY_FILENAME,
   projectIntentReviewSummary,
   projectIntentSafeStepLabel,
   serializeProjectIntentReviewSummary,
   type ProjectIntentReviewOrigin,
-} from "./projectIntentReviewSummary";
+} from './projectIntentReviewSummary';
 import {
   createProjectIntentReviewerSession,
   projectIntentReviewerDecisionSummary,
@@ -70,26 +70,26 @@ import {
   type ProjectIntentReviewerDecisionSession,
   type ProjectIntentReviewerDisposition,
   type ProjectIntentReviewerSubject,
-} from "./projectIntentReviewerDecisions";
+} from './projectIntentReviewerDecisions';
 import {
   prepareProjectIntentTreatmentHandoffReviewDraft,
   validateProjectIntentTreatmentHandoffReviewDraft,
   type ProjectIntentTreatmentHandoffReviewDraft,
-} from "./projectIntentTreatmentHandoffReviewModel";
+} from './projectIntentTreatmentHandoffReviewModel';
 import {
   prepareProjectIntentPlanComparisonDraft,
   serializeProjectIntentPlanComparisonSummary,
   validateProjectIntentPlanReplacementDraft,
   type ProjectIntentPlanComparisonDraft,
-} from "./projectIntentPlanComparisonModel";
+} from './projectIntentPlanComparisonModel';
 import {
   ProjectIntentCandidateReviewDialog,
   type ProjectIntentCandidateReviewSource,
-} from "./ProjectIntentCandidateReviewDialog";
+} from './ProjectIntentCandidateReviewDialog';
 import {
   DEFAULT_OUTCOME_MEMORY_PROFILE,
   OutcomeMemoryDisclosure,
-} from "./OutcomeMemoryDisclosure";
+} from './OutcomeMemoryDisclosure';
 
 import {
   FULL_PROJECT_REQUEST_REMOTE_DATA_DISCLOSURE_ID,
@@ -151,12 +151,12 @@ import {
   fullProjectRequestTreatmentHandoffProposalSplit,
   fullProjectRequestTreatmentHandoffSourceLabel,
   fullProjectRequestVisualMode,
-} from "./fullProjectRequestModel";
-type ReviewSummaryPendingKind = "copying" | "downloading";
+} from './fullProjectRequestModel';
+type ReviewSummaryPendingKind = 'copying' | 'downloading';
 
 function eligible(project: LibraryProject) {
   return project.documents.filter(
-    (document) => document.source.kind !== "placeholder",
+    (document) => document.source.kind !== 'placeholder',
   );
 }
 
@@ -165,7 +165,7 @@ function actionList(
   actions: readonly ProjectIntentReviewAction[],
   descriptions: ReadonlyMap<string, string>,
 ) {
-  const id = title.replace(/ /g, "-").toLowerCase();
+  const id = title.replace(/ /g, '-').toLowerCase();
   return (
     <section
       className="rounded border border-border bg-input p-3"
@@ -183,24 +183,24 @@ function actionList(
             >
               <p className="font-medium text-primary">
                 {descriptions.get(action.toolName) ??
-                  "A bounded planning proposal requiring later review."}
+                  'A bounded planning proposal requiring later review.'}
               </p>
               <p className="mt-1">
-                Constraint:{" "}
-                {action.classification.replay === "never"
-                  ? "Planning-only; it cannot edit anything."
-                  : action.classification.consent === "confirm-side-effect"
-                    ? "Any future use requires fresh side-effect consent."
-                    : "Review against the current project before any later use."}
+                Constraint:{' '}
+                {action.classification.replay === 'never'
+                  ? 'Planning-only; it cannot edit anything.'
+                  : action.classification.consent === 'confirm-side-effect'
+                    ? 'Any future use requires fresh side-effect consent.'
+                    : 'Review against the current project before any later use.'}
               </p>
               <details className="focus-ring mt-2 rounded border border-border p-2">
                 <summary className="focus-ring min-h-11 cursor-pointer py-2">
                   Technical Details
                 </summary>
                 <p>
-                  Local classification: {action.classification.scope} scope ·{" "}
-                  {action.classification.replay} replay · consent:{" "}
-                  {action.classification.consent} · canary:{" "}
+                  Local classification: {action.classification.scope} scope ·{' '}
+                  {action.classification.replay} replay · consent:{' '}
+                  {action.classification.consent} · canary:{' '}
                   {action.classification.canary}
                 </p>
               </details>
@@ -217,7 +217,7 @@ function actionList(
 function modelActivityPanel(
   activity: readonly { maxRounds: number; round: number; stage: string }[],
   open: boolean,
-  title = "Model Activity",
+  title = 'Model Activity',
 ) {
   if (activity.length === 0) return null;
   return (
@@ -231,7 +231,7 @@ function modelActivityPanel(
       <ol className="mt-2 space-y-1 text-secondary">
         {activity.map((item, index) => (
           <li key={index}>
-            Round {item.round} of {item.maxRounds} ·{" "}
+            Round {item.round} of {item.maxRounds} ·{' '}
             {fullProjectRequestActivityLabel(item.stage)}
           </li>
         ))}
@@ -262,10 +262,10 @@ export function FullProjectRequestWorkspace({
     ]),
   });
   const targets = useMemo(() => eligible(project), [projectFingerprint]);
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState('');
   const [planningProfile, setPlanningProfile] =
-    useState<GeminiPlanningProfile>("fast");
-  const [targetQuery, setTargetQuery] = useState("");
+    useState<GeminiPlanningProfile>('fast');
+  const [targetQuery, setTargetQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     targets.map((target) => target.id),
   );
@@ -284,23 +284,23 @@ export function FullProjectRequestWorkspace({
     bundle: ProjectVisualAnalysisBundle;
     fingerprint: string;
   } | null>(null);
-  const [projectAnalysisDetailsRequested, setProjectAnalysisDetailsRequested] =
+  const [_projectAnalysisDetailsRequested, setProjectAnalysisDetailsRequested] =
     useState<readonly string[]>([]);
   const [projectAnalysisPhase, setProjectAnalysisPhase] = useState<
-    "overview" | "reviewed-details"
-  >("overview");
+    'overview' | 'reviewed-details'
+  >('overview');
   const [consent, setConsent] = useState(false);
   const [consentedProfile, setConsentedProfile] =
     useState<GeminiPlanningProfile | null>(null);
   const [consentedProjectAnalysisPhase, setConsentedProjectAnalysisPhase] =
-    useState<"overview" | "reviewed-details" | null>(null);
+    useState<'overview' | 'reviewed-details' | null>(null);
   const [outcomeMemoryConsent, setOutcomeMemoryConsent] = useState(false);
   const [outcomeMemoryProfile, setOutcomeMemoryProfile] =
     useState<OutcomeTaskProfileV1>(DEFAULT_OUTCOME_MEMORY_PROFILE);
   const [retrievedProcedureSkills, setRetrievedProcedureSkills] = useState<
     readonly RankedProcedureSkillV1[]
   >(Object.freeze([]));
-  const [selectedProcedureSkillKey, setSelectedProcedureSkillKey] = useState("");
+  const [selectedProcedureSkillKey, setSelectedProcedureSkillKey] = useState('');
   const [procedureSkillAdvice, setProcedureSkillAdvice] =
     useState<ProcedureSkillCompanionResponseV1 | null>(null);
   const [procedureSkillAssignments, setProcedureSkillAssignments] = useState<
@@ -311,7 +311,7 @@ export function FullProjectRequestWorkspace({
   const [materialReviewChange, setMaterialReviewChange] = useState<
     string | null
   >(null);
-  const [transfer, setTransfer] = useState<TransferState>("local-only");
+  const [transfer, setTransfer] = useState<TransferState>('local-only');
   const [plan, setPlan] = useState<ProjectIntentPlanV1 | null>(null);
   const [planOrigin, setPlanOrigin] =
     useState<ProjectIntentReviewOrigin | null>(null);
@@ -327,18 +327,18 @@ export function FullProjectRequestWorkspace({
   const [comparisonDraft, setComparisonDraft] =
     useState<ProjectIntentPlanComparisonDraft | null>(null);
   const [comparisonFeedback, setComparisonFeedback] = useState<{
-    kind: "failure" | "status";
+    kind: 'failure' | 'status';
     message: string;
   } | null>(null);
   const [candidateReviewOpen, setCandidateReviewOpen] = useState(false);
   const [candidateReviewDownloadFeedback, setCandidateReviewDownloadFeedback] =
     useState<{
-      kind: "failure" | "status";
+      kind: 'failure' | 'status';
       message: string;
     } | null>(null);
   const [candidateReviewCopyFeedback, setCandidateReviewCopyFeedback] =
     useState<{
-      kind: "failure" | "status";
+      kind: 'failure' | 'status';
       message: string;
     } | null>(null);
   const [reviewSummaryFeedback, setReviewSummaryFeedback] = useState<
@@ -362,7 +362,7 @@ export function FullProjectRequestWorkspace({
   const [treatmentHandoffPending, setTreatmentHandoffPending] =
     useState<TreatmentHandoffPendingKind | null>(null);
   const [treatmentHandoffFeedback, setTreatmentHandoffFeedback] = useState<{
-    kind: "failure" | "success";
+    kind: 'failure' | 'success';
     message: string;
   } | null>(null);
   const [planning, setPlanning] = useState(false);
@@ -415,8 +415,8 @@ export function FullProjectRequestWorkspace({
   const procedureSkillRetrievalOperation = useRef(0);
   const procedureSkillAdviceOperation = useRef(0);
   const procedureSkillAdviceController = useRef<AbortController | null>(null);
-  const previewFingerprintRef = useRef("");
-  const projectAnalysisFingerprintRef = useRef("");
+  const previewFingerprintRef = useRef('');
+  const projectAnalysisFingerprintRef = useRef('');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const treatmentHandoffFeedbackRef = useRef<HTMLParagraphElement>(null);
@@ -461,7 +461,7 @@ export function FullProjectRequestWorkspace({
   const projectAnalysisSelection =
     useMemo<ProjectVisualAnalysisSelection | null>(
       () =>
-        visualMode === "project-analysis" && representative
+        visualMode === 'project-analysis' && representative
           ? createProjectVisualAnalysisSelection({
               representativeDocumentRefId: representative.id,
               selectedTargets: selected.map((target) => ({
@@ -505,7 +505,7 @@ export function FullProjectRequestWorkspace({
   previewFingerprintRef.current = pixelPreviewFingerprint;
   projectAnalysisFingerprintRef.current = projectAnalysisFingerprint;
   const visualPreviewReady =
-    visualMode === "project-analysis"
+    visualMode === 'project-analysis'
       ? projectAnalysisPreview?.fingerprint === projectAnalysisFingerprint &&
         projectAnalysisPreview.bundle.sheets.length > 0
       : preview?.fingerprint === pixelPreviewFingerprint;
@@ -538,7 +538,7 @@ export function FullProjectRequestWorkspace({
     projectAnalysisOperation.current += 1;
     setProjectAnalysisPreview(null);
     setProjectAnalysisDetailsRequested([]);
-    setProjectAnalysisPhase("overview");
+    setProjectAnalysisPhase('overview');
     setConsentedProjectAnalysisPhase(null);
   };
   const beginReviewerAnnotations = (
@@ -560,12 +560,12 @@ export function FullProjectRequestWorkspace({
     if (active) {
       setConsent(false);
       setConsentedProjectAnalysisPhase(null);
-      setTransfer("sent-or-may-have-been-sent");
+      setTransfer('sent-or-may-have-been-sent');
       if (message) setError(message);
     }
   };
   const invalidate = (
-    change: "goal" | "membership" | "profile" | "representative",
+    change: 'goal' | 'membership' | 'profile' | 'representative',
   ) => {
     fence();
     previewOperation.current += 1;
@@ -591,16 +591,16 @@ export function FullProjectRequestWorkspace({
       next.preview
         ? null
         : preview
-          ? change === "goal"
-            ? "The goal changed."
-            : change === "profile"
-              ? "The planning route changed."
-              : "The selected target count changed."
+          ? change === 'goal'
+            ? 'The goal changed.'
+            : change === 'profile'
+              ? 'The planning route changed.'
+              : 'The selected target count changed.'
           : null,
     );
   };
   const invalidateForPlanningForm = (
-    change: "goal" | "membership" | "profile" | "representative",
+    change: 'goal' | 'membership' | 'profile' | 'representative',
   ) => {
     procedureSkillAdviceOperation.current += 1;
     procedureSkillAdviceController.current?.abort();
@@ -621,13 +621,13 @@ export function FullProjectRequestWorkspace({
     setPreview(null);
     setPlanningFailure(null);
     setError(null);
-    if (change === "representative") {
+    if (change === 'representative') {
       previewOperation.current += 1;
       projectAnalysisOperation.current += 1;
       setPreview(null);
       setProjectAnalysisPreview(null);
       setProjectAnalysisDetailsRequested([]);
-      setProjectAnalysisPhase("overview");
+      setProjectAnalysisPhase('overview');
     }
   };
   useEffect(
@@ -655,8 +655,8 @@ export function FullProjectRequestWorkspace({
   }, [error, importError]);
   useEffect(() => {
     if (
-      treatmentHandoffFeedback?.kind === "failure" &&
-      reviewInAiTreatmentOutcome !== "unavailable"
+      treatmentHandoffFeedback?.kind === 'failure' &&
+      reviewInAiTreatmentOutcome !== 'unavailable'
     )
       treatmentHandoffFeedbackRef.current?.focus();
   }, [reviewInAiTreatmentOutcome, treatmentHandoffFeedback]);
@@ -677,20 +677,20 @@ export function FullProjectRequestWorkspace({
     if (!reviewInAiTreatmentOutcome) return;
     setTreatmentHandoffPending(null);
     setTreatmentHandoffFeedback(
-      reviewInAiTreatmentOutcome === "applied"
+      reviewInAiTreatmentOutcome === 'applied'
         ? {
-            kind: "success",
-            message: "Fresh AI Treatment review opened locally.",
+            kind: 'success',
+            message: 'Fresh AI Treatment review opened locally.',
           }
-        : reviewInAiTreatmentOutcome === "kept"
+        : reviewInAiTreatmentOutcome === 'kept'
           ? {
-              kind: "success",
+              kind: 'success',
               message:
-                "Current AI Treatment review was kept. The local handoff was not transferred.",
+                'Current AI Treatment review was kept. The local handoff was not transferred.',
             }
           : {
-              kind: "failure",
-              message: "Project Intent treatment import is unavailable.",
+              kind: 'failure',
+              message: 'Project Intent treatment import is unavailable.',
             },
     );
   }, [reviewInAiTreatmentOutcome]);
@@ -716,7 +716,7 @@ export function FullProjectRequestWorkspace({
         returnedFromInactive: treatmentHandoffWasInactive.current,
       });
       treatmentHandoffWasInactive.current = false;
-      if (target === "review-lanes") {
+      if (target === 'review-lanes') {
         skipHandoffReturnFocus.current = false;
         return;
       }
@@ -743,7 +743,7 @@ export function FullProjectRequestWorkspace({
     if (previousProjectFingerprint.current !== projectFingerprint) {
       previousProjectFingerprint.current = projectFingerprint;
       fence(
-        "This project changed while planning. Review the current project and confirm fresh consent before another provider attempt.",
+        'This project changed while planning. Review the current project and confirm fresh consent before another provider attempt.',
       );
       previewOperation.current += 1;
       setPlan(null);
@@ -764,9 +764,9 @@ export function FullProjectRequestWorkspace({
       setConsentedProfile(null);
       setConsentedProjectAnalysisPhase(null);
       setError(
-        transfer === "sent-or-may-have-been-sent"
-          ? "This project changed. A prior request was sent or may have been sent and cannot be retracted; review the current project and confirm again."
-          : "This project changed locally. Review the current project and prepare a fresh planning preview before consenting.",
+        transfer === 'sent-or-may-have-been-sent'
+          ? 'This project changed. A prior request was sent or may have been sent and cannot be retracted; review the current project and confirm again.'
+          : 'This project changed locally. Review the current project and prepare a fresh planning preview before consenting.',
       );
     }
     const valid = new Set(targets.map((target) => target.id));
@@ -800,7 +800,7 @@ export function FullProjectRequestWorkspace({
     setCheckingCompanion(true);
     try {
       const { getAiTreatmentCompanionStatus } =
-        await import("@/lib/automation/provider/aiTreatmentCompanion");
+        await import('@/lib/automation/provider/aiTreatmentCompanion');
       const status = await getAiTreatmentCompanionStatus();
       if (
         !fullProjectRequestCompanionStatusIsCurrent(
@@ -848,9 +848,9 @@ export function FullProjectRequestWorkspace({
     let active = true;
     setDisclosure(null);
     void Promise.all([
-      import("@/lib/automation/project/projectIntentPlanningContract"),
-      import("@/lib/automation/project/projectIntentDisclosure"),
-      import("@/lib/automation/recipe/toolCatalog"),
+      import('@/lib/automation/project/projectIntentPlanningContract'),
+      import('@/lib/automation/project/projectIntentDisclosure'),
+      import('@/lib/automation/recipe/toolCatalog'),
     ])
       .then(([contract, sharedDisclosure, catalog]) => {
         if (!active) return;
@@ -913,7 +913,7 @@ export function FullProjectRequestWorkspace({
     setProcedureSkillFeedback(null);
     setProcedureSkillAssignments(selectedProcedureSkill
       ? fullProjectRequestSkillAssignments(selectedProcedureSkill, {
-        applicability: "applicable",
+        applicability: 'applicable',
         assignments: Object.freeze([]),
       }) ?? Object.freeze([])
       : Object.freeze([]));
@@ -940,7 +940,7 @@ export function FullProjectRequestWorkspace({
     setProcedureSkillFeedback(null);
     if (!goal.trim()) {
       setRetrievedProcedureSkills(Object.freeze([]));
-      setSelectedProcedureSkillKey("");
+      setSelectedProcedureSkillKey('');
       return;
     }
     void outcomeMemoryDatabase.current!.listProcedureSkillVersions()
@@ -950,7 +950,7 @@ export function FullProjectRequestWorkspace({
         setRetrievedProcedureSkills(ranked);
         setSelectedProcedureSkillKey((current) => ranked.some((candidate) =>
           `${candidate.skill.skillId}:${candidate.skill.version}` === current,
-        ) ? current : "");
+        ) ? current : '');
       })
       .catch(() => {
         if (procedureSkillRetrievalOperation.current === retrievalOperation)
@@ -970,15 +970,15 @@ export function FullProjectRequestWorkspace({
       selectedProfileAvailable,
     });
   const procedureSkillAdviceBlockedReason = !selectedProcedureSkill
-    ? "Choose one saved local skill before asking for suggestions."
+    ? 'Choose one saved local skill before asking for suggestions.'
     : !goalSafety.safe
-      ? "Remove unsafe goal content before a Local Gemini request."
+      ? 'Remove unsafe goal content before a Local Gemini request.'
       : !visualPreviewReady
-        ? "Prepare and review the current planning preview before requesting advice."
+        ? 'Prepare and review the current planning preview before requesting advice.'
         : !consent || consentedProfile !== planningProfile
-          ? "Approve one Local Gemini request after reviewing the planning preview. This advice request sends the goal and anonymous structural summary, not the preview."
+          ? 'Approve one Local Gemini request after reviewing the planning preview. This advice request sends the goal and anonymous structural summary, not the preview.'
           : !companionReady || !disclosureReady || !selectedProfileAvailable
-            ? "Check the Local Gemini companion and selected planning route before requesting advice."
+            ? 'Check the Local Gemini companion and selected planning route before requesting advice.'
             : null;
 
   useEffect(() => {
@@ -992,15 +992,15 @@ export function FullProjectRequestWorkspace({
       setConsentedProfile(null);
       setConsentedProjectAnalysisPhase(null);
       setMaterialReviewChange(
-        "The selected planning route is no longer available.",
+        'The selected planning route is no longer available.',
       );
     }
   }, [availableProfiles.length, consent, planning, selectedProfileAvailable]);
 
   const showPreview = async () => {
-    if (visualMode === "project-analysis") {
+    if (visualMode === 'project-analysis') {
       if (!projectAnalysisSelection) return;
-      invalidateForPlanningForm("representative");
+      invalidateForPlanningForm('representative');
       const nextAnalysisOperation = projectAnalysisOperation.current + 1;
       projectAnalysisOperation.current = nextAnalysisOperation;
       const frozenFingerprint = projectAnalysisFingerprint;
@@ -1011,7 +1011,7 @@ export function FullProjectRequestWorkspace({
         );
         if (!bundle)
           throw new Error(
-            "GIMPshop Web could not prepare the exact local project analysis sheets.",
+            'GIMPshop Web could not prepare the exact local project analysis sheets.',
           );
         if (
           !fullProjectRequestProjectAnalysisPreviewIsCurrent(
@@ -1035,27 +1035,27 @@ export function FullProjectRequestWorkspace({
           setError(
             analysisError instanceof Error
               ? analysisError.message
-              : "GIMPshop Web could not prepare the exact local project analysis sheets.",
+              : 'GIMPshop Web could not prepare the exact local project analysis sheets.',
           );
       }
       return;
     }
     if (!isBoundedLocalLibraryThumbnail(representative?.thumbnail)) return;
-    invalidateForPlanningForm("representative");
+    invalidateForPlanningForm('representative');
     const nextPreviewOperation = previewOperation.current + 1;
     previewOperation.current = nextPreviewOperation;
     const frozenFingerprint = pixelPreviewFingerprint;
     try {
       const { prepareAiTreatmentCompanionImage } =
-        await import("@/lib/automation/provider/aiTreatmentCompanion");
+        await import('@/lib/automation/provider/aiTreatmentCompanion');
       const image = await prepareAiTreatmentCompanionImage({
         dataUrl: representative.thumbnail,
-        label: "Planning target",
-        role: "target",
+        label: 'Planning target',
+        role: 'target',
       });
       if (!image)
         throw new Error(
-          "GIMPshop Web could not prepare the exact local planning grid.",
+          'GIMPshop Web could not prepare the exact local planning grid.',
         );
       if (
         !fullProjectRequestPreviewIsCurrent(
@@ -1079,7 +1079,7 @@ export function FullProjectRequestWorkspace({
         setError(
           previewError instanceof Error
             ? previewError.message
-            : "GIMPshop Web could not prepare the exact local planning grid.",
+            : 'GIMPshop Web could not prepare the exact local planning grid.',
         );
     }
   };
@@ -1088,9 +1088,9 @@ export function FullProjectRequestWorkspace({
     setConsent(false);
     setOutcomeMemoryConsent(false);
     setConsentedProfile(null);
-    setTransfer("sent-or-may-have-been-sent");
+    setTransfer('sent-or-may-have-been-sent');
     setError(null);
-    setPlanningFailure(localPlanningFailure("cancelled"));
+    setPlanningFailure(localPlanningFailure('cancelled'));
     if (revisionOpen) {
       previewOperation.current += 1;
       setPreview(null);
@@ -1137,8 +1137,8 @@ export function FullProjectRequestWorkspace({
       // The dev server can resolve this source URL, while Vite removes the
       // enclosing DEV-only branch in a static build. Deliberately split the
       // name so source maps cannot retain a provider-route marker.
-      const companionModulePath = "/src/lib/automation/provider/procedure" +
-        "SkillCompanion.ts";
+      const companionModulePath = '/src/lib/automation/provider/procedure' +
+        'SkillCompanion.ts';
       const { requestProcedureSkillCompanionAdviceV1 } = await import(
         /* @vite-ignore */ companionModulePath,
       ) as {
@@ -1157,21 +1157,21 @@ export function FullProjectRequestWorkspace({
       const request = await createProcedureSkillCompanionRequestV1(
         goal.trim(), selectedProcedureSkill.summary,
       );
-      if (!request) throw new Error("The local skill advice request did not satisfy its privacy contract.");
+      if (!request) throw new Error('The local skill advice request did not satisfy its privacy contract.');
       const advice = await requestProcedureSkillCompanionAdviceV1(request, { signal: adviceController.signal });
       if (procedureSkillAdviceOperation.current !== adviceOperation) return;
       setProcedureSkillAdvice(advice);
       const assignments = fullProjectRequestSkillAssignments(selectedProcedureSkill, advice);
       if (assignments) setProcedureSkillAssignments(assignments);
       setProcedureSkillFeedback(
-        advice.applicability === "applicable"
-          ? "Local parameter suggestions are ready. Review them, then choose Load for Review to begin a fresh procedure review."
-          : "The Local Gemini companion marked this saved skill not applicable. Normal Project Intent planning remains available.",
+        advice.applicability === 'applicable'
+          ? 'Local parameter suggestions are ready. Review them, then choose Load for Review to begin a fresh procedure review.'
+          : 'The Local Gemini companion marked this saved skill not applicable. Normal Project Intent planning remains available.',
       );
     } catch {
       if (procedureSkillAdviceOperation.current !== adviceOperation) return;
       setProcedureSkillFeedback(
-        "Parameter suggestions were unavailable. Normal Project Intent planning remains available; no procedure was loaded.",
+        'Parameter suggestions were unavailable. Normal Project Intent planning remains available; no procedure was loaded.',
       );
     } finally {
       if (procedureSkillAdviceOperation.current === adviceOperation)
@@ -1181,7 +1181,7 @@ export function FullProjectRequestWorkspace({
   const loadSelectedProcedureSkillForReview = async () => {
     if (!selectedProcedureSkill ||
       procedureSkillAssignments.length !== selectedProcedureSkill.skill.parameters.length) {
-      setProcedureSkillFeedback("Choose a local saved skill and review its bounded scalar values before loading it.");
+      setProcedureSkillFeedback('Choose a local saved skill and review its bounded scalar values before loading it.');
       return;
     }
     const handoffId = createProcedureSkillHandoffV1({
@@ -1191,7 +1191,7 @@ export function FullProjectRequestWorkspace({
       assignments: procedureSkillAssignments,
     });
     if (!handoffId) {
-      setProcedureSkillFeedback("The local procedure handoff was unavailable. No procedure was loaded.");
+      setProcedureSkillFeedback('The local procedure handoff was unavailable. No procedure was loaded.');
       return;
     }
     const acknowledged = await new Promise<boolean>((resolve) => {
@@ -1210,8 +1210,8 @@ export function FullProjectRequestWorkspace({
       if (!dispatchProcedureSkillHandoffV1(handoffId)) finish(false);
     });
     setProcedureSkillFeedback(acknowledged
-      ? "Selected local skill reached Reviewed Procedure for fresh admission. Bind roles, acknowledge its schedule, and prepare a new exact preview before any execution."
-      : "No Reviewed Procedure workspace acknowledged this local handoff. Open Agent Companion, choose Reviewed Procedure, then load this skill again. No procedure was loaded.");
+      ? 'Selected local skill reached Reviewed Procedure for fresh admission. Bind roles, acknowledge its schedule, and prepare a new exact preview before any execution.'
+      : 'No Reviewed Procedure workspace acknowledged this local handoff. Open Agent Companion, choose Reviewed Procedure, then load this skill again. No procedure was loaded.');
   };
   const updateProcedureSkillAssignment = (
     key: string,
@@ -1232,7 +1232,7 @@ export function FullProjectRequestWorkspace({
       !visualPreviewReady ||
       !consent ||
       consentedProfile !== planningProfile ||
-      (visualMode === "project-analysis" &&
+      (visualMode === 'project-analysis' &&
         consentedProjectAnalysisPhase !== projectAnalysisPhase) ||
       !representative ||
       !goal.trim() ||
@@ -1249,7 +1249,7 @@ export function FullProjectRequestWorkspace({
         representative.id,
       );
     } catch {
-      setError("Choose valid planning targets.");
+      setError('Choose valid planning targets.');
       return;
     }
     const transferBeforeAttempt = transfer;
@@ -1268,10 +1268,10 @@ export function FullProjectRequestWorkspace({
     setOutcomeMemoryConsent(false);
     setConsentedProfile(null);
     setConsentedProjectAnalysisPhase(null);
-    setTransfer("sent-or-may-have-been-sent");
+    setTransfer('sent-or-may-have-been-sent');
     try {
       const result =
-        visualMode === "project-analysis"
+        visualMode === 'project-analysis'
           ? await (async () => {
               const analysisPreview = projectAnalysisPreview;
               if (
@@ -1279,10 +1279,10 @@ export function FullProjectRequestWorkspace({
                 analysisPreview.fingerprint !== projectAnalysisFingerprint
               )
                 throw new Error(
-                  "Review the current local project analysis sheets before requesting a plan.",
+                  'Review the current local project analysis sheets before requesting a plan.',
                 );
               const { requestProjectAnalysisCompanionPlan } =
-                await import("@/lib/automation/provider/projectAnalysisCompanion");
+                await import('@/lib/automation/provider/projectAnalysisCompanion');
               return requestProjectAnalysisCompanionPlan(
                 {
                   allowRemoteContent: true,
@@ -1324,7 +1324,7 @@ export function FullProjectRequestWorkspace({
           : await (async () => {
               if (!preview || preview.fingerprint !== pixelPreviewFingerprint)
                 throw new Error(
-                  "Review the current local representative preview before requesting a plan.",
+                  'Review the current local representative preview before requesting a plan.',
                 );
               let outcomeExamples: readonly ProviderOutcomeExemplarV1[] = [];
               if (outcomeMemoryConsent) {
@@ -1347,12 +1347,12 @@ export function FullProjectRequestWorkspace({
                     dataUrl: preview.dataUrl,
                     gridApplied: true,
                     height: preview.height,
-                    label: "Planning target",
-                    role: "target",
+                    label: 'Planning target',
+                    role: 'target',
                     width: preview.width,
                   },
                 ],
-                mode: "describe-goal",
+                mode: 'describe-goal',
                 ...(outcomeExamples.length ? { outcomeExamples } : {}),
                 planningProfile,
                 project: {
@@ -1367,7 +1367,7 @@ export function FullProjectRequestWorkspace({
                 version: 1,
               };
               const { requestProjectIntentCompanionPlan } =
-                await import("@/lib/automation/provider/projectIntentCompanion");
+                await import('@/lib/automation/provider/projectIntentCompanion');
               const plan = await requestProjectIntentCompanionPlan(
                 legacyRequest,
                 {
@@ -1389,19 +1389,19 @@ export function FullProjectRequestWorkspace({
                   },
                 },
               );
-              return { kind: "plan" as const, plan };
+              return { kind: 'plan' as const, plan };
             })();
       if (operation.current !== nextOperation || nextController.signal.aborted)
         return;
-      if (result.kind === "detail-review-required") {
+      if (result.kind === 'detail-review-required') {
         if (
-          projectAnalysisPhase !== "overview" ||
+          projectAnalysisPhase !== 'overview' ||
           result.detailTokens.length < 1 ||
           result.detailTokens.length >
             PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_REVEALS
         )
           throw new Error(
-            "GIMPshop Web stopped an invalid Project Analysis detail request.",
+            'GIMPshop Web stopped an invalid Project Analysis detail request.',
           );
         const detailBundle = await renderProjectVisualAnalysisBundle(
           projectAnalysisSelection!,
@@ -1416,10 +1416,10 @@ export function FullProjectRequestWorkspace({
           nextController.signal.aborted
         )
           throw new Error(
-            "GIMPshop Web could not prepare the exact requested detail views locally.",
+            'GIMPshop Web could not prepare the exact requested detail views locally.',
           );
         setProjectAnalysisDetailsRequested(result.detailTokens);
-        setProjectAnalysisPhase("reviewed-details");
+        setProjectAnalysisPhase('reviewed-details');
         setProjectAnalysisPreview({
           bundle: detailBundle,
           fingerprint: projectAnalysisFingerprint,
@@ -1428,16 +1428,16 @@ export function FullProjectRequestWorkspace({
         setConsentedProfile(null);
         setConsentedProjectAnalysisPhase(null);
         setError(
-          "Detail Review Required. Review the exact detail views and grant fresh consent; the overview sheets and these displayed details will be sent in a new stateless request.",
+          'Detail Review Required. Review the exact detail views and grant fresh consent; the overview sheets and these displayed details will be sent in a new stateless request.',
         );
         return;
       }
       const artifact = result.plan;
       const issues = validateProjectIntentPlanForProject(project, artifact);
-      if (issues.length) throw new Error(issues.join(" "));
+      if (issues.length) throw new Error(issues.join(' '));
       if (revisionBaseline) {
         const nextOrigin: ProjectIntentReviewOrigin = {
-          kind: "generated-locally",
+          kind: 'generated-locally',
           requestedOutcome: goal.trim(),
         };
         const prepared = prepareProjectIntentPlanComparisonDraft({
@@ -1449,7 +1449,7 @@ export function FullProjectRequestWorkspace({
         });
         if (!prepared.draft) {
           setError(
-            "GIMPshop Web could not prepare a local comparison. The current plan was kept; review fresh consent before trying again.",
+            'GIMPshop Web could not prepare a local comparison. The current plan was kept; review fresh consent before trying again.',
           );
           setConsent(false);
           setConsentedProfile(null);
@@ -1467,7 +1467,7 @@ export function FullProjectRequestWorkspace({
       }
       clearTreatmentHandoff();
       const nextOrigin: ProjectIntentReviewOrigin = {
-        kind: "generated-locally",
+        kind: 'generated-locally',
         requestedOutcome: goal.trim(),
       };
       beginReviewerAnnotations(artifact, nextOrigin);
@@ -1482,9 +1482,9 @@ export function FullProjectRequestWorkspace({
         const failure =
           requestError instanceof LocalPlanningFailureError
             ? requestError
-            : localPlanningFailure("provider-unavailable");
+            : localPlanningFailure('provider-unavailable');
         setPlanningFailure(failure);
-        setTransfer((previous) =>
+        setTransfer((_previous) =>
           fullProjectRequestTransferAfterPlanningFailure(
             transferBeforeAttempt,
             failure,
@@ -1520,7 +1520,7 @@ export function FullProjectRequestWorkspace({
       importOperation = operation.current;
       if (file.size > PROJECT_INTENT_PLAN_V1_MAX_BYTES)
         throw new Error(
-          "Choose a Project Intent Plan JSON smaller than 256 KiB.",
+          'Choose a Project Intent Plan JSON smaller than 256 KiB.',
         );
       const parsed = parseProjectIntentPlanV1Json(await file.text());
       if (
@@ -1538,8 +1538,8 @@ export function FullProjectRequestWorkspace({
       const issues = parsed.plan
         ? validateProjectIntentPlanForProject(project, parsed.plan)
         : parsed.errors;
-      if (!parsed.plan || issues.length) throw new Error(issues.join(" "));
-      const nextOrigin: ProjectIntentReviewOrigin = { kind: "imported-plan" };
+      if (!parsed.plan || issues.length) throw new Error(issues.join(' '));
+      const nextOrigin: ProjectIntentReviewOrigin = { kind: 'imported-plan' };
       if (plan && planOrigin) {
         const nextComparisonOperation = comparisonOperation.current;
         const prepared = prepareProjectIntentPlanComparisonDraft({
@@ -1558,7 +1558,7 @@ export function FullProjectRequestWorkspace({
           return;
         if (!prepared.draft) {
           setImportError(
-            "GIMPshop Web could not prepare a local plan comparison.",
+            'GIMPshop Web could not prepare a local plan comparison.',
           );
           return;
         }
@@ -1580,18 +1580,18 @@ export function FullProjectRequestWorkspace({
       setImportError(null);
       setPlanningFailure(null);
       setActivity([]);
-    } catch (nextImportError) {
+    } catch {
       if (
         importOperation === null ||
         fullProjectRequestImportIsCurrent(importOperation, operation.current)
       )
         setImportError(
           plan
-            ? "The candidate plan could not be reviewed. The current plan was kept. Check the file and import it again."
-            : "The Project Intent Plan could not be imported. Check the file and import it again.",
+            ? 'The candidate plan could not be reviewed. The current plan was kept. Check the file and import it again.'
+            : 'The Project Intent Plan could not be imported. Check the file and import it again.',
         );
     } finally {
-      input.value = "";
+      input.value = '';
     }
   };
   const lanes = plan ? projectIntentReviewLanes(plan) : null;
@@ -1647,16 +1647,16 @@ export function FullProjectRequestWorkspace({
       clearReviewerAnnotations();
       clearComparison();
       setReviewSummaryFeedback(null);
-      setError(issues.join(" "));
+      setError(issues.join(' '));
       return;
     }
     saveTextFile(
       projectIntentPlanFilename(project.name),
       serializeProjectIntentPlanV1(plan),
-      "application/json;charset=utf-8",
+      'application/json;charset=utf-8',
     );
   };
-  const useReviewSummary = async (kind: ReviewSummaryPendingKind) => {
+  const applyReviewSummary = async (kind: ReviewSummaryPendingKind) => {
     if (!plan || !planOrigin || !reviewerSession || reviewerNotesInvalid)
       return;
     const issues = validateProjectIntentPlanForProject(project, plan);
@@ -1667,7 +1667,7 @@ export function FullProjectRequestWorkspace({
       clearReviewerAnnotations();
       clearComparison();
       setError(
-        "This project changed. Review the current project before exporting a local review summary.",
+        'This project changed. Review the current project before exporting a local review summary.',
       );
       return;
     }
@@ -1697,17 +1697,17 @@ export function FullProjectRequestWorkspace({
     if (!text) {
       setReviewSummaryPending(null);
       setReviewSummaryFeedback(
-        "GIMPshop Web could not prepare the local review summary.",
+        'GIMPshop Web could not prepare the local review summary.',
       );
       return;
     }
     try {
-      if (kind === "copying") await navigator.clipboard.writeText(text);
+      if (kind === 'copying') await navigator.clipboard.writeText(text);
       else
         saveTextFile(
           PROJECT_INTENT_REVIEW_SUMMARY_FILENAME,
           text,
-          "text/markdown;charset=utf-8",
+          'text/markdown;charset=utf-8',
         );
       if (
         !fullProjectRequestReviewSummaryActionIsCurrent(
@@ -1717,9 +1717,9 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setReviewSummaryFeedback(
-        kind === "copying"
-          ? "Review summary copied locally."
-          : "Review summary download started locally.",
+        kind === 'copying'
+          ? 'Review summary copied locally.'
+          : 'Review summary download started locally.',
       );
     } catch {
       if (
@@ -1730,9 +1730,9 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setReviewSummaryFeedback(
-        kind === "copying"
-          ? "GIMPshop Web could not copy the local review summary."
-          : "GIMPshop Web could not create the local review summary.",
+        kind === 'copying'
+          ? 'GIMPshop Web could not copy the local review summary.'
+          : 'GIMPshop Web could not create the local review summary.',
       );
     } finally {
       if (
@@ -1789,12 +1789,12 @@ export function FullProjectRequestWorkspace({
     setReviewerNextFeedback(null);
     target.focus({ preventScroll: true });
     const reducedMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     target.scrollIntoView({
       behavior: fullProjectRequestReviewerNextScrollBehavior(reducedMotion),
-      block: "nearest",
+      block: 'nearest',
     });
   };
   const setReviewerNoteDraft = (
@@ -1811,7 +1811,7 @@ export function FullProjectRequestWorkspace({
       note,
     );
     if (!result) return;
-    if (result.kind === "saved") {
+    if (result.kind === 'saved') {
       setReviewerSession(result.session);
       setReviewerNoteErrors((current) => {
         const { [subject.key]: _cleared, ...next } = current;
@@ -1829,14 +1829,14 @@ export function FullProjectRequestWorkspace({
   const reviewerSubjectDetail = (
     subject: ProjectIntentReviewerSubject,
   ): string => {
-    if (!plan) return "{}";
-    if (subject.lane === "replayable-batch-step")
+    if (!plan) return '{}';
+    if (subject.lane === 'replayable-batch-step')
       return JSON.stringify(
         plan.replayableBatch?.recipe.steps[subject.stepIndex ?? -1] ?? {},
         null,
         2,
       );
-    if (subject.lane === "capability-gap")
+    if (subject.lane === 'capability-gap')
       return JSON.stringify(
         plan.capabilityGaps.find((gap) => gap.id === subject.id) ?? {},
         null,
@@ -1853,13 +1853,13 @@ export function FullProjectRequestWorkspace({
   };
   const keepCurrentComparison = () => {
     const revisionComparison =
-      comparisonCandidateOrigin?.kind === "generated-locally";
+      comparisonCandidateOrigin?.kind === 'generated-locally';
     operation.current += 1;
     clearComparison();
     setComparisonFeedback({
-      kind: "status",
+      kind: 'status',
       message:
-        "Plan comparison dismissed. The current plan remains in local review.",
+        'Plan comparison dismissed. The current plan remains in local review.',
     });
     requestAnimationFrame(() =>
       (revisionComparison
@@ -1870,10 +1870,10 @@ export function FullProjectRequestWorkspace({
   };
   const rejectStaleComparisonSummary = () => {
     const revisionComparison =
-      comparisonCandidateOrigin?.kind === "generated-locally";
+      comparisonCandidateOrigin?.kind === 'generated-locally';
     clearComparison();
     setComparisonFeedback({
-      kind: "failure",
+      kind: 'failure',
       message: fullProjectRequestComparisonSummaryUnavailableCopy(),
     });
     requestAnimationFrame(() =>
@@ -1883,7 +1883,7 @@ export function FullProjectRequestWorkspace({
       ).current?.focus(),
     );
   };
-  const useComparisonSummary = async (kind: "copying" | "downloading") => {
+  const applyComparisonSummary = async (kind: 'copying' | 'downloading') => {
     if (
       !plan ||
       !planOrigin ||
@@ -1914,12 +1914,12 @@ export function FullProjectRequestWorkspace({
       return;
     }
     try {
-      if (kind === "copying") await navigator.clipboard.writeText(text);
+      if (kind === 'copying') await navigator.clipboard.writeText(text);
       else
         saveTextFile(
           PROJECT_INTENT_PLAN_COMPARISON_SUMMARY_FILENAME,
           text,
-          "text/markdown;charset=utf-8",
+          'text/markdown;charset=utf-8',
         );
       if (
         !fullProjectRequestComparisonIsCurrent(
@@ -1929,7 +1929,7 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setComparisonFeedback({
-        kind: "status",
+        kind: 'status',
         message: fullProjectRequestComparisonSummarySuccessCopy(kind),
       });
     } catch {
@@ -1941,14 +1941,14 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setComparisonFeedback({
-        kind: "failure",
+        kind: 'failure',
         message: fullProjectRequestComparisonSummaryFailureCopy(kind),
       });
     }
   };
   const replaceCurrentComparison = () => {
     const revisionComparison =
-      comparisonCandidateOrigin?.kind === "generated-locally";
+      comparisonCandidateOrigin?.kind === 'generated-locally';
     operation.current += 1;
     if (
       !plan ||
@@ -1971,9 +1971,9 @@ export function FullProjectRequestWorkspace({
     if (!validation.candidate || !validation.origin) {
       clearComparison();
       setComparisonFeedback({
-        kind: "failure",
+        kind: 'failure',
         message:
-          "This local plan comparison is no longer current. The current plan was kept; stage a fresh candidate to review it.",
+          'This local plan comparison is no longer current. The current plan was kept; stage a fresh candidate to review it.',
       });
       requestAnimationFrame(() =>
         (revisionComparison
@@ -1984,10 +1984,10 @@ export function FullProjectRequestWorkspace({
       return;
     }
     const nextOrigin: ProjectIntentReviewOrigin =
-      validation.origin.kind === "imported-plan"
-        ? { kind: "imported-plan" }
+      validation.origin.kind === 'imported-plan'
+        ? { kind: 'imported-plan' }
         : {
-            kind: "generated-locally",
+            kind: 'generated-locally',
             requestedOutcome: validation.origin.requestedOutcome,
           };
     clearTreatmentHandoff();
@@ -2022,10 +2022,10 @@ export function FullProjectRequestWorkspace({
   };
   const rejectStaleCandidateReview = () => {
     const revisionComparison =
-      comparisonCandidateOrigin?.kind === "generated-locally";
+      comparisonCandidateOrigin?.kind === 'generated-locally';
     clearComparison();
     setComparisonFeedback({
-      kind: "failure",
+      kind: 'failure',
       message: fullProjectRequestCandidateReviewUnavailableCopy(),
     });
     requestAnimationFrame(() =>
@@ -2067,15 +2067,15 @@ export function FullProjectRequestWorkspace({
       saveTextFile(
         PROJECT_INTENT_CANDIDATE_REVIEW_FILENAME,
         fullProjectRequestCandidateReviewCanonicalJson(validation.candidate),
-        "application/json;charset=utf-8",
+        'application/json;charset=utf-8',
       );
       setCandidateReviewDownloadFeedback({
-        kind: "status",
+        kind: 'status',
         message: fullProjectRequestCandidateReviewDownloadSuccessCopy(),
       });
     } catch {
       setCandidateReviewDownloadFeedback({
-        kind: "failure",
+        kind: 'failure',
         message: fullProjectRequestCandidateReviewDownloadFailureCopy(),
       });
     }
@@ -2110,7 +2110,7 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setCandidateReviewCopyFeedback({
-        kind: "status",
+        kind: 'status',
         message: fullProjectRequestCandidateReviewCopySuccessCopy(),
       });
     } catch {
@@ -2123,7 +2123,7 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setCandidateReviewCopyFeedback({
-        kind: "failure",
+        kind: 'failure',
         message: fullProjectRequestCandidateReviewCopyFailureCopy(),
       });
     }
@@ -2133,14 +2133,14 @@ export function FullProjectRequestWorkspace({
       !comparisonCandidate ||
       !comparisonCandidateOrigin ||
       !comparisonDraft ||
-      comparisonDraft.overall !== "changed"
+      comparisonDraft.overall !== 'changed'
     )
       return null;
     const lanes = projectIntentReviewLanes(comparisonCandidate);
     const sourceLabel: ProjectIntentCandidateReviewSource =
-      comparisonCandidateOrigin.kind === "generated-locally"
-        ? "Local Companion Proposal"
-        : "Imported Plan";
+      comparisonCandidateOrigin.kind === 'generated-locally'
+        ? 'Local Companion Proposal'
+        : 'Imported Plan';
     return {
       canonicalJson:
         fullProjectRequestCandidateReviewCanonicalJson(comparisonCandidate),
@@ -2157,7 +2157,7 @@ export function FullProjectRequestWorkspace({
           (target) => target.id === comparisonCandidate.representativeTargetId,
         )?.title ?? null,
       requestedOutcome:
-        comparisonCandidateOrigin.kind === "generated-locally"
+        comparisonCandidateOrigin.kind === 'generated-locally'
           ? comparisonCandidateOrigin.requestedOutcome
           : null,
       sourceLabel,
@@ -2173,7 +2173,7 @@ export function FullProjectRequestWorkspace({
     if (!treatmentHandoffEligible || !plan || !planOrigin) return;
     const nextAction = treatmentHandoffAction.current + 1;
     treatmentHandoffAction.current = nextAction;
-    setTreatmentHandoffPending("preparing");
+    setTreatmentHandoffPending('preparing');
     setTreatmentHandoffFeedback(null);
     await Promise.resolve();
     const prepared = prepareProjectIntentTreatmentHandoffReviewDraft(
@@ -2192,7 +2192,7 @@ export function FullProjectRequestWorkspace({
     if (!prepared.draft) {
       setTreatmentHandoffDraft(null);
       setTreatmentHandoffFeedback({
-        kind: "failure",
+        kind: 'failure',
         message: fullProjectRequestTreatmentHandoffPreparationFailureCopy(),
       });
       return;
@@ -2200,12 +2200,12 @@ export function FullProjectRequestWorkspace({
     setTreatmentHandoffDraft(prepared.draft);
     focusTreatmentHandoffCopy.current = true;
     setTreatmentHandoffFeedback({
-      kind: "success",
-      message: "Local AI Treatment handoff prepared.",
+      kind: 'success',
+      message: 'Local AI Treatment handoff prepared.',
     });
   };
-  const useTreatmentHandoff = async (
-    kind: Extract<TreatmentHandoffPendingKind, "copying" | "downloading">,
+  const applyTreatmentHandoff = async (
+    kind: Extract<TreatmentHandoffPendingKind, 'copying' | 'downloading'>,
   ) => {
     if (!treatmentHandoffDraft || !plan || !planOrigin) return;
     const nextAction = treatmentHandoffAction.current + 1;
@@ -2230,19 +2230,19 @@ export function FullProjectRequestWorkspace({
       setTreatmentHandoffDraft(null);
       setTreatmentHandoffPending(null);
       setTreatmentHandoffFeedback({
-        kind: "failure",
-        message: "Project Intent treatment import is unavailable.",
+        kind: 'failure',
+        message: 'Project Intent treatment import is unavailable.',
       });
       return;
     }
     try {
-      if (kind === "copying") {
+      if (kind === 'copying') {
         await navigator.clipboard.writeText(validated.canonicalText);
       } else {
         saveTextFile(
           PROJECT_INTENT_TREATMENT_HANDOFF_FILENAME,
           validated.canonicalText,
-          "application/json;charset=utf-8",
+          'application/json;charset=utf-8',
         );
       }
       if (
@@ -2253,11 +2253,11 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setTreatmentHandoffFeedback({
-        kind: "success",
+        kind: 'success',
         message:
-          kind === "copying"
-            ? "AI Treatment handoff copied locally."
-            : "AI Treatment handoff download started locally.",
+          kind === 'copying'
+            ? 'AI Treatment handoff copied locally.'
+            : 'AI Treatment handoff download started locally.',
       });
     } catch {
       if (
@@ -2268,11 +2268,11 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setTreatmentHandoffFeedback({
-        kind: "failure",
+        kind: 'failure',
         message:
-          kind === "copying"
-            ? "GIMPshop Web could not copy the local AI Treatment handoff."
-            : "GIMPshop Web could not create the local AI Treatment handoff.",
+          kind === 'copying'
+            ? 'GIMPshop Web could not copy the local AI Treatment handoff.'
+            : 'GIMPshop Web could not create the local AI Treatment handoff.',
       });
     } finally {
       if (
@@ -2294,7 +2294,7 @@ export function FullProjectRequestWorkspace({
       return;
     const nextAction = treatmentHandoffAction.current + 1;
     treatmentHandoffAction.current = nextAction;
-    setTreatmentHandoffPending("reviewing");
+    setTreatmentHandoffPending('reviewing');
     setTreatmentHandoffFeedback(null);
     await Promise.resolve();
     const validated = validateProjectIntentTreatmentHandoffReviewDraft(
@@ -2314,9 +2314,9 @@ export function FullProjectRequestWorkspace({
       setTreatmentHandoffDraft(null);
       setTreatmentHandoffPending(null);
       setTreatmentHandoffFeedback({
-        kind: "failure",
+        kind: 'failure',
         message:
-          "GIMPshop Web could not verify the local AI Treatment handoff.",
+          'GIMPshop Web could not verify the local AI Treatment handoff.',
       });
       return;
     }
@@ -2330,8 +2330,8 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setTreatmentHandoffFeedback({
-        kind: "success",
-        message: "Local AI Treatment review requested.",
+        kind: 'success',
+        message: 'Local AI Treatment review requested.',
       });
     } catch {
       if (
@@ -2342,8 +2342,8 @@ export function FullProjectRequestWorkspace({
       )
         return;
       setTreatmentHandoffFeedback({
-        kind: "failure",
-        message: "Project Intent treatment import is unavailable.",
+        kind: 'failure',
+        message: 'Project Intent treatment import is unavailable.',
       });
     } finally {
       if (
@@ -2436,12 +2436,12 @@ export function FullProjectRequestWorkspace({
             ref={headingRef}
             tabIndex={-1}
           >
-            {revisionOpen ? "Revise Current Plan" : "Full Project Request"}
+            {revisionOpen ? 'Revise Current Plan' : 'Full Project Request'}
           </h2>
           <p className="mt-1 text-[12px] leading-5 text-secondary">
             {revisionOpen
-              ? "Prepare one revised proposal against the retained current comparison baseline. It remains unverified and not approved."
-              : "Create and review a broad project plan. Nothing was edited. Future execution requires a separate current-state, schema, consent, and canary review."}
+              ? 'Prepare one revised proposal against the retained current comparison baseline. It remains unverified and not approved.'
+              : 'Create and review a broad project plan. Nothing was edited. Future execution requires a separate current-state, schema, consent, and canary review.'}
           </p>
         </div>
         <button
@@ -2479,7 +2479,7 @@ export function FullProjectRequestWorkspace({
                 {PROJECT_INTENT_REVISION_BASELINE_COPY}
               </p>
               <p className="mt-2 text-[11px] text-secondary">
-                Source:{" "}
+                Source:{' '}
                 {fullProjectRequestRevisionBaselineSourceLabel(planOrigin)}.
               </p>
               <details className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary">
@@ -2488,20 +2488,20 @@ export function FullProjectRequestWorkspace({
                 </summary>
                 <p className="mt-1">
                   {projectIntentReviewerDecisionSummary(reviewerSession)
-                    ?.assessedCount ?? 0}{" "}
-                  of{" "}
+                    ?.assessedCount ?? 0}{' '}
+                  of{' '}
                   {projectIntentReviewerDecisionSummary(reviewerSession)
-                    ?.totalCount ?? 0}{" "}
-                  review items assessed ·{" "}
+                    ?.totalCount ?? 0}{' '}
+                  review items assessed ·{' '}
                   {treatmentHandoffDraft
-                    ? "AI Treatment handoff prepared"
-                    : "No AI Treatment handoff prepared"}
+                    ? 'AI Treatment handoff prepared'
+                    : 'No AI Treatment handoff prepared'}
                   .
                 </p>
                 <p className="mt-1">
-                  {planOrigin?.kind === "generated-locally"
-                    ? "The original requested outcome seeded this revision."
-                    : "Imported plans do not retain the original request, so this revision starts with an empty goal."}
+                  {planOrigin?.kind === 'generated-locally'
+                    ? 'The original requested outcome seeded this revision.'
+                    : 'Imported plans do not retain the original request, so this revision starts with an empty goal.'}
                 </p>
               </details>
               {!planning ? (
@@ -2521,7 +2521,7 @@ export function FullProjectRequestWorkspace({
               {modelActivityPanel(
                 revisionActivity,
                 true,
-                "Revision Model Activity",
+                'Revision Model Activity',
               )}
             </section>
           ) : null}
@@ -2530,16 +2530,16 @@ export function FullProjectRequestWorkspace({
             htmlFor="full-project-goal"
           >
             {revisionOpen
-              ? "What should change in this retained plan?"
-              : "What do you want across this project?"}
+              ? 'What should change in this retained plan?'
+              : 'What do you want across this project?'}
             <textarea
               aria-describedby={
                 revisionOpen
                   ? !goalSafety.safe
-                    ? "full-project-revision-baseline full-project-goal-safety"
-                    : "full-project-revision-baseline"
+                    ? 'full-project-revision-baseline full-project-goal-safety'
+                    : 'full-project-revision-baseline'
                   : !goalSafety.safe
-                    ? "full-project-goal-safety"
+                    ? 'full-project-goal-safety'
                     : undefined
               }
               className="focus-ring mt-2 min-h-32 w-full rounded border border-border bg-input p-3 text-[13px] font-normal"
@@ -2547,12 +2547,12 @@ export function FullProjectRequestWorkspace({
               maxLength={12000}
               onChange={(event) => {
                 setGoal(event.target.value);
-                invalidateForPlanningForm("goal");
+                invalidateForPlanningForm('goal');
               }}
               placeholder={
                 revisionOpen
-                  ? "Describe the revision, constraints, and what needs review. Imported plans do not retain the original request."
-                  : "Describe the outcome, constraints, priority, and what needs review."
+                  ? 'Describe the revision, constraints, and what needs review. Imported plans do not retain the original request.'
+                  : 'Describe the outcome, constraints, priority, and what needs review.'
               }
               ref={revisionOpen ? revisionGoalRef : undefined}
               value={goal}
@@ -2582,7 +2582,7 @@ export function FullProjectRequestWorkspace({
                     const key = `${candidate.skill.skillId}:${candidate.skill.version}`;
                     return <label key={key} className="flex cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 hover:bg-hover">
                       <input aria-label={`Use saved skill ${candidate.skill.skillId} version ${candidate.skill.version}`} checked={selectedProcedureSkillKey === key} name="saved-procedure-skill" onChange={() => { setSelectedProcedureSkillKey(key); setProcedureSkillAdvice(null); setProcedureSkillFeedback(null); }} type="radio" value={key} />
-                      <span><span className="font-medium text-primary">{candidate.skill.skillId}</span>{` · version ${candidate.skill.version}`}<span className="mt-1 block text-[11px] text-secondary">{candidate.summary.operationClasses.join(", ") || "closed local operations"} · up to {candidate.summary.worstCase.mutations} mutation{candidate.summary.worstCase.mutations === 1 ? "" : "s"} · {candidate.summary.parameters.length} bounded scalar parameter{candidate.summary.parameters.length === 1 ? "" : "s"}</span></span>
+                      <span><span className="font-medium text-primary">{candidate.skill.skillId}</span>{` · version ${candidate.skill.version}`}<span className="mt-1 block text-[11px] text-secondary">{candidate.summary.operationClasses.join(', ') || 'closed local operations'} · up to {candidate.summary.worstCase.mutations} mutation{candidate.summary.worstCase.mutations === 1 ? '' : 's'} · {candidate.summary.parameters.length} bounded scalar parameter{candidate.summary.parameters.length === 1 ? '' : 's'}</span></span>
                     </label>;
                   })}
                 </fieldset>
@@ -2593,16 +2593,16 @@ export function FullProjectRequestWorkspace({
                   const assignment = procedureSkillAssignments[index];
                   if (!assignment) return null;
                   const label = `${slot.label} (${slot.field})`;
-                  return <label key={slot.key} className="flex items-center justify-between gap-2"><span>{slot.valueType === "basis-points" ? `${slot.label} (%)` : label}</span>{slot.valueType === "boolean" ? <input aria-label={label} checked={assignment.value === true} onChange={(event) => updateProcedureSkillAssignment(slot.key, event.currentTarget.checked)} type="checkbox" /> : slot.valueType === "basis-points" ? <span className="flex items-center gap-1"><input aria-label={`${slot.label} (%)`} className="min-h-11 w-24 rounded border border-border bg-panel px-2 py-1" max={100} min={0} onChange={(event) => updateProcedureSkillAssignment(slot.key, Math.max(0, Math.min(10_000, Math.round(Number(event.currentTarget.value) * 100))))} step={0.01} type="number" value={typeof assignment.value === "number" ? assignment.value / 100 : 0} /><span aria-hidden="true">%</span></span> : <select aria-label={label} className="min-h-11 rounded border border-border bg-panel px-2 py-1" onChange={(event) => updateProcedureSkillAssignment(slot.key, event.currentTarget.value)} value={typeof assignment.value === "string" ? assignment.value : "normal"}>{AGENT_LAYER_BLEND_MODE_IDS.map((blendMode) => <option key={blendMode} value={blendMode}>{blendMode}</option>)}</select>}</label>;
+                  return <label key={slot.key} className="flex items-center justify-between gap-2"><span>{slot.valueType === 'basis-points' ? `${slot.label} (%)` : label}</span>{slot.valueType === 'boolean' ? <input aria-label={label} checked={assignment.value === true} onChange={(event) => updateProcedureSkillAssignment(slot.key, event.currentTarget.checked)} type="checkbox" /> : slot.valueType === 'basis-points' ? <span className="flex items-center gap-1"><input aria-label={`${slot.label} (%)`} className="min-h-11 w-24 rounded border border-border bg-panel px-2 py-1" max={100} min={0} onChange={(event) => updateProcedureSkillAssignment(slot.key, Math.max(0, Math.min(10_000, Math.round(Number(event.currentTarget.value) * 100))))} step={0.01} type="number" value={typeof assignment.value === 'number' ? assignment.value / 100 : 0} /><span aria-hidden="true">%</span></span> : <select aria-label={label} className="min-h-11 rounded border border-border bg-panel px-2 py-1" onChange={(event) => updateProcedureSkillAssignment(slot.key, event.currentTarget.value)} value={typeof assignment.value === 'string' ? assignment.value : 'normal'}>{AGENT_LAYER_BLEND_MODE_IDS.map((blendMode) => <option key={blendMode} value={blendMode}>{blendMode}</option>)}</select>}</label>;
                 })}
                 <p>These values stay local unless you explicitly request development-only parameter suggestions below.</p>
               </div> : null}
               <div className="flex flex-wrap gap-2">
-                {isDevelopment ? <button aria-describedby={procedureSkillAdviceBlockedReason ? "procedure-skill-advice-remedy" : undefined} className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={procedureSkillAdviceBusy || procedureSkillAdviceBlockedReason !== null} onClick={() => void requestProcedureSkillAdvice()} type="button">{procedureSkillAdviceBusy ? "Getting Suggestions…" : "Ask Local Companion for Parameter Suggestions"}</button> : <p className="text-[11px] text-secondary">Offline/static build: local scalar editing and fresh review are available; Local Companion suggestions are not included.</p>}
+                {isDevelopment ? <button aria-describedby={procedureSkillAdviceBlockedReason ? 'procedure-skill-advice-remedy' : undefined} className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={procedureSkillAdviceBusy || procedureSkillAdviceBlockedReason !== null} onClick={() => void requestProcedureSkillAdvice()} type="button">{procedureSkillAdviceBusy ? 'Getting Suggestions…' : 'Ask Local Companion for Parameter Suggestions'}</button> : <p className="text-[11px] text-secondary">Offline/static build: local scalar editing and fresh review are available; Local Companion suggestions are not included.</p>}
                 <button className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={!selectedProcedureSkill || procedureSkillAssignments.length !== selectedProcedureSkill.skill.parameters.length} onClick={() => void loadSelectedProcedureSkillForReview()} type="button">Load for Fresh Reviewed Procedure</button>
               </div>
               {isDevelopment && procedureSkillAdviceBlockedReason ? <p className="text-[11px] text-secondary" id="procedure-skill-advice-remedy" role="status">{procedureSkillAdviceBlockedReason} {!visualPreviewReady ? <button className="focus-ring ml-1 min-h-11 rounded border border-border px-2" onClick={() => previewSectionRef.current?.focus()} type="button">Review Planning Preview</button> : null}</p> : null}
-              {procedureSkillAdvice?.applicability === "applicable" ? <p className="text-[11px] text-secondary">Local Companion suggestions are reflected in the editable local values above. Loading restarts admission from the exact immutable local artifact and cannot execute automatically.</p> : null}
+              {procedureSkillAdvice?.applicability === 'applicable' ? <p className="text-[11px] text-secondary">Local Companion suggestions are reflected in the editable local values above. Loading restarts admission from the exact immutable local artifact and cannot execute automatically.</p> : null}
               {procedureSkillFeedback ? <p role="status" aria-live="polite" className="text-[11px] text-secondary">{procedureSkillFeedback}</p> : null}
             </section>
           ) : null}
@@ -2632,18 +2632,18 @@ export function FullProjectRequestWorkspace({
                         name="full-project-planning-route"
                         onChange={() => {
                           setPlanningProfile(profile);
-                          invalidateForPlanningForm("profile");
+                          invalidateForPlanningForm('profile');
                         }}
                         type="radio"
                         value={profile}
                       />
                       <span>
                         <span className="font-medium">
-                          {profile === "fast" ? "Fast" : "Detailed"}
+                          {profile === 'fast' ? 'Fast' : 'Detailed'}
                         </span>
                         <span className="mt-1 block text-[11px] text-secondary">
-                          {route.model} · {route.thinkingLevel} thinking · up to{" "}
-                          {route.maxRounds} provider rounds ·{" "}
+                          {route.model} · {route.thinkingLevel} thinking · up to{' '}
+                          {route.maxRounds} provider rounds ·{' '}
                           {route.maxOutputTokens.toLocaleString()} output tokens
                           per round
                         </span>
@@ -2684,7 +2684,7 @@ export function FullProjectRequestWorkspace({
               <button
                 className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] hover:bg-hover"
                 onClick={() => {
-                  invalidateForPlanningForm("membership");
+                  invalidateForPlanningForm('membership');
                   setSelectedIds(targets.map((target) => target.id));
                   setRepresentativeId(
                     targets.find((target) =>
@@ -2699,7 +2699,7 @@ export function FullProjectRequestWorkspace({
               <button
                 className="focus-ring min-h-11 rounded border border-border px-3 text-[11px] hover:bg-hover"
                 onClick={() => {
-                  invalidateForPlanningForm("representative");
+                  invalidateForPlanningForm('representative');
                   setSelectedIds([]);
                   setRepresentativeId(null);
                 }}
@@ -2738,8 +2738,8 @@ export function FullProjectRequestWorkspace({
                       invalidateForPlanningForm(
                         target.id === representativeId &&
                           !next.includes(target.id)
-                          ? "representative"
-                          : "membership",
+                          ? 'representative'
+                          : 'membership',
                       );
                       setSelectedIds(next);
                       setRepresentativeId(nextRepresentative);
@@ -2751,8 +2751,8 @@ export function FullProjectRequestWorkspace({
                   </span>
                   <span className="text-[10px] text-muted">
                     {isBoundedLocalLibraryThumbnail(target.thumbnail)
-                      ? "Preview available"
-                      : "No preview"}
+                      ? 'Preview available'
+                      : 'No preview'}
                   </span>
                 </label>
               ))}
@@ -2765,14 +2765,14 @@ export function FullProjectRequestWorkspace({
           </fieldset>
           <fieldset className="rounded border border-border bg-input p-3">
             <legend className="px-1 text-[12px] font-medium">
-              {visualMode === "project-analysis"
-                ? "Project Analysis Representative"
-                : "Representative Planning Preview"}
+              {visualMode === 'project-analysis'
+                ? 'Project Analysis Representative'
+                : 'Representative Planning Preview'}
             </legend>
             <p className="text-[11px] text-muted">
-              {visualMode === "project-analysis"
-                ? "The selected representative is pinned at the first contact-sheet position. All other sampled positions remain local until you review the exact sheets."
-                : "Only selected targets with a local thumbnail can represent the exact provider preview."}
+              {visualMode === 'project-analysis'
+                ? 'The selected representative is pinned at the first contact-sheet position. All other sampled positions remain local until you review the exact sheets.'
+                : 'Only selected targets with a local thumbnail can represent the exact provider preview.'}
             </p>
             <div
               className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-1"
@@ -2793,7 +2793,7 @@ export function FullProjectRequestWorkspace({
                       name="full-project-representative"
                       onChange={() => {
                         setRepresentativeId(target.id);
-                        invalidateForPlanningForm("representative");
+                        invalidateForPlanningForm('representative');
                       }}
                       type="radio"
                       value={target.id}
@@ -2810,20 +2810,20 @@ export function FullProjectRequestWorkspace({
               tabIndex={-1}
             >
               <h3 className="text-[12px] font-medium">
-                {visualMode === "project-analysis"
-                  ? "Adaptive Project Analysis"
-                  : "What Gemini Sees"}
+                {visualMode === 'project-analysis'
+                  ? 'Adaptive Project Analysis'
+                  : 'What Gemini Sees'}
               </h3>
               <p className="mt-1 text-[11px] leading-4 text-secondary">
-                {visualMode === "project-analysis"
-                  ? "For this larger selection, GIMPshop Web samples bounded local thumbnails into one or two low-resolution contact sheets. Preparing them does not contact Gemini."
-                  : "Prepare the exact painted low-resolution target grid locally. Preparing it does not contact Gemini."}
+                {visualMode === 'project-analysis'
+                  ? 'For this larger selection, GIMPshop Web samples bounded local thumbnails into one or two low-resolution contact sheets. Preparing them does not contact Gemini.'
+                  : 'Prepare the exact painted low-resolution target grid locally. Preparing it does not contact Gemini.'}
               </p>
               <button
                 className="focus-ring mt-3 min-h-11 rounded border border-accent px-3 text-[12px] hover:bg-accent-surface"
                 disabled={
                   !representative ||
-                  (visualMode === "project-analysis" &&
+                  (visualMode === 'project-analysis' &&
                     !projectAnalysisSelection)
                 }
                 onClick={() => void showPreview()}
@@ -2831,15 +2831,15 @@ export function FullProjectRequestWorkspace({
               >
                 Show What Gemini Sees
               </button>
-              {visualMode === "project-analysis" && projectAnalysisPreview ? (
+              {visualMode === 'project-analysis' && projectAnalysisPreview ? (
                 <div className="mt-3 space-y-3">
                   <div className="rounded border border-border bg-input p-3 text-[11px] leading-4 text-secondary">
                     <p>
                       <span className="font-medium text-primary">
                         Sampled local overview:
-                      </span>{" "}
-                      {projectAnalysisCounts.included} included of{" "}
-                      {projectAnalysisCounts.selected} selected;{" "}
+                      </span>{' '}
+                      {projectAnalysisCounts.included} included of{' '}
+                      {projectAnalysisCounts.selected} selected;{' '}
                       {projectAnalysisCounts.omitted} omitted. The
                       representative is pinned first.
                     </p>
@@ -2853,7 +2853,7 @@ export function FullProjectRequestWorkspace({
                   {projectAnalysisPreview.bundle.sheets.map((sheet, index) => (
                     <figure
                       className="rounded border border-border bg-input p-2"
-                      key={sheet.tokens.join(",")}
+                      key={sheet.tokens.join(',')}
                     >
                       <img
                         alt={`Project analysis contact sheet ${index + 1}: exact provider preview`}
@@ -2903,16 +2903,16 @@ export function FullProjectRequestWorkspace({
                     <ul className="mt-2 space-y-1">
                       {projectAnalysisSelection?.samples.map((sample) => (
                         <li key={sample.token}>
-                          {sample.token} ·{" "}
+                          {sample.token} ·{' '}
                           {selected.find(
                             (target) => target.id === sample.documentRefId,
-                          )?.title ?? "Unavailable locally"}
+                          )?.title ?? 'Unavailable locally'}
                         </li>
                       ))}
                     </ul>
                   </details>
                 </div>
-              ) : visualMode === "representative" && preview ? (
+              ) : visualMode === 'representative' && preview ? (
                 <div className="mt-3 space-y-3">
                   <figure className="rounded border border-border bg-input p-2">
                     <img
@@ -2921,14 +2921,14 @@ export function FullProjectRequestWorkspace({
                       src={preview.dataUrl}
                     />
                     <figcaption className="mt-2 text-[11px] text-secondary">
-                      Generic planning target · {preview.width} ×{" "}
+                      Generic planning target · {preview.width} ×{' '}
                       {preview.height} px.
                     </figcaption>
                   </figure>
                   <div className="rounded border border-border bg-input p-3 text-[11px] leading-4 text-secondary">
                     <p className="font-medium text-primary">Displayed goal</p>
                     <p className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                      {goal.trim() || "No goal entered yet."}
+                      {goal.trim() || 'No goal entered yet.'}
                     </p>
                     <p className="mt-3 font-medium text-primary">
                       Selected target count
@@ -2940,7 +2940,7 @@ export function FullProjectRequestWorkspace({
                     <p className="mt-1">
                       {disclosureBudget
                         ? `${disclosureBudget.model} · ${disclosureBudget.thinkingLevel} thinking · up to ${disclosureBudget.maxRounds} rounds · ${disclosureBudget.maxOutputTokens.toLocaleString()} output tokens`
-                        : "Loading provider budget…"}
+                        : 'Loading provider budget…'}
                     </p>
                     <details className="focus-ring mt-3 rounded border border-border p-2">
                       <summary className="focus-ring min-h-11 cursor-pointer py-2 font-medium">
@@ -2955,13 +2955,13 @@ export function FullProjectRequestWorkspace({
                             <li key={capability.toolName}>
                               <span className="text-primary">
                                 {capability.toolName}
-                              </span>{" "}
+                              </span>{' '}
                               — {capability.description}
                               <br />
-                              scope: {capability.classification.scope} · replay:{" "}
-                              {capability.classification.replay} · consent:{" "}
-                              {capability.classification.consent} · canary:{" "}
-                              {capability.classification.canary} · retry:{" "}
+                              scope: {capability.classification.scope} · replay:{' '}
+                              {capability.classification.replay} · consent:{' '}
+                              {capability.classification.consent} · canary:{' '}
+                              {capability.classification.canary} · retry:{' '}
                               {capability.classification.retry}
                             </li>
                           ))}
@@ -2976,17 +2976,17 @@ export function FullProjectRequestWorkspace({
                       </p>
                       <pre className="mt-1 overflow-auto whitespace-pre-wrap break-words rounded bg-panel p-2 font-sans">
                         {disclosure?.systemInstruction ??
-                          "Preparing the system instruction…"}
+                          'Preparing the system instruction…'}
                       </pre>
                       <p className="mt-3 font-medium text-primary">
                         Shared planning instruction
                       </p>
                       <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-panel p-2 font-sans">
                         {disclosure?.instruction ??
-                          "Preparing the frozen instruction…"}
+                          'Preparing the frozen instruction…'}
                       </pre>
                       <p className="mt-2">
-                        The transport prefixes the shared instruction with{" "}
+                        The transport prefixes the shared instruction with{' '}
                         <code>Edit instruction:</code> and appends only the
                         generic target role and displayed A1–F6 grid dimensions.
                         The adjacent image bytes are the exact preview above.
@@ -3025,11 +3025,11 @@ export function FullProjectRequestWorkspace({
                 className="rounded border border-border bg-input p-3 text-[11px] leading-4 text-secondary"
                 role="status"
               >
-                {transfer === "local-only"
-                  ? visualMode === "project-analysis"
-                    ? "The exact project analysis sheets are prepared locally and have not been sent."
-                    : "The exact preview is prepared locally and has not been sent."
-                  : "The prior request was sent or may have been sent. GIMPshop Web cannot retract content already sent to Google; confirm fresh consent before another provider attempt."}
+                {transfer === 'local-only'
+                  ? visualMode === 'project-analysis'
+                    ? 'The exact project analysis sheets are prepared locally and have not been sent.'
+                    : 'The exact preview is prepared locally and has not been sent.'
+                  : 'The prior request was sent or may have been sent. GIMPshop Web cannot retract content already sent to Google; confirm fresh consent before another provider attempt.'}
               </p>
               {materialReviewChange ? (
                 <p className="text-[11px] text-secondary" role="status">
@@ -3052,8 +3052,8 @@ export function FullProjectRequestWorkspace({
                 id="full-project-planning-recovery-title"
               >
                 {revisionOpen
-                  ? "Revision Was Not Applied"
-                  : "Planning Needs Your Review"}
+                  ? 'Revision Was Not Applied'
+                  : 'Planning Needs Your Review'}
               </h3>
               <p className="mt-1">
                 {revisionOpen
@@ -3068,10 +3068,10 @@ export function FullProjectRequestWorkspace({
                   type="button"
                 >
                   {checkingCompanion
-                    ? "Checking…"
+                    ? 'Checking…'
                     : companionReady
-                      ? "Recheck Connection"
-                      : "Check Connection"}
+                      ? 'Recheck Connection'
+                      : 'Check Connection'}
                 </button>
                 <button
                   className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover"
@@ -3079,8 +3079,8 @@ export function FullProjectRequestWorkspace({
                   type="button"
                 >
                   {revisionOpen
-                    ? "Prepare Fresh Revision Preview"
-                    : "Review Planning Preview"}
+                    ? 'Prepare Fresh Revision Preview'
+                    : 'Review Planning Preview'}
                 </button>
                 {!revisionOpen ? (
                   <label className="focus-ring-within inline-flex min-h-11 cursor-pointer items-center rounded border border-border px-3 text-[12px] hover:bg-hover">
@@ -3112,47 +3112,47 @@ export function FullProjectRequestWorkspace({
                   id="project-request-preflight"
                 >
                   {revisionOpen
-                    ? "Revision Preflight"
-                    : "Project Request Preflight"}
+                    ? 'Revision Preflight'
+                    : 'Project Request Preflight'}
                 </h3>
                 <p className="mt-2">
                   <span className="font-medium text-primary">
                     Selected route and budget:
-                  </span>{" "}
+                  </span>{' '}
                   {disclosureBudget
-                    ? `${planningProfile === "fast" ? "Fast" : "Detailed"} · ${disclosureBudget.model} · ${disclosureBudget.thinkingLevel} thinking · up to ${disclosureBudget.maxRounds} provider rounds · ${disclosureBudget.maxOutputTokens.toLocaleString()} output tokens per round.`
-                    : "Preparing route budget."}
+                    ? `${planningProfile === 'fast' ? 'Fast' : 'Detailed'} · ${disclosureBudget.model} · ${disclosureBudget.thinkingLevel} thinking · up to ${disclosureBudget.maxRounds} provider rounds · ${disclosureBudget.maxOutputTokens.toLocaleString()} output tokens per round.`
+                    : 'Preparing route budget.'}
                 </p>
                 <p className="mt-2">
                   <span className="font-medium text-primary">
                     Target readiness:
-                  </span>{" "}
+                  </span>{' '}
                   {representative
-                    ? "Representative thumbnail is ready."
-                    : "Choose a selected thumbnail-bearing representative."}{" "}
+                    ? 'Representative thumbnail is ready.'
+                    : 'Choose a selected thumbnail-bearing representative.'}{' '}
                   {selectedIds.length} selected target
-                  {selectedIds.length === 1 ? "" : "s"}.
+                  {selectedIds.length === 1 ? '' : 's'}.
                 </p>
                 <p className="mt-2">
                   <span className="font-medium text-primary">
                     Google receives:
-                  </span>{" "}
-                  {visualMode === "project-analysis"
-                    ? `the displayed goal, ${projectAnalysisCounts.included} sampled local overview positions, the exact displayed contact sheets${projectAnalysisPhase === "reviewed-details" ? " and the displayed requested detail derivatives" : ""}, selected target count, compact capability index, and bounded tool schema.`
-                    : "the displayed goal, exact painted grid, selected target count, compact capability index, and bounded tool schema."}
+                  </span>{' '}
+                  {visualMode === 'project-analysis'
+                    ? `the displayed goal, ${projectAnalysisCounts.included} sampled local overview positions, the exact displayed contact sheets${projectAnalysisPhase === 'reviewed-details' ? ' and the displayed requested detail derivatives' : ''}, selected target count, compact capability index, and bounded tool schema.`
+                    : 'the displayed goal, exact painted grid, selected target count, compact capability index, and bounded tool schema.'}
                 </p>
                 <p className="mt-2">
-                  <span className="font-medium text-primary">Stays local:</span>{" "}
+                  <span className="font-medium text-primary">Stays local:</span>{' '}
                   project and document titles and IDs, versions, filenames,
                   paths, and every other thumbnail or image
                   {revisionOpen
-                    ? "; the current plan, reviewer annotations and notes, and any prepared AI Treatment handoff also stay local."
-                    : "."}
+                    ? '; the current plan, reviewer annotations and notes, and any prepared AI Treatment handoff also stay local.'
+                    : '.'}
                 </p>
                 <p className="mt-2">
                   {revisionOpen
-                    ? "Revision staging only: this cannot execute, create Jobs, or authorize a canary."
-                    : "Planning only: this cannot execute, create Jobs, or authorize a canary."}{" "}
+                    ? 'Revision staging only: this cannot execute, create Jobs, or authorize a canary.'
+                    : 'Planning only: this cannot execute, create Jobs, or authorize a canary.'}{' '}
                   Any later action repeats current-state, schema, consent, and
                   canary review.
                 </p>
@@ -3163,7 +3163,7 @@ export function FullProjectRequestWorkspace({
               >
                 {AI_TREATMENT_REMOTE_DATA_DISCLOSURE}
               </p>
-              {visualMode === "representative" ? (
+              {visualMode === 'representative' ? (
                 <OutcomeMemoryDisclosure
                   consented={outcomeMemoryConsent}
                   disabled={planning}
@@ -3205,7 +3205,7 @@ export function FullProjectRequestWorkspace({
                       event.target.checked ? planningProfile : null,
                     );
                     setConsentedProjectAnalysisPhase(
-                      event.target.checked && visualMode === "project-analysis"
+                      event.target.checked && visualMode === 'project-analysis'
                         ? projectAnalysisPhase
                         : null,
                     );
@@ -3213,17 +3213,17 @@ export function FullProjectRequestWorkspace({
                   type="checkbox"
                 />
                 <span>
-                  I allow one Local Gemini{" "}
-                  {projectAnalysisPhase === "reviewed-details"
-                    ? "reviewed-details"
+                  I allow one Local Gemini{' '}
+                  {projectAnalysisPhase === 'reviewed-details'
+                    ? 'reviewed-details'
                     : revisionOpen
-                      ? "revision"
-                      : "planning"}{" "}
+                      ? 'revision'
+                      : 'planning'}{' '}
                   attempt. The selected route is frozen for this consent. Google
                   receives only the items listed in the preflight
-                  {projectAnalysisPhase === "reviewed-details"
-                    ? ", including the overview sheets resent with these exact displayed details"
-                    : ""}
+                  {projectAnalysisPhase === 'reviewed-details'
+                    ? ', including the overview sheets resent with these exact displayed details'
+                    : ''}
                   . Provider charges may apply.
                 </span>
               </label>
@@ -3231,8 +3231,8 @@ export function FullProjectRequestWorkspace({
                 <p className="font-medium">Local Gemini companion</p>
                 <p className="mt-1 text-secondary">
                   {companionReady
-                    ? "Ready for a consented planning request."
-                    : "Setup or import required. This development server has no ready Local Gemini companion."}
+                    ? 'Ready for a consented planning request.'
+                    : 'Setup or import required. This development server has no ready Local Gemini companion.'}
                 </p>
                 <button
                   className="focus-ring mt-2 min-h-11 rounded border border-border px-2 text-[11px] hover:bg-hover"
@@ -3241,10 +3241,10 @@ export function FullProjectRequestWorkspace({
                   type="button"
                 >
                   {checkingCompanion
-                    ? "Checking…"
+                    ? 'Checking…'
                     : companionReady
-                      ? "Recheck Connection"
-                      : "Check Connection"}
+                      ? 'Recheck Connection'
+                      : 'Check Connection'}
                 </button>
               </div>
             </>
@@ -3292,14 +3292,14 @@ export function FullProjectRequestWorkspace({
                 role="status"
                 tabIndex={revisionOpen ? -1 : undefined}
               >
-                Gemini {revisionOpen ? "revision" : "planning"} is active.
-                Hidden reasoning and raw provider output are not shown.{" "}
+                Gemini {revisionOpen ? 'revision' : 'planning'} is active.
+                Hidden reasoning and raw provider output are not shown.{' '}
                 <button
                   className="focus-ring ml-2 min-h-11 underline"
                   onClick={cancelPlanning}
                   type="button"
                 >
-                  {revisionOpen ? "Cancel Revision" : "Cancel Planning"}
+                  {revisionOpen ? 'Cancel Revision' : 'Cancel Planning'}
                 </button>
               </div>
               {!revisionOpen ? modelActivityPanel(activity, true) : null}
@@ -3314,8 +3314,8 @@ export function FullProjectRequestWorkspace({
                   aria-describedby={
                     planningBlocked
                       ? !goalSafety.safe
-                        ? "full-project-goal-safety full-project-planning-blockers"
-                        : "full-project-planning-blockers"
+                        ? 'full-project-goal-safety full-project-planning-blockers'
+                        : 'full-project-planning-blockers'
                       : undefined
                   }
                   className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white disabled:opacity-45"
@@ -3324,8 +3324,8 @@ export function FullProjectRequestWorkspace({
                   type="button"
                 >
                   {revisionOpen
-                    ? "Stage Revised Plan for Comparison"
-                    : "Create Planning-Only Plan"}
+                    ? 'Stage Revised Plan for Comparison'
+                    : 'Create Planning-Only Plan'}
                 </button>
               ) : null}
             </>
@@ -3337,27 +3337,27 @@ export function FullProjectRequestWorkspace({
             >
               {!companionReady
                 ? revisionOpen
-                  ? "Local companion unavailable: run npm run automation:ai-companion; credentials stay outside the browser. Return to Current Plan to import a plan instead. "
-                  : "Local companion unavailable: run npm run automation:ai-companion; credentials stay outside the browser. Import Plan JSON is available instead. "
-                : ""}
+                  ? 'Local companion unavailable: run npm run automation:ai-companion; credentials stay outside the browser. Return to Current Plan to import a plan instead. '
+                  : 'Local companion unavailable: run npm run automation:ai-companion; credentials stay outside the browser. Import Plan JSON is available instead. '
+                : ''}
               {!selectedProfileAvailable
-                ? "The selected planning route is no longer available; choose an available route and review consent. "
-                : ""}
-              {!goal.trim() ? "Describe the requested outcome. " : ""}
+                ? 'The selected planning route is no longer available; choose an available route and review consent. '
+                : ''}
+              {!goal.trim() ? 'Describe the requested outcome. ' : ''}
               {!goalSafety.safe
-                ? "Remove the unsafe planning goal before provider consent. "
-                : ""}
+                ? 'Remove the unsafe planning goal before provider consent. '
+                : ''}
               {!representative
-                ? "Choose a selected thumbnail-bearing representative. "
-                : ""}
-              {!visualPreviewReady ? "Show What Gemini Sees. " : ""}
+                ? 'Choose a selected thumbnail-bearing representative. '
+                : ''}
+              {!visualPreviewReady ? 'Show What Gemini Sees. ' : ''}
               {!disclosureReady
-                ? "Preparing the exact planning disclosure. "
-                : ""}
+                ? 'Preparing the exact planning disclosure. '
+                : ''}
               {!consent || consentedProfile !== planningProfile
-                ? "Review and confirm the current provider consent. "
-                : ""}
-              {!visualPreviewReady ? "Prepare a fresh planning preview." : ""}
+                ? 'Review and confirm the current provider consent. '
+                : ''}
+              {!visualPreviewReady ? 'Prepare a fresh planning preview.' : ''}
             </p>
           ) : null}
         </>
@@ -3367,15 +3367,15 @@ export function FullProjectRequestWorkspace({
             <p className="font-medium">Planning-only review</p>
             <p className="mt-1 text-secondary">
               This is a plan for {plan.targets.length} current project target
-              {plan.targets.length === 1 ? "" : "s"}. Nothing was edited. A
+              {plan.targets.length === 1 ? '' : 's'}. Nothing was edited. A
               future execution must repeat current-state, schema, consent, and
               canary review.
             </p>
           </div>
           <p aria-atomic="true" aria-live="polite" className="sr-only">
             {comparisonDraft
-              ? "A local plan comparison is ready for review."
-              : ""}
+              ? 'A local plan comparison is ready for review.'
+              : ''}
           </p>
           {importError ? (
             <p
@@ -3389,8 +3389,8 @@ export function FullProjectRequestWorkspace({
           ) : null}
           {comparisonFeedback ? (
             <p
-              className={`rounded border p-3 text-[11px] ${comparisonFeedback.kind === "failure" ? "border-danger bg-panel text-primary" : "border-border bg-input text-secondary"}`}
-              role={comparisonFeedback.kind === "failure" ? "alert" : "status"}
+              className={`rounded border p-3 text-[11px] ${comparisonFeedback.kind === 'failure' ? 'border-danger bg-panel text-primary' : 'border-border bg-input text-secondary'}`}
+              role={comparisonFeedback.kind === 'failure' ? 'alert' : 'status'}
             >
               {comparisonFeedback.message}
             </p>
@@ -3426,76 +3426,76 @@ export function FullProjectRequestWorkspace({
                 authority, provider input, or a Jobs action.
               </p>
               <p className="mt-2 text-[11px] text-secondary">
-                Current: {comparisonDraft.currentOrigin} · Candidate:{" "}
+                Current: {comparisonDraft.currentOrigin} · Candidate:{' '}
                 {comparisonDraft.candidateOrigin}
               </p>
-              {comparisonDraft.overall === "identical" ? (
+              {comparisonDraft.overall === 'identical' ? (
                 <p className="mt-2 text-[11px] text-muted">
                   Plan content is unchanged. No review-relevant changes found.
                 </p>
               ) : (
                 <p className="mt-2 text-[11px] text-secondary">
-                  Targets: {comparisonDraft.targets.currentCount} current ·{" "}
-                  {comparisonDraft.targets.candidateCount} candidate ·{" "}
-                  {comparisonDraft.targets.addedCount} added ·{" "}
-                  {comparisonDraft.targets.removedCount} removed ·{" "}
-                  {comparisonDraft.targets.changedCount} version changes ·{" "}
+                  Targets: {comparisonDraft.targets.currentCount} current ·{' '}
+                  {comparisonDraft.targets.candidateCount} candidate ·{' '}
+                  {comparisonDraft.targets.addedCount} added ·{' '}
+                  {comparisonDraft.targets.removedCount} removed ·{' '}
+                  {comparisonDraft.targets.changedCount} version changes ·{' '}
                   {comparisonDraft.targets.orderChanged
-                    ? "Order changed"
-                    : "Order unchanged"}{" "}
-                  ·{" "}
+                    ? 'Order changed'
+                    : 'Order unchanged'}{' '}
+                  ·{' '}
                   {comparisonDraft.targets.representativeChanged
-                    ? "Representative changed"
-                    : "Representative unchanged"}
+                    ? 'Representative changed'
+                    : 'Representative unchanged'}
                   .
                 </p>
               )}
               <p className="mt-1 text-[11px] text-secondary">
-                Replayable batch: {comparisonDraft.replayable.presence} ·{" "}
-                {comparisonDraft.replayable.currentStepCount} current steps ·{" "}
+                Replayable batch: {comparisonDraft.replayable.presence} ·{' '}
+                {comparisonDraft.replayable.currentStepCount} current steps ·{' '}
                 {comparisonDraft.replayable.candidateStepCount} candidate steps
-                ·{" "}
+                ·{' '}
                 {comparisonDraft.metadata.changed
-                  ? "Metadata changed"
-                  : "Metadata unchanged"}{" "}
-                ·{" "}
+                  ? 'Metadata changed'
+                  : 'Metadata unchanged'}{' '}
+                ·{' '}
                 {comparisonDraft.replayable.snapshotsChanged
-                  ? "Snapshots changed"
-                  : "Snapshots unchanged"}
+                  ? 'Snapshots changed'
+                  : 'Snapshots unchanged'}
                 .
               </p>
               <p className="mt-1 text-[11px] text-secondary">
-                One-time: {comparisonDraft.oneTime.currentCount} →{" "}
-                {comparisonDraft.oneTime.candidateCount} ·{" "}
-                {comparisonDraft.oneTime.changed ? "Changed" : "Unchanged"} ·{" "}
+                One-time: {comparisonDraft.oneTime.currentCount} →{' '}
+                {comparisonDraft.oneTime.candidateCount} ·{' '}
+                {comparisonDraft.oneTime.changed ? 'Changed' : 'Unchanged'} ·{' '}
                 {comparisonDraft.oneTime.orderChanged
-                  ? "Order changed"
-                  : "Order unchanged"}{" "}
-                · {comparisonDraft.oneTime.addedCount} added ·{" "}
+                  ? 'Order changed'
+                  : 'Order unchanged'}{' '}
+                · {comparisonDraft.oneTime.addedCount} added ·{' '}
                 {comparisonDraft.oneTime.removedCount} removed.
               </p>
               <p className="mt-1 text-[11px] text-secondary">
-                Planning-only: {comparisonDraft.planningOnly.currentCount} →{" "}
-                {comparisonDraft.planningOnly.candidateCount} ·{" "}
-                {comparisonDraft.planningOnly.changed ? "Changed" : "Unchanged"}{" "}
-                ·{" "}
+                Planning-only: {comparisonDraft.planningOnly.currentCount} →{' '}
+                {comparisonDraft.planningOnly.candidateCount} ·{' '}
+                {comparisonDraft.planningOnly.changed ? 'Changed' : 'Unchanged'}{' '}
+                ·{' '}
                 {comparisonDraft.planningOnly.orderChanged
-                  ? "Order changed"
-                  : "Order unchanged"}{" "}
-                · {comparisonDraft.planningOnly.addedCount} added ·{" "}
+                  ? 'Order changed'
+                  : 'Order unchanged'}{' '}
+                · {comparisonDraft.planningOnly.addedCount} added ·{' '}
                 {comparisonDraft.planningOnly.removedCount} removed.
               </p>
               <p className="mt-1 text-[11px] text-secondary">
-                Capability gaps: {comparisonDraft.capabilityGaps.currentCount} →{" "}
-                {comparisonDraft.capabilityGaps.candidateCount} ·{" "}
+                Capability gaps: {comparisonDraft.capabilityGaps.currentCount} →{' '}
+                {comparisonDraft.capabilityGaps.candidateCount} ·{' '}
                 {comparisonDraft.capabilityGaps.changed
-                  ? "Changed"
-                  : "Unchanged"}{" "}
-                ·{" "}
+                  ? 'Changed'
+                  : 'Unchanged'}{' '}
+                ·{' '}
                 {comparisonDraft.capabilityGaps.orderChanged
-                  ? "Order changed"
-                  : "Order unchanged"}{" "}
-                · {comparisonDraft.capabilityGaps.addedCount} added ·{" "}
+                  ? 'Order changed'
+                  : 'Order unchanged'}{' '}
+                · {comparisonDraft.capabilityGaps.addedCount} added ·{' '}
                 {comparisonDraft.capabilityGaps.removedCount} removed.
               </p>
               <p className="mt-1 text-[11px] text-secondary">
@@ -3504,11 +3504,11 @@ export function FullProjectRequestWorkspace({
                 )}
                 .
               </p>
-              {comparisonCandidateOrigin.kind === "generated-locally"
+              {comparisonCandidateOrigin.kind === 'generated-locally'
                 ? modelActivityPanel(
                     revisionActivity,
                     false,
-                    "Revision Model Activity",
+                    'Revision Model Activity',
                   )
                 : null}
               {comparisonDraft.replayable.stepChanges.length ? (
@@ -3524,14 +3524,14 @@ export function FullProjectRequestWorkspace({
                           className="min-w-0 break-words [overflow-wrap:anywhere]"
                           key={`${change.change}-${index}`}
                         >
-                          {change.label} ·{" "}
-                          {change.change === "same-position-details-changed"
-                            ? "Details changed"
-                            : change.change === "reordered"
-                              ? "Reordered"
-                              : change.change === "added"
-                                ? "Added"
-                                : "Removed"}
+                          {change.label} ·{' '}
+                          {change.change === 'same-position-details-changed'
+                            ? 'Details changed'
+                            : change.change === 'reordered'
+                              ? 'Reordered'
+                              : change.change === 'added'
+                                ? 'Added'
+                                : 'Removed'}
                         </li>
                       ),
                     )}
@@ -3550,14 +3550,14 @@ export function FullProjectRequestWorkspace({
                 <div className="mt-3 flex min-w-0 flex-wrap gap-2">
                   <button
                     className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover"
-                    onClick={() => void useComparisonSummary("copying")}
+                    onClick={() => void applyComparisonSummary('copying')}
                     type="button"
                   >
                     Copy Comparison Summary
                   </button>
                   <button
                     className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover"
-                    onClick={() => void useComparisonSummary("downloading")}
+                    onClick={() => void applyComparisonSummary('downloading')}
                     type="button"
                   >
                     Download Comparison Summary
@@ -3570,9 +3570,9 @@ export function FullProjectRequestWorkspace({
                   onClick={keepCurrentComparison}
                   type="button"
                 >
-                  {comparisonDraft.overall === "identical"
-                    ? "Dismiss Comparison"
-                    : "Keep Current Plan"}
+                  {comparisonDraft.overall === 'identical'
+                    ? 'Dismiss Comparison'
+                    : 'Keep Current Plan'}
                 </button>
                 {candidateReviewData ? (
                   <button
@@ -3584,7 +3584,7 @@ export function FullProjectRequestWorkspace({
                     Review Candidate Plan
                   </button>
                 ) : null}
-                {comparisonDraft.overall === "changed" ? (
+                {comparisonDraft.overall === 'changed' ? (
                   <button
                     className="focus-ring min-h-11 rounded border border-danger px-3 text-[12px] text-primary hover:bg-hover"
                     onClick={replaceCurrentComparison}
@@ -3594,7 +3594,7 @@ export function FullProjectRequestWorkspace({
                   </button>
                 ) : null}
               </div>
-              {comparisonDraft.overall === "changed" ? (
+              {comparisonDraft.overall === 'changed' ? (
                 <p className="mt-3 text-[11px] leading-4 text-secondary">
                   Replacing starts fresh Unreviewed annotations and clears the
                   current handoff, review feedback, and model activity. Nothing
@@ -3620,9 +3620,9 @@ export function FullProjectRequestWorkspace({
           <section className="rounded border border-border bg-input p-3">
             <h3 className="text-[12px] font-medium">Requested Outcome</h3>
             <p className="mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-[12px] text-secondary">
-              {planOrigin?.kind === "generated-locally"
+              {planOrigin?.kind === 'generated-locally'
                 ? planOrigin.requestedOutcome
-                : "This imported v1 plan does not carry the original request."}
+                : 'This imported v1 plan does not carry the original request.'}
             </p>
             {isBoundedLocalLibraryThumbnail(
               reviewedRepresentative?.thumbnail,
@@ -3642,8 +3642,8 @@ export function FullProjectRequestWorkspace({
             <h3 className="text-[12px] font-medium">Plan Scope</h3>
             <p className="mt-2 text-[11px] text-secondary">
               {plan.targets.length} plan target
-              {plan.targets.length === 1 ? "" : "s"} · representative:{" "}
-              {reviewedRepresentative?.title ?? "Unavailable locally"}
+              {plan.targets.length === 1 ? '' : 's'} · representative:{' '}
+              {reviewedRepresentative?.title ?? 'Unavailable locally'}
             </p>
             <details className="focus-ring mt-2 rounded border border-border p-2 text-[11px]">
               <summary className="focus-ring min-h-11 cursor-pointer py-2">
@@ -3656,8 +3656,8 @@ export function FullProjectRequestWorkspace({
                   );
                   return (
                     <li key={target.id}>
-                      Target {index + 1}:{" "}
-                      {current ? current.title : "Unavailable locally"}
+                      Target {index + 1}:{' '}
+                      {current ? current.title : 'Unavailable locally'}
                     </li>
                   );
                 })}
@@ -3670,14 +3670,14 @@ export function FullProjectRequestWorkspace({
               <h3 className="text-[12px] font-medium">Replayable Batch</h3>
               <p className="mt-2 text-[11px] text-secondary">
                 {reviewSummary.targetCount} target
-                {reviewSummary.targetCount === 1 ? "" : "s"} ·{" "}
+                {reviewSummary.targetCount === 1 ? '' : 's'} ·{' '}
                 {reviewSummary.editableStepCount} editable or mutation step
-                {reviewSummary.editableStepCount === 1 ? "" : "s"} ·{" "}
+                {reviewSummary.editableStepCount === 1 ? '' : 's'} ·{' '}
                 {reviewSummary.exportStepCount} export
-                {reviewSummary.exportStepCount === 1 ? "" : "s"}
+                {reviewSummary.exportStepCount === 1 ? '' : 's'}
                 {reviewSummary.noteCount
-                  ? ` · ${reviewSummary.noteCount} operator note${reviewSummary.noteCount === 1 ? "" : "s"} (content omitted)`
-                  : ""}{" "}
+                  ? ` · ${reviewSummary.noteCount} operator note${reviewSummary.noteCount === 1 ? '' : 's'} (content omitted)`
+                  : ''}{' '}
                 · canary review: {reviewSummary.canary}
               </p>
               <ol className="mt-3 space-y-2 text-[12px] text-secondary">
@@ -3712,15 +3712,15 @@ export function FullProjectRequestWorkspace({
               </h3>
               <p className="mt-2">
                 {reviewSummary.oneTimeProposalCount} one-time proposal
-                {reviewSummary.oneTimeProposalCount === 1 ? "" : "s"} ·{" "}
+                {reviewSummary.oneTimeProposalCount === 1 ? '' : 's'} ·{' '}
                 {reviewSummary.planningOnlyProposalCount} planning-only proposal
-                {reviewSummary.planningOnlyProposalCount === 1 ? "" : "s"}.
+                {reviewSummary.planningOnlyProposalCount === 1 ? '' : 's'}.
               </p>
               <p className="mt-1">
-                Canary classifications:{" "}
-                {reviewSummary.proposalCanaryCounts.required} required ·{" "}
-                {reviewSummary.proposalCanaryCounts.unsupported} unsupported ·{" "}
-                {reviewSummary.proposalCanaryCounts["not-applicable"]} not
+                Canary classifications:{' '}
+                {reviewSummary.proposalCanaryCounts.required} required ·{' '}
+                {reviewSummary.proposalCanaryCounts.unsupported} unsupported ·{' '}
+                {reviewSummary.proposalCanaryCounts['not-applicable']} not
                 applicable.
               </p>
             </section>
@@ -3734,12 +3734,12 @@ export function FullProjectRequestWorkspace({
             Review Lanes
           </h3>
           {actionList(
-            "One-Time Review",
+            'One-Time Review',
             lanes?.oneTimeReview ?? [],
             capabilityDescriptions,
           )}
           {actionList(
-            "Planning-Only Capabilities",
+            'Planning-Only Capabilities',
             lanes?.planningOnlyReads ?? [],
             capabilityDescriptions,
           )}
@@ -3782,7 +3782,7 @@ export function FullProjectRequestWorkspace({
                     className="text-[11px] text-secondary"
                   >
                     {reviewerUnreviewedCount === 0
-                      ? "All items are assessed. Annotations remain advisory."
+                      ? 'All items are assessed. Annotations remain advisory.'
                       : `${reviewerDecisionSummary?.assessedCount ?? 0} of ${reviewerSession.subjects.length} items assessed`}
                   </p>
                   <button
@@ -3826,24 +3826,24 @@ export function FullProjectRequestWorkspace({
                       (item) => item.id === subject.id,
                     );
                     const label =
-                      subject.lane === "replayable-batch-step"
+                      subject.lane === 'replayable-batch-step'
                         ? `Replayable Batch Step ${(subject.stepIndex ?? 0) + 1}`
-                        : subject.lane === "one-time-action"
+                        : subject.lane === 'one-time-action'
                           ? `One-Time Proposal ${laneOrdinal}`
-                          : subject.lane === "planning-only-action"
+                          : subject.lane === 'planning-only-action'
                             ? `Planning-Only Proposal ${laneOrdinal}`
                             : `Capability Gap ${laneOrdinal}`;
                     const description =
-                      subject.lane === "replayable-batch-step"
+                      subject.lane === 'replayable-batch-step'
                         ? step
                           ? projectIntentSafeStepLabel(step)
-                          : "Reviewed step (details unavailable)"
-                        : subject.lane === "capability-gap"
-                          ? (gap?.capability ?? "Local capability gap")
+                          : 'Reviewed step (details unavailable)'
+                        : subject.lane === 'capability-gap'
+                          ? (gap?.capability ?? 'Local capability gap')
                           : action
                             ? (capabilityDescriptions.get(action.toolName) ??
-                              "A bounded planning proposal requiring later review.")
-                            : "A bounded planning proposal requiring later review.";
+                              'A bounded planning proposal requiring later review.')
+                            : 'A bounded planning proposal requiring later review.';
                     return (
                       <fieldset
                         className="focus-ring min-w-0 rounded border border-border bg-panel p-3"
@@ -3875,10 +3875,10 @@ export function FullProjectRequestWorkspace({
                         >
                           {(
                             [
-                              "unreviewed",
-                              "agree",
-                              "disagree",
-                              "defer",
+                              'unreviewed',
+                              'agree',
+                              'disagree',
+                              'defer',
                             ] as const
                           ).map((disposition) => (
                             <label
@@ -3897,13 +3897,13 @@ export function FullProjectRequestWorkspace({
                                 type="radio"
                                 value={disposition}
                               />
-                              {disposition === "unreviewed"
-                                ? "Unreviewed"
-                                : disposition === "agree"
-                                  ? "Agree"
-                                  : disposition === "disagree"
-                                    ? "Disagree"
-                                    : "Defer"}
+                              {disposition === 'unreviewed'
+                                ? 'Unreviewed'
+                                : disposition === 'agree'
+                                  ? 'Agree'
+                                  : disposition === 'disagree'
+                                    ? 'Disagree'
+                                    : 'Defer'}
                             </label>
                           ))}
                         </div>
@@ -3914,7 +3914,7 @@ export function FullProjectRequestWorkspace({
                           Local Reviewer Note
                         </label>
                         <textarea
-                          aria-describedby={`${inputPrefix}-note-count${noteError ? ` ${inputPrefix}-note-error` : ""}`}
+                          aria-describedby={`${inputPrefix}-note-count${noteError ? ` ${inputPrefix}-note-error` : ''}`}
                           aria-invalid={Boolean(noteError)}
                           className="focus-ring mt-1 min-h-24 w-full min-w-0 rounded border border-border bg-input p-2 text-[12px] [overflow-wrap:anywhere]"
                           disabled={reviewSummaryPending !== null}
@@ -3991,8 +3991,8 @@ export function FullProjectRequestWorkspace({
                 {!treatmentHandoffEligible ? (
                   <p className="mt-2 text-[11px] leading-4 text-muted">
                     {plan?.replayableBatch
-                      ? "This replayable batch is outside AI Treatment v3 review grammar, so it remains review-only and cannot prepare an AI Treatment handoff."
-                      : "This plan has no replayable batch, so it remains review-only and cannot prepare an AI Treatment handoff."}
+                      ? 'This replayable batch is outside AI Treatment v3 review grammar, so it remains review-only and cannot prepare an AI Treatment handoff.'
+                      : 'This plan has no replayable batch, so it remains review-only and cannot prepare an AI Treatment handoff.'}
                   </p>
                 ) : (
                   <button
@@ -4001,9 +4001,9 @@ export function FullProjectRequestWorkspace({
                     onClick={() => void prepareTreatmentHandoff()}
                     type="button"
                   >
-                    {treatmentHandoffPending === "preparing"
-                      ? "Preparing Local Handoff…"
-                      : "Prepare Local Handoff"}
+                    {treatmentHandoffPending === 'preparing'
+                      ? 'Preparing Local Handoff…'
+                      : 'Prepare Local Handoff'}
                   </button>
                 )}
               </>
@@ -4018,38 +4018,38 @@ export function FullProjectRequestWorkspace({
                   AI Treatment v3 intersection
                 </p>
                 <p className="mt-2 text-[11px] text-secondary">
-                  {treatmentHandoffDraft.laneCounts.replayableBatches}{" "}
+                  {treatmentHandoffDraft.laneCounts.replayableBatches}{' '}
                   replayable batch
                   {treatmentHandoffDraft.laneCounts.replayableBatches === 1
-                    ? ""
-                    : "es"}
-                  {" · "}
+                    ? ''
+                    : 'es'}
+                  {' · '}
                   {treatmentHandoffProposalSplit ? (
                     <>
-                      {treatmentHandoffProposalSplit.oneTimeProposalCount}{" "}
+                      {treatmentHandoffProposalSplit.oneTimeProposalCount}{' '}
                       one-time proposal
                       {treatmentHandoffProposalSplit.oneTimeProposalCount === 1
-                        ? ""
-                        : "s"}
-                      {" + "}
+                        ? ''
+                        : 's'}
+                      {' + '}
                       {
                         treatmentHandoffProposalSplit.planningOnlyProposalCount
-                      }{" "}
+                      }{' '}
                       planning-only proposal
                       {treatmentHandoffProposalSplit.planningOnlyProposalCount ===
                       1
-                        ? ""
-                        : "s"}
+                        ? ''
+                        : 's'}
                     </>
                   ) : (
-                    "Proposal classification is unavailable for this local handoff."
+                    'Proposal classification is unavailable for this local handoff.'
                   )}
-                  {" · "}
+                  {' · '}
                   {treatmentHandoffDraft.laneCounts.capabilityGaps} capability
                   gap
                   {treatmentHandoffDraft.laneCounts.capabilityGaps === 1
-                    ? ""
-                    : "s"}
+                    ? ''
+                    : 's'}
                 </p>
                 <p className="mt-1 text-[11px] font-medium text-primary">
                   Canary Required
@@ -4078,32 +4078,32 @@ export function FullProjectRequestWorkspace({
                       ref={treatmentHandoffReviewRef}
                       type="button"
                     >
-                      {treatmentHandoffPending === "reviewing"
-                        ? "Opening Fresh Review…"
-                        : "Review in AI Treatment"}
+                      {treatmentHandoffPending === 'reviewing'
+                        ? 'Opening Fresh Review…'
+                        : 'Review in AI Treatment'}
                     </button>
                   ) : null}
                   <button
                     className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
                     disabled={treatmentHandoffPending !== null}
-                    onClick={() => void useTreatmentHandoff("copying")}
+                    onClick={() => void applyTreatmentHandoff('copying')}
                     ref={treatmentHandoffCopyRef}
                     type="button"
                   >
-                    {treatmentHandoffPending === "copying"
-                      ? "Copying AI Treatment Handoff…"
-                      : "Copy AI Treatment Handoff"}
+                    {treatmentHandoffPending === 'copying'
+                      ? 'Copying AI Treatment Handoff…'
+                      : 'Copy AI Treatment Handoff'}
                   </button>
                   <button
                     className="focus-ring inline-flex min-h-11 items-center gap-2 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
                     disabled={treatmentHandoffPending !== null}
-                    onClick={() => void useTreatmentHandoff("downloading")}
+                    onClick={() => void applyTreatmentHandoff('downloading')}
                     type="button"
                   >
                     <Download aria-hidden="true" className="h-4 w-4" />
-                    {treatmentHandoffPending === "downloading"
-                      ? "Downloading AI Treatment Handoff…"
-                      : "Download AI Treatment Handoff"}
+                    {treatmentHandoffPending === 'downloading'
+                      ? 'Downloading AI Treatment Handoff…'
+                      : 'Download AI Treatment Handoff'}
                   </button>
                 </div>
               </>
@@ -4113,9 +4113,9 @@ export function FullProjectRequestWorkspace({
                 className="mt-3 text-[11px] text-secondary"
                 ref={treatmentHandoffFeedbackRef}
                 role={
-                  treatmentHandoffFeedback.kind === "failure"
-                    ? "alert"
-                    : "status"
+                  treatmentHandoffFeedback.kind === 'failure'
+                    ? 'alert'
+                    : 'status'
                 }
                 tabIndex={-1}
               >
@@ -4125,9 +4125,9 @@ export function FullProjectRequestWorkspace({
           </section>
           {reviewSummaryPending ? (
             <p className="sr-only" role="status">
-              {reviewSummaryPending === "copying"
-                ? "Copying the local review summary…"
-                : "Preparing the local review summary download…"}
+              {reviewSummaryPending === 'copying'
+                ? 'Copying the local review summary…'
+                : 'Preparing the local review summary download…'}
             </p>
           ) : null}
           {reviewSummaryFeedback ? (
@@ -4209,7 +4209,7 @@ export function FullProjectRequestWorkspace({
                   className="focus-ring inline-flex min-h-11 items-center gap-2 rounded border border-border px-3 text-[12px] hover:bg-hover"
                   aria-describedby={
                     reviewerNotesInvalid
-                      ? "reviewer-note-summary-blocker"
+                      ? 'reviewer-note-summary-blocker'
                       : undefined
                   }
                   disabled={
@@ -4217,18 +4217,18 @@ export function FullProjectRequestWorkspace({
                     reviewerNotesInvalid ||
                     reviewSummaryPending !== null
                   }
-                  onClick={() => void useReviewSummary("copying")}
+                  onClick={() => void applyReviewSummary('copying')}
                   type="button"
                 >
-                  {reviewSummaryPending === "copying"
-                    ? "Copying Review Summary…"
-                    : "Copy Review Summary"}
+                  {reviewSummaryPending === 'copying'
+                    ? 'Copying Review Summary…'
+                    : 'Copy Review Summary'}
                 </button>
                 <button
                   className="focus-ring inline-flex min-h-11 items-center gap-2 rounded border border-border px-3 text-[12px] hover:bg-hover"
                   aria-describedby={
                     reviewerNotesInvalid
-                      ? "reviewer-note-summary-blocker"
+                      ? 'reviewer-note-summary-blocker'
                       : undefined
                   }
                   disabled={
@@ -4236,13 +4236,13 @@ export function FullProjectRequestWorkspace({
                     reviewerNotesInvalid ||
                     reviewSummaryPending !== null
                   }
-                  onClick={() => void useReviewSummary("downloading")}
+                  onClick={() => void applyReviewSummary('downloading')}
                   type="button"
                 >
                   <Download aria-hidden="true" className="h-4 w-4" />
-                  {reviewSummaryPending === "downloading"
-                    ? "Preparing Review Summary Download…"
-                    : "Download Review Summary"}
+                  {reviewSummaryPending === 'downloading'
+                    ? 'Preparing Review Summary Download…'
+                    : 'Download Review Summary'}
                 </button>
                 {reviewerNotesInvalid ? (
                   <p
@@ -4250,7 +4250,7 @@ export function FullProjectRequestWorkspace({
                     id="reviewer-note-summary-blocker"
                   >
                     Fix the local reviewer note before copying or downloading
-                    the review summary.{" "}
+                    the review summary.{' '}
                     {PROJECT_INTENT_REVIEWER_NOTE_RECOVERY_COPY}
                   </p>
                 ) : null}

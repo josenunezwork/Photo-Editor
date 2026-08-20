@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
-import { Keyboard } from "lucide-react";
+import { Keyboard } from 'lucide-react';
 
 import {
   agentRunShortcutGroupsV1,
   type AgentRunKeyPhaseV1,
   type AgentRunKeyPlatformV1,
   type AgentRunShortcutGroupV1,
-} from "@/lib/automation/agent/agentRunKeymap";
-import { Dialog } from "@/ui/primitives";
+} from '@/lib/automation/agent/agentRunKeymap';
+import { Dialog } from '@/ui/primitives';
 
 /**
  * The Agent Run keyboard cheat sheet, plus the visible affordance that opens
@@ -35,16 +35,16 @@ import { Dialog } from "@/ui/primitives";
  */
 function phaseHeading(phase: AgentRunKeyPhaseV1): string {
   switch (phase) {
-    case "prepare":
-      return "Before the run";
-    case "in-flight":
-      return "While the run is working";
-    case "decision":
-      return "When a proposal is waiting for you";
-    case "sheet":
-      return "In an open sheet";
-    case "anywhere":
-      return "Any time";
+    case 'prepare':
+      return 'Before the run';
+    case 'in-flight':
+      return 'While the run is working';
+    case 'decision':
+      return 'When a proposal is waiting for you';
+    case 'sheet':
+      return 'In an open sheet';
+    case 'anywhere':
+      return 'Any time';
   }
 }
 

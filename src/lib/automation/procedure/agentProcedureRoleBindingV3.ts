@@ -3,10 +3,10 @@
  * the exact-object authority primitive, not over the V2 *runner*.  V3 never
  * turns its control-flow IR into a V2 procedure or dispatches V2 steps.
  */
-import type { Document } from "@/model/Document";
-import type { AgentProcedureV3 } from "./agentProcedureV3";
-import type { AgentProcedureV2 } from "./agentProcedureV2";
-import { canonicalStableJson } from "../agent/agentProtocolJson";
+import type { Document } from '@/model/Document';
+import type { AgentProcedureV3 } from './agentProcedureV3';
+import type { AgentProcedureV2 } from './agentProcedureV2';
+import { canonicalStableJson } from '../agent/agentProtocolJson';
 import {
   confirmAgentProcedureRoleBindingV2,
   createAgentProcedureRoleCandidateSessionV2,
@@ -19,10 +19,10 @@ import {
   executeAgentProcedureRoleSetLayerPropertiesClaimV2,
   releaseAgentProcedureRoleMutationClaimV2,
   type AgentProcedureRoleCandidateSessionV2,
-} from "./agentProcedureRoleBindingV2";
+} from './agentProcedureRoleBindingV2';
 
 export const AGENT_PROCEDURE_ROLE_BINDING_V3 =
-  "agent-procedure-role-binding-v3" as const;
+  'agent-procedure-role-binding-v3' as const;
 export interface AgentProcedureRoleAuthorityV3 {
   readonly version: typeof AGENT_PROCEDURE_ROLE_BINDING_V3;
   readonly sourceDigest: string;
@@ -41,7 +41,7 @@ function bindingProcedure(procedure: AgentProcedureV3): AgentProcedureV2 {
   // Role binding needs only the closed role schema. It must not carry V3
   // instructions/templates into the legacy execution surface.
   return Object.freeze({
-    version: "agent-procedure-v2",
+    version: 'agent-procedure-v2',
     title: procedure.title,
     roles: procedure.roles,
     steps: Object.freeze([]),
@@ -93,7 +93,7 @@ export async function confirmAgentProcedureRoleBindingV3(
     procedure.roles.length !== base.roleCount
   ) {
     revokeAgentProcedureRoleAuthorityV2(base);
-    return Object.freeze({ ok: false as const, reason: "binding-unavailable" });
+    return Object.freeze({ ok: false as const, reason: 'binding-unavailable' });
   }
   const authority = Object.freeze({
     version: AGENT_PROCEDURE_ROLE_BINDING_V3,
@@ -133,7 +133,7 @@ export interface ExecuteAgentProcedureRoleMutationOptionsV3 {
   /** Local lifecycle fence; it is evaluated by the V2 executor before commit. */
   readonly assertActive?: () => boolean;
   /** Synchronous local witness after exact publication, before digest settlement. */
-  readonly onExactPublication?: (publication: import("../agent/agentExactStoreCommand").ExactAgentPublication) => void;
+  readonly onExactPublication?: (publication: import('../agent/agentExactStoreCommand').ExactAgentPublication) => void;
 }
 export interface AgentProcedureRoleMutationResultV3 {
   readonly committed: true;
@@ -145,7 +145,7 @@ export interface AgentProcedureRoleMutationResultV3 {
 }
 
 const DIGEST = /^[a-f0-9]{64}$/;
-const PERMITTED_LAYER_PROPERTIES = ["visible", "opacity", "blendMode"] as const;
+const PERMITTED_LAYER_PROPERTIES = ['visible', 'opacity', 'blendMode'] as const;
 type PermittedLayerProperty = (typeof PERMITTED_LAYER_PROPERTIES)[number];
 
 function active(options: ExecuteAgentProcedureRoleMutationOptionsV3): boolean {
@@ -158,7 +158,7 @@ function active(options: ExecuteAgentProcedureRoleMutationOptionsV3): boolean {
   }
 }
 async function digestNativeFacts(
-  domain: "command-witness" | "invariant-observed",
+  domain: 'command-witness' | 'invariant-observed',
   facts: Readonly<Record<string, unknown>>,
 ): Promise<string | null> {
   try {
@@ -169,10 +169,10 @@ async function digestNativeFacts(
         ...facts,
       }),
     );
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-    let output = "";
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    let output = '';
     for (const byte of new Uint8Array(digest))
-      output += byte.toString(16).padStart(2, "0");
+      output += byte.toString(16).padStart(2, '0');
     return DIGEST.test(output) ? output : null;
   } catch {
     return null;
@@ -191,8 +191,8 @@ function isAllowedLayerDifference(
   const documentKeys = new Set([...Object.keys(before), ...Object.keys(after)]);
   for (const key of documentKeys)
     if (
-      key !== "layers" &&
-      key !== "revision" &&
+      key !== 'layers' &&
+      key !== 'revision' &&
       !Object.is(
         (before as unknown as Record<string, unknown>)[key],
         (after as unknown as Record<string, unknown>)[key],
@@ -287,7 +287,7 @@ export async function executeAgentProcedureRoleMutationV3(
   // when Stop races in just after publication.
   if (
     !outcome ||
-    outcome.code !== "committed" ||
+    outcome.code !== 'committed' ||
     outcome.revisionBefore !== document.revision ||
     outcome.revisionAfter !== document.revision + 1
   )
@@ -331,11 +331,11 @@ export async function executeAgentProcedureRoleMutationV3(
     generationAfter: successor.generation,
   });
   const commandWitnessDigest = await digestNativeFacts(
-    "command-witness",
+    'command-witness',
     facts,
   );
   const invariantObservedDigest = await digestNativeFacts(
-    "invariant-observed",
+    'invariant-observed',
     Object.freeze({ ...facts, properties }),
   );
   if (!commandWitnessDigest || !invariantObservedDigest) {

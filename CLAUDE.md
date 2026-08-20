@@ -23,10 +23,14 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 ## Verify after each milestone
 ```
 npm install      # if deps changed
+npm run lint     # eslint . — must be zero errors (warnings are the exhaustive-deps backlog)
 npm run build    # tsc -b && vite build — must be zero errors
 npm run dev      # must boot at the printed localhost URL
 npm run typecheck
 ```
+`npm run lint` is the idiom gate added in IMP56; `typecheck` proves the code is well-typed, lint
+proves it is written the way the rest of the repo is. Never delete an `eslint-disable` comment to
+make a run clean — several carry hand-written justifications. See `AGENTS.md` for the binding rules.
 Then update the relevant milestone or improvement-phase entry in `PLAN.md` (⬜ todo · 🔵 in progress · ✅ done · ⚠️ needs rework).
 
 ## Guardrails

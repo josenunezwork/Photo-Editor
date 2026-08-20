@@ -62,7 +62,7 @@ describe('exact agent document command', () => {
 
   it('fails closed for throws, mutating builders, async-like plans, and no-op plans', async () => {
     const cases = [
-      (current: ReturnType<typeof fixture>) => { throw new Error('no'); },
+      (_current: ReturnType<typeof fixture>) => { throw new Error('no'); },
       (current: ReturnType<typeof fixture>) => { current.name = 'mutated'; return { ok: true as const, after: rename(current), receipt: {} }; },
       (current: ReturnType<typeof fixture>) => ({ ok: true as const, after: Object.assign(rename(current), { then: () => undefined }), receipt: {} }),
       (current: ReturnType<typeof fixture>) => ({ ok: true as const, after: current, receipt: {} }),
@@ -126,7 +126,7 @@ describe('exact agent document command', () => {
     const document = fixture(); useEditorStore.getState().setDocument(document); const original = useEditorStore.getState().commitDocumentChange;
     useEditorStore.setState({ commitDocumentChange: () => { throw new Error('before publish'); } });
     await expect(executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(), build: (current) => ({ ok: true, after: rename(current), receipt: {} }) })).resolves.toEqual({ code: 'commit-failed' });
-    useEditorStore.setState({ commitDocumentChange: (label, before, after, options) => { const witness = original(label, before, after, options); return { documentId: before.id, revision: before.revision + 2 } as never; } });
+    useEditorStore.setState({ commitDocumentChange: (label, before, after, options) => { original(label, before, after, options); return { documentId: before.id, revision: before.revision + 2 } as never; } });
     await expect(executeExactAgentDocumentCommand({ expectedDocument: document, label: 'Agent Rename', gate: gate(), build: (current) => ({ ok: true, after: rename(current), receipt: {} }) })).resolves.toEqual({ code: 'commit-state-uncertain' });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1); useEditorStore.setState({ commitDocumentChange: original });
   });
@@ -145,7 +145,7 @@ describe('exact agent document command', () => {
 
   it('preserves a declared closed rejection code instead of widening it to plan-rejected', async () => {
     const document = fixture(); useEditorStore.getState().setDocument(document);
-    const outcome = await executeExactAgentDocumentCommand<{}, 'target-locked' | 'target-incompatible' | 'invalid-hierarchy' | 'no-op'>({
+    const outcome = await executeExactAgentDocumentCommand<Record<string, never>, 'target-locked' | 'target-incompatible' | 'invalid-hierarchy' | 'no-op'>({
       expectedDocument: document, label: 'Agent Layer Stack', gate: gate(),
       rejectionCodes: ['target-locked', 'target-incompatible', 'invalid-hierarchy', 'no-op'] as const,
       build: () => ({ ok: false, code: 'target-locked' }),

@@ -1,15 +1,15 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from 'react';
 
 import {
   explainAgentStepV1,
   type AgentStepExplainedV1,
   type AgentStepExplanationV1,
-} from "@/lib/automation/agent/agentStepExplanation";
-import type { AgentOperationAllowlistStateV1 } from "@/lib/automation/agent/agentOperationAllowlist";
-import type { AgentOutcomeExpectationParseV1 } from "@/lib/automation/agent/agentOutcomeAssertion";
-import type { AgentProposalV1 } from "@/lib/automation/agent/agentRunProtocol";
-import type { AgentTrustModeV1 } from "@/lib/automation/agent/agentTrustPolicy";
-import { expectationAssertionLine } from "./OutcomeVerdictBadge";
+} from '@/lib/automation/agent/agentStepExplanation';
+import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
+import type { AgentOutcomeExpectationParseV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentTrustModeV1 } from '@/lib/automation/agent/agentTrustPolicy';
+import { expectationAssertionLine } from './OutcomeVerdictBadge';
 
 /**
  * Session-only disclosure preference. It lives in module memory for exactly as
@@ -26,14 +26,14 @@ export function resetStepExplanationDisclosureSessionState(): void {
 }
 
 /** Neutral tone; used wherever a fact is informational rather than decision-forcing. */
-const NEUTRAL_TONE = "border-border bg-panel text-secondary";
-const CALM_TONE = "border-success-border bg-success-surface text-primary";
-const ATTENTION_TONE = "border-warn-border bg-warn-surface text-primary";
+const NEUTRAL_TONE = 'border-border bg-panel text-secondary';
+const CALM_TONE = 'border-success-border bg-success-surface text-primary';
+const ATTENTION_TONE = 'border-warn-border bg-warn-surface text-primary';
 
 function destructivenessTone(explanation: AgentStepExplainedV1): string {
-  if (explanation.destructiveness.id === "consequential-always-reviewed")
+  if (explanation.destructiveness.id === 'consequential-always-reviewed')
     return ATTENTION_TONE;
-  if (explanation.destructiveness.id === "non-destructive-parameter-change")
+  if (explanation.destructiveness.id === 'non-destructive-parameter-change')
     return CALM_TONE;
   return NEUTRAL_TONE;
 }
@@ -57,7 +57,7 @@ function DecisiveFact({
   readonly tone: string;
 }) {
   return (
-    <div className={"rounded border p-2 " + tone} {...testAttributes}>
+    <div className={'rounded border p-2 ' + tone} {...testAttributes}>
       <dt className="text-[11px] uppercase tracking-wide opacity-80">{term}</dt>
       <dd className="mt-1">
         <span className="block text-[13px] font-medium leading-5">
@@ -73,7 +73,7 @@ function DecisiveFact({
 
 /** One ordinary definition row inside the compact fact list. */
 function Fact({
-  className = "",
+  className = '',
   term,
   children,
 }: {
@@ -94,7 +94,7 @@ function ExplainedBody({
 }: {
   readonly explanation: AgentStepExplainedV1;
 }) {
-  const deferred = explanation.reviewTiming.timing === "defer-to-milestone";
+  const deferred = explanation.reviewTiming.timing === 'defer-to-milestone';
   const expectation = explanation.expectation;
   return (
     <dl
@@ -104,27 +104,27 @@ function ExplainedBody({
       <DecisiveFact
         detail={explanation.destructiveness.label}
         heading={
-          explanation.destructiveness.id === "consequential-always-reviewed"
-            ? "Consequential"
-            : explanation.destructiveness.id === "non-destructive-parameter-change"
-              ? "Not destructive"
-              : "Changes nothing"
+          explanation.destructiveness.id === 'consequential-always-reviewed'
+            ? 'Consequential'
+            : explanation.destructiveness.id === 'non-destructive-parameter-change'
+              ? 'Not destructive'
+              : 'Changes nothing'
         }
         term="Destructive?"
         testAttributes={{
-          "data-agent-step-destructiveness": explanation.destructiveness.id,
+          'data-agent-step-destructiveness': explanation.destructiveness.id,
         }}
         tone={destructivenessTone(explanation)}
       />
       <DecisiveFact
         detail={explanation.reviewTiming.label}
         heading={
-          deferred ? "Deferred to the next milestone" : "Reviewed now, by you"
+          deferred ? 'Deferred to the next milestone' : 'Reviewed now, by you'
         }
         term="When is this reviewed?"
         testAttributes={{
-          "data-agent-step-review-timing": explanation.reviewTiming.timing,
-          "data-agent-step-review-reason": explanation.reviewTiming.reasonCode,
+          'data-agent-step-review-timing': explanation.reviewTiming.timing,
+          'data-agent-step-review-reason': explanation.reviewTiming.reasonCode,
         }}
         tone={deferred ? ATTENTION_TONE : NEUTRAL_TONE}
       />
@@ -136,11 +136,11 @@ function ExplainedBody({
         <Fact term="What it does">
           {explanation.whatItDoes.toolLabel}
           {explanation.whatItDoes.operationLabel
-            ? " (" + explanation.whatItDoes.operationLabel + ")"
-            : ""}
+            ? ' (' + explanation.whatItDoes.operationLabel + ')'
+            : ''}
         </Fact>
         <Fact term="Capability">
-          {explanation.whatItDoes.capabilityTitle} —{" "}
+          {explanation.whatItDoes.capabilityTitle} —{' '}
           {explanation.whatItDoes.capabilityDescription}
         </Fact>
         <Fact term="Scope">
@@ -149,22 +149,22 @@ function ExplainedBody({
         <Fact term="Operation class">
           {explanation.operationClass}
           {explanation.allowlistable
-            ? " · can be session-allowlisted"
-            : " · never session-allowlistable"}
+            ? ' · can be session-allowlisted'
+            : ' · never session-allowlistable'}
         </Fact>
         <Fact term="Authority">{explanation.authority.label}</Fact>
         <Fact term="Availability">{explanation.availability.label}</Fact>
         <Fact term="Reversibility">{explanation.reversibility.label}</Fact>
         <Fact term="Expectation">
-          {expectation.state === "predicted" ? (
+          {expectation.state === 'predicted' ? (
             <>
               <span className="numeric">
-                {expectation.assertions.map(expectationAssertionLine).join("; ")}
-              </span>{" "}
+                {expectation.assertions.map(expectationAssertionLine).join('; ')}
+              </span>{' '}
               {expectation.label}
               {/* IMP35 (slate 3.4): the three-voice nuance is stated once,
                   here, rather than repeated on every card — the agent sets
-                  the bar, this device does the measuring. */}{" "}
+                  the bar, this device does the measuring. */}{' '}
               The prediction is the agent’s; the measurement against it is
               made on this device.
             </>
@@ -274,7 +274,7 @@ export function StepExplanationCard({
         />
       </summary>
       <div className="border-t border-border p-3">
-        {explanation.status === "explained" ? (
+        {explanation.status === 'explained' ? (
           <ExplainedBody explanation={explanation} />
         ) : (
           <p

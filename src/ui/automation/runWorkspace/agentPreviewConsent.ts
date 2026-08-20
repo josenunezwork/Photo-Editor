@@ -1,10 +1,10 @@
-import { AGENT_RUN_PLAN_MAX_AGE_MS, type AgentRunPlanStateV1 } from "@/lib/automation/agent/agentRunPlan";
+import { AGENT_RUN_PLAN_MAX_AGE_MS, type AgentRunPlanStateV1 } from '@/lib/automation/agent/agentRunPlan';
 
 /** The only two preview-consent tempos. Generation remains the default. */
-export type AgentPreviewConsentScopeV1 = "generation" | "plan";
+export type AgentPreviewConsentScopeV1 = 'generation' | 'plan';
 
 export interface AgentPlanPreviewConsentGrantV1 {
-  readonly scope: "plan";
+  readonly scope: 'plan';
   readonly documentId: string;
   readonly runId: string;
   readonly approvedAtMs: number;
@@ -38,9 +38,9 @@ export interface AgentPreviewConsentPartsV1 {
 export function agentPreviewConsentPartsSentenceV1(
   parts: AgentPreviewConsentPartsV1,
 ): string {
-  const names: string[] = ["the current image"];
-  if (parts.before) names.push("the pre-edit image");
-  if (parts.diff) names.push("a change heatmap");
+  const names: string[] = ['the current image'];
+  if (parts.before) names.push('the pre-edit image');
+  if (parts.diff) names.push('a change heatmap');
   if (parts.crop) {
     names.push(
       `a close-up crop of the ${String(parts.crop.width)} × ${String(parts.crop.height)} px rectangle at (${String(parts.crop.x)}, ${String(parts.crop.y)})`,
@@ -51,16 +51,16 @@ export function agentPreviewConsentPartsSentenceV1(
       ? names[0]!
       : names.length === 2
         ? `${names[0]!} and ${names[1]!}`
-        : `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]!}`;
+        : `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]!}`;
   return `This review sends ${listed} to the provider.`;
 }
 
 function validIdentifier(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
+  return typeof value === 'string' && value.length > 0;
 }
 
 function validTime(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /**
@@ -73,14 +73,14 @@ export function grantAgentPlanPreviewConsentV1(
 ): AgentPlanPreviewConsentGrantV1 | null {
   if (
     checkboxChecked !== true ||
-    plan.status !== "approved" ||
+    plan.status !== 'approved' ||
     !validIdentifier(plan.documentId) ||
     !validIdentifier(plan.runId) ||
     !validTime(plan.approvedAtMs)
   )
     return null;
   return Object.freeze({
-    scope: "plan" as const,
+    scope: 'plan' as const,
     documentId: plan.documentId,
     runId: plan.runId,
     approvedAtMs: plan.approvedAtMs,
@@ -97,14 +97,14 @@ export function agentPlanPreviewConsentIsLiveV1(
   plan: AgentRunPlanStateV1 | null | undefined,
   scope: AgentPlanPreviewConsentScopeV1,
 ): boolean {
-  if (!grant || !plan || grant.scope !== "plan") return false;
+  if (!grant || !plan || grant.scope !== 'plan') return false;
   // `completed` stays live only while `scope.completionVerificationPending` —
   // the plan's own final post-mutation visual evidence is part of the run the
   // operator approved; the grant still dies at teardown, revoke, run change,
   // and expiry exactly as before.
   const liveStatus =
-    plan.status === "approved" ||
-    (plan.status === "completed" && scope.completionVerificationPending === true);
+    plan.status === 'approved' ||
+    (plan.status === 'completed' && scope.completionVerificationPending === true);
   if (
     !liveStatus ||
     plan.documentId !== grant.documentId ||

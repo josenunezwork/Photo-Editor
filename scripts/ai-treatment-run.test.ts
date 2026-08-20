@@ -611,7 +611,7 @@ describe('AI treatment external runner guards', () => {
     const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
     temporaryDirectories.push(directory);
     const valid = png(directory, 'target-1.png');
-    let targetExecutions = 0;
+    const targetExecutions = 0;
 
     await expect(preflightAiTreatmentAssets({ examples: [], references: [], targets: [valid, join(directory, 'target-2-missing.png')] })).rejects.toThrow('target-2-missing.png');
     expect(targetExecutions).toBe(0);
@@ -1059,7 +1059,7 @@ describe('AI treatment external runner guards', () => {
 
   it('rejects a later corrupt declared target before any target bridge mutation can begin', async () => {
     let annotations = 0;
-    let bridgeMutations = 0;
+    const bridgeMutations = 0;
     const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
     temporaryDirectories.push(directory);
     const valid = png(directory, 'target-1.png');

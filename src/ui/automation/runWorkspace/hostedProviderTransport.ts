@@ -28,15 +28,15 @@
  *
  * Tests mock this module exactly like they mock `agentCompanion`.
  */
-import type { AgentTurnResponseV1 } from "@/lib/automation/agent/agentRunProtocol";
-import type { AgentCompanionStatus } from "@/lib/automation/provider/agentCompanion";
+import type { AgentTurnResponseV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentCompanionStatus } from '@/lib/automation/provider/agentCompanion';
 import {
   getHostedAgentTransportStatus,
   hostedAgentTransportAvailable,
   requestHostedAgentTurn,
   type HostedAgentTransportConfig,
   type HostedAgentTransportGate,
-} from "@/lib/automation/provider/hostedAgentTransport";
+} from '@/lib/automation/provider/hostedAgentTransport';
 
 /**
  * The minimal hosted-access surface this seam reads.
@@ -62,7 +62,7 @@ export interface HostedAgentRunTransportV1 {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object";
+  return value !== null && typeof value === 'object';
 }
 
 /**
@@ -77,13 +77,13 @@ async function readSessionAccessToken(
     const client = access.getSyncClient?.();
     if (!isRecord(client) || !isRecord(client.auth)) return null;
     const getSession = client.auth.getSession;
-    if (typeof getSession !== "function") return null;
+    if (typeof getSession !== 'function') return null;
     const result: unknown = await getSession.call(client.auth);
     if (!isRecord(result) || !isRecord(result.data)) return null;
     const session = result.data.session;
     if (!isRecord(session)) return null;
     const token = session.access_token;
-    return typeof token === "string" && token.length > 0 ? token : null;
+    return typeof token === 'string' && token.length > 0 ? token : null;
   } catch {
     return null;
   }

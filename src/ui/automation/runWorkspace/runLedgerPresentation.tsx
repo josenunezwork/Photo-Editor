@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode } from 'react';
 
-import type { AgentRunReceiptV1 } from "@/lib/automation/agent/agentRunReceipt";
+import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
 
 /**
  * Shared presentation for the LEDGER region — everything a person looks at
@@ -152,15 +152,15 @@ export function UnservedClausesNotice({
   unservedClauses,
 }: {
   readonly testId?: string;
-  readonly unservedClauses: AgentRunReceiptV1["unservedClauses"];
+  readonly unservedClauses: AgentRunReceiptV1['unservedClauses'];
 }) {
   const clauses = Array.isArray(unservedClauses)
     ? unservedClauses.filter(
         (clause) =>
-          typeof clause?.text === "string" &&
+          typeof clause?.text === 'string' &&
           clause.text.length > 0 &&
           clause.text.length <= 2_000 &&
-          typeof clause.reason === "string" &&
+          typeof clause.reason === 'string' &&
           /^(?:unmatched|ambiguous|unsafe-term:[a-z][a-z-]{0,31})$/.test(
             clause.reason,
           ),
@@ -179,15 +179,15 @@ export function UnservedClausesNotice({
       <ul className="mt-2 space-y-1">
         {clauses.map((clause) => (
           <li className="text-[12px] leading-4 text-secondary" key={clause.text}>
-            “{clause.text}”{" "}
+            “{clause.text}”{' '}
             <span className="text-muted">
-              {clause.reason.startsWith("unsafe-term:")
-                ? "— needs you (" +
-                  clause.reason.slice("unsafe-term:".length) +
-                  " is a human step here)"
-                : clause.reason === "ambiguous"
-                  ? "— could mean more than one thing"
-                  : "— not something the on-device planner knows yet"}
+              {clause.reason.startsWith('unsafe-term:')
+                ? '— needs you (' +
+                  clause.reason.slice('unsafe-term:'.length) +
+                  ' is a human step here)'
+                : clause.reason === 'ambiguous'
+                  ? '— could mean more than one thing'
+                  : '— not something the on-device planner knows yet'}
             </span>
           </li>
         ))}
@@ -204,7 +204,7 @@ export function RepairAccountingNotice({
   counts,
   testId,
 }: {
-  readonly counts: AgentRunReceiptV1["counts"];
+  readonly counts: AgentRunReceiptV1['counts'];
   /** Applied to the figures line, whose text is asserted verbatim elsewhere. */
   readonly testId?: string;
 }) {
@@ -226,10 +226,10 @@ export function RepairAccountingNotice({
         className="numeric mt-2 text-[12px] text-secondary"
         data-testid={testId}
       >
-        Repair: {counts.attemptsReverted} reverted{" "}
-        {counts.attemptsReverted === 1 ? "attempt" : "attempts"},{" "}
-        {counts.mutationAuthorityRefunded} edit{" "}
-        {counts.mutationAuthorityRefunded === 1 ? "allowance" : "allowances"}{" "}
+        Repair: {counts.attemptsReverted} reverted{' '}
+        {counts.attemptsReverted === 1 ? 'attempt' : 'attempts'},{' '}
+        {counts.mutationAuthorityRefunded} edit{' '}
+        {counts.mutationAuthorityRefunded === 1 ? 'allowance' : 'allowances'}{' '}
         returned. Each was proven undone and left nothing to review.
       </p>
       <p className="mt-2 text-[11px] text-muted">

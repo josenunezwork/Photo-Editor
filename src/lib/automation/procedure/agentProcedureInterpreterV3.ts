@@ -6,12 +6,12 @@
 import type {
   AgentImageInspectionMetric,
   AgentImageInspectionRequest,
-} from "../agent/agentImageInspection";
+} from '../agent/agentImageInspection';
 import type {
   AgentProcedureV3Condition,
   AgentProcedureV3Instruction,
   AgentProcedureV3Ir,
-} from "./agentProcedureV3";
+} from './agentProcedureV3';
 import {
   AGENT_PROCEDURE_EXECUTION_CONTRACT_V3,
   digestAgentProcedureReceiptV3,
@@ -24,50 +24,50 @@ import {
   type AgentProcedureCursorV3,
   type AgentProcedureReceiptV3,
   consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3,
-} from "./agentProcedureExecutionContractV3";
+} from './agentProcedureExecutionContractV3';
 import {
   admitsAgentProcedureExecutionPolicyV3,
   admitsAgentProcedureIrExecutionPolicyV3,
   MAX_AGENT_PROCEDURE_CHECKPOINT_ENVIRONMENT_V3,
   MAX_AGENT_PROCEDURE_CHECKPOINT_RECEIPTS_V3,
-} from "./agentProcedureExecutionPolicyV3";
+} from './agentProcedureExecutionPolicyV3';
 
-const ROOT_NODE_ID = "root";
+const ROOT_NODE_ID = 'root';
 const DIGEST = /^[a-f0-9]{64}$/;
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9._:-]{0,95}$/;
-const DEFAULT_BINDING_DIGEST = "0".repeat(64);
+const DEFAULT_BINDING_DIGEST = '0'.repeat(64);
 const OWN = Object.prototype.hasOwnProperty;
 const trustedInterpreterStates = new WeakSet<object>();
 
 const FIELDS_BY_METRIC: Readonly<
   Record<AgentImageInspectionMetric, readonly string[]>
 > = Object.freeze({
-  "luminance-percentiles": Object.freeze(["p01", "p50", "p99"]),
-  "channel-means": Object.freeze(["red", "green", "blue"]),
-  clipping: Object.freeze(["shadows", "highlights"]),
-  contrast: Object.freeze(["p01ToP99"]),
-  noise: Object.freeze(["localResidual"]),
-  "edge-sharpness": Object.freeze(["adjacentRgbDelta"]),
-  "alpha-coverage": Object.freeze(["meanOpacity", "nonTransparent"]),
+  'luminance-percentiles': Object.freeze(['p01', 'p50', 'p99']),
+  'channel-means': Object.freeze(['red', 'green', 'blue']),
+  clipping: Object.freeze(['shadows', 'highlights']),
+  contrast: Object.freeze(['p01ToP99']),
+  noise: Object.freeze(['localResidual']),
+  'edge-sharpness': Object.freeze(['adjacentRgbDelta']),
+  'alpha-coverage': Object.freeze(['meanOpacity', 'nonTransparent']),
   // Deliberate change (ADR 0031/0033): the inspection union widened; the V3
   // interpreter's admitted-metric grammar is unchanged, so these rows become
   // reachable only if a future ADR admits the new metrics into procedures.
-  "luminance-histogram": Object.freeze([
-    "bin00", "bin01", "bin02", "bin03", "bin04", "bin05", "bin06", "bin07",
-    "bin08", "bin09", "bin10", "bin11", "bin12", "bin13", "bin14", "bin15",
+  'luminance-histogram': Object.freeze([
+    'bin00', 'bin01', 'bin02', 'bin03', 'bin04', 'bin05', 'bin06', 'bin07',
+    'bin08', 'bin09', 'bin10', 'bin11', 'bin12', 'bin13', 'bin14', 'bin15',
   ]),
-  "zone-stats": Object.freeze([
-    "shadowsMean", "shadowsClippedLo", "shadowsClippedHi",
-    "midtonesMean", "midtonesClippedLo", "midtonesClippedHi",
-    "highlightsMean", "highlightsClippedLo", "highlightsClippedHi",
+  'zone-stats': Object.freeze([
+    'shadowsMean', 'shadowsClippedLo', 'shadowsClippedHi',
+    'midtonesMean', 'midtonesClippedLo', 'midtonesClippedHi',
+    'highlightsMean', 'highlightsClippedLo', 'highlightsClippedHi',
   ]),
-  "white-balance": Object.freeze(["redGreen", "blueGreen"]),
-  saturation: Object.freeze(["meanChroma", "p95Chroma", "gamutClipped"]),
-  "selection-coverage": Object.freeze(["coverageOfBounds", "coverageOfDocument"]),
+  'white-balance': Object.freeze(['redGreen', 'blueGreen']),
+  saturation: Object.freeze(['meanChroma', 'p95Chroma', 'gamutClipped']),
+  'selection-coverage': Object.freeze(['coverageOfBounds', 'coverageOfDocument']),
 });
 
 export type AgentProcedureInterpreterStatusV3 =
-  "complete" | "review-required" | "attention-required" | "stopped";
+  'complete' | 'review-required' | 'attention-required' | 'stopped';
 
 export interface AgentProcedureInspectionResultV3 {
   readonly values: Readonly<Record<string, Readonly<Record<string, number>>>>;
@@ -76,7 +76,7 @@ export interface AgentProcedureInspectionResultV3 {
 }
 
 export interface AgentProcedureInterpreterEnvironmentEntryV3 {
-  readonly kind: "inspection" | "postcondition";
+  readonly kind: 'inspection' | 'postcondition';
   readonly nodeId: string;
   readonly bind: string;
   readonly inspectionDigest: string;
@@ -123,7 +123,7 @@ export interface AgentProcedureInterpreterRunOptionsV3 {
   readonly bindingDigest?: string;
   readonly resume?: unknown;
   /** Only a locally-created initial state may opt into an empty receipt chain. */
-  readonly allowInitialCursor?: false | "trusted-initial";
+  readonly allowInitialCursor?: false | 'trusted-initial';
   /**
    * A local, already-reviewed workspace may execute this many checked-local
    * mutations before returning a review boundary.  Imported source never
@@ -135,29 +135,29 @@ export interface AgentProcedureInterpreterRunOptionsV3 {
 type Environment = Map<string, AgentProcedureInspectionResultV3>;
 type ReceiptInput =
   | Omit<
-      Extract<AgentProcedureReceiptV3, { kind: "inspection" }>,
-      "resultDigest"
+      Extract<AgentProcedureReceiptV3, { kind: 'inspection' }>,
+      'resultDigest'
     >
-  | Omit<Extract<AgentProcedureReceiptV3, { kind: "branch" }>, "resultDigest">
-  | Omit<Extract<AgentProcedureReceiptV3, { kind: "mutation" }>, "resultDigest">
+  | Omit<Extract<AgentProcedureReceiptV3, { kind: 'branch' }>, 'resultDigest'>
+  | Omit<Extract<AgentProcedureReceiptV3, { kind: 'mutation' }>, 'resultDigest'>
   | Omit<
-      Extract<AgentProcedureReceiptV3, { kind: "assertion" }>,
-      "resultDigest"
+      Extract<AgentProcedureReceiptV3, { kind: 'assertion' }>,
+      'resultDigest'
     >;
 
 interface RuntimeBlockFrame {
-  readonly kind: "block";
+  readonly kind: 'block';
   readonly block: Extract<
     AgentProcedureCursorFrameV3,
-    { kind: "block" }
-  >["block"];
+    { kind: 'block' }
+  >['block'];
   readonly nodeId: string;
   readonly instructions: readonly AgentProcedureV3Instruction[];
   index: number;
 }
 
 interface RuntimeForeachFrame {
-  readonly kind: "foreach";
+  readonly kind: 'foreach';
   readonly nodeId: string;
   readonly instruction: AgentProcedureV3Instruction;
   iteration: number;
@@ -183,7 +183,7 @@ function exactRecord(
   try {
     if (
       !value ||
-      typeof value !== "object" ||
+      typeof value !== 'object' ||
       Array.isArray(value) ||
       Object.getPrototypeOf(value) !== Object.prototype ||
       Object.getOwnPropertySymbols(value).length > 0
@@ -199,7 +199,7 @@ function exactRecord(
       if (
         !descriptor ||
         !descriptor.enumerable ||
-        !OWN.call(descriptor, "value")
+        !OWN.call(descriptor, 'value')
       )
         return null;
       detached[key] = descriptor.value;
@@ -217,12 +217,12 @@ function denseArray(value: unknown, max: number): readonly unknown[] | null {
       Object.getPrototypeOf(value) !== Array.prototype
     )
       return null;
-    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+    const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
     if (
       !lengthDescriptor ||
       lengthDescriptor.enumerable ||
-      !OWN.call(lengthDescriptor, "value") ||
-      typeof lengthDescriptor.value !== "number" ||
+      !OWN.call(lengthDescriptor, 'value') ||
+      typeof lengthDescriptor.value !== 'number' ||
       !Number.isSafeInteger(lengthDescriptor.value) ||
       lengthDescriptor.value < 0 ||
       lengthDescriptor.value > max
@@ -232,8 +232,8 @@ function denseArray(value: unknown, max: number): readonly unknown[] | null {
     const ownKeys = Reflect.ownKeys(value);
     if (
       ownKeys.length !== length + 1 ||
-      !ownKeys.includes("length") ||
-      ownKeys.some((key) => typeof key !== "string")
+      !ownKeys.includes('length') ||
+      ownKeys.some((key) => typeof key !== 'string')
     )
       return null;
     for (let index = 0; index < length; index += 1) {
@@ -245,7 +245,7 @@ function denseArray(value: unknown, max: number): readonly unknown[] | null {
       if (
         !descriptor ||
         !descriptor.enumerable ||
-        !OWN.call(descriptor, "value")
+        !OWN.call(descriptor, 'value')
       )
         return null;
       detached.push(descriptor.value);
@@ -287,7 +287,7 @@ function copyValues(
       const number = row[field];
       if (
         !allowed.includes(field) ||
-        typeof number !== "number" ||
+        typeof number !== 'number' ||
         !Number.isSafeInteger(number) ||
         number < 0 ||
         number > 10_000
@@ -304,7 +304,7 @@ function exactMetricRecord(value: unknown): Record<string, unknown> | null {
   try {
     if (
       !value ||
-      typeof value !== "object" ||
+      typeof value !== 'object' ||
       Array.isArray(value) ||
       Object.getPrototypeOf(value) !== Object.prototype ||
       Object.getOwnPropertySymbols(value).length > 0
@@ -318,7 +318,7 @@ function exactMetricRecord(value: unknown): Record<string, unknown> | null {
       if (
         !descriptor ||
         !descriptor.enumerable ||
-        !OWN.call(descriptor, "value")
+        !OWN.call(descriptor, 'value')
       )
         return null;
       detached[name] = descriptor.value;
@@ -330,7 +330,7 @@ function exactMetricRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function inspectionMatchesRequest(
-  values: AgentProcedureInspectionResultV3["values"],
+  values: AgentProcedureInspectionResultV3['values'],
   request: AgentImageInspectionRequest,
 ): boolean {
   const metricNames = Object.keys(values);
@@ -347,7 +347,7 @@ function inspectionMatchesRequest(
       fieldIndex < expectedFields.length;
       fieldIndex += 1
     )
-      if (typeof row[expectedFields[fieldIndex]!] !== "number") return false;
+      if (typeof row[expectedFields[fieldIndex]!] !== 'number') return false;
   }
   return true;
 }
@@ -356,23 +356,23 @@ function parseEnvironmentEntry(
   value: unknown,
 ): AgentProcedureInterpreterEnvironmentEntryV3 | null {
   const raw = exactRecord(value, [
-    "kind",
-    "nodeId",
-    "bind",
-    "inspectionDigest",
-    "values",
-    "receiptDigest",
+    'kind',
+    'nodeId',
+    'bind',
+    'inspectionDigest',
+    'values',
+    'receiptDigest',
   ]);
   if (
     !raw ||
-    (raw.kind !== "inspection" && raw.kind !== "postcondition") ||
-    typeof raw.nodeId !== "string" ||
+    (raw.kind !== 'inspection' && raw.kind !== 'postcondition') ||
+    typeof raw.nodeId !== 'string' ||
     !IDENTIFIER.test(raw.nodeId) ||
-    typeof raw.bind !== "string" ||
+    typeof raw.bind !== 'string' ||
     !IDENTIFIER.test(raw.bind) ||
-    typeof raw.inspectionDigest !== "string" ||
+    typeof raw.inspectionDigest !== 'string' ||
     !DIGEST.test(raw.inspectionDigest) ||
-    typeof raw.receiptDigest !== "string" ||
+    typeof raw.receiptDigest !== 'string' ||
     !DIGEST.test(raw.receiptDigest)
   )
     return null;
@@ -391,7 +391,7 @@ function parseEnvironmentEntry(
 export function parseAgentProcedureInterpreterStateV3(
   value: unknown,
 ): AgentProcedureInterpreterStateV3 | null {
-  const raw = exactRecord(value, ["checkpoint", "environment"]);
+  const raw = exactRecord(value, ['checkpoint', 'environment']);
   if (!raw) return null;
   const checkpoint = parseAgentProcedureCheckpointV3(raw.checkpoint);
   const inputEnvironment = denseArray(
@@ -416,8 +416,8 @@ export function parseAgentProcedureInterpreterStateV3(
 function initialRuntimeFrames(ir: AgentProcedureV3Ir): RuntimeFrame[] {
   const frames: RuntimeFrame[] = [
     {
-      kind: "block",
-      block: "root",
+      kind: 'block',
+      block: 'root',
       nodeId: ROOT_NODE_ID,
       instructions: ir.instructions,
       index: 0,
@@ -429,7 +429,7 @@ function initialRuntimeFrames(ir: AgentProcedureV3Ir): RuntimeFrame[] {
 
 function currentBlock(frames: RuntimeFrame[]): RuntimeBlockFrame | null {
   const frame = frames[frames.length - 1];
-  return frame?.kind === "block" ? frame : null;
+  return frame?.kind === 'block' ? frame : null;
 }
 
 function normalizeRuntimeFrames(frames: RuntimeFrame[]): void {
@@ -438,38 +438,38 @@ function normalizeRuntimeFrames(frames: RuntimeFrame[]): void {
     if (!block) return;
     if (block.index < block.instructions.length) {
       const instruction = block.instructions[block.index]!;
-      if (instruction.kind !== "foreach") return;
+      if (instruction.kind !== 'foreach') return;
       const iterations = instruction.iterations ?? [];
       block.index += 1;
       if (iterations.length === 0) continue;
       frames.push({
-        kind: "foreach",
+        kind: 'foreach',
         nodeId: instruction.id,
         instruction,
         iteration: 0,
         role: iterations[0]!,
       });
       frames.push({
-        kind: "block",
-        block: "foreach-body",
+        kind: 'block',
+        block: 'foreach-body',
         nodeId: instruction.id,
         instructions: instruction.thenInstructions ?? [],
         index: 0,
       });
       continue;
     }
-    if (block.block === "root") return;
+    if (block.block === 'root') return;
     frames.pop();
     const parent = frames[frames.length - 1];
-    if (parent?.kind !== "foreach") continue;
+    if (parent?.kind !== 'foreach') continue;
     const iterations = parent.instruction.iterations ?? [];
     const nextIteration = parent.iteration + 1;
     if (nextIteration < iterations.length) {
       parent.iteration = nextIteration;
       parent.role = iterations[nextIteration]!;
       frames.push({
-        kind: "block",
-        block: "foreach-body",
+        kind: 'block',
+        block: 'foreach-body',
         nodeId: parent.nodeId,
         instructions: parent.instruction.thenInstructions ?? [],
         index: 0,
@@ -487,15 +487,15 @@ function cursorFrames(
   for (let index = 0; index < frames.length; index += 1) {
     const frame = frames[index]!;
     output.push(
-      frame.kind === "block"
+      frame.kind === 'block'
         ? frozen({
-            kind: "block" as const,
+            kind: 'block' as const,
             block: frame.block,
             nodeId: frame.nodeId,
             index: frame.index,
           })
         : frozen({
-            kind: "foreach" as const,
+            kind: 'foreach' as const,
             nodeId: frame.nodeId,
             iteration: frame.iteration,
             role: frame.role,
@@ -514,11 +514,11 @@ function framesEqual(
     const a = left[index]!;
     const b = right[index]!;
     if (a.kind !== b.kind || a.nodeId !== b.nodeId) return false;
-    if (a.kind === "block") {
-      if (b.kind !== "block" || a.block !== b.block || a.index !== b.index)
+    if (a.kind === 'block') {
+      if (b.kind !== 'block' || a.block !== b.block || a.index !== b.index)
         return false;
     } else if (
-      b.kind !== "foreach" ||
+      b.kind !== 'foreach' ||
       a.iteration !== b.iteration ||
       a.role !== b.role
     )
@@ -527,6 +527,9 @@ function framesEqual(
   return true;
 }
 
+// Unreferenced today: this direct cursor-to-frames restore was superseded by `replayCheckpoint`,
+// which rebuilds the frames from the receipt chain instead of trusting the cursor's own shape.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- retained, not deleted: IMP56 Stage A is lint-only, and removing dead code is Stage C's job under its per-symbol deletion protocol.
 function restoreRuntimeFrames(
   ir: AgentProcedureV3Ir,
   cursor: AgentProcedureCursorV3,
@@ -535,16 +538,16 @@ function restoreRuntimeFrames(
   const first = source[0];
   if (
     !first ||
-    first.kind !== "block" ||
-    first.block !== "root" ||
+    first.kind !== 'block' ||
+    first.block !== 'root' ||
     first.nodeId !== ROOT_NODE_ID ||
     first.index > ir.instructions.length
   )
     return null;
   const frames: RuntimeFrame[] = [
     {
-      kind: "block",
-      block: "root",
+      kind: 'block',
+      block: 'root',
       nodeId: ROOT_NODE_ID,
       instructions: ir.instructions,
       index: first.index,
@@ -553,19 +556,19 @@ function restoreRuntimeFrames(
   for (let index = 1; index < source.length; index += 1) {
     const frame = source[index]!;
     const previous = frames[frames.length - 1];
-    if (frame.kind === "foreach") {
-      if (previous?.kind !== "block" || previous.index < 1) return null;
+    if (frame.kind === 'foreach') {
+      if (previous?.kind !== 'block' || previous.index < 1) return null;
       const instruction = previous.instructions[previous.index - 1];
       const iterations = instruction?.iterations ?? [];
       if (
-        instruction?.kind !== "foreach" ||
+        instruction?.kind !== 'foreach' ||
         instruction.id !== frame.nodeId ||
         frame.iteration >= iterations.length ||
         iterations[frame.iteration] !== frame.role
       )
         return null;
       frames.push({
-        kind: "foreach",
+        kind: 'foreach',
         nodeId: frame.nodeId,
         instruction,
         iteration: frame.iteration,
@@ -574,39 +577,39 @@ function restoreRuntimeFrames(
       continue;
     }
     let instructions: readonly AgentProcedureV3Instruction[] | null = null;
-    if (frame.block === "foreach-body") {
-      if (previous?.kind !== "foreach" || previous.nodeId !== frame.nodeId)
+    if (frame.block === 'foreach-body') {
+      if (previous?.kind !== 'foreach' || previous.nodeId !== frame.nodeId)
         return null;
       instructions = previous.instruction.thenInstructions ?? [];
     } else {
-      if (previous?.kind !== "block" || previous.index < 1) return null;
+      if (previous?.kind !== 'block' || previous.index < 1) return null;
       const instruction = previous.instructions[previous.index - 1];
-      if (instruction?.kind !== "if" || instruction.id !== frame.nodeId)
+      if (instruction?.kind !== 'if' || instruction.id !== frame.nodeId)
         return null;
       instructions =
-        frame.block === "then"
+        frame.block === 'then'
           ? (instruction.thenInstructions ?? [])
-          : frame.block === "else"
+          : frame.block === 'else'
             ? (instruction.elseInstructions ?? [])
             : null;
     }
     if (!instructions || frame.index > instructions.length) return null;
     frames.push({
-      kind: "block",
+      kind: 'block',
       block: frame.block,
       nodeId: frame.nodeId,
       instructions,
       index: frame.index,
     });
   }
-  if (frames[frames.length - 1]?.kind !== "block") return null;
+  if (frames[frames.length - 1]?.kind !== 'block') return null;
   const canonical = cursorFrames(frames);
   normalizeRuntimeFrames(frames);
   return framesEqual(canonical, cursorFrames(frames)) ? frames : null;
 }
 
 function operand(value: unknown, environment: Environment): number | null {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== 'object') return null;
   const raw = value as {
     kind?: unknown;
     value?: unknown;
@@ -615,20 +618,20 @@ function operand(value: unknown, environment: Environment): number | null {
     field?: unknown;
   };
   if (
-    raw.kind === "basis-points" &&
-    typeof raw.value === "number" &&
+    raw.kind === 'basis-points' &&
+    typeof raw.value === 'number' &&
     Number.isSafeInteger(raw.value)
   )
     return raw.value;
   if (
-    raw.kind !== "inspection-value" ||
-    typeof raw.variable !== "string" ||
-    typeof raw.metric !== "string" ||
-    typeof raw.field !== "string"
+    raw.kind !== 'inspection-value' ||
+    typeof raw.variable !== 'string' ||
+    typeof raw.metric !== 'string' ||
+    typeof raw.field !== 'string'
   )
     return null;
   const number = environment.get(raw.variable)?.values[raw.metric]?.[raw.field];
-  return typeof number === "number" && Number.isSafeInteger(number)
+  return typeof number === 'number' && Number.isSafeInteger(number)
     ? number
     : null;
 }
@@ -637,34 +640,34 @@ function evaluateCondition(
   condition: AgentProcedureV3Condition,
   environment: Environment,
 ): boolean | null {
-  if (condition.op === "all" || condition.op === "any") {
-    let matched = condition.op === "all";
+  if (condition.op === 'all' || condition.op === 'any') {
+    let matched = condition.op === 'all';
     for (let index = 0; index < condition.conditions.length; index += 1) {
       const result = evaluateCondition(
         condition.conditions[index]!,
         environment,
       );
       if (result === null) return null;
-      if (condition.op === "all" && !result) return false;
-      if (condition.op === "any" && result) return true;
+      if (condition.op === 'all' && !result) return false;
+      if (condition.op === 'any' && result) return true;
       matched = result;
     }
-    return condition.op === "all" ? matched : false;
+    return condition.op === 'all' ? matched : false;
   }
   const comparison = condition as Exclude<
     AgentProcedureV3Condition,
     Readonly<{
-      readonly op: "all" | "any";
+      readonly op: 'all' | 'any';
       readonly conditions: readonly unknown[];
     }>
   >;
   const left = operand(comparison.left, environment);
   const right = operand(comparison.right, environment);
   if (left === null || right === null) return null;
-  if (comparison.op === "lt") return left < right;
-  if (comparison.op === "lte") return left <= right;
-  if (comparison.op === "eq") return left === right;
-  if (comparison.op === "gte") return left >= right;
+  if (comparison.op === 'lt') return left < right;
+  if (comparison.op === 'lte') return left <= right;
+  if (comparison.op === 'eq') return left === right;
+  if (comparison.op === 'gte') return left >= right;
   return left > right;
 }
 
@@ -676,14 +679,14 @@ async function correlatedInspectionDigest(
       inspectionDigest: result.digest,
       values: result.values,
     },
-    "receipt",
+    'receipt',
   );
 }
 
 async function conditionDigest(
   condition: AgentProcedureV3Condition,
 ): Promise<string> {
-  return digestAgentProcedureV3Domain(condition, "receipt");
+  return digestAgentProcedureV3Domain(condition, 'receipt');
 }
 
 async function appendReceipt(
@@ -702,12 +705,12 @@ function roleForCall(
   instruction: AgentProcedureV3Instruction,
   frames: readonly RuntimeFrame[],
 ): string | null {
-  if (instruction.target?.kind === "role") return instruction.target.role;
+  if (instruction.target?.kind === 'role') return instruction.target.role;
   const variable = instruction.target?.variable;
   if (!variable) return null;
   for (let index = frames.length - 1; index >= 0; index -= 1) {
     const frame = frames[index]!;
-    if (frame.kind === "foreach" && frame.instruction.as === variable)
+    if (frame.kind === 'foreach' && frame.instruction.as === variable)
       return frame.role;
   }
   return null;
@@ -724,17 +727,17 @@ function advanceCurrentInstruction(frames: RuntimeFrame[]): boolean {
 function enterBranch(
   frames: RuntimeFrame[],
   instruction: AgentProcedureV3Instruction,
-  selected: "then" | "else",
+  selected: 'then' | 'else',
 ): boolean {
   const block = currentBlock(frames);
   if (!block || block.instructions[block.index] !== instruction) return false;
   block.index += 1;
   frames.push({
-    kind: "block",
+    kind: 'block',
     block: selected,
     nodeId: instruction.id,
     instructions:
-      selected === "then"
+      selected === 'then'
         ? (instruction.thenInstructions ?? [])
         : (instruction.elseInstructions ?? []),
     index: 0,
@@ -747,7 +750,7 @@ async function environmentEntryMatches(
   entry: AgentProcedureInterpreterEnvironmentEntryV3,
   request: AgentImageInspectionRequest,
   expected: Readonly<{
-    kind: "inspection" | "postcondition";
+    kind: 'inspection' | 'postcondition';
     nodeId: string;
     bind: string;
     receiptDigest: string;
@@ -818,9 +821,9 @@ async function replayCheckpoint(
     if (!instruction || currentReceipt.revisionBefore !== revision) return null;
     receiptDigests.add(currentReceipt.resultDigest);
 
-    if (instruction.kind === "inspect") {
+    if (instruction.kind === 'inspect') {
       if (
-        currentReceipt.kind !== "inspection" ||
+        currentReceipt.kind !== 'inspection' ||
         currentReceipt.nodeId !== instruction.id ||
         currentReceipt.bind !== instruction.bind ||
         currentReceipt.revisionAfter !== revision ||
@@ -834,7 +837,7 @@ async function replayCheckpoint(
           entry,
           instruction.args as AgentImageInspectionRequest,
           {
-            kind: "inspection",
+            kind: 'inspection',
             nodeId: instruction.id,
             bind: instruction.bind!,
             receiptDigest: currentReceipt.resultDigest,
@@ -852,9 +855,9 @@ async function replayCheckpoint(
       continue;
     }
 
-    if (instruction.kind === "if") {
+    if (instruction.kind === 'if') {
       if (
-        currentReceipt.kind !== "branch" ||
+        currentReceipt.kind !== 'branch' ||
         currentReceipt.nodeId !== instruction.id ||
         currentReceipt.revisionAfter !== revision ||
         !instruction.when ||
@@ -863,19 +866,19 @@ async function replayCheckpoint(
       )
         return null;
       const selected = evaluateCondition(instruction.when, environment);
-      const branch = selected ? "then" : "else";
+      const branch = selected ? 'then' : 'else';
       if (selected === null || currentReceipt.selected !== branch) return null;
       if (!enterBranch(frames, instruction, branch)) return null;
       continue;
     }
 
     if (
-      instruction.kind !== "call" ||
-      currentReceipt.kind !== "mutation" ||
+      instruction.kind !== 'call' ||
+      currentReceipt.kind !== 'mutation' ||
       currentReceipt.nodeId !== instruction.id ||
       currentReceipt.targetRole !== roleForCall(instruction, frames) ||
       currentReceipt.revisionAfter !== revision + 1 ||
-      currentReceipt.invariantKind !== "native-commit" ||
+      currentReceipt.invariantKind !== 'native-commit' ||
       !advanceCurrentInstruction(frames)
     )
       return null;
@@ -887,7 +890,7 @@ async function replayCheckpoint(
       const assertion = receipts[receiptIndex];
       if (
         !assertion ||
-        assertion.kind !== "assertion" ||
+        assertion.kind !== 'assertion' ||
         assertion.nodeId !== instruction.postcondition.id ||
         assertion.parentCallId !== instruction.id ||
         assertion.revisionBefore !== revision ||
@@ -904,7 +907,7 @@ async function replayCheckpoint(
           entry,
           instruction.postcondition.inspect,
           {
-            kind: "postcondition",
+            kind: 'postcondition',
             nodeId: instruction.postcondition.id,
             bind: instruction.postcondition.bind,
             receiptDigest: assertion.resultDigest,
@@ -924,7 +927,7 @@ async function replayCheckpoint(
       );
       if (
         passed === null ||
-        assertion.outcome !== (passed ? "passed" : "failed")
+        assertion.outcome !== (passed ? 'passed' : 'failed')
       )
         return null;
     }
@@ -965,7 +968,7 @@ async function validateAndReplayState(
     expectedBindingDigest: options.bindingDigest,
     expectedInitialReceiptDigest: EMPTY_RECEIPT_DIGEST,
     ...(options.allowInitial
-      ? { allowInitialCursor: "trusted-initial" as const }
+      ? { allowInitialCursor: 'trusted-initial' as const }
       : {}),
     isCursorLegal: async (cursor) =>
       framesEqual(cursor.frames, cursorFrames(replay.frames)),
@@ -981,12 +984,12 @@ export async function validateAgentProcedureInterpreterStateV3(
   options: Readonly<{
     revision: number;
     bindingDigest: string;
-    allowInitialCursor?: false | "trusted-initial";
+    allowInitialCursor?: false | 'trusted-initial';
   }>,
 ): Promise<boolean> {
   if (
     !value ||
-    typeof value !== "object" ||
+    typeof value !== 'object' ||
     !trustedInterpreterStates.has(value)
   )
     return false;
@@ -1002,7 +1005,7 @@ export async function validateAgentProcedureInterpreterStateV3(
     await validateAndReplayState(ir, parsed, {
       revision: options.revision,
       bindingDigest: options.bindingDigest,
-      allowInitial: options.allowInitialCursor === "trusted-initial",
+      allowInitial: options.allowInitialCursor === 'trusted-initial',
     }),
   );
 }
@@ -1019,7 +1022,7 @@ function buildCursor(
     sourceDigest: ir.sourceDigest,
     executionDigest: ir.executionDigest,
     bindingDigest,
-    profileId: "procedure-m" as const,
+    profileId: 'procedure-m' as const,
     frames: cursorFrames(frames),
     revision,
     milestone,
@@ -1098,7 +1101,7 @@ async function runAgentProcedureInterpreterV3Internal(
     !admitsAgentProcedureExecutionPolicyV3(ir.procedure) ||
     !admitsAgentProcedureIrExecutionPolicyV3(ir)
   )
-    return result("stopped", [], { code: "policy-invalid" });
+    return result('stopped', [], { code: 'policy-invalid' });
   const bindingDigest = options.bindingDigest ?? DEFAULT_BINDING_DIGEST;
   const revision = adapter.revision();
   const supplied =
@@ -1106,23 +1109,23 @@ async function runAgentProcedureInterpreterV3Internal(
     createInitialAgentProcedureInterpreterStateV3(ir, bindingDigest, revision);
   if (
     !supplied ||
-    typeof supplied !== "object" ||
+    typeof supplied !== 'object' ||
     !trustedInterpreterStates.has(supplied)
   )
-    return result("stopped", [], { code: "checkpoint-invalid" });
+    return result('stopped', [], { code: 'checkpoint-invalid' });
   const parsed = parseAgentProcedureInterpreterStateV3(supplied);
   if (!parsed || !DIGEST.test(bindingDigest))
-    return result("stopped", [], { code: "checkpoint-invalid" });
+    return result('stopped', [], { code: 'checkpoint-invalid' });
   const replay = await validateAndReplayState(ir, parsed, {
     revision,
     bindingDigest,
     allowInitial:
       options.resume === undefined ||
-      options.allowInitialCursor === "trusted-initial",
+      options.allowInitialCursor === 'trusted-initial',
   });
   if (!replay)
-    return result("stopped", parsed.checkpoint.receipts, {
-      code: "checkpoint-invalid",
+    return result('stopped', parsed.checkpoint.receipts, {
+      code: 'checkpoint-invalid',
     });
 
   const frames = replay.frames;
@@ -1154,17 +1157,17 @@ async function runAgentProcedureInterpreterV3Internal(
     const block = currentBlock(frames);
     const instruction = block?.instructions[block.index];
     if (options.signal?.aborted)
-      return result("stopped", receipts, { code: "cancelled" });
+      return result('stopped', receipts, { code: 'cancelled' });
     if (adapter.revision() !== currentRevision)
-      return result("stopped", receipts, { code: "revision-changed" });
+      return result('stopped', receipts, { code: 'revision-changed' });
     if (!instruction) {
       // Reads/branches after a native call must not turn an unchecked span
       // into a terminal completion. Resume from the last authenticated
       // mutation checkpoint after the human reviews the exact final pixels.
       if (mutationsSinceReview > 0 && lastPersistedMutationState)
-        return result("review-required", receipts, {
+        return result('review-required', receipts, {
           state: lastPersistedMutationState,
-          code: "final-review-required",
+          code: 'final-review-required',
         });
       const terminal = buildState(
         ir,
@@ -1175,10 +1178,10 @@ async function runAgentProcedureInterpreterV3Internal(
         receipts,
         environmentEntries,
       );
-      return result("complete", receipts, { state: terminal });
+      return result('complete', receipts, { state: terminal });
     }
 
-    if (instruction.kind === "inspect") {
+    if (instruction.kind === 'inspect') {
       if (
         receipts.length >= MAX_AGENT_PROCEDURE_CHECKPOINT_RECEIPTS_V3 ||
         environmentEntries.length >=
@@ -1186,7 +1189,7 @@ async function runAgentProcedureInterpreterV3Internal(
         !instruction.args ||
         !instruction.bind
       )
-        return result("stopped", receipts, { code: "checkpoint-capacity" });
+        return result('stopped', receipts, { code: 'checkpoint-capacity' });
       let inspected: AgentProcedureInspectionResultV3 | null = null;
       try {
         inspected = await adapter.inspect(
@@ -1206,14 +1209,14 @@ async function runAgentProcedureInterpreterV3Internal(
         ) ||
         adapter.revision() !== currentRevision
       )
-        return result("stopped", receipts, { code: "read-unavailable" });
+        return result('stopped', receipts, { code: 'read-unavailable' });
       const retainedResult = frozen({
         digest: inspected.digest,
         values: copiedValues,
       });
       const scopeDigest = await correlatedInspectionDigest(retainedResult);
       const receipt = await append({
-        kind: "inspection",
+        kind: 'inspection',
         nodeId: instruction.id,
         revisionBefore: currentRevision,
         revisionAfter: currentRevision,
@@ -1224,7 +1227,7 @@ async function runAgentProcedureInterpreterV3Internal(
       environment.set(instruction.bind, retainedResult);
       environmentEntries.push(
         frozen({
-          kind: "inspection" as const,
+          kind: 'inspection' as const,
           nodeId: instruction.id,
           bind: instruction.bind,
           inspectionDigest: inspected.digest,
@@ -1233,24 +1236,24 @@ async function runAgentProcedureInterpreterV3Internal(
         }),
       );
       if (!advanceCurrentInstruction(frames))
-        return result("stopped", receipts, { code: "cursor-invalid" });
+        return result('stopped', receipts, { code: 'cursor-invalid' });
       continue;
     }
 
-    if (instruction.kind === "if") {
+    if (instruction.kind === 'if') {
       if (
         receipts.length >= MAX_AGENT_PROCEDURE_CHECKPOINT_RECEIPTS_V3 ||
         !instruction.when
       )
-        return result("stopped", receipts, { code: "checkpoint-capacity" });
+        return result('stopped', receipts, { code: 'checkpoint-capacity' });
       const selected = evaluateCondition(instruction.when, environment);
       if (selected === null)
-        return result("stopped", receipts, {
-          code: "condition-unavailable",
+        return result('stopped', receipts, {
+          code: 'condition-unavailable',
         });
-      const branch = selected ? "then" : "else";
+      const branch = selected ? 'then' : 'else';
       await append({
-        kind: "branch",
+        kind: 'branch',
         nodeId: instruction.id,
         revisionBefore: currentRevision,
         revisionAfter: currentRevision,
@@ -1259,12 +1262,12 @@ async function runAgentProcedureInterpreterV3Internal(
         selected: branch,
       });
       if (!enterBranch(frames, instruction, branch))
-        return result("stopped", receipts, { code: "cursor-invalid" });
+        return result('stopped', receipts, { code: 'cursor-invalid' });
       continue;
     }
 
-    if (instruction.kind !== "call" || !instruction.args)
-      return result("stopped", receipts, { code: "cursor-invalid" });
+    if (instruction.kind !== 'call' || !instruction.args)
+      return result('stopped', receipts, { code: 'cursor-invalid' });
     const receiptCapacity = instruction.postcondition ? 2 : 1;
     const environmentCapacity = instruction.postcondition ? 1 : 0;
     if (
@@ -1273,10 +1276,10 @@ async function runAgentProcedureInterpreterV3Internal(
       environmentEntries.length + environmentCapacity >
         MAX_AGENT_PROCEDURE_CHECKPOINT_ENVIRONMENT_V3
     )
-      return result("stopped", receipts, { code: "checkpoint-capacity" });
+      return result('stopped', receipts, { code: 'checkpoint-capacity' });
     const role = roleForCall(instruction, frames);
     if (!role)
-      return result("stopped", receipts, { code: "target-unavailable" });
+      return result('stopped', receipts, { code: 'target-unavailable' });
     const before = currentRevision;
     let outcome: Awaited<ReturnType<typeof adapter.mutate>> = null;
     try {
@@ -1299,27 +1302,27 @@ async function runAgentProcedureInterpreterV3Internal(
       after !== before + 1
     ) {
       if (after === before)
-        return result("stopped", receipts, {
-          code: options.signal?.aborted ? "cancelled" : "execution-failed",
+        return result('stopped', receipts, {
+          code: options.signal?.aborted ? 'cancelled' : 'execution-failed',
         });
-      return result("attention-required", receipts, {
-        code: "commit-state-uncertain",
+      return result('attention-required', receipts, {
+        code: 'commit-state-uncertain',
       });
     }
     currentRevision = after;
     if (!advanceCurrentInstruction(frames))
-      return result("attention-required", receipts, {
-        code: "cursor-invalid-after-mutation",
+      return result('attention-required', receipts, {
+        code: 'cursor-invalid-after-mutation',
       });
     await append({
-      kind: "mutation",
+      kind: 'mutation',
       nodeId: instruction.id,
       revisionBefore: before,
       revisionAfter: after,
       priorReceiptDigest,
       targetRole: role,
       commandWitnessDigest: outcome.commandWitnessDigest,
-      invariantKind: "native-commit",
+      invariantKind: 'native-commit',
       invariantObservedDigest: outcome.invariantObservedDigest,
     });
     milestone += 1;
@@ -1346,7 +1349,7 @@ async function runAgentProcedureInterpreterV3Internal(
         ) ||
         adapter.revision() !== currentRevision
       ) {
-        postconditionCode = "postcondition-unavailable";
+        postconditionCode = 'postcondition-unavailable';
       } else {
         const retainedResult = frozen({
           digest: checked.digest,
@@ -1360,10 +1363,10 @@ async function runAgentProcedureInterpreterV3Internal(
           environment,
         );
         if (passed === null) {
-          postconditionCode = "postcondition-unavailable";
+          postconditionCode = 'postcondition-unavailable';
         } else {
           const assertion = await append({
-            kind: "assertion",
+            kind: 'assertion',
             nodeId: instruction.postcondition.id,
             revisionBefore: currentRevision,
             revisionAfter: currentRevision,
@@ -1373,11 +1376,11 @@ async function runAgentProcedureInterpreterV3Internal(
             conditionDigest: await conditionDigest(
               instruction.postcondition.assert,
             ),
-            outcome: passed ? "passed" : "failed",
+            outcome: passed ? 'passed' : 'failed',
           });
           environmentEntries.push(
             frozen({
-              kind: "postcondition" as const,
+              kind: 'postcondition' as const,
               nodeId: instruction.postcondition.id,
               bind: instruction.postcondition.bind,
               inspectionDigest: checked.digest,
@@ -1385,7 +1388,7 @@ async function runAgentProcedureInterpreterV3Internal(
               receiptDigest: assertion.resultDigest,
             }),
           );
-          if (!passed) postconditionCode = "postcondition-failed";
+          if (!passed) postconditionCode = 'postcondition-failed';
         }
       }
     }
@@ -1400,7 +1403,7 @@ async function runAgentProcedureInterpreterV3Internal(
       environmentEntries,
     );
     const authenticatedCheckpoint =
-      postconditionCode === "postcondition-unavailable"
+      postconditionCode === 'postcondition-unavailable'
         ? null
         : await validateAndReplayState(ir, checkpointState, {
             revision: currentRevision,
@@ -1408,12 +1411,12 @@ async function runAgentProcedureInterpreterV3Internal(
             allowInitial: false,
           });
     if (
-      postconditionCode !== "postcondition-unavailable" &&
+      postconditionCode !== 'postcondition-unavailable' &&
       !authenticatedCheckpoint
     )
-      return result("attention-required", receipts, {
+      return result('attention-required', receipts, {
         state: checkpointState,
-        code: "checkpoint-validation-failed-after-mutation",
+        code: 'checkpoint-validation-failed-after-mutation',
       });
     let persisted = false;
     try {
@@ -1422,13 +1425,13 @@ async function runAgentProcedureInterpreterV3Internal(
       persisted = false;
     }
     if (!persisted)
-      return result("attention-required", receipts, {
+      return result('attention-required', receipts, {
         state: checkpointState,
-        code: "checkpoint-failed-after-mutation",
+        code: 'checkpoint-failed-after-mutation',
       });
     lastPersistedMutationState = checkpointState;
-    if (postconditionCode === "postcondition-unavailable")
-      return result("attention-required", receipts, {
+    if (postconditionCode === 'postcondition-unavailable')
+      return result('attention-required', receipts, {
         state: checkpointState,
         code: postconditionCode,
       });
@@ -1436,24 +1439,24 @@ async function runAgentProcedureInterpreterV3Internal(
     // review boundary, never a pre-commit cancellation. Preserve the exact
     // checkpoint and recovery witness for the mounted workspace.
     if (options.signal?.aborted)
-      return result("review-required", receipts, {
+      return result('review-required', receipts, {
         state: checkpointState,
-        code: "cancelled-after-mutation",
+        code: 'cancelled-after-mutation',
       });
     if (postconditionCode)
-      return result("review-required", receipts, {
+      return result('review-required', receipts, {
         state: checkpointState,
         code: postconditionCode,
       });
     normalizeRuntimeFrames(frames);
     if (!currentBlock(frames)?.instructions[currentBlock(frames)!.index])
-      return result("review-required", receipts, {
+      return result('review-required', receipts, {
         state: checkpointState,
-        code: "final-review-required",
+        code: 'final-review-required',
       });
     if (!postconditionCode && mutationsSinceReview < maxMutationsBeforeReview)
       continue;
-    return result("review-required", receipts, {
+    return result('review-required', receipts, {
       state: checkpointState,
       ...(postconditionCode ? { code: postconditionCode } : {}),
     });
@@ -1474,8 +1477,8 @@ export async function runAgentProcedureInterpreterV3(
   try {
     return await runAgentProcedureInterpreterV3Internal(ir, adapter, options);
   } catch {
-    return result("attention-required", [], {
-      code: "interpreter-unavailable",
+    return result('attention-required', [], {
+      code: 'interpreter-unavailable',
     });
   }
 }

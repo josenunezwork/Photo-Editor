@@ -83,7 +83,6 @@ export function createAutomationIdbEnvelope(config: AutomationIdbEnvelopeConfig)
         return;
       }
       let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
       const finish = (): void => {
         settled = true;
         if (timeout !== undefined) clearTimeout(timeout);
@@ -110,7 +109,7 @@ export function createAutomationIdbEnvelope(config: AutomationIdbEnvelopeConfig)
         finish();
         reject(new Error(config.messages.blocked));
       };
-      timeout = setTimeout(() => {
+      const timeout: ReturnType<typeof setTimeout> = setTimeout(() => {
         if (settled) return;
         finish();
         reject(new Error(config.messages.timeout));

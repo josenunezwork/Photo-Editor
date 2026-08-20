@@ -1,6 +1,6 @@
-import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 
-import { statusMessage } from "./copy";
+import { statusMessage } from './copy';
 
 type AgentAuthorityProfileNoticeProps = Readonly<{
   authorityProfile: AgentAuthorityProfileId;
@@ -21,8 +21,8 @@ export function AgentAuthorityProfileNotice({
 }: AgentAuthorityProfileNoticeProps) {
   return (
     <>
-      {statusCode === "profile-changed-recapture-required" &&
-      authorityProfile !== "interactive-s" ? (
+      {statusCode === 'profile-changed-recapture-required' &&
+      authorityProfile !== 'interactive-s' ? (
         <p
           aria-live="polite"
           className="mt-3 rounded border border-border bg-panel p-3 text-[12px] leading-5 text-secondary"
@@ -32,7 +32,7 @@ export function AgentAuthorityProfileNotice({
           {statusMessage(statusCode)}
         </p>
       ) : null}
-      {authorityProfile === "project-l" ? (
+      {authorityProfile === 'project-l' ? (
         <p
           className="mt-3 rounded border border-border bg-panel p-3 text-[12px] leading-5 text-secondary"
           role="status"

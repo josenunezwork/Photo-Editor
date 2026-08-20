@@ -1,6 +1,6 @@
-import { Suspense, lazy, useState } from "react";
+import { Suspense, lazy, useState } from 'react';
 
-import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
 
 /**
  * Collapsed "Insights" entry point above the stored-run list.
@@ -14,7 +14,7 @@ import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHist
  * already loaded, reads no store, starts nothing, and grants no authority.
  */
 const AgentRunInsightsPanelLazy = lazy(() =>
-  import("./AgentRunInsightsPanel").then((module) => ({
+  import('./AgentRunInsightsPanel').then((module) => ({
     default: module.AgentRunInsightsPanel,
   })),
 );

@@ -1,6 +1,6 @@
-import type { ProposalStrengthVariantEntryV1 } from "@/app/proposalPreviewCoordinator";
-import { AgentProposalVariantContactSheet } from "../AgentCandidateContactSheet";
-import type { ProposalPlanRelation } from "./types";
+import type { ProposalStrengthVariantEntryV1 } from '@/app/proposalPreviewCoordinator';
+import { AgentProposalVariantContactSheet } from '../AgentCandidateContactSheet';
+import type { ProposalPlanRelation } from './types';
 
 /** The bounded raster one local preview branch produced, never committed. */
 export type ProposalPreviewImage = Readonly<{
@@ -90,7 +90,7 @@ export function ProposalPreviewControls({
               whole value+unit pair unbreakable; the sentence still wraps at
               its ordinary word boundaries.
             */}
-            Uncommitted preview:{" "}
+            Uncommitted preview:{' '}
             <span className="whitespace-nowrap">
               {image.width} × {image.height} px
             </span>

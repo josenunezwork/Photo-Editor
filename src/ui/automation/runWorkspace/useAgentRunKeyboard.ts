@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
 
 import {
   agentRunKeyTargetKind,
@@ -8,8 +8,8 @@ import {
   type AgentRunKeyPlatformV1,
   type AgentRunKeyStageV1,
   type AgentRunShortcutGroupV1,
-} from "@/lib/automation/agent/agentRunKeymap";
-import { shortcutPlatform } from "@/lib/keymap";
+} from '@/lib/automation/agent/agentRunKeymap';
+import { shortcutPlatform } from '@/lib/keymap';
 
 /**
  * The Agent Run surface's real keyboard handlers, one per bindable action.
@@ -115,25 +115,25 @@ export function useAgentRunKeyboard(
   const perform = useCallback(
     (action: AgentRunKeyActionV1) => {
       switch (action) {
-        case "approve-proposal":
+        case 'approve-proposal':
           handlers.onApproveProposal();
           return;
-        case "request-revision":
+        case 'request-revision':
           handlers.onRequestRevision();
           return;
-        case "stop-run":
+        case 'stop-run':
           handlers.onStopRun();
           return;
-        case "prepare-preview":
+        case 'prepare-preview':
           handlers.onPreparePreview();
           return;
-        case "open-feedback":
+        case 'open-feedback':
           handlers.onOpenFeedback();
           return;
-        case "open-shortcuts":
+        case 'open-shortcuts':
           setShortcutsOpen(true);
           return;
-        case "dismiss":
+        case 'dismiss':
           handlers.onDismissSheet();
           return;
       }
@@ -163,7 +163,7 @@ export function useAgentRunKeyboard(
           proposalPending: state.proposalPending,
           stage: state.stage,
           targetKind: agentRunKeyTargetKind(
-            typeof Element !== "undefined" && target instanceof Element
+            typeof Element !== 'undefined' && target instanceof Element
               ? target
               : null,
           ),

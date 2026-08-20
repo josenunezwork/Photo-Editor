@@ -24,7 +24,7 @@ export function AgentSaysBlock({
     <aside
       aria-label="Agent says"
       className={
-        "min-w-0 border-l-2 border-border pl-3" + (className ? " " + className : "")
+        'min-w-0 border-l-2 border-border pl-3' + (className ? ' ' + className : '')
       }
     >
       <p className="text-[11px] font-medium uppercase tracking-wide text-muted">

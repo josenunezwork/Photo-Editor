@@ -1,12 +1,12 @@
-import type { AgentJournalEntryV1 } from "@/lib/automation/agent/agentRunProtocol";
-import type { AgentRunRewindRehydrationV1 } from "@/lib/automation/agent/agentRunRewindLedger";
+import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentRunRewindRehydrationV1 } from '@/lib/automation/agent/agentRunRewindLedger';
 import {
   deriveAgentRunRollbackLedgerV1,
   type AgentRunRollbackDocumentFenceV1,
   type AgentRunRollbackInputV1,
   type AgentRunRollbackMutationV1,
-} from "@/lib/automation/agent/agentRunRollback";
-import type { AgentRunStage } from "./types";
+} from '@/lib/automation/agent/agentRunRollback';
+import type { AgentRunStage } from './types';
 
 /**
  * Workspace plumbing for the run rollback/rewind plan (IMP15 lane A, extended
@@ -52,7 +52,7 @@ export interface RunRollbackEpochSnapshot {
  * depth arithmetic reconstructed later would silently absorb history trims).
  */
 export interface RunRollbackWitnessedContext {
-  readonly origin: "witnessed";
+  readonly origin: 'witnessed';
   readonly runDocument: RunRollbackDocumentWitness;
   readonly fence: AgentRunRollbackDocumentFenceV1;
   readonly firstMutationActionId: string;
@@ -67,7 +67,7 @@ export interface RunRollbackWitnessedContext {
  * remounted workspace has no journal for.
  */
 export interface RunRollbackRehydratedContext {
-  readonly origin: "rehydrated";
+  readonly origin: 'rehydrated';
   readonly runDocument: RunRollbackDocumentWitness;
   readonly fence: AgentRunRollbackDocumentFenceV1;
   readonly firstMutationActionId: string;
@@ -91,7 +91,7 @@ export function rehydratedRunRollbackContext(
 ): RunRollbackRehydratedContext | null {
   if (!proof.ok) return null;
   return Object.freeze({
-    origin: "rehydrated" as const,
+    origin: 'rehydrated' as const,
     runDocument: document,
     fence: proof.run.fence,
     firstMutationActionId: proof.run.firstMutationActionId,
@@ -153,7 +153,7 @@ export function nextRunRollbackContext(
     if (ledger.length !== 1) return null;
     if (view.runDocument !== document) return null;
     return Object.freeze({
-      origin: "witnessed" as const,
+      origin: 'witnessed' as const,
       runDocument: document,
       fence: capturedFence(),
       firstMutationActionId: first.actionId,
@@ -164,7 +164,7 @@ export function nextRunRollbackContext(
   if (prior.lastMutationActionId !== last.actionId) {
     if (view.runDocument !== document) return prior;
     return Object.freeze({
-      origin: "witnessed" as const,
+      origin: 'witnessed' as const,
       runDocument: document,
       fence: capturedFence(),
       firstMutationActionId: prior.firstMutationActionId,
@@ -175,7 +175,7 @@ export function nextRunRollbackContext(
   if (prior.runDocument !== document) return prior;
   if (prior.fence.epoch === snapshot.epoch) return prior;
   return Object.freeze({
-    origin: "witnessed" as const,
+    origin: 'witnessed' as const,
     runDocument: prior.runDocument,
     fence: capturedFence(),
     firstMutationActionId: prior.firstMutationActionId,
@@ -203,8 +203,8 @@ export function runRollbackPlanStage(
   context: RunRollbackWorkspaceContext | null,
   stage: AgentRunStage,
 ): AgentRunStage {
-  if (context?.origin !== "rehydrated") return stage;
-  return stage === "idle" ? "stopped" : stage;
+  if (context?.origin !== 'rehydrated') return stage;
+  return stage === 'idle' ? 'stopped' : stage;
 }
 
 export interface RunRollbackPlanView {
@@ -257,7 +257,7 @@ export function buildRunRollbackPlanInput(
         : 0;
   return Object.freeze({
     ledger:
-      context?.origin === "rehydrated"
+      context?.origin === 'rehydrated'
         ? context.ledger
         : deriveAgentRunRollbackLedgerV1(view.journal),
     run: context
@@ -269,7 +269,7 @@ export function buildRunRollbackPlanInput(
       : null,
     current: Object.freeze({
       fence: Object.freeze({
-        documentId: document?.id ?? "",
+        documentId: document?.id ?? '',
         epoch,
         generation,
       }),

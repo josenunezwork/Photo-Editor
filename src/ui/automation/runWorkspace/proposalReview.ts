@@ -2,22 +2,22 @@ import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
   type AgentConversationStepV1,
-} from "@/lib/automation/agent/agentConversation";
+} from '@/lib/automation/agent/agentConversation';
 import {
   proposalConsumesMutationV1,
   type AgentProposalV1,
-} from "@/lib/automation/agent/agentRunProtocol";
-import type { ProposalPreviewableRequestV1 } from "@/app/proposalPreviewCoordinator";
-import type { Document as EditorDocument } from "@/model/Document";
-import type { AgentDiffViewerParameterDelta } from "../AgentDiffViewer";
+} from '@/lib/automation/agent/agentRunProtocol';
+import type { ProposalPreviewableRequestV1 } from '@/app/proposalPreviewCoordinator';
+import type { Document as EditorDocument } from '@/model/Document';
+import type { AgentDiffViewerParameterDelta } from '../AgentDiffViewer';
 import {
   PROPOSAL_TARGETING_KEYS,
   agentProposalParameterLabel,
   agentProposalScalarValue,
   humanizeAgentCode as humanize,
-} from "../agentProposalHumanization";
+} from '../agentProposalHumanization';
 
-import type { ProposalReviewDetails } from "./types";
+import type { ProposalReviewDetails } from './types';
 
 /**
  * Provider proposals are parsed into bounded, own-data structures. Read their
@@ -27,58 +27,58 @@ import type { ProposalReviewDetails } from "./types";
  */
 export function reviewedOwnDataValue(record: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
-  return descriptor && descriptor.enumerable && "value" in descriptor
+  return descriptor && descriptor.enumerable && 'value' in descriptor
     ? descriptor.value
     : undefined;
 }
 
 export function reviewedArrayLength(value: readonly unknown[]): number {
-  const descriptor = Object.getOwnPropertyDescriptor(value, "length");
+  const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
   return descriptor &&
-    "value" in descriptor &&
-    typeof descriptor.value === "number"
+    'value' in descriptor &&
+    typeof descriptor.value === 'number'
     ? Math.min(descriptor.value, 32)
     : 0;
 }
 
 export function reviewedValue(value: unknown): string {
-  if (value === null) return "none";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean")
+  if (value === null) return 'none';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean')
     return String(value);
   if (Array.isArray(value)) {
-    let rendered = "";
+    let rendered = '';
     const length = reviewedArrayLength(value);
     for (let index = 0; index < length; index += 1) {
-      if (index > 0) rendered += ", ";
+      if (index > 0) rendered += ', ';
       rendered += reviewedValue(reviewedOwnDataValue(value, String(index)));
     }
     return `[${rendered}]`;
   }
-  if (value && typeof value === "object") {
+  if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
     return `{ ${Object.keys(record)
       .sort()
       .map(
         (key) => `${key}: ${reviewedValue(reviewedOwnDataValue(record, key))}`,
       )
-      .join(", ")} }`;
+      .join(', ')} }`;
   }
-  return "unavailable";
+  return 'unavailable';
 }
 
 export function reviewedArgumentValue(key: string, value: unknown): string {
   if (
     value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean'
   )
     return agentProposalScalarValue(key, value);
   if (
-    key === "params" &&
+    key === 'params' &&
     value &&
-    typeof value === "object" &&
+    typeof value === 'object' &&
     !Array.isArray(value)
   ) {
     return Object.keys(value as Record<string, unknown>)
@@ -87,20 +87,20 @@ export function reviewedArgumentValue(key: string, value: unknown): string {
         (parameter) =>
           `${humanize(parameter)}: ${reviewedValue(reviewedOwnDataValue(value, parameter))}`,
       )
-      .join("; ");
+      .join('; ');
   }
-  if (key === "steps" && Array.isArray(value)) {
-    let rendered = "";
+  if (key === 'steps' && Array.isArray(value)) {
+    let rendered = '';
     const length = reviewedArrayLength(value);
     for (let index = 0; index < length; index += 1) {
       const step = reviewedOwnDataValue(value, String(index));
       const action =
         step &&
-        typeof step === "object" &&
-        typeof reviewedOwnDataValue(step, "action") === "string"
-          ? humanize(reviewedOwnDataValue(step, "action") as string)
-          : "validated action";
-      if (index > 0) rendered += "; ";
+        typeof step === 'object' &&
+        typeof reviewedOwnDataValue(step, 'action') === 'string'
+          ? humanize(reviewedOwnDataValue(step, 'action') as string)
+          : 'validated action';
+      if (index > 0) rendered += '; ';
       rendered += `Step ${index + 1}: ${action}`;
     }
     return rendered;
@@ -112,55 +112,55 @@ export function proposalReviewDetails(
   proposal: AgentProposalV1,
   document: EditorDocument | null,
 ): ProposalReviewDetails | null {
-  if (proposal.kind !== "tool-call" || !proposalConsumesMutationV1(proposal))
+  if (proposal.kind !== 'tool-call' || !proposalConsumesMutationV1(proposal))
     return null;
   const args = proposal.args;
-  const layer = typeof args.layer === "string" ? args.layer : null;
+  const layer = typeof args.layer === 'string' ? args.layer : null;
   const layerOrdinal = layer && /^layer-([1-9][0-9]{0,2})$/.exec(layer);
   const targetLayer =
     layerOrdinal && document
       ? document.layers[Number(layerOrdinal[1]) - 1]
       : null;
   const target = targetLayer
-    ? `${document?.activeLayerId === targetLayer.id ? "Active layer" : `Layer ${layerOrdinal?.[1]}`} “${targetLayer.name}”`
+    ? `${document?.activeLayerId === targetLayer.id ? 'Active layer' : `Layer ${layerOrdinal?.[1]}`} “${targetLayer.name}”`
     : layer
-      ? `Observed layer ${layerOrdinal?.[1] ?? ""}`.trim()
-      : args.target === "layer"
-        ? "Active layer"
-        : proposal.tool === "gimpshop.manage_selection"
-          ? "Document selection"
-          : proposal.tool === "gimpshop.resize_canvas"
-            ? "Document canvas"
-            : proposal.tool === "gimpshop.add_text_layer"
-              ? "Document layer stack"
-              : "Current document";
+      ? `Observed layer ${layerOrdinal?.[1] ?? ''}`.trim()
+      : args.target === 'layer'
+        ? 'Active layer'
+        : proposal.tool === 'gimpshop.manage_selection'
+          ? 'Document selection'
+          : proposal.tool === 'gimpshop.resize_canvas'
+            ? 'Document canvas'
+            : proposal.tool === 'gimpshop.add_text_layer'
+              ? 'Document layer stack'
+              : 'Current document';
   const operationRaw =
-    typeof args.action === "string"
+    typeof args.action === 'string'
       ? args.action
-      : typeof args.operation === "string"
+      : typeof args.operation === 'string'
         ? args.operation
-        : typeof args.op === "string"
+        : typeof args.op === 'string'
           ? args.op
-          : proposal.tool === "gimpshop.apply_recipe"
-            ? "apply validated recipe"
-            : proposal.tool === "gimpshop.revert_last_agent_change"
-              ? "revert last Agent Run edit"
+          : proposal.tool === 'gimpshop.apply_recipe'
+            ? 'apply validated recipe'
+            : proposal.tool === 'gimpshop.revert_last_agent_change'
+              ? 'revert last Agent Run edit'
               : humanize(proposal.tool);
   const titleByTool: Partial<
-    Record<Extract<AgentProposalV1, { kind: "tool-call" }>["tool"], string>
+    Record<Extract<AgentProposalV1, { kind: 'tool-call' }>['tool'], string>
   > = {
-    "gimpshop.set_layer_properties": "Change Layer Properties",
-    "gimpshop.add_adjustment": "Add Non-destructive Adjustment",
-    "gimpshop.transform_layer": "Transform Active Layer",
-    "gimpshop.transform_raster_layer": "Flip Active Raster Layer",
-    "gimpshop.resize_canvas": "Resize Canvas",
-    "gimpshop.apply_portable_look": "Apply Portable Look",
-    "gimpshop.add_text_layer": "Add Text Layer",
-    "gimpshop.manage_effect": "Manage Non-destructive Effect",
-    "gimpshop.manage_selection": "Change Selection",
-    "gimpshop.manage_layer_stack": "Change Layer Stack",
-    "gimpshop.apply_recipe": "Apply Closed Recipe",
-    "gimpshop.revert_last_agent_change": "Revert Last Agent Run Edit",
+    'gimpshop.set_layer_properties': 'Change Layer Properties',
+    'gimpshop.add_adjustment': 'Add Non-destructive Adjustment',
+    'gimpshop.transform_layer': 'Transform Active Layer',
+    'gimpshop.transform_raster_layer': 'Flip Active Raster Layer',
+    'gimpshop.resize_canvas': 'Resize Canvas',
+    'gimpshop.apply_portable_look': 'Apply Portable Look',
+    'gimpshop.add_text_layer': 'Add Text Layer',
+    'gimpshop.manage_effect': 'Manage Non-destructive Effect',
+    'gimpshop.manage_selection': 'Change Selection',
+    'gimpshop.manage_layer_stack': 'Change Layer Stack',
+    'gimpshop.apply_recipe': 'Apply Closed Recipe',
+    'gimpshop.revert_last_agent_change': 'Revert Last Agent Run Edit',
   };
   const values = Object.keys(args)
     .sort()
@@ -172,7 +172,7 @@ export function proposalReviewDetails(
       }),
     );
   return Object.freeze({
-    title: titleByTool[proposal.tool] ?? "Apply Reviewed Local Edit",
+    title: titleByTool[proposal.tool] ?? 'Apply Reviewed Local Edit',
     target,
     operation: humanize(operationRaw),
     values: Object.freeze(values),
@@ -188,15 +188,15 @@ export function proposalReviewDetails(
 export function proposalParameterDeltas(
   proposal: AgentProposalV1,
 ): readonly AgentDiffViewerParameterDelta[] {
-  if (proposal.kind !== "tool-call") return Object.freeze([]);
+  if (proposal.kind !== 'tool-call') return Object.freeze([]);
   const args = proposal.args;
   const deltas: AgentDiffViewerParameterDelta[] = [];
   const pushScalar = (parameter: string, value: unknown) => {
     if (
       value === null ||
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean'
     )
       deltas.push(Object.freeze({ parameter, afterValue: value }));
   };
@@ -204,9 +204,9 @@ export function proposalParameterDeltas(
     if (PROPOSAL_TARGETING_KEYS.has(key)) continue;
     const value = reviewedOwnDataValue(args, key);
     if (
-      key === "params" &&
+      key === 'params' &&
       value &&
-      typeof value === "object" &&
+      typeof value === 'object' &&
       !Array.isArray(value)
     ) {
       for (const parameter of Object.keys(
@@ -229,29 +229,29 @@ export function proposalPreviewableRequest(
   proposal: AgentProposalV1,
   document: EditorDocument,
 ): ProposalPreviewableRequestV1 | null {
-  if (proposal.kind !== "tool-call") return null;
+  if (proposal.kind !== 'tool-call') return null;
   const revision = document.revision;
   const layer =
-    typeof proposal.args.layer === "string" ? proposal.args.layer : "";
-  if (proposal.tool === "gimpshop.manage_effect")
+    typeof proposal.args.layer === 'string' ? proposal.args.layer : '';
+  if (proposal.tool === 'gimpshop.manage_effect')
     return Object.freeze({
-      family: "manage-effect" as const,
+      family: 'manage-effect' as const,
       documentBinding: { documentId: document.id, revision },
       layerBinding: { documentId: document.id, handle: layer, revision },
       proposal: proposal.args,
     });
-  if (proposal.tool === "gimpshop.add_adjustment")
+  if (proposal.tool === 'gimpshop.add_adjustment')
     return Object.freeze({
-      family: "add-adjustment" as const,
+      family: 'add-adjustment' as const,
       documentBinding: { documentId: document.id, revision },
       layerBinding: layer
         ? { documentId: document.id, handle: layer, revision }
         : null,
       proposal: proposal.args,
     });
-  if (proposal.tool === "gimpshop.set_layer_properties")
+  if (proposal.tool === 'gimpshop.set_layer_properties')
     return Object.freeze({
-      family: "set-layer-properties" as const,
+      family: 'set-layer-properties' as const,
       layerBinding: { documentId: document.id, handle: layer, revision },
       proposal: proposal.args,
     });
@@ -261,55 +261,55 @@ export function proposalPreviewableRequest(
 export function proposalConversationStep(
   proposal: AgentProposalV1,
 ): AgentConversationStepV1 {
-  if (proposal.kind === "local-region-review")
+  if (proposal.kind === 'local-region-review')
     return {
-      kind: "local-region-review",
-      predictedEffect: "open-local-region-review",
-      reviewReason: "human-region-choice-required",
+      kind: 'local-region-review',
+      predictedEffect: 'open-local-region-review',
+      reviewReason: 'human-region-choice-required',
     };
-  if (proposal.kind !== "tool-call")
+  if (proposal.kind !== 'tool-call')
     return {
-      kind: "inspect",
-      predictedEffect: "inspect-current-document",
-      reviewReason: "no-document-change",
+      kind: 'inspect',
+      predictedEffect: 'inspect-current-document',
+      reviewReason: 'no-document-change',
     };
   if (
-    proposal.tool === "gimpshop.manage_effect" ||
-    proposal.tool === "gimpshop.apply_recipe"
+    proposal.tool === 'gimpshop.manage_effect' ||
+    proposal.tool === 'gimpshop.apply_recipe'
   )
     return {
-      kind: "effect",
-      predictedEffect: "add-or-change-effect",
-      reviewReason: "one-reversible-local-edit",
+      kind: 'effect',
+      predictedEffect: 'add-or-change-effect',
+      reviewReason: 'one-reversible-local-edit',
     };
-  if (proposal.tool === "gimpshop.transform_raster_layer")
+  if (proposal.tool === 'gimpshop.transform_raster_layer')
     return {
-      kind: "transform",
-      predictedEffect: "transform-active-layer",
-      reviewReason: "one-reversible-local-edit",
+      kind: 'transform',
+      predictedEffect: 'transform-active-layer',
+      reviewReason: 'one-reversible-local-edit',
     };
-  if (proposal.tool === "gimpshop.manage_selection")
+  if (proposal.tool === 'gimpshop.manage_selection')
     return {
-      kind: "selection",
-      predictedEffect: "change-selection",
-      reviewReason: "one-reversible-local-edit",
+      kind: 'selection',
+      predictedEffect: 'change-selection',
+      reviewReason: 'one-reversible-local-edit',
     };
-  if (proposal.tool === "gimpshop.manage_layer_stack")
+  if (proposal.tool === 'gimpshop.manage_layer_stack')
     return {
-      kind: "layer-stack",
-      predictedEffect: "change-layer-order",
-      reviewReason: "one-reversible-local-edit",
+      kind: 'layer-stack',
+      predictedEffect: 'change-layer-order',
+      reviewReason: 'one-reversible-local-edit',
     };
   return proposalConsumesMutationV1(proposal)
     ? {
-        kind: "adjust",
-        predictedEffect: "change-active-layer",
-        reviewReason: "one-reversible-local-edit",
+        kind: 'adjust',
+        predictedEffect: 'change-active-layer',
+        reviewReason: 'one-reversible-local-edit',
       }
     : {
-        kind: "inspect",
-        predictedEffect: "inspect-current-document",
-        reviewReason: "no-document-change",
+        kind: 'inspect',
+        predictedEffect: 'inspect-current-document',
+        reviewReason: 'no-document-change',
       };
 }
 
@@ -322,7 +322,7 @@ export function proposalConversation(
     version: AGENT_CONVERSATION_VERSION,
     goal: goal.slice(0, 800),
     state: {
-      phase: "proposal-review",
+      phase: 'proposal-review',
       hydrated: false,
       actions: {
         approve: true,
@@ -336,7 +336,7 @@ export function proposalConversation(
     },
     proposal: [proposalConversationStep(proposal)],
     milestone: null,
-    receipt: { status: "pending", mutationCount: 0, undoAvailable: false },
+    receipt: { status: 'pending', mutationCount: 0, undoAvailable: false },
     capabilityGap: null,
     lintHints: [],
     agentIntent,

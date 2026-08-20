@@ -83,7 +83,6 @@ describe('external AI treatment approval artifact', () => {
 
   it('fails closed for extra keys, unsafe text, accessor, toJSON, prototype, and oversized input', async () => {
     const serialized = await serializeAiTreatmentRunApproval(await approval());
-    const parsed = JSON.parse(serialized) as Record<string, unknown>;
     for (const mutate of [
       (value: Record<string, unknown>) => { value.extra = true; },
       (value: Record<string, unknown>) => { value.createdAt = '2026-07-28T12:01:00.000Z\u202e'; },

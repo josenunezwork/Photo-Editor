@@ -5,11 +5,11 @@
  * analysis derivatives. It is never part of the editor's WebGL compositor.
  * The model receives opaque cell tokens, not Library document identities.
  */
-import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
-import { snapshotPlainData } from "../core/planningGoalSafety";
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { snapshotPlainData } from '../core/planningGoalSafety';
 
 export const PROJECT_VISUAL_ANALYSIS_BUNDLE_KIND =
-  "project-visual-analysis-bundle";
+  'project-visual-analysis-bundle';
 export const PROJECT_VISUAL_ANALYSIS_BUNDLE_VERSION = 1 as const;
 export const PROJECT_VISUAL_ANALYSIS_MAX_SHEETS = 2;
 export const PROJECT_VISUAL_ANALYSIS_MAX_CANDIDATES = 72;
@@ -66,7 +66,7 @@ export interface ProjectVisualAnalysisBundle {
 
 export interface ProjectVisualAnalysisProviderMetadata {
   readonly detailTokens: readonly string[];
-  readonly kind: "project-visual-analysis-v1";
+  readonly kind: 'project-visual-analysis-v1';
   readonly sheetTokens: readonly (readonly string[])[];
   readonly transferableCoordinates: false;
 }
@@ -78,8 +78,8 @@ export interface ProjectVisualAnalysisParseResult {
 
 export interface ProjectVisualAnalysisRenderOptions {
   readonly detailTokens?: readonly string[];
-  readonly documentRef?: Pick<Document, "createElement">;
-  readonly mimeType?: "image/jpeg" | "image/png" | "image/webp";
+  readonly documentRef?: Pick<Document, 'createElement'>;
+  readonly mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
   readonly quality?: number;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
@@ -95,7 +95,7 @@ function encodedBytes(value: string): number {
 }
 
 function strictRecord(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
     return null;
   const prototype = Object.getPrototypeOf(value);
   if (
@@ -106,7 +106,7 @@ function strictRecord(value: unknown): Record<string, unknown> | null {
   const descriptors = Object.getOwnPropertyDescriptors(value);
   if (
     !Object.values(descriptors).every(
-      (descriptor) => descriptor.enumerable && "value" in descriptor,
+      (descriptor) => descriptor.enumerable && 'value' in descriptor,
     )
   )
     return null;
@@ -125,7 +125,7 @@ function exactKeys(
 
 function own(record: Record<string, unknown>, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
-  return descriptor && "value" in descriptor ? descriptor.value : undefined;
+  return descriptor && 'value' in descriptor ? descriptor.value : undefined;
 }
 
 function frozen<T extends object>(value: T): Readonly<T> {
@@ -137,7 +137,7 @@ function freezeArray<T>(entries: readonly T[]): readonly T[] {
 }
 
 function columnLabel(column: number): string {
-  return String.fromCharCode("A".charCodeAt(0) + column);
+  return String.fromCharCode('A'.charCodeAt(0) + column);
 }
 
 /** Maps sample order to the only coordinate namespace a provider can reference. */
@@ -162,11 +162,11 @@ function localTarget(
   // LibraryDocumentRef carries additional local fields (source, title,
   // revisions). Deliberately inspect only own data properties needed for this
   // derivative and never copy the rest into the analysis model.
-  if (!record || !OWN.call(record, "id") || !OWN.call(record, "thumbnail"))
+  if (!record || !OWN.call(record, 'id') || !OWN.call(record, 'thumbnail'))
     return null;
-  const id = own(record, "id");
-  const thumbnail = own(record, "thumbnail");
-  if (typeof id !== "string" || id.length === 0 || id.length > 256) return null;
+  const id = own(record, 'id');
+  const thumbnail = own(record, 'thumbnail');
+  if (typeof id !== 'string' || id.length === 0 || id.length > 256) return null;
   // A selected reference without a local preview is not a visual candidate,
   // but it is not malformed selection provenance either.
   return {
@@ -186,7 +186,7 @@ export function createProjectVisualAnalysisSelection(input: {
 }): ProjectVisualAnalysisSelection | null {
   if (
     !input ||
-    typeof input.representativeDocumentRefId !== "string" ||
+    typeof input.representativeDocumentRefId !== 'string' ||
     !Array.isArray(input.selectedTargets)
   )
     return null;
@@ -233,7 +233,7 @@ export function createProjectVisualAnalysisSelection(input: {
 
 function validImageDataUrl(value: unknown, maximum: number): value is string {
   return (
-    typeof value === "string" &&
+    typeof value === 'string' &&
     IMAGE_DATA_URL.test(value) &&
     encodedBytes(value) <= maximum
   );
@@ -254,44 +254,44 @@ function parseBundle(
   const snapshot = snapshotPlainData(value);
   const input = snapshot.ok ? strictRecord(snapshot.value) : null;
   const errors: string[] = [];
-  if (!input || !exactKeys(input, ["details", "kind", "sheets", "version"]))
+  if (!input || !exactKeys(input, ['details', 'kind', 'sheets', 'version']))
     return {
       bundle: null,
       errors: [
-        "Project visual analysis bundle must be a plain exact data object.",
+        'Project visual analysis bundle must be a plain exact data object.',
       ],
     };
   if (
-    own(input, "kind") !== PROJECT_VISUAL_ANALYSIS_BUNDLE_KIND ||
-    own(input, "version") !== PROJECT_VISUAL_ANALYSIS_BUNDLE_VERSION
+    own(input, 'kind') !== PROJECT_VISUAL_ANALYSIS_BUNDLE_KIND ||
+    own(input, 'version') !== PROJECT_VISUAL_ANALYSIS_BUNDLE_VERSION
   )
-    errors.push("Project visual analysis bundle version is not supported.");
-  const rawSheets = own(input, "sheets");
-  const rawDetails = own(input, "details");
+    errors.push('Project visual analysis bundle version is not supported.');
+  const rawSheets = own(input, 'sheets');
+  const rawDetails = own(input, 'details');
   if (
     !Array.isArray(rawSheets) ||
     rawSheets.length < 1 ||
     rawSheets.length > PROJECT_VISUAL_ANALYSIS_MAX_SHEETS
   )
     errors.push(
-      "Project visual analysis bundle must contain one or two sheets.",
+      'Project visual analysis bundle must contain one or two sheets.',
     );
   if (
     !Array.isArray(rawDetails) ||
     rawDetails.length > PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_REVEALS
   )
     errors.push(
-      "Project visual analysis bundle contains too many detail reveals.",
+      'Project visual analysis bundle contains too many detail reveals.',
     );
   const sheets: ProjectVisualAnalysisSheet[] = [];
   if (Array.isArray(rawSheets))
     rawSheets.forEach((value, sheetIndex) => {
       const sheet = strictRecord(value);
-      const imageDataUrl = sheet && own(sheet, "imageDataUrl");
-      const tokens = sheet && own(sheet, "tokens");
+      const imageDataUrl = sheet && own(sheet, 'imageDataUrl');
+      const tokens = sheet && own(sheet, 'tokens');
       if (
         !sheet ||
-        !exactKeys(sheet, ["imageDataUrl", "tokens"]) ||
+        !exactKeys(sheet, ['imageDataUrl', 'tokens']) ||
         !validImageDataUrl(
           imageDataUrl,
           PROJECT_VISUAL_ANALYSIS_MAX_SHEET_ENCODED_BYTES,
@@ -299,7 +299,7 @@ function parseBundle(
         !Array.isArray(tokens) ||
         tokens.length < 1 ||
         tokens.length > PROJECT_VISUAL_ANALYSIS_SHEET_CAPACITY ||
-        tokens.some((token) => typeof token !== "string")
+        tokens.some((token) => typeof token !== 'string')
       ) {
         errors.push(`sheets[${sheetIndex}] is invalid.`);
         return;
@@ -323,11 +323,11 @@ function parseBundle(
     sheets[0]?.tokens.length !== PROJECT_VISUAL_ANALYSIS_SHEET_CAPACITY
   )
     errors.push(
-      "A second project visual analysis sheet requires a complete first sheet.",
+      'A second project visual analysis sheet requires a complete first sheet.',
     );
   if (!sheetNamespaceValid)
     errors.push(
-      "Project visual analysis sheet tokens must belong to their painted sheet namespace.",
+      'Project visual analysis sheet tokens must belong to their painted sheet namespace.',
     );
   const expected = expectedTokens
     ? [...expectedTokens]
@@ -338,22 +338,22 @@ function parseBundle(
     tokens.some((token, index) => token !== expected[index])
   )
     errors.push(
-      "Project visual analysis sheet tokens must be the exact contiguous opaque sample sequence.",
+      'Project visual analysis sheet tokens must be the exact contiguous opaque sample sequence.',
     );
   const details: ProjectVisualAnalysisDetail[] = [];
   if (Array.isArray(rawDetails))
     rawDetails.forEach((value, detailIndex) => {
       const detail = strictRecord(value);
-      const imageDataUrl = detail && own(detail, "imageDataUrl");
-      const token = detail && own(detail, "token");
+      const imageDataUrl = detail && own(detail, 'imageDataUrl');
+      const token = detail && own(detail, 'token');
       if (
         !detail ||
-        !exactKeys(detail, ["imageDataUrl", "token"]) ||
+        !exactKeys(detail, ['imageDataUrl', 'token']) ||
         !validImageDataUrl(
           imageDataUrl,
           PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_ENCODED_BYTES,
         ) ||
-        typeof token !== "string" ||
+        typeof token !== 'string' ||
         !tokens.includes(token)
       ) {
         errors.push(`details[${detailIndex}] is invalid.`);
@@ -365,14 +365,14 @@ function parseBundle(
     new Set(tokens).size !== tokens.length ||
     new Set(details.map((detail) => detail.token)).size !== details.length
   )
-    errors.push("Project visual analysis tokens must not repeat.");
+    errors.push('Project visual analysis tokens must not repeat.');
   const total = [
     ...sheets.map((sheet) => encodedBytes(sheet.imageDataUrl)),
     ...details.map((detail) => encodedBytes(detail.imageDataUrl)),
   ].reduce((sum, bytes) => sum + bytes, 0);
   if (total > PROJECT_VISUAL_ANALYSIS_MAX_ENCODED_BYTES)
     errors.push(
-      "Project visual analysis encoded image material exceeds the request budget.",
+      'Project visual analysis encoded image material exceeds the request budget.',
     );
   return errors.length
     ? { bundle: null, errors: freezeArray(errors) }
@@ -400,7 +400,7 @@ export function createProjectVisualAnalysisBundle(
   options: { readonly expectedTokens?: readonly string[] } = {},
 ): ProjectVisualAnalysisBundle {
   const parsed = parseBundle(input, options.expectedTokens);
-  if (!parsed.bundle) throw new Error(parsed.errors.join(" "));
+  if (!parsed.bundle) throw new Error(parsed.errors.join(' '));
   return parsed.bundle;
 }
 
@@ -411,7 +411,7 @@ export function projectVisualAnalysisProviderMetadata(
   const parsed = createProjectVisualAnalysisBundle(bundle);
   return frozen({
     detailTokens: freezeArray(parsed.details.map((detail) => detail.token)),
-    kind: "project-visual-analysis-v1",
+    kind: 'project-visual-analysis-v1',
     sheetTokens: freezeArray(
       parsed.sheets.map((sheet) => freezeArray(sheet.tokens)),
     ),
@@ -420,18 +420,22 @@ export function projectVisualAnalysisProviderMetadata(
 }
 
 function imageFromDataUrl(
-  documentRef: Pick<Document, "createElement">,
+  documentRef: Pick<Document, 'createElement'>,
   dataUrl: string,
   signal: AbortSignal | undefined,
   deadline: number,
 ): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const image = documentRef.createElement("img") as HTMLImageElement;
+    const image = documentRef.createElement('img') as HTMLImageElement;
     let settled = false;
+    // The rule sees one write and stops there. That write is on the non-aborted path only, and
+    // `clean()` below reads `timer` on the early abort/expired path that returns before the write
+    // ever runs -- so hoisting the declaration down to the write would put that read in the TDZ.
+    // eslint-disable-next-line prefer-const -- one write, but only on one path; see the note above.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const clean = () => {
       if (timer !== undefined) clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
+      signal?.removeEventListener('abort', onAbort);
       image.onload = null;
       image.onerror = null;
     };
@@ -443,7 +447,7 @@ function imageFromDataUrl(
     };
     const onAbort = () =>
       settle(() =>
-        reject(new Error("Local project thumbnail decode was aborted.")),
+        reject(new Error('Local project thumbnail decode was aborted.')),
       );
     const remaining = deadline - Date.now();
     if (signal?.aborted || remaining <= 0) {
@@ -453,13 +457,13 @@ function imageFromDataUrl(
     image.onload = () => settle(() => resolve(image));
     image.onerror = () =>
       settle(() =>
-        reject(new Error("Could not decode a local project thumbnail.")),
+        reject(new Error('Could not decode a local project thumbnail.')),
       );
-    signal?.addEventListener("abort", onAbort, { once: true });
+    signal?.addEventListener('abort', onAbort, { once: true });
     timer = setTimeout(
       () =>
         settle(() =>
-          reject(new Error("Local project thumbnail decode timed out.")),
+          reject(new Error('Local project thumbnail decode timed out.')),
         ),
       remaining,
     );
@@ -496,7 +500,7 @@ function drawContained(
 
 function encodeCanvas(
   canvas: HTMLCanvasElement,
-  mimeType: NonNullable<ProjectVisualAnalysisRenderOptions["mimeType"]>,
+  mimeType: NonNullable<ProjectVisualAnalysisRenderOptions['mimeType']>,
   quality: number | undefined,
   maximum: number,
 ): string | null {
@@ -526,7 +530,7 @@ export async function renderProjectVisualAnalysisBundle(
 ): Promise<ProjectVisualAnalysisBundle | null> {
   const documentRef =
     options.documentRef ??
-    (typeof document === "undefined" ? undefined : document);
+    (typeof document === 'undefined' ? undefined : document);
   const timeoutMs =
     options.timeoutMs ?? PROJECT_VISUAL_ANALYSIS_RENDER_TIMEOUT_MS;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) return null;
@@ -562,7 +566,7 @@ export async function renderProjectVisualAnalysisBundle(
       options.quality > 1)
   )
     return null;
-  const mimeType = options.mimeType ?? "image/jpeg";
+  const mimeType = options.mimeType ?? 'image/jpeg';
   const quality = options.quality ?? PROJECT_VISUAL_ANALYSIS_DEFAULT_QUALITY;
   const images: HTMLImageElement[] = [];
   let decodedPixels = 0;
@@ -601,10 +605,10 @@ export async function renderProjectVisualAnalysisBundle(
       start += PROJECT_VISUAL_ANALYSIS_SHEET_CAPACITY
     ) {
       if (renderExpired(options, deadline)) return null;
-      const canvas = documentRef.createElement("canvas") as HTMLCanvasElement;
+      const canvas = documentRef.createElement('canvas') as HTMLCanvasElement;
       canvas.width = PROJECT_VISUAL_ANALYSIS_MAX_DIMENSION;
       canvas.height = PROJECT_VISUAL_ANALYSIS_MAX_DIMENSION;
-      const context = canvas.getContext("2d");
+      const context = canvas.getContext('2d');
       if (!context) return null;
       const samples = selection.samples.slice(
         start,
@@ -616,10 +620,10 @@ export async function renderProjectVisualAnalysisBundle(
       const cellHeight =
         PROJECT_VISUAL_ANALYSIS_MAX_DIMENSION /
         PROJECT_VISUAL_ANALYSIS_SHEET_ROWS;
-      context.fillStyle = "#121316";
+      context.fillStyle = '#121316';
       context.fillRect(0, 0, canvas.width, canvas.height);
-      context.font = "600 24px system-ui, sans-serif";
-      context.textBaseline = "top";
+      context.font = '600 24px system-ui, sans-serif';
+      context.textBaseline = 'top';
       for (let offset = 0; offset < samples.length; offset += 1) {
         if (renderExpired(options, deadline)) return null;
         const sample = samples[offset]!;
@@ -635,9 +639,9 @@ export async function renderProjectVisualAnalysisBundle(
           Math.floor(cellWidth - 4),
           Math.floor(cellHeight - 4),
         );
-        context.fillStyle = "rgba(5, 8, 14, .8)";
+        context.fillStyle = 'rgba(5, 8, 14, .8)';
         context.fillRect(x + 5, y + 5, 80, 32);
-        context.fillStyle = "#ffffff";
+        context.fillStyle = '#ffffff';
         context.fillText(sample.token, x + 10, y + 8);
       }
       if (renderExpired(options, deadline)) return null;
@@ -657,12 +661,12 @@ export async function renderProjectVisualAnalysisBundle(
     for (const token of requestedDetails) {
       if (renderExpired(options, deadline)) return null;
       const sampleIndex = expectedTokens.indexOf(token);
-      const canvas = documentRef.createElement("canvas") as HTMLCanvasElement;
+      const canvas = documentRef.createElement('canvas') as HTMLCanvasElement;
       canvas.width = PROJECT_VISUAL_ANALYSIS_DETAIL_DIMENSION;
       canvas.height = PROJECT_VISUAL_ANALYSIS_DETAIL_DIMENSION;
-      const context = canvas.getContext("2d");
+      const context = canvas.getContext('2d');
       if (!context) return null;
-      context.fillStyle = "#121316";
+      context.fillStyle = '#121316';
       context.fillRect(0, 0, canvas.width, canvas.height);
       drawContained(
         context,
@@ -675,11 +679,11 @@ export async function renderProjectVisualAnalysisBundle(
       // Detail requests are stateless at the provider boundary. Paint the
       // opaque request token into the exact derivative bytes so it can be
       // related back to its contact-sheet cell without local IDs or titles.
-      context.fillStyle = "rgba(5, 8, 14, .8)";
+      context.fillStyle = 'rgba(5, 8, 14, .8)';
       context.fillRect(5, 5, 82, 28);
-      context.fillStyle = "#ffffff";
-      context.font = "600 18px system-ui, sans-serif";
-      context.textBaseline = "top";
+      context.fillStyle = '#ffffff';
+      context.font = '600 18px system-ui, sans-serif';
+      context.textBaseline = 'top';
       context.fillText(token, 10, 8);
       const imageDataUrl = encodeCanvas(
         canvas,

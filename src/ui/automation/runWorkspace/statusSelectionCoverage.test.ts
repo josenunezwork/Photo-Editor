@@ -3,12 +3,12 @@
  * `selection.coverageBps`. Enrichment must be pure (no mutation of the input
  * status), bounded, and absent whenever it cannot be computed honestly.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
-import type { AutomationEditorStatus } from "@/lib/automation/recipe/status";
-import { createBlankDocument } from "@/model/Document";
-import { rasterizeRectangle } from "@/model/Selection";
-import { withAgentSelectionCoverageV1 } from "./statusSelectionCoverage";
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import { createBlankDocument } from '@/model/Document';
+import { rasterizeRectangle } from '@/model/Selection';
+import { withAgentSelectionCoverageV1 } from './statusSelectionCoverage';
 
 function statusWithSelection(bounds: { x: number; y: number; w: number; h: number } | null): AutomationEditorStatus {
   return {
@@ -18,9 +18,9 @@ function statusWithSelection(bounds: { x: number; y: number; w: number; h: numbe
   } as unknown as AutomationEditorStatus;
 }
 
-describe("withAgentSelectionCoverageV1", () => {
-  it("adds document-coverage basis points for a live rect selection", () => {
-    const document = createBlankDocument(100, 100, "Coverage");
+describe('withAgentSelectionCoverageV1', () => {
+  it('adds document-coverage basis points for a live rect selection', () => {
+    const document = createBlankDocument(100, 100, 'Coverage');
     const selection = rasterizeRectangle(
       { x: 0, y: 0, w: 50, h: 100 },
       { width: 100, height: 100 },
@@ -33,13 +33,13 @@ describe("withAgentSelectionCoverageV1", () => {
     expect(enriched.selection?.coverageBps).toBeLessThan(5500);
   });
 
-  it("returns the original status untouched when there is no live bounded selection", () => {
-    const document = createBlankDocument(100, 100, "Coverage");
+  it('returns the original status untouched when there is no live bounded selection', () => {
+    const document = createBlankDocument(100, 100, 'Coverage');
     const status = statusWithSelection(null);
     expect(withAgentSelectionCoverageV1(status, document)).toBe(status);
     const noBounds = statusWithSelection({ x: 0, y: 0, w: 10, h: 10 });
     expect(withAgentSelectionCoverageV1(noBounds, null)).toBe(noBounds);
     // Never mutates the input record.
-    expect(noBounds.selection && "coverageBps" in noBounds.selection).toBe(false);
+    expect(noBounds.selection && 'coverageBps' in noBounds.selection).toBe(false);
   });
 });

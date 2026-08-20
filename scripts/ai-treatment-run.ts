@@ -418,7 +418,6 @@ export async function startViteOnPort(port: number, options: ViteStartupOptions 
   await new Promise<void>((resolveReady, rejectReady) => {
     let output = '';
     let settled = false;
-    let startupTimer: ReturnType<typeof setTimeout> | undefined;
     let terminationTimer: ReturnType<typeof setTimeout> | undefined;
     let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
     const cleanupStartup = () => {
@@ -458,7 +457,7 @@ export async function startViteOnPort(port: number, options: ViteStartupOptions 
     const onExit = () => fail('GIMPshop dev server exited before it claimed its strict loopback port.');
     const onError = () => settleFailure('Could not spawn the GIMPshop dev server.', false);
     const startupBudgetMs = options.startupTimeoutMs ?? runnerStartupBudgetMs();
-    startupTimer = setTimeout(
+    const startupTimer: ReturnType<typeof setTimeout> = setTimeout(
       () => fail(
         'Timed out waiting for the spawned GIMPshop dev server to claim its loopback port after '
         + startupBudgetMs.toString() + ' ms.',
@@ -487,9 +486,8 @@ async function bridgeCommand(page: Page, command: string, payload: unknown): Pro
       if (!detail || detail.id !== id) return;
       window.clearTimeout(timeout);
       window.removeEventListener('gimpshop:automation-result', receive);
-      detail.ok
-        ? resolveResult(detail.result)
-        : rejectResult(new Error(typeof detail.error === 'string' ? detail.error : 'Automation command failed.'));
+      if (detail.ok) resolveResult(detail.result);
+      else rejectResult(new Error(typeof detail.error === 'string' ? detail.error : 'Automation command failed.'));
     }
     window.addEventListener('gimpshop:automation-result', receive);
     window.dispatchEvent(new CustomEvent('gimpshop:automation-command', { detail: { command, id, payload } }));
@@ -1074,7 +1072,7 @@ async function runCanary(args: Args): Promise<number> {
   let editor: Awaited<ReturnType<typeof openEditor>> | null = null;
   try {
     editor = await openEditor(args);
-    let page = editor.page;
+    const page = editor.page;
     const canary = plan.canary;
     const asset = targetAsset(assets, canary);
     const common = { goal: plan.goal, runId, targetCount: 1, targetIndex: 1, targetName: 'Target 001', version: 1 as const };
@@ -1098,8 +1096,7 @@ async function runCanary(args: Args): Promise<number> {
       throw new Error('Bounded planning-image budget was exceeded; reduce examples or references before retrying.');
     }
     await progress(page, { ...common, beforeDataUrl: asset.dataUrl, message: 'Planning one frozen treatment.', stage: 'planning' });
-    let planned: PlannedAiTreatmentArtifact;
-    planned = await runAiTreatmentPlanningAttempt(args, async (signal) => {
+    const planned: PlannedAiTreatmentArtifact = await runAiTreatmentPlanningAttempt(args, async (signal) => {
       const providerResponder = responder(args, provider, signal);
       try {
         return await planExternalAiTreatmentArtifact({

@@ -21,14 +21,14 @@
  * person mid-run; instead it collapses to its heading and summary, which say
  * what will appear there.
  */
-import { useEffect, useRef, type ReactNode, type Ref } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, type ReactNode, type Ref } from 'react';
+import { createPortal } from 'react-dom';
 
 import {
   agentWorkspaceRegionLabel,
   useAgentWorkspaceStore,
   type AgentWorkspaceRegionId,
-} from "@/lib/agentWorkspaceLayout";
+} from '@/lib/agentWorkspaceLayout';
 
 /**
  * Region padding is 16 and stacked cards gap 12 (foundation contract,
@@ -38,7 +38,7 @@ import {
 // unconditionally so the column's structure never changes shape mid-run, and
 // a region whose contents are all currently `null` would otherwise leave 32 px
 // of dead padding under its heading.
-const REGION_BODY_CLASS = "flex min-w-0 flex-col gap-3 p-4 empty:hidden";
+const REGION_BODY_CLASS = 'flex min-w-0 flex-col gap-3 p-4 empty:hidden';
 
 export interface AgentRunRegionProps {
   /** Which of the three stacked regions this is. */
@@ -85,8 +85,8 @@ export function AgentRunRegion({
           <h2
             className={
               headingRef
-                ? "focus-ring rounded text-[15px] font-medium leading-5 text-primary"
-                : "text-[15px] font-medium leading-5 text-primary"
+                ? 'focus-ring rounded text-[15px] font-medium leading-5 text-primary'
+                : 'text-[15px] font-medium leading-5 text-primary'
             }
             id={headingId}
             ref={headingRef}

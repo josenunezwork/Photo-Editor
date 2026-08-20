@@ -27,7 +27,7 @@ describe('findSpotHealSource', () => {
   });
 
   it('refuses when no candidate has an opaque full brush footprint and boundary ring', () => {
-    const pixels = image(20, 20, (x, y) => [120, 120, 120, x > 11 ? 0 : 255]);
+    const pixels = image(20, 20, (x, _y) => [120, 120, 120, x > 11 ? 0 : 255]);
     const result = findSpotHealSource(pixels, { x: 8, y: 10 }, { radius: 2, maxSearchRadius: 8 });
     expect(result).toBeNull();
   });

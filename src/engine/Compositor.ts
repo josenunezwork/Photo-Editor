@@ -293,6 +293,7 @@ void main() {
 }
 `;
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- dead duplicate of the shader `CompositorReadback` owns and compiles; retained here rather than deleted because IMP56 Stage A is lint-only.
 const thumbnailFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -1026,7 +1027,7 @@ export class Compositor {
     }
 
     let read = this.accumulatorA;
-    let write = this.accumulatorB;
+    const write = this.accumulatorB;
     read.bind();
     this.gl.clearColor(0, 0, 0, 0);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);

@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from 'react';
 
-import { projectAgentConversationV1, type AgentConversationInputV1 } from "@/lib/automation/agent/agentConversation";
-import { MAX_AGENT_OPERATOR_FEEDBACK_CHARS } from "@/lib/automation/agent/agentRunProtocol";
+import { projectAgentConversationV1, type AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import { MAX_AGENT_OPERATOR_FEEDBACK_CHARS } from '@/lib/automation/agent/agentRunProtocol';
 
-import { AgentDiffViewer, type AgentDiffViewerParameterDelta } from "./AgentDiffViewer";
-import { AgentSaysBlock } from "./runWorkspace/AgentSaysBlock";
+import { AgentDiffViewer, type AgentDiffViewerParameterDelta } from './AgentDiffViewer';
+import { AgentSaysBlock } from './runWorkspace/AgentSaysBlock';
 
 /**
  * Optional local evidence for a before/after milestone: the revision-fenced
@@ -56,7 +56,7 @@ export function AgentConversationThread({ conversation, feedbackFieldRef, focusI
   const titleId = useId();
   const feedbackId = useId();
   const approveRef = useRef<HTMLButtonElement | null>(null);
-  const [feedbackText, setFeedbackText] = useState("");
+  const [feedbackText, setFeedbackText] = useState('');
   const view = projectAgentConversationV1(conversation);
   useEffect(() => {
     if (focusInitialAction) approveRef.current?.focus({ preventScroll: true });
@@ -70,7 +70,7 @@ export function AgentConversationThread({ conversation, feedbackFieldRef, focusI
     {view.agentSays ? <AgentSaysBlock className="mt-3" text={view.agentSays} /> : null}
     {view.needsFreshReview ? <p className="mt-3 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">This durable or interrupted state is informational only. It cannot resume edit authority. Start a fresh reviewed segment to continue.</p> : null}
     {view.steps.length ? <ol className="mt-3 space-y-2" aria-label="Proposed local steps">{view.steps.map((step, index) => <li className="min-w-0 rounded border border-border bg-panel-raised p-3" key={`${step.title}-${index}`}><p className="text-[12px] font-medium text-primary">{index + 1}. {step.title}</p><p className="mt-1 text-[11px] leading-4 text-secondary">Predicted effect: {step.predictedEffect}</p><p className="mt-1 text-[11px] leading-4 text-muted">{step.reviewReason}</p></li>)}</ol> : null}
-    {view.milestone ? <section aria-label={view.milestone.title} className="mt-3 rounded border border-border p-3"><p className="text-[12px] font-medium text-primary">{view.milestone.title}</p>{view.milestone.before && view.milestone.after ? <div className="mt-2 min-w-0"><AgentDiffViewer afterDataUrl={view.milestone.after.dataUrl} beforeDataUrl={view.milestone.before.dataUrl} heatmapDataUrl={milestoneDiff?.heatmapDataUrl ?? null} parameterDeltas={milestoneDiff?.parameterDeltas} {...(typeof milestoneDiff?.width === "number" && typeof milestoneDiff?.height === "number" ? { height: milestoneDiff.height, width: milestoneDiff.width } : {})} /></div> : <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">{view.milestone.before ? <img alt={view.milestone.before.alt} className="aspect-video w-full rounded border border-border object-contain" src={view.milestone.before.dataUrl} /> : null}{view.milestone.after ? <img alt={view.milestone.after.alt} className="aspect-video w-full rounded border border-border object-contain" src={view.milestone.after.dataUrl} /> : null}</div>}</section> : null}
+    {view.milestone ? <section aria-label={view.milestone.title} className="mt-3 rounded border border-border p-3"><p className="text-[12px] font-medium text-primary">{view.milestone.title}</p>{view.milestone.before && view.milestone.after ? <div className="mt-2 min-w-0"><AgentDiffViewer afterDataUrl={view.milestone.after.dataUrl} beforeDataUrl={view.milestone.before.dataUrl} heatmapDataUrl={milestoneDiff?.heatmapDataUrl ?? null} parameterDeltas={milestoneDiff?.parameterDeltas} {...(typeof milestoneDiff?.width === 'number' && typeof milestoneDiff?.height === 'number' ? { height: milestoneDiff.height, width: milestoneDiff.width } : {})} /></div> : <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">{view.milestone.before ? <img alt={view.milestone.before.alt} className="aspect-video w-full rounded border border-border object-contain" src={view.milestone.before.dataUrl} /> : null}{view.milestone.after ? <img alt={view.milestone.after.alt} className="aspect-video w-full rounded border border-border object-contain" src={view.milestone.after.dataUrl} /> : null}</div>}</section> : null}
     {view.receipt ? <p className="mt-3 rounded border border-border bg-input p-2 text-[11px] text-secondary" role="status">{view.receipt.summary}</p> : null}
     {view.capabilityGap ? <p className="mt-3 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary">{view.capabilityGap}</p> : null}
     {view.lintHints.length ? <aside aria-label="Plan repair hints" className="mt-3 rounded border border-border bg-input p-2 text-[11px] leading-4 text-muted"><p className="font-medium text-secondary">Plan repair hints</p><ul className="mt-1 list-disc space-y-1 pl-4">{view.lintHints.map((hint) => <li key={hint}>{hint}</li>)}</ul><p className="mt-2">These hints are advisory. They never change the plan or start an edit.</p></aside> : null}

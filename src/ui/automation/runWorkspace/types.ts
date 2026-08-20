@@ -1,24 +1,24 @@
-import type { AgentConversationInputV1 } from "@/lib/automation/agent/agentConversation";
-import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
-import type { AgentObservationSnapshotInput } from "@/lib/automation/agent/agentObservation";
+import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentObservationSnapshotInput } from '@/lib/automation/agent/agentObservation';
 import type {
   AgentOutcomeEvaluationV1,
   AgentOutcomeExpectationParseV1,
-} from "@/lib/automation/agent/agentOutcomeAssertion";
-import type { AgentProposalV1 } from "@/lib/automation/agent/agentRunProtocol";
-import type { ProposalPreviewableRequestV1 } from "@/app/proposalPreviewCoordinator";
-import type { Document as EditorDocument } from "@/model/Document";
-import type { AgentDiffViewerParameterDelta } from "../AgentDiffViewer";
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { ProposalPreviewableRequestV1 } from '@/app/proposalPreviewCoordinator';
+import type { Document as EditorDocument } from '@/model/Document';
+import type { AgentDiffViewerParameterDelta } from '../AgentDiffViewer';
 
 export type AgentRunStage =
-  | "idle"
-  | "preparing-preview"
-  | "awaiting-consent"
-  | "requesting"
-  | "executing"
-  | "paused"
-  | "finished"
-  | "stopped";
+  | 'idle'
+  | 'preparing-preview'
+  | 'awaiting-consent'
+  | 'requesting'
+  | 'executing'
+  | 'paused'
+  | 'finished'
+  | 'stopped';
 
 /**
  * Every nonterminal stage owns in-memory run state that closing the workspace
@@ -26,14 +26,14 @@ export type AgentRunStage =
  * so preview preparation and consent cannot fall through a narrower list.
  */
 export function agentRunStageNeedsCloseGuard(stage: AgentRunStage): boolean {
-  return stage !== "idle" && stage !== "finished" && stage !== "stopped";
+  return stage !== 'idle' && stage !== 'finished' && stage !== 'stopped';
 }
-export type TimelineOutcome = "ok" | "rejected" | "failed" | "skipped";
-export type CompanionState = "checking" | "ready" | "unavailable" | "incompatible";
+export type TimelineOutcome = 'ok' | 'rejected' | 'failed' | 'skipped';
+export type CompanionState = 'checking' | 'ready' | 'unavailable' | 'incompatible';
 export type PreviewTransferState =
-  "awaiting-consent" | "sent-or-may-have-been-sent" | "local-only";
-export type AgentExecutionOwner = "gemini" | "procedure" | null;
-export type AgentWorkspaceMode = "gemini" | "procedure";
+  'awaiting-consent' | 'sent-or-may-have-been-sent' | 'local-only';
+export type AgentExecutionOwner = 'gemini' | 'procedure' | null;
+export type AgentWorkspaceMode = 'gemini' | 'procedure';
 
 export interface TimelineEntry {
   readonly code: string;
@@ -48,23 +48,23 @@ export interface PreparedPreview {
   /** Local-only consent fence for the planner/provider source shown at capture. */
   readonly runSource: AgentRunSourceV1;
   /** Local-only consent fence for the exact provider route, when any. */
-  readonly providerTransportKind: "companion" | "hosted" | null;
+  readonly providerTransportKind: 'companion' | 'hosted' | null;
   readonly input: AgentObservationSnapshotInput;
   readonly dataUrl: string;
   /** Local-only identity fence; this object is never included in provider requests. */
   readonly document: EditorDocument;
 }
 
-export type ProposalDecision = "approve" | "revise" | "stop" | "feedback";
+export type ProposalDecision = 'approve' | 'revise' | 'stop' | 'feedback';
 
 /**
  * Exact relationship between the proposal under review and an approved plan.
  * `departed` means the review began as a matched plan step, but a locally
  * chosen exact option no longer carries that step's proof or allowance.
  */
-export type ProposalPlanRelation = "none" | "matched" | "departed";
+export type ProposalPlanRelation = 'none' | 'matched' | 'departed';
 
-export type AgentToolCallProposalV1 = Extract<AgentProposalV1, { kind: "tool-call" }>;
+export type AgentToolCallProposalV1 = Extract<AgentProposalV1, { kind: 'tool-call' }>;
 
 export interface PendingProposalReview {
   readonly conversation: AgentConversationInputV1;

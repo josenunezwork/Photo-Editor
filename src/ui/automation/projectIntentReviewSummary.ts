@@ -257,7 +257,7 @@ export function serializeProjectIntentReviewSummary(summary: unknown): string {
   const annotationLabel = (value: unknown): string => typeof value === 'string' && value.length <= 180 && /^[A-Za-z0-9 ×%(),:.-]+$/.test(value) ? value : 'Reviewed item (details omitted)';
   const escapedNote = (value: unknown): string => {
     if (typeof value !== 'string' || new TextEncoder().encode(value).byteLength > 256) return '';
-    return value.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/[\\`*_{}\[\]<>()#+\-.!|&~]/g, '\\$&').trim();
+    return value.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/[\\`*_{}[\]<>()#+\-.!|&~]/g, '\\$&').trim();
   };
   const annotations = Array.isArray(trusted.reviewerAnnotations) ? trusted.reviewerAnnotations.slice(0, 256).map((annotation) => ({
     disposition: safeDisposition(annotation?.disposition),

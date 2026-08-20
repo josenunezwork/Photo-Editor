@@ -1,14 +1,14 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createDocument } from "@/model/Document";
-import { createRasterLayer } from "@/model/Layer";
-import { useEditorStore } from "@/state/editorStore";
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 
-import { createActiveLayerOpacityCandidateSession } from "./parameterCandidateCoordinator";
+import { createActiveLayerOpacityCandidateSession } from './parameterCandidateCoordinator';
 
 function documentFixture() {
-  const layer = createRasterLayer({ id: "candidate-layer", name: "Candidate", width: 20, height: 20 });
-  const document = createDocument({ id: "candidate-document", name: "Candidate", width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
+  const layer = createRasterLayer({ id: 'candidate-layer', name: 'Candidate', width: 20, height: 20 });
+  const document = createDocument({ id: 'candidate-document', name: 'Candidate', width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
   document.revision = 4;
   return document;
 }
@@ -29,10 +29,10 @@ function runtime(options: { readonly failSnapshotAt?: number } = {}) {
     actions: {
       snapshotComposite: async () => {
         snapshots += 1;
-        if (options.failSnapshotAt === snapshots) throw new Error("capture failed");
+        if (options.failSnapshotAt === snapshots) throw new Error('capture failed');
         const current = useEditorStore.getState().document;
         if (!current) return null;
-        return { blob: new Blob([new Uint8Array([snapshots])], { type: "image/png" }), dataUrl: "", height: 16, sourceHeight: 20, sourceWidth: 20, width: 16 };
+        return { blob: new Blob([new Uint8Array([snapshots])], { type: 'image/png' }), dataUrl: '', height: 16, sourceHeight: 20, sourceWidth: 20, width: 16 };
       },
       withRevertedDocumentState: async <T>(work: (lease: never) => Promise<T>) => {
         branches += 1;
@@ -56,8 +56,8 @@ function runtime(options: { readonly failSnapshotAt?: number } = {}) {
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
 
-describe("parameter candidate coordinator", () => {
-  it("renders 2–6 transient local previews under one gate and does not mutate before Apply Selected", async () => {
+describe('parameter candidate coordinator', () => {
+  it('renders 2–6 transient local previews under one gate and does not mutate before Apply Selected', async () => {
     const source = documentFixture();
     useEditorStore.getState().setDocument(source);
     const subject = runtime();
@@ -73,30 +73,30 @@ describe("parameter candidate coordinator", () => {
     expect(session.previews.every((preview) => preview.bytes.byteLength === 1)).toBe(true);
 
     const applied = await session.applySelected(1);
-    expect(applied).toEqual({ code: "applied", opacity: 0.6, revisionAfter: 5 });
+    expect(applied).toEqual({ code: 'applied', opacity: 0.6, revisionAfter: 5 });
     expect(useEditorStore.getState().document?.layers[0]?.opacity).toBe(0.6);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(source);
   });
 
-  it("fails closed when the original document generation is stale before a human selection is consumed", async () => {
+  it('fails closed when the original document generation is stale before a human selection is consumed', async () => {
     const source = documentFixture();
     useEditorStore.getState().setDocument(source);
     const subject = runtime();
     const session = await createActiveLayerOpacityCandidateSession(subject, { values: [0.4, 0.8] });
     subject.makeStale();
 
-    await expect(session.applySelected(0)).resolves.toEqual({ code: "selection-stale" });
+    await expect(session.applySelected(0)).resolves.toEqual({ code: 'selection-stale' });
     expect(useEditorStore.getState().document).toBe(source);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("restores every disposable branch when capture fails and never leaves a usable session", async () => {
+  it('restores every disposable branch when capture fails and never leaves a usable session', async () => {
     const source = documentFixture();
     useEditorStore.getState().setDocument(source);
     const subject = runtime({ failSnapshotAt: 2 });
 
-    await expect(createActiveLayerOpacityCandidateSession(subject, { values: [0.4, 0.8] })).rejects.toThrow("capture failed");
+    await expect(createActiveLayerOpacityCandidateSession(subject, { values: [0.4, 0.8] })).rejects.toThrow('capture failed');
     expect(subject.branches()).toBe(2);
     expect(subject.restores()).toBe(2);
     expect(useEditorStore.getState().document).toBe(source);

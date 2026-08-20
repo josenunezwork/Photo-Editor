@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from 'react';
 
-import { CircleAlert, History, Info, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleAlert, History, Info, TriangleAlert, Undo2 } from 'lucide-react';
 
 import {
   AGENT_RUN_ROLLBACK_EXECUTION_REFUSAL_COPY,
@@ -8,9 +8,9 @@ import {
   AGENT_RUN_ROLLBACK_UNVERIFIED_COPY,
   type AgentRunRollbackOutcomeV1,
   type AgentRunRollbackPlanV1,
-} from "@/lib/automation/agent/agentRunRollback";
+} from '@/lib/automation/agent/agentRunRollback';
 
-import type { AvailableRunRollbackPlan } from "./RunRollbackControl";
+import type { AvailableRunRollbackPlan } from './RunRollbackControl';
 
 /**
  * "Rewind to a checkpoint" — a thin renderer over the pure rewind plans
@@ -45,7 +45,7 @@ export interface RunCheckpointOfferV1 {
 }
 
 function changeWord(count: number): string {
-  return count === 1 ? "change" : "changes";
+  return count === 1 ? 'change' : 'changes';
 }
 
 function RunCheckpointRow({
@@ -59,8 +59,8 @@ function RunCheckpointRow({
   ) => Promise<AgentRunRollbackOutcomeV1>;
 }) {
   const { index, plan } = offer;
-  const [phase, setPhase] = useState<"idle" | "confirming" | "executing">(
-    "idle",
+  const [phase, setPhase] = useState<'idle' | 'confirming' | 'executing'>(
+    'idle',
   );
   const [outcome, setOutcome] = useState<AgentRunRollbackOutcomeV1 | null>(
     null,
@@ -76,20 +76,20 @@ function RunCheckpointRow({
   // If the world moves while the confirmation is open, the plan flips to
   // unavailable and the confirmation is withdrawn rather than left actionable.
   useEffect(() => {
-    if (plan.status !== "available" && phase === "confirming") setPhase("idle");
+    if (plan.status !== 'available' && phase === 'confirming') setPhase('idle');
   }, [phase, plan]);
   useEffect(() => {
     if (outcome) resultRef.current?.focus();
   }, [outcome]);
 
   const confirmRewind = () => {
-    if (plan.status !== "available" || phase === "executing") return;
-    setPhase("executing");
+    if (plan.status !== 'available' || phase === 'executing') return;
+    setPhase('executing');
     void onRewind(plan, index).then(
       (settled) => {
         if (!mountedRef.current) return;
         setOutcome(settled);
-        setPhase("idle");
+        setPhase('idle');
       },
       () => {
         // A rejected port means the attempt's effect is unknown. Classify
@@ -97,19 +97,19 @@ function RunCheckpointRow({
         if (!mountedRef.current) return;
         setOutcome(
           Object.freeze({
-            status: "rollback-unverified" as const,
-            code: "undo-interrupted" as const,
+            status: 'rollback-unverified' as const,
+            code: 'undo-interrupted' as const,
             undoStepsTaken: 0,
             observedRevision: null,
           }),
         );
-        setPhase("idle");
+        setPhase('idle');
       },
     );
   };
 
   if (outcome) {
-    if (outcome.status === "rollback-unverified") {
+    if (outcome.status === 'rollback-unverified') {
       return (
         <p
           className="flex items-start gap-2 rounded border border-border border-l-2 border-l-danger bg-panel px-3 py-2 text-[12px] leading-5 text-primary"
@@ -122,7 +122,7 @@ function RunCheckpointRow({
             className="mt-0.5 h-4 w-4 shrink-0 text-danger"
           />
           <span className="min-w-0">
-            Rewind needs attention:{" "}
+            Rewind needs attention:{' '}
             {AGENT_RUN_ROLLBACK_UNVERIFIED_COPY[outcome.code]}
           </span>
         </p>
@@ -140,7 +140,7 @@ function RunCheckpointRow({
           className="mt-0.5 h-4 w-4 shrink-0 text-muted"
         />
         <span className="min-w-0">
-          {outcome.status === "rolled-back"
+          {outcome.status === 'rolled-back'
             ? `Rewound this run to checkpoint ${index}: ${outcome.undoSteps} ${changeWord(
                 outcome.undoSteps,
               )} undone with native Undo; the document returned to revision ${outcome.toRevision}. Redo remains available in History.`
@@ -150,7 +150,7 @@ function RunCheckpointRow({
     );
   }
 
-  if (plan.status !== "available") {
+  if (plan.status !== 'available') {
     return (
       <p className="flex items-start gap-2 text-[12px] leading-5 text-muted">
         <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
@@ -162,7 +162,7 @@ function RunCheckpointRow({
     );
   }
 
-  if (phase === "executing") {
+  if (phase === 'executing') {
     return (
       <button
         className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-3 text-[13px] text-primary disabled:opacity-45"
@@ -174,7 +174,7 @@ function RunCheckpointRow({
     );
   }
 
-  if (phase === "confirming") {
+  if (phase === 'confirming') {
     return (
       <div className="rounded border border-border border-l-2 border-l-danger bg-panel p-3">
         <p className="flex items-start gap-2 text-[12px] leading-5 text-primary">
@@ -184,7 +184,7 @@ function RunCheckpointRow({
           />
           <span className="min-w-0">
             {`Rewinding will press native Undo ${plan.undoSteps} ${
-              plan.undoSteps === 1 ? "time" : "times"
+              plan.undoSteps === 1 ? 'time' : 'times'
             } to remove the last ${plan.mutationCount} of this run's ${changeWord(
               // The noun agrees with the run's own total — the checkpoint kept
               // plus the suffix removed — not with the removal count, or a
@@ -204,7 +204,7 @@ function RunCheckpointRow({
           </button>
           <button
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-            onClick={() => setPhase("idle")}
+            onClick={() => setPhase('idle')}
             type="button"
           >
             Cancel
@@ -218,7 +218,7 @@ function RunCheckpointRow({
     <div>
       <button
         className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded border border-border bg-panel px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-        onClick={() => setPhase("confirming")}
+        onClick={() => setPhase('confirming')}
         type="button"
       >
         <History aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />

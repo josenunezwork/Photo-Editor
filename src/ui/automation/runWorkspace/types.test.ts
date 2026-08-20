@@ -1,20 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
 import {
   agentRunStageNeedsCloseGuard,
   type AgentRunStage,
-} from "./types";
+} from './types';
 
-describe("agentRunStageNeedsCloseGuard", () => {
-  it("guards every nonterminal stage and only terminal stages", () => {
+describe('agentRunStageNeedsCloseGuard', () => {
+  it('guards every nonterminal stage and only terminal stages', () => {
     const guarded: readonly AgentRunStage[] = [
-      "preparing-preview",
-      "awaiting-consent",
-      "requesting",
-      "executing",
-      "paused",
+      'preparing-preview',
+      'awaiting-consent',
+      'requesting',
+      'executing',
+      'paused',
     ];
-    const terminal: readonly AgentRunStage[] = ["idle", "finished", "stopped"];
+    const terminal: readonly AgentRunStage[] = ['idle', 'finished', 'stopped'];
 
     for (const stage of guarded) {
       expect(agentRunStageNeedsCloseGuard(stage), stage).toBe(true);

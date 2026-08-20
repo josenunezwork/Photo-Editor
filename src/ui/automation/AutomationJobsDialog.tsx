@@ -5,9 +5,9 @@ import {
   useMemo,
   useRef,
   useState,
-} from "react";
+} from 'react';
 
-import * as Dialog from "@radix-ui/react-dialog";
+import * as Dialog from '@radix-ui/react-dialog';
 import {
   AlertTriangle,
   ChevronRight,
@@ -24,7 +24,7 @@ import {
   ShieldCheck,
   Square,
   X,
-} from "lucide-react";
+} from 'lucide-react';
 
 import {
   automationJobNeedsAttention,
@@ -36,17 +36,17 @@ import {
   type AutomationJobArtifact,
   type AutomationJobRecord,
   type AutomationJobStatus,
-} from "@/lib/automation/project/jobs/index";
-import { saveTextFile } from "@/lib/export/encode";
-import { loadProjectsStrict } from "@/lib/library/libraryDb";
-import type { LibraryProject } from "@/lib/library/types";
-import { dispatchAutomationPanelCommand } from "@/lib/panelDock";
-import { enqueueInteractiveAgentRunRecovery } from "@/app/interactiveAgentRunRecoveryBridge";
-import { useAutomationJobsStore } from "@/state/automationJobsStore";
-import { useLibraryStore } from "@/state/libraryStore";
-import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
+} from '@/lib/automation/project/jobs/index';
+import { saveTextFile } from '@/lib/export/encode';
+import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import type { LibraryProject } from '@/lib/library/types';
+import { dispatchAutomationPanelCommand } from '@/lib/panelDock';
+import { enqueueInteractiveAgentRunRecovery } from '@/app/interactiveAgentRunRecoveryBridge';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 
-import { AutomationJobLiveRegion } from "./AutomationJobLiveRegion";
+import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import {
   automationJobInterruptedMessage,
   automationJobLiveStatus,
@@ -77,18 +77,18 @@ import {
   formatAutomationJobDuration,
   formatAutomationJobRate,
   interactiveAgentRunJobPresentation,
-} from "./automationJobsViewModel";
+} from './automationJobsViewModel';
 import {
   useAutomationJobCoordinator,
   type AutomationJobRunnerState,
-} from "@/app/AutomationJobCoordinatorProvider";
-import { serializeAutomationJobTargetResultsCsv } from "./automationJobTargetResults";
+} from '@/app/AutomationJobCoordinatorProvider';
+import { serializeAutomationJobTargetResultsCsv } from './automationJobTargetResults';
 import {
   automationJobsHealth,
   automationJobsHealthBody,
   automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
-} from "./automationJobsHealth";
+} from './automationJobsHealth';
 
 export interface AutomationJobsDialogProps {
   /** Open at the unresolved attention queue when the global badge prompted the visit. */
@@ -108,7 +108,7 @@ export interface AutomationJobsDialogProps {
  * still rebind source, role, and review state before offering any edit.
  */
 export const AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT =
-  "gimpshop:continue-interactive-agent-run";
+  'gimpshop:continue-interactive-agent-run';
 
 export interface AutomationJobsContinueInteractiveAgentRunDetail {
   readonly jobId: string;
@@ -138,7 +138,7 @@ export function dispatchAutomationJobsContinueInteractiveAgentRun(
 export function openInteractiveAgentRunRecovery(
   detail: AutomationJobsContinueInteractiveAgentRunDetail,
 ): void {
-  dispatchAutomationPanelCommand("focus");
+  dispatchAutomationPanelCommand('focus');
   dispatchAutomationJobsContinueInteractiveAgentRun(detail);
 }
 
@@ -150,8 +150,8 @@ const automationJobsOperationalFocusCandidates = [
 const automationJobsAttentionFocusCandidate =
   '[data-automation-jobs-section="attention"] h2';
 const automationJobsFallbackFocusCandidates = [
-  "#automation-jobs-empty-heading",
-  "#automation-jobs-history",
+  '#automation-jobs-empty-heading',
+  '#automation-jobs-history',
 ] as const;
 
 /**
@@ -173,7 +173,7 @@ export function automationJobsFocusCandidates(
         automationJobsAttentionFocusCandidate,
       ];
   return [
-    ...(includeHealth ? ["#automation-jobs-health-heading"] : []),
+    ...(includeHealth ? ['#automation-jobs-health-heading'] : []),
     ...primary,
     ...automationJobsFallbackFocusCandidates,
   ];
@@ -189,12 +189,12 @@ export function automationJobsFocusTarget(
 
 export interface AutomationJobReviewAcknowledgement {
   announcement: string;
-  destination: "saved" | "history";
+  destination: 'saved' | 'history';
 }
 
 export interface AutomationJobResumeHandoff {
   announcement: string;
-  destination: "running" | "queued" | "saved" | "history";
+  destination: 'running' | 'queued' | 'saved' | 'history';
   jobId: string;
 }
 
@@ -204,16 +204,16 @@ export interface AutomationJobResumeHandoff {
  * request can already be unmounted by the time its local feedback would paint.
  */
 export function automationJobResumeHandoff(
-  job: Pick<AutomationJobRecord, "id" | "status">,
+  job: Pick<AutomationJobRecord, 'id' | 'status'>,
 ): AutomationJobResumeHandoff {
   const destination =
-    job.status === "running"
-      ? "running"
-      : job.status === "queued"
-        ? "queued"
-        : job.status === "paused" || job.status === "interrupted"
-          ? "saved"
-          : "history";
+    job.status === 'running'
+      ? 'running'
+      : job.status === 'queued'
+        ? 'queued'
+        : job.status === 'paused' || job.status === 'interrupted'
+          ? 'saved'
+          : 'history';
   return {
     announcement: `Resume saved. Job is ${automationJobStatusLabel(job.status)}.`,
     destination,
@@ -227,17 +227,17 @@ export function automationJobResumeHandoff(
  * rendered before the request may have been terminalized by another tab.
  */
 export function automationJobReviewAcknowledgement(
-  job: Pick<AutomationJobRecord, "status">,
+  job: Pick<AutomationJobRecord, 'status'>,
 ): AutomationJobReviewAcknowledgement {
-  const remainsSaved = job.status === "paused" || job.status === "interrupted";
+  const remainsSaved = job.status === 'paused' || job.status === 'interrupted';
   return remainsSaved
     ? {
-        announcement: "Alert acknowledged. The saved job remains operational.",
-        destination: "saved",
+        announcement: 'Alert acknowledged. The saved job remains operational.',
+        destination: 'saved',
       }
     : {
-        announcement: "Alert acknowledged. The job moved to History.",
-        destination: "history",
+        announcement: 'Alert acknowledged. The job moved to History.',
+        destination: 'history',
       };
 }
 
@@ -254,24 +254,24 @@ function automationJobsFocusDestination(
 }
 
 export const AUTOMATION_JOBS_EMPTY_COPY =
-  "Open a project → Automate Project → run and review a canary → approve and queue.";
+  'Open a project → Automate Project → run and review a canary → approve and queue.';
 export const AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS = 2000;
 
 export function automationJobsDialogHealthPresentation(
   health: AutomationJobsHealth,
   runnerReason:
-    "insecure-context" | "web-locks-missing" | "web-locks-rejected" | null,
+    'insecure-context' | 'web-locks-missing' | 'web-locks-rejected' | null,
 ): {
-  heading: "Jobs Could Not Be Loaded" | "Jobs Need Attention";
+  heading: 'Jobs Could Not Be Loaded' | 'Jobs Need Attention';
   bodies: readonly string[];
 } | null {
   if (health.issues.length === 0) return null;
   return {
     heading: health.isFatal
-      ? "Jobs Could Not Be Loaded"
-      : "Jobs Need Attention",
+      ? 'Jobs Could Not Be Loaded'
+      : 'Jobs Need Attention',
     bodies: health.issues.map((issue) =>
-      issue === "runner-unavailable"
+      issue === 'runner-unavailable'
         ? automationJobsRunnerUnavailableBody(runnerReason)
         : automationJobsHealthBody(issue),
     ),
@@ -283,12 +283,12 @@ export function automationJobsDialogFooter(
   runnerAvailable: boolean,
 ): string {
   if (health.isFatal)
-    return "Job status is unavailable. Retry before relying on the current view or runner.";
+    return 'Job status is unavailable. Retry before relying on the current view or runner.';
   if (health.issues.length > 0)
-    return "Jobs are degraded. Review the notices above before relying on the current view or runner.";
+    return 'Jobs are degraded. Review the notices above before relying on the current view or runner.';
   return runnerAvailable
-    ? "The local job runner is available. Pin terminal jobs to retain them beyond normal local cleanup."
-    : "Runner unavailable. Queued Jobs are saved locally and will not run until Web Locks are available.";
+    ? 'The local job runner is available. Pin terminal jobs to retain them beyond normal local cleanup.'
+    : 'Runner unavailable. Queued Jobs are saved locally and will not run until Web Locks are available.';
 }
 
 export interface AutomationJobResumeAvailability {
@@ -307,11 +307,11 @@ export function automationJobResumeAvailability(
   if (!runner || runner.capability.available)
     return { disabled: false, description: null };
   const reason =
-    runner.capability.reason === "web-locks-rejected"
-      ? "This tab could not obtain the Web Locks coordination required to resume Jobs."
-      : runner.capability.reason === "insecure-context"
-        ? "This tab must be opened over HTTPS before it can coordinate a resumed Job."
-        : "This tab does not provide the Web Locks coordination required to resume Jobs.";
+    runner.capability.reason === 'web-locks-rejected'
+      ? 'This tab could not obtain the Web Locks coordination required to resume Jobs.'
+      : runner.capability.reason === 'insecure-context'
+        ? 'This tab must be opened over HTTPS before it can coordinate a resumed Job.'
+        : 'This tab does not provide the Web Locks coordination required to resume Jobs.';
   return {
     disabled: true,
     description: `${reason} This applies only to this tab; another tab’s runner may differ.`,
@@ -320,11 +320,11 @@ export function automationJobResumeAvailability(
 
 export function automationJobsHealthActionLabel(
   health: AutomationJobsHealth,
-): "Retry Loading Jobs" | "Refresh Jobs" | null {
-  if (health.isFatal) return "Retry Loading Jobs";
-  return health.issues.includes("mutation-unconfirmed") ||
-    health.issues.includes("snapshot-stale")
-    ? "Refresh Jobs"
+): 'Retry Loading Jobs' | 'Refresh Jobs' | null {
+  if (health.isFatal) return 'Retry Loading Jobs';
+  return health.issues.includes('mutation-unconfirmed') ||
+    health.issues.includes('snapshot-stale')
+    ? 'Refresh Jobs'
     : null;
 }
 
@@ -350,7 +350,7 @@ export interface AutomationJobsRefreshStoreState {
 
 export interface AutomationJobsRefreshFeedback {
   id: number;
-  kind: "status" | "failure";
+  kind: 'status' | 'failure';
   text: string;
 }
 
@@ -362,17 +362,17 @@ export function automationJobsRefreshFeedback(
   const recovered =
     refreshResolved && state.error === null && state.refreshError === null;
   return recovered
-    ? { id, kind: "status", text: "Job list refreshed." }
+    ? { id, kind: 'status', text: 'Job list refreshed.' }
     : state.error !== null
       ? {
           id,
-          kind: "failure",
-          text: "Local job history still could not be loaded.",
+          kind: 'failure',
+          text: 'Local job history still could not be loaded.',
         }
       : {
           id,
-          kind: "failure",
-          text: "Jobs could not refresh. The last saved local snapshot remains shown.",
+          kind: 'failure',
+          text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
         };
 }
 
@@ -384,8 +384,8 @@ export function automationJobsVisibleRefreshFeedback(
 ): AutomationJobsRefreshFeedback | null {
   if (!feedback) return null;
   const degraded = state.error !== null || state.refreshError !== null;
-  if (feedback.kind === "status" && (degraded || hasHealthIssues)) return null;
-  if (feedback.kind === "failure" && !degraded) return null;
+  if (feedback.kind === 'status' && (degraded || hasHealthIssues)) return null;
+  if (feedback.kind === 'failure' && !degraded) return null;
   return feedback;
 }
 
@@ -396,31 +396,31 @@ export function automationJobsMayFocusAfterRefresh(
 ): boolean {
   return (
     automationJobsVisibleRefreshFeedback(feedback, state, hasHealthIssues)
-      ?.kind === "status"
+      ?.kind === 'status'
   );
 }
 
 function statusClass(status: AutomationJobStatus): string {
-  if (status === "running")
-    return "border-accent bg-accent-surface text-accent-hover";
-  if (status === "succeeded")
-    return "border-success-border bg-success-surface text-primary";
-  if (status === "failed" || status === "interrupted")
-    return "border-danger bg-danger-surface text-primary";
-  if (status === "cancelled") return "border-border bg-hover text-secondary";
-  return "border-warn-border bg-warn-surface text-primary";
+  if (status === 'running')
+    return 'border-accent bg-accent-surface text-accent-hover';
+  if (status === 'succeeded')
+    return 'border-success-border bg-success-surface text-primary';
+  if (status === 'failed' || status === 'interrupted')
+    return 'border-danger bg-danger-surface text-primary';
+  if (status === 'cancelled') return 'border-border bg-hover text-secondary';
+  return 'border-warn-border bg-warn-surface text-primary';
 }
 
 function formatTime(timestamp: number): string {
   if (!Number.isFinite(timestamp) || Math.abs(timestamp) > 8.64e15)
-    return "Time unavailable";
+    return 'Time unavailable';
   try {
     return new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
+      dateStyle: 'medium',
+      timeStyle: 'short',
     }).format(new Date(timestamp));
   } catch {
-    return "Time unavailable";
+    return 'Time unavailable';
   }
 }
 
@@ -428,13 +428,13 @@ function artifactDescription(
   job: AutomationJobRecord,
   artifact: AutomationJobArtifact,
 ): string {
-  if (artifact.kind === "report")
+  if (artifact.kind === 'report')
     return automationJobReportSummary(job, artifact.summary);
   const size =
     artifact.byteLength === null
-      ? "Size unavailable"
-      : artifact.byteLength.toLocaleString() + " bytes";
-  return [artifact.mimeType ?? "File export", size].join(" · ");
+      ? 'Size unavailable'
+      : artifact.byteLength.toLocaleString() + ' bytes';
+  return [artifact.mimeType ?? 'File export', size].join(' · ');
 }
 
 interface AutomationJobCancelCopy {
@@ -445,24 +445,24 @@ interface AutomationJobCancelCopy {
 }
 
 export function automationJobCancelCopy(
-  job: Pick<AutomationJobRecord, "status" | "plan" | "batchSummary">,
+  job: Pick<AutomationJobRecord, 'status' | 'plan' | 'batchSummary'>,
 ): AutomationJobCancelCopy | null {
-  const isProjectBatch = job.plan.kind === "project-batch-v1";
-  const subject = isProjectBatch ? "Batch" : "Job";
-  const retrySubject = isProjectBatch ? "another batch" : "retrying this job";
+  const isProjectBatch = job.plan.kind === 'project-batch-v1';
+  const subject = isProjectBatch ? 'Batch' : 'Job';
+  const retrySubject = isProjectBatch ? 'another batch' : 'retrying this job';
   const hasQueuedBatchCheckpoint =
-    job.status === "queued" &&
+    job.status === 'queued' &&
     isProjectBatch &&
     ((job.batchSummary?.completed ?? 0) > 0 ||
       (job.batchSummary?.exported ?? 0) > 0);
   const browserDownloadCaveat =
-    "Prior browser download requests cannot be retracted. Confirm any requested files were saved.";
+    'Prior browser download requests cannot be retracted. Confirm any requested files were saved.';
 
   switch (job.status) {
-    case "queued":
+    case 'queued':
       return {
         title: hasQueuedBatchCheckpoint
-          ? "Cancel Remaining Batch?"
+          ? 'Cancel Remaining Batch?'
           : `Cancel Queued ${subject}?`,
         body: hasQueuedBatchCheckpoint
           ? `The remaining targets will not start. ${browserDownloadCaveat}`
@@ -470,33 +470,33 @@ export function automationJobCancelCopy(
             ? `This queued batch will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued job will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
-          ? "Keep Remaining Batch"
-          : "Keep Queued",
+          ? 'Keep Remaining Batch'
+          : 'Keep Queued',
         confirmLabel: `Cancel ${subject}`,
       };
-    case "running":
+    case 'running':
       return {
         title: `Cancel Running ${subject}?`,
         body: isProjectBatch
           ? `The batch will stop at a safe target checkpoint. Any target interrupted after dispatch will require review before another batch. ${browserDownloadCaveat}`
           : `The job will stop at a safe checkpoint. Work interrupted after dispatch will require review before retrying this job. ${browserDownloadCaveat}`,
-        cancelLabel: "Keep Running",
+        cancelLabel: 'Keep Running',
         confirmLabel: `Cancel ${subject}`,
       };
-    case "paused":
+    case 'paused':
       return {
         title: `Cancel Paused ${subject}?`,
         body: isProjectBatch
           ? `The remaining targets will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
           : `This saved job will be terminally cancelled. ${browserDownloadCaveat}`,
-        cancelLabel: "Keep Paused",
+        cancelLabel: 'Keep Paused',
         confirmLabel: `Cancel ${subject}`,
       };
-    case "interrupted":
+    case 'interrupted':
       return {
         title: `Cancel Interrupted ${subject}?`,
         body: `Cancellation terminalizes this saved job. Uncertain work still requires review before ${retrySubject}. ${browserDownloadCaveat}`,
-        cancelLabel: "Keep Interrupted",
+        cancelLabel: 'Keep Interrupted',
         confirmLabel: `Cancel ${subject}`,
       };
     default:
@@ -522,7 +522,7 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
         Artifacts ({artifacts.length.toLocaleString()})
       </summary>
       <p className="mt-1 leading-4 text-secondary">
-        Exports and reports are metadata only. Showing the first{" "}
+        Exports and reports are metadata only. Showing the first{' '}
         {displayedArtifacts.length.toLocaleString()} entries.
       </p>
       <ul className="mt-2 divide-y divide-border rounded border border-border bg-panel">
@@ -538,10 +538,10 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
               </p>
               <p className="mt-0.5 text-[11px] leading-4 text-secondary">
                 {artifactDescription(job, artifact)}
-                {artifact.kind === "file-export" &&
+                {artifact.kind === 'file-export' &&
                 automationJobExportSource(job, artifact)
                   ? ` · Source: ${automationJobExportSource(job, artifact)}`
-                  : ""}
+                  : ''}
               </p>
             </div>
           </li>
@@ -557,7 +557,7 @@ function ArtifactList({ job }: { job: AutomationJobRecord }) {
   );
 }
 
-type MissionScopeRevalidationStatus = "idle" | "checking" | "ready" | "failed";
+type MissionScopeRevalidationStatus = 'idle' | 'checking' | 'ready' | 'failed';
 
 function MissionScopeDetails({
   hasScope,
@@ -569,7 +569,7 @@ function MissionScopeDetails({
   revalidationStatus: MissionScopeRevalidationStatus;
 }) {
   if (!hasScope) return null;
-  if (revalidationStatus === "idle" || revalidationStatus === "checking") {
+  if (revalidationStatus === 'idle' || revalidationStatus === 'checking') {
     return (
       <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
         <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
@@ -586,9 +586,9 @@ function MissionScopeDetails({
     );
   }
   if (
-    revalidationStatus === "failed" ||
+    revalidationStatus === 'failed' ||
     !presentation ||
-    presentation.status === "unavailable"
+    presentation.status === 'unavailable'
   ) {
     return (
       <details className="group mt-3 rounded border border-border bg-input px-3 py-2 text-[11px] text-secondary">
@@ -612,8 +612,8 @@ function MissionScopeDetails({
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
         />
-        Batch Treatment Scope · {presentation.targetCount.toLocaleString()}{" "}
-        frozen {presentation.targetCount === 1 ? "target" : "targets"}
+        Batch Treatment Scope · {presentation.targetCount.toLocaleString()}{' '}
+        frozen {presentation.targetCount === 1 ? 'target' : 'targets'}
       </summary>
       <div className="mt-2 grid min-w-0 gap-2 leading-4">
         <p>Loaded Library revalidation: current as of this Jobs opening.</p>
@@ -623,7 +623,7 @@ function MissionScopeDetails({
           ))}
         </ul>
         <p>
-          Representative: frozen target {presentation.representativeOrdinal} of{" "}
+          Representative: frozen target {presentation.representativeOrdinal} of{' '}
           {presentation.targetCount}.
         </p>
         <p className="text-muted">
@@ -671,15 +671,15 @@ function JobRow({
     useAutomationJobCoordinator();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pending, setPending] = useState<
-    | "pause"
-    | "cancel"
-    | "resume"
-    | "review"
-    | "pin"
-    | "target-results"
-    | "copy-report"
-    | "copy-model-activity"
-    | "planning-receipt"
+    | 'pause'
+    | 'cancel'
+    | 'resume'
+    | 'review'
+    | 'pin'
+    | 'target-results'
+    | 'copy-report'
+    | 'copy-model-activity'
+    | 'planning-receipt'
     | null
   >(null);
   const progress = automationJobProgress(job);
@@ -691,17 +691,17 @@ function JobRow({
     ? automationJobActiveElapsedMs(job)
     : null;
   const currentStep =
-    job.steps.find((step) => step.status === "running") ?? null;
+    job.steps.find((step) => step.status === 'running') ?? null;
   const failure =
-    job.status === "failed" && job.outcome.kind === "failed"
+    job.status === 'failed' && job.outcome.kind === 'failed'
       ? job.outcome.error
       : null;
   const interrupted =
-    job.status === "interrupted" ? automationJobInterruptedMessage(job) : null;
+    job.status === 'interrupted' ? automationJobInterruptedMessage(job) : null;
   const uncertainty = automationJobUncertaintyMessage(job);
   const project = automationJobProjectIdentity(job, projects);
   const projectTarget =
-    job.plan.target.kind === "project" ? job.plan.target : null;
+    job.plan.target.kind === 'project' ? job.plan.target : null;
   const currentProject =
     scopeProjects && projectTarget
       ? (scopeProjects.find(
@@ -709,15 +709,15 @@ function JobRow({
         ) ?? null)
       : null;
   const missionScope =
-    scopeRevalidationStatus === "ready"
+    scopeRevalidationStatus === 'ready'
       ? automationJobMissionScopePresentation(job, currentProject)
       : null;
   const report =
     job.artifacts.find(
       (
         artifact,
-      ): artifact is Extract<AutomationJobArtifact, { kind: "report" }> =>
-        artifact.kind === "report",
+      ): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
+        artifact.kind === 'report',
     ) ?? null;
   const reportSummary = report
     ? automationJobReportSummary(job, report.summary)
@@ -734,35 +734,35 @@ function JobRow({
   const resumeUnavailableDescriptionId = `automation-job-${job.id}-resume-unavailable`;
   const requiresReview = automationJobRequiresReview(job);
   const displayedProgress = batchProgress ?? progress;
-  const progressUnit = batchProgress ? "targets" : "steps";
+  const progressUnit = batchProgress ? 'targets' : 'steps';
   const progressLabel = `${displayedProgress.completed} of ${displayedProgress.total} ${progressUnit} completed`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const runControl = async (action: "pause" | "cancel" | "resume") => {
+  const runControl = async (action: 'pause' | 'cancel' | 'resume') => {
     // Close the nested confirmation synchronously before its row can be
     // reclassified/unmounted by a durable mutation. This keeps Radix from
     // treating the outer Jobs dialog as the returning focus destination.
-    if (action === "cancel") setConfirmCancel(false);
+    if (action === 'cancel') setConfirmCancel(false);
     setPending(action);
     setFeedback(null);
     try {
       const result = await requestJobControl(job.id, action);
-      if (result.status === "updated" && action === "resume") {
+      if (result.status === 'updated' && action === 'resume') {
         onResumed(result.job);
         return;
       }
       setFeedback(
-        result.status === "updated"
-          ? result.job.control.kind === "cancel" && action !== "cancel"
+        result.status === 'updated'
+          ? result.job.control.kind === 'cancel' && action !== 'cancel'
             ? `Cancellation is already requested; the ${action} request was not recorded.`
-            : `${action === "resume" ? "Resume" : action[0]!.toUpperCase() + action.slice(1)} request recorded.`
+            : `${action === 'resume' ? 'Resume' : action[0]!.toUpperCase() + action.slice(1)} request recorded.`
           : automationJobControlError(result.status),
       );
     } catch {
       setFeedback(
-        "This local change could not be saved. Retry after refreshing Jobs.",
+        'This local change could not be saved. Retry after refreshing Jobs.',
       );
     } finally {
       setPending(null);
@@ -771,14 +771,14 @@ function JobRow({
   const copyReport = async () => {
     if (!report || isClipboardBusy()) return;
     onClipboardBusyChange(true);
-    setPending("copy-report");
+    setPending('copy-report');
     setFeedback(null);
     try {
-      await navigator.clipboard.writeText(reportSummary ?? "");
-      setFeedback("Report summary copied.");
+      await navigator.clipboard.writeText(reportSummary ?? '');
+      setFeedback('Report summary copied.');
     } catch {
       setFeedback(
-        "Could not copy the report summary. Select and copy it from the artifact instead.",
+        'Could not copy the report summary. Select and copy it from the artifact instead.',
       );
     } finally {
       setPending(null);
@@ -789,14 +789,14 @@ function JobRow({
     const handoff = automationJobModelActivityHandoffText(job);
     if (!handoff || isClipboardBusy()) return;
     onClipboardBusyChange(true);
-    setPending("copy-model-activity");
+    setPending('copy-model-activity');
     setFeedback(null);
     try {
       await navigator.clipboard.writeText(handoff);
-      setFeedback("Model activity copied locally. No job authority changed.");
+      setFeedback('Model activity copied locally. No job authority changed.');
     } catch {
       setFeedback(
-        "Could not copy model activity. Open Model Activity and select the safe summary instead.",
+        'Could not copy model activity. Open Model Activity and select the safe summary instead.',
       );
     } finally {
       setPending(null);
@@ -810,17 +810,17 @@ function JobRow({
       // (notably Safari) can consume the click before the URL is released.
       saveTextFile(
         `gimpshop-job-${job.id}-summary.md`,
-        (reportSummary ?? "") + "\n",
-        "text/markdown;charset=utf-8",
+        (reportSummary ?? '') + '\n',
+        'text/markdown;charset=utf-8',
       );
-      setFeedback("Report summary download requested. Confirm it saved.");
+      setFeedback('Report summary download requested. Confirm it saved.');
     } catch {
-      setFeedback("Could not download the report summary.");
+      setFeedback('Could not download the report summary.');
     }
   };
   const downloadTargetResults = async () => {
-    if (job.plan.kind !== "project-batch-v1") return;
-    setPending("target-results");
+    if (job.plan.kind !== 'project-batch-v1') return;
+    setPending('target-results');
     setFeedback(null);
     try {
       // Target ledger entries are deliberately read only for this explicit
@@ -833,22 +833,22 @@ function JobRow({
       if (csv.rowCount === 0) {
         setFeedback(
           result.corruptCount > 0
-            ? `No valid target results are available; ${result.corruptCount.toLocaleString()} corrupt ledger ${result.corruptCount === 1 ? "entry was" : "entries were"} omitted. No download was created.`
-            : "No target results are available yet. No download was created.",
+            ? `No valid target results are available; ${result.corruptCount.toLocaleString()} corrupt ledger ${result.corruptCount === 1 ? 'entry was' : 'entries were'} omitted. No download was created.`
+            : 'No target results are available yet. No download was created.',
         );
         return;
       }
       saveTextFile(
         `gimpshop-job-${job.id}-target-results.csv`,
         csv.csv,
-        "text/csv;charset=utf-8",
+        'text/csv;charset=utf-8',
       );
       setFeedback(
-        `Target results CSV download requested for ${csv.rowCount.toLocaleString()} ${csv.rowCount === 1 ? "target" : "targets"}. Confirm it saved.${result.corruptCount > 0 ? ` ${result.corruptCount.toLocaleString()} corrupt ledger ${result.corruptCount === 1 ? "entry was" : "entries were"} omitted.` : ""}`,
+        `Target results CSV download requested for ${csv.rowCount.toLocaleString()} ${csv.rowCount === 1 ? 'target' : 'targets'}. Confirm it saved.${result.corruptCount > 0 ? ` ${result.corruptCount.toLocaleString()} corrupt ledger ${result.corruptCount === 1 ? 'entry was' : 'entries were'} omitted.` : ''}`,
       );
     } catch {
       setFeedback(
-        "Could not read the local target results. Retry after refreshing Jobs.",
+        'Could not read the local target results. Retry after refreshing Jobs.',
       );
     } finally {
       setPending(null);
@@ -857,31 +857,31 @@ function JobRow({
 
   const cancelCopy = automationJobCancelCopy(job);
   const markReviewed = async () => {
-    setPending("review");
+    setPending('review');
     setFeedback(null);
     try {
       const result = await markJobReviewed(job.id);
-      if (result.status === "updated") {
+      if (result.status === 'updated') {
         onReviewed(result.job);
         return;
       }
       setFeedback(automationJobControlError(result.status));
     } catch {
       setFeedback(
-        "This local acknowledgement could not be saved. Retry after refreshing Jobs.",
+        'This local acknowledgement could not be saved. Retry after refreshing Jobs.',
       );
     } finally {
       setPending(null);
     }
   };
   const continueInteractiveAgentRun = async () => {
-    setPending("resume");
+    setPending('resume');
     setFeedback(null);
     try {
       await onContinueInteractiveAgentRun(job);
     } catch {
       setFeedback(
-        "This local recovery checkpoint could not be verified. Inspect the document and its history, then start a fresh Agent Run.",
+        'This local recovery checkpoint could not be verified. Inspect the document and its history, then start a fresh Agent Run.',
       );
     } finally {
       setPending(null);
@@ -891,7 +891,7 @@ function JobRow({
   return (
     <article
       className="rounded border border-border bg-panel-raised p-3 sm:p-4"
-      aria-labelledby={"automation-job-" + job.id}
+      aria-labelledby={'automation-job-' + job.id}
       data-automation-job={job.id}
       tabIndex={-1}
     >
@@ -899,7 +899,7 @@ function JobRow({
         <div className="min-w-0">
           <h3
             className="truncate text-[13px] font-medium"
-            id={"automation-job-" + job.id}
+            id={'automation-job-' + job.id}
           >
             {automationJobDisplayName(job)}
           </h3>
@@ -909,13 +909,13 @@ function JobRow({
           {project ? (
             <p className="mt-1 break-words text-[11px] leading-4 text-secondary">
               Project: {project.name}
-              {project.available ? "" : " · Deleted or unavailable"}
+              {project.available ? '' : ' · Deleted or unavailable'}
             </p>
           ) : null}
           {queuePosition ? (
             <p className="mt-1 text-[11px] leading-4 text-secondary">
               {queuePosition === 1
-                ? "Next in queue"
+                ? 'Next in queue'
                 : `Queue position ${queuePosition}`}
             </p>
           ) : null}
@@ -932,7 +932,7 @@ function JobRow({
         </div>
         <span
           className={
-            "shrink-0 rounded border px-2 py-1 text-[10px] font-medium " +
+            'shrink-0 rounded border px-2 py-1 text-[10px] font-medium ' +
             statusClass(job.status)
           }
         >
@@ -957,10 +957,10 @@ function JobRow({
       {outcomeSummary ? (
         <p
           className={
-            "mt-3 text-[12px] leading-4 " +
+            'mt-3 text-[12px] leading-4 ' +
             (outcomeSummary.hasMetrics
-              ? "font-medium text-primary"
-              : "text-secondary")
+              ? 'font-medium text-primary'
+              : 'text-secondary')
           }
         >
           {outcomeSummary.text}
@@ -970,10 +970,10 @@ function JobRow({
         <div className="flex justify-between gap-3 text-[11px] text-secondary">
           <span>
             {batchProgress
-              ? "Target progress"
+              ? 'Target progress'
               : currentStep
                 ? currentStep.label
-                : "Step progress"}
+                : 'Step progress'}
           </span>
           <span className="shrink-0 numeric">
             {displayedProgress.completed}/{displayedProgress.total}
@@ -996,25 +996,25 @@ function JobRow({
         </div>
         {batchProgress ? (
           <p className="mt-2 text-[11px] leading-4 text-secondary">
-            {batchProgress.processed.toLocaleString()} processed ·{" "}
+            {batchProgress.processed.toLocaleString()} processed ·{' '}
             {batchProgress.exported.toLocaleString()} browser download requests
             initiated · {batchProgress.skipped.toLocaleString()} skipped
             {job.batchSummary?.activeOrdinal !== null &&
             job.batchSummary?.activeOrdinal !== undefined
               ? ` · Working on target ${job.batchSummary.activeOrdinal + 1}`
-              : ""}
+              : ''}
             {batchElapsedMs === null
-              ? " · elapsed unavailable"
+              ? ' · elapsed unavailable'
               : ` · active elapsed ${formatAutomationJobDuration(batchElapsedMs)}`}
           </p>
         ) : null}
         {throughput ? (
           <p className="mt-1 text-[11px] leading-4 text-secondary">
-            Observed serial throughput:{" "}
+            Observed serial throughput:{' '}
             {formatAutomationJobRate(throughput.targetsPerMinute ?? 0)} ·
-            estimated remaining{" "}
+            estimated remaining{' '}
             {throughput.estimatedRemainingMs === null
-              ? "unavailable"
+              ? 'unavailable'
               : formatAutomationJobDuration(throughput.estimatedRemainingMs)}
             .
           </p>
@@ -1066,7 +1066,7 @@ function JobRow({
       {requiresReview && project ? (
         <p className="mt-3 text-[11px] leading-4 text-secondary">
           Review Before Running Again
-          {project.available ? " in the project." : ": project is unavailable."}
+          {project.available ? ' in the project.' : ': project is unavailable.'}
         </p>
       ) : null}
       <ArtifactList job={job} />
@@ -1082,28 +1082,28 @@ function JobRow({
             Open Recovery in Agent Run
           </button>
         ) : null}
-        {interactiveRun.showGenericRunnerControls && job.status === "queued" ? (
+        {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null}
-            onClick={() => void runControl("pause")}
+            onClick={() => void runControl('pause')}
             type="button"
           >
             <Pause className="h-3.5 w-3.5" />
             Pause
           </button>
         ) : null}
-        {interactiveRun.showGenericRunnerControls && job.status === "running" ? (
+        {interactiveRun.showGenericRunnerControls && job.status === 'running' ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
-            disabled={pending !== null || job.control.kind !== "none"}
-            onClick={() => void runControl("pause")}
+            disabled={pending !== null || job.control.kind !== 'none'}
+            onClick={() => void runControl('pause')}
             type="button"
           >
             <Pause className="h-3.5 w-3.5" />
-            {job.control.kind === "pause"
-              ? "Pausing After Current Target…"
-              : "Pause After Current Target"}
+            {job.control.kind === 'pause'
+              ? 'Pausing After Current Target…'
+              : 'Pause After Current Target'}
           </button>
         ) : null}
         {interactiveRun.showGenericRunnerControls && canResumeAutomationJob(job) ? (
@@ -1116,7 +1116,7 @@ function JobRow({
               }
               className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
               disabled={pending !== null || resumeAvailability.disabled}
-              onClick={() => void runControl("resume")}
+              onClick={() => void runControl('resume')}
               type="button"
             >
               <Play className="h-3.5 w-3.5" />
@@ -1135,14 +1135,14 @@ function JobRow({
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong"
-            disabled={pending !== null || job.control.kind === "cancel"}
+            disabled={pending !== null || job.control.kind === 'cancel'}
             onClick={() => setConfirmCancel(true)}
             type="button"
           >
             <Square className="h-3.5 w-3.5" />
-            {job.status === "running" && job.control.kind === "cancel"
-              ? "Cancel Requested"
-              : "Cancel"}
+            {job.status === 'running' && job.control.kind === 'cancel'
+              ? 'Cancel Requested'
+              : 'Cancel'}
           </button>
         ) : null}
         {project?.available && requiresReview ? (
@@ -1156,13 +1156,13 @@ function JobRow({
         ) : null}
         {automationJobNeedsAttention(job) ? (
           <button
-            aria-busy={pending === "review"}
+            aria-busy={pending === 'review'}
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null}
             onClick={() => void markReviewed()}
             type="button"
           >
-            {pending === "review" ? (
+            {pending === 'review' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -1176,20 +1176,20 @@ function JobRow({
             change.
           </p>
         ) : null}
-        {(job.status === "succeeded" ||
-          job.status === "failed" ||
-          job.status === "interrupted" ||
-          job.status === "cancelled") &&
+        {(job.status === 'succeeded' ||
+          job.status === 'failed' ||
+          job.status === 'interrupted' ||
+          job.status === 'cancelled') &&
         report ? (
           <>
             <button
-              aria-busy={pending === "copy-report"}
+              aria-busy={pending === 'copy-report'}
               className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
               disabled={pending !== null || clipboardBusy}
               onClick={() => void copyReport()}
               type="button"
             >
-              {pending === "copy-report" ? (
+              {pending === 'copy-report' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Copy className="h-3.5 w-3.5" />
@@ -1207,22 +1207,22 @@ function JobRow({
             </button>
           </>
         ) : null}
-        {job.plan.kind === "project-batch-v1" ? (
+        {job.plan.kind === 'project-batch-v1' ? (
           <button
-            aria-busy={pending === "target-results"}
+            aria-busy={pending === 'target-results'}
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
             disabled={pending !== null}
             onClick={() => void downloadTargetResults()}
             type="button"
           >
-            {pending === "target-results" ? (
+            {pending === 'target-results' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            {pending === "target-results"
-              ? "Preparing Target Results…"
-              : "Download Target Results CSV"}
+            {pending === 'target-results'
+              ? 'Preparing Target Results…'
+              : 'Download Target Results CSV'}
           </button>
         ) : null}
         <button
@@ -1230,19 +1230,19 @@ function JobRow({
           disabled={pending !== null}
           onClick={() => {
             void (async () => {
-              setPending("pin");
+              setPending('pin');
               try {
                 const result = await setJobPinned(job.id, !job.pinned);
                 setFeedback(
-                  result.status === "updated"
+                  result.status === 'updated'
                     ? job.pinned
-                      ? "Job unpinned; normal retention applies."
-                      : "Job pinned; it is retained locally."
+                      ? 'Job unpinned; normal retention applies.'
+                      : 'Job pinned; it is retained locally.'
                     : automationJobControlError(result.status),
                 );
               } catch {
                 setFeedback(
-                  "This local change could not be saved. Retry after refreshing Jobs.",
+                  'This local change could not be saved. Retry after refreshing Jobs.',
                 );
               } finally {
                 setPending(null);
@@ -1252,14 +1252,14 @@ function JobRow({
           type="button"
         >
           <Pin className="h-3.5 w-3.5" />
-          {job.pinned ? "Unpin" : "Pin"}
+          {job.pinned ? 'Unpin' : 'Pin'}
         </button>
       </div>
-      {job.control.kind !== "none" ? (
+      {job.control.kind !== 'none' ? (
         <p className="mt-2 text-[11px] text-secondary">
-          {job.control.kind === "cancel"
-            ? "Cancel request pending at the next safe checkpoint."
-            : "Pausing after the current target reaches a safe checkpoint."}
+          {job.control.kind === 'cancel'
+            ? 'Cancel request pending at the next safe checkpoint.'
+            : 'Pausing after the current target reaches a safe checkpoint.'}
         </p>
       ) : null}
       {feedback ? (
@@ -1334,13 +1334,13 @@ function JobRow({
             <p className="text-muted">{modelActivity.safetyNotice}</p>
           </div>
           <button
-            aria-busy={pending === "copy-model-activity"}
+            aria-busy={pending === 'copy-model-activity'}
             className="focus-ring mt-2 inline-flex min-h-11 items-center gap-1 rounded border border-border bg-panel px-3 text-[11px] text-primary hover:bg-hover"
             disabled={pending !== null || clipboardBusy}
             onClick={() => void copyModelActivity()}
             type="button"
           >
-            {pending === "copy-model-activity" ? (
+            {pending === 'copy-model-activity' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Copy className="h-3.5 w-3.5" />
@@ -1354,7 +1354,7 @@ function JobRow({
           body={cancelCopy.body}
           cancelLabel={cancelCopy.cancelLabel}
           confirmLabel={cancelCopy.confirmLabel}
-          onConfirm={() => void runControl("cancel")}
+          onConfirm={() => void runControl('cancel')}
           onOpenChange={setConfirmCancel}
           open={confirmCancel}
           title={cancelCopy.title}
@@ -1442,13 +1442,13 @@ export function AutomationJobsDialog({
     0,
   );
   const attentionCount =
-    sections.find((section) => section.id === "attention")?.jobs.length ?? 0;
+    sections.find((section) => section.id === 'attention')?.jobs.length ?? 0;
   const activeCount =
-    sections.find((section) => section.id === "running")?.jobs.length ?? 0;
+    sections.find((section) => section.id === 'running')?.jobs.length ?? 0;
   const queuedCount =
-    sections.find((section) => section.id === "queued")?.jobs.length ?? 0;
+    sections.find((section) => section.id === 'queued')?.jobs.length ?? 0;
   const loading =
-    hydrationState === "loading" || (open && hydrationState === "idle");
+    hydrationState === 'loading' || (open && hydrationState === 'idle');
   const health = automationJobsHealth({
     fatalLoadUnavailable: error !== null,
     mutationUnconfirmed: mutationError !== null,
@@ -1497,7 +1497,7 @@ export function AutomationJobsDialog({
     readonly LibraryProject[] | null
   >(null);
   const [scopeRevalidationStatus, setScopeRevalidationStatus] =
-    useState<MissionScopeRevalidationStatus>("idle");
+    useState<MissionScopeRevalidationStatus>('idle');
   const [planningReceiptFeedback, setPlanningReceiptFeedback] = useState<{
     id: number;
     text: string;
@@ -1511,22 +1511,22 @@ export function AutomationJobsDialog({
   }, []);
   const continueInteractiveAgentRun = useCallback(
     async (job: AutomationJobRecord) => {
-      if (job.plan.kind !== "interactive-agent-run-v1")
-        throw new Error("Job is not an interactive Agent Run checkpoint.");
+      if (job.plan.kind !== 'interactive-agent-run-v1')
+        throw new Error('Job is not an interactive Agent Run checkpoint.');
       // Read the pair first to obtain the exact persisted digest, then ask the
       // foreground-only database path to read it again with that digest. This
       // prevents a stale visible row from handing off a replaced checkpoint.
       const loaded = await automationJobsDatabase.loadInteractiveRunJob(job.id);
-      if (loaded.status !== "loaded")
-        throw new Error("Interactive Agent Run checkpoint is unavailable.");
+      if (loaded.status !== 'loaded')
+        throw new Error('Interactive Agent Run checkpoint is unavailable.');
       const verified =
         await automationJobsDatabase.loadInteractiveRunForExplicitResume(
           loaded.run.job.id,
           loaded.run.checkpoint.checkpointDigest,
           true,
         );
-      if (verified.status !== "loaded")
-        throw new Error("Interactive Agent Run checkpoint no longer matches.");
+      if (verified.status !== 'loaded')
+        throw new Error('Interactive Agent Run checkpoint no longer matches.');
       openInteractiveAgentRunRecovery({
         jobId: verified.run.job.id,
         checkpointDigest: verified.run.checkpoint.checkpointDigest,
@@ -1566,11 +1566,11 @@ export function AutomationJobsDialog({
       try {
         await navigator.clipboard.writeText(serialized);
         announcePlanningReceipt(
-          "Planning receipt from a reviewed plan copied. Planner metadata is unverified; actual usage is unavailable.",
+          'Planning receipt from a reviewed plan copied. Planner metadata is unverified; actual usage is unavailable.',
         );
       } catch {
         announcePlanningReceipt(
-          "Could not copy the planning receipt. Download the local JSON instead.",
+          'Could not copy the planning receipt. Download the local JSON instead.',
         );
       } finally {
         setPlanningReceiptPendingIdentity(null);
@@ -1585,14 +1585,14 @@ export function AutomationJobsDialog({
         saveTextFile(
           automationPlanningReceiptFilename(),
           serialized,
-          "application/json;charset=utf-8",
+          'application/json;charset=utf-8',
         );
         announcePlanningReceipt(
-          "Planning receipt from a reviewed plan download requested. Confirm it saved. Planner metadata is unverified; actual usage is unavailable.",
+          'Planning receipt from a reviewed plan download requested. Confirm it saved. Planner metadata is unverified; actual usage is unavailable.',
         );
       } catch {
         announcePlanningReceipt(
-          "Could not download the planning receipt. Try Copy Planning Receipt instead.",
+          'Could not download the planning receipt. Try Copy Planning Receipt instead.',
         );
       }
     },
@@ -1619,22 +1619,22 @@ export function AutomationJobsDialog({
       );
     };
     measure();
-    window.addEventListener("resize", measure);
-    window.visualViewport?.addEventListener("resize", measure);
+    window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
     return () => {
-      window.removeEventListener("resize", measure);
-      window.visualViewport?.removeEventListener("resize", measure);
+      window.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
     };
   }, [contentNode, open]);
 
   useEffect(() => {
     if (!open) return;
-    if (hydrationState === "idle") {
+    if (hydrationState === 'idle') {
       void hydrate();
       return;
     }
     // The local database can be updated by another tab while this surface is closed.
-    if (hydrationState === "ready")
+    if (hydrationState === 'ready')
       void refreshAutomationJobsWithoutUnhandledRejection(refresh);
   }, [hydrate, hydrationState, open, refresh]);
 
@@ -1647,23 +1647,23 @@ export function AutomationJobsDialog({
     let cancelled = false;
     if (!open) {
       setScopeProjects(null);
-      setScopeRevalidationStatus("idle");
+      setScopeRevalidationStatus('idle');
       return () => {
         cancelled = true;
       };
     }
     setScopeProjects(null);
-    setScopeRevalidationStatus("checking");
+    setScopeRevalidationStatus('checking');
     void loadProjectsStrict().then(
       (projects) => {
         if (cancelled) return;
         setScopeProjects(projects);
-        setScopeRevalidationStatus("ready");
+        setScopeRevalidationStatus('ready');
       },
       () => {
         if (cancelled) return;
         setScopeProjects(null);
-        setScopeRevalidationStatus("failed");
+        setScopeRevalidationStatus('failed');
       },
     );
     return () => {
@@ -1752,12 +1752,12 @@ export function AutomationJobsDialog({
         ) ?? null;
       const sectionHeading =
         root?.querySelector<HTMLElement>(
-          acknowledgement.destination === "saved"
+          acknowledgement.destination === 'saved'
             ? '[data-automation-jobs-section="saved"] h2'
-            : "#automation-jobs-history",
+            : '#automation-jobs-history',
         ) ?? null;
       const historyFallback =
-        root?.querySelector<HTMLElement>("#automation-jobs-history") ?? null;
+        root?.querySelector<HTMLElement>('#automation-jobs-history') ?? null;
       const destination =
         nextAttention ?? exactRow ?? sectionHeading ?? historyFallback;
       if (!destination && frames-- > 0) {
@@ -1767,10 +1767,10 @@ export function AutomationJobsDialog({
       if (!destination) return;
       setDialogAnnouncement(
         nextAttention
-          ? "Alert acknowledged. The next job needing attention is focused."
+          ? 'Alert acknowledged. The next job needing attention is focused.'
           : acknowledgement.announcement,
       );
-      destination.scrollIntoView({ block: "nearest" });
+      destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     };
     window.requestAnimationFrame(focusFreshDestination);
@@ -1798,7 +1798,7 @@ export function AutomationJobsDialog({
         return;
       }
       if (!destination) return;
-      destination.scrollIntoView({ block: "nearest" });
+      destination.scrollIntoView({ block: 'nearest' });
       destination.focus({ preventScroll: true });
     };
     window.requestAnimationFrame(focusResumedJob);
@@ -1817,7 +1817,7 @@ export function AutomationJobsDialog({
       useAutomationJobsStore.getState(),
     );
     setHealthRefreshFeedback(feedback);
-    if (feedback.kind === "status") {
+    if (feedback.kind === 'status') {
       setFocusAfterHealthRecovery(true);
     }
   };
@@ -1876,18 +1876,18 @@ export function AutomationJobsDialog({
             <div aria-live="polite" className="sr-only">
               {dialogAnnouncement ??
                 (loading
-                  ? "Loading automation jobs."
+                  ? 'Loading automation jobs.'
                   : error
-                    ? "Automation jobs need attention."
+                    ? 'Automation jobs need attention.'
                     : `${activeCount} running, ${queuedCount} queued, and ${attentionCount} needing attention.`)}
             </div>
             {healthPresentation ? (
               <section
-                className={`rounded p-3 text-[12px] leading-5 ${health.isFatal ? "border border-danger bg-danger-surface" : "border border-warn-border bg-warn-surface"}`}
+                className={`rounded p-3 text-[12px] leading-5 ${health.isFatal ? 'border border-danger bg-danger-surface' : 'border border-warn-border bg-warn-surface'}`}
                 role="alert"
               >
                 <h2
-                  className={`text-[13px] font-medium ${health.isFatal ? "text-primary" : "text-primary"}`}
+                  className={`text-[13px] font-medium ${health.isFatal ? 'text-primary' : 'text-primary'}`}
                   id="automation-jobs-health-heading"
                   tabIndex={-1}
                 >
@@ -1917,16 +1917,16 @@ export function AutomationJobsDialog({
                 className="mt-3 text-[11px] text-secondary"
                 key={visibleHealthRefreshFeedback.id}
                 role={
-                  visibleHealthRefreshFeedback.kind === "status"
-                    ? "status"
-                    : "alert"
+                  visibleHealthRefreshFeedback.kind === 'status'
+                    ? 'status'
+                    : 'alert'
                 }
               >
                 {visibleHealthRefreshFeedback.text}
               </p>
             ) : null}
             <section
-              className={`${health.issues.length > 0 ? "mt-3 " : ""}rounded border border-accent-muted bg-accent-surface p-3`}
+              className={`${health.issues.length > 0 ? 'mt-3 ' : ''}rounded border border-accent-muted bg-accent-surface p-3`}
               aria-label="Local automation privacy"
             >
               <div className="flex gap-2">
@@ -1952,8 +1952,8 @@ export function AutomationJobsDialog({
                   aria-hidden="true"
                   className="mr-1 inline h-4 w-4 align-text-bottom"
                 />
-                {corruptCount} unreadable{" "}
-                {corruptCount === 1 ? "job record was" : "job records were"}{" "}
+                {corruptCount} unreadable{' '}
+                {corruptCount === 1 ? 'job record was' : 'job records were'}{' '}
                 skipped to keep the remaining history safe.
               </section>
             ) : null}
@@ -1998,19 +1998,19 @@ export function AutomationJobsDialog({
                   <p>
                     <span className="font-medium text-primary">
                       {activeCount}
-                    </span>{" "}
+                    </span>{' '}
                     running
                   </p>
                   <p>
                     <span className="font-medium text-primary">
                       {queuedCount}
-                    </span>{" "}
+                    </span>{' '}
                     queued
                   </p>
                   <p>
                     <span className="font-medium text-primary">
                       {attentionCount}
-                    </span>{" "}
+                    </span>{' '}
                     need attention
                   </p>
                 </section>
@@ -2019,7 +2019,7 @@ export function AutomationJobsDialog({
                   aria-label="Automation jobs"
                 >
                   {sections
-                    .filter((section) => section.id !== "history")
+                    .filter((section) => section.id !== 'history')
                     .map((section) =>
                       section.jobs.length > 0 ? (
                         <section
@@ -2069,7 +2069,7 @@ export function AutomationJobsDialog({
                                   });
                                 }}
                                 queuePosition={
-                                  section.id === "queued"
+                                  section.id === 'queued'
                                     ? index + 1
                                     : undefined
                                 }
@@ -2100,17 +2100,17 @@ export function AutomationJobsDialog({
                       <p>
                         <span className="font-medium text-primary">
                           {planningReceipts.receiptCount}
-                        </span>{" "}
-                        retained reviewed{" "}
+                        </span>{' '}
+                        retained reviewed{' '}
                         {planningReceipts.receiptCount === 1
-                          ? "planning receipt"
-                          : "planning receipts"}
+                          ? 'planning receipt'
+                          : 'planning receipts'}
                       </p>
                       <p>
                         <span className="font-medium text-primary">
                           {planningReceipts.observedRounds.toLocaleString()}/
                           {planningReceipts.configuredRoundCaps.toLocaleString()}
-                        </span>{" "}
+                        </span>{' '}
                         observed/configured planning rounds
                       </p>
                     </div>
@@ -2122,19 +2122,19 @@ export function AutomationJobsDialog({
                       provider calls.
                     </p>
                     <p className="mt-1 break-words text-muted">
-                      Unverified Reported Planner:{" "}
-                      {planningReceipts.providerGroups.join(" · ")}
+                      Unverified Reported Planner:{' '}
+                      {planningReceipts.providerGroups.join(' · ')}
                     </p>
                     <p className="mt-1 text-muted">
-                      Planning receipts from reviewed plans:{" "}
-                      {planningReceipts.receiptCount} retained planning{" "}
+                      Planning receipts from reviewed plans:{' '}
+                      {planningReceipts.receiptCount} retained planning{' '}
                       {planningReceipts.receiptCount === 1
-                        ? "pass is represented"
-                        : "passes are represented"}{" "}
-                      by {planningReceiptExports.length} exportable{" "}
+                        ? 'pass is represented'
+                        : 'passes are represented'}{' '}
+                      by {planningReceiptExports.length} exportable{' '}
                       {planningReceiptExports.length === 1
-                        ? "receipt"
-                        : "receipts"}
+                        ? 'receipt'
+                        : 'receipts'}
                       . Planner metadata is unverified; actual usage is
                       unavailable.
                     </p>
@@ -2142,9 +2142,9 @@ export function AutomationJobsDialog({
                       {planningReceiptExports.map((entry, index) => {
                         const identity = entry.identities[0]!;
                         const role =
-                          entry.receipt.planner.plannerRole === "fast"
-                            ? "Fast Plan"
-                            : "Detailed Plan";
+                          entry.receipt.planner.plannerRole === 'fast'
+                            ? 'Fast Plan'
+                            : 'Detailed Plan';
                         const headingId = `planning-receipt-${index + 1}`;
                         const pending =
                           planningReceiptPendingIdentity === identity;
@@ -2162,8 +2162,8 @@ export function AutomationJobsDialog({
                               {label}
                             </h3>
                             <p className="mt-1 text-[11px] text-muted">
-                              Planning receipt from reviewed{" "}
-                              {entry.identities.length === 1 ? "plan" : "plans"}
+                              Planning receipt from reviewed{' '}
+                              {entry.identities.length === 1 ? 'plan' : 'plans'}
                               .
                             </p>
                             <div className="mt-2 flex flex-wrap gap-2">
@@ -2229,13 +2229,13 @@ export function AutomationJobsDialog({
                       Planning Receipts
                     </h2>
                     <p className="mt-1">
-                      <span className="font-medium text-primary">0</span>{" "}
+                      <span className="font-medium text-primary">0</span>{' '}
                       retained planning receipts
                     </p>
                     <p className="mt-1">
                       {plannerProvenanceCount > 0
-                        ? "No observed local-companion planning receipt is available for this imported or legacy planner metadata."
-                        : "No Job has eligible local-companion planner provenance."}{" "}
+                        ? 'No observed local-companion planning receipt is available for this imported or legacy planner metadata.'
+                        : 'No Job has eligible local-companion planner provenance.'}{' '}
                       Actual usage is unavailable; hidden reasoning and raw
                       provider output are not recorded.
                     </p>
@@ -2246,7 +2246,7 @@ export function AutomationJobsDialog({
                   aria-label="Automation history"
                 >
                   {sections
-                    .filter((section) => section.id === "history")
+                    .filter((section) => section.id === 'history')
                     .map((section) =>
                       section.jobs.length > 0 ? (
                         <section

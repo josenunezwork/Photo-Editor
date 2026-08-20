@@ -24,9 +24,9 @@ import {
   type SelectMetaOptionGroup,
 } from './selectMeta';
 
-export interface SelectOption extends SelectMetaOption {}
+export type SelectOption = SelectMetaOption;
 
-export interface SelectOptionGroup extends SelectMetaOptionGroup {}
+export type SelectOptionGroup = SelectMetaOptionGroup;
 
 export interface SelectPreviewConfig {
   description: string;

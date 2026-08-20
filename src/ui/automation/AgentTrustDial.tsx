@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from 'react';
 
 import {
   AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
@@ -11,7 +11,7 @@ import {
   type AgentOperationAllowlistClockV1,
   type AgentOperationAllowlistStateV1,
   type AgentOperationClassV1,
-} from "@/lib/automation/agent/agentOperationAllowlist";
+} from '@/lib/automation/agent/agentOperationAllowlist';
 import {
   agentTrustPolicyAvailabilityV1,
   changeAgentTrustPolicyV1,
@@ -20,8 +20,8 @@ import {
   type AgentTrustModeV1,
   type AgentTrustPolicyAvailabilityV1,
   type AgentTrustPolicyChangeV1,
-} from "@/lib/automation/agent/agentTrustPolicy";
-import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
+} from '@/lib/automation/agent/agentTrustPolicy';
+import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
 
 export interface AgentTrustDialProps {
   /**
@@ -63,15 +63,15 @@ type AvailabilityByMode = Readonly<
 >;
 
 const initialAvailability: AvailabilityByMode = {
-  "review-every-change": null,
-  "review-at-milestones": null,
-  "review-destructive-only": null,
+  'review-every-change': null,
+  'review-at-milestones': null,
+  'review-destructive-only': null,
 };
 
 const modes: readonly AgentTrustModeV1[] = [
-  "review-every-change",
-  "review-at-milestones",
-  "review-destructive-only",
+  'review-every-change',
+  'review-at-milestones',
+  'review-destructive-only',
 ];
 
 function isAvailable(
@@ -98,19 +98,19 @@ interface AllowlistClassCopy {
 const ALLOWLIST_CLASS_COPY: Partial<
   Record<AgentOperationClassV1, AllowlistClassCopy>
 > = {
-  "non-destructive-effects": {
-    label: "Non-Destructive Effects",
+  'non-destructive-effects': {
+    label: 'Non-Destructive Effects',
     covers:
-      "Covers adding, tuning, disabling, or removing scalar-safe adjustment and filter effects. No pixels are baked.",
+      'Covers adding, tuning, disabling, or removing scalar-safe adjustment and filter effects. No pixels are baked.',
     doesNotCover:
-      "Does not cover pixel edits, selections, transforms, masks, text, exports, deletions, or any other class.",
+      'Does not cover pixel edits, selections, transforms, masks, text, exports, deletions, or any other class.',
   },
-  "layer-properties": {
-    label: "Layer Properties",
+  'layer-properties': {
+    label: 'Layer Properties',
     covers:
-      "Covers visibility, opacity, blend mode, and compatible adjustment-layer settings on an observed layer.",
+      'Covers visibility, opacity, blend mode, and compatible adjustment-layer settings on an observed layer.',
     doesNotCover:
-      "Does not cover creating, deleting, reordering, merging, or rasterizing layers, or any other class.",
+      'Does not cover creating, deleting, reordering, merging, or rasterizing layers, or any other class.',
   },
 };
 
@@ -118,20 +118,20 @@ const GRANT_MAX_AGE_MINUTES = AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS / 60_00
 
 const ALLOWLIST_EXPIRY_NOTE = `Expires with this document and run, or after ${GRANT_MAX_AGE_MINUTES} minutes.`;
 const ALLOWLIST_INTRO =
-  "Allowing a class defers its review to the next milestone (segment end or budget exhaustion) for this document and run only. Grants are never saved, are not execution authority, and every mutation keeps its checkpoint and witness.";
+  'Allowing a class defers its review to the next milestone (segment end or budget exhaustion) for this document and run only. Grants are never saved, are not execution authority, and every mutation keeps its checkpoint and witness.';
 const ALLOWLIST_SCOPE_REQUIRED =
-  "Session allowlist grants become available when a document and run are active.";
+  'Session allowlist grants become available when a document and run are active.';
 const FALLBACK_NOTICE =
-  "Milestone review is no longer available for this session, so it returned to Review Every Change. Existing previews, consent, and unconsumed grants were revoked.";
+  'Milestone review is no longer available for this session, so it returned to Review Every Change. Existing previews, consent, and unconsumed grants were revoked.';
 const GRANT_FAILED_NOTICE: Readonly<
-  Record<"class-not-allowlistable" | "invalid-clock", string>
+  Record<'class-not-allowlistable' | 'invalid-clock', string>
 > = {
-  "class-not-allowlistable":
-    "That operation class cannot be allowlisted. Destructive, selection, spatial, export, and cross-document classes always review every change.",
-  "invalid-clock":
-    "The session clock is unavailable, so no grant was made.",
+  'class-not-allowlistable':
+    'That operation class cannot be allowlisted. Destructive, selection, spatial, export, and cross-document classes always review every change.',
+  'invalid-clock':
+    'The session clock is unavailable, so no grant was made.',
 };
-const REVOKED_ALL_NOTICE = "Every session allowlist grant was revoked.";
+const REVOKED_ALL_NOTICE = 'Every session allowlist grant was revoked.';
 
 function toAllowlistEvidence(
   state: AgentOperationAllowlistStateV1 | null,
@@ -163,7 +163,7 @@ export function AgentTrustDial({
   onAllowlistChange,
 }: AgentTrustDialProps) {
   const groupId = useId();
-  const [mode, setMode] = useState<AgentTrustModeV1>("review-every-change");
+  const [mode, setMode] = useState<AgentTrustModeV1>('review-every-change');
   const [availability, setAvailability] =
     useState<AvailabilityByMode>(initialAvailability);
   const [requesting, setRequesting] = useState<AgentTrustModeV1 | null>(null);
@@ -187,9 +187,9 @@ export function AgentTrustDial({
   // Document or run switch: every prior grant expires immediately (ADR 0010).
   useEffect(() => {
     const next =
-      typeof documentId === "string" &&
+      typeof documentId === 'string' &&
       documentId.length > 0 &&
-      typeof runId === "string" &&
+      typeof runId === 'string' &&
       runId.length > 0
         ? createAgentOperationAllowlistV1(documentId, runId)
         : null;
@@ -226,15 +226,15 @@ export function AgentTrustDial({
   // available (last grant revoked, document switched), the dial returns to
   // Review Every Change through the same host boundary as any other change.
   useEffect(() => {
-    if (mode !== "review-at-milestones") return;
-    const milestone = availability["review-at-milestones"];
+    if (mode !== 'review-at-milestones') return;
+    const milestone = availability['review-at-milestones'];
     if (milestone === null || milestone.available) return;
     if (fallbackInFlight.current) return;
     fallbackInFlight.current = true;
     let current = true;
     void changeAgentTrustPolicyV1(
       mode,
-      "review-every-change",
+      'review-every-change',
       milestoneEvidence,
       toAllowlistEvidence(allowlist, clock),
     )
@@ -242,7 +242,7 @@ export function AgentTrustDial({
         // The host must revoke stale review material even mid-unmount.
         onTrustPolicyChange(change);
         if (!current) return;
-        setMode("review-every-change");
+        setMode('review-every-change');
         setNotice(FALLBACK_NOTICE);
       })
       .finally(() => {
@@ -278,7 +278,7 @@ export function AgentTrustDial({
         );
       } else {
         setNotice(change.availability.reason);
-        if (requested === "review-at-milestones") onOpenProcedureSetup?.();
+        if (requested === 'review-at-milestones') onOpenProcedureSetup?.();
       }
     } finally {
       setRequesting(null);
@@ -301,7 +301,7 @@ export function AgentTrustDial({
     }
     publishAllowlist(result.state);
     setNotice(
-      `${copy?.label ?? "The class"} now waits for milestone review in this document and run. Revoke it at any time.`,
+      `${copy?.label ?? 'The class'} now waits for milestone review in this document and run. Revoke it at any time.`,
     );
   };
 
@@ -321,7 +321,7 @@ export function AgentTrustDial({
 
   const revokeAll = () => {
     if (!allowlist) return;
-    publishAllowlist(expireAgentOperationAllowlistV1(allowlist, "revoked-all"));
+    publishAllowlist(expireAgentOperationAllowlistV1(allowlist, 'revoked-all'));
     setNotice(REVOKED_ALL_NOTICE);
   };
 
@@ -337,10 +337,10 @@ export function AgentTrustDial({
     }
   }, [pendingGrant]);
 
-  const milestoneAvailability = availability["review-at-milestones"];
-  const destructiveAvailability = availability["review-destructive-only"];
+  const milestoneAvailability = availability['review-at-milestones'];
+  const destructiveAvailability = availability['review-destructive-only'];
   const leaseReason =
-    "An active execution lease cannot be changed. Finish, cancel, or recover the run before changing review policy.";
+    'An active execution lease cannot be changed. Finish, cancel, or recover the run before changing review policy.';
   const activeClasses = allowlist
     ? activeAgentOperationAllowlistClassesV1(allowlist, {
         documentId: allowlist.documentId,
@@ -385,11 +385,11 @@ export function AgentTrustDial({
         <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-left hover:bg-hover transition-colors duration-150 ease-pro has-[:checked]:border-accent-muted has-[:checked]:bg-active motion-reduce:transition-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
           <input
             aria-describedby={`${groupId}-every-detail`}
-            checked={mode === "review-every-change"}
+            checked={mode === 'review-every-change'}
             className="focus-ring mt-1"
             disabled={hasActiveLease}
             name={groupId}
-            onChange={() => void requestMode("review-every-change")}
+            onChange={() => void requestMode('review-every-change')}
             type="radio"
             value="review-every-change"
           />
@@ -410,11 +410,11 @@ export function AgentTrustDial({
         <label className="flex min-h-11 items-start gap-2 rounded border border-border bg-input p-2 text-left transition-colors duration-150 ease-pro has-[:checked]:border-accent-muted has-[:checked]:bg-active motion-reduce:transition-none has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-55">
           <input
             aria-describedby={`${groupId}-milestone-detail`}
-            checked={mode === "review-at-milestones"}
+            checked={mode === 'review-at-milestones'}
             className="focus-ring mt-1"
             disabled={!isAvailable(milestoneAvailability)}
             name={groupId}
-            onChange={() => void requestMode("review-at-milestones")}
+            onChange={() => void requestMode('review-at-milestones')}
             type="radio"
             value="review-at-milestones"
           />
@@ -430,7 +430,7 @@ export function AgentTrustDial({
                 ? milestoneAvailability.reason
                 : milestoneAvailability?.available === true
                   ? milestoneAvailability.policy.description
-                  : "Procedure M only: up to four checked-local mutations between exact reviews."}
+                  : 'Procedure M only: up to four checked-local mutations between exact reviews.'}
             </span>
           </span>
         </label>
@@ -438,7 +438,7 @@ export function AgentTrustDial({
           <button
             className="focus-ring min-h-11 justify-self-start rounded border border-border px-2 py-1 text-[11px] text-primary hover:bg-hover disabled:opacity-55"
             disabled={hasActiveLease || requesting !== null}
-            onClick={() => void requestMode("review-at-milestones")}
+            onClick={() => void requestMode('review-at-milestones')}
             type="button"
           >
             Set Up Procedure M…
@@ -465,7 +465,7 @@ export function AgentTrustDial({
             >
               {destructiveAvailability?.available === false
                 ? destructiveAvailability.reason
-                : "Unavailable in this project."}
+                : 'Unavailable in this project.'}
             </span>
           </span>
         </label>
@@ -595,7 +595,7 @@ export function AgentTrustDial({
                       */
                       className="mt-2 rounded border border-accent bg-panel-raised p-2"
                       onKeyDown={(event) => {
-                        if (event.key !== "Escape") return;
+                        if (event.key !== 'Escape') return;
                         event.stopPropagation();
                         cancelGrant(operationClass);
                       }}

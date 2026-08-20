@@ -14,7 +14,6 @@ import {
   runOpenAiAutomationInstruction,
   type OpenAiAutomationFunctionCall,
   type OpenAiAutomationFunctionTool,
-  type OpenAiResponsesRequest,
 } from '../src/lib/automation/provider/responsesProtocol';
 import { createProviderDeadline } from './provider-deadline';
 import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';

@@ -109,7 +109,7 @@ export function medianCut(img: QuantizeImage, options: QuantizeOptions = {}): { 
   }
 
   // Recursive median-cut: split the widest box until we reach `colors` boxes.
-  let boxes: Box[] = [boxOf(buckets)];
+  const boxes: Box[] = [boxOf(buckets)];
   while (boxes.length < colors) {
     // Choose the splittable box (>1 bucket) with the widest channel range.
     let target = -1;

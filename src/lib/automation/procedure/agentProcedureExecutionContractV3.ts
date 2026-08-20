@@ -2,38 +2,38 @@ import {
   freezeDto,
   readDenseDataArray,
   readExactDataRecord,
-} from "../agent/agentAuthorityProfile";
-import { canonicalStableJson } from "../agent/agentProtocolJson";
+} from '../agent/agentAuthorityProfile';
+import { canonicalStableJson } from '../agent/agentProtocolJson';
 
 export const AGENT_PROCEDURE_EXECUTION_CONTRACT_V3 =
-  "agent-procedure-execution-contract-v3" as const;
+  'agent-procedure-execution-contract-v3' as const;
 export const AGENT_PROCEDURE_REVIEW_PLAN_V3 =
-  "agent-procedure-review-plan-v3" as const;
+  'agent-procedure-review-plan-v3' as const;
 export const AGENT_PROCEDURE_REVIEW_WITNESS_V3 =
-  "agent-procedure-review-witness-v3" as const;
+  'agent-procedure-review-witness-v3' as const;
 
 const DIGEST = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z][A-Za-z0-9._:-]{0,95}$/;
-const EMPTY_RECEIPT_DIGEST = "0".repeat(64);
+const EMPTY_RECEIPT_DIGEST = '0'.repeat(64);
 const INVARIANT_KINDS = [
-  "revision-pair",
-  "native-commit",
-  "numeric-postcondition",
+  'revision-pair',
+  'native-commit',
+  'numeric-postcondition',
 ] as const;
 type InvariantKind = (typeof INVARIANT_KINDS)[number];
 const CHECKED_LOCAL_INVARIANT_KINDS = [
-  "opacity",
-  "visibility",
-  "effect-enabled",
+  'opacity',
+  'visibility',
+  'effect-enabled',
 ] as const;
 export type AgentProcedureCheckedLocalInvariantKindV3 =
   (typeof CHECKED_LOCAL_INVARIANT_KINDS)[number];
-type BlockKind = "root" | "then" | "else" | "foreach-body";
+type BlockKind = 'root' | 'then' | 'else' | 'foreach-body';
 
 export type AgentProcedureCursorFrameV3 =
-  | Readonly<{ kind: "block"; block: BlockKind; nodeId: string; index: number }>
+  | Readonly<{ kind: 'block'; block: BlockKind; nodeId: string; index: number }>
   | Readonly<{
-      kind: "foreach";
+      kind: 'foreach';
       nodeId: string;
       iteration: number;
       role: string;
@@ -43,7 +43,7 @@ export interface AgentProcedureCursorV3 {
   readonly sourceDigest: string;
   readonly executionDigest: string;
   readonly bindingDigest: string;
-  readonly profileId: "procedure-m";
+  readonly profileId: 'procedure-m';
   readonly frames: readonly AgentProcedureCursorFrameV3[];
   readonly revision: number;
   readonly milestone: number;
@@ -59,21 +59,21 @@ interface ReceiptBase {
 export type AgentProcedureReceiptV3 = Readonly<
   ReceiptBase &
     (
-      | { kind: "inspection"; bind: string; scopeDigest: string }
-      | { kind: "branch"; conditionDigest: string; selected: "then" | "else" }
+      | { kind: 'inspection'; bind: string; scopeDigest: string }
+      | { kind: 'branch'; conditionDigest: string; selected: 'then' | 'else' }
       | {
-          kind: "mutation";
+          kind: 'mutation';
           targetRole: string;
           commandWitnessDigest: string;
           invariantKind: InvariantKind;
           invariantObservedDigest: string;
         }
       | {
-          kind: "assertion";
+          kind: 'assertion';
           parentCallId: string;
           inspectionDigest: string;
           conditionDigest: string;
-          outcome: "passed" | "failed";
+          outcome: 'passed' | 'failed';
         }
     )
 >;
@@ -86,10 +86,10 @@ export interface AgentProcedureReviewPlanV3 {
   readonly sourceDigest: string;
   readonly executionDigest: string;
   readonly bindingDigest: string;
-  readonly profileId: "procedure-m";
+  readonly profileId: 'procedure-m';
   readonly reviewPolicy:
-    | "after-every-mutation"
-    | "human-approved-checked-local-milestones";
+    | 'after-every-mutation'
+    | 'human-approved-checked-local-milestones';
   readonly maxUncheckedMutations: number;
   /** A local allowlist, derived from closed calls rather than source advice. */
   readonly checkedLocalInvariantKinds: readonly AgentProcedureCheckedLocalInvariantKindV3[];
@@ -121,7 +121,7 @@ export interface AgentProcedureCheckpointSemanticContextV3 {
   readonly expectedExecutionDigest: string;
   readonly expectedBindingDigest: string;
   readonly expectedInitialReceiptDigest: string;
-  readonly allowInitialCursor?: false | "trusted-initial";
+  readonly allowInitialCursor?: false | 'trusted-initial';
   readonly isCursorLegal: (
     cursor: AgentProcedureCursorV3,
   ) => boolean | Promise<boolean>;
@@ -161,25 +161,25 @@ const milestoneExecutionPermits = new WeakMap<object, Readonly<{
 }>>();
 
 function natural(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 function digest(value: unknown): value is string {
-  return typeof value === "string" && DIGEST.test(value);
+  return typeof value === 'string' && DIGEST.test(value);
 }
 function identifier(value: unknown): value is string {
-  return typeof value === "string" && ID.test(value);
+  return typeof value === 'string' && ID.test(value);
 }
 function block(value: unknown): value is BlockKind {
   return (
-    value === "root" ||
-    value === "then" ||
-    value === "else" ||
-    value === "foreach-body"
+    value === 'root' ||
+    value === 'then' ||
+    value === 'else' ||
+    value === 'foreach-body'
   );
 }
 function invariant(value: unknown): value is InvariantKind {
   return (
-    typeof value === "string" &&
+    typeof value === 'string' &&
     (INVARIANT_KINDS as readonly string[]).includes(value)
   );
 }
@@ -188,15 +188,15 @@ export function parseAgentProcedureCursorV3(
   value: unknown,
 ): AgentProcedureCursorV3 | null {
   const raw = readExactDataRecord(value, [
-    "version",
-    "sourceDigest",
-    "executionDigest",
-    "bindingDigest",
-    "profileId",
-    "frames",
-    "revision",
-    "milestone",
-    "terminalRevision",
+    'version',
+    'sourceDigest',
+    'executionDigest',
+    'bindingDigest',
+    'profileId',
+    'frames',
+    'revision',
+    'milestone',
+    'terminalRevision',
   ]);
   if (
     !raw ||
@@ -204,7 +204,7 @@ export function parseAgentProcedureCursorV3(
     !digest(raw.sourceDigest) ||
     !digest(raw.executionDigest) ||
     !digest(raw.bindingDigest) ||
-    raw.profileId !== "procedure-m" ||
+    raw.profileId !== 'procedure-m' ||
     !natural(raw.revision) ||
     !natural(raw.milestone) ||
     !natural(raw.terminalRevision) ||
@@ -216,21 +216,21 @@ export function parseAgentProcedureCursorV3(
   const frames: AgentProcedureCursorFrameV3[] = [];
   for (const input of inputFrames) {
     const blockFrame = readExactDataRecord(input, [
-      "kind",
-      "block",
-      "nodeId",
-      "index",
+      'kind',
+      'block',
+      'nodeId',
+      'index',
     ]);
     if (blockFrame) {
       if (
-        blockFrame.kind !== "block" ||
+        blockFrame.kind !== 'block' ||
         !block(blockFrame.block) ||
         !identifier(blockFrame.nodeId) ||
         !natural(blockFrame.index)
       )
         return null;
       frames.push({
-        kind: "block",
+        kind: 'block',
         block: blockFrame.block,
         nodeId: blockFrame.nodeId,
         index: blockFrame.index,
@@ -238,21 +238,21 @@ export function parseAgentProcedureCursorV3(
       continue;
     }
     const foreachFrame = readExactDataRecord(input, [
-      "kind",
-      "nodeId",
-      "iteration",
-      "role",
+      'kind',
+      'nodeId',
+      'iteration',
+      'role',
     ]);
     if (
       !foreachFrame ||
-      foreachFrame.kind !== "foreach" ||
+      foreachFrame.kind !== 'foreach' ||
       !identifier(foreachFrame.nodeId) ||
       !natural(foreachFrame.iteration) ||
       !identifier(foreachFrame.role)
     )
       return null;
     frames.push({
-      kind: "foreach",
+      kind: 'foreach',
       nodeId: foreachFrame.nodeId,
       iteration: foreachFrame.iteration,
       role: foreachFrame.role,
@@ -263,7 +263,7 @@ export function parseAgentProcedureCursorV3(
     sourceDigest: raw.sourceDigest,
     executionDigest: raw.executionDigest,
     bindingDigest: raw.bindingDigest,
-    profileId: "procedure-m",
+    profileId: 'procedure-m',
     frames,
     revision: raw.revision,
     milestone: raw.milestone,
@@ -273,18 +273,18 @@ export function parseAgentProcedureCursorV3(
 
 function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
   const inspection = readExactDataRecord(value, [
-    "kind",
-    "nodeId",
-    "revisionBefore",
-    "revisionAfter",
-    "resultDigest",
-    "priorReceiptDigest",
-    "bind",
-    "scopeDigest",
+    'kind',
+    'nodeId',
+    'revisionBefore',
+    'revisionAfter',
+    'resultDigest',
+    'priorReceiptDigest',
+    'bind',
+    'scopeDigest',
   ]);
   if (inspection) {
     if (
-      inspection.kind !== "inspection" ||
+      inspection.kind !== 'inspection' ||
       !identifier(inspection.nodeId) ||
       !natural(inspection.revisionBefore) ||
       inspection.revisionAfter !== inspection.revisionBefore ||
@@ -295,7 +295,7 @@ function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
     )
       return null;
     return freezeDto({
-      kind: "inspection",
+      kind: 'inspection',
       nodeId: inspection.nodeId,
       revisionBefore: inspection.revisionBefore,
       revisionAfter: inspection.revisionAfter,
@@ -306,29 +306,29 @@ function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
     });
   }
   const branch = readExactDataRecord(value, [
-    "kind",
-    "nodeId",
-    "revisionBefore",
-    "revisionAfter",
-    "resultDigest",
-    "priorReceiptDigest",
-    "conditionDigest",
-    "selected",
+    'kind',
+    'nodeId',
+    'revisionBefore',
+    'revisionAfter',
+    'resultDigest',
+    'priorReceiptDigest',
+    'conditionDigest',
+    'selected',
   ]);
   if (branch) {
     if (
-      branch.kind !== "branch" ||
+      branch.kind !== 'branch' ||
       !identifier(branch.nodeId) ||
       !natural(branch.revisionBefore) ||
       branch.revisionAfter !== branch.revisionBefore ||
       !digest(branch.resultDigest) ||
       !digest(branch.priorReceiptDigest) ||
       !digest(branch.conditionDigest) ||
-      (branch.selected !== "then" && branch.selected !== "else")
+      (branch.selected !== 'then' && branch.selected !== 'else')
     )
       return null;
     return freezeDto({
-      kind: "branch",
+      kind: 'branch',
       nodeId: branch.nodeId,
       revisionBefore: branch.revisionBefore,
       revisionAfter: branch.revisionAfter,
@@ -339,20 +339,20 @@ function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
     });
   }
   const mutation = readExactDataRecord(value, [
-    "kind",
-    "nodeId",
-    "revisionBefore",
-    "revisionAfter",
-    "resultDigest",
-    "priorReceiptDigest",
-    "targetRole",
-    "commandWitnessDigest",
-    "invariantKind",
-    "invariantObservedDigest",
+    'kind',
+    'nodeId',
+    'revisionBefore',
+    'revisionAfter',
+    'resultDigest',
+    'priorReceiptDigest',
+    'targetRole',
+    'commandWitnessDigest',
+    'invariantKind',
+    'invariantObservedDigest',
   ]);
   if (mutation) {
     if (
-      mutation.kind !== "mutation" ||
+      mutation.kind !== 'mutation' ||
       !identifier(mutation.nodeId) ||
       !natural(mutation.revisionBefore) ||
       mutation.revisionAfter !== mutation.revisionBefore + 1 ||
@@ -365,7 +365,7 @@ function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
     )
       return null;
     return freezeDto({
-      kind: "mutation",
+      kind: 'mutation',
       nodeId: mutation.nodeId,
       revisionBefore: mutation.revisionBefore,
       revisionAfter: mutation.revisionAfter,
@@ -378,20 +378,20 @@ function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
     });
   }
   const assertion = readExactDataRecord(value, [
-    "kind",
-    "nodeId",
-    "revisionBefore",
-    "revisionAfter",
-    "resultDigest",
-    "priorReceiptDigest",
-    "parentCallId",
-    "inspectionDigest",
-    "conditionDigest",
-    "outcome",
+    'kind',
+    'nodeId',
+    'revisionBefore',
+    'revisionAfter',
+    'resultDigest',
+    'priorReceiptDigest',
+    'parentCallId',
+    'inspectionDigest',
+    'conditionDigest',
+    'outcome',
   ]);
   if (
     !assertion ||
-    assertion.kind !== "assertion" ||
+    assertion.kind !== 'assertion' ||
     !identifier(assertion.nodeId) ||
     !natural(assertion.revisionBefore) ||
     assertion.revisionAfter !== assertion.revisionBefore ||
@@ -400,11 +400,11 @@ function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
     !identifier(assertion.parentCallId) ||
     !digest(assertion.inspectionDigest) ||
     !digest(assertion.conditionDigest) ||
-    (assertion.outcome !== "passed" && assertion.outcome !== "failed")
+    (assertion.outcome !== 'passed' && assertion.outcome !== 'failed')
   )
     return null;
   return freezeDto({
-    kind: "assertion",
+    kind: 'assertion',
     nodeId: assertion.nodeId,
     revisionBefore: assertion.revisionBefore,
     revisionAfter: assertion.revisionAfter,
@@ -420,7 +420,7 @@ function parseReceipt(value: unknown): AgentProcedureReceiptV3 | null {
 export function parseAgentProcedureCheckpointV3(
   value: unknown,
 ): AgentProcedureCheckpointV3 | null {
-  const raw = readExactDataRecord(value, ["cursor", "receipts"]);
+  const raw = readExactDataRecord(value, ['cursor', 'receipts']);
   if (!raw) return null;
   const parsedCursor = parseAgentProcedureCursorV3(raw.cursor);
   const receiptValues = readDenseDataArray(raw.receipts, 16);
@@ -438,17 +438,17 @@ function receiptDigestDto(
   receipt: AgentProcedureReceiptV3,
 ): Record<string, unknown> {
   const { resultDigest: _resultDigest, ...content } = receipt;
-  return { domain: "gimpshop/agent-procedure-receipt/v3", ...content };
+  return { domain: 'gimpshop/agent-procedure-receipt/v3', ...content };
 }
 export async function digestAgentProcedureReceiptV3(
-  receipt: Omit<AgentProcedureReceiptV3, "resultDigest">,
+  receipt: Omit<AgentProcedureReceiptV3, 'resultDigest'>,
 ): Promise<string> {
   return digestAgentProcedureV3Domain(
     receiptDigestDto({
       ...receipt,
       resultDigest: EMPTY_RECEIPT_DIGEST,
     } as AgentProcedureReceiptV3),
-    "receipt",
+    'receipt',
   );
 }
 
@@ -471,7 +471,7 @@ export async function validateAgentProcedureCheckpointV3(
   )
     return false;
   if (checkpoint.receipts.length === 0)
-    return context.allowInitialCursor === "trusted-initial";
+    return context.allowInitialCursor === 'trusted-initial';
   let revision = checkpoint.receipts[0]!.revisionBefore;
   let prior = context.expectedInitialReceiptDigest;
   const receiptDigests = new Set<string>();
@@ -492,10 +492,10 @@ export async function validateAgentProcedureCheckpointV3(
 }
 
 function reviewPlanDto(
-  plan: Omit<AgentProcedureReviewPlanV3, "planDigest">,
+  plan: Omit<AgentProcedureReviewPlanV3, 'planDigest'>,
 ): Record<string, unknown> {
   return {
-    domain: "gimpshop/agent-procedure-review-plan/v3",
+    domain: 'gimpshop/agent-procedure-review-plan/v3',
     version: plan.version,
     sourceDigest: plan.sourceDigest,
     executionDigest: plan.executionDigest,
@@ -510,26 +510,26 @@ function reviewPlanDto(
   };
 }
 export async function digestAgentProcedureReviewPlanV3(
-  plan: Omit<AgentProcedureReviewPlanV3, "planDigest">,
+  plan: Omit<AgentProcedureReviewPlanV3, 'planDigest'>,
 ): Promise<string> {
-  return digestAgentProcedureV3Domain(reviewPlanDto(plan), "review-plan");
+  return digestAgentProcedureV3Domain(reviewPlanDto(plan), 'review-plan');
 }
 export function parseAgentProcedureReviewPlanV3(
   value: unknown,
 ): AgentProcedureReviewPlanV3 | null {
   const raw = readExactDataRecord(value, [
-    "version",
-    "sourceDigest",
-    "executionDigest",
-    "bindingDigest",
-    "profileId",
-    "reviewPolicy",
-    "maxUncheckedMutations",
-    "checkedLocalInvariantKinds",
-    "invariantKinds",
-    "milestones",
-    "planDigest",
-    "humanApproved",
+    'version',
+    'sourceDigest',
+    'executionDigest',
+    'bindingDigest',
+    'profileId',
+    'reviewPolicy',
+    'maxUncheckedMutations',
+    'checkedLocalInvariantKinds',
+    'invariantKinds',
+    'milestones',
+    'planDigest',
+    'humanApproved',
   ]);
   if (
     !raw ||
@@ -537,9 +537,9 @@ export function parseAgentProcedureReviewPlanV3(
     !digest(raw.sourceDigest) ||
     !digest(raw.executionDigest) ||
     !digest(raw.bindingDigest) ||
-    raw.profileId !== "procedure-m" ||
-    (raw.reviewPolicy !== "after-every-mutation" &&
-      raw.reviewPolicy !== "human-approved-checked-local-milestones") ||
+    raw.profileId !== 'procedure-m' ||
+    (raw.reviewPolicy !== 'after-every-mutation' &&
+      raw.reviewPolicy !== 'human-approved-checked-local-milestones') ||
     !natural(raw.maxUncheckedMutations) ||
     raw.maxUncheckedMutations > 4 ||
     !digest(raw.planDigest) ||
@@ -568,7 +568,7 @@ export function parseAgentProcedureReviewPlanV3(
   const checkedLocalInvariantKinds: AgentProcedureCheckedLocalInvariantKindV3[] = [];
   for (const kind of inputCheckedLocalKinds) {
     if (
-      typeof kind !== "string" ||
+      typeof kind !== 'string' ||
       !(CHECKED_LOCAL_INVARIANT_KINDS as readonly string[]).includes(kind) ||
       checkedLocalInvariantKinds.includes(
         kind as AgentProcedureCheckedLocalInvariantKindV3,
@@ -580,12 +580,12 @@ export function parseAgentProcedureReviewPlanV3(
     );
   }
   if (
-    raw.reviewPolicy === "after-every-mutation" &&
+    raw.reviewPolicy === 'after-every-mutation' &&
     (raw.maxUncheckedMutations !== 1 || checkedLocalInvariantKinds.length !== 0)
   )
     return null;
   if (
-    raw.reviewPolicy === "human-approved-checked-local-milestones" &&
+    raw.reviewPolicy === 'human-approved-checked-local-milestones' &&
     (raw.maxUncheckedMutations < 1 || checkedLocalInvariantKinds.length === 0)
   )
     return null;
@@ -596,14 +596,14 @@ export function parseAgentProcedureReviewPlanV3(
   }[] = [];
   for (const value of inputMilestones) {
     const milestone = readExactDataRecord(value, [
-      "nodeId",
-      "label",
-      "maxUncheckedMutations",
+      'nodeId',
+      'label',
+      'maxUncheckedMutations',
     ]);
     if (
       !milestone ||
       !identifier(milestone.nodeId) ||
-      typeof milestone.label !== "string" ||
+      typeof milestone.label !== 'string' ||
       milestone.label.length === 0 ||
       milestone.label.length > 160 ||
       !natural(milestone.maxUncheckedMutations) ||
@@ -621,7 +621,7 @@ export function parseAgentProcedureReviewPlanV3(
     sourceDigest: raw.sourceDigest,
     executionDigest: raw.executionDigest,
     bindingDigest: raw.bindingDigest,
-    profileId: "procedure-m",
+    profileId: 'procedure-m',
     reviewPolicy: raw.reviewPolicy,
     maxUncheckedMutations: raw.maxUncheckedMutations,
     checkedLocalInvariantKinds,
@@ -648,7 +648,7 @@ export async function verifyAgentProcedureReviewPlanV3(
 }
 function canonicalUtcIso(value: unknown): value is string {
   if (
-    typeof value !== "string" ||
+    typeof value !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)
   )
     return false;
@@ -659,17 +659,17 @@ export function parseAgentProcedureReviewWitnessV3(
   value: unknown,
 ): AgentProcedureReviewWitnessV3 | null {
   const raw = readExactDataRecord(value, [
-    "version",
-    "reviewPlanDigest",
-    "checkpointDigest",
-    "cursorDigest",
-    "documentRevision",
-    "documentEpoch",
-    "documentGeneration",
-    "milestoneOrdinal",
-    "milestoneNodeId",
-    "previewDigest",
-    "approvedAt",
+    'version',
+    'reviewPlanDigest',
+    'checkpointDigest',
+    'cursorDigest',
+    'documentRevision',
+    'documentEpoch',
+    'documentGeneration',
+    'milestoneOrdinal',
+    'milestoneNodeId',
+    'previewDigest',
+    'approvedAt',
   ]);
   if (
     !raw ||
@@ -811,20 +811,20 @@ export function consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3(
 export async function digestAgentProcedureV3Domain(
   value: unknown,
   domain:
-    "receipt" | "review-plan" | "checkpoint" | "cursor" | "review-witness",
+    'receipt' | 'review-plan' | 'checkpoint' | 'cursor' | 'review-witness',
 ): Promise<string> {
   const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new Error("WebCrypto SubtleCrypto is unavailable.");
+  if (!subtle) throw new Error('WebCrypto SubtleCrypto is unavailable.');
   const canonical = canonicalStableJson({
     domain: `gimpshop/${domain}/v3`,
     value,
   });
   const output = await subtle.digest(
-    "SHA-256",
+    'SHA-256',
     new TextEncoder().encode(canonical),
   );
   return Array.from(new Uint8Array(output), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 }
 export { EMPTY_RECEIPT_DIGEST };

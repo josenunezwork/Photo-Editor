@@ -1,42 +1,42 @@
 // @vitest-environment jsdom
-import { useEffect, type ReactNode } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { IDBFactory } from "fake-indexeddb";
+import { useEffect, type ReactNode } from 'react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
 
-import { automationEditorStatus } from "@/lib/automation/recipe/status";
-import { sha256Text } from "@/lib/automation/core/index";
-import { createBlankDocument, type Document } from "@/model/Document";
-import { useEditorStore } from "@/state/editorStore";
+import { automationEditorStatus } from '@/lib/automation/recipe/status';
+import { sha256Text } from '@/lib/automation/core/index';
+import { createBlankDocument, type Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   type CanvasActions,
   useCanvasActions,
   useCanvasActionsRegistry,
-} from "@/ui/canvas/CanvasActionsContext";
+} from '@/ui/canvas/CanvasActionsContext';
 
-import { procedureSkillOutcomeDraft, ReviewedProcedureWorkspace } from "./ReviewedProcedureWorkspace";
+import { procedureSkillOutcomeDraft, ReviewedProcedureWorkspace } from './ReviewedProcedureWorkspace';
 import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
   resetProcedureSkillHandoffsForTest,
-} from "@/app/procedureSkillHandoff";
-import { AutomationMemoryDatabase } from "@/lib/automation/project/memory";
-import { suggestProcedureSkillParameterSlotsV1 } from "@/lib/automation/project/memory/procedureSkillInstantiation";
+} from '@/app/procedureSkillHandoff';
+import { AutomationMemoryDatabase } from '@/lib/automation/project/memory';
+import { suggestProcedureSkillParameterSlotsV1 } from '@/lib/automation/project/memory/procedureSkillInstantiation';
 
 const companionTurn = vi.hoisted(() => vi.fn());
 const localToolExecution = vi.hoisted(() => vi.fn());
 const deferredV3Permit = vi.hoisted(() => ({ enabled: false, resolve: null as (() => void) | null }));
 
-vi.mock("@/lib/automation/provider/agentCompanion", () => ({
+vi.mock('@/lib/automation/provider/agentCompanion', () => ({
   requestAgentCompanionTurn: companionTurn,
 }));
-vi.mock("@/lib/automation/agent/agentLocalToolExecution", () => ({
+vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localToolExecution,
 }));
-vi.mock("@/lib/automation/procedure/agentProcedureExecutionContractV3", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/automation/procedure/agentProcedureExecutionContractV3")>();
+vi.mock('@/lib/automation/procedure/agentProcedureExecutionContractV3', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/automation/procedure/agentProcedureExecutionContractV3')>();
   return {
     ...actual,
     consumeAgentProcedureMilestoneExecutionPermitV3: (...args: Parameters<typeof actual.consumeAgentProcedureMilestoneExecutionPermitV3>) => {
@@ -49,35 +49,35 @@ vi.mock("@/lib/automation/procedure/agentProcedureExecutionContractV3", async (i
 });
 
 const readOnlyProcedure = {
-  version: "agent-procedure-v1",
-  title: "Read locally",
-  steps: [{ id: "status", title: "Read editor status", tool: "gimpshop.get_status", args: {} }],
+  version: 'agent-procedure-v1',
+  title: 'Read locally',
+  steps: [{ id: 'status', title: 'Read editor status', tool: 'gimpshop.get_status', args: {} }],
 };
 
 const mutationProcedure = {
-  version: "agent-procedure-v1",
-  title: "Hide locally",
+  version: 'agent-procedure-v1',
+  title: 'Hide locally',
   steps: [{
-    id: "hide",
-    title: "Hide active layer",
-    tool: "gimpshop.set_layer_properties",
-    target: "active-layer",
+    id: 'hide',
+    title: 'Hide active layer',
+    tool: 'gimpshop.set_layer_properties',
+    target: 'active-layer',
     args: { visible: false },
   }],
 };
 
 const v3Procedure = {
-  version: "agent-procedure-v3",
-  title: "Audited V3",
-  policy: { review: "after-every-mutation", assertionFailure: "stop-for-review" },
-  roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+  version: 'agent-procedure-v3',
+  title: 'Audited V3',
+  policy: { review: 'after-every-mutation', assertionFailure: 'stop-for-review' },
+  roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
   targetSets: [],
   body: [{
-    kind: "call",
-    id: "show",
-    title: "Show subject",
-    tool: "gimpshop.set_layer_properties",
-    target: { kind: "role", role: "subject" },
+    kind: 'call',
+    id: 'show',
+    title: 'Show subject',
+    tool: 'gimpshop.set_layer_properties',
+    target: { kind: 'role', role: 'subject' },
     args: { visible: true },
   }],
 };
@@ -92,7 +92,7 @@ function ActionsRegistrar({ actions, children }: { actions: CanvasActions; child
 }
 
 function ActionStateProbe() {
-  return <output data-testid="canvas-actions-ready">{useCanvasActions() ? "ready" : "missing"}</output>;
+  return <output data-testid="canvas-actions-ready">{useCanvasActions() ? 'ready' : 'missing'}</output>;
 }
 
 function installLocalStatus(document: Document): void {
@@ -122,8 +122,8 @@ function installLocalStatus(document: Document): void {
 
 function renderWorkspace(options: { executionAvailable?: boolean } = {}) {
   const snapshotComposite = vi.fn(async () => ({
-    blob: new window.Blob(["local preview"], { type: "image/png" }),
-    dataUrl: "data:image/png;base64,abc",
+    blob: new window.Blob(['local preview'], { type: 'image/png' }),
+    dataUrl: 'data:image/png;base64,abc',
     height: 24,
     width: 32,
   }));
@@ -172,15 +172,15 @@ function renderWorkspace(options: { executionAvailable?: boolean } = {}) {
  * parallelism. Wait for actionability before every busy-gated click.
  */
 async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, name: string): Promise<void> {
-  const button = await screen.findByRole("button", { name });
+  const button = await screen.findByRole('button', { name });
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   await user.click(button);
 }
 
 async function admitWithPaste(user: ReturnType<typeof userEvent.setup>, procedure: unknown): Promise<void> {
-  await user.click(screen.getByLabelText("Reviewed procedure JSON"));
+  await user.click(screen.getByLabelText('Reviewed procedure JSON'));
   await user.paste(JSON.stringify(procedure));
-  await user.click(screen.getByRole("button", { name: "Review Imported Procedure" }));
+  await user.click(screen.getByRole('button', { name: 'Review Imported Procedure' }));
 }
 
 afterEach(() => {
@@ -194,51 +194,51 @@ afterEach(() => {
   resetProcedureSkillHandoffsForTest();
 });
 
-describe("Reviewed Procedure boundaries", () => {
-  it("reduces only an accepted, proven skill terminal proof to a privacy-safe local outcome draft", () => {
-    const lineage = { skillId: "audited-v3", version: 1, artifactDigest: "a".repeat(64), assignments: [{ key: "show-visible", value: true }] } as const;
+describe('Reviewed Procedure boundaries', () => {
+  it('reduces only an accepted, proven skill terminal proof to a privacy-safe local outcome draft', () => {
+    const lineage = { skillId: 'audited-v3', version: 1, artifactDigest: 'a'.repeat(64), assignments: [{ key: 'show-visible', value: true }] } as const;
     const accepted = {
-      version: "agent-procedure-terminal-outcome-proof-v3",
-      completion: "complete",
-      settlement: "proven",
-      humanReview: "accepted",
+      version: 'agent-procedure-terminal-outcome-proof-v3',
+      completion: 'complete',
+      settlement: 'proven',
+      humanReview: 'accepted',
       operationClassCounts: { inspection: 0, branch: 0, mutation: 1, assertion: 1 },
-      closedActionClassCounts: { "set-layer-opacity": 0, "set-layer-visibility": 1 },
+      closedActionClassCounts: { 'set-layer-opacity': 0, 'set-layer-visibility': 1 },
       assertionOutcomeCounts: { passed: 1, failed: 0 },
     } as const;
     expect(procedureSkillOutcomeDraft(lineage, accepted)).toMatchObject({
-      skillId: "audited-v3",
+      skillId: 'audited-v3',
       skillVersion: 1,
-      parameters: [{ key: "show-visible", value: true }],
-      result: { status: "accepted", mutationBand: "1", assertionsPassed: 1, recoveryCount: 0 },
+      parameters: [{ key: 'show-visible', value: true }],
+      result: { status: 'accepted', mutationBand: '1', assertionsPassed: 1, recoveryCount: 0 },
     });
-    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, settlement: "uncertain" } as never)).toBeNull();
-    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, humanReview: "not-accepted" } as never)).toBeNull();
+    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, settlement: 'uncertain' } as never)).toBeNull();
+    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, humanReview: 'not-accepted' } as never)).toBeNull();
     expect(procedureSkillOutcomeDraft(lineage, { ...accepted, assertionOutcomeCounts: { passed: 0, failed: 1 } } as never)).toBeNull();
     expect(procedureSkillOutcomeDraft(lineage, { ...accepted, operationClassCounts: { ...accepted.operationClassCounts, mutation: 0 } } as never)).toBeNull();
   });
 
-  it("preserves the preview digest byte-for-byte through the shared core helper", async () => {
-    await expect(sha256Text("data:image/png;base64,abc")).resolves.toBe(
-      "d593032f9f570528d171dd79762e450269d3a9244d3490e043f4733b565a2597",
+  it('preserves the preview digest byte-for-byte through the shared core helper', async () => {
+    await expect(sha256Text('data:image/png;base64,abc')).resolves.toBe(
+      'd593032f9f570528d171dd79762e450269d3a9244d3490e043f4733b565a2597',
     );
   });
 
-  it("requires local admission, acknowledgement, and an exact preview before the run control becomes available", async () => {
+  it('requires local admission, acknowledgement, and an exact preview before the run control becomes available', async () => {
     const user = userEvent.setup();
-    const document = createBlankDocument(32, 24, "Admission test");
+    const document = createBlankDocument(32, 24, 'Admission test');
     installLocalStatus(document);
     const { snapshotComposite } = renderWorkspace();
-    await waitFor(() => expect(screen.getByTestId("canvas-actions-ready").textContent).toBe("ready"));
+    await waitFor(() => expect(screen.getByTestId('canvas-actions-ready').textContent).toBe('ready'));
     expect(window.gimpshopAutomation?.getStatus().document?.id).toBe(document.id);
 
-    expect((screen.getByRole("button", { name: "Review Imported Procedure" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Review Imported Procedure' }) as HTMLButtonElement).disabled).toBe(true);
     await admitWithPaste(user, readOnlyProcedure);
 
     await screen.findByText(/Read locally · 0\/4 edits/i);
-    const acknowledgement = screen.getByRole("checkbox", { name: /I acknowledge/i });
-    const preview = screen.getByRole("button", { name: "Prepare Local Preview" });
-    const run = screen.getByRole("button", { name: "Run Until Next Review" });
+    const acknowledgement = screen.getByRole('checkbox', { name: /I acknowledge/i });
+    const preview = screen.getByRole('button', { name: 'Prepare Local Preview' });
+    const run = screen.getByRole('button', { name: 'Run Until Next Review' });
     expect((preview as HTMLButtonElement).disabled).toBe(true);
     expect((run as HTMLButtonElement).disabled).toBe(true);
 
@@ -247,7 +247,7 @@ describe("Reviewed Procedure boundaries", () => {
     await user.click(preview);
 
     await waitFor(() => expect(snapshotComposite).toHaveBeenCalledTimes(1));
-    await screen.findByRole("img", { name: "Exact local procedure preview" });
+    await screen.findByRole('img', { name: 'Exact local procedure preview' });
     expect(snapshotComposite).toHaveBeenCalledWith(expect.objectContaining({
       documentId: document.id,
       expectedDocument: document,
@@ -258,58 +258,58 @@ describe("Reviewed Procedure boundaries", () => {
     expect(companionTurn).not.toHaveBeenCalled();
   });
 
-  it("consumes an opaque saved-skill handoff into fresh V3 admission without restoring execution authority", async () => {
-    Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+  it('consumes an opaque saved-skill handoff into fresh V3 admission without restoring execution authority', async () => {
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new IDBFactory() });
     const database = new AutomationMemoryDatabase();
     const slots = suggestProcedureSkillParameterSlotsV1(v3Procedure as never);
     const saved = await database.saveProcedureSkillVersion({
-      skillId: "audited-v3",
+      skillId: 'audited-v3',
       version: 1,
       procedure: v3Procedure as never,
       parameters: slots,
     });
-    expect(saved.status).toBe("created");
-    if (saved.status !== "created") return;
+    expect(saved.status).toBe('created');
+    if (saved.status !== 'created') return;
     renderWorkspace({ executionAvailable: false });
     const handoff = createProcedureSkillHandoffV1({
       skillId: saved.skill.skillId,
       version: saved.skill.version,
       artifactDigest: saved.skill.artifactDigest,
       assignments: [
-        { key: "show-visible", value: true },
+        { key: 'show-visible', value: true },
       ],
     });
     expect(handoff).toBeTruthy();
     expect(dispatchProcedureSkillHandoffV1(handoff!)).toBe(true);
     await screen.findByText(/Reviewed Procedure V3/i);
-    expect((screen.getByRole("button", { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(companionTurn).not.toHaveBeenCalled();
     expect(localToolExecution).not.toHaveBeenCalled();
   });
 
-  it("admits a reviewed JSON file through the same local gate and keeps execution disabled when the editor has not granted authority", async () => {
+  it('admits a reviewed JSON file through the same local gate and keeps execution disabled when the editor has not granted authority', async () => {
     const user = userEvent.setup();
     renderWorkspace({ executionAvailable: false });
 
-    const file = new File([JSON.stringify(readOnlyProcedure)], "reviewed.json", { type: "application/json" });
-    Object.defineProperty(file, "text", { value: async () => JSON.stringify(readOnlyProcedure) });
+    const file = new File([JSON.stringify(readOnlyProcedure)], 'reviewed.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => JSON.stringify(readOnlyProcedure) });
     await user.upload(
-      screen.getByLabelText("Choose Reviewed Procedure JSON File…"),
+      screen.getByLabelText('Choose Reviewed Procedure JSON File…'),
       file,
     );
 
     await screen.findByText(/Read locally · 0\/4 edits/i);
-    const acknowledgement = screen.getByRole("checkbox", { name: /I acknowledge/i });
+    const acknowledgement = screen.getByRole('checkbox', { name: /I acknowledge/i });
     await user.click(acknowledgement);
-    expect((screen.getByRole("button", { name: "Prepare Local Preview" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Run Until Next Review" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Prepare Local Preview' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Run Until Next Review' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Execution is unavailable until the editor enables local automation/i)).toBeTruthy();
     expect(companionTurn).not.toHaveBeenCalled();
   });
 
-  it("keeps a provider-free committed mutation in the recovery-review state when its post-commit preview is unavailable", async () => {
+  it('keeps a provider-free committed mutation in the recovery-review state when its post-commit preview is unavailable', async () => {
     const user = userEvent.setup();
-    const document = createBlankDocument(32, 24, "Execution test");
+    const document = createBlankDocument(32, 24, 'Execution test');
     installLocalStatus(document);
     localToolExecution.mockImplementation(async (input: { observedDocument: Document }) => {
       const after = {
@@ -318,71 +318,71 @@ describe("Reviewed Procedure boundaries", () => {
         revision: input.observedDocument.revision + 1,
       };
       useEditorStore.setState({ document: after, dirty: true });
-      return { kind: "committed", revisionBefore: input.observedDocument.revision, revisionAfter: after.revision };
+      return { kind: 'committed', revisionBefore: input.observedDocument.revision, revisionAfter: after.revision };
     });
-    const { acquireExecutionLease, release, detach, settle, snapshotComposite } = renderWorkspace();
-    await waitFor(() => expect(screen.getByTestId("canvas-actions-ready").textContent).toBe("ready"));
+    const { acquireExecutionLease, release, snapshotComposite } = renderWorkspace();
+    await waitFor(() => expect(screen.getByTestId('canvas-actions-ready').textContent).toBe('ready'));
     expect(window.gimpshopAutomation?.getStatus().document?.id).toBe(document.id);
 
     await admitWithPaste(user, mutationProcedure);
     await screen.findByText(/Hide locally · 1\/4 edits/i);
-    await user.click(screen.getByRole("checkbox", { name: /I acknowledge/i }));
-    await clickWhenEnabled(user, "Prepare Local Preview");
+    await user.click(screen.getByRole('checkbox', { name: /I acknowledge/i }));
+    await clickWhenEnabled(user, 'Prepare Local Preview');
     await waitFor(() => expect(snapshotComposite).toHaveBeenCalledTimes(1));
-    await screen.findByRole("img", { name: "Exact local procedure preview" });
-    await clickWhenEnabled(user, "Run Until Next Review");
+    await screen.findByRole('img', { name: 'Exact local procedure preview' });
+    await clickWhenEnabled(user, 'Run Until Next Review');
 
     await screen.findByText(/Checkpoint retained\. The post-mutation preview is unavailable/i);
     expect(useEditorStore.getState().document?.layers[0]?.visible).toBe(false);
-    expect(screen.getByRole("button", { name: "Prepare Recovery Preview" })).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Run Until Next Review" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Stop Procedure" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: 'Prepare Recovery Preview' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Run Until Next Review' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Stop Procedure' }) as HTMLButtonElement).disabled).toBe(false);
     expect(acquireExecutionLease).toHaveBeenCalledTimes(1);
     expect(companionTurn).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Stop Procedure" }));
-    await screen.findByText("Stopped. Any applied local edits remain undoable.");
+    await user.click(screen.getByRole('button', { name: 'Stop Procedure' }));
+    await screen.findByText('Stopped. Any applied local edits remain undoable.');
     expect(useEditorStore.getState().document?.layers[0]?.visible).toBe(false);
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it("routes V3 imports to the provider-free local audit workspace and fails closed before role binding", async () => {
+  it('routes V3 imports to the provider-free local audit workspace and fails closed before role binding', async () => {
     const user = userEvent.setup();
     renderWorkspace();
 
     await admitWithPaste(user, v3Procedure);
 
-    await screen.findByText("Reviewed Procedure V3");
-    const workspace = screen.getByLabelText("Reviewed Procedure");
-    expect(workspace.getAttribute("data-agent-procedure-v3-status")).toBe("binding");
-    expect((screen.getByRole("button", { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("button", { name: "Clear Procedure" })).toBeTruthy();
+    await screen.findByText('Reviewed Procedure V3');
+    const workspace = screen.getByLabelText('Reviewed Procedure');
+    expect(workspace.getAttribute('data-agent-procedure-v3-status')).toBe('binding');
+    expect((screen.getByRole('button', { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Clear Procedure' })).toBeTruthy();
     await waitFor(() => expect(companionTurn).not.toHaveBeenCalled());
   });
 
-  it("reclaims a pending V3 lease when unmounted during deferred permit consumption", async () => {
+  it('reclaims a pending V3 lease when unmounted during deferred permit consumption', async () => {
     const user = userEvent.setup();
-    const document = createBlankDocument(32, 24, "Deferred permit");
+    const document = createBlankDocument(32, 24, 'Deferred permit');
     installLocalStatus(document);
     const { acquireExecutionLease, release, detach, settle, snapshotComposite } = renderWorkspace();
     await admitWithPaste(user, v3Procedure);
-    await screen.findByText("Reviewed Procedure V3");
-    const select = await screen.findByLabelText("Bind Subject");
+    await screen.findByText('Reviewed Procedure V3');
+    const select = await screen.findByLabelText('Bind Subject');
     await user.selectOptions(select, (select as HTMLSelectElement).options[1]!.value);
-    await clickWhenEnabled(user, "Bind Roles");
+    await clickWhenEnabled(user, 'Bind Roles');
     await screen.findByText(/Roles bound to exact local layers/i);
-    await clickWhenEnabled(user, "Prepare Exact Preview");
+    await clickWhenEnabled(user, 'Prepare Exact Preview');
     await waitFor(() => expect(snapshotComposite).toHaveBeenCalled());
     deferredV3Permit.enabled = true;
-    const warning = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await clickWhenEnabled(user, "Run Until Next Review");
+    const warning = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await clickWhenEnabled(user, 'Run Until Next Review');
     await waitFor(() => expect(acquireExecutionLease).toHaveBeenCalledTimes(1));
     cleanup();
     deferredV3Permit.resolve?.();
     await Promise.resolve(); await Promise.resolve();
     expect(detach).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledTimes(1);
-    expect(settle).toHaveBeenCalledWith("idle");
+    expect(settle).toHaveBeenCalledWith('idle');
     expect(useEditorStore.getState().document).toBe(document);
     expect(warning).not.toHaveBeenCalled();
     warning.mockRestore();

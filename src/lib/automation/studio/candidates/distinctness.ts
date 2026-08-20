@@ -158,7 +158,6 @@ const GRID = 3;
 const SCALE = GRID;
 const EDGE = CREATIVE_STUDIO_LAYOUT_UNITS_V1 * SCALE;
 const BAND = EDGE / GRID;
-const CELLS = GRID * GRID;
 
 interface Rect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 

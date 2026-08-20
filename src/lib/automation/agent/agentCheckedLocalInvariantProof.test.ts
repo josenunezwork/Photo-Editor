@@ -101,7 +101,7 @@ describe('checked-local invariant capabilities', () => {
     const document = before(); const plannedAfter = planned(document, 0.4); expect(mintAgentCheckedLocalInvariantV1({ kind: 'set-layer-opacity', before: document, plannedAfter, historyBefore: createHistoryState(), target: target(0.4), expectedValue: 0.4, label: 'Agent-Layer-Properties' })).toBeNull();
     expect(mintAgentCheckedLocalInvariantV1({ kind: 'set-layer-opacity', before: document, plannedAfter, historyBefore: createHistoryState(), target: { ...target(1), binding: 'bad binding' }, expectedValue: 0.4, label: 'Agent-Layer-Properties' })).toBeNull();
   });
-  it.each(['unchanged old history', 'ABA clone', 'unrelated command', 'no-op value'])("fails closed for %s", (_case) => {
+  it.each(['unchanged old history', 'ABA clone', 'unrelated command', 'no-op value'])('fails closed for %s', (_case) => {
     const { document, capability } = token(); const after = { ...document, revision: document.revision + 1 };
     expect(consumeAgentCheckedLocalInvariantV1(capability, { after, published: after, historyAfter: createHistoryState(), witness: { documentId: document.id, revision: document.revision + 1 }, undoAvailable: true, command: null, target: target(0.4) })).toMatchObject({ outcome: 'attention-required', reason: 'native-command-unproven' });
   });

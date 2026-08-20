@@ -1,5 +1,5 @@
 /** Local-only Creative Studio evidence. It is never a persistable Studio artifact. */
-import { digestCanonicalJson, sha256Bytes, type Sha256Hex } from '../core/digest';
+import { digestCanonicalJson, sha256Bytes } from '../core/digest';
 import { AUTOMATION_CORE_BUDGETS } from '../core/budgets';
 import { readDenseDataArray } from '../core/exactData';
 import { digestCreativeStudioArtifactV1, parseBrandPolicyV1, parseCreativeDirectionV1, parseCreativeStudioBriefV1, parseDesignCandidateArtifactV1, parseDesignCandidateSpecV1, parseReferenceBoardV1, type StudioDigest } from './contracts';

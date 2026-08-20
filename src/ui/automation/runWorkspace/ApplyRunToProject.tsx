@@ -1,17 +1,17 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState } from 'react';
 
-import type { AgentAcceptedMutationLedgerV1 } from "@/lib/automation/agent/agentRunProcedureRecorder";
+import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/agentRunProcedureRecorder';
 import {
   AGENT_RUN_RECIPE_MINT_REFUSAL_COPY,
   agentRunRecipeMintBlockerSummaryV1,
   mintAgentRunRecipeV1,
-} from "@/lib/automation/agent/agentRunRecipeMint";
+} from '@/lib/automation/agent/agentRunRecipeMint';
 import {
   BUILT_IN_AUTOMATION_RECIPES,
   automationRecipeWithUniqueId,
   loadCustomAutomationRecipes,
   persistCustomAutomationRecipes,
-} from "@/lib/automation/recipe/recipes";
+} from '@/lib/automation/recipe/recipes';
 
 /**
  * ADR 0028 — the settled-run → Jobs bridge offer ("Apply this result to more
@@ -49,7 +49,7 @@ export function ApplyRunToProject({
   readonly projects: readonly { readonly id: string; readonly name: string }[];
   readonly visible: boolean;
 }) {
-  const [projectChoice, setProjectChoice] = useState("");
+  const [projectChoice, setProjectChoice] = useState('');
   const [applying, setApplying] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const mint = useMemo(
@@ -59,11 +59,11 @@ export function ApplyRunToProject({
   if (!visible) return null;
   // A run without committed edits has nothing to bridge; stay silent rather
   // than explaining an offer that could never have existed.
-  if (mint.status === "refused" && mint.reason === "no-committed-mutations")
+  if (mint.status === 'refused' && mint.reason === 'no-committed-mutations')
     return null;
 
   const apply = async () => {
-    if (mint.status !== "minted" || busy || applying) return;
+    if (mint.status !== 'minted' || busy || applying) return;
     setApplying(true);
     setFeedback(null);
     let saved = false;
@@ -79,13 +79,13 @@ export function ApplyRunToProject({
         projects.length > 0 ? projectChoice || projects[0]!.id : null,
       );
       setFeedback(
-        "Recipe saved to this device and Automate Project opened. Nothing is queued until you review targets, test one photo, and queue it there.",
+        'Recipe saved to this device and Automate Project opened. Nothing is queued until you review targets, test one photo, and queue it there.',
       );
     } catch {
       setFeedback(
         saved
           ? "The recipe was saved to this device, but Automate Project could not be opened. Open a project's automation from the Hub to continue."
-          : "The recipe could not be saved. Nothing was changed or queued.",
+          : 'The recipe could not be saved. Nothing was changed or queued.',
       );
     } finally {
       setApplying(false);
@@ -101,11 +101,11 @@ export function ApplyRunToProject({
       <h3 className="text-[13px] font-medium text-primary">
         Apply This Result to More Images
       </h3>
-      {mint.status === "minted" ? (
+      {mint.status === 'minted' ? (
         <>
           <p className="mt-2 text-[12px] text-secondary">
-            This run’s {mint.stepCount} committed{" "}
-            {mint.stepCount === 1 ? "edit" : "edits"} can be saved as one
+            This run’s {mint.stepCount} committed{' '}
+            {mint.stepCount === 1 ? 'edit' : 'edits'} can be saved as one
             reusable batch recipe, in run order. The current image joins the
             chosen project so the batch is tested against the result you just
             reviewed.
@@ -145,10 +145,10 @@ export function ApplyRunToProject({
             type="button"
           >
             {applying
-              ? "Saving Recipe & Opening Automate Project…"
+              ? 'Saving Recipe & Opening Automate Project…'
               : projects.length > 0
-                ? "Save Recipe & Open Automate Project"
-                : "Save Recipe & Create Batch Project"}
+                ? 'Save Recipe & Open Automate Project'
+                : 'Save Recipe & Create Batch Project'}
           </button>
         </>
       ) : (

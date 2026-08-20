@@ -1,6 +1,6 @@
-import type { AgentDocumentGraphV1 } from "@/lib/automation/agent/agentDocumentGraph";
-import type { AgentObservedEffectStateV1 } from "@/lib/automation/agent/agentExecutionPolicy";
-import type { Document as EditorDocument } from "@/model/Document";
+import type { AgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import type { AgentObservedEffectStateV1 } from '@/lib/automation/agent/agentExecutionPolicy';
+import type { Document as EditorDocument } from '@/model/Document';
 
 /**
  * Binds a toggle to the current local effect state without giving the provider
@@ -42,7 +42,7 @@ export function observedEffectStatesForPolicy(
       if (
         !effect ||
         graphLayer.effectTypes[effectIndex] !== effect.type ||
-        typeof effect.enabled !== "boolean"
+        typeof effect.enabled !== 'boolean'
       )
         return null;
       states.push(
@@ -51,7 +51,7 @@ export function observedEffectStatesForPolicy(
           revision: document.revision,
           layer: graphLayer.handle,
           effectIndex,
-          op: effect.type as AgentObservedEffectStateV1["op"],
+          op: effect.type as AgentObservedEffectStateV1['op'],
           enabled: effect.enabled,
         }),
       );

@@ -2016,7 +2016,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
     const target = getDrawableTarget();
-    let sourcePoint = cloneSourceRef.current;
+    const sourcePoint = cloneSourceRef.current;
 
       if (!compositor || !currentDocument || !target || target.kind !== 'layer') {
         return false;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   createProjectTargetCriteriaV1,
@@ -7,25 +7,25 @@ import {
   type ProjectTargetCriteriaCountsV1,
   type ProjectTargetCriteriaResolutionV1,
   type ProjectTargetCriteriaV1,
-} from "@/lib/automation/project/projectTargetCriteria";
+} from '@/lib/automation/project/projectTargetCriteria';
 import {
   createProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from "@/lib/automation/project/projectMissionScope";
-import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
-import type { LibraryDocumentRef, LibraryProject } from "@/lib/library/types";
-import { BatchTreatmentJourney } from "./BatchTreatmentJourney";
-import { formatProjectTargetCriteriaReview } from "./projectTargetCriteriaReview";
-import { normalizeProjectMissionGoal, PROJECT_MISSION_GOAL_MAX_CHARS, projectMissionTextHasUnsafeControls } from "./projectMissionModel";
+} from '@/lib/automation/project/projectMissionScope';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { BatchTreatmentJourney } from './BatchTreatmentJourney';
+import { formatProjectTargetCriteriaReview } from './projectTargetCriteriaReview';
+import { normalizeProjectMissionGoal, PROJECT_MISSION_GOAL_MAX_CHARS, projectMissionTextHasUnsafeControls } from './projectMissionModel';
 
-export { normalizeProjectMissionGoal } from "./projectMissionModel";
+export { normalizeProjectMissionGoal } from './projectMissionModel';
 
 // Keep the local-companion client graph out of every production artifact. Vite
 // replaces DEV at build time, allowing Rollup to remove this dynamic branch
 // (and the development-only helper chunk) entirely from static builds.
 const DevelopmentCriteriaPlanner = import.meta.env.DEV
   ? lazy(async () => {
-      const module = await import("./ProjectMissionDevelopmentCriteriaPlanner");
+      const module = await import('./ProjectMissionDevelopmentCriteriaPlanner');
       return { default: module.ProjectMissionDevelopmentCriteriaPlanner };
     })
   : null;
@@ -61,11 +61,11 @@ export interface ProjectMissionWorkspaceProps {
 
 export const PROJECT_MISSION_COPY = Object.freeze({
   boundary:
-    "Create a one-time local Batch Treatment mission from images currently in this Library project, not a watched folder. Manual matching makes zero provider requests.",
+    'Create a one-time local Batch Treatment mission from images currently in this Library project, not a watched folder. Manual matching makes zero provider requests.',
   preservation:
-    "Originals are never overwritten. Later approval creates new PNG copies through browser download requests.",
+    'Originals are never overwritten. Later approval creates new PNG copies through browser download requests.',
   freeze:
-    "Freezing records this exact local match set for one later review. Changing rules requires a new freeze.",
+    'Freezing records this exact local match set for one later review. Changing rules requires a new freeze.',
 });
 
 /** A project thumbnail is display and preview authority only when it is a bounded local image data URL. */
@@ -82,11 +82,11 @@ function projectMissionBlockedReasonFromState(
   representativeIsValid: boolean,
 ): string | null {
   if (!normalizeProjectMissionGoal(goal))
-    return "Describe the bounded treatment goal before confirming.";
+    return 'Describe the bounded treatment goal before confirming.';
   if (selectedTargetCount === 0)
-    return "Adjust the local match rules to select at least one available image.";
+    return 'Adjust the local match rules to select at least one available image.';
   if (!representativeTargetId || !representativeIsValid)
-    return "Choose one selected previewable test photo before confirming.";
+    return 'Choose one selected previewable test photo before confirming.';
   return null;
 }
 
@@ -160,9 +160,9 @@ export function createProjectMissionHandoff(
 
 function defaultCriteria(): ProjectTargetCriteriaV1 {
   return createProjectTargetCriteriaV1({
-    match: "all",
+    match: 'all',
     predicates: [],
-    order: "project-order",
+    order: 'project-order',
     take: null,
   });
 }
@@ -172,18 +172,18 @@ function projectMissionResolutionError(error: unknown): string {
     return error.message;
   }
   if (error instanceof TypeError) {
-    return "This project’s local image list is invalid or incomplete. Refresh the Library project, then try matching again.";
+    return 'This project’s local image list is invalid or incomplete. Refresh the Library project, then try matching again.';
   }
-  return "Local matching could not safely read this project. Refresh the Library project, then try again.";
+  return 'Local matching could not safely read this project. Refresh the Library project, then try again.';
 }
 
 function documentState(document: LibraryDocumentRef | undefined): string {
-  if (!document) return "Unavailable";
-  if (document.source.kind === "placeholder")
-    return "Unavailable on this device";
+  if (!document) return 'Unavailable';
+  if (document.source.kind === 'placeholder')
+    return 'Unavailable on this device';
   if (!projectMissionPreviewIsAvailable(document.thumbnail))
-    return "Missing preview";
-  return document.source.kind === "handle" ? "Original file" : "Local snapshot";
+    return 'Missing preview';
+  return document.source.kind === 'handle' ? 'Original file' : 'Local snapshot';
 }
 
 function fnv1a64(source: string): string {
@@ -192,7 +192,7 @@ function fnv1a64(source: string): string {
     hash ^= BigInt(source.charCodeAt(index));
     hash = BigInt.asUintN(64, hash * 0x100000001b3n);
   }
-  return hash.toString(16).padStart(16, "0");
+  return hash.toString(16).padStart(16, '0');
 }
 
 /**
@@ -224,7 +224,7 @@ export function projectMissionPlannerProjectWitness(
 
 function criteriaWithPredicate(
   criteria: ProjectTargetCriteriaV1,
-  field: "flag" | "rating" | "orientation" | "source-kind" | "title",
+  field: 'flag' | 'rating' | 'orientation' | 'source-kind' | 'title',
   value: string,
 ): ProjectTargetCriteriaV1 {
   const remaining = criteria.predicates.filter(
@@ -236,13 +236,13 @@ function criteriaWithPredicate(
       predicates: remaining,
     });
   const predicate =
-    field === "flag"
-      ? { field, operator: "eq", value }
-      : field === "rating"
-        ? { field, operator: "gte", value: Number(value) }
-        : field === "orientation" || field === "source-kind"
-          ? { field, operator: "eq", value }
-          : { field, operator: "contains", value };
+    field === 'flag'
+      ? { field, operator: 'eq', value }
+      : field === 'rating'
+        ? { field, operator: 'gte', value: Number(value) }
+        : field === 'orientation' || field === 'source-kind'
+          ? { field, operator: 'eq', value }
+          : { field, operator: 'contains', value };
   return createProjectTargetCriteriaV1({
     ...criteria,
     predicates: [...remaining, predicate],
@@ -251,24 +251,24 @@ function criteriaWithPredicate(
 
 function predicateValue(
   criteria: ProjectTargetCriteriaV1,
-  field: "flag" | "rating" | "orientation" | "source-kind" | "title",
+  field: 'flag' | 'rating' | 'orientation' | 'source-kind' | 'title',
 ): string {
   const predicate = criteria.predicates.find(
     (candidate) => candidate.field === field,
   );
-  return predicate && "value" in predicate ? String(predicate.value) : "";
+  return predicate && 'value' in predicate ? String(predicate.value) : '';
 }
 
-const ADVANCED_RATING_RULE_VALUE = "__advanced-rating-rule__";
+const ADVANCED_RATING_RULE_VALUE = '__advanced-rating-rule__';
 
 /** The quick title input can faithfully express only a contains predicate. */
 export function projectMissionTitleQuickValue(
   criteria: ProjectTargetCriteriaV1,
 ): string {
   const predicate = criteria.predicates.find(
-    (candidate) => candidate.field === "title",
+    (candidate) => candidate.field === 'title',
   );
-  return predicate?.operator === "contains" ? predicate.value : "";
+  return predicate?.operator === 'contains' ? predicate.value : '';
 }
 
 /** The quick control can faithfully express only “at least” ratings (and exact five stars). */
@@ -276,11 +276,11 @@ export function projectMissionRatingQuickValue(
   criteria: ProjectTargetCriteriaV1,
 ): string {
   const predicate = criteria.predicates.find(
-    (candidate) => candidate.field === "rating",
+    (candidate) => candidate.field === 'rating',
   );
-  if (!predicate) return "";
-  if (predicate.operator === "gte") return String(predicate.value);
-  if (predicate.operator === "eq" && predicate.value === 5) return "5";
+  if (!predicate) return '';
+  if (predicate.operator === 'gte') return String(predicate.value);
+  if (predicate.operator === 'eq' && predicate.value === 5) return '5';
   return ADVANCED_RATING_RULE_VALUE;
 }
 
@@ -289,21 +289,21 @@ const PATH_LIKE_TITLE =
 
 export function projectMissionTitleDraftError(value: string): string | null {
   if (!value) return null;
-  if (value.normalize("NFC").length > 128 || projectMissionTextHasUnsafeControls(value))
-    return "Use a short local title literal.";
+  if (value.normalize('NFC').length > 128 || projectMissionTextHasUnsafeControls(value))
+    return 'Use a short local title literal.';
   if (PATH_LIKE_TITLE.test(value))
-    return "Use local title text, not a path or URL.";
+    return 'Use local title text, not a path or URL.';
   return null;
 }
 
 export function projectMissionMaximumDraftError(value: string): string | null {
   if (!value) return null;
   if (!/^[1-9]\d{0,3}$/u.test(value))
-    return "Enter a whole number from 1 through 1000, or leave this blank.";
+    return 'Enter a whole number from 1 through 1000, or leave this blank.';
   const number = Number(value);
   return Number.isSafeInteger(number) && number >= 1 && number <= 1000
     ? null
-    : "Enter a whole number from 1 through 1000, or leave this blank.";
+    : 'Enter a whole number from 1 through 1000, or leave this blank.';
 }
 
 function CriteriaControls({
@@ -322,14 +322,14 @@ function CriteriaControls({
   readonly titleDraft: string;
 }) {
   const setPredicate = (
-    field: "flag" | "rating" | "orientation" | "source-kind" | "title",
+    field: 'flag' | 'rating' | 'orientation' | 'source-kind' | 'title',
     value: string,
   ) => onChange(criteriaWithPredicate(criteria, field, value));
   const titlePredicate = criteria.predicates.find(
-    (candidate) => candidate.field === "title",
+    (candidate) => candidate.field === 'title',
   );
   const hasAdvancedTitleRule = Boolean(
-    titlePredicate && titlePredicate.operator !== "contains",
+    titlePredicate && titlePredicate.operator !== 'contains',
   );
   const titleError = projectMissionTitleDraftError(titleDraft);
   const maximumError = projectMissionMaximumDraftError(maximumDraft);
@@ -347,8 +347,8 @@ function CriteriaControls({
           <select
             aria-label="Flag rule"
             className="focus-ring min-h-11 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-primary"
-            onChange={(event) => setPredicate("flag", event.target.value)}
-            value={predicateValue(criteria, "flag")}
+            onChange={(event) => setPredicate('flag', event.target.value)}
+            value={predicateValue(criteria, 'flag')}
           >
             <option value="">Any flag</option>
             <option value="pick">Picked</option>
@@ -361,7 +361,7 @@ function CriteriaControls({
           <select
             aria-label="At least rating rule"
             className="focus-ring min-h-11 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-primary"
-            onChange={(event) => setPredicate("rating", event.target.value)}
+            onChange={(event) => setPredicate('rating', event.target.value)}
             value={projectMissionRatingQuickValue(criteria)}
           >
             <option value="">Any rating</option>
@@ -381,9 +381,9 @@ function CriteriaControls({
             aria-label="Orientation rule"
             className="focus-ring min-h-11 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-primary"
             onChange={(event) =>
-              setPredicate("orientation", event.target.value)
+              setPredicate('orientation', event.target.value)
             }
-            value={predicateValue(criteria, "orientation")}
+            value={predicateValue(criteria, 'orientation')}
           >
             <option value="">Any orientation</option>
             <option value="landscape">Landscape</option>
@@ -397,9 +397,9 @@ function CriteriaControls({
             aria-label="Source kind rule"
             className="focus-ring min-h-11 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-primary"
             onChange={(event) =>
-              setPredicate("source-kind", event.target.value)
+              setPredicate('source-kind', event.target.value)
             }
-            value={predicateValue(criteria, "source-kind")}
+            value={predicateValue(criteria, 'source-kind')}
           >
             <option value="">Any local source</option>
             <option value="handle">Original file</option>
@@ -415,8 +415,8 @@ function CriteriaControls({
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[11px] font-medium text-primary hover:bg-hover"
               onClick={() => {
-                onTitleDraftChange("");
-                setPredicate("title", "");
+                onTitleDraftChange('');
+                setPredicate('title', '');
               }}
               type="button"
             >
@@ -429,7 +429,7 @@ function CriteriaControls({
           <span>Title contains</span>
           <input
             aria-describedby={
-              titleError ? "project-mission-title-error" : undefined
+              titleError ? 'project-mission-title-error' : undefined
             }
             aria-invalid={Boolean(titleError)}
             aria-label="Title literal rule"
@@ -439,7 +439,7 @@ function CriteriaControls({
               const value = event.target.value;
               onTitleDraftChange(value);
               if (!projectMissionTitleDraftError(value))
-                setPredicate("title", value);
+                setPredicate('title', value);
             }}
             placeholder="Exact local title text"
             value={titleDraft}
@@ -480,7 +480,7 @@ function CriteriaControls({
           <span>Maximum matches</span>
           <input
             aria-describedby={
-              maximumError ? "project-mission-maximum-error" : undefined
+              maximumError ? 'project-mission-maximum-error' : undefined
             }
             aria-invalid={Boolean(maximumError)}
             aria-label="Maximum matches (blank for all)"
@@ -494,7 +494,7 @@ function CriteriaControls({
               onChange(
                 createProjectTargetCriteriaV1({
                   ...criteria,
-                  take: value === "" ? null : Number(value),
+                  take: value === '' ? null : Number(value),
                 }),
               );
             }}
@@ -563,7 +563,7 @@ function TargetList({
   readonly onRepresentativeChange: (id: string) => void;
 }) {
   const [page, setPage] = useState(0);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState('');
   const byId = useMemo(
     () => new Map(documents.map((document) => [document.id, document])),
     [documents],
@@ -572,13 +572,13 @@ function TargetList({
     () => new Map(resolution.selectedIds.map((id, index) => [id, index + 1])),
     [resolution.selectedIds],
   );
-  const normalizedSearch = search.normalize("NFC").trim().toLocaleLowerCase();
+  const normalizedSearch = search.normalize('NFC').trim().toLocaleLowerCase();
   const filteredIds = useMemo(
     () =>
       normalizedSearch
         ? resolution.selectedIds.filter((id) =>
-            (byId.get(id)?.title ?? "")
-              .normalize("NFC")
+            (byId.get(id)?.title ?? '')
+              .normalize('NFC')
               .toLocaleLowerCase()
               .includes(normalizedSearch),
           )
@@ -612,10 +612,10 @@ function TargetList({
         <>
           <div className="mt-2 grid gap-2 rounded border border-border bg-panel p-3 text-[11px] text-secondary sm:grid-cols-[minmax(0,1fr)_minmax(180px,0.6fr)] sm:items-end">
             <p className="min-w-0 break-words">
-              <span className="font-medium text-primary">Test photo:</span>{" "}
+              <span className="font-medium text-primary">Test photo:</span>{' '}
               {representative
                 ? representative.title
-                : "Choose one previewable selected photo below."}
+                : 'Choose one previewable selected photo below.'}
             </p>
             <label className="grid min-w-0 gap-1">
               <span>Find a selected photo</span>
@@ -666,13 +666,13 @@ function TargetList({
                             src={previewThumbnail}
                           />
                         ) : (
-                          "No preview"
+                          'No preview'
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="break-words text-[12px] font-medium text-primary">
-                          {ordinalById.get(id)}.{" "}
-                          {document?.title ?? "Unavailable image"}
+                          {ordinalById.get(id)}.{' '}
+                          {document?.title ?? 'Unavailable image'}
                         </p>
                         <p className="mt-0.5 break-words text-[10px] leading-4 text-secondary">
                           {documentState(document)}
@@ -680,7 +680,7 @@ function TargetList({
                         {previewable ? (
                           <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2 text-[11px] text-primary">
                             <input
-                              aria-label={`Use ${document?.title ?? "this image"} as test photo`}
+                              aria-label={`Use ${document?.title ?? 'this image'} as test photo`}
                               checked={representativeTargetId === id}
                               name="project-mission-test-photo"
                               onChange={() => onRepresentativeChange(id)}
@@ -753,7 +753,7 @@ export function ProjectMissionWorkspace({
 }: ProjectMissionWorkspaceProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const matchReviewHeadingRef = useRef<HTMLHeadingElement | null>(null);
-  const [goal, setGoal] = useState(() => initialHandoff?.goal ?? "");
+  const [goal, setGoal] = useState(() => initialHandoff?.goal ?? '');
   const [goalTouched, setGoalTouched] = useState(false);
   const [criteria, setCriteria] = useState<ProjectTargetCriteriaV1>(
     () => initialHandoff?.criteria ?? defaultCriteria(),
@@ -761,10 +761,10 @@ export function ProjectMissionWorkspace({
   const [titleDraft, setTitleDraft] = useState(() =>
     initialHandoff
       ? projectMissionTitleQuickValue(initialHandoff.criteria)
-      : "",
+      : '',
   );
   const [maximumDraft, setMaximumDraft] = useState(
-    () => initialHandoff?.criteria.take?.toString() ?? "",
+    () => initialHandoff?.criteria.take?.toString() ?? '',
   );
   const resolutionResult = useMemo(() => {
     try {
@@ -834,15 +834,15 @@ export function ProjectMissionWorkspace({
     [criteria],
   );
   const freezeLabel = counts
-    ? `Freeze ${counts.selected} Target${counts.selected === 1 ? "" : "s"}`
-    : "Freeze Targets";
+    ? `Freeze ${counts.selected} Target${counts.selected === 1 ? '' : 's'}`
+    : 'Freeze Targets';
   const actionBlockedReason = blockedReason ?? freezeError;
 
   const applyCriteriaProposal = (nextCriteria: ProjectTargetCriteriaV1) => {
     const normalized = createProjectTargetCriteriaV1(nextCriteria);
     setCriteria(normalized);
     setTitleDraft(projectMissionTitleQuickValue(normalized));
-    setMaximumDraft(normalized.take?.toString() ?? "");
+    setMaximumDraft(normalized.take?.toString() ?? '');
     try {
       const nextResolution = resolveProjectTargetCriteriaV1(
         normalized,
@@ -867,8 +867,8 @@ export function ProjectMissionWorkspace({
 
   const resetAllLocalRules = () => {
     setCriteria(defaultCriteria());
-    setTitleDraft("");
-    setMaximumDraft("");
+    setTitleDraft('');
+    setMaximumDraft('');
     setRepresentativeTargetId(null);
   };
 
@@ -949,9 +949,9 @@ export function ProjectMissionWorkspace({
           className="sr-only"
           role="status"
         >
-          {announcedCounts.matched} matched, {announcedCounts.selected}{" "}
+          {announcedCounts.matched} matched, {announcedCounts.selected}{' '}
           selected, and {announcedCounts.overflow} over the maximum. Across the
-          project, {announcedCounts.unavailable} unavailable and{" "}
+          project, {announcedCounts.unavailable} unavailable and{' '}
           {announcedCounts.missingThumbnail} missing preview.
         </p>
       ) : null}
@@ -1029,22 +1029,22 @@ export function ProjectMissionWorkspace({
           className="rounded border border-accent-muted bg-accent-surface p-3 text-[11px] leading-5 text-secondary"
           aria-label="Local match count"
         >
-          <span className="font-medium text-primary">Match result:</span>{" "}
-          {counts.matched} matched · {counts.selected} selected ·{" "}
+          <span className="font-medium text-primary">Match result:</span>{' '}
+          {counts.matched} matched · {counts.selected} selected ·{' '}
           {counts.overflow} overflow
           <br />
           <span className="font-medium text-primary">
             Project-wide availability:
-          </span>{" "}
+          </span>{' '}
           {counts.unavailable} unavailable · {counts.missingThumbnail} missing
           preview
           <br />
-          <span className="font-medium text-primary">Project size:</span>{" "}
-          {counts.candidate} {counts.candidate === 1 ? "image" : "images"} ·{" "}
-          <span className="font-medium text-primary">Frozen scope:</span>{" "}
+          <span className="font-medium text-primary">Project size:</span>{' '}
+          {counts.candidate} {counts.candidate === 1 ? 'image' : 'images'} ·{' '}
+          <span className="font-medium text-primary">Frozen scope:</span>{' '}
           {counts.selected > 0
-            ? `Freeze ${counts.selected === 1 ? "this" : "these"} ${counts.selected} exact local target${counts.selected === 1 ? "" : "s"} for later review.`
-            : "Choose rules that select at least one local target."}
+            ? `Freeze ${counts.selected === 1 ? 'this' : 'these'} ${counts.selected} exact local target${counts.selected === 1 ? '' : 's'} for later review.`
+            : 'Choose rules that select at least one local target.'}
         </section>
       ) : null}
       {resolution ? (
@@ -1089,7 +1089,7 @@ export function ProjectMissionWorkspace({
         </button>
         <button
           aria-describedby={
-            actionBlockedReason ? "project-mission-confirm-blocked" : undefined
+            actionBlockedReason ? 'project-mission-confirm-blocked' : undefined
           }
           aria-label={freezeLabel}
           className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
@@ -1104,7 +1104,7 @@ export function ProjectMissionWorkspace({
             );
             if (!handoff) {
               setFreezeError(
-                "The exact local scope could not be frozen safely. Refresh the Library project, then try again.",
+                'The exact local scope could not be frozen safely. Refresh the Library project, then try again.',
               );
               return;
             }

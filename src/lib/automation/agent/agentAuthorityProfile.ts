@@ -1,10 +1,10 @@
 /** Wire-only authority profiles. A parsed profile is a policy description, never consent. */
-export const AGENT_AUTHORITY_PROFILE_VERSION = "agent-authority-profile-v1" as const;
-export type AgentAuthorityProfileId = "interactive-s" | "procedure-m" | "project-l";
+export const AGENT_AUTHORITY_PROFILE_VERSION = 'agent-authority-profile-v1' as const;
+export type AgentAuthorityProfileId = 'interactive-s' | 'procedure-m' | 'project-l';
 export type AgentAuthorityProfile =
-  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "interactive-s"; surface: "agent-run"; maxTurns: 20; maxMutations: 4; maxVisualObservations: 12; proofRule: "each-mutation" }>
-  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "procedure-m"; surface: "reviewed-procedure-v3"; maxMutations: 16; maxMilestoneSpan: 4; proofRule: "checked-local" }>
-  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "project-l"; surface: "project-batch"; maxTargets: 1000; maxMutationsPerTarget: 16; maxMilestoneTargets: 25; proofRule: "canary-target-milestones" }>;
+  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'interactive-s'; surface: 'agent-run'; maxTurns: 20; maxMutations: 4; maxVisualObservations: 12; proofRule: 'each-mutation' }>
+  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'procedure-m'; surface: 'reviewed-procedure-v3'; maxMutations: 16; maxMilestoneSpan: 4; proofRule: 'checked-local' }>
+  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'project-l'; surface: 'project-batch'; maxTargets: 1000; maxMutationsPerTarget: 16; maxMilestoneTargets: 25; proofRule: 'canary-target-milestones' }>;
 
 const own = Object.prototype.hasOwnProperty;
 import { readDenseDataArray as readDenseCore, readExactDataRecord as readExactCore } from '../core/index';
@@ -34,7 +34,7 @@ export function readDenseDataArray(value: unknown, maxLength: number): unknown[]
 
 /** Only call for newly reconstructed DTOs, never untrusted caller input. */
 export function freezeDto<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     for (const child of Object.values(value as Record<string, unknown>)) freezeDto(child);
     Object.freeze(value);
   }
@@ -42,13 +42,13 @@ export function freezeDto<T>(value: T): T {
 }
 
 const profiles = freezeDto({
-  "interactive-s": { version: AGENT_AUTHORITY_PROFILE_VERSION, id: "interactive-s", surface: "agent-run", maxTurns: 20, maxMutations: 4, maxVisualObservations: 12, proofRule: "each-mutation" },
-  "procedure-m": { version: AGENT_AUTHORITY_PROFILE_VERSION, id: "procedure-m", surface: "reviewed-procedure-v3", maxMutations: 16, maxMilestoneSpan: 4, proofRule: "checked-local" },
-  "project-l": { version: AGENT_AUTHORITY_PROFILE_VERSION, id: "project-l", surface: "project-batch", maxTargets: 1000, maxMutationsPerTarget: 16, maxMilestoneTargets: 25, proofRule: "canary-target-milestones" },
+  'interactive-s': { version: AGENT_AUTHORITY_PROFILE_VERSION, id: 'interactive-s', surface: 'agent-run', maxTurns: 20, maxMutations: 4, maxVisualObservations: 12, proofRule: 'each-mutation' },
+  'procedure-m': { version: AGENT_AUTHORITY_PROFILE_VERSION, id: 'procedure-m', surface: 'reviewed-procedure-v3', maxMutations: 16, maxMilestoneSpan: 4, proofRule: 'checked-local' },
+  'project-l': { version: AGENT_AUTHORITY_PROFILE_VERSION, id: 'project-l', surface: 'project-batch', maxTargets: 1000, maxMutationsPerTarget: 16, maxMilestoneTargets: 25, proofRule: 'canary-target-milestones' },
 } as const);
 export const AGENT_AUTHORITY_PROFILES: Readonly<Record<AgentAuthorityProfileId, AgentAuthorityProfile>> = profiles;
 export function parseAgentAuthorityProfile(value: unknown): AgentAuthorityProfile | null {
-  const raw = readExactDataRecord(value, ["version", "id"]);
-  if (!raw || raw.version !== AGENT_AUTHORITY_PROFILE_VERSION || typeof raw.id !== "string") return null;
+  const raw = readExactDataRecord(value, ['version', 'id']);
+  if (!raw || raw.version !== AGENT_AUTHORITY_PROFILE_VERSION || typeof raw.id !== 'string') return null;
   return own.call(profiles, raw.id) ? profiles[raw.id as AgentAuthorityProfileId] : null;
 }

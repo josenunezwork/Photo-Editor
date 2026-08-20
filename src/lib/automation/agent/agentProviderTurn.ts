@@ -21,7 +21,7 @@ import { parseAgentManageEffectV1 } from './agentEffect';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
 import { AGENT_PLAN_ELIGIBLE_TOOLS_V1, AGENT_PLAN_STEP_OPERATIONS_V1 } from './agentRunPlan';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
-import { AGENT_RETRY_REGISTRY, retryMetadataForAgentFailure, type AgentRetryRule } from './agentRetryRegistry';
+import { retryMetadataForAgentFailure, type AgentRetryRule } from './agentRetryRegistry';
 import { AGENT_PHOTO_ACTION_LABELS_V1, AGENT_PORTABLE_LOOK_LABELS_V1, AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './agentCapabilityCatalog';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_OUTCOME_METRICS, AGENT_OUTCOME_METRIC_IDS } from './agentOutcomeAssertion';
@@ -940,7 +940,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
       systemInstructions: agentProviderSystemInstructionsV1(),
       terminalFunctionCallDecision: (call) => {
         const analysis = analyzeCall(call);
-        const { collapsed, extraction } = analysis;
+        const { collapsed } = analysis;
         if (pendingRetry) {
           // A corrective round already ran: the corrected call must obey the
           // rule's allowed-tool bound and pass the SAME closed validation.

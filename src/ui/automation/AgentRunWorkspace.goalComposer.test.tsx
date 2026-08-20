@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   automationEditorStatus,
   type AutomationEditorStatus,
-} from "@/lib/automation/recipe/status";
-import { createBlankDocument } from "@/model/Document";
-import { useEditorStore } from "@/state/editorStore";
+} from '@/lib/automation/recipe/status';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   useCanvasActionsRegistry,
   type CanvasActions,
-} from "@/ui/canvas/CanvasActionsContext";
-import { TooltipProvider } from "@/ui/primitives/Tooltip";
+} from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
@@ -41,9 +41,9 @@ const companion = vi.hoisted(() => ({
 }));
 const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
 
-vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
+vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@/lib/automation/provider/agentCompanion")
+    typeof import('@/lib/automation/provider/agentCompanion')
   >()),
   getAgentCompanionStatus: companion.getStatus,
   requestAgentCompanionTurn: companion.requestTurn,
@@ -51,36 +51,36 @@ vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock("@/lib/automation/agent/agentLocalToolExecution", () => ({
+vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
-vi.mock("@/lib/automation/core/index", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/automation/core/index")>()),
+vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/automation/core/index')>()),
   sha256Blob: vi
     .fn()
     .mockResolvedValue(
-      "8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6",
+      '8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6',
     ),
 }));
 
 import {
   AgentRunWorkspace,
   resetAgentRunPrepareTeachingSessionState,
-} from "./AgentRunWorkspace";
+} from './AgentRunWorkspace';
 
 const PNG_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
 const PNG_BYTES = Uint8Array.from(
-  atob(PNG_DATA_URL.slice("data:image/png;base64,".length)),
+  atob(PNG_DATA_URL.slice('data:image/png;base64,'.length)),
   (character) => character.charCodeAt(0),
 );
 
 function canvasActions(): CanvasActions {
   return {
-    renderPrecision: "uint8",
+    renderPrecision: 'uint8',
     snapshotComposite: vi.fn(async () => ({
-      blob: new Blob([PNG_BYTES], { type: "image/png" }),
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
       dataUrl: PNG_DATA_URL,
       height: 1,
       width: 1,
@@ -145,12 +145,12 @@ function renderWorkspace() {
 }
 
 function goalBox(): HTMLTextAreaElement {
-  return screen.getByRole("textbox", {
-    name: "Agent Run goal",
+  return screen.getByRole('textbox', {
+    name: 'Agent Run goal',
   }) as HTMLTextAreaElement;
 }
 
-describe("Agent Run workspace — goal composer seam", () => {
+describe('Agent Run workspace — goal composer seam', () => {
   afterEach(cleanup);
 
   beforeEach(() => {
@@ -165,133 +165,133 @@ describe("Agent Run workspace — goal composer seam", () => {
     resetAgentRunPrepareTeachingSessionState();
   });
 
-  it("keeps the goal textarea the workspace and AppShell address by id", () => {
+  it('keeps the goal textarea the workspace and AppShell address by id', () => {
     installDocument();
     renderWorkspace();
     const goal = goalBox();
-    expect(goal.id).toBe("agent-run-goal");
+    expect(goal.id).toBe('agent-run-goal');
     expect(goal.maxLength).toBe(2000);
     // AppShell's Agent Run focus selector must still resolve.
     expect(
       document.querySelector(
-        "[data-agent-run-primary-action]:not(:disabled), #agent-run-goal",
+        '[data-agent-run-primary-action]:not(:disabled), #agent-run-goal',
       ),
     ).toBeTruthy();
   });
 
-  it("tears down the prepared preview and its consent when the goal changes", async () => {
+  it('tears down the prepared preview and its consent when the goal changes', async () => {
     const user = userEvent.setup();
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), "Set the active layer opacity to 50%.");
-    const prepare = screen.getByRole("button", {
-      name: "Prepare Exact Preview",
+    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const prepare = screen.getByRole('button', {
+      name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
     const consent = await screen.findByTestId(
-      "agent-run-interactive-s-consent",
+      'agent-run-interactive-s-consent',
     );
     await user.click(consent);
-    await screen.findByRole("button", { name: /Ask Gemini For A Proposal/i });
+    await screen.findByRole('button', { name: /Ask Gemini For A Proposal/i });
 
     // One keystroke in the composer must revoke the prepared preview and the
     // consent granted against it, exactly as the bare textarea did.
-    await user.type(goalBox(), " Please.");
+    await user.type(goalBox(), ' Please.');
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Ask Gemini For A Proposal/i }),
+        screen.queryByRole('button', { name: /Ask Gemini For A Proposal/i }),
       ).toBeNull(),
     );
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
-  it("tears down preview and consent when a starter chip fills the goal", async () => {
+  it('tears down preview and consent when a starter chip fills the goal', async () => {
     const user = userEvent.setup();
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), "Set the active layer opacity to 50%.");
-    const prepare = screen.getByRole("button", {
-      name: "Prepare Exact Preview",
+    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const prepare = screen.getByRole('button', {
+      name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
     await user.click(
-      await screen.findByTestId("agent-run-interactive-s-consent"),
+      await screen.findByTestId('agent-run-interactive-s-consent'),
     );
-    await screen.findByRole("button", { name: /Ask Gemini For A Proposal/i });
+    await screen.findByRole('button', { name: /Ask Gemini For A Proposal/i });
 
     await user.click(
-      screen.getByRole("button", { name: "Improve Tone and Color" }),
+      screen.getByRole('button', { name: 'Improve Tone and Color' }),
     );
     expect(goalBox().value).toBe(
-      "Improve tone and color while keeping the edit non-destructive.",
+      'Improve tone and color while keeping the edit non-destructive.',
     );
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Ask Gemini For A Proposal/i }),
+        screen.queryByRole('button', { name: /Ask Gemini For A Proposal/i }),
       ).toBeNull(),
     );
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
   // IMP35 (ux lens #2): Cmd/Ctrl+Enter performs the current primary action.
-  it("prepares the exact preview on Cmd+Enter before a preview exists", async () => {
+  it('prepares the exact preview on Cmd+Enter before a preview exists', async () => {
     const user = userEvent.setup();
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), "Set the active layer opacity to 50%.");
-    const prepare = screen.getByRole("button", {
-      name: "Prepare Exact Preview",
+    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const prepare = screen.getByRole('button', {
+      name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
-    fireEvent.keyDown(goalBox(), { key: "Enter", metaKey: true });
+    fireEvent.keyDown(goalBox(), { key: 'Enter', metaKey: true });
     // Preparing is local, free, and consentless: the preview arrives for
     // review, no consent exists yet, and nothing was dispatched.
     expect(
-      await screen.findByTestId("agent-run-interactive-s-consent"),
+      await screen.findByTestId('agent-run-interactive-s-consent'),
     ).toBeTruthy();
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
-  it("submits the run on Cmd+Enter once the preview and consent are current", async () => {
+  it('submits the run on Cmd+Enter once the preview and consent are current', async () => {
     const user = userEvent.setup();
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), "Set the active layer opacity to 50%.");
-    const prepare = screen.getByRole("button", {
-      name: "Prepare Exact Preview",
+    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const prepare = screen.getByRole('button', {
+      name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
     await user.click(
-      await screen.findByTestId("agent-run-interactive-s-consent"),
+      await screen.findByTestId('agent-run-interactive-s-consent'),
     );
-    await screen.findByRole("button", { name: /Ask Gemini For A Proposal/i });
-    fireEvent.keyDown(goalBox(), { key: "Enter", metaKey: true });
+    await screen.findByRole('button', { name: /Ask Gemini For A Proposal/i });
+    fireEvent.keyDown(goalBox(), { key: 'Enter', metaKey: true });
     // The same action the Watch primary button performs, as before IMP35.
     await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(1));
   });
 
-  it("keeps the chord dead while the primary action is genuinely disabled", async () => {
+  it('keeps the chord dead while the primary action is genuinely disabled', async () => {
     // No document open: Prepare is disabled with a stated reason, and the
     // chord matches it — dead air with the reason on screen is correct.
     const user = userEvent.setup();
     renderWorkspace();
 
-    await user.type(goalBox(), "Set the active layer opacity to 50%.");
+    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
     expect(
       await screen.findByText(
-        "Open or create a document before preparing an Agent Run preview.",
+        'Open or create a document before preparing an Agent Run preview.',
       ),
     ).toBeTruthy();
-    fireEvent.keyDown(goalBox(), { key: "Enter", metaKey: true });
+    fireEvent.keyDown(goalBox(), { key: 'Enter', metaKey: true });
     await act(() => Promise.resolve());
-    expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
@@ -302,13 +302,13 @@ describe("Agent Run workspace — goal composer seam", () => {
     installDocument();
     const first = renderWorkspace();
 
-    const note = screen.getByTestId("agent-run-prepare-teaching");
+    const note = screen.getByTestId('agent-run-prepare-teaching');
     expect(note.textContent).toContain(
-      "exact snapshot of your document that you see before any proposed edit can run",
+      'exact snapshot of your document that you see before any proposed edit can run',
     );
     // Placement: under the primary action, so it can never push the action
     // off the 390 × 720 first screen the canary protects.
-    const action = document.querySelector("[data-agent-run-primary-action]");
+    const action = document.querySelector('[data-agent-run-primary-action]');
     expect(action).toBeTruthy();
     expect(
       Boolean(
@@ -318,14 +318,14 @@ describe("Agent Run workspace — goal composer seam", () => {
       ),
     ).toBe(true);
 
-    await user.type(goalBox(), "Set the active layer opacity to 50%.");
-    const prepare = screen.getByRole("button", {
-      name: "Prepare Exact Preview",
+    await user.type(goalBox(), 'Set the active layer opacity to 50%.');
+    const prepare = screen.getByRole('button', {
+      name: 'Prepare Exact Preview',
     }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
     await waitFor(() =>
-      expect(screen.queryByTestId("agent-run-prepare-teaching")).toBeNull(),
+      expect(screen.queryByTestId('agent-run-prepare-teaching')).toBeNull(),
     );
 
     // Session-only: a fresh mount in the same tab session stays quiet, and
@@ -333,26 +333,26 @@ describe("Agent Run workspace — goal composer seam", () => {
     first.unmount();
     installDocument();
     renderWorkspace();
-    expect(screen.queryByTestId("agent-run-prepare-teaching")).toBeNull();
+    expect(screen.queryByTestId('agent-run-prepare-teaching')).toBeNull();
   });
 
-  it("renders the local preflight verdict beside the goal without granting anything", async () => {
+  it('renders the local preflight verdict beside the goal without granting anything', async () => {
     const user = userEvent.setup();
     installDocument();
     renderWorkspace();
 
-    await user.type(goalBox(), "Merge the layers and flatten everything.");
-    expect(await screen.findByText("Outside Agent Run")).toBeTruthy();
+    await user.type(goalBox(), 'Merge the layers and flatten everything.');
+    expect(await screen.findByText('Outside Agent Run')).toBeTruthy();
     // Advisory only: a refused-looking verdict neither blocks preparing nor
     // creates consent.
     expect(
       (
-        screen.getByRole("button", {
-          name: "Prepare Exact Preview",
+        screen.getByRole('button', {
+          name: 'Prepare Exact Preview',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
-    expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 

@@ -12,7 +12,7 @@ describe('InlineTextEditor bundle boundary', () => {
   });
 
   it('does not classify the offline-capable text editor as on-demand', () => {
-    expect(CANVAS_VIEW).not.toContain("agent-lazy/InlineTextEditor");
+    expect(CANVAS_VIEW).not.toContain('agent-lazy/InlineTextEditor');
   });
 
 });

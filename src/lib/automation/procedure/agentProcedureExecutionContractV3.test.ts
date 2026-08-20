@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 import {
   EMPTY_RECEIPT_DIGEST,
   consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3,
@@ -15,20 +15,20 @@ import {
   verifyAgentProcedureReviewPlanV3,
   verifyAgentProcedureReviewWitnessV3,
   type AgentProcedureReceiptV3,
-} from "./agentProcedureExecutionContractV3";
+} from './agentProcedureExecutionContractV3';
 
-const d = (letter = "a") => letter.repeat(64);
+const d = (letter = 'a') => letter.repeat(64);
 const cursor = () => ({
-  version: "agent-procedure-execution-contract-v3",
+  version: 'agent-procedure-execution-contract-v3',
   sourceDigest: d(),
-  executionDigest: d("b"),
-  bindingDigest: d("c"),
-  profileId: "procedure-m",
+  executionDigest: d('b'),
+  bindingDigest: d('c'),
+  profileId: 'procedure-m',
   frames: [
-    { kind: "block", block: "root", nodeId: "root", index: 1 },
-    { kind: "block", block: "then", nodeId: "condition", index: 0 },
-    { kind: "foreach", nodeId: "items", iteration: 2, role: "subject" },
-    { kind: "block", block: "foreach-body", nodeId: "items", index: 1 },
+    { kind: 'block', block: 'root', nodeId: 'root', index: 1 },
+    { kind: 'block', block: 'then', nodeId: 'condition', index: 0 },
+    { kind: 'foreach', nodeId: 'items', iteration: 2, role: 'subject' },
+    { kind: 'block', block: 'foreach-body', nodeId: 'items', index: 1 },
   ],
   revision: 1,
   milestone: 0,
@@ -37,8 +37,8 @@ const cursor = () => ({
 const semantic = (overrides = {}) => ({
   revision: 1,
   expectedSourceDigest: d(),
-  expectedExecutionDigest: d("b"),
-  expectedBindingDigest: d("c"),
+  expectedExecutionDigest: d('b'),
+  expectedBindingDigest: d('c'),
   expectedInitialReceiptDigest: EMPTY_RECEIPT_DIGEST,
   isCursorLegal: () => true,
   isReceiptLegal: () => true,
@@ -46,14 +46,14 @@ const semantic = (overrides = {}) => ({
 });
 type ReceiptInput =
   | Omit<
-      Extract<AgentProcedureReceiptV3, { kind: "inspection" }>,
-      "resultDigest"
+      Extract<AgentProcedureReceiptV3, { kind: 'inspection' }>,
+      'resultDigest'
     >
-  | Omit<Extract<AgentProcedureReceiptV3, { kind: "branch" }>, "resultDigest">
-  | Omit<Extract<AgentProcedureReceiptV3, { kind: "mutation" }>, "resultDigest">
+  | Omit<Extract<AgentProcedureReceiptV3, { kind: 'branch' }>, 'resultDigest'>
+  | Omit<Extract<AgentProcedureReceiptV3, { kind: 'mutation' }>, 'resultDigest'>
   | Omit<
-      Extract<AgentProcedureReceiptV3, { kind: "assertion" }>,
-      "resultDigest"
+      Extract<AgentProcedureReceiptV3, { kind: 'assertion' }>,
+      'resultDigest'
     >;
 async function receipt(content: ReceiptInput) {
   return {
@@ -63,84 +63,84 @@ async function receipt(content: ReceiptInput) {
 }
 async function checkpoint() {
   const inspect = await receipt({
-    kind: "inspection",
-    nodeId: "inspect",
+    kind: 'inspection',
+    nodeId: 'inspect',
     revisionBefore: 0,
     revisionAfter: 0,
     priorReceiptDigest: EMPTY_RECEIPT_DIGEST,
-    bind: "sample",
-    scopeDigest: d("2"),
+    bind: 'sample',
+    scopeDigest: d('2'),
   });
   const mutate = await receipt({
-    kind: "mutation",
-    nodeId: "mutate",
+    kind: 'mutation',
+    nodeId: 'mutate',
     revisionBefore: 0,
     revisionAfter: 1,
     priorReceiptDigest: inspect.resultDigest,
-    targetRole: "subject",
-    commandWitnessDigest: d("4"),
-    invariantKind: "revision-pair",
-    invariantObservedDigest: d("5"),
+    targetRole: 'subject',
+    commandWitnessDigest: d('4'),
+    invariantKind: 'revision-pair',
+    invariantObservedDigest: d('5'),
   });
   return { cursor: cursor(), receipts: [inspect, mutate] };
 }
 
-describe("V3 execution contract", () => {
-  it("parses structured root, branch, and foreach frames", () =>
+describe('V3 execution contract', () => {
+  it('parses structured root, branch, and foreach frames', () =>
     expect(parseAgentProcedureCursorV3(cursor())?.frames).toHaveLength(4));
-  it("rejects accessor, symbol, hidden, and extra data", () => {
+  it('rejects accessor, symbol, hidden, and extra data', () => {
     const accessor = cursor();
-    Object.defineProperty(accessor, "sourceDigest", {
+    Object.defineProperty(accessor, 'sourceDigest', {
       enumerable: true,
       get: () => d(),
     });
     expect(parseAgentProcedureCursorV3(accessor)).toBeNull();
     const symbol = cursor();
-    Object.defineProperty(symbol, Symbol("x"), { value: 1 });
+    Object.defineProperty(symbol, Symbol('x'), { value: 1 });
     expect(parseAgentProcedureCursorV3(symbol)).toBeNull();
     const hidden = cursor();
-    Object.defineProperty(hidden, "hidden", { value: 1 });
+    Object.defineProperty(hidden, 'hidden', { value: 1 });
     expect(parseAgentProcedureCursorV3(hidden)).toBeNull();
     expect(
       parseAgentProcedureCursorV3({ ...cursor(), extra: true }),
     ).toBeNull();
   });
-  it("uses proxy descriptor snapshots instead of proxy reads", () => {
+  it('uses proxy descriptor snapshots instead of proxy reads', () => {
     const target = cursor();
     expect(
       parseAgentProcedureCursorV3(
         new Proxy(target, {
           get(targetValue, key, receiver) {
-            if (key === "sourceDigest") return d("f");
+            if (key === 'sourceDigest') return d('f');
             return Reflect.get(targetValue, key, receiver);
           },
         }),
       )?.sourceDigest,
     ).toBe(d());
   });
-  it("parses receipts structurally before trusted validation", async () =>
+  it('parses receipts structurally before trusted validation', async () =>
     expect(parseAgentProcedureCheckpointV3(await checkpoint())).not.toBeNull());
-  it("accepts a digest-bound contiguous receipt chain", async () => {
+  it('accepts a digest-bound contiguous receipt chain', async () => {
     const parsed = parseAgentProcedureCheckpointV3(await checkpoint())!;
     await expect(
       validateAgentProcedureCheckpointV3(parsed, semantic()),
     ).resolves.toBe(true);
   });
-  it("rejects fabricated receipt result digests", async () => {
+  it('rejects fabricated receipt result digests', async () => {
     const raw = await checkpoint();
-    raw.receipts[1]!.resultDigest = d("f");
+    raw.receipts[1]!.resultDigest = d('f');
     const parsed = parseAgentProcedureCheckpointV3(raw)!;
     await expect(
       validateAgentProcedureCheckpointV3(parsed, semantic()),
     ).resolves.toBe(false);
   });
-  it("rejects disconnected, reordered, duplicate, negative, and plus-two chains", async () => {
+  it('rejects disconnected, reordered, duplicate, negative, and plus-two chains', async () => {
     const raw = await checkpoint();
     const cases = [
       {
         ...raw,
         receipts: [
-          { ...raw.receipts[0]!, priorReceiptDigest: d("9") },
+          { ...raw.receipts[0]!, priorReceiptDigest: d('9') },
           raw.receipts[1]!,
         ],
       },
@@ -174,28 +174,28 @@ describe("V3 execution contract", () => {
       ).toBe(false);
     }
   });
-  it("rejects a wrong initial digest and cursor identity binding", async () => {
+  it('rejects a wrong initial digest and cursor identity binding', async () => {
     const parsed = parseAgentProcedureCheckpointV3(await checkpoint())!;
     await expect(
       validateAgentProcedureCheckpointV3(
         parsed,
-        semantic({ expectedInitialReceiptDigest: d("9") }),
+        semantic({ expectedInitialReceiptDigest: d('9') }),
       ),
     ).resolves.toBe(false);
     await expect(
       validateAgentProcedureCheckpointV3(
         parsed,
-        semantic({ expectedSourceDigest: d("9") }),
+        semantic({ expectedSourceDigest: d('9') }),
       ),
     ).resolves.toBe(false);
     await expect(
       validateAgentProcedureCheckpointV3(
         parsed,
-        semantic({ expectedBindingDigest: d("9") }),
+        semantic({ expectedBindingDigest: d('9') }),
       ),
     ).resolves.toBe(false);
   });
-  it("rejects empty attacker cursors unless trusted initial mode and legal", async () => {
+  it('rejects empty attacker cursors unless trusted initial mode and legal', async () => {
     const empty = parseAgentProcedureCheckpointV3({
       cursor: { ...cursor(), revision: 0, terminalRevision: 0 },
       receipts: [],
@@ -208,13 +208,13 @@ describe("V3 execution contract", () => {
         empty,
         semantic({
           revision: 0,
-          allowInitialCursor: "trusted-initial",
+          allowInitialCursor: 'trusted-initial',
           isCursorLegal: () => false,
         }),
       ),
     ).resolves.toBe(false);
   });
-  it("requires authoritative cursor and receipt IR callbacks", async () => {
+  it('requires authoritative cursor and receipt IR callbacks', async () => {
     const parsed = parseAgentProcedureCheckpointV3(await checkpoint())!;
     await expect(
       validateAgentProcedureCheckpointV3(
@@ -227,50 +227,50 @@ describe("V3 execution contract", () => {
         parsed,
         semantic({
           isReceiptLegal: (value: AgentProcedureReceiptV3) =>
-            value.nodeId === "inspect",
+            value.nodeId === 'inspect',
         }),
       ),
     ).resolves.toBe(false);
   });
-  it("deep freezes parsed DTOs against post-parse mutation", async () => {
+  it('deep freezes parsed DTOs against post-parse mutation', async () => {
     const raw = await checkpoint();
     const parsed = parseAgentProcedureCheckpointV3(raw)!;
-    raw.cursor.frames[0]!.nodeId = "changed";
-    expect(parsed.cursor.frames[0]!.nodeId).toBe("root");
+    raw.cursor.frames[0]!.nodeId = 'changed';
+    expect(parsed.cursor.frames[0]!.nodeId).toBe('root');
     expect(Object.isFrozen(parsed.receipts[0])).toBe(true);
   });
-  it("rejects review-plan extras and raw goals", () => {
+  it('rejects review-plan extras and raw goals', () => {
     const raw = {
-      version: "agent-procedure-review-plan-v3",
+      version: 'agent-procedure-review-plan-v3',
       sourceDigest: d(),
-      executionDigest: d("b"),
-      bindingDigest: d("c"),
-      profileId: "procedure-m",
+      executionDigest: d('b'),
+      bindingDigest: d('c'),
+      profileId: 'procedure-m',
       maxUncheckedMutations: 1,
-      invariantKinds: ["revision-pair"],
+      invariantKinds: ['revision-pair'],
       milestones: [
-        { nodeId: "mutate", label: "Review", maxUncheckedMutations: 1 },
+        { nodeId: 'mutate', label: 'Review', maxUncheckedMutations: 1 },
       ],
-      planDigest: d("0"),
+      planDigest: d('0'),
       humanApproved: false,
     };
     expect(
-      parseAgentProcedureReviewPlanV3({ ...raw, rawGoal: "edit" }),
+      parseAgentProcedureReviewPlanV3({ ...raw, rawGoal: 'edit' }),
     ).toBeNull();
   });
-  it("verifies review-plan digest", async () => {
+  it('verifies review-plan digest', async () => {
     const input = {
-      version: "agent-procedure-review-plan-v3" as const,
+      version: 'agent-procedure-review-plan-v3' as const,
       sourceDigest: d(),
-      executionDigest: d("b"),
-      bindingDigest: d("c"),
-      profileId: "procedure-m" as const,
-      reviewPolicy: "after-every-mutation" as const,
+      executionDigest: d('b'),
+      bindingDigest: d('c'),
+      profileId: 'procedure-m' as const,
+      reviewPolicy: 'after-every-mutation' as const,
       maxUncheckedMutations: 1,
       checkedLocalInvariantKinds: [] as const,
-      invariantKinds: ["revision-pair"] as const,
+      invariantKinds: ['revision-pair'] as const,
       milestones: [
-        { nodeId: "mutate", label: "Review", maxUncheckedMutations: 1 },
+        { nodeId: 'mutate', label: 'Review', maxUncheckedMutations: 1 },
       ],
       humanApproved: false as const,
     };
@@ -278,28 +278,28 @@ describe("V3 execution contract", () => {
     const parsed = parseAgentProcedureReviewPlanV3({ ...input, planDigest })!;
     expect(await verifyAgentProcedureReviewPlanV3(parsed)).toBe(true);
     expect(
-      await verifyAgentProcedureReviewPlanV3({ ...parsed, planDigest: d("f") }),
+      await verifyAgentProcedureReviewPlanV3({ ...parsed, planDigest: d('f') }),
     ).toBe(false);
   });
-  it("rejects relaxed plans without the checked-local allowlist and detects schedule tampering", async () => {
+  it('rejects relaxed plans without the checked-local allowlist and detects schedule tampering', async () => {
     const input = {
-      version: "agent-procedure-review-plan-v3" as const,
+      version: 'agent-procedure-review-plan-v3' as const,
       sourceDigest: d(),
-      executionDigest: d("b"),
-      bindingDigest: d("c"),
-      profileId: "procedure-m" as const,
-      reviewPolicy: "human-approved-checked-local-milestones" as const,
+      executionDigest: d('b'),
+      bindingDigest: d('c'),
+      profileId: 'procedure-m' as const,
+      reviewPolicy: 'human-approved-checked-local-milestones' as const,
       maxUncheckedMutations: 4,
-      checkedLocalInvariantKinds: ["opacity", "visibility"] as const,
-      invariantKinds: ["revision-pair", "native-commit"] as const,
+      checkedLocalInvariantKinds: ['opacity', 'visibility'] as const,
+      invariantKinds: ['revision-pair', 'native-commit'] as const,
       milestones: [
-        { nodeId: "opacity", label: "Review changes", maxUncheckedMutations: 4 },
+        { nodeId: 'opacity', label: 'Review changes', maxUncheckedMutations: 4 },
       ],
       humanApproved: false as const,
     };
     const planDigest = await digestAgentProcedureReviewPlanV3(input);
     const plan = parseAgentProcedureReviewPlanV3({ ...input, planDigest });
-    expect(plan?.checkedLocalInvariantKinds).toEqual(["opacity", "visibility"]);
+    expect(plan?.checkedLocalInvariantKinds).toEqual(['opacity', 'visibility']);
     await expect(verifyAgentProcedureReviewPlanV3(plan!)).resolves.toBe(true);
     await expect(
       verifyAgentProcedureReviewPlanV3({ ...plan!, maxUncheckedMutations: 3 }),
@@ -312,76 +312,76 @@ describe("V3 execution contract", () => {
       }),
     ).toBeNull();
   });
-  it("binds review witnesses across revision, cursor, preview, epoch, and generation", () => {
+  it('binds review witnesses across revision, cursor, preview, epoch, and generation', () => {
     const raw = {
-      version: "agent-procedure-review-witness-v3",
+      version: 'agent-procedure-review-witness-v3',
       reviewPlanDigest: d(),
-      checkpointDigest: d("b"),
-      cursorDigest: d("c"),
+      checkpointDigest: d('b'),
+      cursorDigest: d('c'),
       documentRevision: 1,
       documentEpoch: 2,
       documentGeneration: 3,
       milestoneOrdinal: 4,
-      milestoneNodeId: "mutate",
-      previewDigest: d("d"),
-      approvedAt: "2026-07-31T12:34:56.789Z",
+      milestoneNodeId: 'mutate',
+      previewDigest: d('d'),
+      approvedAt: '2026-07-31T12:34:56.789Z',
     };
     const witness = parseAgentProcedureReviewWitnessV3(raw)!;
     const trusted = {
       humanApprovedReviewPlanDigest: d(),
-      checkpointDigest: d("b"),
-      cursorDigest: d("c"),
+      checkpointDigest: d('b'),
+      cursorDigest: d('c'),
       documentRevision: 1,
       documentEpoch: 2,
       documentGeneration: 3,
       milestoneOrdinal: 4,
-      milestoneNodeId: "mutate",
-      previewDigest: d("d"),
+      milestoneNodeId: 'mutate',
+      previewDigest: d('d'),
     };
     expect(verifyAgentProcedureReviewWitnessV3(witness, trusted)).toBe(true);
     for (const key of [
-      "documentRevision",
-      "cursorDigest",
-      "previewDigest",
-      "documentEpoch",
-      "documentGeneration",
+      'documentRevision',
+      'cursorDigest',
+      'previewDigest',
+      'documentEpoch',
+      'documentGeneration',
     ] as const)
       expect(
         verifyAgentProcedureReviewWitnessV3(witness, {
           ...trusted,
-          [key]: typeof trusted[key] === "number" ? trusted[key] + 1 : d("e"),
+          [key]: typeof trusted[key] === 'number' ? trusted[key] + 1 : d('e'),
         }),
       ).toBe(false);
   });
-  it("rejects non-canonical witness timestamps", () =>
+  it('rejects non-canonical witness timestamps', () =>
     expect(
       parseAgentProcedureReviewWitnessV3({
-        version: "agent-procedure-review-witness-v3",
+        version: 'agent-procedure-review-witness-v3',
         reviewPlanDigest: d(),
-        checkpointDigest: d("b"),
-        cursorDigest: d("c"),
+        checkpointDigest: d('b'),
+        cursorDigest: d('c'),
         documentRevision: 1,
         documentEpoch: 2,
         documentGeneration: 3,
         milestoneOrdinal: 4,
-        milestoneNodeId: "mutate",
-        previewDigest: d("d"),
-        approvedAt: "2026-07-31T12:34:56Z",
+        milestoneNodeId: 'mutate',
+        previewDigest: d('d'),
+        approvedAt: '2026-07-31T12:34:56Z',
       }),
     ).toBeNull());
-  it("mints and atomically consumes an owner-bound review activation", async () => {
+  it('mints and atomically consumes an owner-bound review activation', async () => {
     const input = {
-      version: "agent-procedure-review-plan-v3" as const,
+      version: 'agent-procedure-review-plan-v3' as const,
       sourceDigest: d(),
-      executionDigest: d("b"),
-      bindingDigest: d("c"),
-      profileId: "procedure-m" as const,
-      reviewPolicy: "after-every-mutation" as const,
+      executionDigest: d('b'),
+      bindingDigest: d('c'),
+      profileId: 'procedure-m' as const,
+      reviewPolicy: 'after-every-mutation' as const,
       maxUncheckedMutations: 1,
       checkedLocalInvariantKinds: [] as const,
-      invariantKinds: ["revision-pair"] as const,
+      invariantKinds: ['revision-pair'] as const,
       milestones: [
-        { nodeId: "mutate", label: "Review", maxUncheckedMutations: 1 },
+        { nodeId: 'mutate', label: 'Review', maxUncheckedMutations: 1 },
       ],
       humanApproved: false as const,
     };
@@ -390,28 +390,28 @@ describe("V3 execution contract", () => {
       planDigest: await digestAgentProcedureReviewPlanV3(input),
     })!;
     const witness = parseAgentProcedureReviewWitnessV3({
-      version: "agent-procedure-review-witness-v3",
+      version: 'agent-procedure-review-witness-v3',
       reviewPlanDigest: plan.planDigest,
-      checkpointDigest: d("b"),
-      cursorDigest: d("c"),
+      checkpointDigest: d('b'),
+      cursorDigest: d('c'),
       documentRevision: 1,
       documentEpoch: 2,
       documentGeneration: 3,
       milestoneOrdinal: 4,
-      milestoneNodeId: "mutate",
-      previewDigest: d("d"),
-      approvedAt: "2026-07-31T12:34:56.789Z",
+      milestoneNodeId: 'mutate',
+      previewDigest: d('d'),
+      approvedAt: '2026-07-31T12:34:56.789Z',
     })!;
     const trusted = {
       humanApprovedReviewPlanDigest: plan.planDigest,
-      checkpointDigest: d("b"),
-      cursorDigest: d("c"),
+      checkpointDigest: d('b'),
+      cursorDigest: d('c'),
       documentRevision: 1,
       documentEpoch: 2,
       documentGeneration: 3,
       milestoneOrdinal: 4,
-      milestoneNodeId: "mutate",
-      previewDigest: d("d"),
+      milestoneNodeId: 'mutate',
+      previewDigest: d('d'),
     };
     const owner = {};
     const capability = await mintAgentProcedureReviewActivationV3(

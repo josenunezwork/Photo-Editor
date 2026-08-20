@@ -1,9 +1,6 @@
 import { sha256Bytes, type Sha256Hex } from '../core/digest';
 import { SPATIAL_MASK_MAX_COVERAGE, SPATIAL_MASK_MAX_PIXELS } from './spatialMaskStore';
-import {
-  readAcceptedLocalSegmentationAlpha8,
-  registerAcceptedLocalSegmentationMask,
-} from './localSegmentationAcceptedStore';
+import { registerAcceptedLocalSegmentationMask } from './localSegmentationAcceptedStore';
 
 /** The only bundled model. Keeping its identity literal makes review receipts auditable. */
 export const LOCAL_SEGMENTATION_MODEL = Object.freeze({

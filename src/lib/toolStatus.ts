@@ -772,10 +772,6 @@ function pickerTargetShortGuideLabel(target: PickerToolOptions['pickerTarget']):
   return target === 'foreground' ? 'FG' : 'BG';
 }
 
-function pickerTargetLowerGuideLabel(target: PickerToolOptions['pickerTarget']): string {
-  return target === 'foreground' ? 'foreground swatch' : 'background swatch';
-}
-
 function pickerTargetColor(
   target: PickerToolOptions['pickerTarget'],
   foregroundColor: string,
@@ -788,10 +784,6 @@ function pickerTargetColor(
 
 function pickerSampleSizeGuideLabel(size: PickerToolOptions['pickerSampleSize']): string {
   return size === 1 ? 'Point sample' : size.toString() + 'x' + size.toString() + ' average';
-}
-
-function pickerSampleSizeCompactLabel(size: PickerToolOptions['pickerSampleSize']): string {
-  return size === 1 ? 'Point' : size.toString() + 'x' + size.toString();
 }
 
 function roundedInteger(value: number): string {

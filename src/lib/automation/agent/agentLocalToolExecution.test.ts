@@ -1,26 +1,26 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createDocument } from "@/model/Document";
-import { createRasterLayer } from "@/model/Layer";
-import { useEditorStore, type LayerResourceBridge } from "@/state/editorStore";
-import type { AutomationRuntime } from "../recipe/runtime";
-import { automationExecutionGate } from "../recipe/executionGate";
-import type { AutomationEditorStatus } from "../recipe/status";
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import type { AutomationRuntime } from '../recipe/runtime';
+import { automationExecutionGate } from '../recipe/executionGate';
+import type { AutomationEditorStatus } from '../recipe/status';
 import {
   executeAgentLocalToolV1,
   type ExecuteAgentLocalToolInputV1,
-} from "./agentLocalToolExecution";
+} from './agentLocalToolExecution';
 
 function fixture() {
   const layer = createRasterLayer({
-    id: "private-layer",
-    name: "Photo",
+    id: 'private-layer',
+    name: 'Photo',
     width: 20,
     height: 20,
   });
   const document = createDocument({
-    id: "private-document",
-    name: "Photo",
+    id: 'private-document',
+    name: 'Photo',
     width: 20,
     height: 20,
     layers: [layer],
@@ -32,22 +32,22 @@ function fixture() {
 function status(document: ReturnType<typeof fixture>): AutomationEditorStatus {
   return {
     activeLayer: {
-      blendMode: "normal",
+      blendMode: 'normal',
       effectCount: 0,
       hasMask: false,
       id: document.layers[0]!.id,
       locked: false,
-      name: "Photo",
+      name: 'Photo',
       opacity: 1,
       parentId: null,
       styleCount: 0,
-      type: "raster",
+      type: 'raster',
       visible: true,
     },
-    activeTool: "move",
-    automationExecution: { available: true, mode: "test-fifo" },
+    activeTool: 'move',
+    automationExecution: { available: true, mode: 'test-fifo' },
     canRunRecipes: true,
-    colors: { background: "#fff", foreground: "#000" },
+    colors: { background: '#fff', foreground: '#000' },
     document: {
       dpi: document.dpi,
       height: 20,
@@ -62,13 +62,13 @@ function status(document: ReturnType<typeof fixture>): AutomationEditorStatus {
       peek: false,
       split: 0.5,
     },
-    experienceMode: "essentials",
+    experienceMode: 'essentials',
     hasDocument: true,
     guides: { count: 0, snapping: false, visible: false },
     history: { redoCount: 0, undoCount: 0 },
-    memory: { bytes: 0, label: "0 B" },
+    memory: { bytes: 0, label: '0 B' },
     recipes: { builtIn: 0, custom: 0, total: 0 },
-    saveStatus: "Saved",
+    saveStatus: 'Saved',
     selection: null,
     structure: {
       effectCount: 0,
@@ -77,7 +77,7 @@ function status(document: ReturnType<typeof fixture>): AutomationEditorStatus {
       layerCount: 1,
       lockedLayerCount: 0,
       maskCount: 0,
-      statusText: "1 layer",
+      statusText: '1 layer',
       styleCount: 0,
       visibleLayerCount: 1,
     },
@@ -91,7 +91,7 @@ function input(
 ): ExecuteAgentLocalToolInputV1 {
   const currentStatus = status(document);
   return {
-    actionDigest: "a".repeat(64),
+    actionDigest: 'a'.repeat(64),
     actions: null,
     args: {},
     assertActive: () => true,
@@ -99,14 +99,14 @@ function input(
     observedDocument: document,
     observedStatus: currentStatus,
     observation: {
-      commandCatalogGeneration: "catalog",
+      commandCatalogGeneration: 'catalog',
       localBinding: {
         documentId: document.id,
         height: 20,
         revision: document.revision,
         width: 20,
       },
-      observationDigest: "observation",
+      observationDigest: 'observation',
       summary: {
         activeLayer: null,
         document: { height: 20, revision: document.revision, width: 20 },
@@ -114,16 +114,16 @@ function input(
         structure: { groupCount: 0, layerCount: 1, visibleLayerCount: 1 },
       },
     },
-    runtime: {} as ExecuteAgentLocalToolInputV1["runtime"],
+    runtime: {} as ExecuteAgentLocalToolInputV1['runtime'],
     signal: new AbortController().signal,
-    tool: "gimpshop.get_status",
+    tool: 'gimpshop.get_status',
     ...overrides,
   };
 }
 
 function graphInput(document: ReturnType<typeof fixture>) {
   return {
-    documentGraph: { activeHandle: "layer-1" },
+    documentGraph: { activeHandle: 'layer-1' },
     localBinding: {
       documentId: document.id,
       height: 20,
@@ -144,14 +144,14 @@ function runtimeForRecipe(): AutomationRuntime {
     actions: {
       adaptiveEqualize: async (options) => {
         const before = useEditorStore.getState().document!;
-        commitStoreChange("Adaptive equalize", (document) => ({ ...document, layers: [...document.layers] }));
+        commitStoreChange('Adaptive equalize', (document) => ({ ...document, layers: [...document.layers] }));
         options?.onCheckedDocumentSuccessor?.(useEditorStore.getState().document!);
         return {
           documentRevisionBefore: before.revision,
           documentRevisionAfter: before.revision + 1,
-          historyLabel: "Adaptive equalize",
-          sideEffect: "document" as const,
-          status: "applied" as const,
+          historyLabel: 'Adaptive equalize',
+          sideEffect: 'document' as const,
+          status: 'applied' as const,
         };
       },
       exportComposite: async () => undefined,
@@ -186,40 +186,40 @@ beforeEach(() => {
   useEditorStore.getState().setResourceBridge(null);
 });
 
-describe("agent local tool execution", () => {
-  it("keeps the dispatch closed and rejects a malformed photo action before runtime access", async () => {
+describe('agent local tool execution', () => {
+  it('keeps the dispatch closed and rejects a malformed photo action before runtime access', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     await expect(
       executeAgentLocalToolV1(
         input(document, {
-          tool: "gimpshop.validate_recipe",
+          tool: 'gimpshop.validate_recipe',
           args: { steps: [] },
         }),
       ),
     ).resolves.toMatchObject({
-      kind: "rejected",
-      code: "invalid-local-recipe",
+      kind: 'rejected',
+      code: 'invalid-local-recipe',
       revision: 4,
     });
   });
 
-  it("distinguishes a local read from an exact committed edit and captures its opaque checkpoint", async () => {
+  it('distinguishes a local read from an exact committed edit and captures its opaque checkpoint', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     await expect(executeAgentLocalToolV1(input(document))).resolves.toEqual({
-      kind: "read",
+      kind: 'read',
       revision: 4,
     });
     await expect(
       executeAgentLocalToolV1(
         input(document, {
-          tool: "gimpshop.set_layer_properties",
-          args: { layer: "layer-1", visible: false },
+          tool: 'gimpshop.set_layer_properties',
+          args: { layer: 'layer-1', visible: false },
         }),
       ),
     ).resolves.toMatchObject({
-      kind: "committed",
+      kind: 'committed',
       revisionBefore: 4,
       revisionAfter: 5,
       priorCheckpointConsumed: false,
@@ -228,7 +228,7 @@ describe("agent local tool execution", () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
-  it("publishes the exact successor once after a checked mutation and never for a read or rejection", async () => {
+  it('publishes the exact successor once after a checked mutation and never for a read or rejection', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const successors: ReturnType<typeof fixture>[] = [];
@@ -266,21 +266,21 @@ describe("agent local tool execution", () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("fails closed before dispatch when cancelled or the observed document is stale", async () => {
+  it('fails closed before dispatch when cancelled or the observed document is stale', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const controller = new AbortController();
     controller.abort();
     await expect(
       executeAgentLocalToolV1(input(document, { signal: controller.signal })),
-    ).resolves.toMatchObject({ kind: "cancelled" });
+    ).resolves.toMatchObject({ kind: 'cancelled' });
     useEditorStore.getState().setDocument({ ...document, revision: 5 });
     await expect(
       executeAgentLocalToolV1(input(document)),
-    ).resolves.toMatchObject({ kind: "stale", code: "stale-document" });
+    ).resolves.toMatchObject({ kind: 'stale', code: 'stale-document' });
   });
 
-  it("preserves a committed renderer-unavailable result instead of reporting a failed edit", async () => {
+  it('preserves a committed renderer-unavailable result instead of reporting a failed edit', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const actions = {
@@ -290,12 +290,12 @@ describe("agent local tool execution", () => {
         const after = { ...before };
         useEditorStore
           .getState()
-          .commitDocumentChange("Raster flip", before, after);
+          .commitDocumentChange('Raster flip', before, after);
         options.onCheckedDocumentSuccessor?.(useEditorStore.getState().document!);
         return {
-          code: "committed-renderer-unavailable" as const,
+          code: 'committed-renderer-unavailable' as const,
           receipt: {
-            operation: "raster-flip",
+            operation: 'raster-flip',
             requiresVisualReview: true,
             revisionBefore: before.revision,
             revisionAfter: before.revision + 1,
@@ -307,26 +307,26 @@ describe("agent local tool execution", () => {
       executeAgentLocalToolV1(
         input(document, {
           actions:
-            actions as unknown as ExecuteAgentLocalToolInputV1["actions"],
-          tool: "gimpshop.transform_raster_layer",
-          args: { layer: "layer-1", operation: "flip-horizontal" },
+            actions as unknown as ExecuteAgentLocalToolInputV1['actions'],
+          tool: 'gimpshop.transform_raster_layer',
+          args: { layer: 'layer-1', operation: 'flip-horizontal' },
         }),
       ),
-    ).resolves.toMatchObject({ kind: "committed", rendererAvailable: false });
+    ).resolves.toMatchObject({ kind: 'committed', rendererAvailable: false });
   });
 
-  it("keeps a receipt-proven revert committed when Stop arrives immediately after native undo", async () => {
+  it('keeps a receipt-proven revert committed when Stop arrives immediately after native undo', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const applied = await executeAgentLocalToolV1(
       input(document, {
-        tool: "gimpshop.set_layer_properties",
-        args: { layer: "layer-1", visible: false },
+        tool: 'gimpshop.set_layer_properties',
+        args: { layer: 'layer-1', visible: false },
       }),
     );
-    expect(applied.kind).toBe("committed");
-    if (applied.kind !== "committed" || !applied.checkpoint)
-      throw new Error("checkpoint fixture failed");
+    expect(applied.kind).toBe('committed');
+    if (applied.kind !== 'committed' || !applied.checkpoint)
+      throw new Error('checkpoint fixture failed');
     const after = useEditorStore.getState().document!;
     let live = true;
     let takes = 0;
@@ -338,7 +338,7 @@ describe("agent local tool execution", () => {
         input(after, {
           observedStatus: status(after),
           assertActive: () => live,
-          tool: "gimpshop.revert_last_agent_change",
+          tool: 'gimpshop.revert_last_agent_change',
           takePriorCheckpoint: () => {
             takes += 1;
             return applied.checkpoint;
@@ -346,7 +346,7 @@ describe("agent local tool execution", () => {
         }),
       );
       expect(reverted).toMatchObject({
-        kind: "committed",
+        kind: 'committed',
         priorCheckpointConsumed: true,
         revisionBefore: after.revision,
         revisionAfter: document.revision,
@@ -357,7 +357,7 @@ describe("agent local tool execution", () => {
     }
   });
 
-  it("keeps a normal exact mutation committed when Stop arrives at publication", async () => {
+  it('keeps a normal exact mutation committed when Stop arrives at publication', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     let live = true;
@@ -367,48 +367,48 @@ describe("agent local tool execution", () => {
         onCheckedDocumentSuccessor: () => {
           live = false;
         },
-        tool: "gimpshop.set_layer_properties",
-        args: { layer: "layer-1", visible: false },
+        tool: 'gimpshop.set_layer_properties',
+        args: { layer: 'layer-1', visible: false },
       }),
     );
 
     expect(result).toMatchObject({
-      kind: "committed",
+      kind: 'committed',
       priorCheckpointConsumed: false,
       revisionBefore: 4,
       revisionAfter: 5,
     });
-    expect(result.kind === "committed" ? result.checkpoint : null).not.toBeNull();
+    expect(result.kind === 'committed' ? result.checkpoint : null).not.toBeNull();
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
-  it("dispatches inspect_image through the local readback seam without a mutation", async () => {
+  it('dispatches inspect_image through the local readback seam without a mutation', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const inspection = {
-      version: "agent-image-inspection-v1" as const,
-      scope: "document" as const,
+      version: 'agent-image-inspection-v1' as const,
+      scope: 'document' as const,
       sampleCount: 1,
       metrics: { contrast: 4200 },
-      digest: "d".repeat(64),
+      digest: 'd'.repeat(64),
     };
     const inspectImage = async (request: unknown) => {
-      expect(request).toMatchObject({ documentId: document.id, expectedRevision: 4, scope: "document" });
+      expect(request).toMatchObject({ documentId: document.id, expectedRevision: 4, scope: 'document' });
       return inspection;
     };
     await expect(
       executeAgentLocalToolV1(
         input(document, {
-          actions: { inspectImage } as unknown as ExecuteAgentLocalToolInputV1["actions"],
-          tool: "gimpshop.inspect_image",
-          args: { scope: "document", metrics: ["contrast"] },
+          actions: { inspectImage } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+          tool: 'gimpshop.inspect_image',
+          args: { scope: 'document', metrics: ['contrast'] },
         }),
       ),
-    ).resolves.toEqual({ kind: "read", revision: 4, inspection });
+    ).resolves.toEqual({ kind: 'read', revision: 4, inspection });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("reports an unavailable exact inspection without inventing document drift", async () => {
+  it('reports an unavailable exact inspection without inventing document drift', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     await expect(
@@ -416,21 +416,21 @@ describe("agent local tool execution", () => {
         input(document, {
           actions: {
             inspectImage: async () => null,
-          } as unknown as ExecuteAgentLocalToolInputV1["actions"],
-          tool: "gimpshop.inspect_image",
-          args: { scope: "document", metrics: ["alpha-coverage"] },
+          } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+          tool: 'gimpshop.inspect_image',
+          args: { scope: 'document', metrics: ['alpha-coverage'] },
         }),
       ),
     ).resolves.toEqual({
-      kind: "rejected",
-      code: "image-inspection-unavailable",
+      kind: 'rejected',
+      code: 'image-inspection-unavailable',
       revision: 4,
     });
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("still rejects an exact-revision document replacement during inspection as stale", async () => {
+  it('still rejects an exact-revision document replacement during inspection as stale', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     let finishInspection!: (value: null) => void;
@@ -441,88 +441,88 @@ describe("agent local tool execution", () => {
       input(document, {
         actions: {
           inspectImage: async () => inspectionPending,
-        } as unknown as ExecuteAgentLocalToolInputV1["actions"],
-        tool: "gimpshop.inspect_image",
-        args: { scope: "document", metrics: ["alpha-coverage"] },
+        } as unknown as ExecuteAgentLocalToolInputV1['actions'],
+        tool: 'gimpshop.inspect_image',
+        args: { scope: 'document', metrics: ['alpha-coverage'] },
       }),
     );
     useEditorStore.getState().setDocument({ ...document });
     finishInspection(null);
     await expect(execution).resolves.toEqual({
-      kind: "stale",
-      code: "stale-document",
+      kind: 'stale',
+      code: 'stale-document',
       revision: 4,
     });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("dispatches apply_recipe through the real runtime session and proves its witness", async () => {
+  it('dispatches apply_recipe through the real runtime session and proves its witness', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const result = await executeAgentLocalToolV1(
       input(document, {
         runtime: runtimeForRecipe(),
-        tool: "gimpshop.apply_recipe",
-        args: { steps: [{ type: "apply-photo-action", action: "adaptive-equalize" }] },
+        tool: 'gimpshop.apply_recipe',
+        args: { steps: [{ type: 'apply-photo-action', action: 'adaptive-equalize' }] },
       }),
     );
-    expect(result).toMatchObject({ kind: "committed", revisionBefore: 4, revisionAfter: 5 });
+    expect(result).toMatchObject({ kind: 'committed', revisionBefore: 4, revisionAfter: 5 });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
   });
 
-  it("dispatches the graph, document, and layer-stack executors through real local mutations", async () => {
+  it('dispatches the graph, document, and layer-stack executors through real local mutations', async () => {
     const cases: ReadonlyArray<{
-      tool: ExecuteAgentLocalToolInputV1["tool"];
+      tool: ExecuteAgentLocalToolInputV1['tool'];
       args: unknown;
       setup?: (document: ReturnType<typeof fixture>) => void;
-      actions?: ExecuteAgentLocalToolInputV1["actions"];
+      actions?: ExecuteAgentLocalToolInputV1['actions'];
       graph?: boolean;
       assert: (document: ReturnType<typeof fixture>) => void;
     }> = [
       {
-        tool: "gimpshop.add_adjustment",
-        args: { action: "add", target: "layer", layer: "layer-1", op: "vibrance", params: { vibrance: 0.2 } },
+        tool: 'gimpshop.add_adjustment',
+        args: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.2 } },
         assert: (document) => expect(document.layers[0]?.effects).toHaveLength(1),
       },
       {
-        tool: "gimpshop.transform_layer",
-        args: { layer: "layer-1", operation: "set-position", x: 3, y: 4 },
+        tool: 'gimpshop.transform_layer',
+        args: { layer: 'layer-1', operation: 'set-position', x: 3, y: 4 },
         assert: (document) => expect(document.layers[0]?.offset).toEqual({ x: 3, y: 4 }),
       },
       {
-        tool: "gimpshop.resize_canvas",
-        args: { width: 21, height: 20, anchor: "center" },
-        actions: { assessAgentCanvasCapability: () => "ok" } as unknown as ExecuteAgentLocalToolInputV1["actions"],
+        tool: 'gimpshop.resize_canvas',
+        args: { width: 21, height: 20, anchor: 'center' },
+        actions: { assessAgentCanvasCapability: () => 'ok' } as unknown as ExecuteAgentLocalToolInputV1['actions'],
         assert: (document) => expect(document.width).toBe(21),
       },
       {
-        tool: "gimpshop.apply_portable_look",
-        args: { layer: "layer-1", presetId: "vivid" },
+        tool: 'gimpshop.apply_portable_look',
+        args: { layer: 'layer-1', presetId: 'vivid' },
         graph: true,
         assert: (document) => expect(document.layers[0]?.effects.length).toBeGreaterThan(0),
       },
       {
-        tool: "gimpshop.add_text_layer",
-        args: { content: "Caption", color: "#ff0000", align: "center" },
+        tool: 'gimpshop.add_text_layer',
+        args: { content: 'Caption', color: '#ff0000', align: 'center' },
         graph: true,
-        actions: { assessAgentCanvasCapability: () => "ok" } as unknown as ExecuteAgentLocalToolInputV1["actions"],
+        actions: { assessAgentCanvasCapability: () => 'ok' } as unknown as ExecuteAgentLocalToolInputV1['actions'],
         setup: () => useEditorStore.getState().setResourceBridge(textResourceBridge()),
-        assert: (document) => expect(document.layers[document.layers.length - 1]?.text?.content).toBe("Caption"),
+        assert: (document) => expect(document.layers[document.layers.length - 1]?.text?.content).toBe('Caption'),
       },
       {
-        tool: "gimpshop.manage_effect",
-        args: { action: "add", target: "layer", layer: "layer-1", op: "vibrance", params: { vibrance: 0.1 } },
+        tool: 'gimpshop.manage_effect',
+        args: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.1 } },
         assert: (document) => expect(document.layers[0]?.effects).toHaveLength(1),
       },
       {
-        tool: "gimpshop.manage_selection",
-        args: { operation: "select-all" },
+        tool: 'gimpshop.manage_selection',
+        args: { operation: 'select-all' },
         assert: (document) => expect(document.selection).not.toBeNull(),
       },
       {
-        tool: "gimpshop.manage_layer_stack",
-        args: { action: "rename", layer: "layer-1", name: "Renamed" },
-        assert: (document) => expect(document.layers[0]?.name).toBe("Renamed"),
+        tool: 'gimpshop.manage_layer_stack',
+        args: { action: 'rename', layer: 'layer-1', name: 'Renamed' },
+        assert: (document) => expect(document.layers[0]?.name).toBe('Renamed'),
       },
     ];
 
@@ -541,53 +541,53 @@ describe("agent local tool execution", () => {
           args: testCase.args,
         }),
       );
-      expect(result, testCase.tool).toMatchObject({ kind: "committed", revisionBefore: 4, revisionAfter: 5 });
+      expect(result, testCase.tool).toMatchObject({ kind: 'committed', revisionBefore: 4, revisionAfter: 5 });
       testCase.assert(useEditorStore.getState().document!);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     }
   });
 
-  it("classifies receipt mismatch and missing history publication as non-committed attention states", async () => {
+  it('classifies receipt mismatch and missing history publication as non-committed attention states', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     const mismatch = await executeAgentLocalToolV1(
       input(document, {
-        tool: "gimpshop.transform_raster_layer",
-        args: { layer: "layer-1", operation: "flip-horizontal" },
+        tool: 'gimpshop.transform_raster_layer',
+        args: { layer: 'layer-1', operation: 'flip-horizontal' },
         actions: {
-          executeAgentRasterTransform: async () => ({ code: "commit-state-uncertain" }),
-        } as unknown as ExecuteAgentLocalToolInputV1["actions"],
+          executeAgentRasterTransform: async () => ({ code: 'commit-state-uncertain' }),
+        } as unknown as ExecuteAgentLocalToolInputV1['actions'],
       }),
     );
-    expect(mismatch).toEqual({ kind: "uncertain", code: "commit-state-uncertain", revisionBefore: 4, revisionAfter: 4 });
+    expect(mismatch).toEqual({ kind: 'uncertain', code: 'commit-state-uncertain', revisionBefore: 4, revisionAfter: 4 });
 
     const noHistory = fixture();
     useEditorStore.getState().setDocument(noHistory);
     const noHistoryResult = await executeAgentLocalToolV1(
       input(noHistory, {
-        tool: "gimpshop.transform_raster_layer",
-        args: { layer: "layer-1", operation: "flip-horizontal" },
+        tool: 'gimpshop.transform_raster_layer',
+        args: { layer: 'layer-1', operation: 'flip-horizontal' },
         actions: {
           executeAgentRasterTransform: async () => {
             const current = useEditorStore.getState().document!;
             useEditorStore.setState({ document: { ...current, revision: current.revision + 1 } });
             return {
-              code: "committed",
+              code: 'committed',
               receipt: {
-                operation: "flip-horizontal",
+                operation: 'flip-horizontal',
                 requiresVisualReview: true,
                 revisionBefore: current.revision,
                 revisionAfter: current.revision + 1,
               },
             };
           },
-        } as unknown as ExecuteAgentLocalToolInputV1["actions"],
+        } as unknown as ExecuteAgentLocalToolInputV1['actions'],
       }),
     );
-    expect(noHistoryResult).toEqual({ kind: "attention-required", code: "partial-revision-change", revisionBefore: 4, revisionAfter: 5 });
+    expect(noHistoryResult).toEqual({ kind: 'attention-required', code: 'partial-revision-change', revisionBefore: 4, revisionAfter: 5 });
   });
 
-  it("settles a queued dispatcher mutation as cancelled before the shared lock releases", async () => {
+  it('settles a queued dispatcher mutation as cancelled before the shared lock releases', async () => {
     const document = fixture();
     useEditorStore.getState().setDocument(document);
     let release!: () => void;
@@ -603,12 +603,12 @@ describe("agent local tool execution", () => {
     const pending = executeAgentLocalToolV1(
       input(document, {
         signal: controller.signal,
-        tool: "gimpshop.add_adjustment",
-        args: { action: "add", target: "layer", layer: "layer-1", op: "vibrance", params: { vibrance: 0.1 } },
+        tool: 'gimpshop.add_adjustment',
+        args: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.1 } },
       }),
     );
     controller.abort();
-    await expect(pending).resolves.toMatchObject({ kind: "cancelled", code: "run-not-active" });
+    await expect(pending).resolves.toMatchObject({ kind: 'cancelled', code: 'run-not-active' });
     release();
     await held;
     expect(useEditorStore.getState().document).toBe(document);

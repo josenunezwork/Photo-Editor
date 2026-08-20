@@ -1,24 +1,24 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { useEffect, type ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CreativeStudioRoot, buildStudioBrandPolicy } from "./CreativeStudioRoot";
-import type { CreativeStudioReviewPresentationV1 } from "@/app/creativeStudioArtifactController";
-import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from "@/ui/canvas/CanvasActionsContext";
-import type { CreativeStudioCanvasPublicationResultV1 } from "@/ui/canvas/creativeStudioCanvasPublication";
-import { TooltipProvider } from "@/ui/primitives";
+import { CreativeStudioRoot, buildStudioBrandPolicy } from './CreativeStudioRoot';
+import type { CreativeStudioReviewPresentationV1 } from '@/app/creativeStudioArtifactController';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { CreativeStudioCanvasPublicationResultV1 } from '@/ui/canvas/creativeStudioCanvasPublication';
+import { TooltipProvider } from '@/ui/primitives';
 
 type StudioActions = Pick<
   CanvasActions,
-  | "createCreativeStudioReview"
-  | "markCreativeStudioPreviewPresented"
-  | "markCreativeStudioEvidencePresented"
-  | "approveCreativeStudioReview"
-  | "publishCreativeStudioSelection"
-  | "releaseCreativeStudioReview"
-  | "showToast"
+  | 'createCreativeStudioReview'
+  | 'markCreativeStudioPreviewPresented'
+  | 'markCreativeStudioEvidencePresented'
+  | 'approveCreativeStudioReview'
+  | 'publishCreativeStudioSelection'
+  | 'releaseCreativeStudioReview'
+  | 'showToast'
 >;
 
 /** Installs stub Studio actions into the registry; without them `useCanvasActions()` stays null. */
@@ -50,7 +50,7 @@ function dense<T>(values: readonly T[]): readonly T[] {
   return Object.freeze(copy);
 }
 
-const candidateDigests = ["digest-editorial", "digest-cinematic", "digest-graphic"] as const;
+const candidateDigests = ['digest-editorial', 'digest-cinematic', 'digest-graphic'] as const;
 
 function makeReview(): CreativeStudioReviewPresentationV1 {
   return {
@@ -59,18 +59,18 @@ function makeReview(): CreativeStudioReviewPresentationV1 {
     synthesis: {},
     candidates: candidateDigests.map((digest, index) => ({
       candidateDigest: digest,
-      label: ["Editorial Clarity", "Cinematic Atmosphere", "Graphic Impact"][index],
+      label: ['Editorial Clarity', 'Cinematic Atmosphere', 'Graphic Impact'][index],
       direction: digest,
       rationale: `Rationale ${index + 1}`,
       artifact: {},
       evidence: {
         digest: `evidence-${digest}`,
-        sourceRevision: "revision-7",
+        sourceRevision: 'revision-7',
         images: dense([
-          { role: "current", width: 512, height: 512, byteLength: 4096 },
-          { role: "diff", width: 512, height: 512, byteLength: 2048 },
+          { role: 'current', width: 512, height: 512, byteLength: 4096 },
+          { role: 'diff', width: 512, height: 512, byteLength: 2048 },
         ]),
-        qa: { classes: dense([{ id: "contrast", status: "pass" }, { id: "safe-area", status: "warn" }]) },
+        qa: { classes: dense([{ id: 'contrast', status: 'pass' }, { id: 'safe-area', status: 'warn' }]) },
       },
       preview: { objectUrl: `blob:candidate-${digest}` },
     })),
@@ -80,143 +80,143 @@ function makeReview(): CreativeStudioReviewPresentationV1 {
 function makeStudioActions(review = makeReview()) {
   const selectedIntent = Object.freeze(Object.create(null));
   return {
-    createCreativeStudioReview: vi.fn(async () => ({ code: "review-ready", review })),
+    createCreativeStudioReview: vi.fn(async () => ({ code: 'review-ready', review })),
     markCreativeStudioPreviewPresented: vi.fn(async () => true),
     markCreativeStudioEvidencePresented: vi.fn(async () => true),
-    approveCreativeStudioReview: vi.fn(async () => ({ code: "selected", session: {}, decision: {}, intent: selectedIntent })),
-    publishCreativeStudioSelection: vi.fn(async () => ({ code: "published", tabId: "studio-tab", receipt: {}, session: {}, persistence: "not-attempted", intentRetained: false })),
+    approveCreativeStudioReview: vi.fn(async () => ({ code: 'selected', session: {}, decision: {}, intent: selectedIntent })),
+    publishCreativeStudioSelection: vi.fn(async () => ({ code: 'published', tabId: 'studio-tab', receipt: {}, session: {}, persistence: 'not-attempted', intentRetained: false })),
     releaseCreativeStudioReview: vi.fn(async () => true),
     showToast: vi.fn(),
   } as unknown as StudioActions;
 }
 
 async function fillBrief(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.type(screen.getByPlaceholderText("Describe the audience, feeling, and non-negotiables"), "A clear campaign image");
-  await user.type(screen.getByPlaceholderText("Who should this reach?"), "Returning customers");
-  await user.type(screen.getByPlaceholderText("What should be created?"), "Launch poster");
-  await user.type(screen.getByPlaceholderText("Exact supporting copy for the design"), "Now shipping");
+  await user.type(screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables'), 'A clear campaign image');
+  await user.type(screen.getByPlaceholderText('Who should this reach?'), 'Returning customers');
+  await user.type(screen.getByPlaceholderText('What should be created?'), 'Launch poster');
+  await user.type(screen.getByPlaceholderText('Exact supporting copy for the design'), 'Now shipping');
 }
 
 async function reachApprovedDelivery(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   await fillBrief(user);
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Generate Three Local Previews" }));
-  const preview = await screen.findByRole("img", { name: "Local candidate preview: Editorial Clarity" });
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+  const preview = await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
   fireEvent.load(preview);
-  await user.click(screen.getByRole("radio", { name: /Editorial Clarity/ }));
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Show Verification Details" }));
-  await user.click(screen.getByRole("button", { name: "Approve Exact Direction" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Exact Direction Approved" })).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole('radio', { name: /Editorial Clarity/ }));
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Show Verification Details' }));
+  await user.click(screen.getByRole('button', { name: 'Approve Exact Direction' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Exact Direction Approved' })).toBeTruthy());
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
 }
 
 function stubReferenceImageDecoding(): void {
-  vi.stubGlobal("Image", class {
+  vi.stubGlobal('Image', class {
     onload: (() => void) | null = null;
     onerror: (() => void) | null = null;
     naturalWidth = 640;
     naturalHeight = 480;
     set src(value: string) {
-      queueMicrotask(() => (value.includes("decode") ? this.onerror?.() : this.onload?.()));
+      queueMicrotask(() => (value.includes('decode') ? this.onerror?.() : this.onload?.()));
     }
   });
 }
 
 /** Distinct trailing bytes keep each reference's digest unique; identical bytes are rejected as duplicates. */
 const webpFile = (name: string, tail = name.charCodeAt(0)) =>
-  new File([new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, tail])], name, { type: "image/webp" });
+  new File([new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, tail])], name, { type: 'image/webp' });
 
 function referenceInput(): HTMLInputElement {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error("Expected reference file input");
+  if (!input) throw new Error('Expected reference file input');
   return input;
 }
 
-describe("CreativeStudioRoot", () => {
+describe('CreativeStudioRoot', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it("keeps the local draft when hidden and reopened", async () => {
+  it('keeps the local draft when hidden and reopened', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const view = render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.type(screen.getByPlaceholderText("Describe the audience, feeling, and non-negotiables"), "quiet confidence");
+    await user.type(screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables'), 'quiet confidence');
     view.rerender(<Harness><CreativeStudioRoot active={false} focusRequest={1} onClose={vi.fn()} /></Harness>);
     view.rerender(<Harness><CreativeStudioRoot active focusRequest={2} onClose={vi.fn()} /></Harness>);
-    expect(screen.getByDisplayValue("quiet confidence")).toBeTruthy();
+    expect(screen.getByDisplayValue('quiet confidence')).toBeTruthy();
   });
 
-  it("exposes required Brief fields and moves focus to each newly selected stage", async () => {
+  it('exposes required Brief fields and moves focus to each newly selected stage', async () => {
     const user = userEvent.setup({ applyAccept: false });
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     for (const placeholder of [
-      "Describe the audience, feeling, and non-negotiables",
-      "Who should this reach?",
-      "What should be created?",
-      "Exact supporting copy for the design",
+      'Describe the audience, feeling, and non-negotiables',
+      'Who should this reach?',
+      'What should be created?',
+      'Exact supporting copy for the design',
     ]) {
       const field = screen.getByPlaceholderText(placeholder);
-      expect(field.getAttribute("aria-required")).toBe("true");
-      expect(field.hasAttribute("required")).toBe(true);
+      expect(field.getAttribute('aria-required')).toBe('true');
+      expect(field.hasAttribute('required')).toBe(true);
     }
-    expect(screen.getByRole("button", { name: "Continue" }).getAttribute("aria-describedby")).toBe("creative-studio-brief-requirements");
-    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole('button', { name: 'Continue' }).getAttribute('aria-describedby')).toBe('creative-studio-brief-requirements');
+    for (const button of screen.getAllByRole('button', { name: 'Directions' })) expect(button.hasAttribute('disabled')).toBe(true);
 
     await fillBrief(user);
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    const heading = screen.getByRole("heading", { name: "References" });
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    const heading = screen.getByRole('heading', { name: 'References' });
     await waitFor(() => expect(document.activeElement).toBe(heading));
-    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(false);
+    for (const button of screen.getAllByRole('button', { name: 'Directions' })) expect(button.hasAttribute('disabled')).toBe(false);
   });
 
-  it("carries a brief through generated previews to one explicitly approved exact direction", async () => {
+  it('carries a brief through generated previews to one explicitly approved exact direction', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     const onPublished = vi.fn();
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPublished={onPublished} /></Harness>);
     await fillBrief(user);
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByRole("heading", { name: "References" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('heading', { name: 'References' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
 
-    await user.click(screen.getByRole("button", { name: "Generate Three Local Previews" }));
-    const preview = await screen.findByRole("img", { name: "Local candidate preview: Cinematic Atmosphere" });
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    const preview = await screen.findByRole('img', { name: 'Local candidate preview: Cinematic Atmosphere' });
     expect(actions.createCreativeStudioReview).toHaveBeenCalledOnce();
 
     fireEvent.load(preview);
     await waitFor(() => expect(actions.markCreativeStudioPreviewPresented).toHaveBeenCalled());
-    await user.click(screen.getByRole("radio", { name: /Cinematic Atmosphere/ }));
-    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole('radio', { name: /Cinematic Atmosphere/ }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(screen.getByRole("heading", { name: "Review & Approve" })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Show Verification Details" }));
+    expect(screen.getByRole('heading', { name: 'Review & Approve' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show Verification Details' }));
     await waitFor(() => expect(actions.markCreativeStudioEvidencePresented).toHaveBeenCalled());
-    expect(screen.getByRole("region", { name: "Verification Details" }).textContent).toContain("revision-7");
-    expect(screen.getByRole("region", { name: "Verification Details" }).textContent).toContain("Safe AreaWarning");
-    await user.click(screen.getByRole("button", { name: "Hide Verification Details" }));
-    expect(screen.queryByRole("region", { name: "Verification Details" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Show Verification Details" }));
+    expect(screen.getByRole('region', { name: 'Verification Details' }).textContent).toContain('revision-7');
+    expect(screen.getByRole('region', { name: 'Verification Details' }).textContent).toContain('Safe AreaWarning');
+    await user.click(screen.getByRole('button', { name: 'Hide Verification Details' }));
+    expect(screen.queryByRole('region', { name: 'Verification Details' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show Verification Details' }));
     expect(actions.markCreativeStudioEvidencePresented).toHaveBeenCalledOnce();
 
-    await user.click(screen.getByRole("button", { name: "Approve Exact Direction" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Exact Direction Approved" })).toBeTruthy());
+    await user.click(screen.getByRole('button', { name: 'Approve Exact Direction' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Exact Direction Approved' })).toBeTruthy());
     expect(actions.approveCreativeStudioReview).toHaveBeenCalledOnce();
 
-    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByText(/one new local, unsaved editable tab/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
+    await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
     await waitFor(() => expect(actions.publishCreativeStudioSelection).toHaveBeenCalledOnce());
     expect(onPublished).toHaveBeenCalledOnce();
-    expect(actions.showToast).toHaveBeenCalledWith("Creative Studio created a new local, unsaved editable document.", "success");
+    expect(actions.showToast).toHaveBeenCalledWith('Creative Studio created a new local, unsaved editable document.', 'success');
   });
 
-  it("keeps the Agent Run goal draft and publication disabled before approval", async () => {
+  it('keeps the Agent Run goal draft and publication disabled before approval', async () => {
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
-    await user.click(screen.getAllByRole("button", { name: "Delivery" })[0]);
-    expect(screen.getByRole("button", { name: "Draft This Direction as an Agent Run Goal" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getAllByRole('button', { name: 'Delivery' })[0]);
+    expect(screen.getByRole('button', { name: 'Draft This Direction as an Agent Run Goal' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Create Editable Document' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByText(/It starts nothing, uploads nothing, and does not use up this approval/)).toBeTruthy();
   });
 
@@ -226,17 +226,17 @@ describe("CreativeStudioRoot", () => {
    * bound to the real module, by feeding it a stub intent the real controller
    * has never issued and requiring the real refusal.
    */
-  it("routes the Delivery gesture into the real handoff, which refuses an intent it never issued", async () => {
+  it('routes the Delivery gesture into the real handoff, which refuses an intent it never issued', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={vi.fn()} /></Harness>);
     await reachApprovedDelivery(user);
-    await user.click(screen.getByRole("button", { name: "Draft This Direction as an Agent Run Goal" }));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("could no longer be verified"));
+    await user.click(screen.getByRole('button', { name: 'Draft This Direction as an Agent Run Goal' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('could no longer be verified'));
     expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
   });
 
-  it("admits one Create gesture while publication is pending and keeps a focused Cancel action", async () => {
+  it('admits one Create gesture while publication is pending and keeps a focused Cancel action', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     let finish: ((value: CreativeStudioCanvasPublicationResultV1) => void) | null = null;
@@ -246,246 +246,246 @@ describe("CreativeStudioRoot", () => {
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={onClose} onPublished={onPublished} /></Harness>);
     await reachApprovedDelivery(user);
 
-    const create = screen.getByRole("button", { name: "Create Editable Document" });
+    const create = screen.getByRole('button', { name: 'Create Editable Document' });
     fireEvent.click(create);
     fireEvent.click(create);
     await waitFor(() => expect(actions.publishCreativeStudioSelection).toHaveBeenCalledOnce());
-    expect(screen.getByRole("button", { name: "Creating Editable Document…" }).hasAttribute("disabled")).toBe(true);
-    const cancel = screen.getByRole("button", { name: "Cancel Waiting" });
-    expect(cancel.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole('button', { name: 'Creating Editable Document…' }).hasAttribute('disabled')).toBe(true);
+    const cancel = screen.getByRole('button', { name: 'Cancel Waiting' });
+    expect(cancel.hasAttribute('disabled')).toBe(false);
     await waitFor(() => expect(document.activeElement).toBe(cancel));
-    for (const close of screen.getAllByRole("button", { name: "Close Creative Studio" })) expect(close.hasAttribute("disabled")).toBe(true);
+    for (const close of screen.getAllByRole('button', { name: 'Close Creative Studio' })) expect(close.hasAttribute('disabled')).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
-    if (!finish) throw new Error("Expected pending publication");
-    act(() => finish?.({ code: "published", tabId: "studio-tab", receipt: {}, session: {}, persistence: "not-attempted", intentRetained: false } as never));
+    if (!finish) throw new Error('Expected pending publication');
+    act(() => finish?.({ code: 'published', tabId: 'studio-tab', receipt: {}, session: {}, persistence: 'not-attempted', intentRetained: false } as never));
     await waitFor(() => expect(onPublished).toHaveBeenCalledOnce());
   });
 
-  it("preserves approval only for a pre-consumption capacity failure", async () => {
+  it('preserves approval only for a pre-consumption capacity failure', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     const onPause = vi.fn();
-    actions.publishCreativeStudioSelection = vi.fn(async () => ({ code: "tab-capacity-exceeded", intentRetained: true })) as never;
+    actions.publishCreativeStudioSelection = vi.fn(async () => ({ code: 'tab-capacity-exceeded', intentRetained: true })) as never;
     const onClose = vi.fn();
     const view = render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={onClose} onPause={onPause} /></Harness>);
     await reachApprovedDelivery(user);
 
-    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Close an inactive document tab without switching"));
-    const retryCreate = screen.getByRole("button", { name: "Create Editable Document" });
-    expect(retryCreate.hasAttribute("disabled")).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Close an inactive document tab without switching'));
+    const retryCreate = screen.getByRole('button', { name: 'Create Editable Document' });
+    expect(retryCreate.hasAttribute('disabled')).toBe(false);
     await waitFor(() => expect(document.activeElement).toBe(retryCreate));
     expect(screen.getByText(/This exact local direction is approved/)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Back to Canvas, Keep Approval" }));
+    await user.click(screen.getByRole('button', { name: 'Back to Canvas, Keep Approval' }));
     expect(onPause).toHaveBeenCalledOnce();
     view.rerender(<Harness actions={actions}><CreativeStudioRoot active={false} focusRequest={1} onClose={onClose} onPause={onPause} /></Harness>);
     view.rerender(<Harness actions={actions}><CreativeStudioRoot active focusRequest={2} onClose={onClose} onPause={onPause} /></Harness>);
-    expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole('button', { name: 'Create Editable Document' }).hasAttribute('disabled')).toBe(false);
     expect(actions.releaseCreativeStudioReview).not.toHaveBeenCalled();
   });
 
-  it("cancels a queued publication without consuming the exact approval", async () => {
+  it('cancels a queued publication without consuming the exact approval', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     actions.publishCreativeStudioSelection = vi.fn((_intent, options) => new Promise<CreativeStudioCanvasPublicationResultV1>((resolve) => {
-      options?.signal?.addEventListener("abort", () => resolve({ code: "cancelled", intentRetained: true }), { once: true });
+      options?.signal?.addEventListener('abort', () => resolve({ code: 'cancelled', intentRetained: true }), { once: true });
     })) as never;
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await reachApprovedDelivery(user);
 
-    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
-    await user.click(await screen.findByRole("button", { name: "Cancel Waiting" }));
+    await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel Waiting' }));
 
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("cancelled before it started"));
-    const retryCreate = screen.getByRole("button", { name: "Create Editable Document" });
-    expect(retryCreate.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('cancelled before it started'));
+    const retryCreate = screen.getByRole('button', { name: 'Create Editable Document' });
+    expect(retryCreate.hasAttribute('disabled')).toBe(false);
     await waitFor(() => expect(document.activeElement).toBe(retryCreate));
-    expect(screen.getByRole("button", { name: "Back to Canvas, Keep Approval" })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to Canvas, Keep Approval' })).toBeTruthy();
     expect(actions.releaseCreativeStudioReview).not.toHaveBeenCalled();
   });
 
-  it("retires a consumed approval after source drift and requires fresh previews", async () => {
+  it('retires a consumed approval after source drift and requires fresh previews', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
-    actions.publishCreativeStudioSelection = vi.fn(async () => ({ code: "source-stale", intentRetained: false })) as never;
+    actions.publishCreativeStudioSelection = vi.fn(async () => ({ code: 'source-stale', intentRetained: false })) as never;
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await reachApprovedDelivery(user);
 
-    await user.click(screen.getByRole("button", { name: "Create Editable Document" }));
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Generate and approve fresh"));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status")));
-    expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Generate and approve fresh'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('status')));
+    expect(screen.getByRole('button', { name: 'Create Editable Document' }).hasAttribute('disabled')).toBe(true);
     expect(actions.releaseCreativeStudioReview).toHaveBeenCalledOnce();
   });
 
-  it("retires an approved review once the brief changes underneath it", async () => {
+  it('retires an approved review once the brief changes underneath it', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    await user.click(screen.getByRole("button", { name: "Continue" }));
-    await user.click(screen.getByRole("button", { name: "Generate Three Local Previews" }));
-    await screen.findByRole("img", { name: "Local candidate preview: Editorial Clarity" });
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+    await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' });
 
-    await user.click(screen.getAllByRole("button", { name: "Brief" })[0]);
-    await user.type(screen.getByPlaceholderText("What should be created?"), " revised");
-    await user.click(screen.getAllByRole("button", { name: "Review & Approve" })[0]);
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Generate fresh local previews"));
+    await user.click(screen.getAllByRole('button', { name: 'Brief' })[0]);
+    await user.type(screen.getByPlaceholderText('What should be created?'), ' revised');
+    await user.click(screen.getAllByRole('button', { name: 'Review & Approve' })[0]);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Generate fresh local previews'));
     await waitFor(() => expect(actions.releaseCreativeStudioReview).toHaveBeenCalled());
-    for (const navigation of screen.getAllByRole("navigation", { name: "Creative Studio stages" })) {
+    for (const navigation of screen.getAllByRole('navigation', { name: 'Creative Studio stages' })) {
       expect(navigation.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
     }
   });
 
-  it("shows a local image preview in the reference list and review dialog", async () => {
-    const createObjectURL = vi.fn(() => "blob:reference-preview");
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  it('shows a local image preview in the reference list and review dialog', async () => {
+    const createObjectURL = vi.fn(() => 'blob:reference-preview');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     stubReferenceImageDecoding();
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.click(screen.getAllByRole("button", { name: "References" })[0]);
-    await user.upload(referenceInput(), webpFile("mood.webp"));
-    expect((await screen.findByRole("img", { name: "Reference preview: mood.webp" })).getAttribute("src")).toBe("blob:reference-preview");
-    await user.click(screen.getByRole("button", { name: "Review mood.webp" }));
-    expect(await screen.findByRole("dialog", { name: "Review Reference" })).toBeTruthy();
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0]);
+    await user.upload(referenceInput(), webpFile('mood.webp'));
+    expect((await screen.findByRole('img', { name: 'Reference preview: mood.webp' })).getAttribute('src')).toBe('blob:reference-preview');
+    await user.click(screen.getByRole('button', { name: 'Review mood.webp' }));
+    expect(await screen.findByRole('dialog', { name: 'Review Reference' })).toBeTruthy();
     expect(createObjectURL).toHaveBeenCalledOnce();
   });
 
-  it("focuses Done and restores the exact Review opener after one Escape or Done", async () => {
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:focus-reference") });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  it('focuses Done and restores the exact Review opener after one Escape or Done', async () => {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:focus-reference') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     stubReferenceImageDecoding();
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.click(screen.getAllByRole("button", { name: "References" })[0]);
-    await user.upload(referenceInput(), webpFile("focus.webp"));
-    const review = await screen.findByRole("button", { name: "Review focus.webp" });
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0]);
+    await user.upload(referenceInput(), webpFile('focus.webp'));
+    const review = await screen.findByRole('button', { name: 'Review focus.webp' });
     await user.click(review);
-    const done = await screen.findByRole("button", { name: "Done" });
+    const done = await screen.findByRole('button', { name: 'Done' });
     await waitFor(() => expect(document.activeElement).toBe(done));
-    await user.keyboard("{Escape}");
+    await user.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement).toBe(review));
-    expect(screen.queryByRole("dialog", { name: "Review Reference" })).toBeNull();
-    expect(screen.getByLabelText("Creative Studio")).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Review Reference' })).toBeNull();
+    expect(screen.getByLabelText('Creative Studio')).toBeTruthy();
     await user.click(review);
-    await user.click(await screen.findByRole("button", { name: "Done" }));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
     await waitFor(() => expect(document.activeElement).toBe(review));
   });
 
-  it.each([{ mobile: false, name: "desktop" }, { mobile: true, name: "narrow" }])("contains forward and backward Tab traversal in the $name Studio layout", ({ mobile }) => {
+  it.each([{ mobile: false, name: 'desktop' }, { mobile: true, name: 'narrow' }])('contains forward and backward Tab traversal in the $name Studio layout', ({ mobile }) => {
     const nativeGetClientRects = HTMLElement.prototype.getClientRects;
-    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function getClientRects(this: HTMLElement): DOMRectList {
-      const classes = typeof this.className === "string" ? this.className : "";
-      const hidden = mobile ? classes.includes("sm:flex") : classes.includes("sm:hidden");
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function getClientRects(this: HTMLElement): DOMRectList {
+      const classes = typeof this.className === 'string' ? this.className : '';
+      const hidden = mobile ? classes.includes('sm:flex') : classes.includes('sm:hidden');
       return hidden ? [] as unknown as DOMRectList : [{ width: 1, height: 1 }] as unknown as DOMRectList;
     });
     const { container } = render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    const root = container.querySelector<HTMLElement>("[data-creative-studio-root]");
-    if (!root) throw new Error("Expected Studio root");
-    const visible = Array.from(root.querySelectorAll<HTMLElement>("button, textarea, input")).filter((element) => element.getClientRects().length > 0 && !element.hasAttribute("disabled"));
+    const root = container.querySelector<HTMLElement>('[data-creative-studio-root]');
+    if (!root) throw new Error('Expected Studio root');
+    const visible = Array.from(root.querySelectorAll<HTMLElement>('button, textarea, input')).filter((element) => element.getClientRects().length > 0 && !element.hasAttribute('disabled'));
     const first = visible[0]; const last = visible[visible.length - 1];
-    if (!first || !last) throw new Error("Expected visible Studio controls");
-    last.focus(); fireEvent.keyDown(last, { key: "Tab" });
+    if (!first || !last) throw new Error('Expected visible Studio controls');
+    last.focus(); fireEvent.keyDown(last, { key: 'Tab' });
     expect(document.activeElement).toBe(first);
-    first.focus(); fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    first.focus(); fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(last);
     expect(root.contains(document.activeElement)).toBe(true);
     HTMLElement.prototype.getClientRects = nativeGetClientRects;
   });
 
-  it("keeps spoofed, unsupported, and decode-failed files out of the local reference board", async () => {
+  it('keeps spoofed, unsupported, and decode-failed files out of the local reference board', async () => {
     const createObjectURL = vi.fn((file: File) => `blob:${file.name}`);
     const revokeObjectURL = vi.fn();
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
     stubReferenceImageDecoding();
     const user = userEvent.setup({ applyAccept: false });
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.click(screen.getAllByRole("button", { name: "References" })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0]);
     await user.upload(referenceInput(), [
-      new File([new Uint8Array([255, 216, 255])], "spoofed.png", { type: "image/png" }),
-      new File([new Uint8Array([71, 73, 70])], "unsupported.gif", { type: "image/gif" }),
-      new File([new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80])], "decode.webp", { type: "image/webp" }),
+      new File([new Uint8Array([255, 216, 255])], 'spoofed.png', { type: 'image/png' }),
+      new File([new Uint8Array([71, 73, 70])], 'unsupported.gif', { type: 'image/gif' }),
+      new File([new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80])], 'decode.webp', { type: 'image/webp' }),
     ]);
     await screen.findByText(/“spoofed.png” was not added because its file signature/);
     expect(screen.getByText(/“unsupported.gif” was not added because only PNG/)).toBeTruthy();
     expect(screen.getByText(/“decode.webp” was not added because the browser could not decode/)).toBeTruthy();
-    expect(screen.queryByRole("img", { name: /spoofed|unsupported|decode/ })).toBeNull();
+    expect(screen.queryByRole('img', { name: /spoofed|unsupported|decode/ })).toBeNull();
     expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:decode.webp");
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:decode.webp');
   });
 
-  it("rejects a byte-identical reference by digest and revokes its unused URL", async () => {
+  it('rejects a byte-identical reference by digest and revokes its unused URL', async () => {
     const createObjectURL = vi.fn((file: File) => `blob:${file.name}`);
     const revokeObjectURL = vi.fn();
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
     stubReferenceImageDecoding();
     const user = userEvent.setup();
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.click(screen.getAllByRole("button", { name: "References" })[0]);
-    await user.upload(referenceInput(), [webpFile("original.webp", 7), webpFile("copy.webp", 7)]);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0]);
+    await user.upload(referenceInput(), [webpFile('original.webp', 7), webpFile('copy.webp', 7)]);
     await screen.findByText(/“copy.webp” was not added because the same local image is already referenced/);
-    expect(screen.getByRole("img", { name: "Reference preview: original.webp" })).toBeTruthy();
-    expect(screen.queryByRole("img", { name: "Reference preview: copy.webp" })).toBeNull();
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:copy.webp");
-    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:original.webp");
+    expect(screen.getByRole('img', { name: 'Reference preview: original.webp' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Reference preview: copy.webp' })).toBeNull();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:copy.webp');
+    expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:original.webp');
   });
 
-  it("serializes overlapping reference admissions before applying count, digest, and byte limits", async () => {
+  it('serializes overlapping reference admissions before applying count, digest, and byte limits', async () => {
     const createObjectURL = vi.fn((file: File) => `blob:${file.name}`);
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
     stubReferenceImageDecoding();
     const user = userEvent.setup({ applyAccept: false });
     render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
     await fillBrief(user);
-    await user.click(screen.getAllByRole("button", { name: "References" })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0]);
     const input = referenceInput();
     const bytes = new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80, 1]);
-    const slow = new File([bytes], "first.webp", { type: "image/webp" });
+    const slow = new File([bytes], 'first.webp', { type: 'image/webp' });
     let resolveRead: ((value: ArrayBuffer) => void) | null = null;
-    Object.defineProperty(slow, "arrayBuffer", { configurable: true, value: () => new Promise<ArrayBuffer>((resolve) => { resolveRead = resolve; }) });
+    Object.defineProperty(slow, 'arrayBuffer', { configurable: true, value: () => new Promise<ArrayBuffer>((resolve) => { resolveRead = resolve; }) });
     act(() => {
-      Object.defineProperty(input, "files", { configurable: true, value: [slow] });
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-      Object.defineProperty(input, "files", { configurable: true, value: [webpFile("second.webp", 2)] });
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+      Object.defineProperty(input, 'files', { configurable: true, value: [slow] });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      Object.defineProperty(input, 'files', { configurable: true, value: [webpFile('second.webp', 2)] });
+      input.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(true));
-    expect(screen.getByText("Wait for local reference verification to finish before continuing.")).toBeTruthy();
-    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(true);
-    if (!resolveRead) throw new Error("Expected the slow reference read to begin");
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' }).hasAttribute('disabled')).toBe(true));
+    expect(screen.getByText('Wait for local reference verification to finish before continuing.')).toBeTruthy();
+    for (const button of screen.getAllByRole('button', { name: 'Directions' })) expect(button.hasAttribute('disabled')).toBe(true);
+    if (!resolveRead) throw new Error('Expected the slow reference read to begin');
     await act(async () => { resolveRead?.(bytes.slice().buffer as ArrayBuffer); await Promise.resolve(); });
-    expect(await screen.findByRole("img", { name: "Reference preview: first.webp" })).toBeTruthy();
-    expect(screen.queryByRole("img", { name: "Reference preview: second.webp" })).toBeNull();
+    expect(await screen.findByRole('img', { name: 'Reference preview: first.webp' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Reference preview: second.webp' })).toBeNull();
     expect(screen.getByText(/“second.webp” was not checked because another local reference selection/)).toBeTruthy();
     expect(createObjectURL).toHaveBeenCalledOnce();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Continue" }).hasAttribute("disabled")).toBe(false));
-    for (const button of screen.getAllByRole("button", { name: "Directions" })) expect(button.hasAttribute("disabled")).toBe(false);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' }).hasAttribute('disabled')).toBe(false));
+    for (const button of screen.getAllByRole('button', { name: 'Directions' })) expect(button.hasAttribute('disabled')).toBe(false);
   });
 
-  it("revokes removed URLs immediately and surviving URLs only when the workspace unmounts", async () => {
+  it('revokes removed URLs immediately and surviving URLs only when the workspace unmounts', async () => {
     const createObjectURL = vi.fn((file: File) => `blob:${file.name}`);
     const revokeObjectURL = vi.fn();
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL });
     stubReferenceImageDecoding();
     const user = userEvent.setup();
     const view = render(<Harness><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} /></Harness>);
-    await user.click(screen.getAllByRole("button", { name: "References" })[0]);
-    await user.upload(referenceInput(), [webpFile("first.webp"), webpFile("second.webp")]);
-    await screen.findByRole("img", { name: "Reference preview: first.webp" });
-    await user.click(screen.getByRole("button", { name: "Remove first.webp" }));
-    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:first.webp"));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Review second.webp" })));
-    expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:second.webp");
+    await user.click(screen.getAllByRole('button', { name: 'References' })[0]);
+    await user.upload(referenceInput(), [webpFile('first.webp'), webpFile('second.webp')]);
+    await screen.findByRole('img', { name: 'Reference preview: first.webp' });
+    await user.click(screen.getByRole('button', { name: 'Remove first.webp' }));
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:first.webp'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Review second.webp' })));
+    expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:second.webp');
     view.unmount();
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:second.webp");
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:second.webp');
   });
 });
 
@@ -498,50 +498,50 @@ describe("CreativeStudioRoot", () => {
  * one that matters more than either: whatever this builds must be something the
  * shipped parser actually admits.
  */
-describe("Brief brand policy", () => {
-  it("is absent when the operator asked for nothing", () => {
-    expect(buildStudioBrandPolicy("", "")).toEqual({ policy: null, error: null });
-    expect(buildStudioBrandPolicy("   ", "  ")).toEqual({ policy: null, error: null });
+describe('Brief brand policy', () => {
+  it('is absent when the operator asked for nothing', () => {
+    expect(buildStudioBrandPolicy('', '')).toEqual({ policy: null, error: null });
+    expect(buildStudioBrandPolicy('   ', '  ')).toEqual({ policy: null, error: null });
   });
 
-  it("builds a policy the shipped parser admits", async () => {
-    const { policy, error } = buildStudioBrandPolicy("#1A2B3C, #F0F0F2", "Sofia Pro, sans-serif");
+  it('builds a policy the shipped parser admits', async () => {
+    const { policy, error } = buildStudioBrandPolicy('#1A2B3C, #F0F0F2', 'Sofia Pro, sans-serif');
     expect(error).toBeNull();
     // Hex is normalised to the lowercase the grammar requires.
-    expect(policy?.allowedColors).toEqual(["#1a2b3c", "#f0f0f2"]);
-    expect(policy?.allowedFontFamilies).toEqual(["Sofia Pro, sans-serif"]);
+    expect(policy?.allowedColors).toEqual(['#1a2b3c', '#f0f0f2']);
+    expect(policy?.allowedFontFamilies).toEqual(['Sofia Pro, sans-serif']);
     // The real gate: the controller parses this, so an unparseable draft would
     // fail at generation time instead of here.
-    const { parseBrandPolicyV1 } = await import("@/lib/automation/studio/contracts");
+    const { parseBrandPolicyV1 } = await import('@/lib/automation/studio/contracts');
     expect(parseBrandPolicyV1(policy)).not.toBeNull();
   });
 
-  it("reports a malformed colour instead of dropping it", () => {
-    const { policy, error } = buildStudioBrandPolicy("#1a2b3c, #12345, rebeccapurple", "");
+  it('reports a malformed colour instead of dropping it', () => {
+    const { policy, error } = buildStudioBrandPolicy('#1a2b3c, #12345, rebeccapurple', '');
     expect(policy).toBeNull();
     // Named, so the operator can see which one it means.
-    expect(error).toContain("#12345");
-    expect(error).toContain("rebeccapurple");
+    expect(error).toContain('#12345');
+    expect(error).toContain('rebeccapurple');
   });
 
-  it("refuses a brand the layouts could not resolve", () => {
+  it('refuses a brand the layouts could not resolve', () => {
     // The V1 grammar reads brand-primary and brand-secondary positionally, so a
     // one-colour brand leaves the second slot unresolvable and preparation dies.
-    expect(buildStudioBrandPolicy("#1a2b3c", "").error).toContain("at least two colours");
+    expect(buildStudioBrandPolicy('#1a2b3c', '').error).toContain('at least two colours');
     // A font on its own has the same problem.
-    expect(buildStudioBrandPolicy("", "Sofia Pro").error).toContain("at least two colours");
+    expect(buildStudioBrandPolicy('', 'Sofia Pro').error).toContain('at least two colours');
   });
 
-  it("refuses more colours than the grammar carries", () => {
-    const nine = Array.from({ length: 9 }, (_value, index) => `#0000${index}${index}`).join(", ");
-    expect(buildStudioBrandPolicy(nine, "").error).toContain("at most eight");
+  it('refuses more colours than the grammar carries', () => {
+    const nine = Array.from({ length: 9 }, (_value, index) => `#0000${index}${index}`).join(', ');
+    expect(buildStudioBrandPolicy(nine, '').error).toContain('at most eight');
   });
 
-  it("allows colours with no font, because the font check is optional", async () => {
-    const { policy, error } = buildStudioBrandPolicy("#1a2b3c, #f0f0f2", "");
+  it('allows colours with no font, because the font check is optional', async () => {
+    const { policy, error } = buildStudioBrandPolicy('#1a2b3c, #f0f0f2', '');
     expect(error).toBeNull();
     expect(policy?.allowedFontFamilies).toEqual([]);
-    const { parseBrandPolicyV1 } = await import("@/lib/automation/studio/contracts");
+    const { parseBrandPolicyV1 } = await import('@/lib/automation/studio/contracts');
     expect(parseBrandPolicyV1(policy)).not.toBeNull();
   });
 });

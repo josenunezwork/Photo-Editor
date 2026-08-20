@@ -84,7 +84,6 @@ export function nonLocalMeans(img: NlmImage, options: NlmOptions = {}): NlmImage
   const iw = width + 1;
   const ih = height + 1;
   const integral = new Float64Array(iw * ih); // summed-area table of S
-  const patchArea = (2 * r + 1) * (2 * r + 1);
 
   for (let dy = -R; dy <= R; dy += 1) {
     for (let dx = -R; dx <= R; dx += 1) {

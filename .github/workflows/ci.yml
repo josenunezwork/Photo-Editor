@@ -54,6 +54,12 @@ jobs:
       - name: Verify Supabase Edge Functions
         run: npm run hosted:functions:verify
 
+      # Idiom gate (IMP56). `typecheck` proves the code is well-typed; this proves it is written
+      # the way the rest of the repo is written. Runs before `typecheck` because its failures are
+      # cheaper to read and usually cheaper to fix.
+      - name: Lint
+        run: npm run lint
+
       - name: Type-check
         run: npm run typecheck
 

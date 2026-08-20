@@ -2,7 +2,7 @@ import {
   AutomationMemoryDatabase,
   parseProcedureSkillIdV1,
   type ProcedureSkillVersionV1,
-} from "@/lib/automation/project/memory";
+} from '@/lib/automation/project/memory';
 // IMP24: type-only at module scope, loaded on use. Instantiating a saved
 // procedure skill happens only when a person actually redeems one — never on
 // this module's eager, install-precached render path — and its transitive
@@ -10,16 +10,16 @@ import {
 // agentProcedureVersionedWorkspacePolicy, agentProcedureExecutionPolicyV3,
 // agentPhotoAction) is ~4.5 kB gzip that every visitor would otherwise
 // install. See ADR 0024.
-import type { ProcedureSkillParameterAssignmentV1 } from "@/lib/automation/project/memory/procedureSkillInstantiation";
+import type { ProcedureSkillParameterAssignmentV1 } from '@/lib/automation/project/memory/procedureSkillInstantiation';
 
 /**
  * The DOM only carries this opaque process-local id. Source JSON, review
  * state, role bindings, previews, leases, and authority never cross it.
  */
 export const PROCEDURE_SKILL_HANDOFF_EVENT =
-  "gimpshop:procedure-skill-review-handoff-v1";
+  'gimpshop:procedure-skill-review-handoff-v1';
 export const PROCEDURE_SKILL_HANDOFF_ACK_EVENT =
-  "gimpshop:procedure-skill-review-handoff-ack-v1";
+  'gimpshop:procedure-skill-review-handoff-ack-v1';
 
 export interface ProcedureSkillHandoffEventDetailV1 {
   readonly handoffId: string;
@@ -34,20 +34,20 @@ export interface ProcedureSkillHandoffDraftV1 {
 
 export type ConsumeProcedureSkillHandoffResultV1 =
   | Readonly<{
-      readonly status: "admitted";
+      readonly status: 'admitted';
       readonly source: string;
       /** Fixed locator plus bounded scalar values; never procedure source or authority. */
       readonly lineage: ProcedureSkillHandoffDraftV1;
     }>
   | Readonly<{
-      readonly status: "rejected";
+      readonly status: 'rejected';
       readonly code:
-        | "missing"
-        | "replayed"
-        | "invalid-handoff"
-        | "missing-skill"
-        | "stale-skill"
-        | "invalid-skill";
+        | 'missing'
+        | 'replayed'
+        | 'invalid-handoff'
+        | 'missing-skill'
+        | 'stale-skill'
+        | 'invalid-skill';
     }>;
 
 type HandoffRecord = Readonly<{
@@ -63,10 +63,10 @@ function isDigest(value: string): boolean {
 }
 
 function validAssignment(value: ProcedureSkillParameterAssignmentV1): boolean {
-  return typeof value.key === "string" && value.key.length > 0 &&
-    (typeof value.value === "boolean" ||
-      typeof value.value === "string" ||
-      (typeof value.value === "number" && Number.isSafeInteger(value.value)));
+  return typeof value.key === 'string' && value.key.length > 0 &&
+    (typeof value.value === 'boolean' ||
+      typeof value.value === 'string' ||
+      (typeof value.value === 'number' && Number.isSafeInteger(value.value)));
 }
 
 function validDraft(value: ProcedureSkillHandoffDraftV1): boolean {
@@ -108,7 +108,7 @@ export function createProcedureSkillHandoffV1(
  * the one-use record; an unclaimed record is revoked immediately.
  */
 export function dispatchProcedureSkillHandoffV1(handoffId: string): boolean {
-  if (!records.has(handoffId) || typeof window === "undefined") return false;
+  if (!records.has(handoffId) || typeof window === 'undefined') return false;
   window.dispatchEvent(new CustomEvent<ProcedureSkillHandoffEventDetailV1>(
     PROCEDURE_SKILL_HANDOFF_EVENT,
     { detail: Object.freeze({ handoffId }) },
@@ -126,12 +126,12 @@ export async function consumeProcedureSkillHandoffV1(
   handoffId: unknown,
   database = new AutomationMemoryDatabase(),
 ): Promise<ConsumeProcedureSkillHandoffResultV1> {
-  if (typeof handoffId !== "string")
-    return Object.freeze({ status: "rejected", code: "invalid-handoff" });
+  if (typeof handoffId !== 'string')
+    return Object.freeze({ status: 'rejected', code: 'invalid-handoff' });
   const record = records.get(handoffId);
-  if (!record) return Object.freeze({ status: "rejected", code: "missing" });
+  if (!record) return Object.freeze({ status: 'rejected', code: 'missing' });
   if (record.consumed)
-    return Object.freeze({ status: "rejected", code: "replayed" });
+    return Object.freeze({ status: 'rejected', code: 'replayed' });
   records.set(handoffId, Object.freeze({ ...record, consumed: true }));
   let skill: ProcedureSkillVersionV1 | null;
   try {
@@ -140,22 +140,22 @@ export async function consumeProcedureSkillHandoffV1(
       record.draft.version,
     );
   } catch {
-    return Object.freeze({ status: "rejected", code: "missing-skill" });
+    return Object.freeze({ status: 'rejected', code: 'missing-skill' });
   }
-  if (!skill) return Object.freeze({ status: "rejected", code: "missing-skill" });
+  if (!skill) return Object.freeze({ status: 'rejected', code: 'missing-skill' });
   if (skill.artifactDigest !== record.draft.artifactDigest)
-    return Object.freeze({ status: "rejected", code: "stale-skill" });
+    return Object.freeze({ status: 'rejected', code: 'stale-skill' });
   const { instantiateProcedureSkillV1 } = await import(
-    "@/lib/automation/project/memory/procedureSkillInstantiation"
+    '@/lib/automation/project/memory/procedureSkillInstantiation'
   );
   const instantiated = await instantiateProcedureSkillV1(
     skill,
     record.draft.assignments,
   );
-  if (instantiated.status !== "admitted")
-    return Object.freeze({ status: "rejected", code: "invalid-skill" });
+  if (instantiated.status !== 'admitted')
+    return Object.freeze({ status: 'rejected', code: 'invalid-skill' });
   return Object.freeze({
-    status: "admitted",
+    status: 'admitted',
     source: instantiated.source,
     lineage: record.draft,
   });

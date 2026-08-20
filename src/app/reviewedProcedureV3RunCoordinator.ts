@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore } from 'react';
 
 /**
  * Same-tab authority for a Reviewed Procedure run. This deliberately owns no
@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
  * unmounted run is still settling a proven native publication.
  */
 export type ReviewedProcedureV3RunPresentation = Readonly<{
-  phase: "idle" | "running" | "settling" | "recovery-required" | "quarantined";
+  phase: 'idle' | 'running' | 'settling' | 'recovery-required' | 'quarantined';
   generation: number;
 }>;
 
@@ -20,14 +20,14 @@ export interface ReviewedProcedureV3RunLease {
   /** Detach presentation, abort, and retain authority through settlement. */
   detach(): void;
   /** Called by the private workspace only after its exact settlement/revert proof. */
-  settle(outcome: "idle" | "recovery-required" | "quarantined"): void;
+  settle(outcome: 'idle' | 'recovery-required' | 'quarantined'): void;
   release(): void;
 }
 
 type Listener = () => void;
-export type ReviewedProcedureV3RecoveryOutcome = "reverted" | "quarantined";
+export type ReviewedProcedureV3RecoveryOutcome = 'reverted' | 'quarantined';
 type RecoveryHandler = () => Promise<ReviewedProcedureV3RecoveryOutcome>;
-const idle: ReviewedProcedureV3RunPresentation = Object.freeze({ phase: "idle", generation: 0 });
+const idle: ReviewedProcedureV3RunPresentation = Object.freeze({ phase: 'idle', generation: 0 });
 
 export class ReviewedProcedureV3RunCoordinator {
   private current: ReviewedProcedureV3RunLease | null = null;
@@ -43,53 +43,54 @@ export class ReviewedProcedureV3RunCoordinator {
     return () => this.listeners.delete(listener);
   };
   getSnapshot = (): ReviewedProcedureV3RunPresentation => this.snapshot;
-  private publish(phase: ReviewedProcedureV3RunPresentation["phase"], generation = this.generation): void {
+  private publish(phase: ReviewedProcedureV3RunPresentation['phase'], generation = this.generation): void {
     this.snapshot = Object.freeze({ phase, generation });
     this.listeners.forEach((listener) => listener());
   }
 
   acquire(abort: () => void): ReviewedProcedureV3RunLease | null {
-    if (this.current || this.snapshot.phase !== "idle") return null;
+    if (this.current || this.snapshot.phase !== 'idle') return null;
     const generation = ++this.generation;
     let released = false;
     let quarantined = false;
     let detached = false;
     let published = false;
-    let lease!: ReviewedProcedureV3RunLease;
     const releaseToIdle = (): boolean => {
-      if (released || quarantined || this.current !== lease || this.snapshot.phase === "quarantined") return false;
+      if (released || quarantined || this.current !== lease || this.snapshot.phase === 'quarantined') return false;
       released = true;
       this.current = null;
       this.recovery = null;
       this.recoveryFinalizer = null;
-      this.publish("idle", generation);
+      this.publish('idle', generation);
       return true;
     };
-    lease = Object.freeze({
+    // Annotated (not inferred) because every method below closes over `lease`
+    // itself; the annotation is what breaks that circular inference.
+    const lease: ReviewedProcedureV3RunLease = Object.freeze({
       generation,
       isActive: () => !released && !quarantined && this.current === lease,
       onExactPublication: () => {
         if (!released && !quarantined && this.current === lease) {
           published = true;
-          this.publish("settling", generation);
+          this.publish('settling', generation);
         }
       },
       detach: () => {
         if (released || quarantined || this.current !== lease) return;
         detached = true;
         abort();
-        this.publish(published ? "settling" : "running", generation);
+        this.publish(published ? 'settling' : 'running', generation);
       },
-      settle: (outcome: "idle" | "recovery-required" | "quarantined") => {
+      settle: (outcome: 'idle' | 'recovery-required' | 'quarantined') => {
         if (released || quarantined || this.current !== lease) return;
-        if (outcome === "quarantined") {
+        if (outcome === 'quarantined') {
           quarantined = true;
           this.recovery = null;
           this.recoveryFinalizer = null;
-          this.publish("quarantined", generation);
+          this.publish('quarantined', generation);
           return;
         }
-        if (outcome === "idle") {
+        if (outcome === 'idle') {
           // Once exact publication survived a detach, only the installed
           // exact recovery handler may release its retained generation.
           // Pre-publication detached aborts still have no native edit to
@@ -112,7 +113,7 @@ export class ReviewedProcedureV3RunCoordinator {
     });
     this.current = lease;
     this.recoveryFinalizer = { generation, finalize: releaseToIdle };
-    this.publish("running", generation);
+    this.publish('running', generation);
     return lease;
   }
 
@@ -125,32 +126,32 @@ export class ReviewedProcedureV3RunCoordinator {
       !this.current ||
       this.current.generation !== recovery.generation ||
       this.recovery !== recovery ||
-      this.snapshot.phase !== "recovery-required"
+      this.snapshot.phase !== 'recovery-required'
     ) return false;
     return finalizer.finalize();
   }
 
   installRecovery(generation: number, handler: RecoveryHandler): boolean {
-    if (!this.current || this.current.generation !== generation || this.snapshot.phase !== "recovery-required") return false;
+    if (!this.current || this.current.generation !== generation || this.snapshot.phase !== 'recovery-required') return false;
     this.recovery = { generation, handler };
     return true;
   }
-  async revertRecovery(): Promise<ReviewedProcedureV3RecoveryOutcome | "unavailable"> {
+  async revertRecovery(): Promise<ReviewedProcedureV3RecoveryOutcome | 'unavailable'> {
     const recovery = this.recovery;
-    if (this.recoveryInFlight || !recovery || !this.current || this.current.generation !== recovery.generation || this.snapshot.phase !== "recovery-required") return "unavailable";
+    if (this.recoveryInFlight || !recovery || !this.current || this.current.generation !== recovery.generation || this.snapshot.phase !== 'recovery-required') return 'unavailable';
     this.recoveryInFlight = true;
     try {
       const outcome = await recovery.handler();
       // The handler can yield while a different terminal path quarantines this
       // generation. Never settle a newer/currently changed lease on return.
-      if (!this.current || this.current.generation !== recovery.generation || this.recovery !== recovery || this.snapshot.phase !== "recovery-required") return "unavailable";
-      if (outcome === "reverted") {
-        if (!this.finalizeRecoveredRun(recovery)) return "unavailable";
+      if (!this.current || this.current.generation !== recovery.generation || this.recovery !== recovery || this.snapshot.phase !== 'recovery-required') return 'unavailable';
+      if (outcome === 'reverted') {
+        if (!this.finalizeRecoveredRun(recovery)) return 'unavailable';
       } else this.quarantine(recovery.generation);
       return outcome;
     } catch {
       if (this.current?.generation === recovery.generation && this.recovery === recovery) this.quarantine(recovery.generation);
-      return "quarantined";
+      return 'quarantined';
     } finally {
       this.recoveryInFlight = false;
     }
@@ -158,7 +159,7 @@ export class ReviewedProcedureV3RunCoordinator {
   quarantine(generation: number): boolean {
     if (!this.current || this.current.generation !== generation) return false;
     this.recovery = null;
-    this.current.settle("quarantined");
+    this.current.settle('quarantined');
     return true;
   }
 }

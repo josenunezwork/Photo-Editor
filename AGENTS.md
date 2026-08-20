@@ -258,11 +258,30 @@ One product voice across menus, dialogs, tooltips, toasts, and empty states:
 ## Verification (run after each milestone)
 ```
 npm install
+npm run lint         # eslint . — must be clean of errors
 npm run build        # must pass tsc + vite build with no errors
 npm run dev          # app boots at the printed localhost URL
 ```
-There is no linter in this repo — `npm run typecheck` (and the `tsc -b` inside `npm run build`) is the
-static gate, and it must be clean. Manual smoke test per milestone acceptance criteria in PLAN.md.
+`npm run typecheck` (and the `tsc -b` inside `npm run build`) proves the code is well-typed;
+**`npm run lint` (IMP56) proves it is written the way the rest of the repo is written.** Both must be
+clean. Manual smoke test per milestone acceptance criteria in PLAN.md.
+
+The lint tier is deliberately small and deliberately **not** type-aware — see
+`eslint.config.js`, whose comments carry the reasoning. Three things about it are binding:
+
+- **A full Prettier reflow was considered and rejected**, because reformatting ~311k lines would
+  destroy `git blame` repo-wide and put the byte-exact surface pins at risk for no behavioural gain.
+  Do not add one casually; it is its own milestone with its own pin evidence.
+- **Never delete an `eslint-disable` comment to make a run clean.** Several carry hand-written
+  justifications and are load-bearing documentation. `reportUnusedDisableDirectives` is explicitly
+  set to `'off'` for this reason — ESLint 9 defaults it *on*, and `--fix` then deletes the
+  directive and its reason. Omitting the setting re-enables that.
+- **A new `eslint-disable` must carry a reason**: `// eslint-disable-next-line <rule> -- <why>`.
+  A silenced rule with no stated reason is worse than the violation it hides.
+
+`react-hooks/exhaustive-deps` is intentionally a **warning**, not an error: 134 pre-existing cases
+are real debt, but converting them wholesale is a behavioural change, not a lint fix. Do not add to
+the pile, and do not promote the rule to `error` without doing the work.
 
 Hosted-control-plane changes additionally require:
 ```

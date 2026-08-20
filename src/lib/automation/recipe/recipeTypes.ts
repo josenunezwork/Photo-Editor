@@ -7,8 +7,6 @@
  */
 
 import type { ExportFormat } from '@/lib/export/encode';
-import { AUTOMATION_MINTED_RECIPE_TAG, automationRecipeMintedStepIngestionErrors } from './recipeValidation';
-import { AUTOMATION_RECIPE_SCHEMA } from './recipeSchemas';
 import { type LookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 
 export type AutomationLoopKind =

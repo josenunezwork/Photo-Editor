@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 import {
   PROJECT_VISUAL_ANALYSIS_BUNDLE_KIND,
   PROJECT_VISUAL_ANALYSIS_BUNDLE_VERSION,
@@ -15,25 +15,25 @@ import {
   projectVisualAnalysisProviderMetadata,
   projectVisualAnalysisTokenForIndex,
   renderProjectVisualAnalysisBundle,
-} from "./projectVisualAnalysis";
-import type { ProjectVisualAnalysisBundle } from "./projectVisualAnalysis";
+} from './projectVisualAnalysis';
+import type { ProjectVisualAnalysisBundle } from './projectVisualAnalysis';
 
-const image = "data:image/png;base64,AA==";
+const image = 'data:image/png;base64,AA==';
 const target = (id: string) => ({ id, thumbnail: image });
-const bundle = (tokens = ["S1-A1"]): ProjectVisualAnalysisBundle => ({
+const bundle = (tokens = ['S1-A1']): ProjectVisualAnalysisBundle => ({
   details: [],
   kind: PROJECT_VISUAL_ANALYSIS_BUNDLE_KIND,
   sheets: [{ imageDataUrl: image, tokens }],
   version: PROJECT_VISUAL_ANALYSIS_BUNDLE_VERSION,
 });
 
-describe("project visual analysis", () => {
-  it("pins the representative, samples project-order quantiles, and assigns exact opaque tokens", () => {
+describe('project visual analysis', () => {
+  it('pins the representative, samples project-order quantiles, and assigns exact opaque tokens', () => {
     const selection = createProjectVisualAnalysisSelection({
-      representativeDocumentRefId: "pinned",
+      representativeDocumentRefId: 'pinned',
       selectedTargets: [
-        target("before"),
-        target("pinned"),
+        target('before'),
+        target('pinned'),
         ...Array.from({ length: 100 }, (_, index) => target(`later-${index}`)),
       ],
     });
@@ -41,12 +41,12 @@ describe("project visual analysis", () => {
       PROJECT_VISUAL_ANALYSIS_MAX_CANDIDATES,
     );
     expect(selection?.samples[0]).toMatchObject({
-      documentRefId: "pinned",
-      token: "S1-A1",
+      documentRefId: 'pinned',
+      token: 'S1-A1',
     });
     expect(selection?.samples[selection.samples.length - 1]).toMatchObject({
-      documentRefId: "later-99",
-      token: "S2-F6",
+      documentRefId: 'later-99',
+      token: 'S2-F6',
     });
     expect(selection?.samples.map((sample) => sample.token)).toEqual(
       Array.from({ length: 72 }, (_, index) =>
@@ -57,44 +57,44 @@ describe("project visual analysis", () => {
     expect(projectVisualAnalysisTokenForIndex(72)).toBeNull();
   });
 
-  it("uses only thumbnail-bearing targets and rejects duplicate or hostile local inputs", () => {
+  it('uses only thumbnail-bearing targets and rejects duplicate or hostile local inputs', () => {
     expect(
       createProjectVisualAnalysisSelection({
-        representativeDocumentRefId: "a",
-        selectedTargets: [target("a"), { id: "no-preview", thumbnail: null }],
+        representativeDocumentRefId: 'a',
+        selectedTargets: [target('a'), { id: 'no-preview', thumbnail: null }],
       }),
-    ).toMatchObject({ samples: [{ documentRefId: "a" }] });
+    ).toMatchObject({ samples: [{ documentRefId: 'a' }] });
     expect(
       createProjectVisualAnalysisSelection({
-        representativeDocumentRefId: "a",
-        selectedTargets: [target("a"), target("a")],
+        representativeDocumentRefId: 'a',
+        selectedTargets: [target('a'), target('a')],
       }),
     ).toBeNull();
-    const getter = { id: "a", thumbnail: image };
-    Object.defineProperty(getter, "id", {
+    const getter = { id: 'a', thumbnail: image };
+    Object.defineProperty(getter, 'id', {
       enumerable: true,
       get: () => {
-        throw new Error("never read");
+        throw new Error('never read');
       },
     });
     expect(
       createProjectVisualAnalysisSelection({
-        representativeDocumentRefId: "a",
+        representativeDocumentRefId: 'a',
         selectedTargets: [getter],
       }),
     ).toBeNull();
-    const sparse = [target("a")] as unknown[];
+    const sparse = [target('a')] as unknown[];
     sparse.length = 2;
     expect(
       createProjectVisualAnalysisSelection({
-        representativeDocumentRefId: "a",
+        representativeDocumentRefId: 'a',
         selectedTargets: sparse as never,
       }),
     ).toBeNull();
   });
 
-  it("parses only exact plain data, exact contiguous tokens, and bounded image material", () => {
-    const expected = ["S1-A1", "S1-B1"];
+  it('parses only exact plain data, exact contiguous tokens, and bounded image material', () => {
+    const expected = ['S1-A1', 'S1-B1'];
     expect(
       parseProjectVisualAnalysisBundle(
         { ...bundle(expected), extra: true },
@@ -102,12 +102,12 @@ describe("project visual analysis", () => {
       ).bundle,
     ).toBeNull();
     expect(
-      parseProjectVisualAnalysisBundle(bundle(["S1-A1", "S1-C1"]), {
+      parseProjectVisualAnalysisBundle(bundle(['S1-A1', 'S1-C1']), {
         expectedTokens: expected,
       }).bundle,
     ).toBeNull();
     expect(
-      parseProjectVisualAnalysisBundle(bundle(["S1-A1", "S1-A1"])).bundle,
+      parseProjectVisualAnalysisBundle(bundle(['S1-A1', 'S1-A1'])).bundle,
     ).toBeNull();
     expect(
       parseProjectVisualAnalysisBundle(bundle(), { expectedTokens: expected })
@@ -117,8 +117,8 @@ describe("project visual analysis", () => {
       parseProjectVisualAnalysisBundle({
         ...bundle(),
         details: [
-          { imageDataUrl: image, token: "S1-A1" },
-          { imageDataUrl: image, token: "S1-A1" },
+          { imageDataUrl: image, token: 'S1-A1' },
+          { imageDataUrl: image, token: 'S1-A1' },
         ],
       }).bundle,
     ).toBeNull();
@@ -129,8 +129,8 @@ describe("project visual analysis", () => {
       parseProjectVisualAnalysisBundle({
         ...bundle(),
         sheets: [
-          { imageDataUrl: image, tokens: ["S1-A1"] },
-          { imageDataUrl: image, tokens: ["S1-B1"] },
+          { imageDataUrl: image, tokens: ['S1-A1'] },
+          { imageDataUrl: image, tokens: ['S1-B1'] },
         ],
       }).bundle,
     ).toBeNull();
@@ -139,7 +139,7 @@ describe("project visual analysis", () => {
         ...bundle(),
         sheets: [
           { imageDataUrl: image, tokens: fullFirstSheet },
-          { imageDataUrl: image, tokens: ["S1-A1"] },
+          { imageDataUrl: image, tokens: ['S1-A1'] },
         ],
       }).bundle,
     ).toBeNull();
@@ -148,8 +148,8 @@ describe("project visual analysis", () => {
         ...bundle(),
         sheets: [
           {
-            imageDataUrl: `data:image/png;base64,${"A".repeat(PROJECT_VISUAL_ANALYSIS_MAX_SHEET_ENCODED_BYTES)}`,
-            tokens: ["S1-A1"],
+            imageDataUrl: `data:image/png;base64,${'A'.repeat(PROJECT_VISUAL_ANALYSIS_MAX_SHEET_ENCODED_BYTES)}`,
+            tokens: ['S1-A1'],
           },
         ],
       }).bundle,
@@ -164,7 +164,7 @@ describe("project visual analysis", () => {
     ).toBeNull();
   });
 
-  it("keeps source identity, titles, and authority out of provider material", () => {
+  it('keeps source identity, titles, and authority out of provider material', () => {
     const parsed = createProjectVisualAnalysisBundle(bundle());
     const provider = {
       ...parsed,
@@ -174,20 +174,20 @@ describe("project visual analysis", () => {
     expect(serialized).not.toMatch(
       /documentRefId|title|source|projectId|representative|authority|execute/i,
     );
-    expect(serialized).toContain("S1-A1");
+    expect(serialized).toContain('S1-A1');
     expect(
       projectVisualAnalysisProviderMetadata(parsed).transferableCoordinates,
     ).toBe(false);
   });
 
-  it("fails closed when browser thumbnail decode or derivative rendering fails", async () => {
+  it('fails closed when browser thumbnail decode or derivative rendering fails', async () => {
     const selection = createProjectVisualAnalysisSelection({
-      representativeDocumentRefId: "a",
-      selectedTargets: [target("a")],
+      representativeDocumentRefId: 'a',
+      selectedTargets: [target('a')],
     })!;
     const failingDocument = {
       createElement: (tag: string) =>
-        tag === "img"
+        tag === 'img'
           ? {
               set src(_value: string) {
                 queueMicrotask(() => this.onerror?.());
@@ -204,7 +204,7 @@ describe("project visual analysis", () => {
 
     const noContextDocument = {
       createElement: (tag: string) =>
-        tag === "canvas"
+        tag === 'canvas'
           ? { getContext: () => null }
           : {
               height: 100,
@@ -249,21 +249,21 @@ describe("project visual analysis", () => {
     ).resolves.toBeNull();
   });
 
-  it("renders deterministic 1024-pixel labeled contact sheets with optional bounded detail reveals", async () => {
+  it('renders deterministic 1024-pixel labeled contact sheets with optional bounded detail reveals', async () => {
     const selection = createProjectVisualAnalysisSelection({
-      representativeDocumentRefId: "a",
-      selectedTargets: [target("a"), target("b")],
+      representativeDocumentRefId: 'a',
+      selectedTargets: [target('a'), target('b')],
     })!;
     const calls: string[] = [];
     const dimensions: [number, number][] = [];
     const qualities: (number | undefined)[] = [];
     const context = {
-      drawImage: () => calls.push("draw"),
-      fillRect: () => calls.push("rect"),
+      drawImage: () => calls.push('draw'),
+      fillRect: () => calls.push('rect'),
       fillText: (label: string) => calls.push(label),
-      fillStyle: "",
-      font: "",
-      textBaseline: "top",
+      fillStyle: '',
+      font: '',
+      textBaseline: 'top',
     };
     const canvas = {
       width: 0,
@@ -277,7 +277,7 @@ describe("project visual analysis", () => {
     };
     const documentRef = {
       createElement: (tag: string) =>
-        tag === "canvas"
+        tag === 'canvas'
           ? canvas
           : {
               width: 100,
@@ -292,12 +292,12 @@ describe("project visual analysis", () => {
             },
     };
     const rendered = await renderProjectVisualAnalysisBundle(selection, {
-      detailTokens: ["S1-B1"],
+      detailTokens: ['S1-B1'],
       documentRef: documentRef as never,
     });
-    expect(rendered?.sheets[0]?.tokens).toEqual(["S1-A1", "S1-B1"]);
+    expect(rendered?.sheets[0]?.tokens).toEqual(['S1-A1', 'S1-B1']);
     expect(rendered?.details).toEqual([
-      { imageDataUrl: image, token: "S1-B1" },
+      { imageDataUrl: image, token: 'S1-B1' },
     ]);
     expect(dimensions[0]).toEqual([
       PROJECT_VISUAL_ANALYSIS_MAX_DIMENSION,
@@ -307,20 +307,20 @@ describe("project visual analysis", () => {
       PROJECT_VISUAL_ANALYSIS_DEFAULT_QUALITY,
       PROJECT_VISUAL_ANALYSIS_DEFAULT_QUALITY,
     ]);
-    expect(calls).toEqual(expect.arrayContaining(["S1-A1", "S1-B1"]));
-    expect(calls.filter((label) => label === "S1-B1")).toHaveLength(2);
-    expect(calls.join(" ")).not.toMatch(/documentRefId|title|path|source/i);
+    expect(calls).toEqual(expect.arrayContaining(['S1-A1', 'S1-B1']));
+    expect(calls.filter((label) => label === 'S1-B1')).toHaveLength(2);
+    expect(calls.join(' ')).not.toMatch(/documentRefId|title|path|source/i);
     expect(
       await renderProjectVisualAnalysisBundle(selection, {
         detailTokens: Array.from(
           { length: PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_REVEALS + 1 },
-          () => "S1-A1",
+          () => 'S1-A1',
         ),
         documentRef: documentRef as never,
       }),
     ).toBeNull();
     const overridden = await renderProjectVisualAnalysisBundle(selection, {
-      detailTokens: ["S1-A1"],
+      detailTokens: ['S1-A1'],
       documentRef: documentRef as never,
       quality: 0.5,
     });
@@ -340,10 +340,10 @@ describe("project visual analysis", () => {
     ).resolves.toBeNull();
   });
 
-  it("rejects decoded dimension bombs, aggregate decoded pixels, cancellation, and an expired deadline", async () => {
+  it('rejects decoded dimension bombs, aggregate decoded pixels, cancellation, and an expired deadline', async () => {
     const selection = createProjectVisualAnalysisSelection({
-      representativeDocumentRefId: "a",
-      selectedTargets: [target("a")],
+      representativeDocumentRefId: 'a',
+      selectedTargets: [target('a')],
     })!;
     const canvas = {
       width: 0,
@@ -352,15 +352,15 @@ describe("project visual analysis", () => {
         drawImage: () => undefined,
         fillRect: () => undefined,
         fillText: () => undefined,
-        fillStyle: "",
-        font: "",
-        textBaseline: "top",
+        fillStyle: '',
+        font: '',
+        textBaseline: 'top',
       }),
       toDataURL: () => image,
     };
     const withImage = (width: number, height: number) => ({
       createElement: (tag: string) =>
-        tag === "canvas"
+        tag === 'canvas'
           ? canvas
           : {
               width,
@@ -383,7 +383,7 @@ describe("project visual analysis", () => {
       }),
     ).resolves.toBeNull();
     const many = createProjectVisualAnalysisSelection({
-      representativeDocumentRefId: "0",
+      representativeDocumentRefId: '0',
       selectedTargets: Array.from({ length: 31 }, (_, index) =>
         target(String(index)),
       ),

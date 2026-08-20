@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   AgentRunHeaderDisclosure,
@@ -10,7 +10,7 @@ import {
   AgentRunHeaderStatus,
   AgentRunModeTab,
   AgentRunModeTabList,
-} from "@/ui/automation/runWorkspace/AgentRunHeaderControls";
+} from '@/ui/automation/runWorkspace/AgentRunHeaderControls';
 
 /*
  * IMP31 item 13 — the agent pre-run header's four control idioms.
@@ -27,9 +27,9 @@ import {
 const source = readFileSync(
   resolve(
     process.cwd(),
-    "src/ui/automation/runWorkspace/AgentRunHeaderControls.tsx",
+    'src/ui/automation/runWorkspace/AgentRunHeaderControls.tsx',
   ),
-  "utf8",
+  'utf8',
 );
 
 /**
@@ -39,25 +39,25 @@ const source = readFileSync(
  * CSS, so dropping comment lines costs the scan nothing.
  */
 const styled = source
-  .split("\n")
+  .split('\n')
   .filter((line) => !/^\s*(?:\/\/|\/\*|\*)/u.test(line))
-  .join("\n");
+  .join('\n');
 
 afterEach(() => {
   cleanup();
 });
 
-describe("agent header control language", () => {
-  it("keeps every size on the four-step type scale", () => {
+describe('agent header control language', () => {
+  it('keeps every size on the four-step type scale', () => {
     const sizes = new Set(
       [...styled.matchAll(/text-\[(\d+)px\]/gu)].map((match) => match[1]),
     );
     // `text-[10px]` was the off-scale size the two disclosure buttons and the
     // status readout all used for their second line.
-    expect([...sizes].sort()).toEqual(["11", "12"]);
+    expect([...sizes].sort()).toEqual(['11', '12']);
   });
 
-  it("keeps every spacing step on the 4 px scale", () => {
+  it('keeps every spacing step on the 4 px scale', () => {
     const steps = new Set(
       [...styled.matchAll(/(?:^|[\s"])(?:gap|px|py|mt|p)-(\d+(?:\.\d+)?)/gu)].map(
         (match) => match[1],
@@ -68,7 +68,7 @@ describe("agent header control language", () => {
     }
   });
 
-  it("never renders a state token as label text", () => {
+  it('never renders a state token as label text', () => {
     // The measured rule from the IMP30 contract: `--accent` and `--danger`
     // clear 3:1 (borders, glyphs, fills) and fail 4.5:1 (text), so a state hue
     // may ride on the dot but never on the words beside it.
@@ -76,19 +76,19 @@ describe("agent header control language", () => {
   });
 });
 
-describe("AgentRunHeaderStatus", () => {
-  it("carries state on the dot and spells the state out in words", () => {
+describe('AgentRunHeaderStatus', () => {
+  it('carries state on the dot and spells the state out in words', () => {
     const { rerender } = render(
       <AgentRunHeaderStatus ariaLabel="Gemini companion connected" tone="ready">
         Gemini Ready
       </AgentRunHeaderStatus>,
     );
 
-    const ready = screen.getByRole("status");
-    expect(ready.getAttribute("aria-label")).toBe("Gemini companion connected");
-    expect(ready.textContent).toBe("Gemini Ready");
-    expect(ready.className).toContain("text-secondary");
-    expect(ready.querySelector("span")?.className).toContain("bg-success");
+    const ready = screen.getByRole('status');
+    expect(ready.getAttribute('aria-label')).toBe('Gemini companion connected');
+    expect(ready.textContent).toBe('Gemini Ready');
+    expect(ready.className).toContain('text-secondary');
+    expect(ready.querySelector('span')?.className).toContain('bg-success');
 
     rerender(
       <AgentRunHeaderStatus
@@ -98,8 +98,8 @@ describe("AgentRunHeaderStatus", () => {
         Gemini Offline
       </AgentRunHeaderStatus>,
     );
-    const offline = screen.getByRole("status");
-    expect(offline.querySelector("span")?.className).toContain("bg-warn");
+    const offline = screen.getByRole('status');
+    expect(offline.querySelector('span')?.className).toContain('bg-warn');
     // The label colour is identical in both states: only the dot and the words
     // change, which is what makes the readout legible without hue perception.
     expect(offline.className).toBe(ready.className);
@@ -110,24 +110,24 @@ describe("AgentRunHeaderStatus", () => {
       </AgentRunHeaderStatus>,
     );
     expect(
-      screen.getByRole("status").querySelector("span")?.className,
-    ).toContain("bg-muted");
+      screen.getByRole('status').querySelector('span')?.className,
+    ).toContain('bg-muted');
   });
 
-  it("is an indicator, not a control", () => {
+  it('is an indicator, not a control', () => {
     render(
       <AgentRunHeaderStatus ariaLabel="Local planner runs on this device" tone="ready">
         On-device
       </AgentRunHeaderStatus>,
     );
 
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("status").tagName).toBe("SPAN");
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('status').tagName).toBe('SPAN');
   });
 });
 
-describe("AgentRunHeaderDisclosure", () => {
-  it("announces itself as a dialog opener and keeps its label a single text node", () => {
+describe('AgentRunHeaderDisclosure', () => {
+  it('announces itself as a dialog opener and keeps its label a single text node', () => {
     render(
       <AgentRunHeaderDisclosure
         ariaLabel="Explore 22 Capabilities: 18 ready in Agent Run and 6 guided starters"
@@ -138,22 +138,22 @@ describe("AgentRunHeaderDisclosure", () => {
       />,
     );
 
-    const button = screen.getByRole("button", {
-      name: "Explore 22 Capabilities: 18 ready in Agent Run and 6 guided starters",
+    const button = screen.getByRole('button', {
+      name: 'Explore 22 Capabilities: 18 ready in Agent Run and 6 guided starters',
     });
-    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    expect(button.className).toContain("min-h-11");
+    expect(button.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.className).toContain('min-h-11');
     // The workspace test queries this exact string by text.
-    expect(screen.getByText("Explore 22 Capabilities").className).toContain(
-      "text-[12px]",
+    expect(screen.getByText('Explore 22 Capabilities').className).toContain(
+      'text-[12px]',
     );
-    expect(screen.getByText("18 ready · 6 guided starters").className).toContain(
-      "text-[11px]",
+    expect(screen.getByText('18 ready · 6 guided starters').className).toContain(
+      'text-[11px]',
     );
   });
 
-  it("reports the open dialog through aria-expanded", () => {
+  it('reports the open dialog through aria-expanded', () => {
     render(
       <AgentRunHeaderDisclosure
         ariaLabel="Agent Operation Policy: 2 of 9 classes tightened"
@@ -165,11 +165,11 @@ describe("AgentRunHeaderDisclosure", () => {
     );
 
     expect(
-      screen.getByRole("button").getAttribute("aria-expanded"),
-    ).toBe("true");
+      screen.getByRole('button').getAttribute('aria-expanded'),
+    ).toBe('true');
   });
 
-  it("identifies an inline disclosure without promising a dialog", () => {
+  it('identifies an inline disclosure without promising a dialog', () => {
     render(
       <AgentRunHeaderDisclosure
         ariaLabel="Explore Local Planner: 15 edits and 5 plans"
@@ -182,19 +182,19 @@ describe("AgentRunHeaderDisclosure", () => {
       />,
     );
 
-    const button = screen.getByRole("button", {
-      name: "Explore Local Planner: 15 edits and 5 plans",
+    const button = screen.getByRole('button', {
+      name: 'Explore Local Planner: 15 edits and 5 plans',
     });
-    expect(button.hasAttribute("aria-haspopup")).toBe(false);
-    expect(button.getAttribute("aria-controls")).toBe(
-      "agent-run-goal-help-disclosure",
+    expect(button.hasAttribute('aria-haspopup')).toBe(false);
+    expect(button.getAttribute('aria-controls')).toBe(
+      'agent-run-goal-help-disclosure',
     );
-    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
-describe("AgentRunModeTab", () => {
-  const tabs = (selected: "gemini" | "procedure", disabled = false) => (
+describe('AgentRunModeTab', () => {
+  const tabs = (selected: 'gemini' | 'procedure', disabled = false) => (
     <AgentRunModeTabList ariaLabel="Agent automation mode">
       <AgentRunModeTab
         controls="agent-run-gemini-workspace"
@@ -202,7 +202,7 @@ describe("AgentRunModeTab", () => {
         id="agent-run-gemini-tab"
         onClick={() => undefined}
         onKeyDown={() => undefined}
-        selected={selected === "gemini"}
+        selected={selected === 'gemini'}
       >
         {/* J1: the visible label names the mode, not the vendor; the element
             id `agent-run-gemini-tab` is wire/test identity and stays. */}
@@ -210,60 +210,60 @@ describe("AgentRunModeTab", () => {
       </AgentRunModeTab>
       <AgentRunModeTab
         controls="agent-run-procedure-workspace"
-        describedBy={disabled ? "agent-run-mode-lease-reason" : undefined}
+        describedBy={disabled ? 'agent-run-mode-lease-reason' : undefined}
         disabled={disabled}
         id="agent-run-procedure-tab"
         onClick={() => undefined}
         onKeyDown={() => undefined}
-        selected={selected === "procedure"}
+        selected={selected === 'procedure'}
       >
         Reviewed Procedure
       </AgentRunModeTab>
     </AgentRunModeTabList>
   );
 
-  it("rovings tabindex with the selection and keeps both targets at 44 px", () => {
-    render(tabs("gemini"));
+  it('rovings tabindex with the selection and keeps both targets at 44 px', () => {
+    render(tabs('gemini'));
 
-    const [gemini, procedure] = screen.getAllByRole("tab");
-    expect(gemini?.getAttribute("aria-selected")).toBe("true");
+    const [gemini, procedure] = screen.getAllByRole('tab');
+    expect(gemini?.getAttribute('aria-selected')).toBe('true');
     expect(gemini?.tabIndex).toBe(0);
-    expect(procedure?.getAttribute("aria-selected")).toBe("false");
+    expect(procedure?.getAttribute('aria-selected')).toBe('false');
     expect(procedure?.tabIndex).toBe(-1);
-    expect(gemini?.className).toContain("min-h-11");
-    expect(procedure?.className).toContain("min-h-11");
+    expect(gemini?.className).toContain('min-h-11');
+    expect(procedure?.className).toContain('min-h-11');
   });
 
-  it("marks the selection with a fill and a weight, not with a hue", () => {
-    render(tabs("procedure"));
+  it('marks the selection with a fill and a weight, not with a hue', () => {
+    render(tabs('procedure'));
 
-    const [gemini] = screen.getAllByRole("tab");
-    expect(gemini?.className).toContain("aria-selected:bg-active");
-    expect(gemini?.className).toContain("aria-selected:font-medium");
-    expect(gemini?.className).toContain("aria-selected:text-primary");
+    const [gemini] = screen.getAllByRole('tab');
+    expect(gemini?.className).toContain('aria-selected:bg-active');
+    expect(gemini?.className).toContain('aria-selected:font-medium');
+    expect(gemini?.className).toContain('aria-selected:text-primary');
   });
 
-  it("explains a leased-out mode instead of only dimming it", () => {
-    render(tabs("gemini", true));
+  it('explains a leased-out mode instead of only dimming it', () => {
+    render(tabs('gemini', true));
 
-    const procedure = screen.getByRole("tab", { name: "Reviewed Procedure" });
+    const procedure = screen.getByRole('tab', { name: 'Reviewed Procedure' });
     expect((procedure as HTMLButtonElement).disabled).toBe(true);
-    expect(procedure.getAttribute("aria-describedby")).toBe(
-      "agent-run-mode-lease-reason",
+    expect(procedure.getAttribute('aria-describedby')).toBe(
+      'agent-run-mode-lease-reason',
     );
   });
 
-  it("names the mode control for assistive technology", () => {
-    render(tabs("gemini"));
+  it('names the mode control for assistive technology', () => {
+    render(tabs('gemini'));
 
     expect(
-      screen.getByRole("tablist", { name: "Agent automation mode" }),
+      screen.getByRole('tablist', { name: 'Agent automation mode' }),
     ).toBeTruthy();
   });
 });
 
-describe("AgentRunHeaderRail", () => {
-  it("puts the indicator on its own row above the controls", () => {
+describe('AgentRunHeaderRail', () => {
+  it('puts the indicator on its own row above the controls', () => {
     render(
       <AgentRunHeaderRail
         status={
@@ -282,8 +282,8 @@ describe("AgentRunHeaderRail", () => {
       </AgentRunHeaderRail>,
     );
 
-    const status = screen.getByRole("status");
-    const button = screen.getByRole("button");
+    const status = screen.getByRole('status');
+    const button = screen.getByRole('button');
     expect(status.parentElement).not.toBe(button.parentElement);
     expect(
       status.compareDocumentPosition(button) &
@@ -291,7 +291,7 @@ describe("AgentRunHeaderRail", () => {
     ).toBeTruthy();
     // A rail that cannot shrink cannot wrap, and the agent column clips
     // overflow-x: the controls must be free to fall into a stack.
-    expect(button.parentElement?.className).toContain("flex-wrap");
-    expect(status.parentElement?.className).not.toContain("shrink-0");
+    expect(button.parentElement?.className).toContain('flex-wrap');
+    expect(status.parentElement?.className).not.toContain('shrink-0');
   });
 });

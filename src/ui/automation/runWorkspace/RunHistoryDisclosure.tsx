@@ -1,6 +1,6 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState } from 'react';
 
-import type { AgentRunHistoryPanelProps } from "../AgentRunHistoryPanel";
+import type { AgentRunHistoryPanelProps } from '../AgentRunHistoryPanel';
 
 /**
  * Receipt rows, compare, replay, and insights are useful only after the
@@ -9,7 +9,7 @@ import type { AgentRunHistoryPanelProps } from "../AgentRunHistoryPanel";
  * open for its renderer.
  */
 const AgentRunHistoryPanel = lazy(async () => ({
-  default: (await import("../AgentRunHistoryPanel")).AgentRunHistoryPanel,
+  default: (await import('../AgentRunHistoryPanel')).AgentRunHistoryPanel,
 }));
 
 /**
@@ -25,9 +25,9 @@ export function RunHistoryDisclosure({
   onUseAsGoal,
   store,
 }: {
-  readonly now: AgentRunHistoryPanelProps["now"];
+  readonly now: AgentRunHistoryPanelProps['now'];
   readonly onUseAsGoal: (goalText: string) => void;
-  readonly store: NonNullable<AgentRunHistoryPanelProps["store"]>;
+  readonly store: NonNullable<AgentRunHistoryPanelProps['store']>;
 }) {
   const [open, setOpen] = useState(false);
 

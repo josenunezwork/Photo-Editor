@@ -1,9 +1,9 @@
 import type {
   AutomationJobRecord,
   AutomationJobStatus,
-} from "@/lib/automation/project/jobs/index";
-import type { AutomationJobsHydrationState } from "@/state/automationJobsStore";
-import { useAutomationJobsStore } from "@/state/automationJobsStore";
+} from '@/lib/automation/project/jobs/index';
+import type { AutomationJobsHydrationState } from '@/state/automationJobsStore';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
 import {
   automationJobBatchProgress,
@@ -11,9 +11,9 @@ import {
   automationJobLiveStatus,
   automationJobSelectedTargetCount,
   automationJobStatusLabel,
-} from "./automationJobsViewModel";
-import { AutomationJobLiveRegion } from "./AutomationJobLiveRegion";
-import { BatchTreatmentJourney } from "./BatchTreatmentJourney";
+} from './automationJobsViewModel';
+import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
+import { BatchTreatmentJourney } from './BatchTreatmentJourney';
 
 export interface AutomationCurrentRunProps {
   /** The enqueue acknowledgement is correlation only; Jobs owns live state. */
@@ -21,12 +21,12 @@ export interface AutomationCurrentRunProps {
 }
 
 export type AutomationCurrentRunPresentation =
-  | { kind: "loading" }
-  | { kind: "error" }
-  | { kind: "missing" }
+  | { kind: 'loading' }
+  | { kind: 'error' }
+  | { kind: 'missing' }
   | {
-      kind: "available";
-      category: "queued" | "running" | "paused" | "attention" | "terminal";
+      kind: 'available';
+      category: 'queued' | 'running' | 'paused' | 'attention' | 'terminal';
       completed: number | null;
       exported: number | null;
       /** Whose run this is; the narration channel says so before it reports. */
@@ -45,12 +45,12 @@ function currentRunCategory(
   status: AutomationJobStatus,
 ): Extract<
   AutomationCurrentRunPresentation,
-  { kind: "available" }
->["category"] {
-  if (status === "queued" || status === "running" || status === "paused")
+  { kind: 'available' }
+>['category'] {
+  if (status === 'queued' || status === 'running' || status === 'paused')
     return status;
-  if (status === "interrupted" || status === "failed") return "attention";
-  return "terminal";
+  if (status === 'interrupted' || status === 'failed') return 'attention';
+  return 'terminal';
 }
 
 /**
@@ -62,19 +62,19 @@ export function automationCurrentRunPresentation(
   hydrationState: AutomationJobsHydrationState,
 ): AutomationCurrentRunPresentation {
   if (job === null) {
-    if (hydrationState === "error") return { kind: "error" };
-    return hydrationState === "idle" || hydrationState === "loading"
-      ? { kind: "loading" }
-      : { kind: "missing" };
+    if (hydrationState === 'error') return { kind: 'error' };
+    return hydrationState === 'idle' || hydrationState === 'loading'
+      ? { kind: 'loading' }
+      : { kind: 'missing' };
   }
   const progress = automationJobBatchProgress(job);
   return {
-    kind: "available",
+    kind: 'available',
     category: currentRunCategory(job.status),
     completed: progress?.completed ?? null,
     exported: progress?.exported ?? null,
     jobName: automationJobDisplayName(job),
-    journeyComplete: job.status === "succeeded",
+    journeyComplete: job.status === 'succeeded',
     liveStatus: automationJobLiveStatus(job),
     selected: automationJobSelectedTargetCount(job),
     skipped: progress?.skipped ?? null,
@@ -87,22 +87,22 @@ export function automationCurrentRunPresentation(
 function categoryClass(
   category: Extract<
     AutomationCurrentRunPresentation,
-    { kind: "available" }
-  >["category"],
+    { kind: 'available' }
+  >['category'],
 ): string {
-  if (category === "attention")
-    return "border-warn-border bg-warn-surface text-primary";
-  if (category === "terminal")
-    return "border-border bg-panel-raised text-secondary";
-  if (category === "running")
-    return "border-accent bg-accent-surface text-primary";
-  if (category === "paused")
-    return "border-warn-border bg-warn-surface text-primary";
-  return "border-border bg-panel-raised text-secondary";
+  if (category === 'attention')
+    return 'border-warn-border bg-warn-surface text-primary';
+  if (category === 'terminal')
+    return 'border-border bg-panel-raised text-secondary';
+  if (category === 'running')
+    return 'border-accent bg-accent-surface text-primary';
+  if (category === 'paused')
+    return 'border-warn-border bg-warn-surface text-primary';
+  return 'border-border bg-panel-raised text-secondary';
 }
 
 function count(value: number | null): string {
-  return value === null ? "—" : value.toLocaleString();
+  return value === null ? '—' : value.toLocaleString();
 }
 
 /** A compact, read-only receipt follow-up. Jobs remains the only control surface. */
@@ -115,7 +115,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
   );
   const presentation = automationCurrentRunPresentation(job, hydrationState);
 
-  if (presentation.kind === "loading") {
+  if (presentation.kind === 'loading') {
     return (
       <div className="grid gap-5">
         <BatchTreatmentJourney current="run" />
@@ -140,7 +140,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
     );
   }
 
-  if (presentation.kind === "missing") {
+  if (presentation.kind === 'missing') {
     return (
       <div className="grid gap-5">
         <BatchTreatmentJourney current="run" />
@@ -166,7 +166,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
     );
   }
 
-  if (presentation.kind === "error") {
+  if (presentation.kind === 'error') {
     return (
       <div className="grid gap-5">
         <BatchTreatmentJourney current="run" />
@@ -201,7 +201,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
         targetCount={presentation.selected}
       />
       <section
-        className={"rounded border p-4 " + categoryClass(presentation.category)}
+        className={'rounded border p-4 ' + categoryClass(presentation.category)}
         aria-labelledby="automation-current-run-title"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">

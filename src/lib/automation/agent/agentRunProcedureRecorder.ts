@@ -32,19 +32,19 @@
  *   budget; an overflow poisons the ledger (`overflowed`) so a later export
  *   refuses instead of silently dropping an accepted step.
  */
-import { MAX_AGENT_MUTATIONS, canonicalStableJson } from "./agentRunProtocol";
-import { parseAgentSetLayerPropertiesV1 } from "./agentDocumentGraph";
+import { MAX_AGENT_MUTATIONS, canonicalStableJson } from './agentRunProtocol';
+import { parseAgentSetLayerPropertiesV1 } from './agentDocumentGraph';
 import {
   AGENT_PROCEDURE_V3_VERSION,
   parseAgentProcedureV3,
   type AgentProcedureV3,
-} from "../procedure/agentProcedureV3";
+} from '../procedure/agentProcedureV3';
 
 export const AGENT_RUN_PROCEDURE_RECORDER_VERSION =
-  "agent-run-procedure-recorder-v1" as const;
+  'agent-run-procedure-recorder-v1' as const;
 /** Fixed download filename; the content is a literal V3 source document. */
 export const AGENT_RUN_PROCEDURE_FILENAME =
-  "recorded-run.agent-procedure-v3.json";
+  'recorded-run.agent-procedure-v3.json';
 /** Ledger appends are capped at the run's own mutation budget. */
 export const MAX_AGENT_RUN_PROCEDURE_LEDGER_ENTRIES = MAX_AGENT_MUTATIONS;
 /**
@@ -57,9 +57,9 @@ export const MAX_AGENT_RUN_PROCEDURE_V3_MUTATIONS = 4;
 
 const OWN = Object.prototype.hasOwnProperty;
 const HANDLE = /^layer-(?:[1-9]|[1-9][0-9]{1,2})$/;
-const LAYER_TYPES = new Set(["raster", "text", "group", "adjustment"]);
+const LAYER_TYPES = new Set(['raster', 'text', 'group', 'adjustment']);
 /** The only Agent Run mutation the V3 language can express today. */
-const EXPRESSIBLE_TOOL = "gimpshop.set_layer_properties";
+const EXPRESSIBLE_TOOL = 'gimpshop.set_layer_properties';
 /**
  * Spatial and authority-bearing mutations can never enter an exportable
  * procedure, by policy rather than by grammar gap: coordinates, raster
@@ -67,28 +67,28 @@ const EXPRESSIBLE_TOOL = "gimpshop.set_layer_properties";
  * classes ADR 0005–0008 keep out of reviewed procedures.
  */
 const SPATIAL_OR_AUTHORITY_TOOLS = new Set([
-  "gimpshop.select_rect",
-  "gimpshop.transform_layer",
-  "gimpshop.transform_raster_layer",
-  "gimpshop.resize_canvas",
-  "gimpshop.revert_last_agent_change",
+  'gimpshop.select_rect',
+  'gimpshop.transform_layer',
+  'gimpshop.transform_raster_layer',
+  'gimpshop.resize_canvas',
+  'gimpshop.revert_last_agent_change',
 ]);
 /** Every other known Agent Run mutation tool; a V3 grammar gap, not corruption. */
 const KNOWN_INEXPRESSIBLE_TOOLS = new Set([
-  "gimpshop.apply_recipe",
-  "gimpshop.add_adjustment",
-  "gimpshop.apply_portable_look",
-  "gimpshop.add_text_layer",
-  "gimpshop.manage_effect",
-  "gimpshop.manage_selection",
-  "gimpshop.manage_layer_stack",
+  'gimpshop.apply_recipe',
+  'gimpshop.add_adjustment',
+  'gimpshop.apply_portable_look',
+  'gimpshop.add_text_layer',
+  'gimpshop.manage_effect',
+  'gimpshop.manage_selection',
+  'gimpshop.manage_layer_stack',
 ]);
 
 export type AgentAcceptedMutationTargetTypeV1 =
-  | "raster"
-  | "text"
-  | "group"
-  | "adjustment";
+  | 'raster'
+  | 'text'
+  | 'group'
+  | 'adjustment';
 
 /** LOCAL-ONLY layer identity; see the module retention docs. Never exported. */
 export interface AgentAcceptedMutationTargetV1 {
@@ -121,40 +121,40 @@ export const EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1: AgentAcceptedMutationLedge
   });
 
 export type AgentRunProcedureRecorderRefusalV1 =
-  | "no-accepted-mutations"
-  | "unproven-mutation"
-  | "tool-not-expressible-in-v3"
-  | "argument-not-expressible-in-v3"
-  | "spatial-or-authority-bearing-step"
-  | "target-not-symbolizable"
-  | "exceeds-v3-limits"
-  | "ledger-malformed";
+  | 'no-accepted-mutations'
+  | 'unproven-mutation'
+  | 'tool-not-expressible-in-v3'
+  | 'argument-not-expressible-in-v3'
+  | 'spatial-or-authority-bearing-step'
+  | 'target-not-symbolizable'
+  | 'exceeds-v3-limits'
+  | 'ledger-malformed';
 
 /** Closed local copy for every refusal; never model text. */
 export const AGENT_RUN_PROCEDURE_RECORDER_REFUSAL_COPY: Readonly<
   Record<AgentRunProcedureRecorderRefusalV1, string>
 > = Object.freeze({
-  "no-accepted-mutations":
-    "This run has no accepted, proven local edits to save as a procedure.",
-  "unproven-mutation":
-    "An accepted edit lacks its exact one-revision proof, so no procedure was produced.",
-  "tool-not-expressible-in-v3":
-    "An accepted edit uses a tool the Procedure V3 language cannot express, so no partial procedure was produced.",
-  "argument-not-expressible-in-v3":
-    "An accepted edit carries arguments the Procedure V3 grammar cannot express, so no partial procedure was produced.",
-  "spatial-or-authority-bearing-step":
-    "An accepted edit is spatial or authority-bearing and can never enter an exportable procedure.",
-  "target-not-symbolizable":
-    "An accepted edit’s target could not be reduced to a symbolic layer role, so no procedure was produced.",
-  "exceeds-v3-limits":
-    "The recorded run does not fit within the Procedure V3 review limits, so no procedure was produced.",
-  "ledger-malformed":
-    "The in-tab record of accepted edits is incomplete or inconsistent for this run, so no procedure was produced.",
+  'no-accepted-mutations':
+    'This run has no accepted, proven local edits to save as a procedure.',
+  'unproven-mutation':
+    'An accepted edit lacks its exact one-revision proof, so no procedure was produced.',
+  'tool-not-expressible-in-v3':
+    'An accepted edit uses a tool the Procedure V3 language cannot express, so no partial procedure was produced.',
+  'argument-not-expressible-in-v3':
+    'An accepted edit carries arguments the Procedure V3 grammar cannot express, so no partial procedure was produced.',
+  'spatial-or-authority-bearing-step':
+    'An accepted edit is spatial or authority-bearing and can never enter an exportable procedure.',
+  'target-not-symbolizable':
+    'An accepted edit’s target could not be reduced to a symbolic layer role, so no procedure was produced.',
+  'exceeds-v3-limits':
+    'The recorded run does not fit within the Procedure V3 review limits, so no procedure was produced.',
+  'ledger-malformed':
+    'The in-tab record of accepted edits is incomplete or inconsistent for this run, so no procedure was produced.',
 });
 
 export type AgentRunProcedureRecordingV1 =
   | Readonly<{
-      readonly status: "recorded";
+      readonly status: 'recorded';
       /** The parsed (grammar-admitted) V3 document; symbolic roles only. */
       readonly document: AgentProcedureV3;
       /** Deterministic canonical JSON; identical ledgers are byte-identical. */
@@ -163,14 +163,14 @@ export type AgentRunProcedureRecordingV1 =
       readonly roleCount: number;
     }>
   | Readonly<{
-      readonly status: "refused";
+      readonly status: 'refused';
       readonly reason: AgentRunProcedureRecorderRefusalV1;
     }>;
 
 function refuse(
   reason: AgentRunProcedureRecorderRefusalV1,
 ): AgentRunProcedureRecordingV1 {
-  return Object.freeze({ status: "refused" as const, reason });
+  return Object.freeze({ status: 'refused' as const, reason });
 }
 function frozen<T>(items: readonly T[]): readonly T[] {
   return Object.freeze([...items]);
@@ -179,7 +179,7 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
   try {
     if (
       !value ||
-      typeof value !== "object" ||
+      typeof value !== 'object' ||
       Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype &&
         Object.getPrototypeOf(value) !== null) ||
@@ -189,7 +189,7 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
     const names = Object.getOwnPropertyNames(value);
     for (let index = 0; index < names.length; index += 1) {
       const descriptor = Object.getOwnPropertyDescriptor(value, names[index]!);
-      if (!descriptor || !descriptor.enumerable || !OWN.call(descriptor, "value"))
+      if (!descriptor || !descriptor.enumerable || !OWN.call(descriptor, 'value'))
         return null;
     }
     return value as Record<string, unknown>;
@@ -198,7 +198,7 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
   }
 }
 function revision(value: unknown): number | null {
-  return typeof value === "number" &&
+  return typeof value === 'number' &&
     Number.isSafeInteger(value) &&
     value >= 0 &&
     value <= 2 ** 31 - 1
@@ -230,22 +230,22 @@ export function describeAcceptedMutationTargetV1(
   revisionBefore: number,
 ): AgentAcceptedMutationTargetV1 | null {
   try {
-    if (typeof handle !== "string" || !HANDLE.test(handle)) return null;
+    if (typeof handle !== 'string' || !HANDLE.test(handle)) return null;
     const source = document as {
       readonly revision?: unknown;
       readonly layers?: unknown;
     };
     if (revision(source.revision) !== revisionBefore) return null;
     if (!Array.isArray(source.layers)) return null;
-    const layer: unknown = source.layers[Number(handle.slice("layer-".length)) - 1];
-    if (!layer || typeof layer !== "object") return null;
+    const layer: unknown = source.layers[Number(handle.slice('layer-'.length)) - 1];
+    if (!layer || typeof layer !== 'object') return null;
     const layerId = (layer as { readonly id?: unknown }).id;
     const layerType = (layer as { readonly type?: unknown }).type;
     if (
-      typeof layerId !== "string" ||
+      typeof layerId !== 'string' ||
       layerId.length === 0 ||
       layerId.length > 512 ||
-      typeof layerType !== "string" ||
+      typeof layerType !== 'string' ||
       !LAYER_TYPES.has(layerType)
     )
       return null;
@@ -285,7 +285,7 @@ export function recordAcceptedAgentMutationV1(
   const revisionBefore = revision(accepted.revisionBefore);
   const revisionAfter = revision(accepted.revisionAfter);
   if (
-    typeof accepted.tool !== "string" ||
+    typeof accepted.tool !== 'string' ||
     !args ||
     revisionBefore === null ||
     revisionAfter === null
@@ -324,7 +324,7 @@ function ledgerShape(value: unknown): AgentAcceptedMutationLedgerV1 | null {
   const candidate = source as Partial<AgentAcceptedMutationLedgerV1>;
   if (
     candidate.version !== AGENT_RUN_PROCEDURE_RECORDER_VERSION ||
-    typeof candidate.overflowed !== "boolean" ||
+    typeof candidate.overflowed !== 'boolean' ||
     !Array.isArray(candidate.entries)
   )
     return null;
@@ -340,12 +340,12 @@ interface ValidatedStep {
   }>;
 }
 
-function stepTitle(index: number, args: ValidatedStep["args"]): string {
+function stepTitle(index: number, args: ValidatedStep['args']): string {
   const parts: string[] = [];
-  if (args.visible !== undefined) parts.push("visibility");
-  if (args.opacityBps !== undefined) parts.push("opacity");
-  if (args.blendMode !== undefined) parts.push("blend mode");
-  return `Step ${index + 1}: Set ${parts.join(" and ")}`;
+  if (args.visible !== undefined) parts.push('visibility');
+  if (args.opacityBps !== undefined) parts.push('opacity');
+  if (args.blendMode !== undefined) parts.push('blend mode');
+  return `Step ${index + 1}: Set ${parts.join(' and ')}`;
 }
 
 /**
@@ -360,18 +360,18 @@ export function recordAgentRunProcedureV1(
 ): AgentRunProcedureRecordingV1 {
   try {
     const record = ledgerShape(ledger);
-    if (!record) return refuse("ledger-malformed");
-    if (record.overflowed) return refuse("ledger-malformed");
+    if (!record) return refuse('ledger-malformed');
+    if (record.overflowed) return refuse('ledger-malformed');
     const entries = record.entries;
-    if (entries.length === 0) return refuse("no-accepted-mutations");
+    if (entries.length === 0) return refuse('no-accepted-mutations');
     if (
       !Number.isSafeInteger(options.mutationsUsed) ||
       options.mutationsUsed < 0 ||
       entries.length !== options.mutationsUsed
     )
-      return refuse("ledger-malformed");
+      return refuse('ledger-malformed');
     if (entries.length > MAX_AGENT_RUN_PROCEDURE_V3_MUTATIONS)
-      return refuse("exceeds-v3-limits");
+      return refuse('exceeds-v3-limits');
 
     const roleOrdinalsByLayerId = new Map<string, number>();
     const roleTypes: AgentAcceptedMutationTargetTypeV1[] = [];
@@ -382,37 +382,37 @@ export function recordAgentRunProcedureV1(
         | null;
       if (
         !entry ||
-        typeof entry.tool !== "string" ||
+        typeof entry.tool !== 'string' ||
         revision(entry.revisionBefore) === null ||
         revision(entry.revisionAfter) === null
       )
-        return refuse("ledger-malformed");
+        return refuse('ledger-malformed');
       if (SPATIAL_OR_AUTHORITY_TOOLS.has(entry.tool))
-        return refuse("spatial-or-authority-bearing-step");
+        return refuse('spatial-or-authority-bearing-step');
       if (entry.tool !== EXPRESSIBLE_TOOL)
         return KNOWN_INEXPRESSIBLE_TOOLS.has(entry.tool)
-          ? refuse("tool-not-expressible-in-v3")
-          : refuse("ledger-malformed");
+          ? refuse('tool-not-expressible-in-v3')
+          : refuse('ledger-malformed');
       if (entry.revisionAfter !== entry.revisionBefore + 1)
-        return refuse("unproven-mutation");
+        return refuse('unproven-mutation');
       if (
         index > 0 &&
         entry.revisionBefore !== entries[index - 1]!.revisionAfter
       )
-        return refuse("ledger-malformed");
+        return refuse('ledger-malformed');
       // Revalidate the verbatim arguments through the same closed grammar the
       // run accepted them with; V3's blend-mode and basis-point vocabularies
       // are the same closed sets, so a parse here proves V3 expressibility.
       const parsed = parseAgentSetLayerPropertiesV1(entry.args);
-      if (!parsed) return refuse("argument-not-expressible-in-v3");
+      if (!parsed) return refuse('argument-not-expressible-in-v3');
       const target = entry.target;
       if (
         !target ||
-        typeof target.layerId !== "string" ||
+        typeof target.layerId !== 'string' ||
         target.layerId.length === 0 ||
         !LAYER_TYPES.has(target.layerType)
       )
-        return refuse("target-not-symbolizable");
+        return refuse('target-not-symbolizable');
       let roleOrdinal = roleOrdinalsByLayerId.get(target.layerId);
       if (roleOrdinal === undefined) {
         roleOrdinal = roleTypes.length;
@@ -420,7 +420,7 @@ export function recordAgentRunProcedureV1(
         roleTypes.push(target.layerType);
       } else if (roleTypes[roleOrdinal] !== target.layerType)
         // One local identity with two observed types is not one bindable role.
-        return refuse("target-not-symbolizable");
+        return refuse('target-not-symbolizable');
       steps.push({
         roleOrdinal,
         args: Object.freeze({
@@ -440,16 +440,16 @@ export function recordAgentRunProcedureV1(
     const stepCount = steps.length;
     const roleCount = roleTypes.length;
     const title = `Recorded Agent Run: ${stepCount} layer property ${
-      stepCount === 1 ? "step" : "steps"
-    } on ${roleCount} ${roleCount === 1 ? "layer" : "layers"}`;
+      stepCount === 1 ? 'step' : 'steps'
+    } on ${roleCount} ${roleCount === 1 ? 'layer' : 'layers'}`;
     // Every object below is freshly constructed: both the V3 admission parser
     // and the canonical serializer reject aliased (repeated) objects.
     const built = {
       version: AGENT_PROCEDURE_V3_VERSION,
       title,
       policy: {
-        review: "after-every-mutation",
-        assertionFailure: "stop-for-review",
+        review: 'after-every-mutation',
+        assertionFailure: 'stop-for-review',
       },
       roles: roleTypes.map((layerType, index) => ({
         key: `role-${index + 1}`,
@@ -458,11 +458,11 @@ export function recordAgentRunProcedureV1(
       })),
       targetSets: [],
       body: steps.map((step, index) => ({
-        kind: "call",
+        kind: 'call',
         id: `step-${index + 1}`,
         title: stepTitle(index, step.args),
         tool: EXPRESSIBLE_TOOL,
-        target: { kind: "role", role: `role-${step.roleOrdinal + 1}` },
+        target: { kind: 'role', role: `role-${step.roleOrdinal + 1}` },
         args: { ...step.args },
       })),
     };
@@ -470,16 +470,16 @@ export function recordAgentRunProcedureV1(
     // real V3 parser accepts. The closed templates above keep this reachable
     // only through a cap regression, hence the limits refusal.
     const document = parseAgentProcedureV3(built);
-    if (!document) return refuse("exceeds-v3-limits");
+    if (!document) return refuse('exceeds-v3-limits');
     const canonicalJson = canonicalStableJson(built);
     return Object.freeze({
-      status: "recorded" as const,
+      status: 'recorded' as const,
       document,
       canonicalJson,
       stepCount,
       roleCount,
     });
   } catch {
-    return refuse("ledger-malformed");
+    return refuse('ledger-malformed');
   }
 }

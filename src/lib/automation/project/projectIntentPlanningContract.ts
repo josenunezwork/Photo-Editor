@@ -14,7 +14,6 @@ import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '../recipe/recip
 import { automationRecipeMintedStepIngestionErrors, validateAutomationRecipe } from '../recipe/recipeValidation';
 import {
   PROJECT_INTENT_ONE_OFF_TOOL_NAMES,
-  PROJECT_INTENT_PROVIDER_DTO_SCHEMA,
   PROJECT_INTENT_REPLAYABLE_RECIPE_SCHEMA,
   validateProjectIntentOneOffArguments,
 } from './projectIntentPlanningSchema';

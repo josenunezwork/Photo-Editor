@@ -25,15 +25,15 @@ import {
   type AgentPreviewManifestV1,
   type AgentPreviewPartImageV1,
   type AgentPreviewPartRoleV1,
-} from "@/lib/automation/agent/agentRunProtocol";
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   selectAgentPreviewPartsForWireBudgetV1,
   type AgentPreviewWireOmissionReasonV1,
-} from "@/lib/automation/core/agentTurnWireBudget";
+} from '@/lib/automation/core/agentTurnWireBudget';
 
 const MAX_PART_BYTES = 1024 * 1024;
 const SHA256 = /^[a-f0-9]{64}$/;
-const PNG_DATA_URL_PREFIX = "data:image/png;base64,";
+const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
 
 /** One retained/captured PNG part in the exact preview-snapshot field shape. */
 export interface AgentVerifyPreviewPartInputV1 {
@@ -67,7 +67,7 @@ export interface AgentVerifyPreviewAssemblyInputV1 {
 
 function validPart(part: AgentVerifyPreviewPartInputV1): boolean {
   return (
-    typeof part.dataUrl === "string" &&
+    typeof part.dataUrl === 'string' &&
     part.dataUrl.startsWith(PNG_DATA_URL_PREFIX) &&
     SHA256.test(part.sha256) &&
     Number.isSafeInteger(part.byteLength) &&
@@ -125,19 +125,19 @@ export function assembleAgentVerifyPreviewPartsV1(
   const sentDiff = sent.get('diff');
   const sentCrop = sent.get('crop');
   if (sentBefore) {
-    manifestParts.push({ role: "before", width: sentBefore.width, height: sentBefore.height });
-    previewParts.push(image("before", sentBefore));
+    manifestParts.push({ role: 'before', width: sentBefore.width, height: sentBefore.height });
+    previewParts.push(image('before', sentBefore));
   }
   // The primary preview is labeled `after` only when a transition part rides
   // beside it; a crop-only observation honestly labels it `current`.
-  manifestParts.push({ role: sentBefore || sentDiff ? "after" : "current", width: input.after.width, height: input.after.height });
+  manifestParts.push({ role: sentBefore || sentDiff ? 'after' : 'current', width: input.after.width, height: input.after.height });
   if (sentDiff) {
-    manifestParts.push({ role: "diff", width: sentDiff.width, height: sentDiff.height });
-    previewParts.push(image("diff", sentDiff));
+    manifestParts.push({ role: 'diff', width: sentDiff.width, height: sentDiff.height });
+    previewParts.push(image('diff', sentDiff));
   }
   if (sentCrop) {
-    manifestParts.push({ role: "crop", width: sentCrop.width, height: sentCrop.height });
-    previewParts.push(image("crop", sentCrop));
+    manifestParts.push({ role: 'crop', width: sentCrop.width, height: sentCrop.height });
+    previewParts.push(image('crop', sentCrop));
   }
   const manifest = parseAgentPreviewManifestV1({
     parts: manifestParts,
@@ -159,10 +159,10 @@ export function assembleAgentVerifyPreviewPartsV1(
 export async function sha256OfPngDataUrlV1(
   dataUrl: string,
 ): Promise<Readonly<{ sha256: string; byteLength: number }> | null> {
-  if (typeof dataUrl !== "string" || !dataUrl.startsWith(PNG_DATA_URL_PREFIX)) return null;
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(PNG_DATA_URL_PREFIX)) return null;
   const payload = dataUrl.slice(PNG_DATA_URL_PREFIX.length);
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload) || payload.length % 4 !== 0) return null;
-  let decoded = "";
+  let decoded = '';
   try {
     decoded = atob(payload);
   } catch {
@@ -172,7 +172,7 @@ export async function sha256OfPngDataUrlV1(
   const bytes = new Uint8Array(decoded.length);
   for (let index = 0; index < decoded.length; index += 1) bytes[index] = decoded.charCodeAt(index);
   if (!globalThis.crypto?.subtle) return null;
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
   return Object.freeze({ sha256, byteLength: bytes.byteLength });
 }

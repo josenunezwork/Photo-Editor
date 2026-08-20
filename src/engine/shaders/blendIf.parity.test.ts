@@ -17,13 +17,10 @@ import {
   blendIfFactorReference,
   blendIfRangeReference,
   blendIfValueReference,
-  srgbToLinear,
   type Rgb,
 } from '@/engine/blendReference';
 import {
-  blendIfChannelIndex,
   blendIfRangeStops,
-  normalizeBlendIfRange,
   OPEN_BLEND_IF_RANGE,
 } from '@/model/Layer';
 
@@ -35,13 +32,10 @@ import {
   HARD_LOW,
   MIN_RAMP_WIDTH,
   MODELLED_WORST_CASE,
-  OUTPUT_QUANTIZATION,
   PARITY_EPSILON,
   RAMP_AMPLIFICATION,
-  SPLIT_BOTH,
   SPLIT_HIGH,
   SPLIT_LOW,
-  TRANSCENDENTAL_SLOP,
   toLinear,
 } from './blendIfParityHarness';
 

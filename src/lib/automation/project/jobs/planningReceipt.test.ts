@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
-import type { AutomationJobRecord } from "./types";
+import type { AutomationJobRecord } from './types';
 import {
   AUTOMATION_PLANNING_RECEIPT_FILENAME,
   AUTOMATION_PLANNING_RECEIPT_MAX_BYTES,
@@ -9,87 +9,87 @@ import {
   buildAutomationPlanningReceipt,
   buildAutomationPlanningReceiptFromLocalPlan,
   serializeAutomationPlanningReceipt,
-} from "./planningReceipt";
+} from './planningReceipt';
 
 function plan(
   overrides: Partial<
-    NonNullable<AutomationJobRecord["plan"]["plannerProvenance"]>
+    NonNullable<AutomationJobRecord['plan']['plannerProvenance']>
   > = {},
-): AutomationJobRecord["plan"] {
+): AutomationJobRecord['plan'] {
   return {
     schemaVersion: 1,
-    kind: "project-batch-v1",
-    recipeId: "recipe-id-sentinel",
-    recipeVersion: "recipe-version-sentinel",
+    kind: 'project-batch-v1',
+    recipeId: 'recipe-id-sentinel',
+    recipeVersion: 'recipe-version-sentinel',
     recipeSnapshot: {
-      id: "recipe-id-sentinel",
-      name: "Goal and raw output sentinel",
-      description: "credential-sentinel",
-      loop: "product-cleanup",
-      tags: ["sentinel"],
+      id: 'recipe-id-sentinel',
+      name: 'Goal and raw output sentinel',
+      description: 'credential-sentinel',
+      loop: 'product-cleanup',
+      tags: ['sentinel'],
       steps: [],
     },
     target: {
-      kind: "project",
-      projectId: "project-id-sentinel",
-      projectName: "Project name sentinel",
+      kind: 'project',
+      projectId: 'project-id-sentinel',
+      projectName: 'Project name sentinel',
     },
     parameters: {},
     attachments: [],
     steps: [],
     plannerProvenance: {
-      kind: "ai-treatment-plan-v1",
-      providerLabel: "Gemini",
-      modelLabel: "gemini-3.5-flash-lite",
-      planFingerprint: "fnv1a64:0123456789abcdef",
-      plannedAt: "2026-07-28T12:00:00.000Z",
-      planSource: "local-companion",
-      intentMode: "describe-goal",
-      plannerRole: "fast",
+      kind: 'ai-treatment-plan-v1',
+      providerLabel: 'Gemini',
+      modelLabel: 'gemini-3.5-flash-lite',
+      planFingerprint: 'fnv1a64:0123456789abcdef',
+      plannedAt: '2026-07-28T12:00:00.000Z',
+      planSource: 'local-companion',
+      intentMode: 'describe-goal',
+      plannerRole: 'fast',
       planningActivity: {
-        kind: "planning-activity-v1",
-        thinkingLevel: "minimal",
+        kind: 'planning-activity-v1',
+        thinkingLevel: 'minimal',
         maxRounds: 3,
         observedRound: 2,
         maxOutputTokens: 2048,
-        finalStage: "plan-validated",
+        finalStage: 'plan-validated',
       },
       ...overrides,
     },
   };
 }
 
-describe("planning receipt export", () => {
-  it("uses a deterministic, allowlisted v1 shape", () => {
+describe('planning receipt export', () => {
+  it('uses a deterministic, allowlisted v1 shape', () => {
     const receipt = buildAutomationPlanningReceipt({ plan: plan() });
     expect(receipt).toEqual({
       schemaVersion: 1,
-      kind: "gimpshop-planning-receipt",
-      verification: "unverified-reported-planner",
-      source: "local-companion",
+      kind: 'gimpshop-planning-receipt',
+      verification: 'unverified-reported-planner',
+      source: 'local-companion',
       planner: {
-        providerLabel: "Gemini",
-        modelLabel: "gemini-3.5-flash-lite",
-        plannerRole: "fast",
-        intentMode: "describe-goal",
+        providerLabel: 'Gemini',
+        modelLabel: 'gemini-3.5-flash-lite',
+        plannerRole: 'fast',
+        intentMode: 'describe-goal',
       },
       activity: {
-        thinkingLevel: "minimal",
+        thinkingLevel: 'minimal',
         maxRounds: 3,
         observedRound: 2,
         maxOutputTokens: 2048,
-        finalStage: "plan-validated",
+        finalStage: 'plan-validated',
       },
       semantics: {
-        actualUsage: "unavailable",
+        actualUsage: 'unavailable',
         notRecordedOrRetained: [
-          "raw-provider-output",
-          "hidden-reasoning",
-          "provider-response-ids",
-          "image-data",
-          "goal",
-          "tool-arguments",
-          "credentials",
+          'raw-provider-output',
+          'hidden-reasoning',
+          'provider-response-ids',
+          'image-data',
+          'goal',
+          'tool-arguments',
+          'credentials',
         ],
       },
     });
@@ -99,7 +99,7 @@ describe("planning receipt export", () => {
     );
   });
 
-  it("builds byte-identical receipts directly from local plan provenance before a Job exists", () => {
+  it('builds byte-identical receipts directly from local plan provenance before a Job exists', () => {
     const durable = buildAutomationPlanningReceipt({ plan: plan() })!;
     const provenance = plan().plannerProvenance!;
     const fromProvenance =
@@ -115,12 +115,12 @@ describe("planning receipt export", () => {
     );
   });
 
-  it("fails closed for direct imported, legacy, incomplete, and route-mismatched planner inputs", () => {
+  it('fails closed for direct imported, legacy, incomplete, and route-mismatched planner inputs', () => {
     const imported = plan().plannerProvenance!;
     expect(
       buildAutomationPlanningReceiptFromLocalPlan({
         ...imported,
-        planSource: "imported-plan",
+        planSource: 'imported-plan',
       }),
     ).toBeNull();
     expect(
@@ -132,13 +132,13 @@ describe("planning receipt export", () => {
     expect(
       buildAutomationPlanningReceiptFromLocalPlan({
         schemaVersion: 1,
-        recipeId: "legacy",
+        recipeId: 'legacy',
       }),
     ).toBeNull();
     expect(
       buildAutomationPlanningReceiptFromLocalPlan({
         ...imported,
-        modelLabel: "gemini-3.6-flash",
+        modelLabel: 'gemini-3.6-flash',
       }),
     ).toBeNull();
     expect(
@@ -146,23 +146,23 @@ describe("planning receipt export", () => {
         ...imported,
         planningActivity: {
           ...imported.planningActivity!,
-          thinkingLevel: "medium",
+          thinkingLevel: 'medium',
         },
       }),
     ).toBeNull();
     expect(
       buildAutomationPlanningReceiptFromLocalPlan({
         plannerProvenance: imported,
-        unrelated: "must not be ignored",
+        unrelated: 'must not be ignored',
       }),
     ).toBeNull();
   });
 
-  it("fails closed for imported, legacy, and oversized receipts", () => {
+  it('fails closed for imported, legacy, and oversized receipts', () => {
     expect(
       buildAutomationPlanningReceipt({
         plan: plan({
-          planSource: "imported-plan",
+          planSource: 'imported-plan',
           planningActivity: undefined,
         }),
       }),
@@ -184,74 +184,74 @@ describe("planning receipt export", () => {
       ...receipt,
       planner: {
         ...receipt.planner,
-        providerLabel: "x".repeat(AUTOMATION_PLANNING_RECEIPT_MAX_BYTES),
+        providerLabel: 'x'.repeat(AUTOMATION_PLANNING_RECEIPT_MAX_BYTES),
       },
     };
     expect(serializeAutomationPlanningReceipt(oversized)).toBeNull();
   });
 
-  it("does not serialize identifiers, recipe content, raw output, goals, tool arguments, or credentials", () => {
+  it('does not serialize identifiers, recipe content, raw output, goals, tool arguments, or credentials', () => {
     const receipt = buildAutomationPlanningReceipt({ plan: plan() })!;
     const tampered = Object.assign(receipt, {
-      jobId: "job-id-sentinel",
-      rawResponse: "raw-response-sentinel",
-      toolArgs: { credential: "credential-sentinel" },
+      jobId: 'job-id-sentinel',
+      rawResponse: 'raw-response-sentinel',
+      toolArgs: { credential: 'credential-sentinel' },
     });
     expect(serializeAutomationPlanningReceipt(tampered)).toBeNull();
     const serialized = serializeAutomationPlanningReceipt(
       buildAutomationPlanningReceipt({ plan: plan() })!,
     )!;
     for (const forbidden of [
-      "recipe-id-sentinel",
-      "recipe-version-sentinel",
-      "project-id-sentinel",
-      "Project name sentinel",
-      "Goal and raw output sentinel",
-      "credential-sentinel",
-      "target",
-      "attachments",
-      "dedupeKey",
-      "toolArgs",
-      "rawResponse",
-      "raw-response-sentinel",
-      "job-id-sentinel",
-      "apiKey",
-      "data:image",
+      'recipe-id-sentinel',
+      'recipe-version-sentinel',
+      'project-id-sentinel',
+      'Project name sentinel',
+      'Goal and raw output sentinel',
+      'credential-sentinel',
+      'target',
+      'attachments',
+      'dedupeKey',
+      'toolArgs',
+      'rawResponse',
+      'raw-response-sentinel',
+      'job-id-sentinel',
+      'apiKey',
+      'data:image',
     ])
       expect(serialized).not.toContain(forbidden);
     expect(Object.keys(JSON.parse(serialized))).toEqual([
-      "schemaVersion",
-      "kind",
-      "verification",
-      "source",
-      "planner",
-      "activity",
-      "semantics",
+      'schemaVersion',
+      'kind',
+      'verification',
+      'source',
+      'planner',
+      'activity',
+      'semantics',
     ]);
   });
 
-  it("keeps exported receipt bytes identical when a Mission scope contains private correlation sentinels", () => {
+  it('keeps exported receipt bytes identical when a Mission scope contains private correlation sentinels', () => {
     const unscoped = plan();
     const scoped = plan();
     scoped.projectMissionScope = {
-      kind: "project-mission-scope",
+      kind: 'project-mission-scope',
       version: 1,
       criteria: {
-        match: "all",
+        match: 'all',
         predicates: [
           {
-            field: "title",
-            operator: "contains",
-            value: "scope-secret-title",
+            field: 'title',
+            operator: 'contains',
+            value: 'scope-secret-title',
           },
         ],
-        order: "project-order",
+        order: 'project-order',
         take: 1,
       },
-      criteriaFingerprint: "fnv1a64:1111111111111111",
+      criteriaFingerprint: 'fnv1a64:1111111111111111',
       selectedTargetCount: 1,
-      documentRefIds: ["scope-document-sentinel"],
-      representativeDocumentRefId: "scope-document-sentinel",
+      documentRefIds: ['scope-document-sentinel'],
+      representativeDocumentRefId: 'scope-document-sentinel',
     };
 
     const unscopedBytes = serializeAutomationPlanningReceipt(
@@ -262,36 +262,36 @@ describe("planning receipt export", () => {
     );
 
     expect(scopedBytes).toBe(unscopedBytes);
-    expect(scopedBytes).not.toContain("scope-secret-title");
-    expect(scopedBytes).not.toContain("scope-document-sentinel");
-    expect(scopedBytes).not.toContain("fnv1a64:1111111111111111");
+    expect(scopedBytes).not.toContain('scope-secret-title');
+    expect(scopedBytes).not.toContain('scope-document-sentinel');
+    expect(scopedBytes).not.toContain('fnv1a64:1111111111111111');
   });
 
-  it("rejects adversarial leaves, accessors, inherited values, and route inconsistencies before serialization", () => {
+  it('rejects adversarial leaves, accessors, inherited values, and route inconsistencies before serialization', () => {
     const nestedLabel = plan();
     nestedLabel.plannerProvenance = {
       ...nestedLabel.plannerProvenance!,
       providerLabel: {
-        goal: "never export",
-        endpoint: "never export",
-        providerCallId: "never export",
+        goal: 'never export',
+        endpoint: 'never export',
+        providerCallId: 'never export',
       } as unknown as string,
     };
     expect(buildAutomationPlanningReceipt({ plan: nestedLabel })).toBeNull();
     const bidi = plan();
     bidi.plannerProvenance = {
       ...bidi.plannerProvenance!,
-      providerLabel: "Gemini\u202e",
+      providerLabel: 'Gemini\u202e',
     };
     expect(buildAutomationPlanningReceipt({ plan: bidi })).toBeNull();
     const inconsistent = plan();
     inconsistent.plannerProvenance = {
       ...inconsistent.plannerProvenance!,
-      modelLabel: "gemini-3.6-flash",
+      modelLabel: 'gemini-3.6-flash',
     };
     expect(buildAutomationPlanningReceipt({ plan: inconsistent })).toBeNull();
     const accessor = { plan: plan() };
-    Object.defineProperty(accessor, "plan", {
+    Object.defineProperty(accessor, 'plan', {
       enumerable: true,
       get: () => plan(),
     });
@@ -304,46 +304,46 @@ describe("planning receipt export", () => {
         ...receipt,
         planner: {
           ...receipt.planner,
-          providerLabel: { toJSON: () => "goal sentinel" } as unknown as string,
+          providerLabel: { toJSON: () => 'goal sentinel' } as unknown as string,
         },
       }),
     ).toBeNull();
   });
 
-  it("does not read or echo hostile direct planner input", () => {
+  it('does not read or echo hostile direct planner input', () => {
     const provenance = plan().plannerProvenance!;
     const accessor = { plannerProvenance: provenance };
-    Object.defineProperty(accessor, "plannerProvenance", {
+    Object.defineProperty(accessor, 'plannerProvenance', {
       enumerable: true,
       get: () => {
-        throw new Error("credential-sentinel");
+        throw new Error('credential-sentinel');
       },
     });
     expect(buildAutomationPlanningReceiptFromLocalPlan(accessor)).toBeNull();
 
     const hostile = Object.create(null) as Record<string, unknown>;
     for (const [key, value] of Object.entries(provenance)) hostile[key] = value;
-    Object.defineProperty(hostile, "rawProviderOutput", {
+    Object.defineProperty(hostile, 'rawProviderOutput', {
       configurable: true,
       enumerable: false,
-      value: "goal-and-credential-sentinel",
+      value: 'goal-and-credential-sentinel',
     });
     expect(buildAutomationPlanningReceiptFromLocalPlan(hostile)).toBeNull();
 
     const symbolInput = {
       ...provenance,
-      [Symbol("provider-id")]: "provider-id-sentinel",
+      [Symbol('provider-id')]: 'provider-id-sentinel',
     };
     expect(buildAutomationPlanningReceiptFromLocalPlan(symbolInput)).toBeNull();
     expect(
       buildAutomationPlanningReceiptFromLocalPlan({
         plannerProvenance: provenance,
-        toJSON: () => ({ goal: "never read" }),
+        toJSON: () => ({ goal: 'never read' }),
       }),
     ).toBeNull();
     const proxy = new Proxy(provenance, {
       getPrototypeOf: () => {
-        throw new Error("provider-id-sentinel");
+        throw new Error('provider-id-sentinel');
       },
     });
     expect(buildAutomationPlanningReceiptFromLocalPlan(proxy)).toBeNull();
@@ -356,26 +356,26 @@ describe("planning receipt export", () => {
       buildAutomationPlanningReceiptFromLocalPlan(provenance)!,
     )!;
     for (const forbidden of [
-      "goal-and-credential-sentinel",
-      "provider-id-sentinel",
-      "rawProviderOutput",
-      "planFingerprint",
-      "plannedAt",
+      'goal-and-credential-sentinel',
+      'provider-id-sentinel',
+      'rawProviderOutput',
+      'planFingerprint',
+      'plannedAt',
     ])
       expect(serialized).not.toContain(forbidden);
   });
 
-  it("does not consult polluted Object.prototype serialization hooks and keeps intent in receipt identity", () => {
+  it('does not consult polluted Object.prototype serialization hooks and keeps intent in receipt identity', () => {
     const source = { plan: plan() };
     const receipt = buildAutomationPlanningReceipt(source)!;
     const identity = automationPlanningReceiptIdentity(source)!;
     const original = Object.getOwnPropertyDescriptor(
       Object.prototype,
-      "toJSON",
+      'toJSON',
     );
-    Object.defineProperty(Object.prototype, "toJSON", {
+    Object.defineProperty(Object.prototype, 'toJSON', {
       configurable: true,
-      value: () => ({ goal: "polluted-goal", endpoint: "polluted-endpoint" }),
+      value: () => ({ goal: 'polluted-goal', endpoint: 'polluted-endpoint' }),
     });
     try {
       expect(serializeAutomationPlanningReceipt(receipt)).toBe(
@@ -385,32 +385,32 @@ describe("planning receipt export", () => {
       );
       expect(automationPlanningReceiptIdentity(source)).toBe(identity);
     } finally {
-      if (original) Object.defineProperty(Object.prototype, "toJSON", original);
+      if (original) Object.defineProperty(Object.prototype, 'toJSON', original);
       else delete (Object.prototype as { toJSON?: unknown }).toJSON;
     }
-    const differentIntent = { plan: plan({ intentMode: "teach-by-example" }) };
+    const differentIntent = { plan: plan({ intentMode: 'teach-by-example' }) };
     expect(automationPlanningReceiptIdentity(differentIntent)).not.toBe(
       identity,
     );
     expect(
       buildAutomationPlanningReceipt({
-        plan: plan({ providerLabel: "https://provider.example/path" }),
+        plan: plan({ providerLabel: 'https://provider.example/path' }),
       }),
     ).toBeNull();
     expect(
-      buildAutomationPlanningReceipt({ plan: plan({ intentMode: "unknown" }) }),
+      buildAutomationPlanningReceipt({ plan: plan({ intentMode: 'unknown' }) }),
     ).toBeNull();
   });
 
-  it("keeps direct receipt bytes stable when Object.prototype is poisoned", () => {
+  it('keeps direct receipt bytes stable when Object.prototype is poisoned', () => {
     const provenance = plan().plannerProvenance!;
     const original = Object.getOwnPropertyDescriptor(
       Object.prototype,
-      "toJSON",
+      'toJSON',
     );
-    Object.defineProperty(Object.prototype, "toJSON", {
+    Object.defineProperty(Object.prototype, 'toJSON', {
       configurable: true,
-      value: () => ({ goal: "polluted-goal" }),
+      value: () => ({ goal: 'polluted-goal' }),
     });
     try {
       expect(
@@ -423,18 +423,18 @@ describe("planning receipt export", () => {
         ),
       );
     } finally {
-      if (original) Object.defineProperty(Object.prototype, "toJSON", original);
+      if (original) Object.defineProperty(Object.prototype, 'toJSON', original);
       else delete (Object.prototype as { toJSON?: unknown }).toJSON;
     }
   });
 
-  it("requires ordinary enumerable, writable, configurable data properties at every direct boundary", () => {
+  it('requires ordinary enumerable, writable, configurable data properties at every direct boundary', () => {
     const provenance = plan().plannerProvenance!;
     const nonEnumerable = { ...provenance };
-    Object.defineProperty(nonEnumerable, "kind", {
+    Object.defineProperty(nonEnumerable, 'kind', {
       configurable: true,
       enumerable: false,
-      value: "ai-treatment-plan-v1",
+      value: 'ai-treatment-plan-v1',
       writable: true,
     });
     expect(
@@ -445,7 +445,7 @@ describe("planning receipt export", () => {
       ...provenance,
       planningActivity: { ...provenance.planningActivity! },
     };
-    Object.defineProperty(nonWritableActivity.planningActivity, "maxRounds", {
+    Object.defineProperty(nonWritableActivity.planningActivity, 'maxRounds', {
       configurable: true,
       enumerable: true,
       value: 2,
@@ -456,7 +456,7 @@ describe("planning receipt export", () => {
     ).toBeNull();
 
     const nonConfigurableWrapper = { plannerProvenance: provenance };
-    Object.defineProperty(nonConfigurableWrapper, "plannerProvenance", {
+    Object.defineProperty(nonConfigurableWrapper, 'plannerProvenance', {
       configurable: false,
       enumerable: true,
       value: provenance,
@@ -472,21 +472,21 @@ describe("planning receipt export", () => {
     const parsed = JSON.parse(serialized) as {
       semantics: { notRecordedOrRetained: string[] };
     };
-    Object.defineProperty(parsed.semantics.notRecordedOrRetained, "0", {
+    Object.defineProperty(parsed.semantics.notRecordedOrRetained, '0', {
       configurable: true,
       enumerable: true,
-      value: "raw-provider-output",
+      value: 'raw-provider-output',
       writable: false,
     });
     expect(serializeAutomationPlanningReceipt(parsed as never)).toBeNull();
   });
 
-  it("uses one generic filename with no job or project identity", () => {
+  it('uses one generic filename with no job or project identity', () => {
     expect(automationPlanningReceiptFilename()).toBe(
       AUTOMATION_PLANNING_RECEIPT_FILENAME,
     );
     expect(AUTOMATION_PLANNING_RECEIPT_FILENAME).toBe(
-      "gimpshop-planning-receipt.json",
+      'gimpshop-planning-receipt.json',
     );
   });
 });

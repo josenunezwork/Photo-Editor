@@ -1,4 +1,4 @@
-import type { AgentProcedureReceiptV3 } from "./agentProcedureExecutionContractV3";
+import type { AgentProcedureReceiptV3 } from './agentProcedureExecutionContractV3';
 
 /**
  * The only V3 terminal-completion data a caller may retain for local outcome
@@ -6,10 +6,10 @@ import type { AgentProcedureReceiptV3 } from "./agentProcedureExecutionContractV
  * authority, preview, document, or parameter values.
  */
 export type AgentProcedureTerminalOutcomeProofV3 = Readonly<{
-  readonly version: "agent-procedure-terminal-outcome-proof-v3";
-  readonly completion: "complete";
-  readonly settlement: "proven";
-  readonly humanReview: "accepted";
+  readonly version: 'agent-procedure-terminal-outcome-proof-v3';
+  readonly completion: 'complete';
+  readonly settlement: 'proven';
+  readonly humanReview: 'accepted';
   readonly operationClassCounts: Readonly<{
     readonly inspection: number;
     readonly branch: number;
@@ -17,8 +17,8 @@ export type AgentProcedureTerminalOutcomeProofV3 = Readonly<{
     readonly assertion: number;
   }>;
   readonly closedActionClassCounts: Readonly<{
-    readonly "set-layer-opacity": number;
-    readonly "set-layer-visibility": number;
+    readonly 'set-layer-opacity': number;
+    readonly 'set-layer-visibility': number;
   }>;
   readonly assertionOutcomeCounts: Readonly<{
     readonly passed: number;
@@ -27,8 +27,8 @@ export type AgentProcedureTerminalOutcomeProofV3 = Readonly<{
 }>;
 
 export type AgentProcedureTerminalActionClassV3 =
-  | "set-layer-opacity"
-  | "set-layer-visibility";
+  | 'set-layer-opacity'
+  | 'set-layer-visibility';
 
 /**
  * Creates a fixed-shape, parameter-free outcome summary. The caller must
@@ -50,29 +50,29 @@ export function createAgentProcedureTerminalOutcomeProofV3(
     assertion: 0,
   };
   const closedActionClassCounts = {
-    "set-layer-opacity": 0,
-    "set-layer-visibility": 0,
+    'set-layer-opacity': 0,
+    'set-layer-visibility': 0,
   };
   const assertionOutcomeCounts = { passed: 0, failed: 0 };
   let mutationIndex = 0;
   for (let index = 0; index < receipts.length; index += 1) {
     const receipt = receipts[index]!;
     operationClassCounts[receipt.kind] += 1;
-    if (receipt.kind === "mutation") {
+    if (receipt.kind === 'mutation') {
       const actionClass = mutationActionClasses[mutationIndex];
       if (!actionClass) return null;
       closedActionClassCounts[actionClass] += 1;
       mutationIndex += 1;
-    } else if (receipt.kind === "assertion") {
+    } else if (receipt.kind === 'assertion') {
       assertionOutcomeCounts[receipt.outcome] += 1;
     }
   }
   if (mutationIndex !== mutationActionClasses.length) return null;
   return Object.freeze({
-    version: "agent-procedure-terminal-outcome-proof-v3",
-    completion: "complete",
-    settlement: "proven",
-    humanReview: "accepted",
+    version: 'agent-procedure-terminal-outcome-proof-v3',
+    completion: 'complete',
+    settlement: 'proven',
+    humanReview: 'accepted',
     operationClassCounts: Object.freeze(operationClassCounts),
     closedActionClassCounts: Object.freeze(closedActionClassCounts),
     assertionOutcomeCounts: Object.freeze(assertionOutcomeCounts),

@@ -5,11 +5,11 @@ import {
   type AgentRunBurndownAxisV1,
   type AgentRunBurndownKind,
   type AgentRunBurndownPressure,
-} from "@/lib/automation/agent/agentRunBurndown";
-import type { AgentRunBudgetV1 } from "@/lib/automation/agent/agentRunProtocol";
-import type { AgentRunTelemetryLiveViewV1 } from "@/lib/automation/agent/agentRunTelemetry";
-import { usePrefersReducedMotion } from "@/ui/hooks/usePrefersReducedMotion";
-import { ElapsedMeter } from "./ElapsedMeter";
+} from '@/lib/automation/agent/agentRunBurndown';
+import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { ElapsedMeter } from './ElapsedMeter';
 
 /**
  * Track geometry, in the bar's own viewBox units. Integer-scaled per axis.
@@ -27,8 +27,8 @@ const BAR_RADIUS = 2.5;
  * Authority second because it is the one a person has to think about.
  */
 const KIND_ORDER: readonly AgentRunBurndownKind[] = Object.freeze([
-  "cost",
-  "authority",
+  'cost',
+  'authority',
 ]);
 
 /**
@@ -40,22 +40,22 @@ const KIND_ORDER: readonly AgentRunBurndownKind[] = Object.freeze([
 const PRESSURE_TEXT_CLASS: Readonly<
   Record<AgentRunBurndownPressure, string>
 > = Object.freeze({
-  ample: "text-muted",
-  tightening: "text-secondary",
+  ample: 'text-muted',
+  tightening: 'text-secondary',
   // The hue is spent on the meter fill below (`fill-danger`, judged at the
   // 3:1 non-text floor). --danger measures 4.00/3.59/3.28 on panel/raised/hover
   // and cannot carry the label, which is spelled out in words regardless.
-  critical: "text-primary",
-  exhausted: "text-primary",
+  critical: 'text-primary',
+  exhausted: 'text-primary',
 });
 
 const PRESSURE_FILL_CLASS: Readonly<
   Record<AgentRunBurndownPressure, string>
 > = Object.freeze({
-  ample: "fill-accent-muted",
-  tightening: "fill-accent",
-  critical: "fill-danger",
-  exhausted: "fill-danger",
+  ample: 'fill-accent-muted',
+  tightening: 'fill-accent',
+  critical: 'fill-danger',
+  exhausted: 'fill-danger',
 });
 
 /** Integer bar length for one axis; identical fractions give identical bars. */
@@ -80,9 +80,9 @@ function BudgetAxisMeter({
   const filled = burndownBarWidth(axis.fractionBp);
   return (
     <div className="min-w-0">
-      <span className={"block " + PRESSURE_TEXT_CLASS[axis.pressure]}>
+      <span className={'block ' + PRESSURE_TEXT_CLASS[axis.pressure]}>
         {axis.label} {axis.used}/{axis.cap}
-        {axis.pressure === "ample" ? null : ` ${axis.pressureLabel}`}
+        {axis.pressure === 'ample' ? null : ` ${axis.pressureLabel}`}
       </span>
       <span
         aria-label={`${axis.label} budget`}
@@ -113,7 +113,7 @@ function BudgetAxisMeter({
             <rect
               className={
                 PRESSURE_FILL_CLASS[axis.pressure] +
-                (reducedMotion ? "" : " transition-[width] duration-200 ease-pro")
+                (reducedMotion ? '' : ' transition-[width] duration-200 ease-pro')
               }
               data-agent-burndown-fill={axis.id}
               height={BAR_HEIGHT}

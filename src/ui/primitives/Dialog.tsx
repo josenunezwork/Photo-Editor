@@ -1,18 +1,18 @@
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 
-import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
 
-import { dialogCloseMeta } from "@/lib/dialogMeta";
+import { dialogCloseMeta } from '@/lib/dialogMeta';
 
 import {
   DIALOG_BODY_CLASS,
   DIALOG_HEADER_CLASS,
   DIALOG_TITLE_CLASS,
   dialogSurfaceClass,
-} from "./dialogLayout";
-import { IconButton } from "./IconButton";
-import { Tooltip } from "./Tooltip";
+} from './dialogLayout';
+import { IconButton } from './IconButton';
+import { Tooltip } from './Tooltip';
 
 interface DialogProps {
   children: ReactNode;
@@ -23,7 +23,7 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void;
   open: boolean;
   overlayClassName?: string;
-  role?: "alertdialog" | "dialog";
+  role?: 'alertdialog' | 'dialog';
   showCloseButton?: boolean;
   /** Extra utilities appended to the surface (rarely needed). */
   surfaceClassName?: string;
@@ -37,7 +37,7 @@ interface DialogProps {
 /** Shared guard for every close gesture Radix exposes on a dialog surface. */
 export function preventDialogDismissal(
   dismissable: boolean,
-  event: Pick<{ preventDefault: () => void }, "preventDefault">,
+  event: Pick<{ preventDefault: () => void }, 'preventDefault'>,
 ): void {
   if (!dismissable) {
     event.preventDefault();
@@ -53,7 +53,7 @@ export function Dialog({
   onOpenChange,
   open,
   overlayClassName,
-  role = "dialog",
+  role = 'dialog',
   showCloseButton = true,
   surfaceClassName,
   surfaceStyle,
@@ -67,18 +67,18 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay
           className={
-            "fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out " +
-            (overlayClassName ?? "")
+            'fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out ' +
+            (overlayClassName ?? '')
           }
         />
         <DialogPrimitive.Content
-          {...(description ? {} : { "aria-describedby": undefined })}
+          {...(description ? {} : { 'aria-describedby': undefined })}
           className={
             dialogSurfaceClass({
               className: surfaceClassName,
               widthClass: surfaceWidthClass,
             }) +
-            " data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+            ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'
           }
           data-gimpshop-focus-layer="true"
           onInteractOutside={(event) => {
@@ -117,7 +117,7 @@ export function Dialog({
             {description ? (
               <DialogPrimitive.Description
                 className={
-                  descriptionClassName ?? "text-[12px] leading-5 text-secondary"
+                  descriptionClassName ?? 'text-[12px] leading-5 text-secondary'
                 }
               >
                 {description}

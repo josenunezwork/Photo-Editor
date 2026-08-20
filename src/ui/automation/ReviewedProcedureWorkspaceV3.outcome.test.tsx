@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
-import { useEffect, type ReactNode } from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { useEffect, type ReactNode } from 'react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { admitAgentProcedureWorkspacePolicyV3 } from "@/lib/automation/procedure/agentProcedureWorkspacePolicyV3";
-import { createBlankDocument } from "@/model/Document";
-import { useEditorStore } from "@/state/editorStore";
+import { admitAgentProcedureWorkspacePolicyV3 } from '@/lib/automation/procedure/agentProcedureWorkspacePolicyV3';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   type CanvasActions,
   useCanvasActionsRegistry,
-} from "@/ui/canvas/CanvasActionsContext";
+} from '@/ui/canvas/CanvasActionsContext';
 
-import { ReviewedProcedureWorkspaceV3 } from "./ReviewedProcedureWorkspaceV3";
+import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';
 
-vi.mock("@/lib/automation/recipe/executionGate", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/automation/recipe/executionGate")>();
+vi.mock('@/lib/automation/recipe/executionGate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/automation/recipe/executionGate')>();
   return {
     ...actual,
     automationExecutionGate: new actual.AutomationExecutionGate({
@@ -35,24 +35,24 @@ function ActionsRegistrar({ actions, children }: { actions: CanvasActions; child
 }
 
 const procedure = {
-  version: "agent-procedure-v3",
-  title: "Terminal local adjustment",
-  policy: { review: "after-every-mutation", assertionFailure: "stop-for-review" },
-  roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+  version: 'agent-procedure-v3',
+  title: 'Terminal local adjustment',
+  policy: { review: 'after-every-mutation', assertionFailure: 'stop-for-review' },
+  roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
   targetSets: [],
   body: [{
-    kind: "call",
-    id: "dim-subject",
-    title: "Dim subject",
-    tool: "gimpshop.set_layer_properties",
-    target: { kind: "role", role: "subject" },
+    kind: 'call',
+    id: 'dim-subject',
+    title: 'Dim subject',
+    tool: 'gimpshop.set_layer_properties',
+    target: { kind: 'role', role: 'subject' },
     args: { opacityBps: 5000 },
   }],
 } as const;
 
 async function admitted() {
   const value = await admitAgentProcedureWorkspacePolicyV3(procedure);
-  if (value.status !== "admitted") throw new Error(`Expected admission, got ${value.code}`);
+  if (value.status !== 'admitted') throw new Error(`Expected admission, got ${value.code}`);
   return value;
 }
 
@@ -65,7 +65,7 @@ async function admitted() {
  * control to be actionable before every click on a busy-gated button.
  */
 async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const button = await screen.findByRole("button", { name });
+  const button = await screen.findByRole('button', { name });
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
   await user.click(button);
 }
@@ -73,8 +73,8 @@ async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, name: 
 async function mountReady(options: { readonly snapshot?: ReturnType<typeof vi.fn>; readonly onTerminalOutcomeProof?: ReturnType<typeof vi.fn> } = {}) {
   const admission = await admitted();
   const snapshot = options.snapshot ?? vi.fn(async () => ({
-    blob: new Blob(["exact local preview"], { type: "image/png" }),
-    dataUrl: "data:image/png;base64,abc",
+    blob: new Blob(['exact local preview'], { type: 'image/png' }),
+    dataUrl: 'data:image/png;base64,abc',
     width: 32,
     height: 24,
   }));
@@ -97,14 +97,14 @@ async function mountReady(options: { readonly snapshot?: ReturnType<typeof vi.fn
     </CanvasActionsProvider>,
   );
   const user = userEvent.setup();
-  const document = createBlankDocument(32, 24, "Terminal proof test");
+  const document = createBlankDocument(32, 24, 'Terminal proof test');
   useEditorStore.setState({ document, dirty: false });
-  const select = await screen.findByLabelText("Bind Subject");
+  const select = await screen.findByLabelText('Bind Subject');
   await user.selectOptions(select, (select as HTMLSelectElement).options[1]!.value);
-  await user.click(screen.getByRole("button", { name: "Bind Roles" }));
+  await user.click(screen.getByRole('button', { name: 'Bind Roles' }));
   await screen.findByText(/Roles bound to exact local layers/i);
-  await clickWhenEnabled(user, "Prepare Exact Preview");
-  await screen.findByRole("img", { name: "Exact local procedure preview" });
+  await clickWhenEnabled(user, 'Prepare Exact Preview');
+  await screen.findByRole('img', { name: 'Exact local procedure preview' });
   return { ...mounted, user, snapshot, acquireExecutionLease };
 }
 
@@ -113,70 +113,70 @@ afterEach(() => {
   useEditorStore.setState({ document: null, dirty: false });
 });
 
-describe("Reviewed Procedure V3 terminal outcome proof", () => {
-  it("emits the fixed parameter-free proof exactly once after final human acceptance", async () => {
+describe('Reviewed Procedure V3 terminal outcome proof', () => {
+  it('emits the fixed parameter-free proof exactly once after final human acceptance', async () => {
     const onTerminalOutcomeProof = vi.fn();
     const { user } = await mountReady({ onTerminalOutcomeProof });
 
-    await clickWhenEnabled(user, "Run Until Next Review");
-    await clickWhenEnabled(user, "Accept Final Result");
+    await clickWhenEnabled(user, 'Run Until Next Review');
+    await clickWhenEnabled(user, 'Accept Final Result');
 
     await waitFor(() => expect(onTerminalOutcomeProof).toHaveBeenCalledTimes(1));
     expect(onTerminalOutcomeProof).toHaveBeenCalledWith({
-      version: "agent-procedure-terminal-outcome-proof-v3",
-      completion: "complete",
-      settlement: "proven",
-      humanReview: "accepted",
+      version: 'agent-procedure-terminal-outcome-proof-v3',
+      completion: 'complete',
+      settlement: 'proven',
+      humanReview: 'accepted',
       operationClassCounts: { inspection: 0, branch: 0, mutation: 1, assertion: 0 },
-      closedActionClassCounts: { "set-layer-opacity": 1, "set-layer-visibility": 0 },
+      closedActionClassCounts: { 'set-layer-opacity': 1, 'set-layer-visibility': 0 },
       assertionOutcomeCounts: { passed: 0, failed: 0 },
     });
-    expect((screen.getByRole("button", { name: "Keep Result & Continue" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Keep Result & Continue' }) as HTMLButtonElement).disabled).toBe(true);
     expect(JSON.stringify(onTerminalOutcomeProof.mock.calls[0]![0])).not.toMatch(
       /Terminal local adjustment|subject|dim-subject|data:image|digest|revision/i,
     );
   });
 
-  it("withholds the proof when the user clears instead of accepting the final result", async () => {
+  it('withholds the proof when the user clears instead of accepting the final result', async () => {
     const onTerminalOutcomeProof = vi.fn();
     const { user } = await mountReady({ onTerminalOutcomeProof });
 
-    await clickWhenEnabled(user, "Run Until Next Review");
-    await screen.findByRole("button", { name: "Accept Final Result" });
-    await user.click(screen.getByRole("button", { name: "Clear Procedure" }));
+    await clickWhenEnabled(user, 'Run Until Next Review');
+    await screen.findByRole('button', { name: 'Accept Final Result' });
+    await user.click(screen.getByRole('button', { name: 'Clear Procedure' }));
 
     expect(onTerminalOutcomeProof).not.toHaveBeenCalled();
   });
 
-  it("withholds the proof when the final accepted document becomes stale", async () => {
+  it('withholds the proof when the final accepted document becomes stale', async () => {
     const onTerminalOutcomeProof = vi.fn();
     const { user } = await mountReady({ onTerminalOutcomeProof });
 
-    await clickWhenEnabled(user, "Run Until Next Review");
-    await screen.findByRole("button", { name: "Accept Final Result" });
-    useEditorStore.setState({ document: createBlankDocument(32, 24, "Replacement") });
+    await clickWhenEnabled(user, 'Run Until Next Review');
+    await screen.findByRole('button', { name: 'Accept Final Result' });
+    useEditorStore.setState({ document: createBlankDocument(32, 24, 'Replacement') });
 
     await waitFor(() => expect(
-      screen.getByLabelText("Reviewed Procedure").getAttribute("data-agent-procedure-v3-status"),
-    ).toBe("binding"));
+      screen.getByLabelText('Reviewed Procedure').getAttribute('data-agent-procedure-v3-status'),
+    ).toBe('binding'));
     expect(onTerminalOutcomeProof).not.toHaveBeenCalled();
   });
 
-  it("withholds the proof when the exact final preview cannot be captured", async () => {
+  it('withholds the proof when the exact final preview cannot be captured', async () => {
     const onTerminalOutcomeProof = vi.fn();
     const snapshot = vi.fn()
       .mockResolvedValueOnce({
-        blob: new Blob(["activation"], { type: "image/png" }),
-        dataUrl: "data:image/png;base64,activation",
+        blob: new Blob(['activation'], { type: 'image/png' }),
+        dataUrl: 'data:image/png;base64,activation',
         width: 32,
         height: 24,
       })
       .mockResolvedValue(null);
     const { user } = await mountReady({ onTerminalOutcomeProof, snapshot });
 
-    await clickWhenEnabled(user, "Run Until Next Review");
+    await clickWhenEnabled(user, 'Run Until Next Review');
     await waitFor(() => expect(snapshot).toHaveBeenCalledTimes(2));
-    expect((screen.getByRole("button", { name: "Accept Final Result" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Accept Final Result' }) as HTMLButtonElement).disabled).toBe(true);
     expect(onTerminalOutcomeProof).not.toHaveBeenCalled();
   });
 });

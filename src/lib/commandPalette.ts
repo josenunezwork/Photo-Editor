@@ -1,11 +1,9 @@
 import type { ExperienceMode } from '@/lib/experienceMode';
 import {
-  commandPaletteLauncherMeta,
   fuzzyMatch,
   type FuzzyMatch,
   type MatchRange,
   type PaletteCommand,
-  type PaletteLauncherMeta,
 } from '@/lib/commandPaletteCore';
 
 export {

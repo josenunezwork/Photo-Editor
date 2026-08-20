@@ -19,11 +19,10 @@ import {
 } from './agentImageInspection';
 import { parseAgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentManageEffectV1 } from './agentEffect';
-import { AUTOMATION_CORE_BUDGETS } from '../core/index';
 import { parseAgentLayerTransformV1 } from './agentLayerTransform';
 import { parseAgentManageLayerStackV1 } from './agentLayerStack';
 import { parseAgentManageLayerMaskV1 } from './agentLayerMask';
-import { AGENT_RASTER_TRANSFORM_TOOL_V1, parseAgentRasterTransformV1 } from './agentRasterTransform';
+import { parseAgentRasterTransformV1 } from './agentRasterTransform';
 import {
   parseAgentAddTextLayerV1,
   parseAgentApplyPortableLookV1,
@@ -86,13 +85,10 @@ import {
   appendArrayItem,
   arrayIsArray,
   canonicalStableJson,
-  defineOwn,
   encoder,
   objectKeys,
-  objectPrototypeOf,
   own,
   ownDescriptor,
-  ownDescriptors,
   ownRecord,
   ownSymbols,
 } from './agentProtocolJson';
@@ -288,12 +284,6 @@ export const AGENT_RUN_STATUS_CODE_PATTERN = CODE;
 const JOURNAL_SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action', 'repair-attempt-reverted'] as const;
 export type AgentJournalSummaryCodeV1 = typeof JOURNAL_SUMMARY_CODES[number];
 const JOURNAL_ERROR_CODES = ['invalid-observation', 'budget-exhausted', 'validation-failed', 'execution-failed', 'capability-gap'] as const;
-function detachedKeyCopy(source: readonly string[]): string[] {
-  const output: string[] = [];
-  for (let index = 0; index < source.length; index += 1) appendArrayItem(output, source[index]!);
-  return output;
-}
-
 function containsString(values: readonly string[], needle: string): boolean {
   for (let index = 0; index < values.length; index += 1) if (values[index] === needle) return true;
   return false;

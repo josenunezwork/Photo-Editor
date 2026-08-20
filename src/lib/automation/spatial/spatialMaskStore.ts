@@ -501,7 +501,6 @@ export class SpatialMaskStore {
         SPATIAL_MASK_DB_VERSION,
       );
       let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
       const finish = (): void => {
         settled = true;
         if (timeout !== undefined) clearTimeout(timeout);
@@ -530,7 +529,7 @@ export class SpatialMaskStore {
         finish();
         reject(new Error('Spatial-mask database upgrade is blocked by another connection.'));
       };
-      timeout = setTimeout(() => {
+      const timeout: ReturnType<typeof setTimeout> = setTimeout(() => {
         if (settled) return;
         finish();
         reject(new Error('Timed out opening the spatial-mask database.'));

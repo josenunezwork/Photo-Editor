@@ -1,28 +1,28 @@
 import {
   AgentCompanionFailureError,
   isAgentCompanionFailureError,
-} from "@/lib/automation/provider/agentCompanion";
-import type { AgentOperatorFeedbackPolicyCodeV1 } from "@/lib/automation/agent/agentExecutionPolicy";
-import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
+} from '@/lib/automation/provider/agentCompanion';
+import type { AgentOperatorFeedbackPolicyCodeV1 } from '@/lib/automation/agent/agentExecutionPolicy';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 import type {
   AgentProposalV1,
   AgentTurnStreamStageV1,
-} from "@/lib/automation/agent/agentRunProtocol";
+} from '@/lib/automation/agent/agentRunProtocol';
 import type {
   ProposalPreviewOutcomeV1,
   ProposalStrengthVariantPreviewOutcomeV1,
-} from "@/app/proposalPreviewCoordinator";
-import { AUTOMATION_PHOTO_ACTIONS } from "@/lib/automation/recipe/recipes";
+} from '@/app/proposalPreviewCoordinator';
+import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
 
-import type { TimelineEntry } from "./types";
+import type { TimelineEntry } from './types';
 
 /** Closed local copy for the ADR 0009 stream stages; never model text. */
 export const STREAM_STAGE_COPY: Readonly<Record<AgentTurnStreamStageV1, string>> =
   Object.freeze({
-    preparing: "Preparing one bounded turn for Gemini…",
-    "request-sent": "Request sent to Gemini…",
-    "provider-response": "Receiving Gemini's response…",
-    validating: "Validating the proposal on this device…",
+    preparing: 'Preparing one bounded turn for Gemini…',
+    'request-sent': 'Request sent to Gemini…',
+    'provider-response': "Receiving Gemini's response…",
+    validating: 'Validating the proposal on this device…',
   });
 
 /** Enum-driven local copy for the closed operator-feedback policy codes. */
@@ -30,12 +30,12 @@ export const OPERATOR_FEEDBACK_COPY: Readonly<
   Record<AgentOperatorFeedbackPolicyCodeV1, string>
 > = Object.freeze({
   allowed_operator_feedback:
-    "Feedback accepted. It goes to Gemini as the next turn of this run.",
+    'Feedback accepted. It goes to Gemini as the next turn of this run.',
   feedback_consent_required:
-    "Your feedback has not been sent. Typed words leave this device, so they need the segment consent that names typed feedback. Approve that consent first.",
-  feedback_invalid: "Feedback must be plain text of 1–500 characters.",
+    'Your feedback has not been sent. Typed words leave this device, so they need the segment consent that names typed feedback. Approve that consent first.',
+  feedback_invalid: 'Feedback must be plain text of 1–500 characters.',
   feedback_turn_budget_exhausted:
-    "This run has no turns left, so feedback cannot be sent. Start a new run to keep going.",
+    'This run has no turns left, so feedback cannot be sent. Start a new run to keep going.',
 });
 
 /**
@@ -44,15 +44,15 @@ export const OPERATOR_FEEDBACK_COPY: Readonly<
  * record exhaustive, so no lookup needs a fallback.
  */
 export type ProposalPreviewCopyCodeV1 =
-  | Exclude<ProposalPreviewOutcomeV1["code"], "previewed">
+  | Exclude<ProposalPreviewOutcomeV1['code'], 'previewed'>
   | Exclude<
-      ProposalStrengthVariantPreviewOutcomeV1["code"],
-      "strength-variants-previewed"
+      ProposalStrengthVariantPreviewOutcomeV1['code'],
+      'strength-variants-previewed'
     >
-  | "comparison-expired"
-  | "variant-selected"
-  | "variant-selected-plan"
-  | "proposed-variant-kept";
+  | 'comparison-expired'
+  | 'variant-selected'
+  | 'variant-selected-plan'
+  | 'proposed-variant-kept';
 
 /**
  * Enum-driven local copy for the closed proposal-preview outcome codes. A
@@ -61,269 +61,269 @@ export type ProposalPreviewCopyCodeV1 =
 export const PROPOSAL_PREVIEW_COPY: Readonly<
   Record<ProposalPreviewCopyCodeV1, string>
 > = Object.freeze({
-  "family-not-previewable":
-    "This kind of change cannot be previewed on this device. Review its exact values before approving.",
-  "unknown-family":
-    "This kind of change cannot be previewed on this device. Review its exact values before approving.",
-  "invalid-proposal":
-    "This proposal is no longer valid, so it was not previewed. Nothing changed; prepare a new exact preview to continue.",
-  "document-missing": "Open the document again before previewing.",
-  "branch-unavailable":
-    "The preview needs a throwaway copy of the document and could not make one. Nothing changed.",
-  "witness-unavailable":
-    "The preview could not set up the check that proves it put the document back, so it did not run. Nothing changed.",
-  "proposal-not-applicable":
-    "This proposal does not apply to the document as it is now, so there was nothing to preview.",
-  "capture-unavailable":
-    "The preview image could not be captured for this document. Nothing changed.",
-  "document-changed":
-    "The document changed while the preview was being prepared. Nothing changed; render a fresh preview from the current document.",
-  "restore-mismatch":
-    "The preview was rolled back, but the editor could not prove the document is exactly as it was. Open History and check the last few steps before you continue.",
-  cancelled: "Preview cancelled. Nothing changed.",
-  "no-scalable-delta":
-    "This edit has no adjustable strength. Review its proposed values below.",
-  "variant-preview-unavailable":
-    "Exact options are not available for this proposal right now. You can still approve it at its proposed values.",
-  "comparison-expired":
-    "This comparison expired because its exact document or option set is no longer current. Nothing was staged; render fresh options to continue.",
-  "variant-selected":
-    "Staged a different option. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.",
-  "variant-selected-plan":
-    "Staged a different option. Nothing was applied. If you approve these values, the reviewed plan will end and ordinary one-at-a-time limits will apply.",
-  "proposed-variant-kept":
-    "Kept the proposal’s exact values. Nothing was applied and no budget was used — approve when you are ready.",
+  'family-not-previewable':
+    'This kind of change cannot be previewed on this device. Review its exact values before approving.',
+  'unknown-family':
+    'This kind of change cannot be previewed on this device. Review its exact values before approving.',
+  'invalid-proposal':
+    'This proposal is no longer valid, so it was not previewed. Nothing changed; prepare a new exact preview to continue.',
+  'document-missing': 'Open the document again before previewing.',
+  'branch-unavailable':
+    'The preview needs a throwaway copy of the document and could not make one. Nothing changed.',
+  'witness-unavailable':
+    'The preview could not set up the check that proves it put the document back, so it did not run. Nothing changed.',
+  'proposal-not-applicable':
+    'This proposal does not apply to the document as it is now, so there was nothing to preview.',
+  'capture-unavailable':
+    'The preview image could not be captured for this document. Nothing changed.',
+  'document-changed':
+    'The document changed while the preview was being prepared. Nothing changed; render a fresh preview from the current document.',
+  'restore-mismatch':
+    'The preview was rolled back, but the editor could not prove the document is exactly as it was. Open History and check the last few steps before you continue.',
+  cancelled: 'Preview cancelled. Nothing changed.',
+  'no-scalable-delta':
+    'This edit has no adjustable strength. Review its proposed values below.',
+  'variant-preview-unavailable':
+    'Exact options are not available for this proposal right now. You can still approve it at its proposed values.',
+  'comparison-expired':
+    'This comparison expired because its exact document or option set is no longer current. Nothing was staged; render fresh options to continue.',
+  'variant-selected':
+    'Staged a different option. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.',
+  'variant-selected-plan':
+    'Staged a different option. Nothing was applied. If you approve these values, the reviewed plan will end and ordinary one-at-a-time limits will apply.',
+  'proposed-variant-kept':
+    'Kept the proposal’s exact values. Nothing was applied and no budget was used — approve when you are ready.',
 });
 
 export const ACTION_LABELS = new Map(
   AUTOMATION_PHOTO_ACTIONS.map((action) => [action.id, action.label]),
 );
 export const CAPABILITY_GAP_COPY: Readonly<Record<string, string>> = Object.freeze({
-  "unsupported-command":
-    "Agent Run has no command for that. Rephrase it as an edit it supports, or make the change yourself in the editor.",
-  "missing-observation":
-    "Agent Run needs to look at the document as it is now. Prepare a new exact preview to continue.",
-  "local-companion-unavailable":
-    "The local Gemini companion is not connected. Reconnect it, then prepare a new exact preview.",
+  'unsupported-command':
+    'Agent Run has no command for that. Rephrase it as an edit it supports, or make the change yourself in the editor.',
+  'missing-observation':
+    'Agent Run needs to look at the document as it is now. Prepare a new exact preview to continue.',
+  'local-companion-unavailable':
+    'The local Gemini companion is not connected. Reconnect it, then prepare a new exact preview.',
   adjustment_target_unavailable:
-    "This edit needs an editable layer. Select one, then prepare a new exact preview.",
+    'This edit needs an editable layer. Select one, then prepare a new exact preview.',
   transform_target_unavailable:
-    "This edit needs a layer it can transform. Select one, then prepare a new exact preview.",
+    'This edit needs a layer it can transform. Select one, then prepare a new exact preview.',
   recipe_action_target_unavailable:
-    "This edit needs a raster layer. Select one, then prepare a new exact preview.",
+    'This edit needs a raster layer. Select one, then prepare a new exact preview.',
   whole_image_scope_unavailable:
-    "This edit has to apply to the whole image, and it cannot right now. Check the document, then prepare a new exact preview.",
+    'This edit has to apply to the whole image, and it cannot right now. Check the document, then prepare a new exact preview.',
   capability_gap:
-    "This run cannot do that. Rephrase it as an edit Agent Run supports, or make the change yourself in the editor.",
+    'This run cannot do that. Rephrase it as an edit Agent Run supports, or make the change yourself in the editor.',
 });
 export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
-  "checking-companion": "Checking the local Gemini companion…",
-  "preparing-exact-preview": "Preparing exact preview…",
-  "companion-ready": "Local Gemini companion ready: Gemini 3.6 Flash.",
-  "companion-unavailable":
-    "The local Gemini companion is not running. Start it with ~/.config/ai-keys/run.zsh npm run automation:agent-companion, then check again.",
-  "companion-incompatible":
-    "The local companion is running, but not with the Gemini 3.6 Flash Agent Run profile this needs. Restart it with that profile, then check again.",
-  "source-changed-recapture-required":
-    "The run source or provider route changed, so the earlier preview and review no longer apply. Prepare a new exact preview before continuing.",
-  busy: "The local Gemini companion is busy with another turn. Wait for it to finish, then prepare a new exact preview.",
+  'checking-companion': 'Checking the local Gemini companion…',
+  'preparing-exact-preview': 'Preparing exact preview…',
+  'companion-ready': 'Local Gemini companion ready: Gemini 3.6 Flash.',
+  'companion-unavailable':
+    'The local Gemini companion is not running. Start it with ~/.config/ai-keys/run.zsh npm run automation:agent-companion, then check again.',
+  'companion-incompatible':
+    'The local companion is running, but not with the Gemini 3.6 Flash Agent Run profile this needs. Restart it with that profile, then check again.',
+  'source-changed-recapture-required':
+    'The run source or provider route changed, so the earlier preview and review no longer apply. Prepare a new exact preview before continuing.',
+  busy: 'The local Gemini companion is busy with another turn. Wait for it to finish, then prepare a new exact preview.',
   cancelled:
-    "Cancelled. Nothing was changed and no edit was started. Prepare a new exact preview if you want to try again.",
-  "invalid-request":
-    "Nothing was sent: this request did not pass its local safety check. Prepare a new exact preview and try again.",
-  "invalid-response":
+    'Cancelled. Nothing was changed and no edit was started. Prepare a new exact preview if you want to try again.',
+  'invalid-request':
+    'Nothing was sent: this request did not pass its local safety check. Prepare a new exact preview and try again.',
+  'invalid-response':
     "The document was not changed. Gemini's response could not be validated, so it was discarded. Prepare a new exact preview to try again.",
-  "invalid-plan":
-    "Gemini could not produce a valid plan, so nothing ran. Rephrase the goal and prepare a new exact preview.",
-  "provider-request-failed":
-    "The document was not changed. Gemini did not finish the request. Check the companion connection, then prepare a new exact preview.",
-  "provider-unavailable":
-    "The document was not changed. Gemini is temporarily unavailable. Wait a moment, then prepare a new exact preview.",
-  "rate-limited":
-    "The document was not changed. Gemini is rate-limited right now. Wait a little, then prepare a new exact preview.",
-  "stale-response":
+  'invalid-plan':
+    'Gemini could not produce a valid plan, so nothing ran. Rephrase the goal and prepare a new exact preview.',
+  'provider-request-failed':
+    'The document was not changed. Gemini did not finish the request. Check the companion connection, then prepare a new exact preview.',
+  'provider-unavailable':
+    'The document was not changed. Gemini is temporarily unavailable. Wait a moment, then prepare a new exact preview.',
+  'rate-limited':
+    'The document was not changed. Gemini is rate-limited right now. Wait a little, then prepare a new exact preview.',
+  'stale-response':
     "The document was not changed. Gemini's response no longer matches the preview it was sent, so it was discarded. Prepare a new exact preview.",
   timeout:
-    "The document was not changed. Gemini did not answer in time. Check the companion, then prepare a new exact preview.",
-  "document-or-canvas-unavailable":
-    "Open or create a document before preparing an Agent Run preview.",
-  "exact-preview-prepared":
-    "The exact preview is ready. Review what will be sent, then approve the next turn.",
-  "profile-changed-recapture-required":
-    "You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.",
-  "exact-preview-unavailable":
-    "Nothing was sent: the exact preview could not be prepared, so there was nothing to send. Prepare it again.",
-  "provider-turn-requested":
-    "Waiting for Gemini to propose one bounded next action…",
-  "local-read-complete":
-    "Agent Run read the current editor state. The document was not changed.",
-  "local-mutation-applied":
-    "One change was applied to the document, and it returned a valid receipt. You can undo it. Nothing has checked how it looks yet, so review the result.",
-  "renderer-unavailable-after-commit":
-    "The change was made, but the canvas stopped rendering before the result could be checked. Prepare a recovery preview to see it, or undo the change.",
-  "visual-check-required":
-    "Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.",
-  "local-region-review-required":
-    "This goal needs you to mark the regions yourself and choose how to treat them. Gemini did not select or change any area of the image.",
-  "paused-after-bounded-action":
-    "Paused after finishing the action that was already running.",
-  "pause-requested":
-    "Pausing. The action already running will finish first.",
-  "stop-requested":
-    "Stopping. Nothing new will start and any late results are thrown away, though an action already running may finish first. Anything already sent to Google cannot be taken back.",
-  "run-stopped":
-    "Agent Run stopped. Any change it already made is still there, and you can undo it.",
-  "run-cleared": "Run cleared.",
-  "partial-mutation-needs-attention":
-    "The document was changed, but the action did not return a complete receipt, so exactly what changed is not known. Look at the document before continuing. Undo may be available.",
-  "commit-state-uncertain":
-    "The document may have been changed — the action returned no complete receipt, so this is not certain. Agent Run stopped. Check the document, and undo if you need to.",
-  "rollback-integrity-failed":
-    "A pixel edit could not confirm that it undid itself. Agent Run stopped. Check the document, and undo if you need to.",
-  "raster-transform-canvas-unavailable":
-    "No pixel edit was started, because the canvas is unavailable. Restore the canvas, then prepare a new exact preview.",
-  "reentrant-mutation-needs-attention":
-    "The document changed more than once during a single action, which should not happen. Agent Run spent the rest of its edit budget and stopped so you can check the result.",
-  "pixel-action-unverified":
-    "A pixel edit could not be verified, so what is on the canvas now is uncertain. Look at the image, and reload the document if it looks wrong. Do not retry this run.",
-  "document-changed-during-action":
-    "The document changed while the action was running, so the run stopped.",
-  "local-action-failed":
-    "The action failed. No error details from the provider were kept. Prepare a new exact preview to try again.",
-  "local-inspection-unavailable":
-    "Agent Run could not read the requested image measurement on this device, so it stopped without changing anything. Check that the canvas is rendering and contains visible pixels, then prepare a new exact preview.",
-  "agent-observation-failed":
-    "Nothing was sent and nothing was changed. Agent Run could not validate what it read from the editor. Prepare a new exact preview.",
-  "request-preflight-failed":
-    "Nothing was sent and nothing was changed. The request failed its local checks before it left this device. Prepare a new exact preview.",
-  "provider-turn-failed":
-    "The turn failed before Gemini produced a proposal, so nothing was applied. Prepare a new exact preview to try again.",
-  "proposal-execution-failed":
-    "The proposal passed its checks but could not be carried out on this device. Check the document before continuing.",
-  "observation-fence-check-failed":
-    "The run stopped: it could not confirm that the document and the list of available commands are still the ones it started with.",
-  "execution-policy-check-failed":
-    "The proposal did not pass the local execution policy, so the run stopped without changing anything.",
-  "repeated-rejected-proposal":
-    "Gemini proposed the same action again, and it still could not be supported or proven. The run stopped. Rephrase the goal, or make the change yourself in the editor.",
-  "layer-edit-session-failed":
-    "The layer edit failed while it was running. Check the layer, and undo if it looks wrong.",
-  "visual-budget-exhausted":
-    "This run has used all of its visual checks. Start a new run to keep going.",
-  "mutation-budget-exhausted":
-    "This run has used all of the changes it was allowed to make. Review the result, or start a new run.",
-  "turn-budget-exhausted":
-    "This run has used all of its turns, so nothing more will start. Review the result, or prepare a new exact preview for a new run.",
-  "final-preview-prepared-locally":
-    "A final preview of the result was made on this device and was not sent to Google. Review it, and undo the change if you do not want to keep it.",
-  "local-review-project-add-failed":
-    "The document could not be added to that project, so no local region review was opened. Nothing changed.",
-  "local-review-handoff-failed":
-    "Local Region Review could not be opened. Nothing changed; try again.",
-  "local-region-review-opened":
-    "Local Region Review is open for the selected document. You mark the regions and choose the treatment — Agent Run does not.",
-  "result-undone":
-    "The change was undone. That run is closed; prepare a fresh exact preview to start another.",
-  "operator-feedback-turn":
-    "Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.",
-  "trust-policy-changed-recapture-required":
-    "You changed the review policy, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue.",
-  "milestone-review-deferred":
-    "This non-destructive change was on the approved list, so its review waits for the milestone instead of happening now. Its checkpoint and receipt were kept. Prepare a fresh preview and consent to continue.",
-  "milestone-assertion-auto-undo":
-    "A change that was waiting for milestone review did not match what it said it would do, so it was undone. The run is closed; review the document.",
+    'The document was not changed. Gemini did not answer in time. Check the companion, then prepare a new exact preview.',
+  'document-or-canvas-unavailable':
+    'Open or create a document before preparing an Agent Run preview.',
+  'exact-preview-prepared':
+    'The exact preview is ready. Review what will be sent, then approve the next turn.',
+  'profile-changed-recapture-required':
+    'You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.',
+  'exact-preview-unavailable':
+    'Nothing was sent: the exact preview could not be prepared, so there was nothing to send. Prepare it again.',
+  'provider-turn-requested':
+    'Waiting for Gemini to propose one bounded next action…',
+  'local-read-complete':
+    'Agent Run read the current editor state. The document was not changed.',
+  'local-mutation-applied':
+    'One change was applied to the document, and it returned a valid receipt. You can undo it. Nothing has checked how it looks yet, so review the result.',
+  'renderer-unavailable-after-commit':
+    'The change was made, but the canvas stopped rendering before the result could be checked. Prepare a recovery preview to see it, or undo the change.',
+  'visual-check-required':
+    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+  'local-region-review-required':
+    'This goal needs you to mark the regions yourself and choose how to treat them. Gemini did not select or change any area of the image.',
+  'paused-after-bounded-action':
+    'Paused after finishing the action that was already running.',
+  'pause-requested':
+    'Pausing. The action already running will finish first.',
+  'stop-requested':
+    'Stopping. Nothing new will start and any late results are thrown away, though an action already running may finish first. Anything already sent to Google cannot be taken back.',
+  'run-stopped':
+    'Agent Run stopped. Any change it already made is still there, and you can undo it.',
+  'run-cleared': 'Run cleared.',
+  'partial-mutation-needs-attention':
+    'The document was changed, but the action did not return a complete receipt, so exactly what changed is not known. Look at the document before continuing. Undo may be available.',
+  'commit-state-uncertain':
+    'The document may have been changed — the action returned no complete receipt, so this is not certain. Agent Run stopped. Check the document, and undo if you need to.',
+  'rollback-integrity-failed':
+    'A pixel edit could not confirm that it undid itself. Agent Run stopped. Check the document, and undo if you need to.',
+  'raster-transform-canvas-unavailable':
+    'No pixel edit was started, because the canvas is unavailable. Restore the canvas, then prepare a new exact preview.',
+  'reentrant-mutation-needs-attention':
+    'The document changed more than once during a single action, which should not happen. Agent Run spent the rest of its edit budget and stopped so you can check the result.',
+  'pixel-action-unverified':
+    'A pixel edit could not be verified, so what is on the canvas now is uncertain. Look at the image, and reload the document if it looks wrong. Do not retry this run.',
+  'document-changed-during-action':
+    'The document changed while the action was running, so the run stopped.',
+  'local-action-failed':
+    'The action failed. No error details from the provider were kept. Prepare a new exact preview to try again.',
+  'local-inspection-unavailable':
+    'Agent Run could not read the requested image measurement on this device, so it stopped without changing anything. Check that the canvas is rendering and contains visible pixels, then prepare a new exact preview.',
+  'agent-observation-failed':
+    'Nothing was sent and nothing was changed. Agent Run could not validate what it read from the editor. Prepare a new exact preview.',
+  'request-preflight-failed':
+    'Nothing was sent and nothing was changed. The request failed its local checks before it left this device. Prepare a new exact preview.',
+  'provider-turn-failed':
+    'The turn failed before Gemini produced a proposal, so nothing was applied. Prepare a new exact preview to try again.',
+  'proposal-execution-failed':
+    'The proposal passed its checks but could not be carried out on this device. Check the document before continuing.',
+  'observation-fence-check-failed':
+    'The run stopped: it could not confirm that the document and the list of available commands are still the ones it started with.',
+  'execution-policy-check-failed':
+    'The proposal did not pass the local execution policy, so the run stopped without changing anything.',
+  'repeated-rejected-proposal':
+    'Gemini proposed the same action again, and it still could not be supported or proven. The run stopped. Rephrase the goal, or make the change yourself in the editor.',
+  'layer-edit-session-failed':
+    'The layer edit failed while it was running. Check the layer, and undo if it looks wrong.',
+  'visual-budget-exhausted':
+    'This run has used all of its visual checks. Start a new run to keep going.',
+  'mutation-budget-exhausted':
+    'This run has used all of the changes it was allowed to make. Review the result, or start a new run.',
+  'turn-budget-exhausted':
+    'This run has used all of its turns, so nothing more will start. Review the result, or prepare a new exact preview for a new run.',
+  'final-preview-prepared-locally':
+    'A final preview of the result was made on this device and was not sent to Google. Review it, and undo the change if you do not want to keep it.',
+  'local-review-project-add-failed':
+    'The document could not be added to that project, so no local region review was opened. Nothing changed.',
+  'local-review-handoff-failed':
+    'Local Region Review could not be opened. Nothing changed; try again.',
+  'local-region-review-opened':
+    'Local Region Review is open for the selected document. You mark the regions and choose the treatment — Agent Run does not.',
+  'result-undone':
+    'The change was undone. That run is closed; prepare a fresh exact preview to start another.',
+  'operator-feedback-turn':
+    'Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.',
+  'trust-policy-changed-recapture-required':
+    'You changed the review policy, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue.',
+  'milestone-review-deferred':
+    'This non-destructive change was on the approved list, so its review waits for the milestone instead of happening now. Its checkpoint and receipt were kept. Prepare a fresh preview and consent to continue.',
+  'milestone-assertion-auto-undo':
+    'A change that was waiting for milestone review did not match what it said it would do, so it was undone. The run is closed; review the document.',
   // ADR 0026 repair outcomes. The reverted attempt keeps the run open and
   // returns its edit allowance, but it still pauses: a re-attempt is a new edit
   // and needs its own consented preview, exactly like any other.
-  "repair-attempt-reverted":
-    "That edit did not match its stated expectation, so it was undone and its edit allowance was returned. The run is still open; prepare a fresh preview and consent to let it try a different approach.",
-  "repair-repaired":
-    "An earlier attempt at this edit missed its stated expectation and was undone. A later attempt matched it, and that is the edit you are reviewing.",
-  "repair-non-converging":
-    "A repeated attempt did not get any closer to the stated expectation, so the run stopped instead of trying the same thing again. The document was left unchanged.",
-  "repair-retry-budget-exhausted":
-    "This step used all of its attempts without matching its stated expectation. The last attempt was undone and the run is closed.",
-  "repair-refund-cap-reached":
-    "This run has used its whole allowance of undone attempts, so it stopped rather than continuing. The last attempt was undone.",
-  "repair-revert-failed":
-    "A failed attempt could not be proven undone, so nothing further was attempted and the run is closed. Check the document before continuing.",
-  "repair-not-retry-eligible":
-    "This kind of step is not re-attempted automatically. The failed edit was undone and the run is closed for your review.",
+  'repair-attempt-reverted':
+    'That edit did not match its stated expectation, so it was undone and its edit allowance was returned. The run is still open; prepare a fresh preview and consent to let it try a different approach.',
+  'repair-repaired':
+    'An earlier attempt at this edit missed its stated expectation and was undone. A later attempt matched it, and that is the edit you are reviewing.',
+  'repair-non-converging':
+    'A repeated attempt did not get any closer to the stated expectation, so the run stopped instead of trying the same thing again. The document was left unchanged.',
+  'repair-retry-budget-exhausted':
+    'This step used all of its attempts without matching its stated expectation. The last attempt was undone and the run is closed.',
+  'repair-refund-cap-reached':
+    'This run has used its whole allowance of undone attempts, so it stopped rather than continuing. The last attempt was undone.',
+  'repair-revert-failed':
+    'A failed attempt could not be proven undone, so nothing further was attempted and the run is closed. Check the document before continuing.',
+  'repair-not-retry-eligible':
+    'This kind of step is not re-attempted automatically. The failed edit was undone and the run is closed for your review.',
   // IMP18 lane F — ADR 0014 tighten-only Agent Operation Policy status copy.
-  "agent-operation-policy-review-required":
-    "Your Agent Operation Policy asks you to review this kind of operation, so you are reviewing it now. A session grant would have deferred it, but your policy wins.",
-  "agent-operation-policy-unreadable":
-    "Your saved Agent Operation Policy could not be read. Until it can, every operation is reviewed before it runs and nothing is blocked. The saved value was left untouched — fix it, or choose Reset to Catalog Defaults.",
-  "agent-operation-policy-blocked":
-    "Your Agent Operation Policy blocks this kind of operation, so it was refused before you were ever asked to approve it. Nothing was changed and no budget was used.",
-  "repeated-policy-blocked-proposal":
-    "The same blocked kind of operation was proposed again, so the run stopped. Rephrase the goal, or set that operation to Allow or Ask in Agent Operation Policy.",
+  'agent-operation-policy-review-required':
+    'Your Agent Operation Policy asks you to review this kind of operation, so you are reviewing it now. A session grant would have deferred it, but your policy wins.',
+  'agent-operation-policy-unreadable':
+    'Your saved Agent Operation Policy could not be read. Until it can, every operation is reviewed before it runs and nothing is blocked. The saved value was left untouched — fix it, or choose Reset to Catalog Defaults.',
+  'agent-operation-policy-blocked':
+    'Your Agent Operation Policy blocks this kind of operation, so it was refused before you were ever asked to approve it. Nothing was changed and no budget was used.',
+  'repeated-policy-blocked-proposal':
+    'The same blocked kind of operation was proposed again, so the run stopped. Rephrase the goal, or set that operation to Allow or Ask in Agent Operation Policy.',
   // IMP18 lane C — ADR 0013 Plan Mode status copy. Every one of these is a
   // primary outcome of the feature, so none may fall through to the
   // kebab-flattening humanizer at the bottom of `statusMessage`.
-  "agent-plan-approved":
-    "Plan approved. The bounded allowance shown on the card now applies only to those listed reversible steps; they are reviewed together at the milestone, and every change still takes its own checkpoint and exact result review.",
-  "agent-plan-declined":
-    "You declined this plan. The run continues with every change reviewed one at a time, exactly as before.",
-  "agent-plan-drift":
-    "The proposal no longer matched the approved plan, so the plan allowance was dropped, the ordinary four-edit limit applies again, and remaining changes are reviewed one at a time. Nothing was undone and the run is still going.",
-  "agent-plan-capability-gap":
-    "The agent says it cannot do what it planned, so the plan was dropped and every remaining change goes back to being reviewed one at a time. Nothing was undone.",
-  "agent-plan-not-armed":
-    "A plan arrived, but Plan Mode is off, so it was refused and nothing was changed. Turn on Plan Mode if you want the agent to propose plans.",
-  "agent-plan-already-proposed":
-    "This run already had a plan proposed, so the second one was refused. A run reviews at most one plan.",
-  "agent-plan-not-first-turn":
-    "A plan may only describe a run before it changes anything. This one arrived too late and was refused, and nothing was changed.",
-  "agent-plan-after-mutation":
-    "This run has already changed the document, so a plan describing it can no longer be approved. The plan was refused and nothing was undone.",
-  "agent-plan-over-budget":
-    "This plan does not fit the bounded plan allowance that could be shown for approval, so it was refused before anything was changed.",
-  "agent-plan-step-forbidden":
-    "This plan names a kind of operation whose review may never be moved to a milestone, so it was refused before anything was changed.",
-  "agent-plan-step-policy-blocked":
-    "Your Agent Operation Policy blocks a kind of operation named in this plan, so the whole plan was refused and nothing was changed.",
-  "agent-plan-step-policy-review-required":
-    "Your Agent Operation Policy asks you to review a kind of operation named in this plan, so the plan was refused and those changes stay reviewed one at a time.",
-  "agent-plan-malformed":
-    "The plan did not match the form a plan has to take, so it was refused rather than patched up. Nothing was changed.",
-  "agent-plan-too-short":
-    "A plan has to lay out at least two ordered steps, so this one was refused.",
-  "agent-plan-too-long":
+  'agent-plan-approved':
+    'Plan approved. The bounded allowance shown on the card now applies only to those listed reversible steps; they are reviewed together at the milestone, and every change still takes its own checkpoint and exact result review.',
+  'agent-plan-declined':
+    'You declined this plan. The run continues with every change reviewed one at a time, exactly as before.',
+  'agent-plan-drift':
+    'The proposal no longer matched the approved plan, so the plan allowance was dropped, the ordinary four-edit limit applies again, and remaining changes are reviewed one at a time. Nothing was undone and the run is still going.',
+  'agent-plan-capability-gap':
+    'The agent says it cannot do what it planned, so the plan was dropped and every remaining change goes back to being reviewed one at a time. Nothing was undone.',
+  'agent-plan-not-armed':
+    'A plan arrived, but Plan Mode is off, so it was refused and nothing was changed. Turn on Plan Mode if you want the agent to propose plans.',
+  'agent-plan-already-proposed':
+    'This run already had a plan proposed, so the second one was refused. A run reviews at most one plan.',
+  'agent-plan-not-first-turn':
+    'A plan may only describe a run before it changes anything. This one arrived too late and was refused, and nothing was changed.',
+  'agent-plan-after-mutation':
+    'This run has already changed the document, so a plan describing it can no longer be approved. The plan was refused and nothing was undone.',
+  'agent-plan-over-budget':
+    'This plan does not fit the bounded plan allowance that could be shown for approval, so it was refused before anything was changed.',
+  'agent-plan-step-forbidden':
+    'This plan names a kind of operation whose review may never be moved to a milestone, so it was refused before anything was changed.',
+  'agent-plan-step-policy-blocked':
+    'Your Agent Operation Policy blocks a kind of operation named in this plan, so the whole plan was refused and nothing was changed.',
+  'agent-plan-step-policy-review-required':
+    'Your Agent Operation Policy asks you to review a kind of operation named in this plan, so the plan was refused and those changes stay reviewed one at a time.',
+  'agent-plan-malformed':
+    'The plan did not match the form a plan has to take, so it was refused rather than patched up. Nothing was changed.',
+  'agent-plan-too-short':
+    'A plan has to lay out at least two ordered steps, so this one was refused.',
+  'agent-plan-too-long':
     // = AGENT_PLAN_MAX_STEPS_V1 (agentRunProtocol.ts); spelled out to match
     // the "at least two" sibling above.
-    "A plan may lay out at most eight ordered steps, so this one was refused rather than trimmed.",
-  "agent-unknown-tool":
-    "The plan named an operation that plans are not allowed to cover, so it was refused and nothing was changed.",
-  "agent-unknown-target":
-    "A plan step may target the whole document, the active layer, or nothing at all. This plan named something else, so it was refused.",
-  "agent-unknown-operation":
-    "A plan step named no operation, a forbidden one, or one its tool does not have, so the plan was refused and nothing was changed.",
-  "repeated-refused-plan-proposal":
-    "The same plan was refused for the same reason again, so the run stopped. Change the goal, the review timing, or Plan Mode before running again.",
+    'A plan may lay out at most eight ordered steps, so this one was refused rather than trimmed.',
+  'agent-unknown-tool':
+    'The plan named an operation that plans are not allowed to cover, so it was refused and nothing was changed.',
+  'agent-unknown-target':
+    'A plan step may target the whole document, the active layer, or nothing at all. This plan named something else, so it was refused.',
+  'agent-unknown-operation':
+    'A plan step named no operation, a forbidden one, or one its tool does not have, so the plan was refused and nothing was changed.',
+  'repeated-refused-plan-proposal':
+    'The same plan was refused for the same reason again, so the run stopped. Change the goal, the review timing, or Plan Mode before running again.',
   // IMP15 lane E — provider-free local planner status copy.
-  "local-planner-turn-requested":
-    "The local planner is choosing one bounded next action on this device. Nothing leaves the browser.",
-  "local-planner-refused":
-    "The local planner would not take this goal, so it stopped. Nothing left the browser and nothing was changed.",
-  "local-agent-completed":
-    "The local planner says it is done, judged against the last verified look at the document. Nothing left the browser.",
-  "local-agent-needs-user-input":
-    "Nothing was changed and nothing left the browser. The local planner needs a clearer outcome or limit — update the goal and prepare a new exact preview.",
-  "local-agent-budget-exhausted":
-    "The local planner stopped because this run is out of budget. Nothing left the browser.",
-  "local-agent-no-safe-action":
-    "The local planner found no safe next action, so it stopped. Nothing left the browser.",
+  'local-planner-turn-requested':
+    'The local planner is choosing one bounded next action on this device. Nothing leaves the browser.',
+  'local-planner-refused':
+    'The local planner would not take this goal, so it stopped. Nothing left the browser and nothing was changed.',
+  'local-agent-completed':
+    'The local planner says it is done, judged against the last verified look at the document. Nothing left the browser.',
+  'local-agent-needs-user-input':
+    'Nothing was changed and nothing left the browser. The local planner needs a clearer outcome or limit — update the goal and prepare a new exact preview.',
+  'local-agent-budget-exhausted':
+    'The local planner stopped because this run is out of budget. Nothing left the browser.',
+  'local-agent-no-safe-action':
+    'The local planner found no safe next action, so it stopped. Nothing left the browser.',
   // IMP15 lane A — whole-run rollback receipts.
-  "run-rolled-back":
+  'run-rolled-back':
     "The whole run was undone using the editor's own Undo. Every undone change is still in History if you want it back, and the run is closed.",
-  "run-rollback-unverified":
-    "Undoing the whole run could not be verified, so the document may not be where you expect. Open History and settle it with Undo or Redo before continuing.",
+  'run-rollback-unverified':
+    'Undoing the whole run could not be verified, so the document may not be where you expect. Open History and settle it with Undo or Redo before continuing.',
   // IMP18 lane D — step-level rewind receipts.
-  "run-rewound-to-checkpoint":
+  'run-rewound-to-checkpoint':
     "The run was rewound to one of its own checkpoints using the editor's own Undo. Earlier changes were kept, every undone change is still in History, and the run is closed.",
-  "run-rewind-unverified":
-    "The rewind could not be verified, so the document may not be where you expect. Open History and settle it with Undo or Redo before continuing.",
+  'run-rewind-unverified':
+    'The rewind could not be verified, so the document may not be where you expect. Open History and settle it with Undo or Redo before continuing.',
 });
 
 /**
@@ -347,30 +347,30 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
  * checkpoint, export, discard — and address exactly one element.
  */
 export type CheckpointStatusCodeV1 =
-  | "active-document-switched"
-  | "checkpoint-bindings-mismatch"
-  | "checkpoint-saving"
-  | "checkpoint-saved"
-  | "checkpoint-save-refused"
-  | "checkpoint-save-failed"
-  | "checkpoint-resume-blocked-by-live-run"
-  | "checkpoint-resumed-redacted"
-  | "keep-result-ineligible"
-  | "result-kept-memory-off"
-  | "result-kept-example-saved"
-  | "result-kept-example-ineligible"
-  | "result-kept-example-save-failed"
-  | "revert-unavailable-history-moved"
-  | "revert-unverified"
-  | "repair-attempt-undone"
-  | "deferred-undo-unavailable-history-moved"
-  | "deferred-result-undone"
-  | "candidates-unavailable"
-  | "candidate-sheet-discarded"
-  | "export-request-removed"
-  | "export-download-requested"
-  | "export-request-unprepared"
-  | "goal-locked-by-live-run";
+  | 'active-document-switched'
+  | 'checkpoint-bindings-mismatch'
+  | 'checkpoint-saving'
+  | 'checkpoint-saved'
+  | 'checkpoint-save-refused'
+  | 'checkpoint-save-failed'
+  | 'checkpoint-resume-blocked-by-live-run'
+  | 'checkpoint-resumed-redacted'
+  | 'keep-result-ineligible'
+  | 'result-kept-memory-off'
+  | 'result-kept-example-saved'
+  | 'result-kept-example-ineligible'
+  | 'result-kept-example-save-failed'
+  | 'revert-unavailable-history-moved'
+  | 'revert-unverified'
+  | 'repair-attempt-undone'
+  | 'deferred-undo-unavailable-history-moved'
+  | 'deferred-result-undone'
+  | 'candidates-unavailable'
+  | 'candidate-sheet-discarded'
+  | 'export-request-removed'
+  | 'export-download-requested'
+  | 'export-request-unprepared'
+  | 'goal-locked-by-live-run';
 
 /**
  * Each sentence leads with what happened to the person's image, then what that
@@ -382,59 +382,59 @@ export type CheckpointStatusCodeV1 =
 export const CHECKPOINT_STATUS_COPY: Readonly<
   Record<CheckpointStatusCodeV1, string>
 > = Object.freeze({
-  "active-document-switched":
+  'active-document-switched':
     "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
-  "checkpoint-bindings-mismatch":
-    "The checkpoint was not continued and nothing was changed. It was saved against a different goal, exact source, catalog, or engine than the one you just reviewed. It is still in Jobs, unchanged — re-enter the matching goal and prepare a preview of the same source.",
-  "checkpoint-saving": "Saving a local recovery checkpoint…",
-  "checkpoint-saved":
+  'checkpoint-bindings-mismatch':
+    'The checkpoint was not continued and nothing was changed. It was saved against a different goal, exact source, catalog, or engine than the one you just reviewed. It is still in Jobs, unchanged — re-enter the matching goal and prepare a preview of the same source.',
+  'checkpoint-saving': 'Saving a local recovery checkpoint…',
+  'checkpoint-saved':
     "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
   // Two ways for one write to not happen: the local store declined it, or it
   // threw. The person's next move is the same, so only the reason clause
   // differs — but a shared sentence would hide which one occurred in a log.
-  "checkpoint-save-refused":
-    "The recovery checkpoint was not saved: the local Jobs store turned the write down. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.",
-  "checkpoint-save-failed":
-    "The recovery checkpoint could not be saved. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.",
-  "checkpoint-resume-blocked-by-live-run":
-    "The checkpoint was not opened and nothing changed. A run is still going in this tab, and only one may hold the document at a time. Stop it, wait for it to settle, then continue the checkpoint from Jobs.",
-  "checkpoint-resumed-redacted":
+  'checkpoint-save-refused':
+    'The recovery checkpoint was not saved: the local Jobs store turned the write down. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.',
+  'checkpoint-save-failed':
+    'The recovery checkpoint could not be saved. Nothing in your document changed and the run is still here, but closing this tab now would lose its progress.',
+  'checkpoint-resume-blocked-by-live-run':
+    'The checkpoint was not opened and nothing changed. A run is still going in this tab, and only one may hold the document at a time. Stop it, wait for it to settle, then continue the checkpoint from Jobs.',
+  'checkpoint-resumed-redacted':
     "Your document was not changed. Only the interrupted run's redacted progress was loaded — no goal text, no proposal, and no permission to change anything came back with it. Re-enter the matching goal and prepare a new exact source preview to carry on.",
-  "keep-result-ineligible":
-    "Your document was not changed. It has moved on since that result, so the result can no longer be kept as a local outcome example and nothing was saved.",
-  "result-kept-memory-off":
-    "The edit stays in your document. Local outcome memory is off, so nothing was recorded about it.",
-  "result-kept-example-saved":
-    "The edit stays in your document, and a privacy-safe example was saved on this device. It records the kind of edit, never your image or your goal text.",
-  "result-kept-example-ineligible":
-    "The edit stays in your document. This edit is not eligible for a local outcome example, so nothing was recorded.",
-  "result-kept-example-save-failed":
-    "The edit stays in your document and is unaffected. The privacy-safe outcome example could not be saved, so nothing was recorded.",
-  "revert-unavailable-history-moved":
+  'keep-result-ineligible':
+    'Your document was not changed. It has moved on since that result, so the result can no longer be kept as a local outcome example and nothing was saved.',
+  'result-kept-memory-off':
+    'The edit stays in your document. Local outcome memory is off, so nothing was recorded about it.',
+  'result-kept-example-saved':
+    'The edit stays in your document, and a privacy-safe example was saved on this device. It records the kind of edit, never your image or your goal text.',
+  'result-kept-example-ineligible':
+    'The edit stays in your document. This edit is not eligible for a local outcome example, so nothing was recorded.',
+  'result-kept-example-save-failed':
+    'The edit stays in your document and is unaffected. The privacy-safe outcome example could not be saved, so nothing was recorded.',
+  'revert-unavailable-history-moved':
     "Nothing was undone. History no longer holds the exact reviewed state this revert was checked against, so Agent Run left it alone. Step back with the editor's own Undo if you want to.",
   // The revert ran and its history fences did not hold. Saying the document is
   // uncertain is the whole content of this message; "could not be verified"
   // read as a process complaint rather than a fact about the image.
-  "revert-unverified":
-    "Undo ran, but the editor could not prove the document is exactly as it was, so what is on screen now is uncertain. Open History and check the last few steps before you continue.",
-  "repair-attempt-undone":
+  'revert-unverified':
+    'Undo ran, but the editor could not prove the document is exactly as it was, so what is on screen now is uncertain. Open History and check the last few steps before you continue.',
+  'repair-attempt-undone':
     "The edit was undone, and the revert was checked against History. The run's edit allowance was returned and the run is still open — prepare a fresh exact preview and consent to let it try a different approach.",
-  "deferred-undo-unavailable-history-moved":
-    "Nothing was undone. This deferred edit is no longer the most recent step in History, so it cannot be undone on its own. Undo the later deferred edits first, or open History and step back there.",
-  "deferred-result-undone":
-    "That deferred edit was undone and the document is back to the step before it. The run it came from is now closed, and any other deferred edits still need Keep or Undo from you.",
-  "candidates-unavailable":
-    "Your document was not changed. The local comparison could not be built for it, so there is nothing to compare. Try again, or adjust the layer yourself in the editor.",
-  "candidate-sheet-discarded":
-    "The comparison was discarded and your document is unchanged. Generate a new local comparison when you want to compare again.",
-  "export-request-removed":
-    "You turned down the export request. Nothing was prepared and nothing was downloaded.",
-  "export-download-requested":
+  'deferred-undo-unavailable-history-moved':
+    'Nothing was undone. This deferred edit is no longer the most recent step in History, so it cannot be undone on its own. Undo the later deferred edits first, or open History and step back there.',
+  'deferred-result-undone':
+    'That deferred edit was undone and the document is back to the step before it. The run it came from is now closed, and any other deferred edits still need Keep or Undo from you.',
+  'candidates-unavailable':
+    'Your document was not changed. The local comparison could not be built for it, so there is nothing to compare. Try again, or adjust the layer yourself in the editor.',
+  'candidate-sheet-discarded':
+    'The comparison was discarded and your document is unchanged. Generate a new local comparison when you want to compare again.',
+  'export-request-removed':
+    'You turned down the export request. Nothing was prepared and nothing was downloaded.',
+  'export-download-requested':
     "The download was handed to your browser. Whether it reaches your disk is the browser's decision, so check your downloads to confirm it saved.",
-  "export-request-unprepared":
-    "The export could not be prepared, so no download was requested. Your document was not changed.",
-  "goal-locked-by-live-run":
-    "The goal was not replaced. A run is going and its goal stays locked until it ends. Stop the run, then draft a new goal from history.",
+  'export-request-unprepared':
+    'The export could not be prepared, so no download was requested. Your document was not changed.',
+  'goal-locked-by-live-run':
+    'The goal was not replaced. A run is going and its goal stays locked until it ends. Stop the run, then draft a new goal from history.',
 });
 
 /**
@@ -460,20 +460,20 @@ export function candidateOpacityAppliedMessage(opacity: number): string {
  * table first, then the copy owner can rewrite all four in one place.
  */
 export type ReceiptFeedbackCodeV1 =
-  | "receipt-copied"
-  | "receipt-copy-failed"
-  | "receipt-download-requested"
-  | "receipt-download-failed";
+  | 'receipt-copied'
+  | 'receipt-copy-failed'
+  | 'receipt-download-requested'
+  | 'receipt-download-failed';
 
 export const RECEIPT_FEEDBACK_COPY: Readonly<
   Record<ReceiptFeedbackCodeV1, string>
 > = Object.freeze({
-  "receipt-copied": "Run receipt copied locally.",
-  "receipt-copy-failed":
-    "Could not copy the run receipt. You can download it instead.",
-  "receipt-download-requested":
-    "Run receipt download requested. Confirm it saved.",
-  "receipt-download-failed": "Could not download the run receipt.",
+  'receipt-copied': 'Run receipt copied locally.',
+  'receipt-copy-failed':
+    'Could not copy the run receipt. You can download it instead.',
+  'receipt-download-requested':
+    'Run receipt download requested. Confirm it saved.',
+  'receipt-download-failed': 'Could not download the run receipt.',
 });
 
 export function fixedFailureCode(error: unknown): string {
@@ -482,32 +482,32 @@ export function fixedFailureCode(error: unknown): string {
     isAgentCompanionFailureError(error)
   )
     return error.code;
-  return "local-action-failed";
+  return 'local-action-failed';
 }
 
 const LOCAL_PLANNER_STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
-  "exact-preview-prepared":
-    "The exact preview is ready. Review what the on-device planner will use, then approve the next turn. Nothing leaves this browser.",
-  "exact-preview-unavailable":
-    "The exact preview could not be prepared, so the on-device planner has nothing current to inspect. Prepare it again.",
-  "invalid-request":
-    "The local turn did not pass its safety check. Nothing left this browser and nothing changed. Prepare a new exact preview and try again.",
-  "invalid-response":
-    "The document was not changed. The on-device planner’s result did not pass validation, so it was discarded. Prepare a new exact preview to try again.",
-  "invalid-plan":
-    "The on-device planner could not produce a valid plan, so nothing ran. Rephrase the goal and prepare a new exact preview.",
-  "stale-response":
-    "The document was not changed. The planner’s result no longer matches the preview it inspected, so it was discarded. Prepare a new exact preview.",
-  "provider-turn-requested":
-    "The on-device planner is choosing one bounded next action. Nothing leaves this browser.",
-  "local-inspection-unavailable":
-    "The on-device planner could not read the requested image measurement, so it stopped after one local check. Nothing changed and nothing left this browser. Check that the canvas is rendering and contains visible pixels, then prepare a new exact preview.",
-  "visual-check-required":
-    "Checking the result needs a fresh local picture of the document. Prepare a new exact preview and review it to continue.",
-  "local-region-review-required":
-    "This goal needs you to mark the regions yourself and choose how to treat them. Agent Run did not select or change any area of the image.",
-  "stop-requested":
-    "Stopping. Nothing new will start and any late result is discarded, though an action already running may finish first.",
+  'exact-preview-prepared':
+    'The exact preview is ready. Review what the on-device planner will use, then approve the next turn. Nothing leaves this browser.',
+  'exact-preview-unavailable':
+    'The exact preview could not be prepared, so the on-device planner has nothing current to inspect. Prepare it again.',
+  'invalid-request':
+    'The local turn did not pass its safety check. Nothing left this browser and nothing changed. Prepare a new exact preview and try again.',
+  'invalid-response':
+    'The document was not changed. The on-device planner’s result did not pass validation, so it was discarded. Prepare a new exact preview to try again.',
+  'invalid-plan':
+    'The on-device planner could not produce a valid plan, so nothing ran. Rephrase the goal and prepare a new exact preview.',
+  'stale-response':
+    'The document was not changed. The planner’s result no longer matches the preview it inspected, so it was discarded. Prepare a new exact preview.',
+  'provider-turn-requested':
+    'The on-device planner is choosing one bounded next action. Nothing leaves this browser.',
+  'local-inspection-unavailable':
+    'The on-device planner could not read the requested image measurement, so it stopped after one local check. Nothing changed and nothing left this browser. Check that the canvas is rendering and contains visible pixels, then prepare a new exact preview.',
+  'visual-check-required':
+    'Checking the result needs a fresh local picture of the document. Prepare a new exact preview and review it to continue.',
+  'local-region-review-required':
+    'This goal needs you to mark the regions yourself and choose how to treat them. Agent Run did not select or change any area of the image.',
+  'stop-requested':
+    'Stopping. Nothing new will start and any late result is discarded, though an action already running may finish first.',
 });
 
 export function statusMessage(
@@ -515,97 +515,97 @@ export function statusMessage(
   options: Readonly<{ runSource?: AgentRunSourceV1 }> = {},
 ): string {
   const localCopy = LOCAL_PLANNER_STATUS_COPY[code];
-  if (options.runSource === "local-planner" && localCopy) return localCopy;
+  if (options.runSource === 'local-planner' && localCopy) return localCopy;
   if (STATUS_COPY[code]) return STATUS_COPY[code];
   if (
-    code === "agent-completed" ||
-    code === "agent-needs-user-input" ||
-    code === "agent-budget-exhausted" ||
-    code === "agent-no-safe-action"
+    code === 'agent-completed' ||
+    code === 'agent-needs-user-input' ||
+    code === 'agent-budget-exhausted' ||
+    code === 'agent-no-safe-action'
   ) {
-    const outcome = code.slice("agent-".length);
-    if (outcome === "completed")
-      return "Gemini says it is done, judged against the last verified look at the document.";
-    if (outcome === "needs-user-input")
-      return "Nothing more was changed. Gemini needs a clearer outcome or limit — update the goal and prepare a new exact preview. Anything already sent to Google cannot be taken back.";
-    if (outcome === "budget-exhausted")
-      return "Gemini stopped because this run is out of budget.";
-    return "Gemini found no safe next action.";
+    const outcome = code.slice('agent-'.length);
+    if (outcome === 'completed')
+      return 'Gemini says it is done, judged against the last verified look at the document.';
+    if (outcome === 'needs-user-input')
+      return 'Nothing more was changed. Gemini needs a clearer outcome or limit — update the goal and prepare a new exact preview. Anything already sent to Google cannot be taken back.';
+    if (outcome === 'budget-exhausted')
+      return 'Gemini stopped because this run is out of budget.';
+    return 'Gemini found no safe next action.';
   }
-  if (code.startsWith("capability-gap-")) {
+  if (code.startsWith('capability-gap-')) {
     return (
-      CAPABILITY_GAP_COPY[code.slice("capability-gap-".length)] ??
-      "Agent Run has no tool for that. Rephrase it as an edit it supports, or make the change yourself in the editor."
+      CAPABILITY_GAP_COPY[code.slice('capability-gap-'.length)] ??
+      'Agent Run has no tool for that. Rephrase it as an edit it supports, or make the change yourself in the editor.'
     );
   }
-  if (code.startsWith("stale-") || code === "stale-local-document-object")
-    return "The document or the list of available commands changed, so this turn is out of date. Prepare a new exact preview.";
-  return code.replace(/[_-]/g, " ");
+  if (code.startsWith('stale-') || code === 'stale-local-document-object')
+    return 'The document or the list of available commands changed, so this turn is out of date. Prepare a new exact preview.';
+  return code.replace(/[_-]/g, ' ');
 }
 
 export function localMutationDetail(
-  proposal: Extract<AgentProposalV1, { kind: "tool-call" }>,
+  proposal: Extract<AgentProposalV1, { kind: 'tool-call' }>,
 ): string {
-  if (proposal.tool === "gimpshop.set_layer_properties")
+  if (proposal.tool === 'gimpshop.set_layer_properties')
     return "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.";
-  if (proposal.tool === "gimpshop.manage_effect") {
+  if (proposal.tool === 'gimpshop.manage_effect') {
     const action =
-      typeof proposal.args.action === "string"
+      typeof proposal.args.action === 'string'
         ? proposal.args.action
-        : "managed";
+        : 'managed';
     const op =
-      typeof proposal.args.op === "string"
-        ? proposal.args.op.replace(/-/g, " ")
-        : "effect";
+      typeof proposal.args.op === 'string'
+        ? proposal.args.op.replace(/-/g, ' ')
+        : 'effect';
     return `${action.slice(0, 1).toUpperCase()}${action.slice(1)} ${op}. Undo is available.`;
   }
-  if (proposal.tool === "gimpshop.manage_selection") {
+  if (proposal.tool === 'gimpshop.manage_selection') {
     const operation =
-      typeof proposal.args.operation === "string"
-        ? proposal.args.operation.replace(/-/g, " ")
-        : "selection";
+      typeof proposal.args.operation === 'string'
+        ? proposal.args.operation.replace(/-/g, ' ')
+        : 'selection';
     return `Updated selection with ${operation}. Undo is available.`;
   }
-  if (proposal.tool === "gimpshop.manage_layer_stack") {
+  if (proposal.tool === 'gimpshop.manage_layer_stack') {
     const action =
-      typeof proposal.args.action === "string"
-        ? proposal.args.action.replace(/-/g, " ")
-        : "layer stack";
+      typeof proposal.args.action === 'string'
+        ? proposal.args.action.replace(/-/g, ' ')
+        : 'layer stack';
     return `Updated layer stack: ${action}. Undo is available.`;
   }
-  if (proposal.tool === "gimpshop.transform_raster_layer") {
+  if (proposal.tool === 'gimpshop.transform_raster_layer') {
     const operation =
-      proposal.args.operation === "flip-horizontal"
-        ? "horizontally"
-        : "vertically";
+      proposal.args.operation === 'flip-horizontal'
+        ? 'horizontally'
+        : 'vertically';
     return `Flipped the active raster layer ${operation}. Undo is available.`;
   }
   const steps = Array.isArray(proposal.args.steps) ? proposal.args.steps : [];
   const step = steps[0];
   const action =
     step &&
-    typeof step === "object" &&
-    "action" in step &&
-    typeof step.action === "string"
+    typeof step === 'object' &&
+    'action' in step &&
+    typeof step.action === 'string'
       ? ACTION_LABELS.get(step.action)
       : null;
   return action
     ? `Applied ${action}. Undo is available.`
-    : "Applied one reversible change. Undo is available.";
+    : 'Applied one reversible change. Undo is available.';
 }
 
 export function receiptHeading(entry: TimelineEntry): string {
-  if (entry.outcome === "failed") return "Needs Attention";
-  if (entry.outcome === "rejected") return "Stopped Safely";
-  if (entry.outcome === "skipped") return "Skipped";
-  if (entry.code === "exact-preview-prepared") return "Preview Ready";
-  if (entry.code === "local-mutation-applied") return "Applied — Review Result";
+  if (entry.outcome === 'failed') return 'Needs Attention';
+  if (entry.outcome === 'rejected') return 'Stopped Safely';
+  if (entry.outcome === 'skipped') return 'Skipped';
+  if (entry.code === 'exact-preview-prepared') return 'Preview Ready';
+  if (entry.code === 'local-mutation-applied') return 'Applied — Review Result';
   if (
-    entry.code === "visual-check-required" ||
-    entry.code === "final-preview-prepared-locally"
+    entry.code === 'visual-check-required' ||
+    entry.code === 'final-preview-prepared-locally'
   )
-    return "Review Required";
-  if (entry.code === "local-read-complete") return "Local Check Complete";
-  if (entry.code === "local-region-review-opened") return "Local Review Opened";
-  return "Run Update";
+    return 'Review Required';
+  if (entry.code === 'local-read-complete') return 'Local Check Complete';
+  if (entry.code === 'local-region-review-opened') return 'Local Review Opened';
+  return 'Run Update';
 }

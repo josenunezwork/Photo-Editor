@@ -1,6 +1,6 @@
-import type { Document } from "@/model/Document";
-import type { HistoryState, Command } from "@/state/history";
-import type { PlaceLinkedDocumentHistoryWitness } from "@/lib/automation/agent/placeLinkedDocument";
+import type { Document } from '@/model/Document';
+import type { HistoryState, Command } from '@/state/history';
+import type { PlaceLinkedDocumentHistoryWitness } from '@/lib/automation/agent/placeLinkedDocument';
 
 /**
  * Local session identity is deliberately independent of `revision`: undo can
@@ -48,7 +48,7 @@ export function adjacentPlaceDocumentCompositeWitness(
   history: HistoryState,
 ): PlaceLinkedDocumentHistoryWitness | null {
   const command = history.undoStack[history.undoStack.length - 1];
-  if (!command || command.label !== "Place document composite") return null;
+  if (!command || command.label !== 'Place document composite') return null;
   if (after.document.id !== before.document.id || after.revision !== before.revision + 1) return null;
   if (after.generation !== before.generation + 1) return null;
   return Object.freeze({

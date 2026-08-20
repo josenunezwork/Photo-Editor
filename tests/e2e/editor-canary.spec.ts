@@ -358,7 +358,11 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   await page.mouse.dblclick(origin.x + 2, origin.y + 2);
   const editor = page.locator('[data-inline-text-editor="true"] textarea');
   await expect(editor).toBeVisible();
-  const before = await editor.evaluate((node) => { const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]')!; return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number.parseFloat(getComputedStyle(preview).fontSize), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() }; });
+  const before = await editor.evaluate((node) => {
+    const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]');
+    if (!preview) throw new Error('The inline text layout preview is missing.');
+    return { parent: node.parentElement?.parentElement?.getBoundingClientRect(), editor: node.parentElement?.parentElement?.getBoundingClientRect(), preview: preview.getBoundingClientRect(), font: Number.parseFloat(getComputedStyle(preview).fontSize), caret: preview.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect() };
+  });
   await editor.press('Meta+A');
   const selected = await editor.evaluate((node) => ({ start: node.selectionStart, end: node.selectionEnd, value: node.value }));
   expect(selected).toEqual({ start: 0, end: 'Short'.length, value: 'Short' });
@@ -372,10 +376,14 @@ test('bounded inline text keeps document-box geometry while its live draft auto-
   const draft = 'A substantially longer live draft that must auto-fit inside this exact bounded title box';
   await page.keyboard.type(draft);
   await expect(editor).toHaveValue(draft);
-  const after = await editor.evaluate((node) => ({
-    font: Number.parseFloat(getComputedStyle(node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]')!).fontSize),
-    caret: node.parentElement?.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect(),
-  }));
+  const after = await editor.evaluate((node) => {
+    const preview = node.parentElement?.querySelector<HTMLElement>('[data-inline-text-layout-preview="true"]');
+    if (!preview) throw new Error('The inline text layout preview is missing.');
+    return {
+      font: Number.parseFloat(getComputedStyle(preview).fontSize),
+      caret: node.parentElement?.querySelector('[data-inline-text-caret="true"]')?.getBoundingClientRect(),
+    };
+  });
   expect(before.parent?.width).toBeCloseTo((await documentCornerOnScreen(page, 144, 32)).x - origin.x, 0);
   expect(before.editor.height).toBeCloseTo((await documentCornerOnScreen(page, 24, 66)).y - origin.y, 0);
   expect(before.preview.width).toBeCloseTo(before.editor.width, 0);

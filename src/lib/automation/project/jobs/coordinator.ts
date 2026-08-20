@@ -1,5 +1,5 @@
-import type { LibraryProject } from "@/lib/library/types";
-import type { OpPreset } from "@/engine/ops/presets";
+import type { LibraryProject } from '@/lib/library/types';
+import type { OpPreset } from '@/engine/ops/presets';
 
 import {
   materializeProjectDocuments,
@@ -8,34 +8,34 @@ import {
   type AutomationRuntime,
   type AutomationBatchStepCompleted,
   type ProjectDocumentMaterializationDeps,
-} from "../../recipe/runtime";
+} from '../../recipe/runtime';
 import {
   AutomationJobsDatabase,
   type AutomationJobMutationResult,
-} from "./database";
+} from './database';
 import {
   executeProjectBatchPlan,
   executeProjectBatchTarget,
   executeAdaptiveProjectBatchTarget,
   prepareProjectBatchExecution,
-} from "./projectBatchExecutor";
+} from './projectBatchExecutor';
 import { decodeProjectBatchPlan } from './projectBatchPlan';
 import {
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
-} from "./projectBatchReport";
+} from './projectBatchReport';
 import type {
   AutomationJobFence,
   AutomationJobPlannerProvenance,
   AutomationJobRecord,
-} from "./types";
+} from './types';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '../../recipe/executionGate';
 
 export {
   projectBatchCancellationReportSummary,
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
-} from "./projectBatchReport";
+} from './projectBatchReport';
 
 export interface AutomationJobCoordinatorOptions {
   database: AutomationJobsDatabase;
@@ -57,9 +57,9 @@ export interface AutomationJobCoordinatorOptions {
 }
 
 export type AutomationCoordinatorRunResult =
-  | { status: "ran"; jobId: string }
-  | { status: "idle" | "blocked" | "ineligible"; jobId?: string }
-  | { status: "lost-fence"; jobId: string };
+  | { status: 'ran'; jobId: string }
+  | { status: 'idle' | 'blocked' | 'ineligible'; jobId?: string }
+  | { status: 'lost-fence'; jobId: string };
 
 const DEFAULT_LEASE_MS = 12_000;
 const DEFAULT_HEARTBEAT_MS = 3_000;
@@ -110,27 +110,27 @@ function shouldRecordBatchProgress(
 
 function failureMessage(error: unknown): string {
   const message =
-    error instanceof Error ? error.message : "Automation job failed.";
+    error instanceof Error ? error.message : 'Automation job failed.';
   return message.slice(0, 2_000);
 }
 
 function exportMimeType(format: string): string {
-  return format === "jpeg"
-    ? "image/jpeg"
-    : format === "avif"
-      ? "image/avif"
+  return format === 'jpeg'
+    ? 'image/jpeg'
+    : format === 'avif'
+      ? 'image/avif'
       : `image/${format}`;
 }
 
 function mutationIsCurrent(result: AutomationJobMutationResult): boolean {
-  return result.status === "updated";
+  return result.status === 'updated';
 }
 
 function mutationLostFence(result: AutomationJobMutationResult): boolean {
   return (
-    result.status === "fenced" ||
-    result.status === "missing" ||
-    result.status === "corrupt"
+    result.status === 'fenced' ||
+    result.status === 'missing' ||
+    result.status === 'corrupt'
   );
 }
 
@@ -140,23 +140,23 @@ function mutationLostFence(result: AutomationJobMutationResult): boolean {
  * skip work silently or replay a target whose side effects are unknown.
  */
 function batchLedgerProblem(
-  job: Extract<AutomationJobRecord, { status: "running" }>,
-  items: Awaited<ReturnType<AutomationJobsDatabase["listItems"]>>,
+  job: Extract<AutomationJobRecord, { status: 'running' }>,
+  items: Awaited<ReturnType<AutomationJobsDatabase['listItems']>>,
   requireTerminal: boolean,
 ): string | null {
   const summary = job.batchSummary;
-  if (!summary) return "The batch checkpoint ledger is unavailable.";
+  if (!summary) return 'The batch checkpoint ledger is unavailable.';
   if (items.corruptCount > 0)
-    return "The batch checkpoint ledger contains corrupt targets.";
+    return 'The batch checkpoint ledger contains corrupt targets.';
   const attachments = job.plan.attachments.filter(
-    (entry): entry is Extract<typeof entry, { kind: "project-document" }> =>
-      entry.kind === "project-document",
+    (entry): entry is Extract<typeof entry, { kind: 'project-document' }> =>
+      entry.kind === 'project-document',
   );
   if (
     items.items.length !== summary.total ||
     attachments.length !== summary.total
   )
-    return "The batch checkpoint ledger target count does not match the approved plan.";
+    return 'The batch checkpoint ledger target count does not match the approved plan.';
   let succeeded = 0;
   let skipped = 0;
   let exported = 0;
@@ -173,22 +173,22 @@ function batchLedgerProblem(
       item.attachmentId !== attachment.id ||
       item.documentRefId !== attachment.documentRefId
     ) {
-      return "The batch checkpoint ledger does not match the approved target order.";
+      return 'The batch checkpoint ledger does not match the approved target order.';
     }
     // An active or uncertain target may already have initiated a download.
     // Its receipt remains part of the truthful batch total even though the
     // target cannot safely be replayed.
     exported += item.exportCount;
-    if (item.status === "succeeded") {
+    if (item.status === 'succeeded') {
       succeeded += 1;
-    } else if (item.status === "skipped") skipped += 1;
-    else if (item.status === "running") {
+    } else if (item.status === 'skipped') skipped += 1;
+    else if (item.status === 'running') {
       if (runningOrdinal !== null)
-        return "The batch checkpoint ledger has more than one active target.";
+        return 'The batch checkpoint ledger has more than one active target.';
       runningOrdinal = ordinal;
-    } else if (item.status === "uncertain") {
+    } else if (item.status === 'uncertain') {
       if (uncertainOrdinal !== null)
-        return "The batch checkpoint ledger has more than one uncertain target.";
+        return 'The batch checkpoint ledger has more than one uncertain target.';
       uncertainOrdinal = ordinal;
     }
   }
@@ -200,51 +200,51 @@ function batchLedgerProblem(
     summary.skipped !== skipped ||
     summary.exported !== exported
   ) {
-    return "The batch checkpoint totals do not match the confirmed target ledger.";
+    return 'The batch checkpoint totals do not match the confirmed target ledger.';
   }
   if (
     runningOrdinal !== summary.activeOrdinal ||
     (runningOrdinal !== null && runningOrdinal !== completed)
   ) {
-    return "The batch checkpoint active target does not match the target ledger.";
+    return 'The batch checkpoint active target does not match the target ledger.';
   }
   if (
-    summary.resumeSafety === "safe" &&
+    summary.resumeSafety === 'safe' &&
     (runningOrdinal !== null ||
       uncertainOrdinal !== null ||
       summary.activeOrdinal !== null)
   ) {
-    return "The batch checkpoint ledger is not safely resumable.";
+    return 'The batch checkpoint ledger is not safely resumable.';
   }
   if (
-    summary.resumeSafety === "uncertain" &&
+    summary.resumeSafety === 'uncertain' &&
     (runningOrdinal !== null ||
       uncertainOrdinal !== completed ||
       summary.activeOrdinal !== null)
   ) {
-    return "The batch checkpoint uncertainty does not match the target ledger.";
+    return 'The batch checkpoint uncertainty does not match the target ledger.';
   }
   for (let ordinal = 0; ordinal < summary.total; ordinal += 1) {
     const status = items.items[ordinal]!.status;
-    if (ordinal < completed && status !== "succeeded" && status !== "skipped")
-      return "The batch checkpoint ledger terminal prefix is not contiguous.";
+    if (ordinal < completed && status !== 'succeeded' && status !== 'skipped')
+      return 'The batch checkpoint ledger terminal prefix is not contiguous.';
     if (
       ordinal === completed &&
-      (status === "running" || status === "uncertain")
+      (status === 'running' || status === 'uncertain')
     )
       continue;
-    if (ordinal >= completed && status !== "pending")
-      return "The batch checkpoint ledger terminal prefix is not contiguous.";
+    if (ordinal >= completed && status !== 'pending')
+      return 'The batch checkpoint ledger terminal prefix is not contiguous.';
   }
   if (!requireTerminal) return null;
   if (
     summary.activeOrdinal !== null ||
-    summary.resumeSafety !== "safe" ||
+    summary.resumeSafety !== 'safe' ||
     summary.nextOrdinal !== summary.total ||
     runningOrdinal !== null ||
     uncertainOrdinal !== null
   ) {
-    return "The batch checkpoint ledger has a target without a confirmed terminal result.";
+    return 'The batch checkpoint ledger has a target without a confirmed terminal result.';
   }
   return null;
 }
@@ -264,7 +264,7 @@ export class AutomationJobCoordinator {
 
   constructor(private readonly options: AutomationJobCoordinatorOptions) {
     if (!options.ownerId)
-      throw new Error("Automation job coordinator requires an owner id.");
+      throw new Error('Automation job coordinator requires an owner id.');
     this.leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
     this.now = options.now ?? Date.now;
@@ -274,12 +274,12 @@ export class AutomationJobCoordinator {
       !Number.isFinite(this.heartbeatMs) ||
       this.heartbeatMs <= 0
     ) {
-      throw new Error("Automation job coordinator timings must be positive.");
+      throw new Error('Automation job coordinator timings must be positive.');
     }
   }
 
   async runNext(): Promise<AutomationCoordinatorRunResult> {
-    if (this.running) return { status: "blocked" };
+    if (this.running) return { status: 'blocked' };
     this.running = true;
     try {
       await this.options.database.recoverStaleRunning();
@@ -302,7 +302,7 @@ export class AutomationJobCoordinator {
       const queuedProjectJobs = listing.jobs
         .filter(
           (job) =>
-            job.status === "queued" && job.plan.kind === "project-batch-v1",
+            job.status === 'queued' && job.plan.kind === 'project-batch-v1',
         );
       const unsupportedAdaptive = queuedProjectJobs.find((job) => job.plan.goalEnvelopeSnapshot !== undefined && (this.options.adaptiveExecutionCapability !== true || !adaptivePlanSupported(job)));
       const candidate = queuedProjectJobs
@@ -314,20 +314,20 @@ export class AutomationJobCoordinator {
       // Keep an unsupported record queued: its source cannot be replayed or
       // silently downgraded by a rollback reader.
       if (!candidate) return unsupportedAdaptive
-        ? { status: "blocked", jobId: unsupportedAdaptive.id }
-        : { status: "idle" };
+        ? { status: 'blocked', jobId: unsupportedAdaptive.id }
+        : { status: 'idle' };
       // Keep a queued job queued while the editor surface is temporarily absent.
       if (!this.options.getRuntime())
-        return { status: "blocked", jobId: candidate.id };
+        return { status: 'blocked', jobId: candidate.id };
       const claim = await this.options.database.claim(
         candidate.id,
         this.options.ownerId,
         this.leaseMs,
       );
-      if (claim.status === "blocked" || claim.status === "busy")
-        return { status: "blocked", jobId: candidate.id };
-      if (claim.status !== "claimed")
-        return { status: "ineligible", jobId: candidate.id };
+      if (claim.status === 'blocked' || claim.status === 'busy')
+        return { status: 'blocked', jobId: candidate.id };
+      if (claim.status !== 'claimed')
+        return { status: 'ineligible', jobId: candidate.id };
       this.changed(candidate.id);
       return this.runClaimed(claim.job, claim.fence);
     } finally {
@@ -337,9 +337,9 @@ export class AutomationJobCoordinator {
 
   private changed(
     jobId: string,
-    urgency: "urgent" | "coalesced" = "urgent",
+    urgency: 'urgent' | 'coalesced' = 'urgent',
   ): void {
-    if (urgency === "urgent") {
+    if (urgency === 'urgent') {
       this.pendingChangedJobIds.delete(jobId);
       this.options.onChanged?.(jobId, { urgent: true });
       return;
@@ -371,16 +371,16 @@ export class AutomationJobCoordinator {
 
   /** V3 ledger path: each target is committed before the next source is materialized. */
   private async runCheckpointed(
-    job: Extract<AutomationJobRecord, { status: "running" }>,
+    job: Extract<AutomationJobRecord, { status: 'running' }>,
     fence: AutomationJobFence,
   ): Promise<AutomationCoordinatorRunResult> {
-    if (!job.batchSummary) return { status: "ineligible", jobId: job.id };
-    let stop: "cancelled" | "lost-fence" | null = null;
+    if (!job.batchSummary) return { status: 'ineligible', jobId: job.id };
+    let stop: 'cancelled' | 'lost-fence' | null = null;
     let renewalInFlight: Promise<
-      Extract<AutomationJobRecord, { status: "running" }>
+      Extract<AutomationJobRecord, { status: 'running' }>
     > | null = null;
     let recordedExportArtifacts = job.artifacts.filter(
-      (artifact) => artifact.kind === "file-export",
+      (artifact) => artifact.kind === 'file-export',
     ).length;
     const maxRecordedExportArtifacts = Math.max(
       0,
@@ -395,7 +395,7 @@ export class AutomationJobCoordinator {
         job.nextEventSequence,
     );
     const renewDurably = (): Promise<
-      Extract<AutomationJobRecord, { status: "running" }>
+      Extract<AutomationJobRecord, { status: 'running' }>
     > => {
       if (renewalInFlight) return renewalInFlight;
       renewalInFlight = (async () => {
@@ -405,19 +405,19 @@ export class AutomationJobCoordinator {
             fence,
             this.leaseMs,
           );
-          if (renewed.status !== "updated") {
-            stop = "lost-fence";
-            throw new Error("The automation job lease was lost.");
+          if (renewed.status !== 'updated') {
+            stop = 'lost-fence';
+            throw new Error('The automation job lease was lost.');
           }
           if (renewed.job.lease === null) {
-            stop = "lost-fence";
-            throw new Error("The automation job lease was lost.");
+            stop = 'lost-fence';
+            throw new Error('The automation job lease was lost.');
           }
           return renewed.job;
         } catch (error) {
           // Storage trouble means we can no longer prove our fence. Never let
           // a later runner checkpoint or export proceed optimistically.
-          if (stop === null) stop = "lost-fence";
+          if (stop === null) stop = 'lost-fence';
           throw error;
         }
       })().finally(() => {
@@ -427,44 +427,44 @@ export class AutomationJobCoordinator {
     };
     const renewAndObserve = async (
       cancellationMode:
-        "normal" | "defer-external-receipt" | "target-boundary" = "normal",
+        'normal' | 'defer-external-receipt' | 'target-boundary' = 'normal',
     ): Promise<void> => {
       const renewed = await renewDurably();
       // Apply cancellation policy per observer, not per shared underlying
       // renewal. A heartbeat may share its IDB request with a completed export
       // receipt; it must not make that receipt inherit the heartbeat's stricter
       // cancellation behavior.
-      if (renewed.control.kind === "cancel") {
-        if (cancellationMode === "target-boundary") return;
-        stop = "cancelled";
-        if (cancellationMode === "normal")
-          throw new Error("The automation job was cancelled.");
+      if (renewed.control.kind === 'cancel') {
+        if (cancellationMode === 'target-boundary') return;
+        stop = 'cancelled';
+        if (cancellationMode === 'normal')
+          throw new Error('The automation job was cancelled.');
       }
     };
     const guard = {
       assertActive: (): void => {
-        if (stop === "cancelled")
-          throw new Error("The automation job was cancelled.");
-        if (stop === "lost-fence") {
-          stop = "lost-fence";
-          throw new Error("The automation job lease was lost.");
+        if (stop === 'cancelled')
+          throw new Error('The automation job was cancelled.');
+        if (stop === 'lost-fence') {
+          stop = 'lost-fence';
+          throw new Error('The automation job lease was lost.');
         }
       },
       checkpoint: (options?: AutomationRunCheckpointOptions) =>
         renewAndObserve(
           options?.afterExternalSideEffect
-            ? "defer-external-receipt"
-            : "normal",
+            ? 'defer-external-receipt'
+            : 'normal',
         ),
     };
     const requireMutation = (
       result: AutomationJobMutationResult,
       operation: string,
     ): void => {
-      if (result.status === "updated") return;
+      if (result.status === 'updated') return;
       if (mutationLostFence(result)) {
-        stop = "lost-fence";
-        throw new Error("The automation job lease was lost.");
+        stop = 'lost-fence';
+        throw new Error('The automation job lease was lost.');
       }
       throw new Error(`The automation job could not ${operation}.`);
     };
@@ -477,26 +477,26 @@ export class AutomationJobCoordinator {
       // executed batch whose only remaining work is its local metadata report;
       // that recovery must not fail (or replay) because a source was deleted.
       const claimed = await this.options.database.load(job.id);
-      if (claimed.job?.status !== "running")
-        return { status: "lost-fence", jobId: job.id };
+      if (claimed.job?.status !== 'running')
+        return { status: 'lost-fence', jobId: job.id };
       const claimedBatchPhase = claimed.job.steps.find(
-        (step) => step.id === "run-batch",
+        (step) => step.id === 'run-batch',
       );
-      if (claimedBatchPhase?.status === "succeeded") {
-        if (claimed.job.control.kind === "cancel") {
+      if (claimedBatchPhase?.status === 'succeeded') {
+        if (claimed.job.control.kind === 'cancel') {
           requireMutation(
             await this.finalizeCheckpointedCancellation(
               job.id,
               fence,
-              "Cancelled at the final target boundary.",
-              claimed.job.plan.target.kind === "project"
+              'Cancelled at the final target boundary.',
+              claimed.job.plan.target.kind === 'project'
                 ? claimed.job.plan.target.projectName
                 : undefined,
             ),
-            "cancel the batch",
+            'cancel the batch',
           );
           this.changed(job.id);
-          return { status: "ran", jobId: job.id };
+          return { status: 'ran', jobId: job.id };
         }
         const terminalLedger = await this.options.database.listItems(job.id);
         const terminalLedgerProblem = batchLedgerProblem(
@@ -506,53 +506,53 @@ export class AutomationJobCoordinator {
         );
         if (terminalLedgerProblem) throw new Error(terminalLedgerProblem);
         if (
-          claimed.job.plan.kind !== "project-batch-v1" ||
-          claimed.job.plan.target.kind !== "project"
+          claimed.job.plan.kind !== 'project-batch-v1' ||
+          claimed.job.plan.target.kind !== 'project'
         ) {
-          return { status: "ineligible", jobId: job.id };
+          return { status: 'ineligible', jobId: job.id };
         }
         const summary = claimed.job.batchSummary;
-        if (!summary) return { status: "ineligible", jobId: job.id };
+        if (!summary) return { status: 'ineligible', jobId: job.id };
         const skippedReasons = terminalLedger.items
           .filter(
-            (item) => item.status === "skipped" && item.skipReason !== null,
+            (item) => item.status === 'skipped' && item.skipReason !== null,
           )
           .map((item) => item.skipReason!);
         const reportPhase = claimed.job.steps.find(
-          (step) => step.id === "record-report",
+          (step) => step.id === 'record-report',
         );
-        if (reportPhase?.status === "pending") {
+        if (reportPhase?.status === 'pending') {
           requireMutation(
             await this.options.database.updateStep(
               job.id,
               fence,
-              "record-report",
-              { status: "running" },
+              'record-report',
+              { status: 'running' },
             ),
-            "start the report",
+            'start the report',
           );
         } else if (
-          reportPhase?.status !== "running" &&
-          reportPhase?.status !== "succeeded"
+          reportPhase?.status !== 'running' &&
+          reportPhase?.status !== 'succeeded'
         ) {
-          return { status: "ineligible", jobId: job.id };
+          return { status: 'ineligible', jobId: job.id };
         }
         const withReportPhase = await this.options.database.load(job.id);
         const hasReport =
           withReportPhase.job?.artifacts.some(
             (artifact) =>
-              artifact.kind === "report" && artifact.id === `report:${job.id}`,
+              artifact.kind === 'report' && artifact.id === `report:${job.id}`,
           ) ?? false;
         if (!hasReport) {
           const createdAt = Date.now();
           requireMutation(
             await this.options.database.appendArtifact(job.id, fence, {
-              kind: "report",
+              kind: 'report',
               id: `report:${job.id}`,
-              name: "Project Batch Report",
+              name: 'Project Batch Report',
               summary: projectBatchReportSummary({
                 projectName:
-                  claimed.job.plan.target.projectName ?? "Deleted Project",
+                  claimed.job.plan.target.projectName ?? 'Deleted Project',
                 projectId: claimed.job.plan.target.projectId,
                 recipeName: claimed.job.plan.recipeSnapshot.name,
                 processed: summary.processed,
@@ -574,39 +574,39 @@ export class AutomationJobCoordinator {
               },
               createdAt,
             }),
-            "record the report",
+            'record the report',
           );
         }
         const reportAfterAppend = await this.options.database.load(job.id);
         if (
           reportAfterAppend.job?.steps.find(
-            (step) => step.id === "record-report",
-          )?.status === "running"
+            (step) => step.id === 'record-report',
+          )?.status === 'running'
         ) {
           requireMutation(
             await this.options.database.updateStep(
               job.id,
               fence,
-              "record-report",
-              { status: "succeeded" },
+              'record-report',
+              { status: 'succeeded' },
             ),
-            "finish the report",
+            'finish the report',
           );
         }
         requireMutation(
           await this.options.database.transition(job.id, fence, {
-            status: "succeeded",
+            status: 'succeeded',
           }),
-          "finish the job",
+          'finish the job',
         );
         this.changed(job.id);
-        return { status: "ran", jobId: job.id };
+        return { status: 'ran', jobId: job.id };
       }
 
       const runtime = this.options.getRuntime();
-      if (!runtime) return { status: "ineligible", jobId: job.id };
+      if (!runtime) return { status: 'ineligible', jobId: job.id };
       const project = await this.options.getProject(
-        job.plan.target.kind === "project" ? job.plan.target.projectId : "",
+        job.plan.target.kind === 'project' ? job.plan.target.projectId : '',
       );
       const prepared = prepareProjectBatchExecution(
         job.plan,
@@ -627,7 +627,7 @@ export class AutomationJobCoordinator {
           (item) => item.id === prepared.plan.approvedCanaryDocumentRefId,
         );
         if (!canary)
-          throw new Error("The approved canary source is unavailable.");
+          throw new Error('The approved canary source is unavailable.');
         const materialized = await materializeProjectDocuments(
           [canary],
           {
@@ -641,47 +641,47 @@ export class AutomationJobCoordinator {
         if (materialized.errors.length > 0 || materialized.files.length !== 1)
           throw new Error(
             materialized.errors[0]?.message ??
-              "The approved canary source is unavailable.",
+              'The approved canary source is unavailable.',
           );
       }
       // Project lookup and canary materialization can await storage/decoding
       // work longer than a lease. Re-establish the durable fence before the
       // first strict phase mutation rather than self-fencing on local time.
-      await renewAndObserve("target-boundary");
+      await renewAndObserve('target-boundary');
       const phases = await this.options.database.load(job.id);
       if (
-        phases.job?.steps.find((step) => step.id === "preflight")?.status ===
-        "pending"
+        phases.job?.steps.find((step) => step.id === 'preflight')?.status ===
+        'pending'
       ) {
         requireMutation(
-          await this.options.database.updateStep(job.id, fence, "preflight", {
-            status: "running",
+          await this.options.database.updateStep(job.id, fence, 'preflight', {
+            status: 'running',
           }),
-          "start preflight",
+          'start preflight',
         );
         requireMutation(
-          await this.options.database.updateStep(job.id, fence, "preflight", {
-            status: "succeeded",
+          await this.options.database.updateStep(job.id, fence, 'preflight', {
+            status: 'succeeded',
           }),
-          "finish preflight",
+          'finish preflight',
         );
       }
       const batchPhase = (
         await this.options.database.load(job.id)
-      ).job?.steps.find((step) => step.id === "run-batch");
-      const replayCompletedBatch = batchPhase?.status === "succeeded";
-      if (batchPhase?.status === "pending") {
+      ).job?.steps.find((step) => step.id === 'run-batch');
+      const replayCompletedBatch = batchPhase?.status === 'succeeded';
+      if (batchPhase?.status === 'pending') {
         requireMutation(
-          await this.options.database.updateStep(job.id, fence, "run-batch", {
-            status: "running",
+          await this.options.database.updateStep(job.id, fence, 'run-batch', {
+            status: 'running',
           }),
-          "start the batch",
+          'start the batch',
         );
       } else if (
-        batchPhase?.status !== "running" &&
-        batchPhase?.status !== "succeeded"
+        batchPhase?.status !== 'running' &&
+        batchPhase?.status !== 'succeeded'
       ) {
-        return { status: "ineligible", jobId: job.id };
+        return { status: 'ineligible', jobId: job.id };
       }
       const items = await this.options.database.listItems(job.id);
       const initialLedgerProblem = batchLedgerProblem(
@@ -692,32 +692,32 @@ export class AutomationJobCoordinator {
       if (initialLedgerProblem) throw new Error(initialLedgerProblem);
       if (!replayCompletedBatch)
         for (const item of items.items) {
-          if (item.status !== "pending") continue;
+          if (item.status !== 'pending') continue;
           const current = await this.options.database.load(job.id);
-          if (current.job?.status !== "running")
-            return { status: "lost-fence", jobId: job.id };
-          if (current.job.control.kind === "pause") {
+          if (current.job?.status !== 'running')
+            return { status: 'lost-fence', jobId: job.id };
+          if (current.job.control.kind === 'pause') {
             requireMutation(
               await this.options.database.transition(job.id, fence, {
-                status: "paused",
+                status: 'paused',
               }),
-              "pause the batch",
+              'pause the batch',
             );
             this.changed(job.id);
-            return { status: "ran", jobId: job.id };
+            return { status: 'ran', jobId: job.id };
           }
-          if (current.job.control.kind === "cancel") {
+          if (current.job.control.kind === 'cancel') {
             requireMutation(
               await this.finalizeCheckpointedCancellation(
                 job.id,
                 fence,
-                "Cancelled before the next target.",
+                'Cancelled before the next target.',
                 cancellationReportInput.projectName,
               ),
-              "cancel the batch",
+              'cancel the batch',
             );
             this.changed(job.id);
-            return { status: "ran", jobId: job.id };
+            return { status: 'ran', jobId: job.id };
           }
           // `beginItem` is expiry-fenced. Renew immediately before claiming a
           // fresh target so a stalled UI cannot turn an otherwise safe boundary
@@ -730,10 +730,10 @@ export class AutomationJobCoordinator {
           );
           if (!mutationIsCurrent(begun))
             return {
-              status: mutationLostFence(begun) ? "lost-fence" : "ineligible",
+              status: mutationLostFence(begun) ? 'lost-fence' : 'ineligible',
               jobId: job.id,
             };
-          this.changed(job.id, "coalesced");
+          this.changed(job.id, 'coalesced');
           const observedExportIds = new Set<string>();
           const recordTargetExport = async (
             stepIndex: number,
@@ -746,7 +746,7 @@ export class AutomationJobCoordinator {
             const sample =
               recordedExportArtifacts < maxRecordedExportArtifacts
                 ? {
-                    kind: "file-export" as const,
+                    kind: 'file-export' as const,
                     id: exportId,
                     name: step.artifact.fileName,
                     mimeType: exportMimeType(step.artifact.format),
@@ -762,7 +762,7 @@ export class AutomationJobCoordinator {
                 item.ordinal,
                 sample,
               ),
-              "record a confirmed export",
+              'record a confirmed export',
             );
             if (sample !== null) recordedExportArtifacts += 1;
           };
@@ -787,7 +787,7 @@ export class AutomationJobCoordinator {
             // than the nominal lease. Renew at the target boundary before any
             // fenced receipt/settlement write; the durable renewal decides
             // whether this owner may continue, never the local wall clock.
-            await renewAndObserve("target-boundary");
+            await renewAndObserve('target-boundary');
             // A per-target run may produce no materialized file without being a fatal project error.
             const unavailableReason = adaptive ? 'Adaptive Batch Treatment produced no durable output.' : run.materialization.errors[0]?.message ?? 'Project source was unavailable.';
             if (run.result.processedFileCount === 0) {
@@ -798,7 +798,7 @@ export class AutomationJobCoordinator {
                   item.ordinal,
                   unavailableReason,
                 ),
-                "record a skipped target",
+                'record a skipped target',
               );
             } else {
               const finalSteps = run.result.files[0]?.result.steps ?? [];
@@ -814,15 +814,15 @@ export class AutomationJobCoordinator {
                   item.ordinal,
                   finalExports,
                 ),
-                "finish a target",
+                'finish a target',
               );
             }
           } catch (error) {
             const message = failureMessage(error);
             // A runner may observe a lost lease at a checkpoint. Do not attempt
             // to settle the active item or terminalize after that fence is gone.
-            if (stop === "lost-fence")
-              return { status: "lost-fence", jobId: job.id };
+            if (stop === 'lost-fence')
+              return { status: 'lost-fence', jobId: job.id };
             // A throw after beginItem has no durable proof that no side effect
             // occurred. Only an explicit completed zero-file result above may
             // become a retry-safe skip; textual error matching is unsafe here.
@@ -833,12 +833,12 @@ export class AutomationJobCoordinator {
                 item.ordinal,
                 message,
               ),
-              "record an uncertain target",
+              'record an uncertain target',
             );
             const current = await this.options.database.load(job.id);
             if (
-              current.job?.status === "running" &&
-              current.job.control.kind === "cancel"
+              current.job?.status === 'running' &&
+              current.job.control.kind === 'cancel'
             ) {
               requireMutation(
                 await this.finalizeCheckpointedCancellation(
@@ -847,50 +847,50 @@ export class AutomationJobCoordinator {
                   message,
                   cancellationReportInput.projectName,
                 ),
-                "cancel the uncertain batch",
+                'cancel the uncertain batch',
               );
             } else {
               requireMutation(
                 await this.options.database.transition(job.id, fence, {
-                  status: "interrupted",
+                  status: 'interrupted',
                   error: message,
                 }),
-                "stop the uncertain batch",
+                'stop the uncertain batch',
               );
             }
             this.changed(job.id);
-            return { status: "ran", jobId: job.id };
+            return { status: 'ran', jobId: job.id };
           }
-          this.changed(job.id, "coalesced");
+          this.changed(job.id, 'coalesced');
           const fresh = await this.options.database.load(job.id);
           if (
-            fresh.job?.status === "running" &&
-            fresh.job.control.kind === "cancel"
+            fresh.job?.status === 'running' &&
+            fresh.job.control.kind === 'cancel'
           ) {
             requireMutation(
               await this.finalizeCheckpointedCancellation(
                 job.id,
                 fence,
-                "Cancelled at a confirmed target boundary.",
+                'Cancelled at a confirmed target boundary.',
                 cancellationReportInput.projectName,
               ),
-              "cancel the batch",
+              'cancel the batch',
             );
             this.changed(job.id);
-            return { status: "ran", jobId: job.id };
+            return { status: 'ran', jobId: job.id };
           }
           if (
-            fresh.job?.status === "running" &&
-            fresh.job.control.kind === "pause"
+            fresh.job?.status === 'running' &&
+            fresh.job.control.kind === 'pause'
           ) {
             requireMutation(
               await this.options.database.transition(job.id, fence, {
-                status: "paused",
+                status: 'paused',
               }),
-              "pause the batch",
+              'pause the batch',
             );
             this.changed(job.id);
-            return { status: "ran", jobId: job.id };
+            return { status: 'ran', jobId: job.id };
           }
           const completed = item.ordinal + 1;
           if (
@@ -902,79 +902,79 @@ export class AutomationJobCoordinator {
             )
           ) {
             await this.options.database.appendEvent(job.id, fence, {
-              type: "progress",
-              stepId: "run-batch",
+              type: 'progress',
+              stepId: 'run-batch',
               completed,
               total: items.items.length,
               message: `Completed target ${completed} of ${items.items.length}.`,
             });
             emittedProgressEvents += 1;
-            this.changed(job.id, "coalesced");
+            this.changed(job.id, 'coalesced');
           }
         }
       const beforeReport = await this.options.database.load(job.id);
-      if (beforeReport.job?.status !== "running")
-        return { status: "lost-fence", jobId: job.id };
-      if (beforeReport.job.control.kind === "cancel") {
+      if (beforeReport.job?.status !== 'running')
+        return { status: 'lost-fence', jobId: job.id };
+      if (beforeReport.job.control.kind === 'cancel') {
         requireMutation(
           await this.finalizeCheckpointedCancellation(
             job.id,
             fence,
-            "Cancelled at the final target boundary.",
+            'Cancelled at the final target boundary.',
             cancellationReportInput.projectName,
           ),
-          "cancel the batch",
+          'cancel the batch',
         );
         this.changed(job.id);
-        return { status: "ran", jobId: job.id };
+        return { status: 'ran', jobId: job.id };
       }
       const terminalLedger = await this.options.database.listItems(job.id);
       const terminalLedgerProblem =
-        beforeReport.job?.status === "running"
+        beforeReport.job?.status === 'running'
           ? batchLedgerProblem(beforeReport.job, terminalLedger, true)
-          : "The batch checkpoint ledger is unavailable.";
+          : 'The batch checkpoint ledger is unavailable.';
       if (terminalLedgerProblem) throw new Error(terminalLedgerProblem);
       // Safe skips are durable item outcomes. Include only their existing
       // bounded reason strings in the receipt; target names and identifiers
       // remain out of the report.
       const skippedReasons = terminalLedger.items
-        .filter((item) => item.status === "skipped" && item.skipReason !== null)
+        .filter((item) => item.status === 'skipped' && item.skipReason !== null)
         .map((item) => item.skipReason!);
       if (!replayCompletedBatch)
         requireMutation(
-          await this.options.database.updateStep(job.id, fence, "run-batch", {
-            status: "succeeded",
+          await this.options.database.updateStep(job.id, fence, 'run-batch', {
+            status: 'succeeded',
           }),
-          "finish the batch",
+          'finish the batch',
         );
       const final = await this.options.database.load(job.id);
       const summary = final.job?.batchSummary;
-      if (!summary) return { status: "ineligible", jobId: job.id };
+      if (!summary) return { status: 'ineligible', jobId: job.id };
       const reportPhase = final.job?.steps.find(
-        (step) => step.id === "record-report",
+        (step) => step.id === 'record-report',
       );
-      if (reportPhase?.status === "pending")
+      if (reportPhase?.status === 'pending')
         requireMutation(
           await this.options.database.updateStep(
             job.id,
             fence,
-            "record-report",
-            { status: "running" },
+            'record-report',
+            { status: 'running' },
           ),
-          "start the report",
+          'start the report',
         );
       const withReportPhase = await this.options.database.load(job.id);
       const hasReport =
         withReportPhase.job?.artifacts.some(
           (artifact) =>
-            artifact.kind === "report" && artifact.id === `report:${job.id}`,
+            artifact.kind === 'report' && artifact.id === `report:${job.id}`,
         ) ?? false;
       if (!hasReport)
         requireMutation(
           await this.options.database.appendArtifact(job.id, fence, {
-            kind: "report",
+            kind: 'report',
             id: `report:${job.id}`,
-            name: "Project Batch Report",
+            name: 'Project Batch Report',
             summary: projectBatchReportSummary({
               projectName: prepared.project.name,
               projectId: prepared.project.id,
@@ -998,50 +998,50 @@ export class AutomationJobCoordinator {
             },
             createdAt: Date.now(),
           }),
-          "record the report",
+          'record the report',
         );
       const reportAfterAppend = await this.options.database.load(job.id);
       if (
-        reportAfterAppend.job?.steps.find((step) => step.id === "record-report")
-          ?.status === "running"
+        reportAfterAppend.job?.steps.find((step) => step.id === 'record-report')
+          ?.status === 'running'
       )
         requireMutation(
           await this.options.database.updateStep(
             job.id,
             fence,
-            "record-report",
-            { status: "succeeded" },
+            'record-report',
+            { status: 'succeeded' },
           ),
-          "finish the report",
+          'finish the report',
         );
       requireMutation(
         await this.options.database.transition(job.id, fence, {
-          status: "succeeded",
+          status: 'succeeded',
         }),
-        "finish the job",
+        'finish the job',
       );
       this.changed(job.id);
-      return { status: "ran", jobId: job.id };
+      return { status: 'ran', jobId: job.id };
     } catch (error) {
-      if (stop === "lost-fence") return { status: "lost-fence", jobId: job.id };
+      if (stop === 'lost-fence') return { status: 'lost-fence', jobId: job.id };
       const message = failureMessage(error);
       const active = await this.options.database.load(job.id);
       const cancelling =
-        stop === "cancelled" ||
-        (active.job?.status === "running" &&
-          active.job.control.kind === "cancel");
+        stop === 'cancelled' ||
+        (active.job?.status === 'running' &&
+          active.job.control.kind === 'cancel');
       const terminal = cancelling
         ? await this.finalizeCheckpointedCancellation(job.id, fence, message)
         : await this.options.database.transition(job.id, fence, {
-            status: "failed",
+            status: 'failed',
             error: message,
           });
       if (mutationLostFence(terminal))
-        return { status: "lost-fence", jobId: job.id };
+        return { status: 'lost-fence', jobId: job.id };
       if (!mutationIsCurrent(terminal))
-        return { status: "ineligible", jobId: job.id };
+        return { status: 'ineligible', jobId: job.id };
       this.changed(job.id);
-      return { status: "ran", jobId: job.id };
+      return { status: 'ran', jobId: job.id };
     } finally {
       clearInterval(heartbeat);
     }
@@ -1053,33 +1053,33 @@ export class AutomationJobCoordinator {
     fence: AutomationJobFence,
   ): Promise<AutomationCoordinatorRunResult | null> {
     const fresh = await this.options.database.load(jobId);
-    if (fresh.job?.status !== "running" || fresh.job.control.kind !== "cancel")
+    if (fresh.job?.status !== 'running' || fresh.job.control.kind !== 'cancel')
       return null;
     const cancelled =
-      fresh.job.plan.kind === "project-batch-v1"
+      fresh.job.plan.kind === 'project-batch-v1'
         ? await this.options.database.finalizeProjectBatchCancellation(
             jobId,
             fence,
-            "Cancelled before automation completion was committed.",
+            'Cancelled before automation completion was committed.',
           )
         : await this.options.database.transition(jobId, fence, {
-            status: "cancelled",
-            reason: "Cancelled before automation completion was committed.",
+            status: 'cancelled',
+            reason: 'Cancelled before automation completion was committed.',
           });
     if (mutationIsCurrent(cancelled)) {
       this.changed(jobId);
-      return { status: "ran", jobId };
+      return { status: 'ran', jobId };
     }
-    if (mutationLostFence(cancelled)) return { status: "lost-fence", jobId };
-    return { status: "ineligible", jobId };
+    if (mutationLostFence(cancelled)) return { status: 'lost-fence', jobId };
+    return { status: 'ineligible', jobId };
   }
 
   private async runClaimed(
     job: AutomationJobRecord,
     fence: AutomationJobFence,
   ): Promise<AutomationCoordinatorRunResult> {
-    if (job.status !== "running" || job.lease === null) {
-      throw new Error("Claimed automation job is missing its active lease.");
+    if (job.status !== 'running' || job.lease === null) {
+      throw new Error('Claimed automation job is missing its active lease.');
     }
     if (job.batchSummary) return this.runCheckpointed(job, fence);
     let active = true;
@@ -1095,12 +1095,15 @@ export class AutomationJobCoordinator {
       omitPlannerFingerprint?: boolean;
     } | null = null;
     let externalCompletionObserved = false;
-    let stopReason = "The automation job lease was lost.";
+    let stopReason = 'The automation job lease was lost.';
     let renewal: Promise<void> | null = null;
     const ensureCurrent = (): void => {
       if (!active) throw new Error(stopReason);
     };
-    const renew = (options?: AutomationRunCheckpointOptions): Promise<void> => {
+    // The options are the checkpoint seam's, not the renewal's: deferring a
+    // newly observed cancellation is `checkpoint`'s job below, so the renewal
+    // itself reads nothing from them.
+    const renew = (_options?: AutomationRunCheckpointOptions): Promise<void> => {
       if (renewal) return renewal;
       renewal = (async () => {
         try {
@@ -1109,10 +1112,10 @@ export class AutomationJobCoordinator {
             fence,
             this.leaseMs,
           );
-          if (!mutationIsCurrent(result) || result.status !== "updated") {
+          if (!mutationIsCurrent(result) || result.status !== 'updated') {
             active = false;
             lostFence = true;
-            stopReason = "The automation job lease was lost.";
+            stopReason = 'The automation job lease was lost.';
             throw new Error(stopReason);
           }
           // Only the durable result is authoritative; never extrapolate a
@@ -1120,22 +1123,22 @@ export class AutomationJobCoordinator {
           if (result.job.lease === null) {
             active = false;
             lostFence = true;
-            stopReason = "The automation job lease was lost.";
+            stopReason = 'The automation job lease was lost.';
             throw new Error(stopReason);
           }
-          if (result.job.control.kind === "cancel") {
+          if (result.job.control.kind === 'cancel') {
             active = false;
-            stopReason = "The automation job was cancelled.";
-          } else if (result.job.control.kind === "pause") {
+            stopReason = 'The automation job was cancelled.';
+          } else if (result.job.control.kind === 'pause') {
             active = false;
-            stopReason = "The automation job was paused.";
+            stopReason = 'The automation job was paused.';
           }
           this.changed(job.id);
         } catch (error) {
           if (active) {
             active = false;
             lostFence = true;
-            stopReason = "The automation job lease could not be renewed.";
+            stopReason = 'The automation job lease could not be renewed.';
           }
           throw error;
         } finally {
@@ -1156,7 +1159,7 @@ export class AutomationJobCoordinator {
     }, this.heartbeatMs);
     const mutateStep = async (
       id: string,
-      update: Parameters<AutomationJobsDatabase["updateStep"]>[3],
+      update: Parameters<AutomationJobsDatabase['updateStep']>[3],
     ): Promise<void> => {
       ensureCurrent();
       const result = await this.options.database.updateStep(
@@ -1170,8 +1173,8 @@ export class AutomationJobCoordinator {
         lostFence = mutationLostFence(result);
         throw new Error(
           lostFence
-            ? "The automation job lease was lost."
-            : "The automation job step could not advance.",
+            ? 'The automation job lease was lost.'
+            : 'The automation job step could not advance.',
         );
       }
       this.changed(job.id);
@@ -1183,12 +1186,12 @@ export class AutomationJobCoordinator {
     ): Promise<void> => {
       const attachment = job.plan.attachments.find(
         (entry) =>
-          entry.kind === "project-document" &&
+          entry.kind === 'project-document' &&
           entry.documentRefId === documentId,
       );
       if (!attachment)
         throw new Error(
-          "Project batch export source is not in the durable job plan.",
+          'Project batch export source is not in the durable job plan.',
         );
       if (!step.artifact) return;
       // The export has already completed by the time the runtime reports its
@@ -1205,7 +1208,7 @@ export class AutomationJobCoordinator {
         job.id,
         fence,
         {
-          kind: "file-export",
+          kind: 'file-export',
           id,
           name: step.artifact.fileName,
           mimeType: exportMimeType(step.artifact.format),
@@ -1217,24 +1220,24 @@ export class AutomationJobCoordinator {
       if (!mutationIsCurrent(appended)) {
         if (mutationLostFence(appended)) {
           lostFence = true;
-          throw new Error("The automation job lease was lost.");
+          throw new Error('The automation job lease was lost.');
         }
         throw new Error(
-          "The automation job export metadata could not be recorded.",
+          'The automation job export metadata could not be recorded.',
         );
       }
       recordedArtifacts.add(id);
       this.changed(job.id);
     };
     try {
-      if (job.plan.kind !== "project-batch-v1")
-        throw new Error("This coordinator only runs project-batch jobs.");
+      if (job.plan.kind !== 'project-batch-v1')
+        throw new Error('This coordinator only runs project-batch jobs.');
       const runtime = this.options.getRuntime();
       if (!runtime)
-        throw new Error("The editor is not ready to run this automation job.");
-      await mutateStep("preflight", { status: "running" });
+        throw new Error('The editor is not ready to run this automation job.');
+      await mutateStep('preflight', { status: 'running' });
       const project = await this.options.getProject(
-        job.plan.target.kind === "project" ? job.plan.target.projectId : "",
+        job.plan.target.kind === 'project' ? job.plan.target.projectId : '',
       );
       // Strict preflight completes before any handles/snapshots are materialized.
       const prepared = prepareProjectBatchExecution(
@@ -1253,8 +1256,8 @@ export class AutomationJobCoordinator {
           ? { omitPlannerFingerprint: true }
           : {}),
       };
-      await mutateStep("preflight", { status: "succeeded" });
-      await mutateStep("run-batch", { status: "running" });
+      await mutateStep('preflight', { status: 'succeeded' });
+      await mutateStep('run-batch', { status: 'running' });
       const execution = await executeProjectBatchPlan(
         job.plan,
         project,
@@ -1281,18 +1284,18 @@ export class AutomationJobCoordinator {
       for (const [fileIndex, file] of execution.run.result.files.entries()) {
         const entry = execution.run.materialization.entries[fileIndex];
         if (!entry)
-          throw new Error("Project batch result attribution was lost.");
+          throw new Error('Project batch result attribution was lost.');
         for (const step of file.result.steps)
           await recordExport(entry.documentId, fileIndex, step);
       }
       if (skipped > 0) {
         await this.options.database.appendEvent(job.id, fence, {
-          type: "warning",
-          message: `Skipped ${skipped} project document${skipped === 1 ? "" : "s"} during materialization.`,
+          type: 'warning',
+          message: `Skipped ${skipped} project document${skipped === 1 ? '' : 's'} during materialization.`,
         });
       }
-      await mutateStep("run-batch", { status: "succeeded" });
-      await mutateStep("record-report", { status: "running" });
+      await mutateStep('run-batch', { status: 'succeeded' });
+      await mutateStep('record-report', { status: 'running' });
       const reportCreatedAt = Date.now();
       const skippedReasons = execution.run.materialization.errors
         .map((entry) => entry.message.slice(0, 320))
@@ -1317,9 +1320,9 @@ export class AutomationJobCoordinator {
         job.id,
         fence,
         {
-          kind: "report",
+          kind: 'report',
           id: `report:${job.id}:${fence.fencingEpoch}`,
-          name: "Project Batch Report",
+          name: 'Project Batch Report',
           summary: report,
           metrics: {
             processed: execution.run.result.processedFileCount,
@@ -1333,17 +1336,17 @@ export class AutomationJobCoordinator {
       if (!mutationIsCurrent(reportResult)) {
         if (mutationLostFence(reportResult)) {
           lostFence = true;
-          throw new Error("The automation job lease was lost.");
+          throw new Error('The automation job lease was lost.');
         }
-        throw new Error("The automation job report could not be recorded.");
+        throw new Error('The automation job report could not be recorded.');
       }
-      await mutateStep("record-report", { status: "succeeded" });
+      await mutateStep('record-report', { status: 'succeeded' });
       const completion = await this.options.database.transition(job.id, fence, {
-        status: "succeeded",
+        status: 'succeeded',
       });
       if (!mutationIsCurrent(completion)) {
         if (mutationLostFence(completion))
-          return { status: "lost-fence", jobId: job.id };
+          return { status: 'lost-fence', jobId: job.id };
         // A cancel request can win the narrow window after the final milestone
         // and before success terminalization. Cancellation must dominate; do
         // not misreport this as a lease loss or leave a running record behind.
@@ -1352,22 +1355,22 @@ export class AutomationJobCoordinator {
           fence,
         );
         if (controlled) return controlled;
-        return { status: "ineligible", jobId: job.id };
+        return { status: 'ineligible', jobId: job.id };
       }
       this.changed(job.id);
-      return { status: "ran", jobId: job.id };
+      return { status: 'ran', jobId: job.id };
     } catch (error) {
-      if (lostFence) return { status: "lost-fence", jobId: job.id };
+      if (lostFence) return { status: 'lost-fence', jobId: job.id };
       const message = failureMessage(error);
       if (externalCompletionObserved) {
         const uncertainty = await this.options.database.updateStep(
           job.id,
           fence,
-          "run-batch",
-          { status: "uncertain", error: message },
+          'run-batch',
+          { status: 'uncertain', error: message },
         );
         if (mutationLostFence(uncertainty))
-          return { status: "lost-fence", jobId: job.id };
+          return { status: 'lost-fence', jobId: job.id };
       }
       if (
         (externalCompletionObserved || completedDocumentIds.size > 0) &&
@@ -1382,9 +1385,9 @@ export class AutomationJobCoordinator {
             job.id,
             fence,
             {
-              kind: "report",
+              kind: 'report',
               id: `report:partial:${job.id}:${fence.fencingEpoch}`,
-              name: "Project Batch Partial Outcome",
+              name: 'Project Batch Partial Outcome',
               summary: projectBatchPartialReportSummary({
                 ...partialReportContext,
                 processed: completedDocumentIds.size,
@@ -1404,9 +1407,9 @@ export class AutomationJobCoordinator {
       }
       const fresh = await this.options.database.load(job.id);
       const requested =
-        fresh.job?.status === "running" ? fresh.job.control.kind : "none";
+        fresh.job?.status === 'running' ? fresh.job.control.kind : 'none';
       const result =
-        requested === "cancel" && fresh.job?.plan.kind === "project-batch-v1"
+        requested === 'cancel' && fresh.job?.plan.kind === 'project-batch-v1'
           ? await this.options.database.finalizeProjectBatchCancellation(
               job.id,
               fence,
@@ -1415,24 +1418,24 @@ export class AutomationJobCoordinator {
           : await this.options.database.transition(
               job.id,
               fence,
-              requested === "cancel"
-                ? { status: "cancelled", reason: message }
-                : requested === "pause"
-                  ? { status: "paused" }
-                  : { status: "failed", error: message },
+              requested === 'cancel'
+                ? { status: 'cancelled', reason: message }
+                : requested === 'pause'
+                  ? { status: 'paused' }
+                  : { status: 'failed', error: message },
             );
       if (!mutationIsCurrent(result)) {
         if (mutationLostFence(result))
-          return { status: "lost-fence", jobId: job.id };
+          return { status: 'lost-fence', jobId: job.id };
         const controlled = await this.resolveTerminalControlConflict(
           job.id,
           fence,
         );
         if (controlled) return controlled;
-        return { status: "ineligible", jobId: job.id };
+        return { status: 'ineligible', jobId: job.id };
       }
       this.changed(job.id);
-      return { status: "ran", jobId: job.id };
+      return { status: 'ran', jobId: job.id };
     } finally {
       clearInterval(heartbeat);
     }

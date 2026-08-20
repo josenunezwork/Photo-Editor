@@ -18,32 +18,32 @@
  * literal `committed: false` and never a receipt, revision-after, or any
  * mutation-authority unit.
  */
-import { useEditorStore } from "@/state/editorStore";
-import { getOpDefinition, type ParamSpec } from "@/engine/ops/registry";
-import { clampNumber } from "@/lib/mathUtils";
+import { useEditorStore } from '@/state/editorStore';
+import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
+import { clampNumber } from '@/lib/mathUtils';
 import {
   executeAgentAddAdjustmentV1,
   type AgentAdjustmentExecutionCode,
   type AgentAdjustmentExecutionResultV1,
-} from "@/lib/automation/agent/agentAdjustmentExecution";
-import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from "@/lib/automation/agent/agentAdjustment";
+} from '@/lib/automation/agent/agentAdjustmentExecution';
+import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import {
   executeAgentManageEffectV1,
   type AgentEffectExecutionCodeV1,
   type AgentEffectExecutionResultV1,
-} from "@/lib/automation/agent/agentEffectExecution";
-import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from "@/lib/automation/agent/agentEffect";
+} from '@/lib/automation/agent/agentEffectExecution';
+import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import {
   executeAgentSetLayerPropertiesV1,
   type AgentLayerExecutionCode,
   type AgentLayerExecutionResultV1,
-} from "@/lib/automation/agent/agentLayerExecution";
-import { parseAgentSetLayerPropertiesV1, type AgentSetLayerPropertiesV1 } from "@/lib/automation/agent/agentDocumentGraph";
-import type { AutomationCanvasActions } from "@/lib/automation/agent/canvasPort";
-import { canonicalStableJson, type CanonicalJsonBudget } from "@/lib/automation/core/canonicalJson";
-import { sha256Text, type Sha256Hex } from "@/lib/automation/core/digest";
-import type { AutomationExecutionGate } from "@/lib/automation/recipe/executionGate";
-import type { Document } from "@/model/Document";
+} from '@/lib/automation/agent/agentLayerExecution';
+import { parseAgentSetLayerPropertiesV1, type AgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import type { AutomationCanvasActions } from '@/lib/automation/agent/canvasPort';
+import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/core/canonicalJson';
+import { sha256Text, type Sha256Hex } from '@/lib/automation/core/digest';
+import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import type { Document } from '@/model/Document';
 
 /** One preview capture may not exceed this encoded byte budget. */
 export const PROPOSAL_PREVIEW_MAX_BYTES = 350_000;
@@ -54,9 +54,9 @@ export const PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES = 1_000_000;
 
 /** The closed non-destructive proposal families a preview may render. */
 export const PROPOSAL_PREVIEWABLE_FAMILIES = [
-  "manage-effect",
-  "add-adjustment",
-  "set-layer-properties",
+  'manage-effect',
+  'add-adjustment',
+  'set-layer-properties',
 ] as const;
 export type ProposalPreviewableFamilyV1 = typeof PROPOSAL_PREVIEWABLE_FAMILIES[number];
 
@@ -65,41 +65,41 @@ export type ProposalPreviewableFamilyV1 = typeof PROPOSAL_PREVIEWABLE_FAMILIES[n
  * (including flips), spatial/selection scope changes, and export authority.
  */
 export const PROPOSAL_PREVIEW_REJECTED_FAMILIES = [
-  "raster-transform",
-  "photo-action",
-  "local-tool",
-  "layer-transform",
-  "canvas-resize",
-  "place-document",
-  "selection",
-  "spatial-region",
-  "export",
+  'raster-transform',
+  'photo-action',
+  'local-tool',
+  'layer-transform',
+  'canvas-resize',
+  'place-document',
+  'selection',
+  'spatial-region',
+  'export',
 ] as const;
 export type ProposalPreviewRejectedFamilyV1 = typeof PROPOSAL_PREVIEW_REJECTED_FAMILIES[number];
 
 export type AgentProposalPreviewRequestV1 =
-  | Readonly<{ family: "manage-effect"; documentBinding: unknown; layerBinding?: unknown; proposal: unknown }>
-  | Readonly<{ family: "add-adjustment"; documentBinding: unknown; layerBinding?: unknown; proposal: unknown }>
-  | Readonly<{ family: "set-layer-properties"; layerBinding: unknown; proposal: unknown }>
+  | Readonly<{ family: 'manage-effect'; documentBinding: unknown; layerBinding?: unknown; proposal: unknown }>
+  | Readonly<{ family: 'add-adjustment'; documentBinding: unknown; layerBinding?: unknown; proposal: unknown }>
+  | Readonly<{ family: 'set-layer-properties'; layerBinding: unknown; proposal: unknown }>
   | Readonly<{ family: ProposalPreviewRejectedFamilyV1 }>;
 
 export interface ProposalPreviewImageV1 {
   readonly bytes: Uint8Array;
   readonly byteLength: number;
   readonly height: number;
-  readonly mimeType: "image/jpeg" | "image/png" | "image/webp";
+  readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
   readonly width: number;
 }
 
 /** Closed executor rejection detail; never `committed` and never `cancelled`. */
 export type ProposalPreviewExecutionDetailV1 = Exclude<
   AgentEffectExecutionCodeV1 | AgentAdjustmentExecutionCode | AgentLayerExecutionCode,
-  "committed" | "cancelled"
+  'committed' | 'cancelled'
 >;
 
 export type ProposalPreviewOutcomeV1 =
   | Readonly<{
-      code: "previewed";
+      code: 'previewed';
       /** A preview is never an execution: this is a literal, load-bearing `false`. */
       committed: false;
       family: ProposalPreviewableFamilyV1;
@@ -107,20 +107,20 @@ export type ProposalPreviewOutcomeV1 =
       /** The revision the preview was rendered against (the still-current one). */
       sourceRevision: number;
     }>
-  | Readonly<{ code: "family-not-previewable"; family: ProposalPreviewRejectedFamilyV1 }>
-  | Readonly<{ code: "unknown-family" }>
-  | Readonly<{ code: "invalid-proposal" }>
-  | Readonly<{ code: "document-missing" }>
-  | Readonly<{ code: "branch-unavailable" }>
-  | Readonly<{ code: "witness-unavailable" }>
-  | Readonly<{ code: "proposal-not-applicable"; detail: ProposalPreviewExecutionDetailV1 }>
-  | Readonly<{ code: "capture-unavailable" }>
-  | Readonly<{ code: "document-changed" }>
-  | Readonly<{ code: "restore-mismatch" }>
-  | Readonly<{ code: "cancelled" }>;
+  | Readonly<{ code: 'family-not-previewable'; family: ProposalPreviewRejectedFamilyV1 }>
+  | Readonly<{ code: 'unknown-family' }>
+  | Readonly<{ code: 'invalid-proposal' }>
+  | Readonly<{ code: 'document-missing' }>
+  | Readonly<{ code: 'branch-unavailable' }>
+  | Readonly<{ code: 'witness-unavailable' }>
+  | Readonly<{ code: 'proposal-not-applicable'; detail: ProposalPreviewExecutionDetailV1 }>
+  | Readonly<{ code: 'capture-unavailable' }>
+  | Readonly<{ code: 'document-changed' }>
+  | Readonly<{ code: 'restore-mismatch' }>
+  | Readonly<{ code: 'cancelled' }>;
 
 export interface ProposalPreviewCoordinatorRuntime {
-  readonly actions: Pick<AutomationCanvasActions, "snapshotComposite" | "withRevertedDocumentState">;
+  readonly actions: Pick<AutomationCanvasActions, 'snapshotComposite' | 'withRevertedDocumentState'>;
   /** A monotonically-changing host/session generation; document revision alone is not an ABA fence. */
   readonly readGeneration: () => number;
   /**
@@ -174,17 +174,17 @@ function frozen<T extends object>(value: T): Readonly<T> {
   return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>;
 }
 
-const CANCELLED: Readonly<{ code: "cancelled" }> = frozen({ code: "cancelled" as const });
+const CANCELLED: Readonly<{ code: 'cancelled' }> = frozen({ code: 'cancelled' as const });
 
-function imageMimeType(value: string): "image/jpeg" | "image/png" | "image/webp" | null {
-  return value === "image/jpeg" || value === "image/png" || value === "image/webp" ? value : null;
+function imageMimeType(value: string): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  return value === 'image/jpeg' || value === 'image/png' || value === 'image/webp' ? value : null;
 }
 
 function requestFamily(request: unknown): string | null {
   try {
-    if (!request || typeof request !== "object" || Array.isArray(request)) return null;
-    const descriptor = Object.getOwnPropertyDescriptor(request, "family");
-    return descriptor && "value" in descriptor && typeof descriptor.value === "string" ? descriptor.value : null;
+    if (!request || typeof request !== 'object' || Array.isArray(request)) return null;
+    const descriptor = Object.getOwnPropertyDescriptor(request, 'family');
+    return descriptor && 'value' in descriptor && typeof descriptor.value === 'string' ? descriptor.value : null;
   } catch {
     return null;
   }
@@ -195,9 +195,9 @@ export type ProposalPreviewableRequestV1 = Extract<AgentProposalPreviewRequestV1
 type PreviewableRequest = ProposalPreviewableRequestV1;
 
 type PreviewRequestClassification =
-  | Readonly<{ code: "previewable"; request: PreviewableRequest }>
-  | Readonly<{ code: "family-not-previewable"; family: ProposalPreviewRejectedFamilyV1 }>
-  | Readonly<{ code: "unknown-family" }>;
+  | Readonly<{ code: 'previewable'; request: PreviewableRequest }>
+  | Readonly<{ code: 'family-not-previewable'; family: ProposalPreviewRejectedFamilyV1 }>
+  | Readonly<{ code: 'unknown-family' }>;
 
 /**
  * The one place that decides previewability: closed family membership plus the
@@ -207,17 +207,17 @@ type PreviewRequestClassification =
 function classifyPreviewRequest(request: AgentProposalPreviewRequestV1): PreviewRequestClassification {
   const family = requestFamily(request);
   if (family !== null && PREVIEWABLE.has(family)) {
-    return { code: "previewable", request: request as PreviewableRequest };
+    return { code: 'previewable', request: request as PreviewableRequest };
   }
   if (family !== null && REJECTED.has(family)) {
-    return frozen({ code: "family-not-previewable" as const, family: family as ProposalPreviewRejectedFamilyV1 });
+    return frozen({ code: 'family-not-previewable' as const, family: family as ProposalPreviewRejectedFamilyV1 });
   }
-  return frozen({ code: "unknown-family" as const });
+  return frozen({ code: 'unknown-family' as const });
 }
 
 /** Bounded uncommitted preview bytes → local data URL (no object-URL lifecycle). */
 export function previewImageDataUrl(image: ProposalPreviewImageV1): string {
-  let binary = "";
+  let binary = '';
   const bytes = image.bytes;
   const chunk = 0x8000;
   for (let index = 0; index < bytes.length; index += chunk) {
@@ -240,7 +240,7 @@ export const PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT = [50, 100, 150] as const;
 export type ProposalStrengthVariantScalePercentV1 = typeof PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT[number];
 
 /** Domain for canonical variant fingerprints (stable, NUL-free ASCII). */
-export const PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN = "gimpshop.proposal-strength-variant.v1";
+export const PROPOSAL_STRENGTH_VARIANT_FINGERPRINT_DOMAIN = 'gimpshop.proposal-strength-variant.v1';
 
 const VARIANT_CANONICAL_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 8,
@@ -286,18 +286,18 @@ export interface ProposalStrengthVariantExactValueV1 {
 }
 
 export type ProposalStrengthVariantDerivationV1 =
-  | Readonly<{ code: "derived"; family: ProposalPreviewableFamilyV1; variants: readonly ProposalStrengthVariantV1[] }>
-  | Readonly<{ code: "family-not-previewable"; family: ProposalPreviewRejectedFamilyV1 }>
-  | Readonly<{ code: "unknown-family" }>
-  | Readonly<{ code: "invalid-proposal" }>
-  | Readonly<{ code: "no-scalable-delta" }>;
+  | Readonly<{ code: 'derived'; family: ProposalPreviewableFamilyV1; variants: readonly ProposalStrengthVariantV1[] }>
+  | Readonly<{ code: 'family-not-previewable'; family: ProposalPreviewRejectedFamilyV1 }>
+  | Readonly<{ code: 'unknown-family' }>
+  | Readonly<{ code: 'invalid-proposal' }>
+  | Readonly<{ code: 'no-scalable-delta' }>;
 
 export type ProposalStrengthVariantFailureDetailV1 =
-  | Exclude<ProposalPreviewOutcomeV1["code"], "previewed" | "cancelled" | "restore-mismatch">
-  | "preview-budget-exceeded";
+  | Exclude<ProposalPreviewOutcomeV1['code'], 'previewed' | 'cancelled' | 'restore-mismatch'>
+  | 'preview-budget-exceeded';
 
 export interface ProposalStrengthVariantPreviewedV1 {
-  readonly code: "strength-variants-previewed";
+  readonly code: 'strength-variants-previewed';
   /** No variant preview commits anything: literal, load-bearing `false`. */
   readonly committed: false;
   readonly family: ProposalPreviewableFamilyV1;
@@ -307,25 +307,25 @@ export interface ProposalStrengthVariantPreviewedV1 {
 
 export type ProposalStrengthVariantPreviewOutcomeV1 =
   | Readonly<ProposalStrengthVariantPreviewedV1>
-  | Readonly<{ code: "family-not-previewable"; family: ProposalPreviewRejectedFamilyV1 }>
-  | Readonly<{ code: "unknown-family" }>
-  | Readonly<{ code: "invalid-proposal" }>
-  | Readonly<{ code: "no-scalable-delta" }>
+  | Readonly<{ code: 'family-not-previewable'; family: ProposalPreviewRejectedFamilyV1 }>
+  | Readonly<{ code: 'unknown-family' }>
+  | Readonly<{ code: 'invalid-proposal' }>
+  | Readonly<{ code: 'no-scalable-delta' }>
   | Readonly<{
-      code: "variant-preview-unavailable";
+      code: 'variant-preview-unavailable';
       scalePercent: ProposalStrengthVariantScalePercentV1;
       detail: ProposalStrengthVariantFailureDetailV1;
     }>
-  | Readonly<{ code: "restore-mismatch" }>
-  | Readonly<{ code: "cancelled" }>;
+  | Readonly<{ code: 'restore-mismatch' }>
+  | Readonly<{ code: 'cancelled' }>;
 
 export type ProposalStrengthVariantSelectionOutcomeV1 =
   | Readonly<{
-      code: "selected";
+      code: 'selected';
       variant: ProposalStrengthVariantEntryV1;
     }>
-  | Readonly<{ code: "selection-invalid" }>
-  | Readonly<{ code: "selection-stale" }>;
+  | Readonly<{ code: 'selection-invalid' }>
+  | Readonly<{ code: 'selection-stale' }>;
 
 /** Bounded decimal cleanup so scaled slider values stay presentable and stable. */
 function roundMicro(value: number): number {
@@ -366,7 +366,7 @@ interface ScaledParamsDraft {
 type RegistryParamSpecs = ReadonlyMap<string, ParamSpec>;
 
 /** One registry lookup per op: every scale then resolves specs by name in O(1). */
-function registryParamSpecs(op: AgentManageEffectV1["op"] | AgentAddAdjustmentV1["op"]): RegistryParamSpecs {
+function registryParamSpecs(op: AgentManageEffectV1['op'] | AgentAddAdjustmentV1['op']): RegistryParamSpecs {
   return new Map(getOpDefinition(op).params.map((spec) => [spec.name, spec]));
 }
 
@@ -383,9 +383,9 @@ function scaleRegistryParams(
     const spec = specs.get(key);
     if (
       spec
-      && (spec.kind === "slider" || spec.kind === "angle")
-      && typeof value === "number"
-      && typeof spec.defaultValue === "number"
+      && (spec.kind === 'slider' || spec.kind === 'angle')
+      && typeof value === 'number'
+      && typeof spec.defaultValue === 'number'
     ) {
       hasScalable = true;
       const scaled = scaleSliderValue(value, spec.defaultValue, spec.min, spec.max, scale);
@@ -400,7 +400,7 @@ function scaleRegistryParams(
 
 function scaleManageEffectProposal(parsed: AgentManageEffectV1, scale: number, specs: RegistryParamSpecs): ScaledProposalDraft | null {
   // `remove` and `toggle` carry no strength: nothing to scale.
-  if (parsed.action !== "add" && parsed.action !== "update") return null;
+  if (parsed.action !== 'add' && parsed.action !== 'update') return null;
   let hasScalable = false;
   let identity = true;
   let params: Record<string, AgentEffectParamV1> | undefined;
@@ -470,17 +470,17 @@ function scaleLayerPropertiesProposal(parsed: AgentSetLayerPropertiesV1, scale: 
 
 function reparseProposal(family: ProposalPreviewableFamilyV1, raw: unknown): unknown | null {
   switch (family) {
-    case "manage-effect":
+    case 'manage-effect':
       return parseAgentManageEffectV1(raw);
-    case "add-adjustment":
+    case 'add-adjustment':
       return parseAgentAddAdjustmentV1(raw);
-    case "set-layer-properties":
+    case 'set-layer-properties':
       return parseAgentSetLayerPropertiesV1(raw);
   }
 }
 
 function registryExactValues(
-  op: AgentManageEffectV1["op"] | AgentAddAdjustmentV1["op"],
+  op: AgentManageEffectV1['op'] | AgentAddAdjustmentV1['op'],
   params: Readonly<Record<string, AgentEffectParamV1>> | undefined,
   opacityBps: number | undefined,
 ): readonly ProposalStrengthVariantExactValueV1[] {
@@ -489,8 +489,8 @@ function registryExactValues(
     for (const spec of getOpDefinition(op).params) {
       const value = params[spec.name];
       if (
-        (spec.kind === "slider" || spec.kind === "angle") &&
-        typeof value === "number"
+        (spec.kind === 'slider' || spec.kind === 'angle') &&
+        typeof value === 'number'
       ) {
         values.push(
           frozen({
@@ -506,10 +506,10 @@ function registryExactValues(
   if (opacityBps !== undefined) {
     values.push(
       frozen({
-        parameter: "opacityBps",
-        label: "Opacity",
+        parameter: 'opacityBps',
+        label: 'Opacity',
         value: opacityBps / 100,
-        suffix: "%",
+        suffix: '%',
       }),
     );
   }
@@ -526,28 +526,28 @@ function proposalStrengthVariantExactValues(
   proposal: unknown,
 ): readonly ProposalStrengthVariantExactValueV1[] {
   switch (family) {
-    case "manage-effect": {
+    case 'manage-effect': {
       const parsed = parseAgentManageEffectV1(proposal);
       return parsed
         ? registryExactValues(parsed.op, parsed.params, parsed.opacityBps)
         : Object.freeze([]);
     }
-    case "add-adjustment": {
+    case 'add-adjustment': {
       const parsed = parseAgentAddAdjustmentV1(proposal);
       return parsed
         ? registryExactValues(parsed.op, parsed.params, parsed.opacityBps)
         : Object.freeze([]);
     }
-    case "set-layer-properties": {
+    case 'set-layer-properties': {
       const parsed = parseAgentSetLayerPropertiesV1(proposal);
       return parsed?.opacityBps === undefined
         ? Object.freeze([])
         : Object.freeze([
             frozen({
-              parameter: "opacityBps",
-              label: "Opacity",
+              parameter: 'opacityBps',
+              label: 'Opacity',
               value: parsed.opacityBps / 100,
-              suffix: "%",
+              suffix: '%',
             }),
           ]);
     }
@@ -563,7 +563,7 @@ function proposalStrengthVariantExactValues(
  */
 export function proposalStrengthVariantMatchesSource(
   source: ProposalPreviewableRequestV1,
-  variant: Pick<ProposalStrengthVariantV1, "family" | "proposal">,
+  variant: Pick<ProposalStrengthVariantV1, 'family' | 'proposal'>,
 ): boolean {
   if (source.family !== variant.family) return false;
   const sourceProposal = reparseProposal(source.family, source.proposal);
@@ -583,7 +583,7 @@ export function proposalStrengthVariantMatchesSource(
 }
 
 function variantRequest(source: PreviewableRequest, proposal: unknown): ProposalPreviewableRequestV1 {
-  if (source.family === "set-layer-properties") {
+  if (source.family === 'set-layer-properties') {
     return frozen({ family: source.family, layerBinding: source.layerBinding, proposal });
   }
   return frozen({
@@ -606,27 +606,27 @@ export async function deriveProposalStrengthVariants(
   request: AgentProposalPreviewRequestV1,
 ): Promise<ProposalStrengthVariantDerivationV1> {
   const classified = classifyPreviewRequest(request);
-  if (classified.code !== "previewable") return classified;
+  if (classified.code !== 'previewable') return classified;
   const previewable = classified.request;
   let scaledFor: (scale: number) => ScaledProposalDraft | null;
   switch (previewable.family) {
-    case "manage-effect": {
+    case 'manage-effect': {
       const parsed = parseAgentManageEffectV1(previewable.proposal);
-      if (!parsed) return frozen({ code: "invalid-proposal" as const });
+      if (!parsed) return frozen({ code: 'invalid-proposal' as const });
       const specs = registryParamSpecs(parsed.op);
       scaledFor = (scale) => scaleManageEffectProposal(parsed, scale, specs);
       break;
     }
-    case "add-adjustment": {
+    case 'add-adjustment': {
       const parsed = parseAgentAddAdjustmentV1(previewable.proposal);
-      if (!parsed) return frozen({ code: "invalid-proposal" as const });
+      if (!parsed) return frozen({ code: 'invalid-proposal' as const });
       const specs = registryParamSpecs(parsed.op);
       scaledFor = (scale) => scaleAddAdjustmentProposal(parsed, scale, specs);
       break;
     }
-    case "set-layer-properties": {
+    case 'set-layer-properties': {
       const parsed = parseAgentSetLayerPropertiesV1(previewable.proposal);
-      if (!parsed) return frozen({ code: "invalid-proposal" as const });
+      if (!parsed) return frozen({ code: 'invalid-proposal' as const });
       scaledFor = (scale) => scaleLayerPropertiesProposal(parsed, scale);
       break;
     }
@@ -635,7 +635,7 @@ export async function deriveProposalStrengthVariants(
   const seen = new Set<string>();
   for (const scalePercent of PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT) {
     const draft = scaledFor(scalePercent / 100);
-    if (!draft) return frozen({ code: "no-scalable-delta" as const });
+    if (!draft) return frozen({ code: 'no-scalable-delta' as const });
     if (draft.identity) continue;
     let canonical: string;
     try {
@@ -662,8 +662,8 @@ export async function deriveProposalStrengthVariants(
       request: variantRequest(previewable, proposal),
     }));
   }
-  if (variants.length < 2) return frozen({ code: "no-scalable-delta" as const });
-  return frozen({ code: "derived" as const, family: previewable.family, variants: Object.freeze(variants) });
+  if (variants.length < 2) return frozen({ code: 'no-scalable-delta' as const });
+  return frozen({ code: 'derived' as const, family: previewable.family, variants: Object.freeze(variants) });
 }
 
 type TransientExecutionResult =
@@ -690,18 +690,18 @@ function executeProposalOnBranch(
     ...(runtime.gate ? { gate: runtime.gate } : {}),
   };
   switch (request.family) {
-    case "manage-effect":
+    case 'manage-effect':
       return executeAgentManageEffectV1(request.documentBinding, request.layerBinding, request.proposal, options);
-    case "add-adjustment":
+    case 'add-adjustment':
       return executeAgentAddAdjustmentV1(request.documentBinding, request.layerBinding, request.proposal, options);
-    case "set-layer-properties":
+    case 'set-layer-properties':
       return executeAgentSetLayerPropertiesV1(request.layerBinding, request.proposal, options);
   }
 }
 
 function abortLikeError(error: unknown): boolean {
   try {
-    return error instanceof Error && error.name === "AbortError";
+    return error instanceof Error && error.name === 'AbortError';
   } catch {
     return false;
   }
@@ -730,15 +730,15 @@ interface PreviewSourceWitness {
 function capturePreviewSourceWitness(
   runtime: ProposalPreviewCoordinatorRuntime,
 ):
-  | Readonly<{ code: "witness"; witness: PreviewSourceWitness }>
-  | Readonly<{ code: "document-missing" }>
-  | Readonly<{ code: "witness-unavailable" }> {
+  | Readonly<{ code: 'witness'; witness: PreviewSourceWitness }>
+  | Readonly<{ code: 'document-missing' }>
+  | Readonly<{ code: 'witness-unavailable' }> {
   const generation = safeGeneration(runtime);
-  if (generation === null) return frozen({ code: "witness-unavailable" as const });
+  if (generation === null) return frozen({ code: 'witness-unavailable' as const });
   const state = useEditorStore.getState();
-  if (!state.document) return frozen({ code: "document-missing" as const });
+  if (!state.document) return frozen({ code: 'document-missing' as const });
   return frozen({
-    code: "witness" as const,
+    code: 'witness' as const,
     witness: frozen({
       document: state.document,
       history: state.history,
@@ -770,15 +770,15 @@ async function renderProposalPreviewOnce(
   expectedSource?: PreviewSourceWitness,
 ): Promise<ProposalPreviewOutcomeV1> {
   const classified = classifyPreviewRequest(request);
-  if (classified.code !== "previewable") return classified;
+  if (classified.code !== 'previewable') return classified;
   const previewable = classified.request;
-  if (reparseProposal(previewable.family, previewable.proposal) === null) return frozen({ code: "invalid-proposal" as const });
+  if (reparseProposal(previewable.family, previewable.proposal) === null) return frozen({ code: 'invalid-proposal' as const });
   if (signal.aborted) return CANCELLED;
 
   const withRevertedDocumentState = runtime.actions.withRevertedDocumentState;
-  if (!withRevertedDocumentState) return frozen({ code: "branch-unavailable" as const });
+  if (!withRevertedDocumentState) return frozen({ code: 'branch-unavailable' as const });
   const captured = capturePreviewSourceWitness(runtime);
-  if (captured.code !== "witness") return captured;
+  if (captured.code !== 'witness') return captured;
   const sourceWitness = captured.witness;
   if (
     expectedSource &&
@@ -786,7 +786,7 @@ async function renderProposalPreviewOnce(
       sourceWitness.history !== expectedSource.history ||
       sourceWitness.generation !== expectedSource.generation)
   )
-    return frozen({ code: "document-changed" as const });
+    return frozen({ code: 'document-changed' as const });
   const source = sourceWitness.document;
   const historyBefore = sourceWitness.history;
 
@@ -804,15 +804,15 @@ async function renderProposalPreviewOnce(
         outcome = CANCELLED;
         return;
       }
-      if (execution.code !== "committed") {
-        outcome = execution.code === "cancelled"
+      if (execution.code !== 'committed') {
+        outcome = execution.code === 'cancelled'
           ? CANCELLED
-          : frozen({ code: "proposal-not-applicable" as const, detail: execution.code });
+          : frozen({ code: 'proposal-not-applicable' as const, detail: execution.code });
         return;
       }
       const previewDocument = useEditorStore.getState().document;
       if (!previewDocument || previewDocument === source) {
-        outcome = frozen({ code: "capture-unavailable" as const });
+        outcome = frozen({ code: 'capture-unavailable' as const });
         return;
       }
       const snapshot = await runtime.actions.snapshotComposite({
@@ -822,11 +822,11 @@ async function renderProposalPreviewOnce(
         maxBytes: PROPOSAL_PREVIEW_MAX_BYTES,
         maxEdge: PROPOSAL_PREVIEW_MAX_EDGE,
         minEdge: PROPOSAL_PREVIEW_MIN_EDGE,
-        scope: "document",
+        scope: 'document',
       });
       const mimeType = snapshot ? imageMimeType(snapshot.blob.type) : null;
       if (!snapshot || !mimeType || snapshot.blob.size === 0 || snapshot.blob.size > PROPOSAL_PREVIEW_MAX_BYTES) {
-        outcome = frozen({ code: "capture-unavailable" as const });
+        outcome = frozen({ code: 'capture-unavailable' as const });
         return;
       }
       const bytes = new Uint8Array(await snapshot.blob.arrayBuffer());
@@ -834,11 +834,11 @@ async function renderProposalPreviewOnce(
         || !Number.isSafeInteger(snapshot.width) || !Number.isSafeInteger(snapshot.height)
         || snapshot.width < 1 || snapshot.height < 1
         || snapshot.width > PROPOSAL_PREVIEW_MAX_EDGE || snapshot.height > PROPOSAL_PREVIEW_MAX_EDGE) {
-        outcome = frozen({ code: "capture-unavailable" as const });
+        outcome = frozen({ code: 'capture-unavailable' as const });
         return;
       }
       outcome = frozen({
-        code: "previewed" as const,
+        code: 'previewed' as const,
         committed: false as const,
         family: previewable.family,
         preview: frozen({
@@ -868,10 +868,10 @@ async function renderProposalPreviewOnce(
   } catch {
     restored = false;
   }
-  if (!restored) return frozen({ code: "restore-mismatch" as const });
+  if (!restored) return frozen({ code: 'restore-mismatch' as const });
   if (signal.aborted) return CANCELLED;
-  if (branchFailed) return abortLikeError(branchError) ? CANCELLED : frozen({ code: "capture-unavailable" as const });
-  return outcome ?? frozen({ code: "capture-unavailable" as const });
+  if (branchFailed) return abortLikeError(branchError) ? CANCELLED : frozen({ code: 'capture-unavailable' as const });
+  return outcome ?? frozen({ code: 'capture-unavailable' as const });
 }
 
 /**
@@ -904,8 +904,8 @@ export function createProposalPreviewCoordinator(
     const run = tail.then(async () => {
       const controller = new AbortController();
       const abort = () => controller.abort();
-      disposeController.signal.addEventListener("abort", abort, { once: true });
-      options.signal?.addEventListener("abort", abort, { once: true });
+      disposeController.signal.addEventListener('abort', abort, { once: true });
+      options.signal?.addEventListener('abort', abort, { once: true });
       if (
         disposed ||
         disposeController.signal.aborted ||
@@ -916,8 +916,8 @@ export function createProposalPreviewCoordinator(
         if (controller.signal.aborted) return cancelled;
         return await work(controller.signal);
       } finally {
-        disposeController.signal.removeEventListener("abort", abort);
-        options.signal?.removeEventListener("abort", abort);
+        disposeController.signal.removeEventListener('abort', abort);
+        options.signal?.removeEventListener('abort', abort);
       }
     });
     tail = run.then(
@@ -947,12 +947,12 @@ export function createProposalPreviewCoordinator(
         // render from this exact source or the entire comparison is refused.
         const captured = capturePreviewSourceWitness(runtime);
         const derivation = await deriveProposalStrengthVariants(request);
-        if (derivation.code !== "derived") return derivation;
+        if (derivation.code !== 'derived') return derivation;
         if (signal.aborted) return CANCELLED;
         const firstScale = derivation.variants[0]?.scalePercent ?? 100;
-        if (captured.code !== "witness")
+        if (captured.code !== 'witness')
           return frozen({
-            code: "variant-preview-unavailable" as const,
+            code: 'variant-preview-unavailable' as const,
             scalePercent: firstScale,
             detail: captured.code,
           });
@@ -967,30 +967,30 @@ export function createProposalPreviewCoordinator(
             signal,
             witness,
           );
-          if (outcome.code === "cancelled") return CANCELLED;
-          if (outcome.code === "restore-mismatch")
-            return frozen({ code: "restore-mismatch" as const });
-          if (outcome.code !== "previewed") {
+          if (outcome.code === 'cancelled') return CANCELLED;
+          if (outcome.code === 'restore-mismatch')
+            return frozen({ code: 'restore-mismatch' as const });
+          if (outcome.code !== 'previewed') {
             const detail: ProposalStrengthVariantFailureDetailV1 = outcome.code;
             return frozen({
-              code: "variant-preview-unavailable" as const,
+              code: 'variant-preview-unavailable' as const,
               scalePercent: variant.scalePercent,
               detail,
             });
           }
           if (outcome.sourceRevision !== witness.document.revision) {
             return frozen({
-              code: "variant-preview-unavailable" as const,
+              code: 'variant-preview-unavailable' as const,
               scalePercent: variant.scalePercent,
-              detail: "document-changed" as const,
+              detail: 'document-changed' as const,
             });
           }
           totalBytes += outcome.preview.byteLength;
           if (totalBytes > PROPOSAL_STRENGTH_VARIANT_MAX_TOTAL_BYTES) {
             return frozen({
-              code: "variant-preview-unavailable" as const,
+              code: 'variant-preview-unavailable' as const,
               scalePercent: variant.scalePercent,
-              detail: "preview-budget-exceeded" as const,
+              detail: 'preview-budget-exceeded' as const,
             });
           }
           entries.push(
@@ -1003,16 +1003,16 @@ export function createProposalPreviewCoordinator(
           );
         }
         if (entries.length < 2)
-          return frozen({ code: "no-scalable-delta" as const });
+          return frozen({ code: 'no-scalable-delta' as const });
         if (!previewSourceWitnessIsLive(runtime, witness)) {
           return frozen({
-            code: "variant-preview-unavailable" as const,
+            code: 'variant-preview-unavailable' as const,
             scalePercent: entries[entries.length - 1]?.scalePercent ?? 100,
-            detail: "document-changed" as const,
+            detail: 'document-changed' as const,
           });
         }
         const comparison: ProposalStrengthVariantPreviewedV1 = frozen({
-          code: "strength-variants-previewed" as const,
+          code: 'strength-variants-previewed' as const,
           committed: false as const,
           family: derivation.family,
           sourceRevision: witness.document.revision,
@@ -1033,21 +1033,21 @@ export function createProposalPreviewCoordinator(
     comparison: ProposalStrengthVariantPreviewedV1,
     variant: ProposalStrengthVariantEntryV1,
   ): ProposalStrengthVariantSelectionOutcomeV1 => {
-    if (disposed) return frozen({ code: "selection-stale" as const });
+    if (disposed) return frozen({ code: 'selection-stale' as const });
     const registered = comparisonSets.get(comparison);
-    if (!registered) return frozen({ code: "selection-invalid" as const });
+    if (!registered) return frozen({ code: 'selection-invalid' as const });
     // A forged member attempt consumes the set fail-closed; it cannot probe a
     // live token and then try a different object.
     if (!registered.variants.has(variant)) {
       comparisonSets.delete(comparison);
-      return frozen({ code: "selection-invalid" as const });
+      return frozen({ code: 'selection-invalid' as const });
     }
     if (!previewSourceWitnessIsLive(runtime, registered.witness)) {
       comparisonSets.delete(comparison);
-      return frozen({ code: "selection-stale" as const });
+      return frozen({ code: 'selection-stale' as const });
     }
     comparisonSets.delete(comparison);
-    return frozen({ code: "selected" as const, variant });
+    return frozen({ code: 'selected' as const, variant });
   };
 
   return Object.freeze({

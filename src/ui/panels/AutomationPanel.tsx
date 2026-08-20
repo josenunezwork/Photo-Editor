@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
 import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
 
@@ -539,8 +539,9 @@ export function AutomationPanel() {
   // Keep all Panel editor mutations on the same gate as the browser bridge.
   // UI reporting remains local below; the executor owns serialization only.
   const mutationExecutor = useMemo(() => {
-    let executor: AutomationMutationExecutor;
-    executor = new AutomationMutationExecutor({
+    // Annotated (not inferred) because `runTaskPack` below closes over
+    // `executor` itself; the annotation is what breaks that circular inference.
+    const executor: AutomationMutationExecutor = new AutomationMutationExecutor({
       assertDocumentTransitionIdle: () => {
         useEditorStore.getState().assertDocumentTransitionIdle();
       },

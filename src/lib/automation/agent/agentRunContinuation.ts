@@ -5,15 +5,15 @@ import {
   safeAgentRunGoalTextV1,
   type AgentRunContinuationContextV1,
   type AgentJournalEntryV1,
-} from "./agentRunProtocol";
+} from './agentRunProtocol';
 
 /** A deliberately local, code-only handoff into a fresh Agent Run. */
-export const AGENT_RUN_CONTINUATION_VERSION = "agent-run-continuation-v2" as const;
+export const AGENT_RUN_CONTINUATION_VERSION = 'agent-run-continuation-v2' as const;
 export const AGENT_RUN_CONTINUATION_MAX_CODE_COUNTS = 11;
 
-const OUTCOME_CODES = ["budget-exhausted", "needs-user-input"] as const;
-const SUMMARY_CODES = ["observed", "proposed", "executed", "validated", "review-required", "no-safe-action"] as const;
-const ERROR_CODES = ["invalid-observation", "budget-exhausted", "validation-failed", "execution-failed", "capability-gap"] as const;
+const OUTCOME_CODES = ['budget-exhausted', 'needs-user-input'] as const;
+const SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action'] as const;
+const ERROR_CODES = ['invalid-observation', 'budget-exhausted', 'validation-failed', 'execution-failed', 'capability-gap'] as const;
 
 export type AgentRunContinuationOutcomeCodeV1 = typeof OUTCOME_CODES[number];
 export type AgentRunContinuationSummaryCodeV1 = typeof SUMMARY_CODES[number];
@@ -28,7 +28,7 @@ export interface AgentRunContinuationCodeCountV1 {
 export interface AgentRunContinuationMutationDigestEntryV1 {
   readonly tool: typeof AGENT_TOOL_NAMES[number];
   readonly summaryCode: AgentRunContinuationSummaryCodeV1;
-  readonly outcome: "ok";
+  readonly outcome: 'ok';
 }
 
 /** Structured data for UI rendering; it intentionally contains no narration or identity. */
@@ -47,13 +47,13 @@ export interface AgentRunContinuationSeedV1 {
 }
 
 function ownRecord(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const prototype = Object.getPrototypeOf(value);
   if ((prototype !== Object.prototype && prototype !== null) || Object.getOwnPropertySymbols(value).length > 0) return null;
   const descriptors = Object.getOwnPropertyDescriptors(value);
   for (const key of Object.keys(descriptors)) {
     const descriptor = descriptors[key];
-    if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) return null;
+    if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return null;
   }
   return value as Record<string, unknown>;
 }
@@ -64,7 +64,7 @@ function exact(record: Record<string, unknown>, keys: readonly string[]): boolea
 }
 
 function enumValue<T extends string>(value: unknown, choices: readonly T[]): T | null {
-  return typeof value === "string" && choices.includes(value as T) ? (value as T) : null;
+  return typeof value === 'string' && choices.includes(value as T) ? (value as T) : null;
 }
 
 function parseCodeCounts(
@@ -76,12 +76,12 @@ function parseCodeCounts(
   const seen = new Set<string>();
   for (const item of value) {
     const record = ownRecord(item);
-    if (!record || !exact(record, ["code", "count"])) return null;
+    if (!record || !exact(record, ['code', 'count'])) return null;
     const code = enumValue(record.code, choices);
     const count = record.count;
-    if (!code || typeof count !== "number" || !Number.isSafeInteger(count) || count < 1 || count > MAX_AGENT_JOURNAL_ENTRIES || seen.has(code)) return null;
+    if (!code || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1 || count > MAX_AGENT_JOURNAL_ENTRIES || seen.has(code)) return null;
     seen.add(code);
-    counts.push(Object.freeze({ code: code as AgentRunContinuationCodeCountV1["code"], count }));
+    counts.push(Object.freeze({ code: code as AgentRunContinuationCodeCountV1['code'], count }));
   }
   return Object.freeze(counts);
 }
@@ -93,11 +93,11 @@ function parseMutationDigest(
   const entries: AgentRunContinuationMutationDigestEntryV1[] = [];
   for (const item of value) {
     const record = ownRecord(item);
-    if (!record || !exact(record, ["tool", "summaryCode", "outcome"])) return null;
+    if (!record || !exact(record, ['tool', 'summaryCode', 'outcome'])) return null;
     const tool = enumValue(record.tool, AGENT_TOOL_NAMES);
     const summaryCode = enumValue(record.summaryCode, SUMMARY_CODES);
-    if (!tool || !summaryCode || record.outcome !== "ok") return null;
-    entries.push(Object.freeze({ tool, summaryCode, outcome: "ok" }));
+    if (!tool || !summaryCode || record.outcome !== 'ok') return null;
+    entries.push(Object.freeze({ tool, summaryCode, outcome: 'ok' }));
   }
   return Object.freeze(entries);
 }
@@ -110,7 +110,7 @@ export function isAgentRunContinuationEligibleV1(value: unknown): value is Agent
 /** Strictly parses the local seed before it can reach UI state. */
 export function parseAgentRunContinuationSeedV1(value: unknown): AgentRunContinuationSeedV1 | null {
   const record = ownRecord(value);
-  if (!record || !exact(record, ["version", "goal", "outcomeCode", "summaryCodes", "errorCodes", "mutationCount", "finalRevision", "mutationDigest"])) return null;
+  if (!record || !exact(record, ['version', 'goal', 'outcomeCode', 'summaryCodes', 'errorCodes', 'mutationCount', 'finalRevision', 'mutationDigest'])) return null;
   const goal = safeAgentRunGoalTextV1(record.goal, 1, 2000);
   const outcomeCode = enumValue(record.outcomeCode, OUTCOME_CODES);
   const summaryCodes = parseCodeCounts(record.summaryCodes, SUMMARY_CODES);
@@ -118,7 +118,7 @@ export function parseAgentRunContinuationSeedV1(value: unknown): AgentRunContinu
   const mutationCount = record.mutationCount;
   const finalRevision = record.finalRevision;
   const mutationDigest = parseMutationDigest(record.mutationDigest);
-  if (record.version !== AGENT_RUN_CONTINUATION_VERSION || !goal || !outcomeCode || !summaryCodes || !errorCodes || typeof mutationCount !== "number" || !Number.isSafeInteger(mutationCount) || mutationCount < 0 || mutationCount > MAX_AGENT_MUTATIONS || !(finalRevision === null || (typeof finalRevision === "number" && Number.isSafeInteger(finalRevision) && finalRevision >= 0 && finalRevision < 2 ** 31)) || !mutationDigest || mutationCount !== mutationDigest.length) return null;
+  if (record.version !== AGENT_RUN_CONTINUATION_VERSION || !goal || !outcomeCode || !summaryCodes || !errorCodes || typeof mutationCount !== 'number' || !Number.isSafeInteger(mutationCount) || mutationCount < 0 || mutationCount > MAX_AGENT_MUTATIONS || !(finalRevision === null || (typeof finalRevision === 'number' && Number.isSafeInteger(finalRevision) && finalRevision >= 0 && finalRevision < 2 ** 31)) || !mutationDigest || mutationCount !== mutationDigest.length) return null;
   return Object.freeze({ version: AGENT_RUN_CONTINUATION_VERSION, goal, outcomeCode, summaryCodes, errorCodes, mutationCount, finalRevision, mutationDigest });
 }
 
@@ -130,7 +130,7 @@ function codeCounts(codes: readonly string[], choices: readonly string[]): reado
   return Object.freeze(
     choices.flatMap((code) => {
       const count = counts.get(code);
-      return count ? [Object.freeze({ code: code as AgentRunContinuationCodeCountV1["code"], count })] : [];
+      return count ? [Object.freeze({ code: code as AgentRunContinuationCodeCountV1['code'], count })] : [];
     }),
   );
 }
@@ -143,16 +143,16 @@ function codeCounts(codes: readonly string[], choices: readonly string[]): reado
 export function buildAgentRunContinuationSeedV1(input: Readonly<{
   goal: unknown;
   outcomeCode: unknown;
-  journal: readonly Pick<AgentJournalEntryV1, "summaryCode" | "errorCode" | "sideEffect" | "outcome" | "tool" | "revisionAfter">[];
+  journal: readonly Pick<AgentJournalEntryV1, 'summaryCode' | 'errorCode' | 'sideEffect' | 'outcome' | 'tool' | 'revisionAfter'>[];
 }>): AgentRunContinuationSeedV1 | null {
   if (!isAgentRunContinuationEligibleV1(input.outcomeCode) || input.journal.length > MAX_AGENT_JOURNAL_ENTRIES) return null;
   const summaryCodes = codeCounts(input.journal.map((entry) => entry.summaryCode), SUMMARY_CODES);
   const errorCodes = codeCounts(input.journal.flatMap((entry) => entry.errorCode === null ? [] : [entry.errorCode]), ERROR_CODES);
   const mutationDigest = input.journal.flatMap((entry) => {
-    if (entry.sideEffect !== "mutation" || entry.outcome !== "ok") return [];
+    if (entry.sideEffect !== 'mutation' || entry.outcome !== 'ok') return [];
     const tool = enumValue(entry.tool, AGENT_TOOL_NAMES);
     const summaryCode = enumValue(entry.summaryCode, SUMMARY_CODES);
-    return tool && summaryCode ? [Object.freeze({ tool, summaryCode, outcome: "ok" as const })] : [];
+    return tool && summaryCode ? [Object.freeze({ tool, summaryCode, outcome: 'ok' as const })] : [];
   });
   if (mutationDigest.length > MAX_AGENT_MUTATIONS) return null;
   const finalRevision = input.journal.length === 0 ? null : input.journal[input.journal.length - 1]?.revisionAfter ?? null;
@@ -172,7 +172,7 @@ export function agentRunContinuationContextFromSeedV1(
 
 /** Maps workspace terminal status codes to the protocol outcome without broadening it. */
 export function agentRunContinuationOutcomeFromStatusV1(statusCode: string): AgentRunContinuationOutcomeCodeV1 | null {
-  if (statusCode === "agent-needs-user-input" || statusCode === "local-agent-needs-user-input") return "needs-user-input";
-  if (["agent-budget-exhausted", "local-agent-budget-exhausted", "turn-budget-exhausted", "mutation-budget-exhausted", "visual-budget-exhausted"].includes(statusCode)) return "budget-exhausted";
+  if (statusCode === 'agent-needs-user-input' || statusCode === 'local-agent-needs-user-input') return 'needs-user-input';
+  if (['agent-budget-exhausted', 'local-agent-budget-exhausted', 'turn-budget-exhausted', 'mutation-budget-exhausted', 'visual-budget-exhausted'].includes(statusCode)) return 'budget-exhausted';
   return null;
 }

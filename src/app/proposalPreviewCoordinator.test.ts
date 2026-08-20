@@ -1,13 +1,13 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createDocument } from "@/model/Document";
-import { createRasterLayer } from "@/model/Layer";
-import { AutomationExecutionGate } from "@/lib/automation/recipe/executionGate";
-import { useEditorStore } from "@/state/editorStore";
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { useEditorStore } from '@/state/editorStore';
 
-import { parseAgentSetLayerPropertiesV1, type AgentSetLayerPropertiesV1 } from "@/lib/automation/agent/agentDocumentGraph";
-import type { AgentAddAdjustmentV1 } from "@/lib/automation/agent/agentAdjustment";
-import type { AgentManageEffectV1 } from "@/lib/automation/agent/agentEffect";
+import { parseAgentSetLayerPropertiesV1, type AgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import type { AgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
+import type { AgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 
 import {
   createProposalPreviewCoordinator,
@@ -20,7 +20,7 @@ import {
   PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT,
   type AgentProposalPreviewRequestV1,
   type ProposalPreviewableRequestV1,
-} from "./proposalPreviewCoordinator";
+} from './proposalPreviewCoordinator';
 
 let gateSequence = 0;
 
@@ -30,7 +30,7 @@ class CountingGate extends AutomationExecutionGate {
 
   constructor() {
     gateSequence += 1;
-    super({ fallbackMode: "test-fifo", lockName: `proposal-preview-test-${gateSequence}` });
+    super({ fallbackMode: 'test-fifo', lockName: `proposal-preview-test-${gateSequence}` });
   }
 
   override async runExclusive<T>(
@@ -43,8 +43,8 @@ class CountingGate extends AutomationExecutionGate {
 }
 
 function documentFixture() {
-  const layer = createRasterLayer({ id: "proposal-layer", name: "Proposal", width: 20, height: 20 });
-  const document = createDocument({ id: "proposal-document", name: "Proposal", width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
+  const layer = createRasterLayer({ id: 'proposal-layer', name: 'Proposal', width: 20, height: 20 });
+  const document = createDocument({ id: 'proposal-document', name: 'Proposal', width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
   document.revision = 4;
   return document;
 }
@@ -69,12 +69,12 @@ function runtime(options: RuntimeOptions = {}) {
       snapshotComposite: async () => {
         snapshots += 1;
         options.onSnapshot?.();
-        if (options.failSnapshot) throw new Error("capture failed");
+        if (options.failSnapshot) throw new Error('capture failed');
         const current = useEditorStore.getState().document;
         if (!current) return null;
         return {
-          blob: new Blob([new Uint8Array(options.snapshotBytes ?? 5)], { type: "image/png" }),
-          dataUrl: "",
+          blob: new Blob([new Uint8Array(options.snapshotBytes ?? 5)], { type: 'image/png' }),
+          dataUrl: '',
           height: 16,
           sourceHeight: 20,
           sourceWidth: 20,
@@ -121,34 +121,34 @@ function setup(options: RuntimeOptions = {}) {
   return { source, subject, coordinator };
 }
 
-const DOCUMENT_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4 });
-const LAYER_BINDING = Object.freeze({ documentId: "proposal-document", revision: 4, handle: "layer-1" });
+const DOCUMENT_BINDING = Object.freeze({ documentId: 'proposal-document', revision: 4 });
+const LAYER_BINDING = Object.freeze({ documentId: 'proposal-document', revision: 4, handle: 'layer-1' });
 
 function opacityProposal(opacityBps: number): ProposalPreviewableRequestV1 {
   return {
-    family: "set-layer-properties",
+    family: 'set-layer-properties',
     layerBinding: LAYER_BINDING,
-    proposal: { layer: "layer-1", opacityBps },
+    proposal: { layer: 'layer-1', opacityBps },
   };
 }
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
 
-describe("proposal preview coordinator", () => {
-  it("previews a layer-properties proposal as an uncommitted capture and restores the exact prior state", async () => {
+describe('proposal preview coordinator', () => {
+  it('previews a layer-properties proposal as an uncommitted capture and restores the exact prior state', async () => {
     const { source, subject, coordinator } = setup();
     const historyBefore = useEditorStore.getState().history;
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
-    expect(outcome.code).toBe("previewed");
-    if (outcome.code !== "previewed") throw new Error("expected a preview");
+    expect(outcome.code).toBe('previewed');
+    if (outcome.code !== 'previewed') throw new Error('expected a preview');
     expect(outcome.committed).toBe(false);
-    expect(outcome.family).toBe("set-layer-properties");
+    expect(outcome.family).toBe('set-layer-properties');
     expect(outcome.sourceRevision).toBe(4);
     expect(outcome.preview.bytes.byteLength).toBe(5);
     expect(outcome.preview.byteLength).toBe(5);
-    expect(outcome.preview.mimeType).toBe("image/png");
+    expect(outcome.preview.mimeType).toBe('image/png');
 
     // Byte-exact restoration: the exact same document/history objects are
     // live again and the source object itself was never mutated in place.
@@ -161,24 +161,24 @@ describe("proposal preview coordinator", () => {
     expect(subject.snapshots()).toBe(1);
   });
 
-  it("previews effect and adjustment proposals through the same disposable branch", async () => {
+  it('previews effect and adjustment proposals through the same disposable branch', async () => {
     const { source, subject, coordinator } = setup();
 
     const effect = await coordinator.requestPreview({
-      family: "manage-effect",
+      family: 'manage-effect',
       documentBinding: DOCUMENT_BINDING,
       layerBinding: LAYER_BINDING,
-      proposal: { action: "add", target: "layer", layer: "layer-1", op: "vibrance", params: { vibrance: 0.1 } },
+      proposal: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.1 } },
     });
     const adjustment = await coordinator.requestPreview({
-      family: "add-adjustment",
+      family: 'add-adjustment',
       documentBinding: DOCUMENT_BINDING,
       layerBinding: LAYER_BINDING,
-      proposal: { action: "add", target: "document", op: "exposure", params: { exposure: 1 } },
+      proposal: { action: 'add', target: 'document', op: 'exposure', params: { exposure: 1 } },
     });
 
-    expect(effect.code).toBe("previewed");
-    expect(adjustment.code).toBe("previewed");
+    expect(effect.code).toBe('previewed');
+    expect(adjustment.code).toBe('previewed');
     expect(useEditorStore.getState().document).toBe(source);
     expect(source.layers).toHaveLength(1);
     expect(source.layers[0]?.effects).toHaveLength(0);
@@ -186,17 +186,17 @@ describe("proposal preview coordinator", () => {
     expect(subject.restores()).toBe(2);
   });
 
-  it("consumes no mutation-authority units and mints no history entry, checkpoint, or witness", async () => {
+  it('consumes no mutation-authority units and mints no history entry, checkpoint, or witness', async () => {
     const { source, subject, coordinator } = setup();
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
-    expect(outcome.code).toBe("previewed");
+    expect(outcome.code).toBe('previewed');
     // The one gate acquisition is the transient branch commit; nothing about
     // it survives the branch, and no receipt/witness reaches the caller.
     expect(subject.gate.acquisitions).toBe(1);
-    expect(Object.prototype.hasOwnProperty.call(outcome, "receipt")).toBe(false);
-    expect(Object.prototype.hasOwnProperty.call(outcome, "revisionAfter")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(outcome, 'receipt')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(outcome, 'revisionAfter')).toBe(false);
     expect((outcome as { committed?: unknown }).committed).toBe(false);
     // No published revision, no reversible command: undo has nothing to undo.
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -206,15 +206,15 @@ describe("proposal preview coordinator", () => {
     expect(useEditorStore.getState().document?.revision).toBe(4);
   });
 
-  it("rejects every destructive, selection, spatial, and export family with a closed code before any branch or gate work", async () => {
+  it('rejects every destructive, selection, spatial, and export family with a closed code before any branch or gate work', async () => {
     const { source, subject, coordinator } = setup();
 
     for (const family of PROPOSAL_PREVIEW_REJECTED_FAMILIES) {
       const outcome = await coordinator.requestPreview({ family });
-      expect(outcome).toEqual({ code: "family-not-previewable", family });
+      expect(outcome).toEqual({ code: 'family-not-previewable', family });
     }
-    const unknown = await coordinator.requestPreview({ family: "shell-command" } as unknown as AgentProposalPreviewRequestV1);
-    expect(unknown).toEqual({ code: "unknown-family" });
+    const unknown = await coordinator.requestPreview({ family: 'shell-command' } as unknown as AgentProposalPreviewRequestV1);
+    expect(unknown).toEqual({ code: 'unknown-family' });
 
     expect(subject.branches()).toBe(0);
     expect(subject.snapshots()).toBe(0);
@@ -222,16 +222,16 @@ describe("proposal preview coordinator", () => {
     expect(useEditorStore.getState().document).toBe(source);
   });
 
-  it("fails closed on an invalid proposal without opening a branch", async () => {
+  it('fails closed on an invalid proposal without opening a branch', async () => {
     const { subject, coordinator } = setup();
 
     const outcome = await coordinator.requestPreview({
-      family: "set-layer-properties",
+      family: 'set-layer-properties',
       layerBinding: LAYER_BINDING,
-      proposal: { layer: "layer-1" },
+      proposal: { layer: 'layer-1' },
     });
 
-    expect(outcome).toEqual({ code: "invalid-proposal" });
+    expect(outcome).toEqual({ code: 'invalid-proposal' });
     expect(subject.branches()).toBe(0);
     expect(subject.gate.acquisitions).toBe(0);
   });
@@ -242,25 +242,25 @@ describe("proposal preview coordinator", () => {
     // Opacity already 1.0: the checked executor resolves the plan to a no-op.
     const outcome = await coordinator.requestPreview(opacityProposal(10_000));
 
-    expect(outcome).toEqual({ code: "proposal-not-applicable", detail: "no-op" });
+    expect(outcome).toEqual({ code: 'proposal-not-applicable', detail: 'no-op' });
     expect(subject.branches()).toBe(1);
     expect(subject.restores()).toBe(1);
     expect(subject.snapshots()).toBe(0);
     expect(useEditorStore.getState().document).toBe(source);
   });
 
-  it("rejects an oversized capture and keeps the restored state", async () => {
+  it('rejects an oversized capture and keeps the restored state', async () => {
     const { source, subject, coordinator } = setup({ snapshotBytes: PROPOSAL_PREVIEW_MAX_BYTES + 1 });
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
-    expect(outcome).toEqual({ code: "capture-unavailable" });
+    expect(outcome).toEqual({ code: 'capture-unavailable' });
     expect(subject.restores()).toBe(1);
     expect(useEditorStore.getState().document).toBe(source);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("queues concurrent requests strictly serially in FIFO order through one live branch", async () => {
+  it('queues concurrent requests strictly serially in FIFO order through one live branch', async () => {
     // Each capture records the transient branch document's applied opacity, so
     // the sequence proves both submission order and one-branch-at-a-time.
     const capturedOpacities: Array<number | undefined> = [];
@@ -272,7 +272,7 @@ describe("proposal preview coordinator", () => {
     const second = coordinator.requestPreview(opacityProposal(2_500));
 
     const outcomes = await Promise.all([first, second]);
-    expect(outcomes.map((outcome) => outcome.code)).toEqual(["previewed", "previewed"]);
+    expect(outcomes.map((outcome) => outcome.code)).toEqual(['previewed', 'previewed']);
     // FIFO: the first submission's branch (opacity 0.5) captures strictly
     // before the second's (0.25), and no two branches ever overlap.
     expect(capturedOpacities).toEqual([0.5, 0.25]);
@@ -282,7 +282,7 @@ describe("proposal preview coordinator", () => {
     expect(useEditorStore.getState().document).toBe(source);
   });
 
-  it("dispose mid-preview cancels cooperatively, restores the branch, and drains queued requests", async () => {
+  it('dispose mid-preview cancels cooperatively, restores the branch, and drains queued requests', async () => {
     const source = documentFixture();
     useEditorStore.getState().setDocument(source);
     const subject = runtime({ onSnapshot: () => coordinator.dispose() });
@@ -291,38 +291,38 @@ describe("proposal preview coordinator", () => {
     const live = coordinator.requestPreview(opacityProposal(5_000));
     const queued = coordinator.requestPreview(opacityProposal(2_500));
 
-    await expect(live).resolves.toEqual({ code: "cancelled" });
-    await expect(queued).resolves.toEqual({ code: "cancelled" });
+    await expect(live).resolves.toEqual({ code: 'cancelled' });
+    await expect(queued).resolves.toEqual({ code: 'cancelled' });
     expect(subject.branches()).toBe(1);
     expect(subject.restores()).toBe(1);
     expect(useEditorStore.getState().document).toBe(source);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-    await expect(coordinator.requestPreview(opacityProposal(5_000))).resolves.toEqual({ code: "cancelled" });
+    await expect(coordinator.requestPreview(opacityProposal(5_000))).resolves.toEqual({ code: 'cancelled' });
     expect(subject.branches()).toBe(1);
   });
 
-  it("honors a caller AbortSignal set before the queued request starts", async () => {
+  it('honors a caller AbortSignal set before the queued request starts', async () => {
     const { subject, coordinator } = setup();
     const controller = new AbortController();
     controller.abort();
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000), { signal: controller.signal });
 
-    expect(outcome).toEqual({ code: "cancelled" });
+    expect(outcome).toEqual({ code: 'cancelled' });
     expect(subject.branches()).toBe(0);
     expect(subject.gate.acquisitions).toBe(0);
   });
 
-  it("fails closed with restore-mismatch when a branch does not restore the exact prior state", async () => {
+  it('fails closed with restore-mismatch when a branch does not restore the exact prior state', async () => {
     const { coordinator } = setup({ skipRestore: true });
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
-    expect(outcome).toEqual({ code: "restore-mismatch" });
+    expect(outcome).toEqual({ code: 'restore-mismatch' });
   });
 
-  it("fails closed with restore-mismatch when the host generation changes across the branch", async () => {
+  it('fails closed with restore-mismatch when the host generation changes across the branch', async () => {
     const source = documentFixture();
     useEditorStore.getState().setDocument(source);
     const subject = runtime({ onSnapshot: () => subject.makeStale() });
@@ -330,144 +330,144 @@ describe("proposal preview coordinator", () => {
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
-    expect(outcome).toEqual({ code: "restore-mismatch" });
+    expect(outcome).toEqual({ code: 'restore-mismatch' });
     expect(subject.restores()).toBe(1);
   });
 
-  it("maps a throwing capture to capture-unavailable after proving restoration", async () => {
+  it('maps a throwing capture to capture-unavailable after proving restoration', async () => {
     const { source, subject, coordinator } = setup({ failSnapshot: true });
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
-    expect(outcome).toEqual({ code: "capture-unavailable" });
+    expect(outcome).toEqual({ code: 'capture-unavailable' });
     expect(subject.restores()).toBe(1);
     expect(useEditorStore.getState().document).toBe(source);
   });
 
-  it("renders a preview image as a base64 data URL over its exact bytes", () => {
+  it('renders a preview image as a base64 data URL over its exact bytes', () => {
     const bytes = new Uint8Array([1, 2, 3, 250, 251, 252, 0]);
     const url = previewImageDataUrl({
       bytes,
       byteLength: bytes.byteLength,
       height: 1,
-      mimeType: "image/png",
+      mimeType: 'image/png',
       width: 1,
     });
-    expect(url).toBe(`data:image/png;base64,${Buffer.from(bytes).toString("base64")}`);
+    expect(url).toBe(`data:image/png;base64,${Buffer.from(bytes).toString('base64')}`);
   });
 
-  it("reports document-missing without a live document", async () => {
+  it('reports document-missing without a live document', async () => {
     const subject = runtime();
     const coordinator = createProposalPreviewCoordinator(subject);
 
     const outcome = await coordinator.requestPreview(opacityProposal(5_000));
 
-    expect(outcome).toEqual({ code: "document-missing" });
+    expect(outcome).toEqual({ code: 'document-missing' });
     expect(subject.branches()).toBe(0);
   });
 });
 
 function adjustmentRequest(params: Record<string, number>): AgentProposalPreviewRequestV1 {
   return {
-    family: "add-adjustment",
+    family: 'add-adjustment',
     documentBinding: DOCUMENT_BINDING,
     layerBinding: LAYER_BINDING,
-    proposal: { action: "add", target: "document", op: "exposure", params },
+    proposal: { action: 'add', target: 'document', op: 'exposure', params },
   };
 }
 
-describe("proposal strength variants", () => {
-  it("scales the proposed delta against registry-neutral baselines, strictly inside validated ranges", async () => {
+describe('proposal strength variants', () => {
+  it('scales the proposed delta against registry-neutral baselines, strictly inside validated ranges', async () => {
     const derivation = await deriveProposalStrengthVariants(adjustmentRequest({ exposure: 2 }));
 
-    expect(derivation.code).toBe("derived");
-    if (derivation.code !== "derived") throw new Error("expected derived variants");
-    expect(derivation.family).toBe("add-adjustment");
+    expect(derivation.code).toBe('derived');
+    if (derivation.code !== 'derived') throw new Error('expected derived variants');
+    expect(derivation.family).toBe('add-adjustment');
     expect(derivation.variants.map((variant) => variant.scalePercent)).toEqual([...PROPOSAL_STRENGTH_VARIANT_SCALES_PERCENT]);
     // exposure default 0, range [-8, 8]: 50%/100%/150% of the +2 delta.
     expect(derivation.variants.map((variant) => (variant.proposal as AgentAddAdjustmentV1).params.exposure)).toEqual([1, 2, 3]);
     expect(derivation.variants.map((variant) => variant.exactValues)).toEqual([
-      [{ parameter: "exposure", label: "Exposure", value: 1, suffix: " stops" }],
-      [{ parameter: "exposure", label: "Exposure", value: 2, suffix: " stops" }],
-      [{ parameter: "exposure", label: "Exposure", value: 3, suffix: " stops" }],
+      [{ parameter: 'exposure', label: 'Exposure', value: 1, suffix: ' stops' }],
+      [{ parameter: 'exposure', label: 'Exposure', value: 2, suffix: ' stops' }],
+      [{ parameter: 'exposure', label: 'Exposure', value: 3, suffix: ' stops' }],
     ]);
     for (const variant of derivation.variants) {
-      expect(variant.family).toBe("add-adjustment");
+      expect(variant.family).toBe('add-adjustment');
       // The concrete proposal is the exact object its preview request carries.
       expect((variant.request as { proposal: unknown }).proposal).toBe(variant.proposal);
       expect((variant.request as { documentBinding: unknown }).documentBinding).toBe(DOCUMENT_BINDING);
     }
   });
 
-  it("clamps out-of-range scales to the parameter bound and skips the resulting duplicate variant", async () => {
+  it('clamps out-of-range scales to the parameter bound and skips the resulting duplicate variant', async () => {
     const derivation = await deriveProposalStrengthVariants(adjustmentRequest({ exposure: 8 }));
 
-    expect(derivation.code).toBe("derived");
-    if (derivation.code !== "derived") throw new Error("expected derived variants");
+    expect(derivation.code).toBe('derived');
+    if (derivation.code !== 'derived') throw new Error('expected derived variants');
     // 150% of +8 clamps back onto the 100% variant, so only two survive.
     expect(derivation.variants.map((variant) => variant.scalePercent)).toEqual([50, 100]);
     expect(derivation.variants.map((variant) => (variant.proposal as AgentAddAdjustmentV1).params.exposure)).toEqual([4, 8]);
   });
 
-  it("scales layer-opacity deltas against fully opaque and manage-effect params against their defaults", async () => {
+  it('scales layer-opacity deltas against fully opaque and manage-effect params against their defaults', async () => {
     const opacity = await deriveProposalStrengthVariants(opacityProposal(6_000));
-    expect(opacity.code).toBe("derived");
-    if (opacity.code !== "derived") throw new Error("expected derived variants");
+    expect(opacity.code).toBe('derived');
+    if (opacity.code !== 'derived') throw new Error('expected derived variants');
     // Delta from 10000 bps: -4000 → 50% -2000, 100% -4000, 150% -6000.
     expect(opacity.variants.map((variant) => (variant.proposal as AgentSetLayerPropertiesV1).opacityBps)).toEqual([8_000, 6_000, 4_000]);
     expect(opacity.variants.map((variant) => variant.exactValues[0])).toEqual([
-      { parameter: "opacityBps", label: "Opacity", value: 80, suffix: "%" },
-      { parameter: "opacityBps", label: "Opacity", value: 60, suffix: "%" },
-      { parameter: "opacityBps", label: "Opacity", value: 40, suffix: "%" },
+      { parameter: 'opacityBps', label: 'Opacity', value: 80, suffix: '%' },
+      { parameter: 'opacityBps', label: 'Opacity', value: 60, suffix: '%' },
+      { parameter: 'opacityBps', label: 'Opacity', value: 40, suffix: '%' },
     ]);
 
     const effect = await deriveProposalStrengthVariants({
-      family: "manage-effect",
+      family: 'manage-effect',
       documentBinding: DOCUMENT_BINDING,
       layerBinding: LAYER_BINDING,
-      proposal: { action: "add", target: "layer", layer: "layer-1", op: "vibrance", params: { vibrance: 0.4 } },
+      proposal: { action: 'add', target: 'layer', layer: 'layer-1', op: 'vibrance', params: { vibrance: 0.4 } },
     });
-    expect(effect.code).toBe("derived");
-    if (effect.code !== "derived") throw new Error("expected derived variants");
+    expect(effect.code).toBe('derived');
+    if (effect.code !== 'derived') throw new Error('expected derived variants');
     expect(effect.variants.map((variant) => (variant.proposal as AgentManageEffectV1).params?.vibrance)).toEqual([0.2, 0.4, 0.6]);
   });
 
-  it("skips variants that collapse to the identity edit and fails closed when nothing scalable remains", async () => {
+  it('skips variants that collapse to the identity edit and fails closed when nothing scalable remains', async () => {
     // Zero delta on every scalable field: all scales collapse to identity.
-    await expect(deriveProposalStrengthVariants(adjustmentRequest({ exposure: 0 }))).resolves.toEqual({ code: "no-scalable-delta" });
+    await expect(deriveProposalStrengthVariants(adjustmentRequest({ exposure: 0 }))).resolves.toEqual({ code: 'no-scalable-delta' });
     // No scalable field at all (visibility carries no strength).
     await expect(deriveProposalStrengthVariants({
-      family: "set-layer-properties",
+      family: 'set-layer-properties',
       layerBinding: LAYER_BINDING,
-      proposal: { layer: "layer-1", visible: false },
-    })).resolves.toEqual({ code: "no-scalable-delta" });
+      proposal: { layer: 'layer-1', visible: false },
+    })).resolves.toEqual({ code: 'no-scalable-delta' });
     // remove/toggle actions carry no strength either.
     await expect(deriveProposalStrengthVariants({
-      family: "manage-effect",
+      family: 'manage-effect',
       documentBinding: DOCUMENT_BINDING,
       layerBinding: LAYER_BINDING,
-      proposal: { action: "remove", target: "layer", layer: "layer-1", effectIndex: 0, op: "vibrance" },
-    })).resolves.toEqual({ code: "no-scalable-delta" });
+      proposal: { action: 'remove', target: 'layer', layer: 'layer-1', effectIndex: 0, op: 'vibrance' },
+    })).resolves.toEqual({ code: 'no-scalable-delta' });
   });
 
-  it("keeps derivation closed over the same family and validity gates as single previews", async () => {
+  it('keeps derivation closed over the same family and validity gates as single previews', async () => {
     for (const family of PROPOSAL_PREVIEW_REJECTED_FAMILIES) {
-      await expect(deriveProposalStrengthVariants({ family })).resolves.toEqual({ code: "family-not-previewable", family });
+      await expect(deriveProposalStrengthVariants({ family })).resolves.toEqual({ code: 'family-not-previewable', family });
     }
-    await expect(deriveProposalStrengthVariants({ family: "shell-command" } as unknown as AgentProposalPreviewRequestV1))
-      .resolves.toEqual({ code: "unknown-family" });
+    await expect(deriveProposalStrengthVariants({ family: 'shell-command' } as unknown as AgentProposalPreviewRequestV1))
+      .resolves.toEqual({ code: 'unknown-family' });
     await expect(deriveProposalStrengthVariants({
-      family: "set-layer-properties",
+      family: 'set-layer-properties',
       layerBinding: LAYER_BINDING,
-      proposal: { layer: "layer-1" },
-    })).resolves.toEqual({ code: "invalid-proposal" });
+      proposal: { layer: 'layer-1' },
+    })).resolves.toEqual({ code: 'invalid-proposal' });
   });
 
-  it("gives every distinct variant a distinct canonical fingerprint and a re-validatable concrete proposal", async () => {
+  it('gives every distinct variant a distinct canonical fingerprint and a re-validatable concrete proposal', async () => {
     const derivation = await deriveProposalStrengthVariants(opacityProposal(6_000));
 
-    expect(derivation.code).toBe("derived");
-    if (derivation.code !== "derived") throw new Error("expected derived variants");
+    expect(derivation.code).toBe('derived');
+    if (derivation.code !== 'derived') throw new Error('expected derived variants');
     const fingerprints = derivation.variants.map((variant) => variant.fingerprint);
     expect(new Set(fingerprints).size).toBe(derivation.variants.length);
     for (const fingerprint of fingerprints) expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
@@ -479,52 +479,52 @@ describe("proposal strength variants", () => {
     }
     // Deterministic: deriving again reproduces the same fingerprints.
     const again = await deriveProposalStrengthVariants(opacityProposal(6_000));
-    if (again.code !== "derived") throw new Error("expected derived variants");
+    if (again.code !== 'derived') throw new Error('expected derived variants');
     expect(again.variants.map((variant) => variant.fingerprint)).toEqual(fingerprints);
   });
 
-  it("distinguishes a fresh value-equivalent Proposed variant from an actual value change", async () => {
+  it('distinguishes a fresh value-equivalent Proposed variant from an actual value change', async () => {
     const source = opacityProposal(6_000);
     const derivation = await deriveProposalStrengthVariants(source);
-    if (derivation.code !== "derived") throw new Error("expected derived variants");
+    if (derivation.code !== 'derived') throw new Error('expected derived variants');
     const proposed = derivation.variants.find(
       (variant) => variant.scalePercent === 100,
     );
     const subtle = derivation.variants.find(
       (variant) => variant.scalePercent === 50,
     );
-    if (!proposed || !subtle) throw new Error("expected Proposed and Subtle variants");
+    if (!proposed || !subtle) throw new Error('expected Proposed and Subtle variants');
 
     expect(proposed.proposal).not.toBe(source.proposal);
     expect(proposalStrengthVariantMatchesSource(source, proposed)).toBe(true);
     expect(proposalStrengthVariantMatchesSource(source, subtle)).toBe(false);
     expect(
       proposalStrengthVariantMatchesSource(source, {
-        family: "add-adjustment",
+        family: 'add-adjustment',
         proposal: proposed.proposal,
       }),
     ).toBe(false);
   });
 
-  it("previews each variant sequentially through disposable branches that all restore before the next begins", async () => {
+  it('previews each variant sequentially through disposable branches that all restore before the next begins', async () => {
     const { source, subject, coordinator } = setup();
     const historyBefore = useEditorStore.getState().history;
 
     const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
 
-    expect(outcome.code).toBe("strength-variants-previewed");
-    if (outcome.code !== "strength-variants-previewed") throw new Error("expected variant previews");
+    expect(outcome.code).toBe('strength-variants-previewed');
+    if (outcome.code !== 'strength-variants-previewed') throw new Error('expected variant previews');
     expect(outcome.committed).toBe(false);
-    expect(outcome.family).toBe("set-layer-properties");
+    expect(outcome.family).toBe('set-layer-properties');
     expect(outcome.sourceRevision).toBe(4);
     expect(outcome.variants).toHaveLength(3);
     for (const entry of outcome.variants) {
       expect(entry.committed).toBe(false);
       expect(entry.sourceRevision).toBe(4);
       expect(entry.preview.byteLength).toBe(5);
-      expect(entry.preview.mimeType).toBe("image/png");
-      expect(Object.prototype.hasOwnProperty.call(entry, "receipt")).toBe(false);
-      expect(Object.prototype.hasOwnProperty.call(entry, "revisionAfter")).toBe(false);
+      expect(entry.preview.mimeType).toBe('image/png');
+      expect(Object.prototype.hasOwnProperty.call(entry, 'receipt')).toBe(false);
+      expect(Object.prototype.hasOwnProperty.call(entry, 'revisionAfter')).toBe(false);
     }
     // One branch per variant, strictly serial, each restored, no history residue.
     expect(subject.branches()).toBe(3);
@@ -537,7 +537,7 @@ describe("proposal strength variants", () => {
     expect(source.layers[0]?.opacity).toBe(1);
   });
 
-  it("reserves one FIFO queue job for the whole option set before a later preview", async () => {
+  it('reserves one FIFO queue job for the whole option set before a later preview', async () => {
     const capturedOpacities: Array<number | undefined> = [];
     const { source, subject, coordinator } = setup({
       onSnapshot: () =>
@@ -555,65 +555,65 @@ describe("proposal strength variants", () => {
       comparison,
       laterPreview,
     ]);
-    expect(comparisonOutcome.code).toBe("strength-variants-previewed");
-    expect(previewOutcome.code).toBe("previewed");
+    expect(comparisonOutcome.code).toBe('strength-variants-previewed');
+    expect(previewOutcome.code).toBe('previewed');
     expect(capturedOpacities).toEqual([0.8, 0.6, 0.4, 0.25]);
     expect(subject.maxLiveBranches()).toBe(1);
     expect(useEditorStore.getState().document).toBe(source);
   });
 
-  it("consumes only an exact current-set member once and rejects a same-revision document replacement", async () => {
+  it('consumes only an exact current-set member once and rejects a same-revision document replacement', async () => {
     const { coordinator } = setup();
     const outcome = await coordinator.requestStrengthVariantPreviews(
       opacityProposal(6_000),
     );
-    if (outcome.code !== "strength-variants-previewed")
-      throw new Error("expected option previews");
+    if (outcome.code !== 'strength-variants-previewed')
+      throw new Error('expected option previews');
     const proposed = outcome.variants.find(
       (variant) => variant.scalePercent === 100,
     );
-    if (!proposed) throw new Error("expected Proposed option");
+    if (!proposed) throw new Error('expected Proposed option');
 
     expect(coordinator.selectStrengthVariant(outcome, proposed)).toEqual({
-      code: "selected",
+      code: 'selected',
       variant: proposed,
     });
     expect(coordinator.selectStrengthVariant(outcome, proposed)).toEqual({
-      code: "selection-invalid",
+      code: 'selection-invalid',
     });
 
     const fresh = await coordinator.requestStrengthVariantPreviews(
       opacityProposal(6_000),
     );
-    if (fresh.code !== "strength-variants-previewed")
-      throw new Error("expected fresh option previews");
+    if (fresh.code !== 'strength-variants-previewed')
+      throw new Error('expected fresh option previews');
     const replacement = documentFixture();
     expect(replacement.revision).toBe(fresh.sourceRevision);
     useEditorStore.getState().setDocument(replacement);
     expect(
       coordinator.selectStrengthVariant(fresh, fresh.variants[0]!),
-    ).toEqual({ code: "selection-stale" });
+    ).toEqual({ code: 'selection-stale' });
   });
 
-  it("fails a forged member closed and revokes the real option set", async () => {
+  it('fails a forged member closed and revokes the real option set', async () => {
     const { coordinator } = setup();
     const outcome = await coordinator.requestStrengthVariantPreviews(
       opacityProposal(6_000),
     );
-    if (outcome.code !== "strength-variants-previewed")
-      throw new Error("expected option previews");
+    if (outcome.code !== 'strength-variants-previewed')
+      throw new Error('expected option previews');
     const real = outcome.variants[0]!;
     const forged = Object.freeze({ ...real });
 
     expect(
       coordinator.selectStrengthVariant(outcome, forged),
-    ).toEqual({ code: "selection-invalid" });
+    ).toEqual({ code: 'selection-invalid' });
     expect(coordinator.selectStrengthVariant(outcome, real)).toEqual({
-      code: "selection-invalid",
+      code: 'selection-invalid',
     });
   });
 
-  it("enforces one aggregate byte budget across the atomic option set", async () => {
+  it('enforces one aggregate byte budget across the atomic option set', async () => {
     const bytesPerPreview = 340_000;
     expect(bytesPerPreview).toBeLessThan(PROPOSAL_PREVIEW_MAX_BYTES);
     expect(bytesPerPreview * 3).toBeGreaterThan(
@@ -628,9 +628,9 @@ describe("proposal strength variants", () => {
     );
 
     expect(outcome).toEqual({
-      code: "variant-preview-unavailable",
+      code: 'variant-preview-unavailable',
       scalePercent: 150,
-      detail: "preview-budget-exceeded",
+      detail: 'preview-budget-exceeded',
     });
     expect(subject.branches()).toBe(3);
     expect(subject.restores()).toBe(3);
@@ -638,35 +638,35 @@ describe("proposal strength variants", () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it("fails the whole sheet closed when a variant preview cannot render", async () => {
+  it('fails the whole sheet closed when a variant preview cannot render', async () => {
     const subject = runtime();
     const coordinator = createProposalPreviewCoordinator(subject);
 
     // No live document: the first variant fails and no later variant runs.
     const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
 
-    expect(outcome).toEqual({ code: "variant-preview-unavailable", scalePercent: 50, detail: "document-missing" });
+    expect(outcome).toEqual({ code: 'variant-preview-unavailable', scalePercent: 50, detail: 'document-missing' });
     expect(subject.branches()).toBe(0);
   });
 
-  it("propagates restore-mismatch from any variant branch verbatim", async () => {
+  it('propagates restore-mismatch from any variant branch verbatim', async () => {
     const { subject, coordinator } = setup({ skipRestore: true });
 
     const outcome = await coordinator.requestStrengthVariantPreviews(opacityProposal(6_000));
 
-    expect(outcome).toEqual({ code: "restore-mismatch" });
+    expect(outcome).toEqual({ code: 'restore-mismatch' });
     expect(subject.branches()).toBe(1);
   });
 
-  it("cancels cooperatively before any branch on a pre-aborted signal and after dispose", async () => {
+  it('cancels cooperatively before any branch on a pre-aborted signal and after dispose', async () => {
     const { subject, coordinator } = setup();
     const controller = new AbortController();
     controller.abort();
 
     await expect(coordinator.requestStrengthVariantPreviews(opacityProposal(6_000), { signal: controller.signal }))
-      .resolves.toEqual({ code: "cancelled" });
+      .resolves.toEqual({ code: 'cancelled' });
     coordinator.dispose();
-    await expect(coordinator.requestStrengthVariantPreviews(opacityProposal(6_000))).resolves.toEqual({ code: "cancelled" });
+    await expect(coordinator.requestStrengthVariantPreviews(opacityProposal(6_000))).resolves.toEqual({ code: 'cancelled' });
     expect(subject.branches()).toBe(0);
     expect(subject.gate.acquisitions).toBe(0);
   });

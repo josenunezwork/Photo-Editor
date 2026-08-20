@@ -5,46 +5,46 @@
  * execution dependency, and a fingerprint is only a correlation aid: it is not
  * an approval, authentication, or execution token.
  */
-import type { LibraryDocumentRef } from "@/lib/library/types";
-import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 
 export const PROJECT_TARGET_CRITERIA_V1_MAX_PREDICATES = 12;
 /** Maximum number of resolved/frozen targets. A project may contain more local documents. */
 export const PROJECT_TARGET_CRITERIA_V1_MAX_CANDIDATES = 1000;
 export const PROJECT_TARGET_CRITERIA_V1_MAX_TITLE_CHARS = 128;
 
-type MatchMode = "all" | "any";
-type SortOrder = "project-order" | "rating-desc" | "added-newest" | "title-asc";
-type Comparison = "eq" | "gte" | "lte";
-type TitleComparison = "equals" | "contains" | "starts-with" | "ends-with";
+type MatchMode = 'all' | 'any';
+type SortOrder = 'project-order' | 'rating-desc' | 'added-newest' | 'title-asc';
+type Comparison = 'eq' | 'gte' | 'lte';
+type TitleComparison = 'equals' | 'contains' | 'starts-with' | 'ends-with';
 
 export type ProjectTargetPredicateV1 =
-  | Readonly<{ field: "rating"; operator: Comparison; value: number }>
-  | Readonly<{ field: "rating"; operator: "unset" }>
+  | Readonly<{ field: 'rating'; operator: Comparison; value: number }>
+  | Readonly<{ field: 'rating'; operator: 'unset' }>
   | Readonly<{
-      field: "flag";
-      operator: "eq";
-      value: "pick" | "reject" | "unflagged";
+      field: 'flag';
+      operator: 'eq';
+      value: 'pick' | 'reject' | 'unflagged';
     }>
-  | Readonly<{ field: "title"; operator: TitleComparison; value: string }>
+  | Readonly<{ field: 'title'; operator: TitleComparison; value: string }>
   | Readonly<{
-      field: "width" | "height" | "layer-count";
+      field: 'width' | 'height' | 'layer-count';
       operator: Comparison;
       value: number;
     }>
   | Readonly<{
-      field: "orientation";
-      operator: "eq";
-      value: "landscape" | "portrait" | "square";
+      field: 'orientation';
+      operator: 'eq';
+      value: 'landscape' | 'portrait' | 'square';
     }>
   | Readonly<{
-      field: "source-kind";
-      operator: "eq";
-      value: "handle" | "snapshot";
+      field: 'source-kind';
+      operator: 'eq';
+      value: 'handle' | 'snapshot';
     }>
   | Readonly<{
-      field: "megapixels" | "aspect-ratio";
-      operator: Exclude<Comparison, "eq">;
+      field: 'megapixels' | 'aspect-ratio';
+      operator: Exclude<Comparison, 'eq'>;
       value: number;
     }>;
 
@@ -87,19 +87,19 @@ const CONTROL_OR_BIDI =
 const PATH_LIKE =
   /[\\/]|(?:^|\s)~|(?:^|[^.])\.\.(?:[^.]|$)|^[A-Za-z]:|^[A-Za-z][A-Za-z0-9+.-]*:\/\//u;
 const SORT_ORDERS = new Set<SortOrder>([
-  "project-order",
-  "rating-desc",
-  "added-newest",
-  "title-asc",
+  'project-order',
+  'rating-desc',
+  'added-newest',
+  'title-asc',
 ]);
-const MATCH_MODES = new Set<MatchMode>(["all", "any"]);
-const COMPARISONS = new Set<Comparison>(["eq", "gte", "lte"]);
+const MATCH_MODES = new Set<MatchMode>(['all', 'any']);
+const COMPARISONS = new Set<Comparison>(['eq', 'gte', 'lte']);
 
 function ownPlainRecord(value: unknown): Record<string, unknown> | null {
   try {
     if (
       value === null ||
-      typeof value !== "object" ||
+      typeof value !== 'object' ||
       Array.isArray(value) ||
       Object.getPrototypeOf(value) !== Object.prototype ||
       Object.getOwnPropertySymbols(value).length !== 0
@@ -109,7 +109,7 @@ function ownPlainRecord(value: unknown): Record<string, unknown> | null {
     if (
       !Object.values(descriptors).every(
         (descriptor) =>
-          "value" in descriptor &&
+          'value' in descriptor &&
           descriptor.get === undefined &&
           descriptor.set === undefined,
       )
@@ -133,24 +133,24 @@ function strictArray(
     )
       return null;
     const descriptors = Object.getOwnPropertyDescriptors(value);
-    const length = Object.getOwnPropertyDescriptor(value, "length");
+    const length = Object.getOwnPropertyDescriptor(value, 'length');
     if (
       !length ||
-      !("value" in length) ||
+      !('value' in length) ||
       length.get !== undefined ||
       length.set !== undefined ||
       !safeInteger(length.value, 0, maximum)
     )
       return null;
     const names = Object.getOwnPropertyNames(value);
-    if (names.length !== length.value + 1 || !names.includes("length"))
+    if (names.length !== length.value + 1 || !names.includes('length'))
       return null;
     const items: unknown[] = [];
     for (let index = 0; index < length.value; index += 1) {
       const descriptor = descriptors[index.toString()];
       if (
         !descriptor ||
-        !("value" in descriptor) ||
+        !('value' in descriptor) ||
         descriptor.get !== undefined ||
         descriptor.set !== undefined
       )
@@ -184,7 +184,7 @@ function safeInteger(
   maximum: number,
 ): value is number {
   return (
-    typeof value === "number" &&
+    typeof value === 'number' &&
     Number.isSafeInteger(value) &&
     value >= minimum &&
     value <= maximum
@@ -192,8 +192,8 @@ function safeInteger(
 }
 
 function normalizeLiteral(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const normalized = value.normalize("NFC");
+  if (typeof value !== 'string') return null;
+  const normalized = value.normalize('NFC');
   if (
     normalized.length === 0 ||
     normalized.length > PROJECT_TARGET_CRITERIA_V1_MAX_TITLE_CHARS ||
@@ -206,7 +206,7 @@ function normalizeLiteral(value: unknown): string | null {
 
 /** Locale-independent NFC/case fold: review results do not depend on host locale. */
 function foldTitle(value: string): string {
-  return value.normalize("NFC").toLowerCase();
+  return value.normalize('NFC').toLowerCase();
 }
 
 /** Locale-independent code-point ordering, with project position as its stable tie-breaker. */
@@ -233,13 +233,13 @@ function parsePredicate(
 ): ProjectTargetPredicateV1 | null {
   const record = ownPlainRecord(value);
   const path = `predicates[${index}]`;
-  const rawField = record && ownData(record, "field");
-  const rawOperator = record && ownData(record, "operator");
-  const rawValue = record && ownData(record, "value");
+  const rawField = record && ownData(record, 'field');
+  const rawOperator = record && ownData(record, 'operator');
+  const rawValue = record && ownData(record, 'value');
   if (
     !record ||
-    typeof rawField !== "string" ||
-    typeof rawOperator !== "string"
+    typeof rawField !== 'string' ||
+    typeof rawOperator !== 'string'
   ) {
     errors.push(`${path} must be a plain predicate record.`);
     return null;
@@ -247,86 +247,86 @@ function parsePredicate(
   const field = rawField;
   const operator = rawOperator;
   if (
-    field === "rating" &&
-    operator === "unset" &&
-    exactKeys(record, ["field", "operator"])
+    field === 'rating' &&
+    operator === 'unset' &&
+    exactKeys(record, ['field', 'operator'])
   )
     return frozen({ field, operator });
   if (
-    field === "rating" &&
+    field === 'rating' &&
     COMPARISONS.has(operator as Comparison) &&
-    exactKeys(record, ["field", "operator", "value"]) &&
+    exactKeys(record, ['field', 'operator', 'value']) &&
     safeInteger(rawValue, 1, 5)
   )
     return frozen({ field, operator: operator as Comparison, value: rawValue });
   if (
-    field === "flag" &&
-    operator === "eq" &&
-    exactKeys(record, ["field", "operator", "value"]) &&
-    (rawValue === "pick" || rawValue === "reject" || rawValue === "unflagged")
+    field === 'flag' &&
+    operator === 'eq' &&
+    exactKeys(record, ['field', 'operator', 'value']) &&
+    (rawValue === 'pick' || rawValue === 'reject' || rawValue === 'unflagged')
   )
     return frozen({
       field,
       operator,
-      value: rawValue as "pick" | "reject" | "unflagged",
+      value: rawValue as 'pick' | 'reject' | 'unflagged',
     });
   if (
-    field === "title" &&
-    (operator === "equals" ||
-      operator === "contains" ||
-      operator === "starts-with" ||
-      operator === "ends-with") &&
-    exactKeys(record, ["field", "operator", "value"])
+    field === 'title' &&
+    (operator === 'equals' ||
+      operator === 'contains' ||
+      operator === 'starts-with' ||
+      operator === 'ends-with') &&
+    exactKeys(record, ['field', 'operator', 'value'])
   ) {
     const literal = normalizeLiteral(rawValue);
     if (literal !== null) return frozen({ field, operator, value: literal });
   }
   if (
-    (field === "width" || field === "height") &&
+    (field === 'width' || field === 'height') &&
     COMPARISONS.has(operator as Comparison) &&
-    exactKeys(record, ["field", "operator", "value"]) &&
+    exactKeys(record, ['field', 'operator', 'value']) &&
     safeInteger(rawValue, 0, 16_384)
   )
     return frozen({ field, operator: operator as Comparison, value: rawValue });
   if (
-    field === "layer-count" &&
+    field === 'layer-count' &&
     COMPARISONS.has(operator as Comparison) &&
-    exactKeys(record, ["field", "operator", "value"]) &&
+    exactKeys(record, ['field', 'operator', 'value']) &&
     safeInteger(rawValue, 0, 1024)
   )
     return frozen({ field, operator: operator as Comparison, value: rawValue });
   if (
-    field === "orientation" &&
-    operator === "eq" &&
-    exactKeys(record, ["field", "operator", "value"]) &&
-    (rawValue === "landscape" ||
-      rawValue === "portrait" ||
-      rawValue === "square")
+    field === 'orientation' &&
+    operator === 'eq' &&
+    exactKeys(record, ['field', 'operator', 'value']) &&
+    (rawValue === 'landscape' ||
+      rawValue === 'portrait' ||
+      rawValue === 'square')
   )
     return frozen({
       field,
       operator,
-      value: rawValue as "landscape" | "portrait" | "square",
+      value: rawValue as 'landscape' | 'portrait' | 'square',
     });
   if (
-    field === "source-kind" &&
-    operator === "eq" &&
-    exactKeys(record, ["field", "operator", "value"]) &&
-    (rawValue === "handle" || rawValue === "snapshot")
+    field === 'source-kind' &&
+    operator === 'eq' &&
+    exactKeys(record, ['field', 'operator', 'value']) &&
+    (rawValue === 'handle' || rawValue === 'snapshot')
   )
     return frozen({
       field,
       operator,
-      value: rawValue as "handle" | "snapshot",
+      value: rawValue as 'handle' | 'snapshot',
     });
   if (
-    (field === "megapixels" || field === "aspect-ratio") &&
-    (operator === "gte" || operator === "lte") &&
-    exactKeys(record, ["field", "operator", "value"]) &&
-    typeof rawValue === "number" &&
+    (field === 'megapixels' || field === 'aspect-ratio') &&
+    (operator === 'gte' || operator === 'lte') &&
+    exactKeys(record, ['field', 'operator', 'value']) &&
+    typeof rawValue === 'number' &&
     Number.isFinite(rawValue) &&
     rawValue > 0 &&
-    rawValue <= (field === "megapixels" ? 268_435_456 : 16_384)
+    rawValue <= (field === 'megapixels' ? 268_435_456 : 16_384)
   )
     return frozen({ field, operator, value: rawValue });
   errors.push(`${path} is unsupported or out of bounds.`);
@@ -338,24 +338,24 @@ export function parseProjectTargetCriteriaV1(
   value: unknown,
 ): ProjectTargetCriteriaParseResult {
   const record = ownPlainRecord(value);
-  if (!record || !exactKeys(record, ["match", "predicates", "order", "take"]))
+  if (!record || !exactKeys(record, ['match', 'predicates', 'order', 'take']))
     return frozen({
       criteria: null,
       errors: frozen([
-        "Project target criteria must be a closed plain record.",
+        'Project target criteria must be a closed plain record.',
       ]),
     });
   const errors: string[] = [];
-  const match = ownData(record, "match");
-  const order = ownData(record, "order");
-  const take = ownData(record, "take");
-  const rawPredicates = ownData(record, "predicates");
+  const match = ownData(record, 'match');
+  const order = ownData(record, 'order');
+  const take = ownData(record, 'take');
+  const rawPredicates = ownData(record, 'predicates');
   if (!MATCH_MODES.has(match as MatchMode))
-    errors.push("match must be all or any.");
+    errors.push('match must be all or any.');
   if (!SORT_ORDERS.has(order as SortOrder))
-    errors.push("order is unsupported.");
+    errors.push('order is unsupported.');
   if (!(take === null || safeInteger(take, 1, 1000)))
-    errors.push("take must be null or an integer from 1 through 1000.");
+    errors.push('take must be null or an integer from 1 through 1000.');
   const predicateValues = strictArray(
     rawPredicates,
     PROJECT_TARGET_CRITERIA_V1_MAX_PREDICATES,
@@ -385,7 +385,7 @@ export function createProjectTargetCriteriaV1(
   value: unknown,
 ): ProjectTargetCriteriaV1 {
   const parsed = parseProjectTargetCriteriaV1(value);
-  if (!parsed.criteria) throw new TypeError(parsed.errors.join(" "));
+  if (!parsed.criteria) throw new TypeError(parsed.errors.join(' '));
   return parsed.criteria;
 }
 
@@ -406,7 +406,7 @@ function fnv1a64(source: string): string {
     hash ^= BigInt(source.charCodeAt(index));
     hash = BigInt.asUintN(64, hash * 0x100000001b3n);
   }
-  return hash.toString(16).padStart(16, "0");
+  return hash.toString(16).padStart(16, '0');
 }
 
 /** Deterministic correlation aid only; it is not authority, approval, or authentication. */
@@ -421,8 +421,8 @@ type LocalDocument = Readonly<{
   height: number;
   layerCount: number;
   rating: number | null;
-  flag: "pick" | "reject" | "unflagged";
-  sourceKind: "handle" | "snapshot";
+  flag: 'pick' | 'reject' | 'unflagged';
+  sourceKind: 'handle' | 'snapshot';
   addedAt: number;
   missingThumbnail: boolean;
   index: number;
@@ -431,7 +431,7 @@ type LocalDocument = Readonly<{
 function ownData(record: Record<string, unknown>, key: string): unknown {
   try {
     const descriptor = Object.getOwnPropertyDescriptor(record, key);
-    return descriptor && "value" in descriptor ? descriptor.value : undefined;
+    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
   } catch {
     return undefined;
   }
@@ -440,38 +440,38 @@ function ownData(record: Record<string, unknown>, key: string): unknown {
 function detachCandidate(value: unknown, index: number): LocalDocument | null {
   const record = ownPlainRecord(value);
   if (!record) return null;
-  const source = ownPlainRecord(ownData(record, "source"));
-  const sourceKind = source && ownData(source, "kind");
-  if (sourceKind !== "handle" && sourceKind !== "snapshot") return null;
-  const id = ownData(record, "id");
-  const title = ownData(record, "title");
-  const width = ownData(record, "width");
-  const height = ownData(record, "height");
-  const layerCount = ownData(record, "layerCount");
-  const addedAt = ownData(record, "addedAt");
+  const source = ownPlainRecord(ownData(record, 'source'));
+  const sourceKind = source && ownData(source, 'kind');
+  if (sourceKind !== 'handle' && sourceKind !== 'snapshot') return null;
+  const id = ownData(record, 'id');
+  const title = ownData(record, 'title');
+  const width = ownData(record, 'width');
+  const height = ownData(record, 'height');
+  const layerCount = ownData(record, 'layerCount');
+  const addedAt = ownData(record, 'addedAt');
   if (
-    typeof id !== "string" ||
+    typeof id !== 'string' ||
     id.length === 0 ||
     id.length > 256 ||
     CONTROL_OR_BIDI.test(id) ||
-    typeof title !== "string" ||
+    typeof title !== 'string' ||
     !safeInteger(width, 0, 16_384) ||
     !safeInteger(height, 0, 16_384) ||
     !safeInteger(layerCount, 0, 1024) ||
     !safeInteger(addedAt, 0, Number.MAX_SAFE_INTEGER)
   )
     return null;
-  const rawRating = ownData(record, "rating");
+  const rawRating = ownData(record, 'rating');
   const rating = safeInteger(rawRating, 1, 5) ? rawRating : null;
-  const rawFlag = ownData(record, "flag");
+  const rawFlag = ownData(record, 'flag');
   const flag =
-    rawFlag === "pick" || rawFlag === "reject" ? rawFlag : "unflagged";
-  const thumbnail = ownData(record, "thumbnail");
+    rawFlag === 'pick' || rawFlag === 'reject' ? rawFlag : 'unflagged';
+  const thumbnail = ownData(record, 'thumbnail');
   // Keep this count aligned with the preview authority used by Project Mission.
   // This is a pure data-URL/size check; it never fetches or decodes a thumbnail.
   return frozen({
     id,
-    title: title.normalize("NFC"),
+    title: title.normalize('NFC'),
     width,
     height,
     layerCount,
@@ -489,9 +489,9 @@ function compareNumber(
   operator: Comparison,
   expected: number,
 ): boolean {
-  return operator === "eq"
+  return operator === 'eq'
     ? actual === expected
-    : operator === "gte"
+    : operator === 'gte'
       ? actual >= expected
       : actual <= expected;
 }
@@ -501,57 +501,57 @@ function predicateMatches(
   document: LocalDocument,
 ): boolean {
   switch (predicate.field) {
-    case "rating":
-      return predicate.operator === "unset"
+    case 'rating':
+      return predicate.operator === 'unset'
         ? document.rating === null
         : document.rating !== null &&
             compareNumber(document.rating, predicate.operator, predicate.value);
-    case "flag":
+    case 'flag':
       return document.flag === predicate.value;
-    case "title": {
+    case 'title': {
       const title = foldTitle(document.title);
       const literal = foldTitle(predicate.value);
-      return predicate.operator === "equals"
+      return predicate.operator === 'equals'
         ? title === literal
-        : predicate.operator === "contains"
+        : predicate.operator === 'contains'
           ? title.includes(literal)
-          : predicate.operator === "starts-with"
+          : predicate.operator === 'starts-with'
             ? title.startsWith(literal)
             : title.endsWith(literal);
     }
-    case "width":
+    case 'width':
       return compareNumber(document.width, predicate.operator, predicate.value);
-    case "height":
+    case 'height':
       return compareNumber(
         document.height,
         predicate.operator,
         predicate.value,
       );
-    case "layer-count":
+    case 'layer-count':
       return compareNumber(
         document.layerCount,
         predicate.operator,
         predicate.value,
       );
-    case "orientation":
+    case 'orientation':
       return (
         predicate.value ===
         (document.width === document.height
-          ? "square"
+          ? 'square'
           : document.width > document.height
-            ? "landscape"
-            : "portrait")
+            ? 'landscape'
+            : 'portrait')
       );
-    case "source-kind":
+    case 'source-kind':
       return document.sourceKind === predicate.value;
-    case "megapixels":
-      return predicate.operator === "gte"
+    case 'megapixels':
+      return predicate.operator === 'gte'
         ? (document.width * document.height) / 1_000_000 >= predicate.value
         : (document.width * document.height) / 1_000_000 <= predicate.value;
-    case "aspect-ratio": {
+    case 'aspect-ratio': {
       const ratio =
         document.height === 0 ? 0 : document.width / document.height;
-      return predicate.operator === "gte"
+      return predicate.operator === 'gte'
         ? ratio >= predicate.value
         : ratio <= predicate.value;
     }
@@ -564,11 +564,11 @@ function sortDocuments(
 ): LocalDocument[] {
   return [...documents].sort((left, right) => {
     const primary =
-      order === "rating-desc"
+      order === 'rating-desc'
         ? (right.rating ?? 0) - (left.rating ?? 0)
-        : order === "added-newest"
+        : order === 'added-newest'
           ? right.addedAt - left.addedAt
-          : order === "title-asc"
+          : order === 'title-asc'
             ? compareCodePointText(left.title, right.title)
             : 0;
     return primary || left.index - right.index;
@@ -586,7 +586,7 @@ export function resolveProjectTargetCriteriaV1(
   // have had a chance to narrow it to the frozen target cap.
   const documents = strictArray(documentsInput, Number.MAX_SAFE_INTEGER);
   if (!documents)
-    throw new TypeError("Project documents must be a dense local data array.");
+    throw new TypeError('Project documents must be a dense local data array.');
   const eligible: LocalDocument[] = [];
   let unavailable = 0;
   let missingThumbnail = 0;
@@ -603,12 +603,12 @@ export function resolveProjectTargetCriteriaV1(
   const distinctIds = new Set(eligible.map((document) => document.id));
   if (distinctIds.size !== eligible.length)
     throw new TypeError(
-      "Project documents must not contain duplicate document reference IDs.",
+      'Project documents must not contain duplicate document reference IDs.',
     );
   const matched = eligible.filter(
     (document) =>
       criteria.predicates.length === 0 ||
-      (criteria.match === "all"
+      (criteria.match === 'all'
         ? criteria.predicates.every((predicate) =>
             predicateMatches(predicate, document),
           )

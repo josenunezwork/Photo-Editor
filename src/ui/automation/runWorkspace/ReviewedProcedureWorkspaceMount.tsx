@@ -1,10 +1,10 @@
-import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 
 import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
-} from "../ReviewedProcedureWorkspace";
-import type { AgentExecutionOwner, AgentWorkspaceMode } from "./types";
+} from '../ReviewedProcedureWorkspace';
+import type { AgentExecutionOwner, AgentWorkspaceMode } from './types';
 
 type ReviewedProcedureWorkspaceMountProps = Readonly<{
   acquireExecutionLease: () => ReviewedProcedureExecutionLease | null;
@@ -32,20 +32,20 @@ export function ReviewedProcedureWorkspaceMount({
   workspaceMode,
 }: ReviewedProcedureWorkspaceMountProps) {
   const active =
-    workspaceMode === "procedure" && authorityProfile === "procedure-m";
+    workspaceMode === 'procedure' && authorityProfile === 'procedure-m';
 
   return (
     <div
       aria-hidden={!active}
       aria-labelledby="agent-run-procedure-tab"
-      {...(active ? {} : { inert: "" })}
+      {...(active ? {} : { inert: '' })}
       hidden={!active}
       id="agent-run-procedure-workspace"
       role="tabpanel"
     >
       <ReviewedProcedureWorkspace
         acquireExecutionLease={acquireExecutionLease}
-        executionAvailable={executionAvailable && executionOwner !== "gemini"}
+        executionAvailable={executionAvailable && executionOwner !== 'gemini'}
       />
     </div>
   );

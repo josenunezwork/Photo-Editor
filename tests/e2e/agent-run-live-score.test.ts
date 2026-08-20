@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { scoreLiveAgentReceipt } from "./agent-run-live-score";
+import { describe, expect, it } from 'vitest';
+import { scoreLiveAgentReceipt } from './agent-run-live-score';
 import {
   decodePngDataUrl,
   horizontallyMirroredRgba,
   liveAgentFixtureDataUrl,
   rgbaDelta,
-} from "./agent-run-live-fixtures";
+} from './agent-run-live-fixtures';
 
 function receipt(extra: Record<string, unknown> = {}) {
   return {
@@ -23,48 +23,48 @@ function receipt(extra: Record<string, unknown> = {}) {
     journal: [
       {
         errorCode: null,
-        kind: "execution",
-        outcome: "ok",
+        kind: 'execution',
+        outcome: 'ok',
         revisionAfter: 2,
         revisionBefore: 1,
-        sideEffect: "mutation",
-        summaryCode: "executed",
-        tool: "gimpshop.set_layer_properties",
+        sideEffect: 'mutation',
+        summaryCode: 'executed',
+        tool: 'gimpshop.set_layer_properties',
         turn: 1,
       },
       {
         errorCode: null,
-        kind: "validation",
-        outcome: "ok",
+        kind: 'validation',
+        outcome: 'ok',
         revisionAfter: 2,
         revisionBefore: 2,
-        sideEffect: "visual-observation",
-        summaryCode: "review-required",
-        tool: "gimpshop.set_layer_properties",
+        sideEffect: 'visual-observation',
+        summaryCode: 'review-required',
+        tool: 'gimpshop.set_layer_properties',
         turn: 1,
       },
     ],
     inspections: [],
-    model: "gemini-3.6-flash",
-    profile: "agentic-reasoning-v1",
-    terminal: { stage: "paused", status: "visual-check-required" },
-    version: "agent-run-receipt-v1",
+    model: 'gemini-3.6-flash',
+    profile: 'agentic-reasoning-v1',
+    terminal: { stage: 'paused', status: 'visual-check-required' },
+    version: 'agent-run-receipt-v1',
     ...extra,
   };
 }
-describe("live Agent Run receipt scorer", () => {
-  it("returns only compact proof counts for a valid receipt", () =>
+describe('live Agent Run receipt scorer', () => {
+  it('returns only compact proof counts for a valid receipt', () =>
     expect(scoreLiveAgentReceipt(receipt())).toEqual({
       clean: true,
       mutationAuthority: 1,
       mutationCount: 1,
       visualCount: 2,
     }));
-  it("admits one reviewed Gaussian Blur effect mutation without widening the receipt", () => {
+  it('admits one reviewed Gaussian Blur effect mutation without widening the receipt', () => {
     const effectReceipt = receipt({
       journal: receipt().journal.map((entry) => ({
         ...entry,
-        tool: "gimpshop.manage_effect",
+        tool: 'gimpshop.manage_effect',
       })),
     });
 
@@ -76,13 +76,13 @@ describe("live Agent Run receipt scorer", () => {
     });
   });
   it.each([
-    "exact-preview-prepared",
-    "paused-after-bounded-action",
-    "visual-check-required",
-  ])("accepts the closed reviewed-pause status %s", (status) =>
+    'exact-preview-prepared',
+    'paused-after-bounded-action',
+    'visual-check-required',
+  ])('accepts the closed reviewed-pause status %s', (status) =>
     expect(
       scoreLiveAgentReceipt(
-        receipt({ terminal: { stage: "paused", status } }),
+        receipt({ terminal: { stage: 'paused', status } }),
       ),
     ).toEqual({
       clean: true,
@@ -90,15 +90,15 @@ describe("live Agent Run receipt scorer", () => {
       mutationCount: 1,
       visualCount: 2,
     }));
-  it("rejects invalid/mismatched receipts, discontinuous review evidence, and leakage", () => {
+  it('rejects invalid/mismatched receipts, discontinuous review evidence, and leakage', () => {
     expect(
-      scoreLiveAgentReceipt(receipt({ model: "provider-response" })),
+      scoreLiveAgentReceipt(receipt({ model: 'provider-response' })),
     ).toBeNull();
     expect(scoreLiveAgentReceipt(receipt({ journal: [] }))).toBeNull();
     expect(
       scoreLiveAgentReceipt(
         receipt({
-          inspections: [{ provider: "malicious-inspection-payload" }],
+          inspections: [{ provider: 'malicious-inspection-payload' }],
         }),
       ),
     ).toBeNull();
@@ -106,7 +106,7 @@ describe("live Agent Run receipt scorer", () => {
       scoreLiveAgentReceipt(
         receipt({
           journal: [
-            { ...receipt().journal[0], errorCode: "unexpected-error" },
+            { ...receipt().journal[0], errorCode: 'unexpected-error' },
             receipt().journal[1],
           ],
         }),
@@ -117,7 +117,7 @@ describe("live Agent Run receipt scorer", () => {
         receipt({
           journal: [
             receipt().journal[0],
-            { ...receipt().journal[1], errorCode: "unexpected-error" },
+            { ...receipt().journal[1], errorCode: 'unexpected-error' },
           ],
         }),
       ),
@@ -137,7 +137,7 @@ describe("live Agent Run receipt scorer", () => {
         receipt({
           journal: [
             receipt().journal[0],
-            { ...receipt().journal[1], tool: "none" },
+            { ...receipt().journal[1], tool: 'none' },
           ],
         }),
       ),
@@ -147,7 +147,7 @@ describe("live Agent Run receipt scorer", () => {
         receipt({
           journal: [
             receipt().journal[0],
-            { ...receipt().journal[1], tool: "gimpshop.transform_raster_layer" },
+            { ...receipt().journal[1], tool: 'gimpshop.transform_raster_layer' },
           ],
         }),
       ),
@@ -166,7 +166,7 @@ describe("live Agent Run receipt scorer", () => {
       scoreLiveAgentReceipt(
         receipt({
           journal: [
-            { ...receipt().journal[0], sideEffect: "none" },
+            { ...receipt().journal[0], sideEffect: 'none' },
             receipt().journal[1],
           ],
         }),
@@ -176,7 +176,7 @@ describe("live Agent Run receipt scorer", () => {
       scoreLiveAgentReceipt(
         receipt({
           journal: [
-            { ...receipt().journal[0], outcome: "failed" },
+            { ...receipt().journal[0], outcome: 'failed' },
             receipt().journal[1],
           ],
         }),
@@ -188,19 +188,19 @@ describe("live Agent Run receipt scorer", () => {
           journal: [
             receipt().journal[0],
             receipt().journal[1],
-            { ...receipt().journal[1], summaryCode: "extra-row" },
+            { ...receipt().journal[1], summaryCode: 'extra-row' },
           ],
         }),
       ),
     ).toBeNull();
     expect(
       scoreLiveAgentReceipt(
-        receipt({ terminal: { stage: "finished", status: "completed" } }),
+        receipt({ terminal: { stage: 'finished', status: 'completed' } }),
       ),
     ).toBeNull();
     expect(
       scoreLiveAgentReceipt(
-        receipt({ terminal: { stage: "paused", status: "companion-ready" } }),
+        receipt({ terminal: { stage: 'paused', status: 'companion-ready' } }),
       ),
     ).toBeNull();
     expect(
@@ -231,21 +231,21 @@ describe("live Agent Run receipt scorer", () => {
       scoreLiveAgentReceipt({
         ...receipt(),
         journal: [
-          { ...receipt().journal[0], tool: "gimpshop.unknown" },
+          { ...receipt().journal[0], tool: 'gimpshop.unknown' },
           receipt().journal[1],
         ],
       }),
     ).toBeNull();
     expect(
-      scoreLiveAgentReceipt({ ...receipt(), runId: "must-reject" }),
+      scoreLiveAgentReceipt({ ...receipt(), runId: 'must-reject' }),
     ).toBeNull();
     expect(
-      scoreLiveAgentReceipt({ ...receipt(), authorization: "must-reject" }),
+      scoreLiveAgentReceipt({ ...receipt(), authorization: 'must-reject' }),
     ).toBeNull();
     expect(
       scoreLiveAgentReceipt({
         ...receipt(),
-        preview: "data:image/png;base64,abc",
+        preview: 'data:image/png;base64,abc',
       }),
     ).toBeNull();
     expect(
@@ -259,10 +259,10 @@ describe("live Agent Run receipt scorer", () => {
       ),
     ).toBeNull();
     expect(
-      scoreLiveAgentReceipt(receipt({ note: "api_key=never" })),
+      scoreLiveAgentReceipt(receipt({ note: 'api_key=never' })),
     ).toBeNull();
   });
-  it("keeps the fixture opaque/asymmetric and detects mirror mismatch", () => {
+  it('keeps the fixture opaque/asymmetric and detects mirror mismatch', () => {
     const dataUrl = liveAgentFixtureDataUrl();
     expect(dataUrl).toMatch(/^data:image\/png;base64,/);
     const fixture = decodePngDataUrl(dataUrl);

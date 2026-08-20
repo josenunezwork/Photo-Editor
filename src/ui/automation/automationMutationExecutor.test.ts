@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationEditorCommand } from '@/lib/automation/recipe/editorCommands';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { withAutomationRuntimeSession, type AutomationRuntime, type AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';

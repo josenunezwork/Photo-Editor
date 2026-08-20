@@ -1,16 +1,16 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState } from 'react';
 
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode,
-} from "react";
+} from 'react';
 
 import {
   agentProposalParameterLabel,
   agentProposalScalarValue,
   type AgentProposalScalar,
-} from "./agentProposalHumanization";
+} from './agentProposalHumanization';
 
 /**
  * Pure-props before/after comparator for one agent checkpoint transition.
@@ -30,7 +30,7 @@ import {
  * measurement, the mode set, the alt texts, and every string are unchanged.
  */
 
-export type AgentDiffViewerMode = "side-by-side" | "wipe" | "onion-skin" | "heatmap";
+export type AgentDiffViewerMode = 'side-by-side' | 'wipe' | 'onion-skin' | 'heatmap';
 
 /** Validated scalar parameter values only — no objects, no model prose. */
 export type AgentDiffViewerScalar = AgentProposalScalar;
@@ -56,9 +56,9 @@ export interface AgentDiffViewerProps {
 }
 
 /** Exact alt texts are part of the contract (alpha-only changes included). */
-export const AGENT_DIFF_BEFORE_ALT = "Before local edit";
-export const AGENT_DIFF_AFTER_ALT = "After local edit";
-export const AGENT_DIFF_HEATMAP_ALT = "Change heatmap";
+export const AGENT_DIFF_BEFORE_ALT = 'Before local edit';
+export const AGENT_DIFF_AFTER_ALT = 'After local edit';
+export const AGENT_DIFF_HEATMAP_ALT = 'Change heatmap';
 
 const WIPE_KEY_STEP = 2;
 const WIPE_KEY_STEP_SHIFT = 10;
@@ -82,10 +82,10 @@ interface ModeOption {
 
 /** Enum-driven local labels; never model text. */
 const MODE_OPTIONS: readonly ModeOption[] = Object.freeze([
-  Object.freeze({ value: "side-by-side", label: "Side-by-side" } as const),
-  Object.freeze({ value: "wipe", label: "Wipe" } as const),
-  Object.freeze({ value: "onion-skin", label: "Onion-skin" } as const),
-  Object.freeze({ value: "heatmap", label: "Heatmap" } as const),
+  Object.freeze({ value: 'side-by-side', label: 'Side-by-side' } as const),
+  Object.freeze({ value: 'wipe', label: 'Wipe' } as const),
+  Object.freeze({ value: 'onion-skin', label: 'Onion-skin' } as const),
+  Object.freeze({ value: 'heatmap', label: 'Heatmap' } as const),
 ]);
 
 /** The shared review-card humanization rules, re-exported under this surface's names. */
@@ -107,9 +107,9 @@ function clampPercent(value: number): number {
 }
 
 /** Shared frame for the two-up figures and the single overlay stage. */
-const STAGE_FRAME = "rounded border border-border bg-canvas";
+const STAGE_FRAME = 'rounded border border-border bg-canvas';
 /** Explanatory body under a stage — read to decide, so never metadata-sized. */
-const STAGE_NOTE = "mt-2 text-[12px] leading-5 text-muted";
+const STAGE_NOTE = 'mt-2 text-[12px] leading-5 text-muted';
 
 export function AgentDiffViewer({
   beforeDataUrl,
@@ -120,22 +120,22 @@ export function AgentDiffViewer({
   height,
 }: AgentDiffViewerProps) {
   const groupId = useId();
-  const [mode, setMode] = useState<AgentDiffViewerMode>("side-by-side");
+  const [mode, setMode] = useState<AgentDiffViewerMode>('side-by-side');
   const [wipePercent, setWipePercent] = useState(50);
   const [onionOpacityPercent, setOnionOpacityPercent] = useState(50);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
 
-  const hasHeatmap = typeof heatmapDataUrl === "string" && heatmapDataUrl.length > 0;
+  const hasHeatmap = typeof heatmapDataUrl === 'string' && heatmapDataUrl.length > 0;
   // If the heatmap raster disappears while Heatmap mode is active, fall back
   // to the always-available side-by-side rendering instead of a blank stage.
   const activeMode: AgentDiffViewerMode =
-    mode === "heatmap" && !hasHeatmap ? "side-by-side" : mode;
+    mode === 'heatmap' && !hasHeatmap ? 'side-by-side' : mode;
 
   const aspectRatio =
-    typeof width === "number" && typeof height === "number" && width > 0 && height > 0
+    typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0
       ? `${width} / ${height}`
-      : "16 / 9";
+      : '16 / 9';
 
   const wipeFromClientX = (clientX: number): void => {
     const stage = stageRef.current;
@@ -168,10 +168,10 @@ export function AgentDiffViewer({
   const onDividerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     const step = event.shiftKey ? WIPE_KEY_STEP_SHIFT : WIPE_KEY_STEP;
     let next: number | null = null;
-    if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = wipePercent - step;
-    else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = wipePercent + step;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = 100;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = wipePercent - step;
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = wipePercent + step;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = 100;
     if (next === null) return;
     event.preventDefault();
     setWipePercent(clampPercent(next));
@@ -214,7 +214,7 @@ export function AgentDiffViewer({
         role="group"
       >
         {MODE_OPTIONS.map((option) => {
-          const unavailable = option.value === "heatmap" && !hasHeatmap;
+          const unavailable = option.value === 'heatmap' && !hasHeatmap;
           return (
             <button
               aria-pressed={mode === option.value}
@@ -222,7 +222,7 @@ export function AgentDiffViewer({
               disabled={unavailable}
               key={option.value}
               onClick={() => setMode(option.value)}
-              title={unavailable ? "No heatmap was produced for this checkpoint" : undefined}
+              title={unavailable ? 'No heatmap was produced for this checkpoint' : undefined}
               type="button"
             >
               {option.label}
@@ -231,7 +231,7 @@ export function AgentDiffViewer({
         })}
       </div>
 
-      {activeMode === "side-by-side" ? (
+      {activeMode === 'side-by-side' ? (
         /*
           Container-driven, not viewport-driven: `sm:grid-cols-2` here was
           always true beside the canvas, so the Keep/Undo evidence rendered
@@ -265,7 +265,7 @@ export function AgentDiffViewer({
         </div>
       ) : null}
 
-      {activeMode === "wipe" ? (
+      {activeMode === 'wipe' ? (
         <>
           {overlayStage(
             <>
@@ -316,7 +316,7 @@ export function AgentDiffViewer({
         </>
       ) : null}
 
-      {activeMode === "onion-skin" ? (
+      {activeMode === 'onion-skin' ? (
         <>
           {overlayStage(
             <>
@@ -350,7 +350,7 @@ export function AgentDiffViewer({
         </>
       ) : null}
 
-      {activeMode === "heatmap" && hasHeatmap ? (
+      {activeMode === 'heatmap' && hasHeatmap ? (
         <>
           {overlayStage(
             <>

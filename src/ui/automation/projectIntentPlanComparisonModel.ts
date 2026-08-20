@@ -94,7 +94,7 @@ function semantic(value: unknown): string {
 }
 function equal(left: unknown, right: unknown): boolean { return semantic(left) === semantic(right); }
 function sameArray(left: readonly unknown[], right: readonly unknown[]): boolean { return left.length === right.length && left.every((entry, index) => equal(entry, right[index])); }
-function multiset(left: readonly string[], right: readonly string[]): boolean { if (left.length !== right.length) return false; const counts = new Map<string, number>(); for (const item of left) counts.set(item, (counts.get(item) ?? 0) + 1); for (const item of right) { const count = counts.get(item); if (!count) return false; count === 1 ? counts.delete(item) : counts.set(item, count - 1); } return counts.size === 0; }
+function multiset(left: readonly string[], right: readonly string[]): boolean { if (left.length !== right.length) return false; const counts = new Map<string, number>(); for (const item of left) counts.set(item, (counts.get(item) ?? 0) + 1); for (const item of right) { const count = counts.get(item); if (!count) return false; if (count === 1) counts.delete(item); else counts.set(item, count - 1); } return counts.size === 0; }
 
 /**
  * Validates every readable Library-project field through descriptors before a

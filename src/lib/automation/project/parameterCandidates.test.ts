@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
 import {
   PARAMETER_CANDIDATE_MAX_TOTAL_BYTES,
@@ -9,23 +9,23 @@ import {
   revokeParameterCandidateSelection,
   selectParameterCandidate,
   type ParameterCandidateDocumentIdentity,
-} from "./parameterCandidates";
+} from './parameterCandidates';
 
 function fixture() {
   const document = {};
   let currentDocument: object | null = document;
   let current: ParameterCandidateDocumentIdentity | null = {
-    id: "document-1",
+    id: 'document-1',
     revision: 4,
     generation: 2,
   };
   let branches = 0;
   let restores = 0;
   const request = parseParameterCandidateRequestV1({
-    kind: "parameter-candidate-request",
+    kind: 'parameter-candidate-request',
     version: 1,
-    operation: "tone-adjustment",
-    parameter: "exposure",
+    operation: 'tone-adjustment',
+    parameter: 'exposure',
     values: [-1, 0, 1],
   })!;
   return {
@@ -55,13 +55,13 @@ function image(value: number, byteLength = 10) {
   return {
     bytes: new Uint8Array(byteLength).fill(value + 2),
     height: 64,
-    mimeType: "image/webp" as const,
+    mimeType: 'image/webp' as const,
     width: 64,
   };
 }
 
-describe("parameter candidate contact sheets", () => {
-  it("renders bounded isolated variants and binds each digest to the exact source identity", async () => {
+describe('parameter candidate contact sheets', () => {
+  it('renders bounded isolated variants and binds each digest to the exact source identity', async () => {
     const subject = fixture();
     const result = await renderParameterCandidates({
       binding: subject.binding,
@@ -77,21 +77,21 @@ describe("parameter candidate contact sheets", () => {
     expect(result.contactSheet.totalByteLength).toBe(30);
     expect(result.contactSheet.previews.map((preview) => preview.digest)).toHaveLength(3);
     expect(new Set(result.contactSheet.previews.map((preview) => preview.digest)).size).toBe(3);
-    expect(JSON.stringify(result.contactSheet)).not.toContain("document-1");
+    expect(JSON.stringify(result.contactSheet)).not.toContain('document-1');
     const displayBytes = readParameterCandidatePreviewBytes(result.selectionToken, 0);
     expect(displayBytes).toEqual(new Uint8Array(10).fill(1));
     displayBytes![0] = 99;
     expect(readParameterCandidatePreviewBytes(result.selectionToken, 0)).toEqual(new Uint8Array(10).fill(1));
   });
 
-  it("fails closed on stale and ABA document identities", async () => {
+  it('fails closed on stale and ABA document identities', async () => {
     const subject = fixture();
     await expect(renderParameterCandidates({
       binding: subject.binding,
       request: subject.request,
       withRevertedDocumentState: subject.withRevertedDocumentState,
       renderPreview: async ({ value }) => {
-        if (value === 0) subject.setCurrent({ id: "document-1", revision: 5, generation: 2 });
+        if (value === 0) subject.setCurrent({ id: 'document-1', revision: 5, generation: 2 });
         return image(value as number);
       },
     })).rejects.toThrow(/no longer match/i);
@@ -104,8 +104,8 @@ describe("parameter candidate contact sheets", () => {
       withRevertedDocumentState: aba.withRevertedDocumentState,
       renderPreview: async ({ value }) => image(value as number),
     });
-    aba.setCurrent({ id: "document-1", revision: 5, generation: 2 });
-    aba.setCurrent({ id: "document-1", revision: 4, generation: 3 });
+    aba.setCurrent({ id: 'document-1', revision: 5, generation: 2 });
+    aba.setCurrent({ id: 'document-1', revision: 4, generation: 3 });
     expect(selectParameterCandidate(complete.selectionToken, 1)).toBeNull();
 
     const sameIdentityDifferentObject = fixture();
@@ -120,7 +120,7 @@ describe("parameter candidate contact sheets", () => {
     expect(selectParameterCandidate(sameIdentity.selectionToken, 0)).toBeNull();
   });
 
-  it("does not issue a selection token after cancellation, a failed renderer, or an oversized image; every branch restores", async () => {
+  it('does not issue a selection token after cancellation, a failed renderer, or an oversized image; every branch restores', async () => {
     const cancelled = fixture();
     const controller = new AbortController();
     let calls = 0;
@@ -143,10 +143,10 @@ describe("parameter candidate contact sheets", () => {
       request: failed.request,
       withRevertedDocumentState: failed.withRevertedDocumentState,
       renderPreview: async ({ value }) => {
-        if (value === 0) throw new Error("render broke");
+        if (value === 0) throw new Error('render broke');
         return image(value as number);
       },
-    })).rejects.toThrow("render broke");
+    })).rejects.toThrow('render broke');
     expect(failed.restores()).toBe(2);
 
     const oversized = fixture();
@@ -159,7 +159,7 @@ describe("parameter candidate contact sheets", () => {
     expect(oversized.restores()).toBe(1);
   });
 
-  it("keeps ranking advisory and consumes exactly one human selection", async () => {
+  it('keeps ranking advisory and consumes exactly one human selection', async () => {
     const subject = fixture();
     const result = await renderParameterCandidates({
       binding: subject.binding,
@@ -187,12 +187,12 @@ describe("parameter candidate contact sheets", () => {
     expect(readParameterCandidatePreviewBytes(pending.selectionToken, 1)).toBeNull();
   });
 
-  it("rejects hostile input, duplicate values, arbitrary parameters, and accessors without reading them", () => {
-    const base = { kind: "parameter-candidate-request", version: 1, operation: "tone", parameter: "exposure", values: [-1, 0] };
+  it('rejects hostile input, duplicate values, arbitrary parameters, and accessors without reading them', () => {
+    const base = { kind: 'parameter-candidate-request', version: 1, operation: 'tone', parameter: 'exposure', values: [-1, 0] };
     const invalid = [
       { ...base, values: [-1, -1] },
-      { ...base, parameter: "arbitrary-authority" },
-      { ...base, operation: "not safe" },
+      { ...base, parameter: 'arbitrary-authority' },
+      { ...base, operation: 'not safe' },
       { ...base, values: [-1, Number.NaN] },
       { ...base, values: [-1] },
       { ...base, values: [-2, 0], extra: true },
@@ -200,11 +200,11 @@ describe("parameter candidate contact sheets", () => {
     invalid.forEach((entry) => expect(parseParameterCandidateRequestV1(entry)).toBeNull());
     let reads = 0;
     const accessor = { ...base };
-    Object.defineProperty(accessor, "values", { enumerable: true, get() { reads += 1; return base.values; } });
+    Object.defineProperty(accessor, 'values', { enumerable: true, get() { reads += 1; return base.values; } });
     expect(parseParameterCandidateRequestV1(accessor)).toBeNull();
     expect(reads).toBe(0);
     const nestedAccessor = { ...base, values: [-1, 0] };
-    Object.defineProperty(nestedAccessor.values, "0", { enumerable: true, get() { reads += 1; return -1; } });
+    Object.defineProperty(nestedAccessor.values, '0', { enumerable: true, get() { reads += 1; return -1; } });
     expect(parseParameterCandidateRequestV1(nestedAccessor)).toBeNull();
     expect(reads).toBe(0);
   });

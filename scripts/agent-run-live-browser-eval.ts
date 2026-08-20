@@ -1,16 +1,16 @@
-import { spawn } from "node:child_process";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { resolveGeminiApiKey } from "../src/lib/automation/provider/geminiNodeTransport";
+import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
 
 type Spawn = typeof spawn;
-const REQUIRED = ["--live", "--allow-remote-content"] as const;
-const GREP_FLAGS = ["--grep", "-g"] as const;
-const INVALID_OVERRIDE = "invalid-playwright-override";
+const REQUIRED = ['--live', '--allow-remote-content'] as const;
+const GREP_FLAGS = ['--grep', '-g'] as const;
+const INVALID_OVERRIDE = 'invalid-playwright-override';
 export const LIVE_BROWSER_EVALUATION_TEST_TITLES = [
-  "live Gemini applies the exact active-layer opacity request with a reviewed local mutation",
-  "live Gemini flips the active raster layer horizontally with one checked revision",
-  "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation",
+  'live Gemini applies the exact active-layer opacity request with a reviewed local mutation',
+  'live Gemini flips the active raster layer horizontally with one checked revision',
+  'live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation',
 ] as const;
 const LIVE_BROWSER_EVALUATION_TEST_TITLE_SET = new Set<string>(
   LIVE_BROWSER_EVALUATION_TEST_TITLES,
@@ -22,22 +22,22 @@ export interface LiveBrowserEvaluationArguments {
 
 /** Produces an escaped qualified-title suffix; final selection is list-verified. */
 export function exactLiveBrowserEvaluationTitlePattern(title: string): string {
-  return `${title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}$`;
+  return `${title.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`;
 }
 
 function listedSpecTitles(value: unknown): readonly string[] | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   const output: string[] = [];
   const visitSuite = (suite: unknown): boolean => {
-    if (!suite || typeof suite !== "object" || Array.isArray(suite)) return false;
+    if (!suite || typeof suite !== 'object' || Array.isArray(suite)) return false;
     const candidate = suite as Record<string, unknown>;
     if (candidate.specs !== undefined) {
       if (!Array.isArray(candidate.specs)) return false;
       for (const spec of candidate.specs) {
-        if (!spec || typeof spec !== "object" || Array.isArray(spec)) return false;
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return false;
         const title = (spec as Record<string, unknown>).title;
-        if (typeof title !== "string") return false;
+        if (typeof title !== 'string') return false;
         output.push(title);
       }
     }
@@ -78,25 +78,25 @@ async function listLiveBrowserEvaluation(
     const child = launch(
       process.execPath,
       [
-        "./node_modules/@playwright/test/cli.js",
-        "test",
-        "--config=playwright.agent-live.config.ts",
-        "--list",
-        "--reporter=json",
+        './node_modules/@playwright/test/cli.js',
+        'test',
+        '--config=playwright.agent-live.config.ts',
+        '--list',
+        '--reporter=json',
         ...playwrightArgs,
       ],
       {
         env: providerFreeEnvironment,
         shell: false,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
-    let output = "";
-    child.stdout?.on("data", (chunk: Buffer | string) => {
+    let output = '';
+    child.stdout?.on('data', (chunk: Buffer | string) => {
       output += chunk.toString();
     });
-    child.once("error", () => resolve(false));
-    child.once("exit", (code) =>
+    child.once('error', () => resolve(false));
+    child.once('exit', (code) =>
       resolve(code === 0 && listsExactlyOneLiveBrowserEvaluation(output, expectedTitle)),
     );
   });
@@ -170,15 +170,15 @@ export async function runLiveBrowserEvaluation(
   const parsed = parseLiveBrowserEvaluationArguments(args);
   if (!parsed) {
     write(
-      JSON.stringify({ status: "skipped", classification: INVALID_OVERRIDE }),
+      JSON.stringify({ status: 'skipped', classification: INVALID_OVERRIDE }),
     );
     return 2;
   }
   if (!liveFlagsAllowBrowserEvaluation(args)) {
     write(
       JSON.stringify({
-        status: "skipped",
-        classification: "remote-content-not-explicitly-authorized",
+        status: 'skipped',
+        classification: 'remote-content-not-explicitly-authorized',
       }),
     );
     return 2;
@@ -191,7 +191,7 @@ export async function runLiveBrowserEvaluation(
     !(await preflight(parsed.playwrightArgs, expectedTitle, env, launch))
   ) {
     write(
-      JSON.stringify({ status: "skipped", classification: "test-selection-invalid" }),
+      JSON.stringify({ status: 'skipped', classification: 'test-selection-invalid' }),
     );
     return 2;
   }
@@ -199,8 +199,8 @@ export async function runLiveBrowserEvaluation(
   if (!resolveGeminiApiKey(env)) {
     write(
       JSON.stringify({
-        status: "skipped",
-        classification: "provider-key-unavailable",
+        status: 'skipped',
+        classification: 'provider-key-unavailable',
       }),
     );
     return 2;
@@ -209,19 +209,19 @@ export async function runLiveBrowserEvaluation(
     const child = launch(
       process.execPath,
       [
-        "./node_modules/@playwright/test/cli.js",
-        "test",
-        "--config=playwright.agent-live.config.ts",
+        './node_modules/@playwright/test/cli.js',
+        'test',
+        '--config=playwright.agent-live.config.ts',
         ...parsed.playwrightArgs,
       ],
       {
-        env: { ...env, GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: "1" },
+        env: { ...env, GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: '1' },
         shell: false,
-        stdio: "inherit",
+        stdio: 'inherit',
       },
     );
-    child.once("error", () => resolve(1));
-    child.once("exit", (code) => resolve(code === 0 ? 0 : 1));
+    child.once('error', () => resolve(1));
+    child.once('exit', (code) => resolve(code === 0 ? 0 : 1));
   });
 }
 

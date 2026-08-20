@@ -5,7 +5,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { parseAgentProcedureV2 } from './agentProcedureV2';
 import { claimAgentProcedureRoleMutationV2, completeAgentProcedureRoleMutationClaimV2, confirmAgentProcedureRoleBindingV2, createAgentProcedureRoleCandidateSessionForTestV2, executeAgentProcedureRoleSetLayerPropertiesClaimV2, releaseAgentProcedureRoleMutationClaimV2, resolveAgentProcedureRoleV2, revokeAgentProcedureRoleAuthorityV2 } from './agentProcedureRoleBindingV2';
 
-const digest = 'a'.repeat(64), hash = async () => 'b'.repeat(64);
+const digest = 'a'.repeat(64);
 function procedure() { return parseAgentProcedureV2({ version: 'agent-procedure-v2', title: 'Safe role procedure', roles: [{ key: 'base', label: 'Base', accepts: ['raster'] }, { key: 'folder', label: 'Folder', accepts: ['group'] }], steps: [{ id: 'base-edit', title: 'Base edit', tool: 'gimpshop.set_layer_properties', args: { opacityBps: 4200 }, target: { kind: 'layer-role', role: 'base' } }, { id: 'folder-edit', title: 'Folder edit', tool: 'gimpshop.set_layer_properties', args: { visible: true }, target: { kind: 'layer-role', role: 'folder' } }] })!; }
 function fixture(revision = 4) { const base = createRasterLayer({ id: 'private-raster-id', name: 'Duplicate', width: 4, height: 4 }); const folder = createGroupLayer({ id: 'private-group-id', name: 'Duplicate', width: 4, height: 4 }); const document = createDocument({ id: 'private-document-id', name: 'Private', width: 4, height: 4, layers: [base, folder], activeLayerId: base.id }); document.revision = revision; return document; }
 

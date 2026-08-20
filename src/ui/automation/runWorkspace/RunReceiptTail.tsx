@@ -1,14 +1,14 @@
-import type { AgentJournalEntryV1 } from "@/lib/automation/agent/agentRunProtocol";
-import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
-import type { AgentRunReceiptV1 } from "@/lib/automation/agent/agentRunReceipt";
-import type { AgentRunTelemetryLiveViewV1 } from "@/lib/automation/agent/agentRunTelemetry";
-import { receiptHeading, statusMessage } from "./copy";
+import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import { receiptHeading, statusMessage } from './copy';
 import {
   LedgerDisclosure,
   RepairAccountingNotice,
   UnservedClausesNotice,
-} from "./runLedgerPresentation";
-import type { TimelineEntry } from "./types";
+} from './runLedgerPresentation';
+import type { TimelineEntry } from './types';
 
 /**
  * Everything below the live status line on the run surface: the bounded local
@@ -33,7 +33,7 @@ export function RunReceiptTail({
   onCopy,
   onDownload,
   receipt,
-  runSource = "gemini",
+  runSource = 'gemini',
   telemetry,
   timeline,
 }: {
@@ -82,8 +82,8 @@ export function RunReceiptTail({
               type="button"
             >
               {copyBusy
-                ? "Copying Run Receipt…"
-                : "Copy Run Receipt"}
+                ? 'Copying Run Receipt…'
+                : 'Copy Run Receipt'}
             </button>
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
@@ -102,7 +102,7 @@ export function RunReceiptTail({
       ) : null}
       {journal.length > 0 ? (
         <LedgerDisclosure
-          count={`${journal.length} ${journal.length === 1 ? "step" : "steps"}`}
+          count={`${journal.length} ${journal.length === 1 ? 'step' : 'steps'}`}
           defaultOpen
           summary="Step journal"
           testId="agent-run-journal-disclosure"
@@ -114,13 +114,13 @@ export function RunReceiptTail({
             {journal.map((entry, index) => (
               <li
                 className={
-                  "rounded border bg-panel px-2 py-2 text-secondary " +
+                  'rounded border bg-panel px-2 py-2 text-secondary ' +
                   // ADR 0026: a reverted attempt is the one journal row an
                   // operator must not skim past, so it is marked here as well
                   // as counted above.
-                  (entry.summaryCode === "repair-attempt-reverted"
-                    ? "border-warn-border bg-warn-surface"
-                    : "border-border")
+                  (entry.summaryCode === 'repair-attempt-reverted'
+                    ? 'border-warn-border bg-warn-surface'
+                    : 'border-border')
                 }
                 data-journal-summary={entry.summaryCode}
                 key={`${entry.turn}-${entry.kind}-${index}`}
@@ -129,10 +129,10 @@ export function RunReceiptTail({
                   Turn {entry.turn} · {entry.kind} · {entry.tool}
                 </span>
                 <span className="numeric mt-1 block">
-                  {entry.outcome} · {entry.sideEffect} · revision{" "}
-                  {entry.revisionBefore} → {entry.revisionAfter} ·{" "}
+                  {entry.outcome} · {entry.sideEffect} · revision{' '}
+                  {entry.revisionBefore} → {entry.revisionAfter} ·{' '}
                   {entry.summaryCode}
-                  {entry.errorCode ? ` · ${entry.errorCode}` : ""}
+                  {entry.errorCode ? ` · ${entry.errorCode}` : ''}
                 </span>
               </li>
             ))}
@@ -142,8 +142,8 @@ export function RunReceiptTail({
               className="numeric mt-2 text-[11px] text-muted"
               data-testid="agent-run-provider-latency"
             >
-              Provider requests {telemetry.provider.requestCount} · last{" "}
-              {telemetry.provider.lastLatencyMs ?? 0} ms · max{" "}
+              Provider requests {telemetry.provider.requestCount} · last{' '}
+              {telemetry.provider.lastLatencyMs ?? 0} ms · max{' '}
               {telemetry.provider.maxLatencyMs} ms
             </p>
           ) : null}
@@ -151,7 +151,7 @@ export function RunReceiptTail({
       ) : null}
       {timeline.length > 0 ? (
         <LedgerDisclosure
-          count={`${timeline.length} ${timeline.length === 1 ? "receipt" : "receipts"}`}
+          count={`${timeline.length} ${timeline.length === 1 ? 'receipt' : 'receipts'}`}
           defaultOpen
           summary="What happened, in order"
           testId="agent-run-timeline-disclosure"
@@ -163,17 +163,17 @@ export function RunReceiptTail({
             {timeline.map((entry, index) => (
               <li
                 className={
-                  "rounded border px-2 py-2 " +
-                  (entry.outcome === "failed"
-                    ? "border-l-2 border-danger bg-danger-surface text-primary"
-                    : entry.outcome === "rejected"
-                      ? "border-warn-border bg-warn-surface text-primary"
-                      : "border-border bg-panel text-secondary")
+                  'rounded border px-2 py-2 ' +
+                  (entry.outcome === 'failed'
+                    ? 'border-l-2 border-danger bg-danger-surface text-primary'
+                    : entry.outcome === 'rejected'
+                      ? 'border-warn-border bg-warn-surface text-primary'
+                      : 'border-border bg-panel text-secondary')
                 }
                 key={index}
               >
                 <span className="font-medium text-primary">
-                  {entry.turn ? "Turn " + entry.turn + " · " : ""}
+                  {entry.turn ? 'Turn ' + entry.turn + ' · ' : ''}
                   {receiptHeading(entry)}
                 </span>
                 <span className="mt-1 block text-[12px]">

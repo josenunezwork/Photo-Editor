@@ -200,19 +200,6 @@ export function parseSpatialCleanupExecutionReceiptV1(value: unknown): SpatialCl
   if ((runtimeDocumentId !== undefined && !id.test(runtimeDocumentId)) || (runtimeLayerId !== undefined && !id.test(runtimeLayerId))) fail('runtime evidence');
   return freeze({ kind: 'spatial-cleanup-execution-receipt', version: 1, operationFingerprint: digest(object.operationFingerprint, 'operationFingerprint'), targetFingerprint: digest(object.targetFingerprint, 'targetFingerprint'), sourceFingerprint: digest(object.sourceFingerprint, 'sourceFingerprint'), maskFingerprint: digest(object.maskFingerprint, 'maskFingerprint'), revisionBefore, revisionAfter, executionBounds: parseBounds(object.executionBounds, SPATIAL_CLEANUP_MAX_DIMENSION, SPATIAL_CLEANUP_MAX_DIMENSION), outputDigest: digest(object.outputDigest, 'outputDigest'), executedAt: iso(object.executedAt, 'executedAt'), ...(runtimeDocumentId ? { runtimeDocumentId } : {}), ...(runtimeLayerId ? { runtimeLayerId } : {}) });
 }
-function stableJson(value: unknown): string {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
-  if (typeof value === 'number') return Number.isFinite(value) ? JSON.stringify(value) : fail('nonfinite canonical value');
-  if (Array.isArray(value)) fail('arrays are not part of this contract');
-  if (value && typeof value === 'object') { const object = strictObject(value, Object.keys(value)); return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${stableJson(object[key])}`).join(',')}}`; }
-  return fail('canonical value');
-}
-async function sha256Bytes(bytes: Uint8Array): Promise<string> {
-  if (!globalThis.crypto?.subtle) throw new Error('WebCrypto SHA-256 is unavailable');
-  const input = new Uint8Array(bytes);
-  const digestBytes = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', input));
-  return Array.from(digestBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 export async function fingerprintSpatialCleanupV1(value: unknown): Promise<string> {
   // Spatial cleanup fingerprints name contract records, never arbitrary JSON
   // containers. In particular, accepting a dense array here weakens the

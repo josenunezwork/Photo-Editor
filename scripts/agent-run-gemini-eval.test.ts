@@ -78,7 +78,7 @@ describe('Agent Run Gemini evaluation harness', () => {
     let calls = 0;
     const result = await evaluateAgentRunGemini({
       scenario: 'compound-active-layer',
-      responder: async request => {
+      responder: async _request => {
         calls += 1;
         return calls === 1
           ? call('gimpshop_set_layer_properties', { layer: 'layer-2', opacityBps: 7000 })

@@ -103,7 +103,6 @@ describe('LocalRegionCleanupWorkspace Background orchestration', () => {
   it('reviews and commits an accepted Background candidate through V2 complement authority and V4 receipt export', async () => {
     Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new IDBFactory() });
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:review'), revokeObjectURL: vi.fn() });
-    const source = {};
     const target = { id: 'photo-1', title: 'Photo', width: 3, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-1' } };
     const file = new File(['source'], 'photo.png', { type: 'image/png' });
     seams.materialization = { documentRefId: target.id, file, source: { kind: 'snapshot-content-v1', tileDocumentId: 'tile-1', sha256: 'a'.repeat(64) } };
@@ -217,7 +216,6 @@ describe('LocalRegionCleanupWorkspace Background orchestration', () => {
   it('clears a stale accepted Background authority after a mounted preview cannot complete', async () => {
     Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new IDBFactory() });
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:review'), revokeObjectURL: vi.fn() });
-    const source = {};
     seams.failStage = true;
     const target = { id: 'photo-1', title: 'Photo', width: 3, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-1' } };
     const file = new File(['source'], 'photo.png', { type: 'image/png' });

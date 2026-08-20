@@ -52,7 +52,7 @@ function errorMessage(error: unknown): string {
 export function createAutomationJobsStore(
   database: AutomationJobsDatabase = automationJobsDatabase,
 ): UseBoundStore<StoreApi<AutomationJobsState>> {
-  return create<AutomationJobsState>((set, get) => {
+  return create<AutomationJobsState>((set) => {
     // A database list is a point-in-time snapshot.  Keep an in-memory fence as
     // well as the durable job fences so an older IndexedDB request cannot put
     // the UI back in time after a newer refresh or local mutation completes.
@@ -180,11 +180,7 @@ export function createAutomationJobsStore(
       },
 
       refresh: async () => {
-        try {
-          await refreshSnapshot();
-        } catch (error) {
-          throw error;
-        }
+        await refreshSnapshot();
       },
 
       submit: async (submission) => {

@@ -1,9 +1,9 @@
 import type {
   AgentRunSourceChoiceV1,
   AgentRunSourceV1,
-} from "@/lib/automation/agent/agentLocalPlanner";
+} from '@/lib/automation/agent/agentLocalPlanner';
 
-import { IntakeDisclosure } from "./intakeDisclosure";
+import { IntakeDisclosure } from './intakeDisclosure';
 
 /**
  * IMP15 lane E — the Agent Run turn-source selector: the deterministic local
@@ -25,7 +25,7 @@ export function AgentRunSourceSelector({
   disabled,
   effective,
   onChoose,
-  providerVariant = "companion",
+  providerVariant = 'companion',
   showCompanion,
 }: {
   readonly choice: AgentRunSourceChoiceV1;
@@ -35,7 +35,7 @@ export function AgentRunSourceSelector({
   readonly effective: AgentRunSourceV1;
   readonly onChoose: (next: AgentRunSourceV1) => void;
   /** Which transport the provider option speaks for (ADR 0029). */
-  readonly providerVariant?: "companion" | "hosted";
+  readonly providerVariant?: 'companion' | 'hosted';
   readonly showCompanion: boolean;
 }) {
   const options: readonly {
@@ -44,30 +44,30 @@ export function AgentRunSourceSelector({
     readonly detail: string;
   }[] = [
     {
-      value: "local-planner",
-      label: "Local planner",
+      value: 'local-planner',
+      label: 'Local planner',
       detail:
-        "Deterministic and on-device: no network request, no account. Same review and Undo as every edit.",
+        'Deterministic and on-device: no network request, no account. Same review and Undo as every edit.',
     },
-    providerVariant === "hosted"
+    providerVariant === 'hosted'
       ? {
-          value: "gemini",
-          label: "Gemini (hosted service)",
+          value: 'gemini',
+          label: 'Gemini (hosted service)',
           detail: companionReady
-            ? "Sends your goal text and bounded observations to Google Gemini through the GIMPshop hosted service. Every edit still needs your review here."
-            : "Needs the hosted Agent Run service, which is not available right now.",
+            ? 'Sends your goal text and bounded observations to Google Gemini through the GIMPshop hosted service. Every edit still needs your review here.'
+            : 'Needs the hosted Agent Run service, which is not available right now.',
         }
       : {
-          value: "gemini",
-          label: "Gemini (companion)",
+          value: 'gemini',
+          label: 'Gemini (companion)',
           detail: companionReady
-            ? "Uses the local Gemini companion for proposals."
-            : "Needs the local Gemini companion, which is not connected.",
+            ? 'Uses the local Gemini companion for proposals.'
+            : 'Needs the local Gemini companion, which is not connected.',
         },
   ];
   const visibleOptions = showCompanion ? options : options.slice(0, 1);
   const effectiveLabel =
-    options.find((option) => option.value === effective)?.label ?? "";
+    options.find((option) => option.value === effective)?.label ?? '';
   return (
     /*
       Collapsed by default so the primary action stays on the first screen at
@@ -90,11 +90,11 @@ export function AgentRunSourceSelector({
         disabled={disabled}
       >
         <legend className="sr-only">Run source</legend>
-        {showCompanion && choice === "auto" ? (
+        {showCompanion && choice === 'auto' ? (
           <p className="text-[11px] leading-4 text-muted">
-            {providerVariant === "hosted"
-              ? "Chosen automatically: the local planner is used while the hosted Gemini service is unavailable."
-              : "Chosen automatically: the local planner is used while the Gemini companion is unavailable."}
+            {providerVariant === 'hosted'
+              ? 'Chosen automatically: the local planner is used while the hosted Gemini service is unavailable.'
+              : 'Chosen automatically: the local planner is used while the Gemini companion is unavailable.'}
           </p>
         ) : null}
         {visibleOptions.map((option) => (

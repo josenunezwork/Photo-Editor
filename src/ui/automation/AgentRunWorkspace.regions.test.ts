@@ -117,8 +117,12 @@ describe('agent column regions', () => {
     // The historical inset card exists because the workspace used to live in
     // another panel's body. Inside its own full-height column that border
     // would be a second rule drawn just inside the column's own.
-    expect(source).toContain('presentation = "boxed"');
-    expect(source).toContain('presentation === "workspace"\n          ? "min-w-0 w-full overflow-hidden bg-panel"');
+    // Quote-agnostic on purpose: IMP56's lint tier renormalised this file to single quotes, and a
+    // literal double-quoted snippet would fail on style alone while the framing was still correct.
+    expect(source).toMatch(/presentation = ["']boxed["']/u);
+    expect(source).toMatch(
+      /presentation === ["']workspace["']\n {10}\? ["']min-w-0 w-full overflow-hidden bg-panel["']/u,
+    );
     expect(source).toContain('data-agent-run-presentation={presentation}');
   });
 });

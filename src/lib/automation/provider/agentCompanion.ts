@@ -1,6 +1,5 @@
 import {
   AGENT_RUN_PROFILE,
-  AGENT_RUN_PROTOCOL_VERSION,
   AGENT_TURN_STREAM_MAX_EVENTS,
   fingerprintAgentResponseCorrelationV2,
   MAX_AGENT_INTENT_CHARS,
