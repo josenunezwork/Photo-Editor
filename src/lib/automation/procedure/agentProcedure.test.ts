@@ -46,7 +46,7 @@ describe('reviewed agent procedure kernel',()=>{
   it('rejects accessors, null-proto, cycles, shared refs, thenables and normalized dangerous keys',()=>{
     const getter=step('a','gimpshop.get_status',{});Object.defineProperty(getter,'title',{enumerable:true,get:()=> 'bad'});expect(parseAgentProcedureV1(plan([getter]))).toBeNull();
     const nullProto=Object.create(null);nullProto.operation='clear';expect(parseAgentProcedureV1(plan([step('a','gimpshop.manage_selection',nullProto)]))).toBeNull();
-    const cycle:any={};cycle.x=cycle; const shared={x:1}; for(const args of [cycle,{a:shared,b:shared},{then:()=>undefined},{providerCallId:'x'},{filePath:'x'},{exportUrl:'x'},{spatialTarget:'x'}])expect(parseAgentProcedureV1(plan([step('a','gimpshop.manage_selection',args)]))).toBeNull();
+    const cycle:Record<string,unknown>={};cycle.x=cycle; const shared={x:1}; for(const args of [cycle,{a:shared,b:shared},{then:()=>undefined},{providerCallId:'x'},{filePath:'x'},{exportUrl:'x'},{spatialTarget:'x'}])expect(parseAgentProcedureV1(plan([step('a','gimpshop.manage_selection',args)]))).toBeNull();
     const sharedAcrossSteps={operation:'clear'};
     expect(parseAgentProcedureV1(plan([step('a','gimpshop.manage_selection',sharedAcrossSteps),step('b','gimpshop.manage_selection',sharedAcrossSteps)]))).toBeNull();
     const oversized={value:'x'.repeat(2000)};

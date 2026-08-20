@@ -1,6 +1,6 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef } from 'react';
 
-import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from "@/lib/focusLayer";
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/focusLayer';
 
 /**
  * Cross-surface focus handoffs for the Agent Run workspace.
@@ -79,7 +79,7 @@ export interface FocusHandoffRequest<Name extends string> {
   readonly whileTyping?: FocusHandoffTypingPolicy;
 }
 
-export type FocusHandoffTypingPolicy = "protect" | "steal";
+export type FocusHandoffTypingPolicy = 'protect' | 'steal';
 
 /**
  * Why a handoff did or did not move focus.
@@ -104,11 +104,11 @@ export type FocusHandoffTypingPolicy = "protect" | "steal";
  * is a worse failure than a decision the operator reaches a beat later.
  */
 export type FocusHandoffOutcome =
-  | "moved"
-  | "no-request"
-  | "no-target"
-  | "kept-typing"
-  | "kept-focus-layer";
+  | 'moved'
+  | 'no-request'
+  | 'no-target'
+  | 'kept-typing'
+  | 'kept-focus-layer';
 
 export type FocusHandoffInput<Name extends string> =
   | Name
@@ -133,7 +133,7 @@ function focusHandoffRequest<Name extends string>(
   input: FocusHandoffInput<Name>,
 ): FocusHandoffRequest<Name> | null {
   if (input === null) return null;
-  return typeof input === "string" ? { target: input } : input;
+  return typeof input === 'string' ? { target: input } : input;
 }
 
 /**
@@ -154,18 +154,18 @@ export interface FocusHandoffActiveElement {
  * that nobody types into, so a handoff may take focus from them.
  */
 const TYPING_INPUT_TYPES: ReadonlySet<string> = new Set([
-  "date",
-  "datetime-local",
-  "email",
-  "month",
-  "number",
-  "password",
-  "search",
-  "tel",
-  "text",
-  "time",
-  "url",
-  "week",
+  'date',
+  'datetime-local',
+  'email',
+  'month',
+  'number',
+  'password',
+  'search',
+  'tel',
+  'text',
+  'time',
+  'url',
+  'week',
 ]);
 
 /**
@@ -183,14 +183,14 @@ export function focusHandoffTypingActive(
   if (active.isContentEditable === true) return true;
   if (active.readOnly === true) return false;
   const tag = active.tagName?.toUpperCase();
-  if (tag === "TEXTAREA") return true;
-  if (tag !== "INPUT") return false;
-  return TYPING_INPUT_TYPES.has((active.type ?? "text").toLowerCase());
+  if (tag === 'TEXTAREA') return true;
+  if (tag !== 'INPUT') return false;
+  return TYPING_INPUT_TYPES.has((active.type ?? 'text').toLowerCase());
 }
 
 /** The default: whatever the document says has focus, or nothing outside a DOM. */
 export const documentActiveElementReader = (): FocusHandoffActiveElement | null =>
-  typeof document === "undefined" ? null : document.activeElement;
+  typeof document === 'undefined' ? null : document.activeElement;
 
 export function focusHandoffLayerActive(
   active: FocusHandoffActiveElement | null | undefined,
@@ -215,7 +215,7 @@ export function readFocusHandoffTarget<Name extends string>(
   const request = focusHandoffRequest(input);
   if (!request) return null;
   const names =
-    typeof request.target === "string" ? [request.target] : request.target;
+    typeof request.target === 'string' ? [request.target] : request.target;
   for (const name of names) {
     const target = read(name);
     if (target) return target;
@@ -238,30 +238,30 @@ export function resolveFocusHandoff<Name extends string>(
   options?: FocusHandoffOptions,
 ): FocusHandoffOutcome {
   const request = focusHandoffRequest(input);
-  if (!request) return "no-request";
+  if (!request) return 'no-request';
   const target = readFocusHandoffTarget(input, read);
-  if (!target) return "no-target";
+  if (!target) return 'no-target';
   const active = (options?.readActiveElement ?? documentActiveElementReader)();
   if ((active as unknown) !== (target as unknown)) {
     if (
-      (request.whileTyping ?? "protect") === "protect" &&
+      (request.whileTyping ?? 'protect') === 'protect' &&
       focusHandoffTypingActive(active)
     ) {
-      return "kept-typing";
+      return 'kept-typing';
     }
     // An open nested Dialog/Select is a stronger focus owner than an
     // asynchronous run handoff, including gestures that normally opt out of
     // the typing guard. Its close action will restore focus to the sheet.
-    if (focusHandoffLayerActive(active)) return "kept-focus-layer";
+    if (focusHandoffLayerActive(active)) return 'kept-focus-layer';
   }
   if (request.preventScroll) target.focus({ preventScroll: true });
   else target.focus();
   // A suppressed browser scroll would otherwise strand focus off-screen.
   const scroll =
     request.scrollIntoView ??
-    (request.preventScroll ? { block: "nearest" as const } : undefined);
+    (request.preventScroll ? { block: 'nearest' as const } : undefined);
   if (scroll) target.scrollIntoView?.(scroll);
-  return "moved";
+  return 'moved';
 }
 
 /**
@@ -273,7 +273,7 @@ export function applyFocusHandoff<Name extends string>(
   read: FocusHandoffReader<Name>,
   options?: FocusHandoffOptions,
 ): boolean {
-  return resolveFocusHandoff(input, read, options) === "moved";
+  return resolveFocusHandoff(input, read, options) === 'moved';
 }
 
 export interface FocusHandoffs<Name extends string> {
@@ -346,13 +346,13 @@ export function useFocusHandoffs<Name extends string>(
     [read],
   );
   const now = useCallback(
-    (input: FocusHandoffInput<Name>) => resolve(input) === "moved",
+    (input: FocusHandoffInput<Name>) => resolve(input) === 'moved',
     [resolve],
   );
   const afterFrame = useCallback(
     (input: FocusHandoffInput<Name> | (() => FocusHandoffInput<Name>)) => {
       scheduleRef.current(() => {
-        resolve(typeof input === "function" ? input() : input);
+        resolve(typeof input === 'function' ? input() : input);
       });
     },
     [resolve],

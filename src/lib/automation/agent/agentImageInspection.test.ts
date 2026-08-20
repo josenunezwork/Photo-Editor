@@ -71,11 +71,20 @@ describe('inspectAgentImageV1', () => {
     }
   });
 
+  // A deliberate hole. This is the case that exercises the parser's density check (own keys must
+  // equal length + 1); a dense `[..., undefined, ...]` would be rejected one check later instead,
+  // leaving the density branch uncovered. Built by index assignment rather than as a sparse
+  // literal — own keys 0/2/length, identical in shape to `['noise', , 'contrast']` — so that
+  // `no-sparse-arrays` stays enforced everywhere else.
+  const sparseMetrics: string[] = new Array<string>(3);
+  sparseMetrics[0] = 'noise';
+  sparseMetrics[2] = 'contrast';
+
   it.each([
     { scope: 'document', metrics: ['noise'], extra: 1 },
     Object.assign(Object.create({}), { scope: 'document', metrics: ['noise'] }),
     Object.assign(Object.create(null), { scope: 'document', metrics: ['noise'], [Symbol('extra')]: true }),
-    { scope: 'document', metrics: ['noise', , 'contrast'] },
+    { scope: 'document', metrics: sparseMetrics },
     Object.assign(['noise'], { extra: true }),
   ])('rejects extra keys, non-plain prototypes, symbols, and sparse metric lists', (input) => {
     expect(parseAgentImageInspectionRequestV1(input)).toBeNull();

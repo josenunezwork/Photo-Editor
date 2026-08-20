@@ -142,7 +142,7 @@ describe('applyWholeLayerFilter', () => {
 
   it('restores the source alpha byte-exact across the bounded round trip', () => {
     // A soft alpha ramp is exactly what a down/up resample would erode.
-    const image = makeImage(400, 200, (x, y) => [10, 20, 30, (x * 255) / 399]);
+    const image = makeImage(400, 200, (x, _y) => [10, 20, 30, (x * 255) / 399]);
     const out = applyWholeLayerFilter(
       // A filter that trashes alpha proves the restore, not the filter.
       specWith((img) => {

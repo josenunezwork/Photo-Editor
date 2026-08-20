@@ -20,7 +20,6 @@ import {
 import { disposeGeminiNodeResponder, GeminiProviderTerminalError, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
 import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
 
-const HASH = 'a'.repeat(64);
 const CANARY_ID = 'agent-run-gemini-eval';
 const MODEL = GEMINI_AGENT_RUN_MODEL;
 const DEFAULT_EVAL_TIMEOUT_MS = 120_000;

@@ -21,7 +21,7 @@ type WitnessNode = Readonly<{
   readonly bytes: Uint8Array | null;
   readonly byteOffset: number;
   readonly byteLength: number;
-  readonly byteConstructor: Function | null;
+  readonly byteConstructor: object | null;
 }>;
 
 export interface ExactDataWitness {
@@ -75,7 +75,7 @@ export function captureExactDataWitness(
       let bytes: Uint8Array | null = null;
       let byteOffset = 0;
       let byteLength = 0;
-      let byteConstructor: Function | null = null;
+      let byteConstructor: object | null = null;
       const properties: WitnessProperty[] = [];
       if (ArrayBuffer.isView(object)) {
         const view = object as ArrayBufferView;

@@ -1,9 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join, sep } from "node:path";
+import { readdir, readFile } from 'node:fs/promises';
+import { join, sep } from 'node:path';
 
-import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
-const R2_BACKGROUND_GOAL = "Select the background, mask it, and add a vignette.";
+const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 
 /**
  * IMP24 integration: the flag split, the agent-lazy segment, and the precache
@@ -39,7 +39,7 @@ function expectMergedArtifact(): void {
 /** The slice of the shipped automation status this suite reads. */
 interface ShippedStatus {
   document: { name: string; revision: number } | null;
-  experienceMode: "essentials" | "pro";
+  experienceMode: 'essentials' | 'pro';
   history: { redoCount: number; undoCount: number };
   structure: { layerCount: number; maskCount: number };
 }
@@ -54,13 +54,13 @@ interface BrowserErrorCollector {
 
 function collectBrowserErrors(page: Page): BrowserErrorCollector {
   const errors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push("console: " + message.text());
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push('console: ' + message.text());
   });
-  page.on("pageerror", (error) => {
-    errors.push("pageerror: " + error.message);
+  page.on('pageerror', (error) => {
+    errors.push('pageerror: ' + error.message);
   });
-  return { assertClean: () => expect(errors, errors.join("\n")).toEqual([]) };
+  return { assertClean: () => expect(errors, errors.join('\n')).toEqual([]) };
 }
 
 /**
@@ -71,7 +71,7 @@ function collectBrowserErrors(page: Page): BrowserErrorCollector {
 async function awaitAutomationBridge(page: Page): Promise<void> {
   await expect
     .poll(() => page.evaluate(() => Boolean((window as ShippedAutomationWindow).gimpshopAutomation)), {
-      message: "The shipped automation bridge never appeared on window.",
+      message: 'The shipped automation bridge never appeared on window.',
       timeout: 30_000,
     })
     .toBe(true);
@@ -80,42 +80,42 @@ async function awaitAutomationBridge(page: Page): Promise<void> {
 async function shippedStatus(page: Page): Promise<ShippedStatus> {
   return page.evaluate(() => {
     const api = (window as ShippedAutomationWindow).gimpshopAutomation;
-    if (!api) throw new Error("The GIMPshop automation bridge is not ready.");
+    if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
     return api.getStatus();
   });
 }
 
 function agentRunWorkspace(page: Page): Locator {
-  return page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
+  return page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
 }
 
 function agentRunShortcut(page: Page): Locator {
-  return page.getByRole("button", { name: "Open Agent Run" });
+  return page.getByRole('button', { name: 'Open Agent Run' });
 }
 
 async function openShippedEditor(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.localStorage.clear();
   });
-  await page.goto("/");
-  await expect(page.locator("#canvas-workspace")).toBeVisible();
+  await page.goto('/');
+  await expect(page.locator('#canvas-workspace')).toBeVisible();
   // Gate BEFORE the document-open click, while the page is idle: after the
   // click the decode/compositor work saturates the main thread and every extra
   // evaluate round-trip is paid at its most expensive.
   await awaitAutomationBridge(page);
-  await expect(page.locator("#project-hub")).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-experience", "essentials");
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'essentials');
 }
 
 async function openShippedLayeredSample(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Open the layered sample document" }).click();
+  await page.getByRole('button', { name: 'Open the layered sample document' }).click();
   await expect
     .poll(async () => (await shippedStatus(page)).structure.layerCount, { timeout: 30_000 })
     .toBe(7);
   await expect.poll(async () => (await shippedStatus(page)).structure.maskCount).toBe(1);
   // Opening the sample leaves the hub for the editor; the top-bar Agent Run
   // shortcut only exists once the hub is closed.
-  await expect(page.locator("#project-hub")).toBeHidden();
+  await expect(page.locator('#project-hub')).toBeHidden();
 }
 
 /**
@@ -128,8 +128,8 @@ async function enterProWorkspace(page: Page): Promise<void> {
   const toggle = page.locator('button[data-experience-mode="essentials"]');
   await expect(toggle).toBeVisible();
   await toggle.click();
-  await expect(page.locator("html")).toHaveAttribute("data-experience", "pro");
-  await expect.poll(async () => (await shippedStatus(page)).experienceMode).toBe("pro");
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+  await expect.poll(async () => (await shippedStatus(page)).experienceMode).toBe('pro');
 }
 
 async function prepareProLayeredDocument(page: Page): Promise<void> {
@@ -144,19 +144,19 @@ async function openWorkspace(page: Page): Promise<Locator> {
   await agentRunShortcut(page).click();
   const workspace = agentRunWorkspace(page);
   await expect(workspace).toBeVisible();
-  await expect(workspace.getByLabel("Agent Run goal")).toBeVisible();
+  await expect(workspace.getByLabel('Agent Run goal')).toBeVisible();
   return workspace;
 }
 
 async function waitForQuietGround(workspace: Locator): Promise<void> {
-  const primary = workspace.locator("[data-agent-run-primary-action]");
+  const primary = workspace.locator('[data-agent-run-primary-action]');
   await expect.poll(async () => (await primary.count()) === 1 && await primary.isEnabled()).toBe(true);
 }
 
 async function chooseLocalPlanner(workspace: Locator): Promise<void> {
-  const source = workspace.getByTestId("agent-run-source-disclosure");
+  const source = workspace.getByTestId('agent-run-source-disclosure');
   await source.locator("summary[aria-label='Run source']").click();
-  const localPlanner = workspace.getByTestId("agent-run-source-local-planner");
+  const localPlanner = workspace.getByTestId('agent-run-source-local-planner');
   await expect(localPlanner).toBeEnabled();
   await localPlanner.check();
 }
@@ -172,73 +172,73 @@ async function chooseLocalPlanner(workspace: Locator): Promise<void> {
  */
 async function startStandingConsentPlan(workspace: Locator): Promise<void> {
   await chooseLocalPlanner(workspace);
-  const planMode = workspace.getByTestId("agent-run-plan-mode-toggle");
+  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
   await expect(planMode).toBeEnabled();
   await planMode.check();
-  await workspace.getByLabel("Agent Run goal").fill(R2_BACKGROUND_GOAL);
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await workspace.getByLabel('Agent Run goal').fill(R2_BACKGROUND_GOAL);
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   // The run consent checkbox carries the same testid for both run sources, so
   // the keyless claim rides its WORDING, not its presence: on the local planner
   // it must promise the preview never leaves the browser, and Interactive S's
   // provider disclosure must not be on screen at all.
-  const runConsent = workspace.getByTestId("agent-run-interactive-s-consent");
+  const runConsent = workspace.getByTestId('agent-run-interactive-s-consent');
   await expect(runConsent).toBeVisible({ timeout: 30_000 });
   await expect(runConsent).toHaveAccessibleName(/Nothing leaves the browser/u);
   await expect(workspace.getByText(/Interactive S sends Google Gemini/u)).toHaveCount(0);
   await runConsent.check();
   await waitForQuietGround(workspace);
-  const primary = workspace.locator("[data-agent-run-primary-action]");
-  await expect(primary).toHaveAccessibleName("Ask Local Planner For A Proposal");
+  const primary = workspace.locator('[data-agent-run-primary-action]');
+  await expect(primary).toHaveAccessibleName('Ask Local Planner For A Proposal');
   await primary.click();
-  const card = workspace.getByTestId("agent-run-plan-review");
+  const card = workspace.getByTestId('agent-run-plan-review');
   await expect(card).toBeVisible();
   await expect(
     workspace
       .locator('[data-agent-run-region="decision"]')
-      .getByTestId("agent-run-plan-review"),
+      .getByTestId('agent-run-plan-review'),
   ).toHaveCount(1);
-  const planHeading = card.getByRole("heading", { name: "Review This Plan" });
+  const planHeading = card.getByRole('heading', { name: 'Review This Plan' });
   await expect(planHeading).toBeFocused();
-  await expect(primary).toHaveAccessibleName("Go to Plan Review ↓");
+  await expect(primary).toHaveAccessibleName('Go to Plan Review ↓');
   await expect(primary).toBeEnabled();
   await primary.click();
   await expect(planHeading).toBeFocused();
-  const steps = card.locator("[data-agent-plan-step-tool]");
+  const steps = card.locator('[data-agent-plan-step-tool]');
   await expect(steps).toHaveCount(5);
   await expect(steps.first()).toHaveAttribute(
-    "data-agent-plan-step-tool",
-    "gimpshop.inspect_image",
+    'data-agent-plan-step-tool',
+    'gimpshop.inspect_image',
   );
   await expect(steps.first()).toHaveAttribute(
-    "data-agent-plan-step-prediction",
-    "read-only",
+    'data-agent-plan-step-prediction',
+    'read-only',
   );
-  await expect(steps.first()).toContainText("read only · no document change");
-  const predictions = card.getByTestId("agent-run-plan-step-prediction");
+  await expect(steps.first()).toContainText('read only · no document change');
+  const predictions = card.getByTestId('agent-run-plan-step-prediction');
   await expect(predictions).toHaveCount(4);
   await expect(predictions.last()).toHaveText(
-    "Agent predicts: median brightness decreases",
+    'Agent predicts: median brightness decreases',
   );
   await card
-    .getByRole("checkbox", {
-      name: "Keep using reviewed previews on this device while this plan runs",
+    .getByRole('checkbox', {
+      name: 'Keep using reviewed previews on this device while this plan runs',
     })
     .check();
   await expect(
-    card.getByRole("checkbox", {
-      name: "Keep using reviewed previews on this device while this plan runs",
+    card.getByRole('checkbox', {
+      name: 'Keep using reviewed previews on this device while this plan runs',
     }),
   ).toBeFocused();
-  await card.getByRole("button", { name: "Approve Plan" }).click();
-  await expect(workspace.getByTestId("agent-run-plan-preview-consent-chip")).toBeVisible();
+  await card.getByRole('button', { name: 'Approve Plan' }).click();
+  await expect(workspace.getByTestId('agent-run-plan-preview-consent-chip')).toBeVisible();
   // Reads never inherit plan deferral. Approve the one baseline inspection
   // explicitly, then the four listed reversible mutations may continue under
   // the reviewed plan. This is a separate human gesture from plan approval.
-  const conversation = workspace.getByRole("region", {
+  const conversation = workspace.getByRole('region', {
     exact: true,
-    name: "Agent Run Conversation",
+    name: 'Agent Run Conversation',
   });
-  const approveRead = conversation.getByRole("button", { name: "Approve" });
+  const approveRead = conversation.getByRole('button', { name: 'Approve' });
   await expect(approveRead).toBeVisible();
   await approveRead.click();
   await expect(approveRead).toHaveCount(0);
@@ -263,7 +263,7 @@ async function expectServiceWorkerControlled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
 }
 
-test("ships Agent Run through the top-bar, Window menu, and keyboard-activated shortcut", async ({ page }) => {
+test('ships Agent Run through the top-bar, Window menu, and keyboard-activated shortcut', async ({ page }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
 
@@ -276,9 +276,9 @@ test("ships Agent Run through the top-bar, Window menu, and keyboard-activated s
   //    cannot be the one the top bar already opened.
   await prepareProLayeredDocument(page);
   await expect(agentRunWorkspace(page)).toHaveCount(0);
-  await page.getByRole("button", { name: "Window" }).click();
-  await page.getByText("Panels", { exact: true }).hover();
-  const menuItem = page.getByText("Agent Run…", { exact: true });
+  await page.getByRole('button', { name: 'Window' }).click();
+  await page.getByText('Panels', { exact: true }).hover();
+  const menuItem = page.getByText('Agent Run…', { exact: true });
   await expect(menuItem).toBeVisible();
   await menuItem.click();
   await expect(agentRunWorkspace(page)).toBeVisible();
@@ -288,65 +288,65 @@ test("ships Agent Run through the top-bar, Window menu, and keyboard-activated s
   await expect(agentRunWorkspace(page)).toHaveCount(0);
   await agentRunShortcut(page).focus();
   await expect(agentRunShortcut(page)).toBeFocused();
-  await page.keyboard.press("Enter");
+  await page.keyboard.press('Enter');
   await expect(agentRunWorkspace(page)).toBeVisible();
   errors.assertClean();
 });
 
-test("keeps the keyless starter disclosure controlled and focusable during a spatial handoff", async ({
+test('keeps the keyless starter disclosure controlled and focusable during a spatial handoff', async ({
   page,
 }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
   const workspace = await openWorkspace(page);
   const initialUndoCount = (await shippedStatus(page)).history.undoCount;
-  const explorer = workspace.getByRole("button", {
+  const explorer = workspace.getByRole('button', {
     name: /Explore Local Planner/u,
   });
 
-  await expect(explorer).not.toHaveAttribute("aria-haspopup");
+  await expect(explorer).not.toHaveAttribute('aria-haspopup');
   await expect(explorer).toHaveAttribute(
-    "aria-controls",
-    "agent-run-goal-help-disclosure",
+    'aria-controls',
+    'agent-run-goal-help-disclosure',
   );
-  const target = workspace.locator("#agent-run-goal-help-disclosure");
+  const target = workspace.locator('#agent-run-goal-help-disclosure');
   await expect(target).toHaveCount(1);
   const originalTarget = await target.elementHandle();
   expect(originalTarget).not.toBeNull();
   const summary = target.locator(
     "summary[aria-label='Goal starters and recent goals']",
   );
-  if ((await target.getAttribute("open")) !== null) {
+  if ((await target.getAttribute('open')) !== null) {
     await summary.click();
-    await expect(target).not.toHaveAttribute("open");
+    await expect(target).not.toHaveAttribute('open');
   }
 
   await workspace
-    .getByRole("textbox", { name: "Agent Run goal" })
-    .fill("Remove the background.");
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Remove the background.');
   await expect(
-    workspace.getByRole("heading", {
-      name: "Continue in Local Region Review",
+    workspace.getByRole('heading', {
+      name: 'Continue in Local Region Review',
     }),
   ).toBeVisible();
   expect(
     await originalTarget!.evaluate(
       (node, id) => node.isConnected && node === document.getElementById(id),
-      "agent-run-goal-help-disclosure",
+      'agent-run-goal-help-disclosure',
     ),
   ).toBe(true);
 
   await explorer.click();
-  await expect(target).toHaveAttribute("open", "");
+  await expect(target).toHaveAttribute('open', '');
   await expect(summary).toBeFocused();
   await expect(
-    workspace.getByTestId("agent-run-interactive-s-consent"),
+    workspace.getByTestId('agent-run-interactive-s-consent'),
   ).toHaveCount(0);
   expect((await shippedStatus(page)).history.undoCount).toBe(initialUndoCount);
   errors.assertClean();
 });
 
-test("runs the composite local plan keylessly in the shipped artifact and native Undo reverses it", async ({ page }) => {
+test('runs the composite local plan keylessly in the shipped artifact and native Undo reverses it', async ({ page }) => {
   expectMergedArtifact();
   const errors = collectBrowserErrors(page);
   const workspace = await openWorkspace(page);
@@ -359,7 +359,7 @@ test("runs the composite local plan keylessly in the shipped artifact and native
   const after = await shippedStatus(page);
   expect(after.history.undoCount).toBeGreaterThan(before.history.undoCount);
   expect(after.document?.revision ?? 0).toBeGreaterThan(before.document?.revision ?? 0);
-  await page.keyboard.press("Control+z");
+  await page.keyboard.press('Control+z');
   await expect
     .poll(async () => (await shippedStatus(page)).history.undoCount)
     .toBeLessThan(after.history.undoCount);
@@ -367,11 +367,11 @@ test("runs the composite local plan keylessly in the shipped artifact and native
   errors.assertClean();
 });
 
-test("makes no cross-origin network request while a keyless plan runs", async ({ page }) => {
+test('makes no cross-origin network request while a keyless plan runs', async ({ page }) => {
   expectMergedArtifact();
   const foreignRequests: string[] = [];
   const origin = new URL(test.info().project.use.baseURL as string).origin;
-  page.on("request", (request) => {
+  page.on('request', (request) => {
     if (new URL(request.url()).origin !== origin) foreignRequests.push(request.url());
   });
   const workspace = await openWorkspace(page);
@@ -380,15 +380,15 @@ test("makes no cross-origin network request while a keyless plan runs", async ({
   expect(foreignRequests).toEqual([]);
 });
 
-test("contains neither provider nor companion strings in the emitted artifact", async () => {
+test('contains neither provider nor companion strings in the emitted artifact', async () => {
   expectMergedArtifact();
-  const files = await distFiles(join(process.cwd(), "dist"));
+  const files = await distFiles(join(process.cwd(), 'dist'));
   const jsAndHtml = files.filter((file) => /\.(?:js|html|json)$/u.test(file));
-  const shippedText = (await Promise.all(jsAndHtml.map((file) => readFile(file, "utf8")))).join("\n");
+  const shippedText = (await Promise.all(jsAndHtml.map((file) => readFile(file, 'utf8')))).join('\n');
   // The companion route and the provider endpoint must appear nowhere: no
   // shipped code may reach either.
-  expect(shippedText).not.toContain("/__gimpshop/local-ai/");
-  expect(shippedText).not.toContain("generativelanguage.googleapis.com");
+  expect(shippedText).not.toContain('/__gimpshop/local-ai/');
+  expect(shippedText).not.toContain('generativelanguage.googleapis.com');
 
   // The model identity is scoped to Agent Run's own artifact, deliberately.
   // It also exists — and predates ADR 0024 — as plan-provenance DATA in the
@@ -399,14 +399,14 @@ test("contains neither provider nor companion strings in the emitted artifact", 
   // model identity, so scan the on-demand segment specifically.
   const agentText = (await Promise.all(
     jsAndHtml
-      .filter((file) => file.split(sep).join("/").includes("/agent-lazy/"))
-      .map((file) => readFile(file, "utf8")),
-  )).join("\n");
+      .filter((file) => file.split(sep).join('/').includes('/agent-lazy/'))
+      .map((file) => readFile(file, 'utf8')),
+  )).join('\n');
   expect(agentText.length).toBeGreaterThan(0);
-  expect(agentText).not.toContain(["gemini", "3.6", "flash"].join("-"));
+  expect(agentText).not.toContain(['gemini', '3.6', 'flash'].join('-'));
 });
 
-test("keeps agent-lazy chunks out of install precache and fetches them only when Agent Run opens", async ({ page }) => {
+test('keeps agent-lazy chunks out of install precache and fetches them only when Agent Run opens', async ({ page }) => {
   // Regression guard for a defect the shipped-artifact suite found at IMP24
   // integration: LocalAgentRunShortcut (a ~1 kB top-bar button rendered
   // whenever the Project Hub is closed) had been assigned to the `agent-run`
@@ -414,23 +414,23 @@ test("keeps agent-lazy chunks out of install precache and fetches them only when
   // on-demand segment. Both halves of the title are asserted below; the
   // "only when Agent Run opens" half is the one that regressed.
   expectMergedArtifact();
-  const manifest = JSON.parse(await readFile(join(process.cwd(), "dist", "precache-manifest.json"), "utf8")) as string[];
-  expect(manifest.some((path) => path.includes("agent-lazy/"))).toBe(false);
+  const manifest = JSON.parse(await readFile(join(process.cwd(), 'dist', 'precache-manifest.json'), 'utf8')) as string[];
+  expect(manifest.some((path) => path.includes('agent-lazy/'))).toBe(false);
   const lazyRequests: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.includes("/agent-lazy/")) lazyRequests.push(request.url());
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.includes('/agent-lazy/')) lazyRequests.push(request.url());
   });
   await prepareProLayeredDocument(page);
   expect(
     lazyRequests,
-    "The on-demand segment was fetched before Agent Run was ever opened.",
+    'The on-demand segment was fetched before Agent Run was ever opened.',
   ).toEqual([]);
   await agentRunShortcut(page).click();
   await expect(agentRunWorkspace(page)).toBeVisible();
   expect(lazyRequests.length).toBeGreaterThan(0);
 });
 
-test("works offline after first Agent Run open and reports the honest first-open offline degradation", async ({ browser }) => {
+test('works offline after first Agent Run open and reports the honest first-open offline degradation', async ({ browser }) => {
   // Regression guard: the worker's cache lookup must ignore Vary. Precache
   // entries are stored from SW-issued requests (no Origin); page module-script
   // requests carry one, so strict vary-matching rejected every entry and
@@ -462,7 +462,7 @@ test("works offline after first Agent Run open and reports the honest first-open
   await warmPage.reload();
   // The shell itself booting offline is the Vary regression guard: before the
   // worker ignored Vary this reload rendered an empty body.
-  await expect(warmPage.locator("#project-hub")).toBeVisible();
+  await expect(warmPage.locator('#project-hub')).toBeVisible();
   // A reload returns to the Project Hub (the PM-first shell), and the top-bar
   // shortcut only renders once the hub is closed — so reopen a document the
   // way a person would before reaching for Agent Run.

@@ -1,8 +1,8 @@
-import type { Ref } from "react";
+import type { Ref } from 'react';
 
-import type { ActiveLayerOpacityCandidateSession } from "@/app/parameterCandidateCoordinator";
+import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
 
-import { AgentCandidateContactSheet } from "../AgentCandidateContactSheet";
+import { AgentCandidateContactSheet } from '../AgentCandidateContactSheet';
 
 type AgentCandidateComparisonPanelProps = Readonly<{
   generating: boolean;
@@ -46,7 +46,7 @@ export function AgentCandidateComparisonPanel({
         ref={generateButtonRef}
         type="button"
       >
-        {generating ? "Generating Candidates…" : "Generate Candidates"}
+        {generating ? 'Generating Candidates…' : 'Generate Candidates'}
       </button>
       {generating ? (
         <p className="mt-2 text-[12px] leading-5 text-secondary" role="status">

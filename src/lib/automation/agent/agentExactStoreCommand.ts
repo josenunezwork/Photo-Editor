@@ -15,8 +15,8 @@ export type ExactAgentPublication = Readonly<{
   before: Document;
   after: Document;
   published: Document;
-  historyBefore: ReturnType<typeof useEditorStore.getState>["history"];
-  historyAfter: ReturnType<typeof useEditorStore.getState>["history"];
+  historyBefore: ReturnType<typeof useEditorStore.getState>['history'];
+  historyAfter: ReturnType<typeof useEditorStore.getState>['history'];
   label: string;
 }>;
 

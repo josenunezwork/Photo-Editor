@@ -1,5 +1,5 @@
-import { ChevronRight } from "lucide-react";
-import type { KeyboardEvent, ReactNode, Ref } from "react";
+import { ChevronRight } from 'lucide-react';
+import type { KeyboardEvent, ReactNode, Ref } from 'react';
 
 /**
  * IMP31 item 13 — the agent pre-run header, in one control language.
@@ -74,12 +74,12 @@ export function AgentRunHeaderRail({
 }
 
 /** Which hue the status dot carries. Never applied to the label. */
-export type AgentRunHeaderStatusTone = "attention" | "checking" | "ready";
+export type AgentRunHeaderStatusTone = 'attention' | 'checking' | 'ready';
 
 const STATUS_DOT: Readonly<Record<AgentRunHeaderStatusTone, string>> = {
-  attention: "bg-warn",
-  checking: "bg-muted",
-  ready: "bg-success",
+  attention: 'bg-warn',
+  checking: 'bg-muted',
+  ready: 'bg-success',
 };
 
 /**
@@ -124,7 +124,7 @@ export function AgentRunHeaderDisclosure({
   expanded,
   label,
   onClick,
-  popup = "dialog",
+  popup = 'dialog',
 }: {
   readonly ariaLabel: string;
   readonly buttonRef?: Ref<HTMLButtonElement>;
@@ -135,7 +135,7 @@ export function AgentRunHeaderDisclosure({
   readonly label: ReactNode;
   readonly onClick: () => void;
   /** False removes popup semantics for an inline disclosure relationship. */
-  readonly popup?: "dialog" | false;
+  readonly popup?: 'dialog' | false;
 }) {
   return (
     <button

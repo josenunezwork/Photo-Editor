@@ -56,7 +56,6 @@ const NODE_KEYS = ['type', 'params', 'opacity', 'enabled'] as const;
 const CURVE_CHANNELS = ['value', 'red', 'green', 'blue', 'alpha'] as const;
 const LEVEL_KEYS = ['lowInput', 'highInput', 'gamma', 'lowOutput', 'highOutput', 'clampInput', 'clampOutput'] as const;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-const FORBIDDEN_KEY = /(?:api[_-]?key|auth(?:orization)?|bearer|credential|password|secret|token|prompt|response|pixel|image|data(?:[_-]?(?:url|uri|base64))?|base64|blob|bytes|thumbnail|file)/i;
 const FORBIDDEN_VALUE = /(?:^data:|\b(?:bearer|basic)\s+[\w.~+/=-]{12,}|\b(?:sk|AIza)[-_\w]{16,}|-----BEGIN [A-Z ]+-----|\b(?:base64|data:image|blob:)|^[A-Za-z0-9+/]{80,}={0,2}$)/i;
 const UNSAFE_IDENTIFIER_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 

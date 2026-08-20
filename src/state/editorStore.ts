@@ -21,24 +21,11 @@ import type { DocumentSaveDestination } from '@/lib/documentTabs';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
-import {
-  getLayerStylePreset,
-  instantiateStylePreset,
-  loadCustomLayerStylePresets,
-  persistCustomLayerStylePresets,
-  type LayerStylePreset,
-} from '@/engine/layerStylePresets';
-import {
-  getPreset,
-  instantiateOpPresetNodes,
-  loadCustomPresets,
-  opPresetInstanceKey,
-  persistCustomPresets,
-  type OpPreset,
-} from '@/engine/ops/presets';
+import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
+import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
-import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effectComparison';
+import { effectComparisonSummary } from '@/lib/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effectSoloPreview';
 import {
   INITIAL_TRANSIENT_RENDER_REVISION,
@@ -47,21 +34,7 @@ import {
 } from '@/lib/layerBlendPreview';
 import { flipGuides, rotateGuides90 } from '@/lib/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
-import {
-  DEFAULT_ACTIVE_ESSENTIAL_PANEL,
-  DEFAULT_PANEL_DOCK_LAYOUT,
-  PANEL_DOCK_DEFAULT_WIDTH,
-  clampPanelDockWidth,
-  isEssentialPanelDockPanelId,
-  loadPanelDockLayoutPrefs,
-  loadPanelDockWidth,
-  persistPanelDockLayoutPrefs,
-  persistPanelDockWidth,
-  resetPanelDockAuxiliaryPrefs,
-  visiblePanelDockPanelIds,
-  type EssentialPanelDockPanelId,
-  type PanelDockPanelId,
-} from '@/lib/panelDock';
+import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, type LayoutFrame } from '@/model/LayoutFrame';
 import {
@@ -115,23 +88,10 @@ import {
   type LayerAnchor,
   type LayerFitTarget,
 } from '@/lib/layerAlign';
-import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
-import {
-  TEXT_STYLE_PRESETS,
-  getTextStylePreset,
-  loadCustomTextStylePresets,
-  persistCustomTextStylePresets,
-  type TextStylePreset,
-} from '@/lib/textStylePresets';
+import type { TextStylePreset } from '@/lib/textStylePresets';
 import { hexToRgba, normalizeHexColor, rgbaToLinearTuple } from '@/lib/color';
-import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/appearance';
-import {
-  applyExperienceMode,
-  loadExperienceMode,
-  saveExperienceMode,
-  toggleExperienceMode as nextExperienceMode,
-  type ExperienceMode,
-} from '@/lib/experienceMode';
+import type { AppearanceState, ThemeMode } from '@/lib/appearance';
+import type { ExperienceMode } from '@/lib/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
 import type { BenchmarkResult, PerfStats } from '@/lib/perfStats';
 import type { BlendMode, Point } from '@/model/types';
@@ -146,22 +106,11 @@ import {
   invertSelection as invertSelectionMask,
   documentPairSelectionBytes,
   rasterizePolygon,
-  rasterizeRectangle,
   shrinkSelection,
   type Selection,
   type SelectionCombineMode,
 } from '@/model/Selection';
 import type { DrawableKind } from '@/engine/Compositor';
-import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
-import { MAX_RECENT_COLORS } from '@/lib/recentColors';
-import {
-  loadSavedColors,
-  persistSavedColors,
-  savedColorsWith,
-  savedColorsWithMany,
-  savedColorsWithout,
-  sortSavedColorsByHue as sortSavedColorsByHueList,
-} from '@/lib/savedColors';
 import type { ColorSamplerDocumentContext } from '@/lib/colorSamplers';
 import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 
@@ -170,7 +119,6 @@ import {
   createHistoryState,
   detachHistory,
   disposeHistoryCommands,
-  disposeHistoryResources,
   planPushCommand,
   redoCommand,
   undoCommand,
@@ -183,7 +131,6 @@ import { HistoryThumbnailCache, historyThumbnailKey } from '@/lib/historyVisuals
 import type {
   ToolId,
   Viewport,
-  CanvasSize,
   CursorPosition,
   NewDocumentFill,
   LayerFill,
@@ -191,15 +138,6 @@ import type {
   MaskFill,
   LayerDropPosition,
   EffectDropPosition,
-  MarqueeShape,
-  MarqueeStyle,
-  SymmetryMode,
-  LassoMode,
-  AspectRatioPreset,
-  PickerTarget,
-  MoveAutoSelect,
-  PickerSampleSource,
-  PickerSampleSize,
   NewLayerOptions,
   NewGroupOptions,
   TextLayerOptions,
@@ -212,8 +150,6 @@ import type {
 export type { LayerAlignKind, LayerAlignTarget, LayerAnchor, LayerFitTarget } from '@/lib/layerAlign';
 
 export type PanelId = PanelDockPanelId;
-
-const PANEL_IDS: PanelId[] = ['layers', 'properties', 'history', 'color', 'scopes', 'navigator', 'project'];
 
 export interface ActiveEditTarget {
   kind: DrawableKind;
@@ -469,53 +405,6 @@ const TEXT_BOX_FIT_LABELS: Record<TextFitTarget, string> = {
   canvas: 'Fit text to canvas',
   selection: 'Fit text to selection',
 };
-const DEFAULT_COLLAPSED_PANELS: Record<PanelId, boolean> = {
-  ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels,
-};
-
-function panelsCollapsedState(
-  current: Record<PanelId, boolean>,
-  mode: ExperienceMode,
-  collapsed: boolean,
-): Record<PanelId, boolean> {
-  const next = { ...current };
-
-  for (const panel of visiblePanelDockPanelIds(mode)) {
-    next[panel] = collapsed;
-  }
-
-  return next;
-}
-
-function focusedPanelState(
-  current: Record<PanelId, boolean>,
-  mode: ExperienceMode,
-  panel: PanelId,
-): Record<PanelId, boolean> {
-  const visiblePanels = visiblePanelDockPanelIds(mode);
-
-  if (!visiblePanels.includes(panel)) {
-    return current;
-  }
-
-  const next = { ...current };
-
-  for (const visiblePanel of visiblePanels) {
-    next[visiblePanel] = visiblePanel !== panel;
-  }
-
-  return next;
-}
-
-function persistPanelLayout(
-  activeEssentialPanel: EssentialPanelDockPanelId,
-  collapsedPanels: Record<PanelId, boolean>,
-  showPanels: boolean,
-): void {
-  persistPanelDockLayoutPrefs({ activeEssentialPanel, collapsedPanels, showPanels });
-}
-
-
 /**
  * Bills a document-pair command for the selection mask it introduces, so the
  * history memory budget can see masks that until now were invisible to it (a
@@ -566,16 +455,6 @@ function colorSamplerContext(
     layerId: layer?.id ?? null,
     layerName: layer?.name ?? null,
   };
-}
-
-function recentColorsWith(colors: string[], color: string): string[] {
-  const normalized = normalizeHexColor(color);
-
-  if (!normalized) {
-    return colors;
-  }
-
-  return [normalized, ...colors.filter((entry) => entry !== normalized)].slice(0, MAX_RECENT_COLORS);
 }
 
 function stringListsEqual(left: readonly string[], right: readonly string[]): boolean {
@@ -3042,8 +2921,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
       options,
     );
   };
-  const panelDockLayout = loadPanelDockLayoutPrefs();
-
   const state: Partial<EditorState> = {
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,

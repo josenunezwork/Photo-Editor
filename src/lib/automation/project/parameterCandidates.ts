@@ -9,7 +9,7 @@ import {
   AUTOMATION_CORE_BUDGETS,
   canonicalStableJson,
   sha256Bytes,
-} from "../core";
+} from '../core';
 
 export const PARAMETER_CANDIDATE_VERSION = 1 as const;
 export const PARAMETER_CANDIDATE_MAX_EDGE = 512;
@@ -21,22 +21,22 @@ const OWN = Object.prototype.hasOwnProperty;
 const IDENTIFIER = /^[a-z][a-z0-9-]{0,63}$/u;
 
 const PARAMETER_DEFINITIONS = {
-  exposure: { kind: "number", minimum: -5, maximum: 5 },
-  contrast: { kind: "number", minimum: -100, maximum: 100 },
-  saturation: { kind: "number", minimum: -100, maximum: 100 },
-  strength: { kind: "number", minimum: 0, maximum: 1 },
-  opacity: { kind: "number", minimum: 0, maximum: 1 },
-  "blend-mode": {
-    kind: "enum",
-    values: ["normal", "multiply", "screen", "overlay", "soft-light"],
+  exposure: { kind: 'number', minimum: -5, maximum: 5 },
+  contrast: { kind: 'number', minimum: -100, maximum: 100 },
+  saturation: { kind: 'number', minimum: -100, maximum: 100 },
+  strength: { kind: 'number', minimum: 0, maximum: 1 },
+  opacity: { kind: 'number', minimum: 0, maximum: 1 },
+  'blend-mode': {
+    kind: 'enum',
+    values: ['normal', 'multiply', 'screen', 'overlay', 'soft-light'],
   },
 } as const;
 
 export type ParameterCandidateIdentifier = keyof typeof PARAMETER_DEFINITIONS;
-export type ParameterCandidateValue = number | "normal" | "multiply" | "screen" | "overlay" | "soft-light";
+export type ParameterCandidateValue = number | 'normal' | 'multiply' | 'screen' | 'overlay' | 'soft-light';
 
 export interface ParameterCandidateRequestV1 {
-  readonly kind: "parameter-candidate-request";
+  readonly kind: 'parameter-candidate-request';
   readonly version: typeof PARAMETER_CANDIDATE_VERSION;
   /** A closed operation label, used only to bind preview output. */
   readonly operation: string;
@@ -62,7 +62,7 @@ export interface ParameterCandidateDocumentBinding {
 export interface ParameterCandidateRenderedImage {
   readonly bytes: Uint8Array;
   readonly height: number;
-  readonly mimeType: "image/jpeg" | "image/png" | "image/webp";
+  readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
   readonly width: number;
 }
 
@@ -71,13 +71,13 @@ export interface ParameterCandidatePreviewV1 {
   readonly digest: string;
   readonly height: number;
   readonly index: number;
-  readonly mimeType: "image/jpeg" | "image/png" | "image/webp";
+  readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
   readonly value: ParameterCandidateValue;
   readonly width: number;
 }
 
 export interface ParameterCandidateContactSheetV1 {
-  readonly kind: "parameter-candidate-contact-sheet";
+  readonly kind: 'parameter-candidate-contact-sheet';
   readonly operation: string;
   readonly parameter: ParameterCandidateIdentifier;
   readonly previews: readonly ParameterCandidatePreviewV1[];
@@ -137,18 +137,18 @@ function freeze<T extends object>(value: T): Readonly<T> {
 }
 
 function strictRecord(value: unknown): Record<string, unknown> | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const prototype = Object.getPrototypeOf(value);
   if ((prototype !== Object.prototype && prototype !== null) || Object.getOwnPropertySymbols(value).length !== 0) return null;
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  return Object.values(descriptors).every((descriptor) => descriptor.enumerable && OWN.call(descriptor, "value"))
+  return Object.values(descriptors).every((descriptor) => descriptor.enumerable && OWN.call(descriptor, 'value'))
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function own(record: Record<string, unknown>, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(record, key);
-  return descriptor && OWN.call(descriptor, "value") ? descriptor.value : undefined;
+  return descriptor && OWN.call(descriptor, 'value') ? descriptor.value : undefined;
 }
 
 function exactKeys(record: Record<string, unknown>, expected: readonly string[]): boolean {
@@ -160,11 +160,11 @@ function strictDenseArray(value: unknown): readonly unknown[] | null {
   if (!Array.isArray(value)) return null;
   const prototype = Object.getPrototypeOf(value);
   if ((prototype !== Array.prototype && prototype !== null) || Object.getOwnPropertySymbols(value).length !== 0) return null;
-  const length = Object.getOwnPropertyDescriptor(value, "length");
-  if (!length || !OWN.call(length, "value") || !Number.isSafeInteger(length.value) || length.value < 0 || Object.getOwnPropertyNames(value).length !== length.value + 1) return null;
+  const length = Object.getOwnPropertyDescriptor(value, 'length');
+  if (!length || !OWN.call(length, 'value') || !Number.isSafeInteger(length.value) || length.value < 0 || Object.getOwnPropertyNames(value).length !== length.value + 1) return null;
   for (let index = 0; index < length.value; index += 1) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-    if (!descriptor || !descriptor.enumerable || !OWN.call(descriptor, "value")) return null;
+    if (!descriptor || !descriptor.enumerable || !OWN.call(descriptor, 'value')) return null;
   }
   return value;
 }
@@ -172,13 +172,13 @@ function strictDenseArray(value: unknown): readonly unknown[] | null {
 function validIdentity(value: unknown): value is ParameterCandidateDocumentIdentity {
   const record = strictRecord(value);
   return !!record
-    && exactKeys(record, ["id", "revision", "generation"])
-    && typeof own(record, "id") === "string"
-    && (own(record, "id") as string).length > 0
-    && (own(record, "id") as string).length <= 256
-    && !/[\u0000-\u001f\u007f]/u.test(own(record, "id") as string)
-    && Number.isSafeInteger(own(record, "revision")) && (own(record, "revision") as number) >= 0
-    && Number.isSafeInteger(own(record, "generation")) && (own(record, "generation") as number) >= 0;
+    && exactKeys(record, ['id', 'revision', 'generation'])
+    && typeof own(record, 'id') === 'string'
+    && (own(record, 'id') as string).length > 0
+    && (own(record, 'id') as string).length <= 256
+    && !/[\u0000-\u001f\u007f]/u.test(own(record, 'id') as string)
+    && Number.isSafeInteger(own(record, 'revision')) && (own(record, 'revision') as number) >= 0
+    && Number.isSafeInteger(own(record, 'generation')) && (own(record, 'generation') as number) >= 0;
 }
 
 function sameIdentity(left: ParameterCandidateDocumentIdentity, right: ParameterCandidateDocumentIdentity | null): boolean {
@@ -186,19 +186,19 @@ function sameIdentity(left: ParameterCandidateDocumentIdentity, right: Parameter
 }
 
 function assertLiveBinding(binding: ParameterCandidateDocumentBinding): void {
-  if (!binding.document || typeof binding.document !== "object" || binding.readCurrentDocument() !== binding.document || !validIdentity(binding.identity) || !sameIdentity(binding.identity, binding.readCurrentIdentity())) {
-    throw new Error("Parameter candidates no longer match the current document.");
+  if (!binding.document || typeof binding.document !== 'object' || binding.readCurrentDocument() !== binding.document || !validIdentity(binding.identity) || !sameIdentity(binding.identity, binding.readCurrentIdentity())) {
+    throw new Error('Parameter candidates no longer match the current document.');
   }
 }
 
 function candidateValue(parameter: ParameterCandidateIdentifier, value: unknown): ParameterCandidateValue | null {
   const definition = PARAMETER_DEFINITIONS[parameter];
-  if (definition.kind === "number") {
-    return typeof value === "number" && Number.isFinite(value) && !Object.is(value, -0) && value >= definition.minimum && value <= definition.maximum
+  if (definition.kind === 'number') {
+    return typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0) && value >= definition.minimum && value <= definition.maximum
       ? value
       : null;
   }
-  return typeof value === "string" && (definition.values as readonly string[]).includes(value)
+  return typeof value === 'string' && (definition.values as readonly string[]).includes(value)
     ? (value as ParameterCandidateValue)
     : null;
 }
@@ -206,25 +206,25 @@ function candidateValue(parameter: ParameterCandidateIdentifier, value: unknown)
 /** Parses only the small portable request DTO; it intentionally has no document identity. */
 export function parseParameterCandidateRequestV1(value: unknown): ParameterCandidateRequestV1 | null {
   const record = strictRecord(value);
-  if (!record || !exactKeys(record, ["kind", "version", "operation", "parameter", "values"])) return null;
-  const operation = own(record, "operation");
-  const parameter = own(record, "parameter");
-  const values = strictDenseArray(own(record, "values"));
-  if (own(record, "kind") !== "parameter-candidate-request" || own(record, "version") !== PARAMETER_CANDIDATE_VERSION || typeof operation !== "string" || !IDENTIFIER.test(operation) || typeof parameter !== "string" || !OWN.call(PARAMETER_DEFINITIONS, parameter) || !values || values.length < PARAMETER_CANDIDATE_MINIMUM || values.length > PARAMETER_CANDIDATE_MAXIMUM) return null;
+  if (!record || !exactKeys(record, ['kind', 'version', 'operation', 'parameter', 'values'])) return null;
+  const operation = own(record, 'operation');
+  const parameter = own(record, 'parameter');
+  const values = strictDenseArray(own(record, 'values'));
+  if (own(record, 'kind') !== 'parameter-candidate-request' || own(record, 'version') !== PARAMETER_CANDIDATE_VERSION || typeof operation !== 'string' || !IDENTIFIER.test(operation) || typeof parameter !== 'string' || !OWN.call(PARAMETER_DEFINITIONS, parameter) || !values || values.length < PARAMETER_CANDIDATE_MINIMUM || values.length > PARAMETER_CANDIDATE_MAXIMUM) return null;
   const parsed = values.map((entry) => candidateValue(parameter as ParameterCandidateIdentifier, entry));
   if (parsed.some((entry) => entry === null)) return null;
   const unique = new Set(parsed.map((entry) => `${typeof entry}:${String(entry)}`));
   if (unique.size !== parsed.length) return null;
-  return freeze({ kind: "parameter-candidate-request", version: PARAMETER_CANDIDATE_VERSION, operation, parameter: parameter as ParameterCandidateIdentifier, values: freeze([...parsed] as ParameterCandidateValue[]) });
+  return freeze({ kind: 'parameter-candidate-request', version: PARAMETER_CANDIDATE_VERSION, operation, parameter: parameter as ParameterCandidateIdentifier, values: freeze([...parsed] as ParameterCandidateValue[]) });
 }
 
 function assertNotAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw new DOMException("Parameter candidate rendering was cancelled.", "AbortError");
+  if (signal?.aborted) throw new DOMException('Parameter candidate rendering was cancelled.', 'AbortError');
 }
 
 function validateRenderedImage(value: ParameterCandidateRenderedImage, remainingBytes: number): ParameterCandidateRenderedImage {
-  if (!value || !(value.bytes instanceof Uint8Array) || value.bytes.byteLength === 0 || value.bytes.byteLength > remainingBytes || !Number.isSafeInteger(value.width) || !Number.isSafeInteger(value.height) || value.width < 1 || value.height < 1 || value.width > PARAMETER_CANDIDATE_MAX_EDGE || value.height > PARAMETER_CANDIDATE_MAX_EDGE || (value.mimeType !== "image/jpeg" && value.mimeType !== "image/png" && value.mimeType !== "image/webp")) {
-    throw new Error("Parameter candidate preview exceeds its bounded image budget.");
+  if (!value || !(value.bytes instanceof Uint8Array) || value.bytes.byteLength === 0 || value.bytes.byteLength > remainingBytes || !Number.isSafeInteger(value.width) || !Number.isSafeInteger(value.height) || value.width < 1 || value.height < 1 || value.width > PARAMETER_CANDIDATE_MAX_EDGE || value.height > PARAMETER_CANDIDATE_MAX_EDGE || (value.mimeType !== 'image/jpeg' && value.mimeType !== 'image/png' && value.mimeType !== 'image/webp')) {
+    throw new Error('Parameter candidate preview exceeds its bounded image budget.');
   }
   return { ...value, bytes: new Uint8Array(value.bytes) };
 }
@@ -249,7 +249,7 @@ async function previewDigest(input: {
   payload.set(metadata);
   payload[metadata.byteLength] = 0;
   payload.set(input.image.bytes, metadata.byteLength + 1);
-  return sha256Bytes(payload, { domain: "gimpshop-web:parameter-candidate-preview:v1" });
+  return sha256Bytes(payload, { domain: 'gimpshop-web:parameter-candidate-preview:v1' });
 }
 
 /**
@@ -259,8 +259,8 @@ async function previewDigest(input: {
  */
 export async function renderParameterCandidates(input: RenderParameterCandidatesInput): Promise<RenderedParameterCandidates> {
   const request = parseParameterCandidateRequestV1(input.request);
-  if (!request) throw new TypeError("Invalid parameter candidate request.");
-  if (typeof input.withRevertedDocumentState !== "function" || typeof input.renderPreview !== "function") throw new TypeError("Parameter candidate renderer is incomplete.");
+  if (!request) throw new TypeError('Invalid parameter candidate request.');
+  if (typeof input.withRevertedDocumentState !== 'function' || typeof input.renderPreview !== 'function') throw new TypeError('Parameter candidate renderer is incomplete.');
   assertLiveBinding(input.binding);
   const previews: ParameterCandidatePreviewV1[] = [];
   const previewBytes: Uint8Array[] = [];
@@ -296,7 +296,7 @@ export async function renderParameterCandidates(input: RenderParameterCandidates
   assertNotAborted(input.signal);
   assertLiveBinding(input.binding);
   const contactSheet = freeze({
-    kind: "parameter-candidate-contact-sheet" as const,
+    kind: 'parameter-candidate-contact-sheet' as const,
     operation: request.operation,
     parameter: request.parameter,
     previews: freeze(previews),

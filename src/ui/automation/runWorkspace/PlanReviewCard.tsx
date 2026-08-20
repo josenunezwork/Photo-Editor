@@ -1,16 +1,16 @@
-import type { RefObject } from "react";
+import type { RefObject } from 'react';
 
-import { ListChecks } from "lucide-react";
+import { ListChecks } from 'lucide-react';
 
-import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
-import type { AgentRunPlanViewV1 } from "@/lib/automation/agent/agentRunPlan";
-import { humanizeAgentOutcomeMetric } from "../agentProposalHumanization";
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunPlanViewV1 } from '@/lib/automation/agent/agentRunPlan';
+import { humanizeAgentOutcomeMetric } from '../agentProposalHumanization';
 
 function predictionClause(
-  prediction: AgentRunPlanViewV1["steps"][number]["predictions"][number],
+  prediction: AgentRunPlanViewV1['steps'][number]['predictions'][number],
 ): string {
   return `${humanizeAgentOutcomeMetric(prediction.metric)} ${
-    prediction.direction === "increase" ? "increases" : "decreases"
+    prediction.direction === 'increase' ? 'increases' : 'decreases'
   }`;
 }
 
@@ -42,7 +42,7 @@ export function PlanReviewCard({
   onApprove,
   onDecline,
   onSharePreviewsChange = () => undefined,
-  runSource = "gemini",
+  runSource = 'gemini',
   sharePreviews = false,
   unservedClauses,
   view,
@@ -109,15 +109,15 @@ export function PlanReviewCard({
           data-testid="agent-run-plan-allowance"
         >
           <p className="font-medium">
-            This approval authorizes {view.budget.mutationsRemaining}{" "}
-            {view.budget.mutationsRemaining === 1 ? "listed edit" : "listed edits"}.
-            The segment has up to {view.budget.turnsRemaining} turns and{" "}
+            This approval authorizes {view.budget.mutationsRemaining}{' '}
+            {view.budget.mutationsRemaining === 1 ? 'listed edit' : 'listed edits'}.
+            The segment has up to {view.budget.turnsRemaining} turns and{' '}
             {view.budget.visualsRemaining} visual checks remaining.
           </p>
           <p className="mt-1 text-[11px] text-secondary">
-            Plan budget: {view.budget.requiredTurns} turns for{" "}
-            {view.budget.mutationSteps}{" "}
-            {view.budget.mutationSteps === 1 ? "editing step" : "editing steps"}.
+            Plan budget: {view.budget.requiredTurns} turns for{' '}
+            {view.budget.mutationSteps}{' '}
+            {view.budget.mutationSteps === 1 ? 'editing step' : 'editing steps'}.
           </p>
         </div>
       ) : null}
@@ -135,20 +135,20 @@ export function PlanReviewCard({
         {view.steps.map((step) => (
           <li
             className="rounded border border-border bg-panel px-2 py-2 text-[12px] leading-4 text-secondary"
-            data-agent-plan-step-class={step.operationClass ?? "none"}
-            data-agent-plan-step-mutates={step.mutates ? "true" : "false"}
+            data-agent-plan-step-class={step.operationClass ?? 'none'}
+            data-agent-plan-step-mutates={step.mutates ? 'true' : 'false'}
             data-agent-plan-step-prediction={
               step.mutates
-                ? runSource === "local-planner" && step.predictions.length > 0
-                  ? "directional"
-                  : "checked-later"
-                : "read-only"
+                ? runSource === 'local-planner' && step.predictions.length > 0
+                  ? 'directional'
+                  : 'checked-later'
+                : 'read-only'
             }
             data-agent-plan-step-tool={step.tool}
-            key={step.tool + ":" + step.targetKind + ":" + String(step.index)}
+            key={step.tool + ':' + step.targetKind + ':' + String(step.index)}
           >
             <span className="block font-medium text-primary">
-              {String(step.index + 1)}. {step.toolLabel}{step.operationLabel ? ` · ${step.operationLabel}` : ""}
+              {String(step.index + 1)}. {step.toolLabel}{step.operationLabel ? ` · ${step.operationLabel}` : ''}
             </span>
             <span className="mt-1 block text-[11px] leading-4 text-muted">
               {step.targetLabel} · {step.effectLabel}
@@ -163,7 +163,7 @@ export function PlanReviewCard({
                 <span className="font-medium text-secondary"> · changes the document</span>
               ) : (
                 <span className="font-medium text-secondary">
-                  {" "}· read only · no document change
+                  {' '}· read only · no document change
                 </span>
               )}
             </span>
@@ -186,7 +186,7 @@ export function PlanReviewCard({
                 <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
                   {step.preset.values.map((row) => (
                     <span className="text-[11px] leading-4 text-secondary" key={row.name}>
-                      {row.name}{" "}
+                      {row.name}{' '}
                       <span className="font-medium text-primary">{row.value}</span>
                     </span>
                   ))}
@@ -198,13 +198,13 @@ export function PlanReviewCard({
                 className="mt-1.5 block rounded border border-border bg-panel-raised px-2 py-1.5 text-[11px] leading-4 text-secondary"
                 data-testid="agent-run-plan-step-prediction"
               >
-                {runSource === "local-planner" && step.predictions.length > 0 ? (
+                {runSource === 'local-planner' && step.predictions.length > 0 ? (
                   <>
-                    <span className="font-medium text-primary">Agent predicts:</span>{" "}
-                    {step.predictions.map(predictionClause).join(" · ")}
+                    <span className="font-medium text-primary">Agent predicts:</span>{' '}
+                    {step.predictions.map(predictionClause).join(' · ')}
                   </>
                 ) : (
-                  "No reliable direction predicted; review the result after this edit."
+                  'No reliable direction predicted; review the result after this edit.'
                 )}
               </span>
             ) : null}
@@ -219,11 +219,11 @@ export function PlanReviewCard({
       </p>
       <p className="mt-3 text-[12px] leading-4 text-secondary">
         {view.mutationStepCount === 0
-          ? "None of these steps changes the document."
+          ? 'None of these steps changes the document.'
           : view.mutationStepCount === 1
-            ? "One of these steps changes the document, and it is reversible."
+            ? 'One of these steps changes the document, and it is reversible.'
             : String(view.mutationStepCount) +
-              " of these steps change the document, and each is reversible."}{" "}
+              ' of these steps change the document, and each is reversible.'}{' '}
         If the agent departs from this order, the plan is dropped and every
         remaining change is reviewed one at a time.
       </p>
@@ -238,13 +238,13 @@ export function PlanReviewCard({
           <ul className="mt-1 space-y-1">
             {unservedClauses.map((clause) => (
               <li className="text-[12px] leading-4 text-secondary" key={clause.text}>
-                “{clause.text}”{" "}
+                “{clause.text}”{' '}
                 <span className="text-muted">
-                  {clause.reason.startsWith("unsafe-term:")
-                    ? "— needs you (" + clause.reason.slice("unsafe-term:".length) + " is a human step here)"
-                    : clause.reason === "ambiguous"
-                      ? "— could mean more than one thing"
-                      : "— not something the on-device planner knows yet"}
+                  {clause.reason.startsWith('unsafe-term:')
+                    ? '— needs you (' + clause.reason.slice('unsafe-term:'.length) + ' is a human step here)'
+                    : clause.reason === 'ambiguous'
+                      ? '— could mean more than one thing'
+                      : '— not something the on-device planner knows yet'}
                 </span>
               </li>
             ))}
@@ -263,15 +263,15 @@ export function PlanReviewCard({
           type="checkbox"
         />
         <span>
-          {runSource === "local-planner"
-            ? "Keep using reviewed previews on this device while this plan runs"
-            : "Keep sharing bounded previews while this plan runs"}
+          {runSource === 'local-planner'
+            ? 'Keep using reviewed previews on this device while this plan runs'
+            : 'Keep sharing bounded previews while this plan runs'}
           {/* ADR 0033: the standing grant names the same enumerated parts a
               per-generation consent names — one review, one shared preview. */}
           <span className="block text-[11px] leading-4 text-muted">
-            {runSource === "local-planner"
-              ? "A review after an edit may use the current image, the pre-edit image, a change heatmap, and any requested close-up crop locally; nothing leaves this browser, and together they count as one reviewed preview."
-              : "A review after an edit may send the current image, the pre-edit image, a change heatmap, and any requested close-up crop; together they count as one shared preview."}
+            {runSource === 'local-planner'
+              ? 'A review after an edit may use the current image, the pre-edit image, a change heatmap, and any requested close-up crop locally; nothing leaves this browser, and together they count as one reviewed preview.'
+              : 'A review after an edit may send the current image, the pre-edit image, a change heatmap, and any requested close-up crop; together they count as one shared preview.'}
           </span>
         </span>
       </label>
@@ -320,10 +320,10 @@ export function PlanModeToggle({
   readonly disabledReason?: string;
   readonly onChange: (next: boolean) => void;
 }) {
-  const compactDescriptionId = "agent-run-plan-mode-description";
-  const fullDescriptionId = "agent-run-plan-mode-full-description";
+  const compactDescriptionId = 'agent-run-plan-mode-description';
+  const fullDescriptionId = 'agent-run-plan-mode-full-description';
   const fullExplanation =
-    "Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down";
+    'Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down';
 
   return (
     <div className="mt-2 rounded border border-border bg-panel">
@@ -355,7 +355,7 @@ export function PlanModeToggle({
           id={compactDescriptionId}
         >
           {disabledReason ??
-            "Review an ordered plan before its listed reversible edits."}
+            'Review an ordered plan before its listed reversible edits.'}
         </span>
       </div>
       {armed ? (

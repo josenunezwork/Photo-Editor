@@ -1,22 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
-import { AGENT_RUN_PROFILE } from "@/lib/automation/agent/agentRunProtocol";
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+import { AGENT_RUN_PROFILE } from '@/lib/automation/agent/agentRunProtocol';
 
-import { AgentRunInsightsDisclosure } from "./AgentRunInsightsDisclosure";
+import { AgentRunInsightsDisclosure } from './AgentRunInsightsDisclosure';
 
 function entry(): AgentRunHistoryEntryV1 {
   return {
     schemaVersion: 1,
-    id: "run-1",
+    id: 'run-1',
     endedAt: 1_000,
-    terminalStatus: "agent-completed",
+    terminalStatus: 'agent-completed',
     receipt: {
-      version: "agent-run-receipt-v1",
-      model: "gemini-3.6-flash",
+      version: 'agent-run-receipt-v1',
+      model: 'gemini-3.6-flash',
       profile: AGENT_RUN_PROFILE,
       budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
       counts: {
@@ -25,13 +25,13 @@ function entry(): AgentRunHistoryEntryV1 {
         mutationAuthorityConsumed: 1,
         visualObservations: 0,
       },
-      terminal: { stage: "finished", status: "agent-completed" },
+      terminal: { stage: 'finished', status: 'agent-completed' },
       journal: [],
       inspections: [],
     },
-    goalText: "brighten the sky",
+    goalText: 'brighten the sky',
     telemetry: {
-      version: "agent-run-telemetry-summary-v1",
+      version: 'agent-run-telemetry-summary-v1',
       elapsedMs: 5_000,
       provider: {
         requestCount: 2,
@@ -50,39 +50,39 @@ function entry(): AgentRunHistoryEntryV1 {
 
 afterEach(cleanup);
 
-describe("AgentRunInsightsDisclosure", () => {
-  it("stays collapsed and keeps the chart panel unmounted until it is expanded", async () => {
+describe('AgentRunInsightsDisclosure', () => {
+  it('stays collapsed and keeps the chart panel unmounted until it is expanded', async () => {
     render(<AgentRunInsightsDisclosure entries={[entry()]} />);
 
-    const details = screen.getByTestId("agent-run-insights");
-    expect(details.hasAttribute("open")).toBe(false);
-    expect(screen.queryByLabelText("Agent Run Insights")).toBeNull();
+    const details = screen.getByTestId('agent-run-insights');
+    expect(details.hasAttribute('open')).toBe(false);
+    expect(screen.queryByLabelText('Agent Run Insights')).toBeNull();
 
-    await userEvent.click(screen.getByText("Insights"));
+    await userEvent.click(screen.getByText('Insights'));
 
-    expect(await screen.findByLabelText("Agent Run Insights")).toBeTruthy();
-    expect(details.hasAttribute("open")).toBe(true);
+    expect(await screen.findByLabelText('Agent Run Insights')).toBeTruthy();
+    expect(details.hasAttribute('open')).toBe(true);
   });
 
-  it("exposes a keyboard-focusable summary with a stable accessible name", () => {
+  it('exposes a keyboard-focusable summary with a stable accessible name', () => {
     render(<AgentRunInsightsDisclosure entries={[entry()]} />);
 
     const summary = screen
-      .getByTestId("agent-run-insights")
-      .querySelector("summary");
+      .getByTestId('agent-run-insights')
+      .querySelector('summary');
     expect(summary).toBeTruthy();
-    expect(summary?.getAttribute("aria-label")).toBe("Insights");
+    expect(summary?.getAttribute('aria-label')).toBe('Insights');
     summary?.focus();
     expect(document.activeElement).toBe(summary);
   });
 
-  it("renders no interactive control that could act on a run", async () => {
+  it('renders no interactive control that could act on a run', async () => {
     render(<AgentRunInsightsDisclosure entries={[entry()]} />);
-    await userEvent.click(screen.getByText("Insights"));
-    await screen.findByLabelText("Agent Run Insights");
+    await userEvent.click(screen.getByText('Insights'));
+    await screen.findByLabelText('Agent Run Insights');
 
-    expect(screen.queryAllByRole("button")).toHaveLength(0);
-    expect(screen.queryAllByRole("link")).toHaveLength(0);
-    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
   });
 });

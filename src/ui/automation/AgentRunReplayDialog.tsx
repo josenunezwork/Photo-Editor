@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   AGENT_RUN_REPLAY_REFUSAL_COPY,
@@ -7,10 +7,10 @@ import {
   type AgentRunReplayFilmV1,
   type AgentRunReplayFrameV1,
   type AgentRunReplayOutcomeV1,
-} from "@/lib/automation/agent/agentRunReplay";
-import { humanizeAgentCode } from "./agentProposalHumanization";
-import { Dialog } from "@/ui/primitives/Dialog";
-import { Slider } from "@/ui/primitives/Slider";
+} from '@/lib/automation/agent/agentRunReplay';
+import { humanizeAgentCode } from './agentProposalHumanization';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { Slider } from '@/ui/primitives/Slider';
 
 /**
  * Step-through viewer for one stored Agent Run.
@@ -30,7 +30,7 @@ export const AGENT_RUN_REPLAY_AUTO_ADVANCE_MS = 1_400;
  */
 export const AGENT_RUN_REPLAY_ANNOUNCE_MS = 400;
 
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export interface AgentRunReplayDialogProps {
   readonly open: boolean;
@@ -53,10 +53,10 @@ export interface AgentRunReplayDialogProps {
 /** Outcome badge tones, mirroring the history panel's existing color coding. */
 const OUTCOME_BADGE_CLASSES: Readonly<Record<AgentRunReplayOutcomeV1, string>> =
   Object.freeze({
-    ok: "border-border bg-panel text-secondary",
-    rejected: "border-warn-border bg-warn-surface text-primary",
-    failed: "border-danger bg-danger-surface text-primary",
-    skipped: "border-border bg-input text-muted",
+    ok: 'border-border bg-panel text-secondary',
+    rejected: 'border-warn-border bg-warn-surface text-primary',
+    failed: 'border-danger bg-danger-surface text-primary',
+    skipped: 'border-border bg-input text-muted',
   });
 
 /**
@@ -81,7 +81,7 @@ export function agentRunReplayFrameAnnouncement(
   frame: AgentRunReplayFrameV1,
   frameCount: number,
 ): string {
-  const mutation = frame.consumesMutationAuthority ? " Changed the image." : "";
+  const mutation = frame.consumesMutationAuthority ? ' Changed the image.' : '';
   return `Step ${frame.index + 1} of ${frameCount}. Turn ${frame.turn}. ${frame.headline}.${mutation}`;
 }
 
@@ -90,22 +90,22 @@ export function agentRunReplayFrameAnnouncement(
  * the fill colour carries, so the mark survives a colour deficiency, a forced
  * palette, and the accent fill that overrides it on the current frame.
  */
-export const AGENT_RUN_REPLAY_MUTATION_GLYPH = "◆";
+export const AGENT_RUN_REPLAY_MUTATION_GLYPH = '◆';
 
 /** The plain-step glyph. Present so every mark has the same optical weight. */
-export const AGENT_RUN_REPLAY_STEP_GLYPH = "·";
+export const AGENT_RUN_REPLAY_STEP_GLYPH = '·';
 
 /** Signed revision delta as display text; `0` reads as "unchanged". */
 export function agentRunReplayRevisionDeltaText(frame: AgentRunReplayFrameV1): string {
-  if (frame.revisionDelta === 0) return "Revision unchanged";
-  const sign = frame.revisionDelta > 0 ? "+" : "";
+  if (frame.revisionDelta === 0) return 'Revision unchanged';
+  const sign = frame.revisionDelta > 0 ? '+' : '';
   return `Revision ${frame.revisionBefore} → ${frame.revisionAfter} (${sign}${frame.revisionDelta})`;
 }
 
 function readReducedMotion(): boolean {
   return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
     window.matchMedia(REDUCED_MOTION_QUERY).matches
   );
 }
@@ -128,21 +128,21 @@ export function AgentRunReplayDialog({
   );
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState('');
   const [systemReducedMotion, setSystemReducedMotion] = useState(readReducedMotion);
   const regionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const query = window.matchMedia(REDUCED_MOTION_QUERY);
     const update = () => setSystemReducedMotion(query.matches);
     update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
   }, []);
 
   const prefersReducedMotion = reducedMotion ?? systemReducedMotion;
-  const film: AgentRunReplayFilmV1 | null = result.status === "film" ? result : null;
+  const film: AgentRunReplayFilmV1 | null = result.status === 'film' ? result : null;
   const frameCount = film?.frames.length ?? 0;
   const lastIndex = Math.max(frameCount - 1, 0);
   const current = film?.frames[Math.min(index, lastIndex)] ?? null;
@@ -154,7 +154,7 @@ export function AgentRunReplayDialog({
     if (!open) {
       setIndex(0);
       setPlaying(false);
-      setAnnouncement("");
+      setAnnouncement('');
     }
   }, [open]);
 
@@ -202,13 +202,13 @@ export function AgentRunReplayDialog({
         setPlaying(false);
         moveTo(next);
       };
-      if (event.key === "ArrowLeft") return step(index - 1);
-      if (event.key === "ArrowRight") return step(index + 1);
-      if (event.key === "Home") return step(0);
-      if (event.key === "End") return step(lastIndex);
-      if (event.key === "PageUp")
+      if (event.key === 'ArrowLeft') return step(index - 1);
+      if (event.key === 'ArrowRight') return step(index + 1);
+      if (event.key === 'Home') return step(0);
+      if (event.key === 'End') return step(lastIndex);
+      if (event.key === 'PageUp')
         return step(agentRunReplayTurnBoundaryIndex(film, index, -1));
-      if (event.key === "PageDown")
+      if (event.key === 'PageDown')
         return step(agentRunReplayTurnBoundaryIndex(film, index, 1));
     },
     [film, frameCount, index, lastIndex, moveTo],
@@ -232,7 +232,7 @@ export function AgentRunReplayDialog({
         role="group"
         tabIndex={-1}
       >
-        {result.status === "unreadable" ? (
+        {result.status === 'unreadable' ? (
           <p
             className="rounded border border-border bg-input p-3 text-[12px] text-secondary"
             data-replay-refusal={result.reason}
@@ -256,16 +256,16 @@ export function AgentRunReplayDialog({
         {film && current ? (
           <>
             <p className="numeric text-[11px] text-muted">
-              Step {current.index + 1} of {frameCount} · turn {current.turn} of{" "}
-              {film.summary.turnsCovered} · {film.summary.provenMutations} proven{" "}
-              {film.summary.provenMutations === 1 ? "edit" : "edits"} ·{" "}
-              {film.summary.terminalStageLabel}:{" "}
+              Step {current.index + 1} of {frameCount} · turn {current.turn} of{' '}
+              {film.summary.turnsCovered} · {film.summary.provenMutations} proven{' '}
+              {film.summary.provenMutations === 1 ? 'edit' : 'edits'} ·{' '}
+              {film.summary.terminalStageLabel}:{' '}
               {humanizeAgentCode(film.summary.terminalStatus)}
             </p>
 
             <div
               className={
-                "mt-2 rounded border px-3 py-2 text-[11px] " +
+                'mt-2 rounded border px-3 py-2 text-[11px] ' +
                 OUTCOME_BADGE_CLASSES[current.outcome]
               }
               data-replay-outcome={current.outcome}
@@ -276,7 +276,7 @@ export function AgentRunReplayDialog({
               </span>
               <span className="mt-1 block text-[12px]">{current.detail}</span>
               <span className="numeric mt-1 block">
-                {current.kindLabel} · {current.toolLabel} ·{" "}
+                {current.kindLabel} · {current.toolLabel} ·{' '}
                 {agentRunReplayRevisionDeltaText(current)}
               </span>
             </div>
@@ -284,8 +284,8 @@ export function AgentRunReplayDialog({
             {current.inspection ? (
               <div className="mt-2 rounded border border-border bg-input p-3 text-[11px] text-secondary">
                 <p className="text-muted">
-                  Numeric inspection · {current.inspection.scopeLabel} ·{" "}
-                  {current.inspection.sampleCount} samples · revision{" "}
+                  Numeric inspection · {current.inspection.scopeLabel} ·{' '}
+                  {current.inspection.sampleCount} samples · revision{' '}
                   {current.inspection.documentRevision}
                 </p>
                 <ul className="mt-2 space-y-1">
@@ -330,23 +330,23 @@ export function AgentRunReplayDialog({
               {film.frames.map((frame) => (
                 <li key={frame.index}>
                   <button
-                    aria-current={frame.index === current.index ? "true" : undefined}
+                    aria-current={frame.index === current.index ? 'true' : undefined}
                     // The strip's mutation marks were carried by colour alone.
                     // The fact the colour stands for now rides in the label too.
                     aria-label={`Step ${frame.index + 1} of ${frameCount}: ${frame.headline}${
                       frame.consumesMutationAuthority
-                        ? " — consumed mutation authority"
-                        : ""
+                        ? ' — consumed mutation authority'
+                        : ''
                     }`}
                     className={
-                      "focus-ring flex h-6 w-6 items-center justify-center rounded-sm border text-[11px] leading-none " +
+                      'focus-ring flex h-6 w-6 items-center justify-center rounded-sm border text-[11px] leading-none ' +
                       (frame.index === current.index
-                        ? "border-accent bg-accent-surface text-primary"
+                        ? 'border-accent bg-accent-surface text-primary'
                         : frame.consumesMutationAuthority
-                          ? "border-warn bg-warn-surface text-warn"
-                          : "border-border bg-input text-muted")
+                          ? 'border-warn bg-warn-surface text-warn'
+                          : 'border-border bg-input text-muted')
                     }
-                    data-replay-mark={frame.consumesMutationAuthority ? "mutation" : "step"}
+                    data-replay-mark={frame.consumesMutationAuthority ? 'mutation' : 'step'}
                     onClick={() => {
                       setPlaying(false);
                       moveTo(frame.index);
@@ -372,10 +372,10 @@ export function AgentRunReplayDialog({
               <p className="numeric mt-1 text-[11px] text-secondary">
                 <span aria-hidden="true" className="text-warn">
                   {AGENT_RUN_REPLAY_MUTATION_GLYPH}
-                </span>{" "}
-                marks a step that changed the image ·{" "}
-                {film.summary.mutationIndices.length}{" "}
-                {film.summary.mutationIndices.length === 1 ? "step" : "steps"}{" "}
+                </span>{' '}
+                marks a step that changed the image ·{' '}
+                {film.summary.mutationIndices.length}{' '}
+                {film.summary.mutationIndices.length === 1 ? 'step' : 'steps'}{' '}
                 consumed mutation authority.
               </p>
             ) : null}
@@ -410,7 +410,7 @@ export function AgentRunReplayDialog({
                   onClick={() => setPlaying((value) => !value)}
                   type="button"
                 >
-                  {playing ? "Pause Replay" : "Play Replay"}
+                  {playing ? 'Pause Replay' : 'Play Replay'}
                 </button>
               ) : null}
             </div>
@@ -419,29 +419,29 @@ export function AgentRunReplayDialog({
               ← and → step one frame, Home and End jump to the ends, and Page Up
               and Page Down jump between turns.
               {prefersReducedMotion
-                ? " Automatic playback is off because this device requests reduced motion."
-                : ""}
+                ? ' Automatic playback is off because this device requests reduced motion.'
+                : ''}
             </p>
 
             {film.summary.telemetry ? (
               <p className="numeric mt-2 text-[11px] text-muted">
-                Whole run: {film.summary.telemetry.elapsedMs} ms elapsed ·{" "}
-                {film.summary.telemetry.providerRequestCount} provider{" "}
+                Whole run: {film.summary.telemetry.elapsedMs} ms elapsed ·{' '}
+                {film.summary.telemetry.providerRequestCount} provider{' '}
                 {film.summary.telemetry.providerRequestCount === 1
-                  ? "request"
-                  : "requests"}{" "}
+                  ? 'request'
+                  : 'requests'}{' '}
                 · {film.summary.telemetry.maxLatencyMs} ms slowest request
               </p>
             ) : null}
 
             {film.summary.unattachedInspectionCount > 0 ? (
               <p className="mt-2 text-[11px] text-muted">
-                {film.summary.unattachedInspectionCount} numeric{" "}
+                {film.summary.unattachedInspectionCount} numeric{' '}
                 {film.summary.unattachedInspectionCount === 1
-                  ? "inspection"
-                  : "inspections"}{" "}
-                could not be matched to a single step and {" "}
-                {film.summary.unattachedInspectionCount === 1 ? "is" : "are"} not
+                  ? 'inspection'
+                  : 'inspections'}{' '}
+                could not be matched to a single step and {' '}
+                {film.summary.unattachedInspectionCount === 1 ? 'is' : 'are'} not
                 shown against one.
               </p>
             ) : null}

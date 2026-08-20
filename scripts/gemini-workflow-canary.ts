@@ -117,7 +117,6 @@ export type GeminiWorkflowCanaryOutput = Readonly<{
   version: 1;
 }>;
 
-type ResponderFactory = (options: { apiKey?: string; fetcher?: typeof fetch; signal?: AbortSignal; thinkingLevel?: 'minimal' | 'low' | 'medium' | 'high' }) => GeminiNodeResponder;
 export interface GeminiWorkflowCanaryDependencies {
   readonly createDeadline: typeof createProviderDeadline;
   readonly createResponder: typeof geminiNodeResponder;

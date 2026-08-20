@@ -1,59 +1,59 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
-import type { AutomationJobRecord } from "@/lib/automation/project/jobs/index";
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 
-import { automationCurrentRunPresentation } from "./AutomationCurrentRun";
+import { automationCurrentRunPresentation } from './AutomationCurrentRun';
 
 function projectBatch(
-  status: AutomationJobRecord["status"],
+  status: AutomationJobRecord['status'],
 ): AutomationJobRecord {
   const base = {
     schemaVersion: 1 as const,
-    id: "batch-job",
-    dedupeKey: "batch-job",
+    id: 'batch-job',
+    dedupeKey: 'batch-job',
     createdAt: 1,
     updatedAt: 1,
     pinned: false,
     plan: {
       schemaVersion: 1 as const,
-      kind: "project-batch-v1" as const,
-      recipeId: "treatment",
-      recipeVersion: "1",
+      kind: 'project-batch-v1' as const,
+      recipeId: 'treatment',
+      recipeVersion: '1',
       recipeSnapshot: {
-        id: "treatment",
-        name: "Treatment",
-        description: "Reviewed treatment.",
-        loop: "product-cleanup" as const,
+        id: 'treatment',
+        name: 'Treatment',
+        description: 'Reviewed treatment.',
+        loop: 'product-cleanup' as const,
         tags: [],
         steps: [],
       },
       target: {
-        kind: "project" as const,
-        projectId: "campaign",
-        projectName: "Campaign",
+        kind: 'project' as const,
+        projectId: 'campaign',
+        projectName: 'Campaign',
       },
       parameters: {},
       attachments: [
         {
-          kind: "project-document" as const,
-          id: "first",
-          projectId: "campaign",
-          documentRefId: "first",
-          name: "first.png",
+          kind: 'project-document' as const,
+          id: 'first',
+          projectId: 'campaign',
+          documentRefId: 'first',
+          name: 'first.png',
         },
         {
-          kind: "project-document" as const,
-          id: "second",
-          projectId: "campaign",
-          documentRefId: "second",
-          name: "second.png",
+          kind: 'project-document' as const,
+          id: 'second',
+          projectId: 'campaign',
+          documentRefId: 'second',
+          name: 'second.png',
         },
         {
-          kind: "project-document" as const,
-          id: "third",
-          projectId: "campaign",
-          documentRefId: "third",
-          name: "third.png",
+          kind: 'project-document' as const,
+          id: 'third',
+          projectId: 'campaign',
+          documentRefId: 'third',
+          name: 'third.png',
         },
       ],
       steps: [],
@@ -61,7 +61,7 @@ function projectBatch(
     attempts: [],
     steps: [],
     artifacts: [],
-    control: { kind: "none" as const },
+    control: { kind: 'none' as const },
     nextEventSequence: 0,
     fencingEpoch: 0,
     batchSummary: {
@@ -73,67 +73,67 @@ function projectBatch(
       nextOrdinal: 2,
       activeOrdinal: null,
       activeTimeMs: null,
-      resumeSafety: "safe" as const,
+      resumeSafety: 'safe' as const,
     },
   };
-  if (status === "running")
+  if (status === 'running')
     return {
       ...base,
       status,
-      lease: { ownerId: "owner", fencingEpoch: 1, expiresAt: 2 },
+      lease: { ownerId: 'owner', fencingEpoch: 1, expiresAt: 2 },
       outcome: null,
     };
-  if (status === "succeeded")
+  if (status === 'succeeded')
     return {
       ...base,
       status,
       lease: null,
-      outcome: { kind: "succeeded", completedAt: 2 },
+      outcome: { kind: 'succeeded', completedAt: 2 },
     };
-  if (status === "failed")
+  if (status === 'failed')
     return {
       ...base,
       status,
       lease: null,
-      outcome: { kind: "failed", completedAt: 2, error: "Stopped." },
+      outcome: { kind: 'failed', completedAt: 2, error: 'Stopped.' },
     };
-  if (status === "cancelled")
+  if (status === 'cancelled')
     return {
       ...base,
       status,
       lease: null,
-      outcome: { kind: "cancelled", completedAt: 2, reason: null },
+      outcome: { kind: 'cancelled', completedAt: 2, reason: null },
     };
   return { ...base, status, lease: null, outcome: null };
 }
 
-describe("automationCurrentRunPresentation", () => {
-  it("waits for the read-only Jobs cache before calling a receipt missing", () => {
-    expect(automationCurrentRunPresentation(null, "idle")).toEqual({
-      kind: "loading",
+describe('automationCurrentRunPresentation', () => {
+  it('waits for the read-only Jobs cache before calling a receipt missing', () => {
+    expect(automationCurrentRunPresentation(null, 'idle')).toEqual({
+      kind: 'loading',
     });
-    expect(automationCurrentRunPresentation(null, "loading")).toEqual({
-      kind: "loading",
+    expect(automationCurrentRunPresentation(null, 'loading')).toEqual({
+      kind: 'loading',
     });
-    expect(automationCurrentRunPresentation(null, "ready")).toEqual({
-      kind: "missing",
+    expect(automationCurrentRunPresentation(null, 'ready')).toEqual({
+      kind: 'missing',
     });
-    expect(automationCurrentRunPresentation(null, "error")).toEqual({
-      kind: "error",
+    expect(automationCurrentRunPresentation(null, 'error')).toEqual({
+      kind: 'error',
     });
   });
 
-  it("uses durable target checkpoints and labels running work without granting controls", () => {
-    const job = projectBatch("running");
+  it('uses durable target checkpoints and labels running work without granting controls', () => {
+    const job = projectBatch('running');
     job.batchSummary = { ...job.batchSummary!, activeOrdinal: 2 };
 
-    expect(automationCurrentRunPresentation(job, "ready")).toEqual({
-      kind: "available",
-      category: "running",
-      jobName: "Treatment",
-      status: "running",
-      statusLabel: "Running",
-      liveStatus: "Running. 2 of 3 targets completed. Active target 3.",
+    expect(automationCurrentRunPresentation(job, 'ready')).toEqual({
+      kind: 'available',
+      category: 'running',
+      jobName: 'Treatment',
+      status: 'running',
+      statusLabel: 'Running',
+      liveStatus: 'Running. 2 of 3 targets completed. Active target 3.',
       selected: 3,
       completed: 2,
       total: 3,
@@ -143,30 +143,30 @@ describe("automationCurrentRunPresentation", () => {
     });
   });
 
-  it("keeps paused, attention, and terminal durable states distinct", () => {
+  it('keeps paused, attention, and terminal durable states distinct', () => {
     expect(
-      automationCurrentRunPresentation(projectBatch("paused"), "ready"),
+      automationCurrentRunPresentation(projectBatch('paused'), 'ready'),
     ).toMatchObject({
-      kind: "available",
-      category: "paused",
-      statusLabel: "Paused",
+      kind: 'available',
+      category: 'paused',
+      statusLabel: 'Paused',
     });
     expect(
-      automationCurrentRunPresentation(projectBatch("failed"), "ready"),
+      automationCurrentRunPresentation(projectBatch('failed'), 'ready'),
     ).toMatchObject({
-      kind: "available",
-      category: "attention",
-      statusLabel: "Failed",
+      kind: 'available',
+      category: 'attention',
+      statusLabel: 'Failed',
     });
     expect(
-      automationCurrentRunPresentation(projectBatch("succeeded"), "ready"),
+      automationCurrentRunPresentation(projectBatch('succeeded'), 'ready'),
     ).toMatchObject({
-      kind: "available",
-      category: "terminal",
-      statusLabel: "Succeeded",
+      kind: 'available',
+      category: 'terminal',
+      statusLabel: 'Succeeded',
     });
     expect(
-      automationCurrentRunPresentation(projectBatch("succeeded"), "ready"),
+      automationCurrentRunPresentation(projectBatch('succeeded'), 'ready'),
     ).toMatchObject({ journeyComplete: true });
   });
 });

@@ -1,37 +1,37 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createDocument } from "@/model/Document";
-import { createRasterLayer } from "@/model/Layer";
-import { useEditorStore } from "@/state/editorStore";
-import { parseAgentProcedureV3 } from "./agentProcedureV3";
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { parseAgentProcedureV3 } from './agentProcedureV3';
 import {
   confirmAgentProcedureRoleBindingV3,
   createAgentProcedureRoleCandidateSessionV3,
   executeAgentProcedureRoleMutationV3,
   revokeAgentProcedureRoleCandidateSessionV3,
   resolveAgentProcedureRoleV3,
-} from "./agentProcedureRoleBindingV3";
+} from './agentProcedureRoleBindingV3';
 
-const sourceDigest = "a".repeat(64);
-const executionDigest = "b".repeat(64);
+const sourceDigest = 'a'.repeat(64);
+const executionDigest = 'b'.repeat(64);
 
 function procedure() {
   return parseAgentProcedureV3({
-    version: "agent-procedure-v3",
-    title: "Set visibility",
+    version: 'agent-procedure-v3',
+    title: 'Set visibility',
     policy: {
-      review: "after-every-mutation",
-      assertionFailure: "stop-for-review",
+      review: 'after-every-mutation',
+      assertionFailure: 'stop-for-review',
     },
-    roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
-    targetSets: [{ key: "subjects", label: "Subjects", roles: ["subject"] }],
+    roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
+    targetSets: [{ key: 'subjects', label: 'Subjects', roles: ['subject'] }],
     body: [
       {
-        kind: "call",
-        id: "hide",
-        title: "Hide subject",
-        tool: "gimpshop.set_layer_properties",
-        target: { kind: "role", role: "subject" },
+        kind: 'call',
+        id: 'hide',
+        title: 'Hide subject',
+        tool: 'gimpshop.set_layer_properties',
+        target: { kind: 'role', role: 'subject' },
         args: { visible: false },
       },
     ],
@@ -39,14 +39,14 @@ function procedure() {
 }
 function document() {
   const layer = createRasterLayer({
-    id: "private-layer-id",
-    name: "Subject",
+    id: 'private-layer-id',
+    name: 'Subject',
     width: 4,
     height: 4,
   });
   const value = createDocument({
-    id: "private-document-id",
-    name: "Private",
+    id: 'private-document-id',
+    name: 'Private',
     width: 4,
     height: 4,
     layers: [layer],
@@ -63,10 +63,10 @@ async function bound(value: ReturnType<typeof document>, epoch: number) {
     executionDigest,
     epoch,
   );
-  if (!session) throw new Error("candidate unavailable");
+  if (!session) throw new Error('candidate unavailable');
   const result = await confirmAgentProcedureRoleBindingV3(
     session,
-    { subject: "candidate-1" },
+    { subject: 'candidate-1' },
     parsed,
     sourceDigest,
     executionDigest,
@@ -78,8 +78,8 @@ async function bound(value: ReturnType<typeof document>, epoch: number) {
 
 beforeEach(() => useEditorStore.getState().setDocument(null));
 
-describe("V3 native symbolic role claim", () => {
-  it("revokes a candidate session through the V3 facade", async () => {
+describe('V3 native symbolic role claim', () => {
+  it('revokes a candidate session through the V3 facade', async () => {
     const value = document(),
       epoch = 2,
       parsed = procedure();
@@ -95,7 +95,7 @@ describe("V3 native symbolic role claim", () => {
     await expect(
       confirmAgentProcedureRoleBindingV3(
         session,
-        { subject: "candidate-1" },
+        { subject: 'candidate-1' },
         parsed,
         sourceDigest,
         executionDigest,
@@ -107,7 +107,7 @@ describe("V3 native symbolic role claim", () => {
     );
   });
 
-  it("commits one permitted property with closed 64-hex witnesses and a successor", async () => {
+  it('commits one permitted property with closed 64-hex witnesses and a successor', async () => {
     const before = document(),
       epoch = 12;
     useEditorStore.getState().setDocument(before);
@@ -115,7 +115,7 @@ describe("V3 native symbolic role claim", () => {
     const result = await executeAgentProcedureRoleMutationV3(
       authority,
       before,
-      "subject",
+      'subject',
       epoch,
       { visible: false },
       () => ({
@@ -138,7 +138,7 @@ describe("V3 native symbolic role claim", () => {
         resolveAgentProcedureRoleV3(
           result.successor,
           useEditorStore.getState().document,
-          "subject",
+          'subject',
           epoch + 1,
           result.successor.generation,
         ),
@@ -148,7 +148,7 @@ describe("V3 native symbolic role claim", () => {
     );
   });
 
-  it("refuses stale object/epoch ABA and an aborted native claim without publishing", async () => {
+  it('refuses stale object/epoch ABA and an aborted native claim without publishing', async () => {
     const before = document(),
       epoch = 4;
     useEditorStore.getState().setDocument(before);
@@ -158,7 +158,7 @@ describe("V3 native symbolic role claim", () => {
       executeAgentProcedureRoleMutationV3(
         authority,
         before,
-        "subject",
+        'subject',
         epoch,
         { visible: false },
         () => ({ document: clone, epoch }),
@@ -175,7 +175,7 @@ describe("V3 native symbolic role claim", () => {
       executeAgentProcedureRoleMutationV3(
         secondAuthority,
         second,
-        "subject",
+        'subject',
         epoch,
         { visible: false },
         () => ({ document: second, epoch }),
@@ -186,7 +186,7 @@ describe("V3 native symbolic role claim", () => {
     expect(second.revision).toBe(7);
   });
 
-  it("requires the native +1 revision and successor epoch semantics", async () => {
+  it('requires the native +1 revision and successor epoch semantics', async () => {
     const before = document(),
       epoch = 31;
     useEditorStore.getState().setDocument(before);
@@ -194,7 +194,7 @@ describe("V3 native symbolic role claim", () => {
     const result = await executeAgentProcedureRoleMutationV3(
       authority,
       before,
-      "subject",
+      'subject',
       epoch,
       { opacityBps: 4200 },
       () => ({
@@ -210,14 +210,14 @@ describe("V3 native symbolic role claim", () => {
       resolveAgentProcedureRoleV3(
         authority,
         before,
-        "subject",
+        'subject',
         epoch,
         authority.generation,
       ),
     ).toBe(false);
   });
 
-  it("settles a proven commit when Stop races in after native publication", async () => {
+  it('settles a proven commit when Stop races in after native publication', async () => {
     const before = document(),
       epoch = 50,
       controller = new AbortController();
@@ -234,7 +234,7 @@ describe("V3 native symbolic role claim", () => {
       const result = await executeAgentProcedureRoleMutationV3(
         authority,
         before,
-        "subject",
+        'subject',
         epoch,
         { visible: false },
         () => ({

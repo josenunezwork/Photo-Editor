@@ -9,15 +9,15 @@
  * vocabularies and bounded basis-point integers; nothing here executes,
  * grants, or refunds anything.
  */
-import type { AgentExecutionPolicyCode } from "@/lib/automation/agent/agentExecutionPolicy";
+import type { AgentExecutionPolicyCode } from '@/lib/automation/agent/agentExecutionPolicy';
 import type {
   AgentOutcomeEvaluationV1,
-} from "@/lib/automation/agent/agentOutcomeAssertion";
-import { agentPolicyFeedbackHintForCodeV1 } from "@/lib/automation/agent/agentPolicyFeedback";
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import { agentPolicyFeedbackHintForCodeV1 } from '@/lib/automation/agent/agentPolicyFeedback';
 import {
   agentOutcomeDistanceBpV1,
   type AgentRepairFailureContextEntryV1,
-} from "@/lib/automation/agent/agentRepairLoop";
+} from '@/lib/automation/agent/agentRepairLoop';
 import {
   MAX_AGENT_OUTCOME_FEEDBACK_ROWS_V1,
   parseAgentOutcomeFeedbackV1,
@@ -25,7 +25,7 @@ import {
   type AgentOutcomeFeedbackV1,
   type AgentPolicyFeedbackV1,
   type AgentToolNameV1,
-} from "@/lib/automation/agent/agentRunProtocol";
+} from '@/lib/automation/agent/agentRunProtocol';
 
 function clampBp(value: number, low: number, high: number): number {
   return Math.max(low, Math.min(high, Math.round(value)));

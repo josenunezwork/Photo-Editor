@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AGENT_CAPABILITY_CATALOG_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
 import {
   AGENT_OPERATION_CLASS_IDS_V1,
   type AgentOperationClassV1,
-} from "@/lib/automation/agent/agentOperationAllowlist";
+} from '@/lib/automation/agent/agentOperationAllowlist';
 import {
   agentOperationPolicyLooseningsV1,
   agentOperationPolicySummaryV1,
@@ -16,12 +16,12 @@ import {
   type AgentOperationPolicyResolutionV1,
   type AgentOperationPolicyStateV1,
   type AgentOperationPolicyV1,
-} from "@/lib/automation/agent/agentOperationPolicy";
-import type { AgentOperationPolicyWriteResultV1 } from "@/lib/automation/agent/agentOperationPolicyStore";
-import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
-import { Dialog, ToggleGroup } from "@/ui/primitives";
+} from '@/lib/automation/agent/agentOperationPolicy';
+import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/agentOperationPolicyStore';
+import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
+import { Dialog, ToggleGroup } from '@/ui/primitives';
 
-import { INTENT_LABELS, INTENT_ORDER } from "./AgentCapabilityBrowser";
+import { INTENT_LABELS, INTENT_ORDER } from './AgentCapabilityBrowser';
 
 /**
  * ADR 0014 tighten-only agent operation policy editor.
@@ -43,38 +43,38 @@ export interface AgentOperationPolicyEditorProps {
 }
 
 const STATE_ITEMS = Object.freeze([
-  { label: "Allow", value: "allow" },
-  { label: "Ask", value: "ask" },
-  { label: "Block", value: "block" },
+  { label: 'Allow', value: 'allow' },
+  { label: 'Ask', value: 'ask' },
+  { label: 'Block', value: 'block' },
 ]);
 
 export const AGENT_OPERATION_POLICY_STATE_HINTS_V1: Readonly<
   Record<AgentOperationPolicyStateV1, string>
 > = Object.freeze({
-  allow: "No policy opinion — this class is reviewed exactly as it would be with no policy",
-  ask: "Always review this class before it runs, even when a session grant would defer it",
-  block: "Refuse this class before a review card is ever created",
+  allow: 'No policy opinion — this class is reviewed exactly as it would be with no policy',
+  ask: 'Always review this class before it runs, even when a session grant would defer it',
+  block: 'Refuse this class before a review card is ever created',
 });
 
 export const AGENT_OPERATION_POLICY_REFUSAL_COPY_V1: Readonly<
   Record<AgentOperationPolicyRefusalCodeV1, string>
 > = Object.freeze({
-  "policy-malformed": "The stored policy could not be read.",
-  "policy-version-unsupported": "The stored policy uses an unsupported version.",
-  "policy-unknown-class": "The stored policy names an operation this build does not have.",
-  "policy-unknown-state": "The stored policy uses a setting this build does not have.",
-  "policy-document-too-large": "The stored policy is larger than this build accepts.",
-  "policy-document-checksum-mismatch": "The stored policy failed its integrity check.",
-  "policy-storage-unavailable": "This browser is not letting GIMPshop Web store a policy.",
+  'policy-malformed': 'The stored policy could not be read.',
+  'policy-version-unsupported': 'The stored policy uses an unsupported version.',
+  'policy-unknown-class': 'The stored policy names an operation this build does not have.',
+  'policy-unknown-state': 'The stored policy uses a setting this build does not have.',
+  'policy-document-too-large': 'The stored policy is larger than this build accepts.',
+  'policy-document-checksum-mismatch': 'The stored policy failed its integrity check.',
+  'policy-storage-unavailable': 'This browser is not letting GIMPshop Web store a policy.',
 });
 
 const WRITE_FAILURE_COPY_V1: Readonly<
-  Record<"policy-storage-unavailable" | "policy-storage-write-failed", string>
+  Record<'policy-storage-unavailable' | 'policy-storage-write-failed', string>
 > = Object.freeze({
-  "policy-storage-unavailable":
-    "This browser is not letting GIMPshop Web store a policy, so this change applies to the current session only.",
-  "policy-storage-write-failed":
-    "The policy could not be saved, so this change applies to the current session only.",
+  'policy-storage-unavailable':
+    'This browser is not letting GIMPshop Web store a policy, so this change applies to the current session only.',
+  'policy-storage-write-failed':
+    'The policy could not be saved, so this change applies to the current session only.',
 });
 
 /**
@@ -84,12 +84,12 @@ const WRITE_FAILURE_COPY_V1: Readonly<
  * "this session only" there would claim an effect the policy does not have.
  */
 const DEGRADED_WRITE_FAILURE_COPY_V1: Readonly<
-  Record<"policy-storage-unavailable" | "policy-storage-write-failed", string>
+  Record<'policy-storage-unavailable' | 'policy-storage-write-failed', string>
 > = Object.freeze({
-  "policy-storage-unavailable":
-    "This browser is not letting GIMPshop Web store a policy, so the stored policy is still unreadable and every operation is still reviewed before it runs.",
-  "policy-storage-write-failed":
-    "The policy could not be saved, so the stored policy is still unreadable and every operation is still reviewed before it runs.",
+  'policy-storage-unavailable':
+    'This browser is not letting GIMPshop Web store a policy, so the stored policy is still unreadable and every operation is still reviewed before it runs.',
+  'policy-storage-write-failed':
+    'The policy could not be saved, so the stored policy is still unreadable and every operation is still reviewed before it runs.',
 });
 
 /**
@@ -122,7 +122,7 @@ const CLASSES_BY_INTENT = Object.freeze(
 );
 
 /** The id the policy textarea points its description / error message at. */
-export const POLICY_TRANSFER_NOTICE_ID = "agent-operation-policy-transfer-notice";
+export const POLICY_TRANSFER_NOTICE_ID = 'agent-operation-policy-transfer-notice';
 
 /**
  * The one line beneath the policy box, tagged with what it is.
@@ -133,7 +133,7 @@ export const POLICY_TRANSFER_NOTICE_ID = "agent-operation-policy-transfer-notice
  * differently, which is the whole point of distinguishing them.
  */
 type PolicyTransferNotice =
-  | { readonly kind: "refused" | "result"; readonly text: string }
+  | { readonly kind: 'refused' | 'result'; readonly text: string }
   | null;
 
 export function AgentOperationPolicyEditor({
@@ -143,17 +143,17 @@ export function AgentOperationPolicyEditor({
   open,
   resolution,
 }: AgentOperationPolicyEditorProps) {
-  const stored = resolution.status === "ready" ? resolution.policy : null;
+  const stored = resolution.status === 'ready' ? resolution.policy : null;
   const [draft, setDraft] = useState<AgentOperationPolicyV1>(
     () => stored ?? createDefaultAgentOperationPolicyV1(),
   );
   const [notice, setNotice] = useState<string | null>(null);
-  const [transferText, setTransferText] = useState("");
+  const [transferText, setTransferText] = useState('');
   const [transferNotice, setTransferNotice] = useState<PolicyTransferNotice>(null);
   // Derived, never a second piece of state: a boolean tracked alongside the
   // text would drift the first time a branch set one and not the other, and
   // the drifted state is "the box says refused, the field says valid".
-  const transferInvalid = transferNotice?.kind === "refused";
+  const transferInvalid = transferNotice?.kind === 'refused';
   const [pendingImport, setPendingImport] = useState<AgentOperationPolicyV1 | null>(null);
   /** The exact policy object this dialog last handed to the host. */
   const selfAppliedRef = useRef<AgentOperationPolicyV1 | null>(null);
@@ -190,7 +190,7 @@ export function AgentOperationPolicyEditor({
     // The write did not land, so the host kept whatever resolution it had. If
     // that resolution is degraded, nothing about this gesture took effect.
     setNotice(
-      (resolution.status === "unreadable"
+      (resolution.status === 'unreadable'
         ? DEGRADED_WRITE_FAILURE_COPY_V1
         : WRITE_FAILURE_COPY_V1)[result.code],
     );
@@ -199,7 +199,7 @@ export function AgentOperationPolicyEditor({
   const setClass = (operationClass: AgentOperationClassV1, value: string) => {
     const edited = setAgentOperationPolicyClassV1(draft, operationClass, value);
     if (!edited.ok) {
-      setNotice("That setting was not recognized, so nothing changed.");
+      setNotice('That setting was not recognized, so nothing changed.');
       return;
     }
     apply(edited.policy);
@@ -214,7 +214,7 @@ export function AgentOperationPolicyEditor({
     setNotice(
       result.ok
         ? null
-        : (resolution.status === "unreadable"
+        : (resolution.status === 'unreadable'
             ? DEGRADED_WRITE_FAILURE_COPY_V1
             : WRITE_FAILURE_COPY_V1)[result.code],
     );
@@ -224,13 +224,13 @@ export function AgentOperationPolicyEditor({
     const text = serializeAgentOperationPolicyDocumentV1(draft);
     setTransferText(text);
     setTransferNotice({
-      kind: "result",
-      text: "Your policy is in the box below. Copy it to move it to another browser.",
+      kind: 'result',
+      text: 'Your policy is in the box below. Copy it to move it to another browser.',
     });
     // Best effort only: a browser without clipboard access still gets the
     // text in the box below, which is the actual export path.
     const clipboard: Clipboard | undefined = navigator.clipboard;
-    if (typeof clipboard?.writeText === "function") {
+    if (typeof clipboard?.writeText === 'function') {
       void clipboard.writeText(text).catch(() => undefined);
     }
   };
@@ -240,9 +240,9 @@ export function AgentOperationPolicyEditor({
     if (!parsed.ok) {
       setPendingImport(null);
       setTransferNotice({
-        kind: "refused",
+        kind: 'refused',
         text:
-          AGENT_OPERATION_POLICY_REFUSAL_COPY_V1[parsed.code] + " Nothing was changed.",
+          AGENT_OPERATION_POLICY_REFUSAL_COPY_V1[parsed.code] + ' Nothing was changed.',
       });
       return;
     }
@@ -255,8 +255,8 @@ export function AgentOperationPolicyEditor({
     const next = pendingImport;
     setPendingImport(null);
     setTransferNotice({
-      kind: "result",
-      text: "The policy from the box below is now active.",
+      kind: 'result',
+      text: 'The policy from the box below is now active.',
     });
     apply(next);
   };
@@ -270,7 +270,7 @@ export function AgentOperationPolicyEditor({
       title="Agent Operation Policy"
     >
       <div className="space-y-3" data-testid="agent-operation-policy-editor">
-        {resolution.status === "unreadable" ? (
+        {resolution.status === 'unreadable' ? (
           <p
             className="rounded border border-warn-border bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
             data-testid="agent-operation-policy-degraded"
@@ -290,7 +290,7 @@ export function AgentOperationPolicyEditor({
           </p>
         ) : null}
         <p className="text-[12px] leading-4 text-secondary">
-          Your policy tightens {summary.tightenedCount} of {summary.totalCount} classes ·{" "}
+          Your policy tightens {summary.tightenedCount} of {summary.totalCount} classes ·{' '}
           {summary.askCount} always ask · {summary.blockCount} blocked.
         </p>
         <p className="text-[11px] leading-4 text-muted">
@@ -443,8 +443,8 @@ export function AgentOperationPolicyEditor({
               </p>
               <p className="mt-1 text-[12px] leading-4 text-primary">
                 {loosenings.length === 0
-                  ? "This policy asks for the same review or more on every class."
-                  : `This policy asks for less review on ${loosenings.length} class${loosenings.length === 1 ? "" : "es"}:`}
+                  ? 'This policy asks for the same review or more on every class.'
+                  : `This policy asks for less review on ${loosenings.length} class${loosenings.length === 1 ? '' : 'es'}:`}
               </p>
               {loosenings.length > 0 ? (
                 <ul className="mt-1 list-disc pl-4 text-[12px] leading-4 text-primary">

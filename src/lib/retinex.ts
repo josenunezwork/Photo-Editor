@@ -106,7 +106,7 @@ function boxBlurV(src: Float32Array, dst: Float32Array, w: number, h: number, r:
 /** Fast Gaussian blur via 3 successive box blurs. Returns a new array. */
 function approxGaussianBlur(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
   const boxes = boxesForGauss(sigma, 3);
-  let a = Float32Array.from(src);
+  const a = Float32Array.from(src);
   const b = new Float32Array(w * h);
   for (const size of boxes) {
     const r = (size - 1) / 2;

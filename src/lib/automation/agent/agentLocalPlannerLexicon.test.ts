@@ -238,8 +238,8 @@ describe('matchAgentLocalPlannerCompositeGoalV1', () => {
 describe('new local composite recipes execute through the real effect executor', () => {
   const newRecipeIds = new Set(['punchy-contrast', 'black-white-toned', 'portrait-warm-soft']);
 
-  it.each(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.filter((recipe) => newRecipeIds.has(recipe.id)))
-  ('executes every bounded step in $id against a real document', async (recipe) => {
+  it.each(AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1.filter((recipe) => newRecipeIds.has(recipe.id)))(
+  'executes every bounded step in $id against a real document', async (recipe) => {
     const layer = createRasterLayer({ id: 'layer-1', name: 'Layer', width: 20, height: 20 });
     const original = createDocument({ id: 'doc-1', name: 'Document', width: 20, height: 20, layers: [layer], activeLayerId: layer.id });
     original.revision = 8;

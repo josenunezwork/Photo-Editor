@@ -662,12 +662,12 @@ describe('useLibraryStore', () => {
     let clock = 2_000_000;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
     let a: LibraryProject;
-    let b: LibraryProject;
     try {
       a = await useLibraryStore.getState().createProject('A');
       const ref = snapshotRef({ id: 'doc-open' });
       await useLibraryStore.getState().addDocumentToProject(a.id, ref);
-      b = await useLibraryStore.getState().createProject('B');
+      // B is created only so it sorts ahead of A; nothing reads the returned project.
+      await useLibraryStore.getState().createProject('B');
     } finally {
       nowSpy.mockRestore();
     }

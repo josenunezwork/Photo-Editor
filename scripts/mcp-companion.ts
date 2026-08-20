@@ -16,24 +16,24 @@
  * `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, `ping`.
  */
 
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type {
   McpInboxOutcomeV1,
   McpInboxResultReportV1,
   McpInboxStatusV1,
   McpInboxTransitionV1,
-} from "../src/lib/automation/agent/mcpInboxProtocol";
-import type { McpToolV1 } from "../src/lib/automation/agent/mcpToolCatalog";
+} from '../src/lib/automation/agent/mcpInboxProtocol';
+import type { McpToolV1 } from '../src/lib/automation/agent/mcpToolCatalog';
 
 /** The inbound MCP route. Deliberately outside `LOCAL_AI_COMPANION_PATH`. */
-export const MCP_COMPANION_ROUTE = "/__gimpshop/mcp";
+export const MCP_COMPANION_ROUTE = '/__gimpshop/mcp';
 /** Node-only switch, re-checked per request. Requires GIMPSHOP_LOCAL_AI=1 too. */
-export const MCP_COMPANION_FLAG = "GIMPSHOP_MCP";
-export const MCP_SESSION_ID_HEADER = "mcp-session-id";
+export const MCP_COMPANION_FLAG = 'GIMPSHOP_MCP';
+export const MCP_SESSION_ID_HEADER = 'mcp-session-id';
 /** Browser-facing inbox routes, relative to LOCAL_AI_COMPANION_PATH. */
-export const MCP_INBOX_SNAPSHOT_ROUTE = "/agent/inbox";
-export const MCP_INBOX_RESULT_ROUTE = "/agent/inbox/result";
+export const MCP_INBOX_SNAPSHOT_ROUTE = '/agent/inbox';
+export const MCP_INBOX_RESULT_ROUTE = '/agent/inbox/result';
 
 export const MCP_JSON_RPC_PARSE_ERROR = -32700;
 export const MCP_JSON_RPC_INVALID_REQUEST = -32600;
@@ -44,11 +44,11 @@ export const MCP_JSON_RPC_SERVER_BUSY = -32000;
 
 /** The methods this subset implements. Anything else is -32601. */
 export const MCP_SUPPORTED_METHODS = [
-  "initialize",
-  "notifications/initialized",
-  "tools/list",
-  "tools/call",
-  "ping",
+  'initialize',
+  'notifications/initialized',
+  'tools/list',
+  'tools/call',
+  'ping',
 ] as const;
 
 /**
@@ -60,9 +60,9 @@ export const MCP_SUPPORTED_METHODS = [
  */
 export function isLoopbackSocketAddress(address: string | undefined): boolean {
   return (
-    address === "127.0.0.1" ||
-    address === "::1" ||
-    address === "::ffff:127.0.0.1"
+    address === '127.0.0.1' ||
+    address === '::1' ||
+    address === '::ffff:127.0.0.1'
   );
 }
 
@@ -72,14 +72,14 @@ const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
 export function isLoopbackHostHeader(host: string | string[] | undefined): boolean {
   // Check the type before the regex: a regex coerces, and a coerced match is a
   // silent guess.
-  return typeof host === "string" && LOOPBACK_HOST.test(host);
+  return typeof host === 'string' && LOOPBACK_HOST.test(host);
 }
 
 /** Closed gate vocabulary; each maps to one HTTP refusal with no detail body. */
 export type McpGateRefusalV1 =
-  | "browser-origin-present"
-  | "non-loopback-address"
-  | "non-loopback-host";
+  | 'browser-origin-present'
+  | 'non-loopback-address'
+  | 'non-loopback-host';
 
 /**
  * The MCP route's admission gate. A request bearing ANY `Origin` came from a
@@ -87,12 +87,12 @@ export type McpGateRefusalV1 =
  * so browser-originated traffic is refused wholesale rather than half-trusted.
  */
 export function mcpCompanionGate(request: {
-  readonly headers: IncomingMessage["headers"];
+  readonly headers: IncomingMessage['headers'];
   readonly socket: { readonly remoteAddress?: string | undefined };
 }): McpGateRefusalV1 | null {
-  if (!isLoopbackSocketAddress(request.socket.remoteAddress)) return "non-loopback-address";
-  if (!isLoopbackHostHeader(request.headers.host)) return "non-loopback-host";
-  if (request.headers.origin !== undefined) return "browser-origin-present";
+  if (!isLoopbackSocketAddress(request.socket.remoteAddress)) return 'non-loopback-address';
+  if (!isLoopbackHostHeader(request.headers.host)) return 'non-loopback-host';
+  if (request.headers.origin !== undefined) return 'browser-origin-present';
   return null;
 }
 
@@ -171,7 +171,7 @@ interface McpQueueEntry {
  * never disagree about which entries are still live.
  */
 function isTerminalEntry(entry: McpQueueEntry): boolean {
-  return entry.status !== "queued" && entry.status !== "delivered";
+  return entry.status !== 'queued' && entry.status !== 'delivered';
 }
 
 interface McpSession {
@@ -214,7 +214,7 @@ export interface McpCompanionV1 {
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function jsonResponse(
@@ -223,11 +223,11 @@ function jsonResponse(
   value: Record<string, unknown> | null,
   headers?: Record<string, string>,
 ): void {
-  const body = value === null ? "" : JSON.stringify(value);
+  const body = value === null ? '' : JSON.stringify(value);
   response.writeHead(status, {
-    "Cache-Control": "no-store",
-    "Content-Type": "application/json; charset=utf-8",
-    "X-Content-Type-Options": "nosniff",
+    'Cache-Control': 'no-store',
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Content-Type-Options': 'nosniff',
     ...headers,
   });
   response.end(body);
@@ -237,24 +237,24 @@ function rpcError(id: unknown, error: JsonRpcError): Record<string, unknown> {
   return {
     error: { code: error.code, message: error.message },
     id: id === undefined ? null : id,
-    jsonrpc: "2.0",
+    jsonrpc: '2.0',
   };
 }
 
 function rpcResult(id: unknown, result: Record<string, unknown>): Record<string, unknown> {
-  return { id: id === undefined ? null : id, jsonrpc: "2.0", result };
+  return { id: id === undefined ? null : id, jsonrpc: '2.0', result };
 }
 
 function toolResult(payload: Record<string, unknown>, isError: boolean): Record<string, unknown> {
   return {
-    content: [{ text: JSON.stringify(payload), type: "text" }],
+    content: [{ text: JSON.stringify(payload), type: 'text' }],
     isError,
     structuredContent: payload,
   };
 }
 
 function utf8Bytes(value: string): number {
-  return Buffer.byteLength(value, "utf8");
+  return Buffer.byteLength(value, 'utf8');
 }
 
 /**
@@ -266,19 +266,19 @@ export async function readMcpCompanionBody(
   request: IncomingMessage,
   maxBytes: number,
 ): Promise<string> {
-  const declared = Number(request.headers["content-length"] ?? 0);
-  if (Number.isFinite(declared) && declared > maxBytes) throw new Error("body-too-large");
+  const declared = Number(request.headers['content-length'] ?? 0);
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error('body-too-large');
 
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const part of request) {
     const chunk = Buffer.isBuffer(part) ? part : Buffer.from(part as string);
     length += chunk.length;
-    if (length > maxBytes) throw new Error("body-too-large");
+    if (length > maxBytes) throw new Error('body-too-large');
     chunks.push(chunk);
   }
 
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanionV1 {
@@ -290,7 +290,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
       // dependency-free CSPRNG. Ids are opaque and carry no meaning.
       const bytes = new Uint8Array(24);
       globalThis.crypto.getRandomValues(bytes);
-      return Buffer.from(bytes).toString("base64url");
+      return Buffer.from(bytes).toString('base64url');
     });
 
   const entries: McpQueueEntry[] = [];
@@ -302,13 +302,13 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     return modulesPromise;
   }
 
-  function sweep(bounds: McpCompanionBoundsV1, nextStatus: McpCompanionModulesV1["nextStatus"]): void {
+  function sweep(bounds: McpCompanionBoundsV1, nextStatus: McpCompanionModulesV1['nextStatus']): void {
     const stamp = now();
 
     for (const entry of entries) {
-      if (entry.status !== "queued" && entry.status !== "delivered") continue;
+      if (entry.status !== 'queued' && entry.status !== 'delivered') continue;
       if (stamp < entry.expiresAt) continue;
-      const moved = nextStatus(entry.status, "expire");
+      const moved = nextStatus(entry.status, 'expire');
       if (!moved) continue;
       entry.status = moved;
       // Expiry is a terminal state like any other, so it gets the same bounded
@@ -350,7 +350,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
   }
 
   function findEntry(id: unknown, sessionId: string): McpQueueEntry | null {
-    if (typeof id !== "string") return null;
+    if (typeof id !== 'string') return null;
     // Session scoping is also privacy: another session's request is reported as
     // unknown rather than as forbidden, so existence never leaks.
     return entries.find((entry) => entry.id === id && entry.sessionId === sessionId) ?? null;
@@ -364,13 +364,13 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const loaded = await modules();
     sweep(loaded.bounds, loaded.nextStatus);
 
-    if (typeof name !== "string") return toolResult({ code: "invalid-request", outcome: "refused" }, true);
+    if (typeof name !== 'string') return toolResult({ code: 'invalid-request', outcome: 'refused' }, true);
 
     const tool = loaded.tools.find((candidate) => candidate.name === name);
-    if (!tool) return toolResult({ code: "unknown-tool", outcome: "refused", tool: name }, true);
+    if (!tool) return toolResult({ code: 'unknown-tool', outcome: 'refused', tool: name }, true);
 
     if (args !== undefined && !isPlainRecord(args)) {
-      return toolResult({ code: "invalid-request", outcome: "refused", tool: name }, true);
+      return toolResult({ code: 'invalid-request', outcome: 'refused', tool: name }, true);
     }
 
     if (tool.command === null) return transportTool(sessionId, name, args ?? {}, loaded);
@@ -381,7 +381,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const commandJson = JSON.stringify(commandValue, null, 2);
 
     if (utf8Bytes(commandJson) > loaded.bounds.maxCommandBytes) {
-      return toolResult({ code: "command-too-large", outcome: "refused", tool: name }, true);
+      return toolResult({ code: 'command-too-large', outcome: 'refused', tool: name }, true);
     }
 
     // Parse with the browser's own parser before anything is parked, so an
@@ -390,7 +390,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const parsed = loaded.parseCommand(commandValue);
     if (parsed.command === null) {
       return toolResult(
-        { code: "invalid-command-json", errors: parsed.errors.slice(0, 3), outcome: "refused", tool: name },
+        { code: 'invalid-command-json', errors: parsed.errors.slice(0, 3), outcome: 'refused', tool: name },
         true,
       );
     }
@@ -404,13 +404,13 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
       // not reflect an unknown id: whether a particular editor command exists
       // is not an MCP discovery API.
       return toolResult(
-        { code: "invalid-command-json", outcome: "refused", tool: name },
+        { code: 'invalid-command-json', outcome: 'refused', tool: name },
         true,
       );
     }
 
     if (pendingCount() >= loaded.bounds.queueDepth) {
-      return toolResult({ code: "queue-full", outcome: "refused", tool: name }, true);
+      return toolResult({ code: 'queue-full', outcome: 'refused', tool: name }, true);
     }
 
     const receivedAt = now();
@@ -423,16 +423,16 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
       resultExpiresAt: null,
       resultText: null,
       sessionId,
-      status: "queued",
+      status: 'queued',
     };
     entries.push(entry);
 
     return toolResult(
       {
         expiresAt: entry.expiresAt,
-        outcome: "pending-human-review",
+        outcome: 'pending-human-review',
         requestId: entry.id,
-        review: "An operator must load and run this command in the GIMPshop Web tab. Nothing runs automatically.",
+        review: 'An operator must load and run this command in the GIMPshop Web tab. Nothing runs automatically.',
         status: entry.status,
         tool: name,
       },
@@ -447,24 +447,24 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     loaded: McpCompanionModulesV1,
   ): Record<string, unknown> {
     const entry = findEntry(args.requestId, sessionId);
-    if (!entry) return toolResult({ code: "unknown-request", outcome: "refused", tool: name }, true);
+    if (!entry) return toolResult({ code: 'unknown-request', outcome: 'refused', tool: name }, true);
 
     if (name === loaded.cancelToolName) {
-      const moved = loaded.nextStatus(entry.status, "cancel");
+      const moved = loaded.nextStatus(entry.status, 'cancel');
       if (!moved) {
         return toolResult(
-          { code: "request-not-cancellable", outcome: "refused", requestId: entry.id, status: entry.status },
+          { code: 'request-not-cancellable', outcome: 'refused', requestId: entry.id, status: entry.status },
           true,
         );
       }
       entry.status = moved;
       entry.resultExpiresAt = now() + loaded.bounds.resultTtlMs;
-      return toolResult({ outcome: "cancelled", requestId: entry.id, status: entry.status }, false);
+      return toolResult({ outcome: 'cancelled', requestId: entry.id, status: entry.status }, false);
     }
 
     return toolResult(
       {
-        outcome: "status",
+        outcome: 'status',
         requestId: entry.id,
         status: entry.status,
         ...(entry.resultText === null ? {} : { resultText: entry.resultText }),
@@ -481,9 +481,9 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const loaded = await modules();
 
     switch (method) {
-      case "ping":
+      case 'ping':
         return {};
-      case "tools/list":
+      case 'tools/list':
         return {
           tools: loaded.tools.map((tool) => ({
             annotations: tool.annotations,
@@ -492,19 +492,19 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
             name: tool.name,
           })),
         };
-      case "tools/call": {
+      case 'tools/call': {
         if (!isPlainRecord(params)) {
-          return { code: MCP_JSON_RPC_INVALID_PARAMS, message: "tools/call requires a params object." };
+          return { code: MCP_JSON_RPC_INVALID_PARAMS, message: 'tools/call requires a params object.' };
         }
         return await callTool(sessionId, params.name, params.arguments);
       }
       default:
-        return { code: MCP_JSON_RPC_METHOD_NOT_FOUND, message: "Unsupported method: " + method };
+        return { code: MCP_JSON_RPC_METHOD_NOT_FOUND, message: 'Unsupported method: ' + method };
     }
   }
 
   function isJsonRpcError(value: Record<string, unknown> | JsonRpcError): value is JsonRpcError {
-    return typeof (value as JsonRpcError).code === "number" && typeof (value as JsonRpcError).message === "string";
+    return typeof (value as JsonRpcError).code === 'number' && typeof (value as JsonRpcError).message === 'string';
   }
 
   async function handle(
@@ -518,23 +518,23 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
       return;
     }
 
-    const method = request.method ?? "";
+    const method = request.method ?? '';
 
-    if (method === "DELETE") {
+    if (method === 'DELETE') {
       const sessionId = request.headers[MCP_SESSION_ID_HEADER];
-      if (typeof sessionId === "string") sessions.delete(sessionId);
+      if (typeof sessionId === 'string') sessions.delete(sessionId);
       jsonResponse(response, 204, null);
       return;
     }
 
-    if (method !== "POST") {
+    if (method !== 'POST') {
       // No server-initiated stream: this endpoint answers JSON, never SSE.
-      jsonResponse(response, 405, { code: "method-not-allowed" }, { Allow: "POST, DELETE" });
+      jsonResponse(response, 405, { code: 'method-not-allowed' }, { Allow: 'POST, DELETE' });
       return;
     }
 
-    if (!/^application\/json(?:;|$)/i.test(String(request.headers["content-type"] ?? ""))) {
-      jsonResponse(response, 415, { code: "unsupported-media-type" });
+    if (!/^application\/json(?:;|$)/i.test(String(request.headers['content-type'] ?? ''))) {
+      jsonResponse(response, 415, { code: 'unsupported-media-type' });
       return;
     }
 
@@ -542,7 +542,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     try {
       raw = await readBody();
     } catch {
-      jsonResponse(response, 413, { code: "body-too-large" });
+      jsonResponse(response, 413, { code: 'body-too-large' });
       return;
     }
 
@@ -550,7 +550,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     try {
       body = JSON.parse(raw) as unknown;
     } catch {
-      jsonResponse(response, 400, rpcError(null, { code: MCP_JSON_RPC_PARSE_ERROR, message: "Malformed JSON." }));
+      jsonResponse(response, 400, rpcError(null, { code: MCP_JSON_RPC_PARSE_ERROR, message: 'Malformed JSON.' }));
       return;
     }
 
@@ -561,20 +561,20 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
         rpcError(null, {
           code: MCP_JSON_RPC_INVALID_REQUEST,
           message:
-            "JSON-RPC batching is not supported. This subset accepts one request per POST: " +
-            MCP_SUPPORTED_METHODS.join(", ") + ".",
+            'JSON-RPC batching is not supported. This subset accepts one request per POST: ' +
+            MCP_SUPPORTED_METHODS.join(', ') + '.',
         }),
       );
       return;
     }
 
-    if (!isPlainRecord(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
+    if (!isPlainRecord(body) || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
       jsonResponse(
         response,
         400,
         rpcError(isPlainRecord(body) ? body.id : null, {
           code: MCP_JSON_RPC_INVALID_REQUEST,
-          message: "Expected a JSON-RPC 2.0 request object.",
+          message: 'Expected a JSON-RPC 2.0 request object.',
         }),
       );
       return;
@@ -583,14 +583,14 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const loaded = await modules();
     sweep(loaded.bounds, loaded.nextStatus);
 
-    if (body.method === "initialize") {
+    if (body.method === 'initialize') {
       if (sessions.size >= loaded.bounds.maxSessions) {
         jsonResponse(
           response,
           503,
           rpcError(body.id, {
             code: MCP_JSON_RPC_SERVER_BUSY,
-            message: "This companion admits at most " + loaded.bounds.maxSessions.toString() + " MCP sessions.",
+            message: 'This companion admits at most ' + loaded.bounds.maxSessions.toString() + ' MCP sessions.',
           }),
         );
         return;
@@ -609,19 +609,19 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
           protocolVersion: loaded.protocolVersion,
           serverInfo: { name: loaded.serverName, version: loaded.serverVersion },
         }),
-        { "Mcp-Session-Id": session.id },
+        { 'Mcp-Session-Id': session.id },
       );
       return;
     }
 
     const suppliedSession = request.headers[MCP_SESSION_ID_HEADER];
-    if (typeof suppliedSession !== "string" || suppliedSession.length === 0) {
+    if (typeof suppliedSession !== 'string' || suppliedSession.length === 0) {
       jsonResponse(
         response,
         400,
         rpcError(body.id, {
           code: MCP_JSON_RPC_INVALID_REQUEST,
-          message: "Mcp-Session-Id is required after initialize.",
+          message: 'Mcp-Session-Id is required after initialize.',
         }),
       );
       return;
@@ -632,13 +632,13 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
       jsonResponse(
         response,
         404,
-        rpcError(body.id, { code: MCP_JSON_RPC_INVALID_REQUEST, message: "Unknown or expired session." }),
+        rpcError(body.id, { code: MCP_JSON_RPC_INVALID_REQUEST, message: 'Unknown or expired session.' }),
       );
       return;
     }
     session.lastSeenAt = now();
 
-    if (body.method === "notifications/initialized") {
+    if (body.method === 'notifications/initialized') {
       // Notification-only POST: streamable HTTP answers 202 with no body.
       jsonResponse(response, 202, null);
       return;
@@ -656,13 +656,13 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
 
   function inboxSnapshot(): McpInboxSnapshotWireV1 {
     const stamp = now();
-    const wire: McpInboxSnapshotWireV1["entries"][number][] = [];
+    const wire: McpInboxSnapshotWireV1['entries'][number][] = [];
 
     for (const entry of entries) {
-      if (entry.status === "queued" && stamp >= entry.expiresAt) continue;
-      if (entry.status !== "queued" && entry.status !== "delivered") continue;
+      if (entry.status === 'queued' && stamp >= entry.expiresAt) continue;
+      if (entry.status !== 'queued' && entry.status !== 'delivered') continue;
       if (stamp >= entry.expiresAt) continue;
-      if (entry.status === "queued") entry.status = "delivered";
+      if (entry.status === 'queued') entry.status = 'delivered';
       wire.push({
         command: entry.command,
         commandJson: entry.commandJson,
@@ -679,19 +679,19 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
     const loaded = await modules();
     const parsed = loaded.parseResultReport(value);
     if (parsed.code !== null || parsed.value === null) {
-      return { code: parsed.code ?? "invalid-request" };
+      return { code: parsed.code ?? 'invalid-request' };
     }
 
     const report = parsed.value;
     const entry = entries.find((candidate) => candidate.id === report.id) ?? null;
-    if (!entry) return { code: "unknown-request" };
+    if (!entry) return { code: 'unknown-request' };
 
-    const transition: McpInboxTransitionV1 = report.outcome === "completed" ? "complete" : "dismiss";
+    const transition: McpInboxTransitionV1 = report.outcome === 'completed' ? 'complete' : 'dismiss';
     const moved = loaded.nextStatus(entry.status, transition);
-    if (!moved) return { code: "invalid-request" };
+    if (!moved) return { code: 'invalid-request' };
 
     if (report.resultText !== undefined && utf8Bytes(report.resultText) > loaded.bounds.maxResultBytes) {
-      return { code: "result-too-large" };
+      return { code: 'result-too-large' };
     }
 
     entry.status = moved satisfies McpInboxStatusV1;
@@ -712,15 +712,15 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
 
 /** Extract only the two parsed payload shapes that carry an editor command id. */
 function editorCommandIdFromParsedCommand(value: unknown): string | null {
-  if (value === null || typeof value !== "object") return null;
+  if (value === null || typeof value !== 'object') return null;
   const command = value as {
     readonly command?: unknown;
     readonly request?: { readonly id?: unknown };
   };
   if (
-    (command.command !== "preview-editor-command" &&
-      command.command !== "run-editor-command") ||
-    typeof command.request?.id !== "string"
+    (command.command !== 'preview-editor-command' &&
+      command.command !== 'run-editor-command') ||
+    typeof command.request?.id !== 'string'
   ) {
     return null;
   }

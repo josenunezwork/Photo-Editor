@@ -1,13 +1,13 @@
-import * as ScrollArea from "@radix-ui/react-scroll-area";
-import * as Tabs from "@radix-ui/react-tabs";
-import { clsx } from "clsx";
+import * as ScrollArea from '@radix-ui/react-scroll-area';
+import * as Tabs from '@radix-ui/react-tabs';
+import { clsx } from 'clsx';
 import {
   History as HistoryIcon,
   Layers3,
   Palette,
   SlidersHorizontal,
   type LucideIcon,
-} from "lucide-react";
+} from 'lucide-react';
 import {
   Suspense,
   lazy,
@@ -18,18 +18,18 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
-} from "react";
+} from 'react';
 
-import type { Document } from "@/model/Document";
-import { useEditorStore } from "@/state/editorStore";
-import { useLibraryStore } from "@/state/libraryStore";
-import { historyMemoryUsageMeta } from "@/lib/historySummary";
-import { navigatorViewSummary } from "@/lib/navigator";
+import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { historyMemoryUsageMeta } from '@/lib/historySummary';
+import { navigatorViewSummary } from '@/lib/navigator';
 import {
   BUILT_IN_AUTOMATION_RECIPES,
   CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
   loadCustomAutomationRecipes,
-} from "@/lib/automation/recipe/recipes";
+} from '@/lib/automation/recipe/recipes';
 import {
   AUTOMATION_PANEL_COMMAND_EVENT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
@@ -51,17 +51,17 @@ import {
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
   type PanelDockBadgeMeta,
-} from "@/lib/panelDock";
-import { ColorPanel } from "@/ui/panels/ColorPanel";
-import { HistoryPanel } from "@/ui/panels/HistoryPanel";
-import { LayersPanel } from "@/ui/panels/LayersPanel";
-import { NavigatorPanel } from "@/ui/panels/NavigatorPanel";
-import { PropertiesPanel } from "@/ui/panels/PropertiesPanel";
-import { channelBadgeLabel } from "@/lib/channelsMeta";
-import { ChannelsPanel } from "@/ui/panels/ChannelsPanel";
-import { ScopesPanel } from "@/ui/panels/ScopesPanel";
-import { Panel, Tooltip } from "@/ui/primitives";
-import { panelHeaderBadgeClassName } from "@/ui/primitives/Panel";
+} from '@/lib/panelDock';
+import { ColorPanel } from '@/ui/panels/ColorPanel';
+import { HistoryPanel } from '@/ui/panels/HistoryPanel';
+import { LayersPanel } from '@/ui/panels/LayersPanel';
+import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
+import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { channelBadgeLabel } from '@/lib/channelsMeta';
+import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
+import { ScopesPanel } from '@/ui/panels/ScopesPanel';
+import { Panel, Tooltip } from '@/ui/primitives';
+import { panelHeaderBadgeClassName } from '@/ui/primitives/Panel';
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -69,7 +69,7 @@ import { panelHeaderBadgeClassName } from "@/ui/primitives/Panel";
 // chunk that is fetched only when the (default-collapsed) Automation panel is first
 // expanded. Mirrors the HostedAccessGate lazy() pattern used for @supabase.
 const AutomationPanel = lazy(() =>
-  import("@/ui/panels/AutomationPanel").then((module) => ({
+  import('@/ui/panels/AutomationPanel').then((module) => ({
     default: module.AutomationPanel,
   })),
 );
@@ -79,7 +79,7 @@ const AutomationPanel = lazy(() =>
 // same reason the AutomationPanel is: keep the library code out of the eager main
 // chunk and avoid a layout shift that could disturb the Playwright canary suite.
 const ProjectPanel = lazy(() =>
-  import("@/ui/panels/ProjectPanel").then((module) => ({
+  import('@/ui/panels/ProjectPanel').then((module) => ({
     default: module.ProjectPanel,
   })),
 );
@@ -178,9 +178,9 @@ export function PanelDock() {
       : 0,
   );
   const activeLayerKind = useEditorStore(
-    (state): PanelDockBadgeInput["activeLayerKind"] => {
+    (state): PanelDockBadgeInput['activeLayerKind'] => {
       const activeLayer = activeLayerOf(state.document);
-      return activeLayer?.text ? "text" : (activeLayer?.type ?? null);
+      return activeLayer?.text ? 'text' : (activeLayer?.type ?? null);
     },
   );
   const activeLayerName = useEditorStore(
@@ -331,13 +331,13 @@ export function PanelDock() {
       : PRO_PANEL_DOCK_KEYBOARD_STEP;
     let next: number | null = null;
 
-    if (event.key === "ArrowUp") {
+    if (event.key === 'ArrowUp') {
       next = proSplitPercent - step;
-    } else if (event.key === "ArrowDown") {
+    } else if (event.key === 'ArrowDown') {
       next = proSplitPercent + step;
-    } else if (event.key === "Home") {
+    } else if (event.key === 'Home') {
       next = PRO_PANEL_DOCK_MIN_SPLIT_PERCENT;
-    } else if (event.key === "End") {
+    } else if (event.key === 'End') {
       next = PRO_PANEL_DOCK_MAX_SPLIT_PERCENT;
     }
 
@@ -388,7 +388,7 @@ export function PanelDock() {
         return;
       }
 
-      if (detail.command === "focus") {
+      if (detail.command === 'focus') {
         // Since IMP30 the Agent Run goal lives in the dedicated Agent
         // workspace, which `dispatchAutomationPanelCommand("focus")` opens
         // before this event fires; the workspace's own opening-focus handoff
@@ -403,12 +403,12 @@ export function PanelDock() {
         return;
       }
 
-      if (detail.command === "show") {
+      if (detail.command === 'show') {
         setAutomationPanelCollapsed(false);
         return;
       }
 
-      if (detail.command === "hide") {
+      if (detail.command === 'hide') {
         setAutomationPanelCollapsed(true);
         return;
       }
@@ -427,7 +427,7 @@ export function PanelDock() {
       );
   }, []);
 
-  if (experienceMode === "essentials") {
+  if (experienceMode === 'essentials') {
     return (
       <EssentialsFocusDock
         activePanel={activeEssentialPanel}
@@ -448,7 +448,7 @@ export function PanelDock() {
         // A collapsed section stays collapsed and claims nothing: the floor is
         // the layer *list's* floor, so it only applies while Layers is open.
         gridTemplateRows: `minmax(${
-          collapsedPanels.layers ? "0px" : PRO_DOCK_STACK_MIN_TRACK
+          collapsedPanels.layers ? '0px' : PRO_DOCK_STACK_MIN_TRACK
         }, ${proSplitPercent}fr) 5px minmax(0, ${100 - proSplitPercent}fr)`,
       }}
     >
@@ -458,25 +458,25 @@ export function PanelDock() {
         name="stack"
       >
         <Panel
-          badge={panelDockBadgeMeta("layers", badgeInput)}
+          badge={panelDockBadgeMeta('layers', badgeInput)}
           collapsed={collapsedPanels.layers}
-          onToggle={togglePanelHeader("layers")}
+          onToggle={togglePanelHeader('layers')}
           title="Layers"
         >
           <LayersPanel />
         </Panel>
         <Panel
-          badge={panelDockBadgeMeta("history", badgeInput)}
+          badge={panelDockBadgeMeta('history', badgeInput)}
           collapsed={collapsedPanels.history}
-          onToggle={togglePanelHeader("history")}
+          onToggle={togglePanelHeader('history')}
           title="History"
         >
           <HistoryPanel />
         </Panel>
         <Panel
-          badge={panelDockBadgeMeta("color", badgeInput)}
+          badge={panelDockBadgeMeta('color', badgeInput)}
           collapsed={collapsedPanels.color}
-          onToggle={togglePanelHeader("color")}
+          onToggle={togglePanelHeader('color')}
           title="Color"
         >
           <ColorPanel />
@@ -524,9 +524,9 @@ export function PanelDock() {
         name="inspector"
       >
         <Panel
-          badge={panelDockBadgeMeta("properties", badgeInput)}
+          badge={panelDockBadgeMeta('properties', badgeInput)}
           collapsed={collapsedPanels.properties}
-          onToggle={togglePanelHeader("properties")}
+          onToggle={togglePanelHeader('properties')}
           title="Inspector"
         >
           <PropertiesPanel />
@@ -535,15 +535,15 @@ export function PanelDock() {
           badge={{
             ariaLabel:
               automationRecipeCount.toString() +
-              " available automation " +
-              (automationRecipeCount === 1 ? "recipe" : "recipes"),
+              ' available automation ' +
+              (automationRecipeCount === 1 ? 'recipe' : 'recipes'),
             label: automationRecipeCount.toString(),
-            tone: "active",
+            tone: 'active',
             tooltip:
               automationRecipeCount.toString() +
-              " automation " +
-              (automationRecipeCount === 1 ? "recipe" : "recipes") +
-              " for repeat design loops",
+              ' automation ' +
+              (automationRecipeCount === 1 ? 'recipe' : 'recipes') +
+              ' for repeat design loops',
           }}
           collapsed={automationCollapsed}
           onToggle={toggleAutomationPanel}
@@ -554,25 +554,25 @@ export function PanelDock() {
           </Suspense>
         </Panel>
         <Panel
-          badge={panelDockBadgeMeta("scopes", badgeInput)}
+          badge={panelDockBadgeMeta('scopes', badgeInput)}
           collapsed={collapsedPanels.scopes}
-          onToggle={togglePanelHeader("scopes")}
+          onToggle={togglePanelHeader('scopes')}
           title="Scopes"
         >
           <ScopesPanel />
         </Panel>
         <Panel
-          badge={panelDockBadgeMeta("navigator", badgeInput)}
+          badge={panelDockBadgeMeta('navigator', badgeInput)}
           collapsed={collapsedPanels.navigator}
-          onToggle={togglePanelHeader("navigator")}
+          onToggle={togglePanelHeader('navigator')}
           title="Navigator"
         >
           <NavigatorPanel />
         </Panel>
         <Panel
-          badge={panelDockBadgeMeta("channels", badgeInput)}
+          badge={panelDockBadgeMeta('channels', badgeInput)}
           collapsed={collapsedPanels.channels}
-          onToggle={togglePanelHeader("channels")}
+          onToggle={togglePanelHeader('channels')}
           title="Channels"
         >
           <ChannelsPanel />
@@ -581,18 +581,18 @@ export function PanelDock() {
           badge={{
             ariaLabel:
               projectCount === 1
-                ? "1 saved project"
-                : projectCount.toString() + " saved projects",
+                ? '1 saved project'
+                : projectCount.toString() + ' saved projects',
             label: projectCount.toString(),
-            tone: projectCount > 0 ? "active" : "muted",
+            tone: projectCount > 0 ? 'active' : 'muted',
             tooltip:
               (projectCount === 1
-                ? "1 saved project"
-                : projectCount.toString() + " saved projects") +
-              " — durable, named collections of documents",
+                ? '1 saved project'
+                : projectCount.toString() + ' saved projects') +
+              ' — durable, named collections of documents',
           }}
           collapsed={collapsedPanels.project}
-          onToggle={togglePanelHeader("project")}
+          onToggle={togglePanelHeader('project')}
           title="Project"
         >
           <Suspense fallback={<ProjectPanelPending />}>
@@ -613,7 +613,7 @@ function ProDockGroup({
   children: ReactNode;
   detail: string;
   label: string;
-  name: "stack" | "inspector";
+  name: 'stack' | 'inspector';
 }) {
   return (
     <section
@@ -774,16 +774,16 @@ function EssentialPanelTab({
   const label = essentialPanelDockPanelLabel(panel);
 
   return (
-    <Tooltip content={label + " · " + badge.tooltip} side="left">
+    <Tooltip content={label + ' · ' + badge.tooltip} side="left">
       <Tabs.Trigger
-        aria-label={label + " panel. " + badge.ariaLabel}
+        aria-label={label + ' panel. ' + badge.ariaLabel}
         className={clsx(
-          "focus-ring group relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded border border-transparent px-1 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro",
-          "hover:border-border hover:bg-hover hover:text-primary",
+          'focus-ring group relative flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded border border-transparent px-1 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro',
+          'hover:border-border hover:bg-hover hover:text-primary',
           // Tinted rather than the full `bg-accent-muted` the rest of the app
           // uses for an active chip: the count badge below is itself
           // `bg-accent-muted` when active, and the two must not merge.
-          "data-[state=active]:border-accent-muted data-[state=active]:bg-accent-surface-strong data-[state=active]:text-primary",
+          'data-[state=active]:border-accent-muted data-[state=active]:bg-accent-surface-strong data-[state=active]:text-primary',
         )}
         data-essential-panel-tab={panel}
         value={panel}
@@ -808,15 +808,15 @@ function EssentialPanelContent({
   active: boolean;
   panel: EssentialPanelDockPanelId;
 }) {
-  if (panel === "layers") {
+  if (panel === 'layers') {
     return <LayersPanel />;
   }
 
-  if (panel === "properties") {
+  if (panel === 'properties') {
     return <PropertiesPanel active={active} />;
   }
 
-  if (panel === "history") {
+  if (panel === 'history') {
     return <HistoryPanel />;
   }
 

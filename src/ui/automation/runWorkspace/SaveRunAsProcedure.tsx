@@ -1,33 +1,33 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { StoreApi, UseBoundStore } from "zustand";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { StoreApi, UseBoundStore } from 'zustand';
 
 import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
-} from "@/app/procedureSkillHandoff";
+} from '@/app/procedureSkillHandoff';
 import {
   AGENT_RUN_PROCEDURE_FILENAME,
   AGENT_RUN_PROCEDURE_RECORDER_REFUSAL_COPY,
   recordAgentRunProcedureV1,
   type AgentAcceptedMutationLedgerV1,
-} from "@/lib/automation/agent/agentRunProcedureRecorder";
+} from '@/lib/automation/agent/agentRunProcedureRecorder';
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
-} from "@/lib/clipboardText";
-import { downloadBlob } from "@/lib/export/encode";
+} from '@/lib/clipboardText';
+import { downloadBlob } from '@/lib/export/encode';
 import {
   parseProcedureSkillIdV1,
   type ProcedureSkillVersionV1,
-} from "@/lib/automation/project/memory";
+} from '@/lib/automation/project/memory';
 import {
   defaultProcedureSkillParameterAssignmentsV1,
   suggestProcedureSkillParameterSlotsV1,
-} from "@/lib/automation/project/memory/procedureSkillInstantiation";
+} from '@/lib/automation/project/memory/procedureSkillInstantiation';
 import {
   useAutomationMemoryStore,
   type AutomationMemoryState,
-} from "@/state/automationMemoryStore";
+} from '@/state/automationMemoryStore';
 
 /**
  * Terminal-row control for reusing one exact, proven run.
@@ -68,20 +68,20 @@ export function SaveRunAsProcedure({
   const saveBusyRef = useRef(false);
   const reviewBusyRef = useRef(false);
   const mountedRef = useRef(true);
-  const skillNameRef = useRef("");
+  const skillNameRef = useRef('');
   const recording = useMemo(
     () => recordAgentRunProcedureV1(ledger, { mutationsUsed }),
     [ledger, mutationsUsed],
   );
   const recordingKey =
-    recording.status === "recorded"
+    recording.status === 'recorded'
       ? recording.canonicalJson
       : `refused:${recording.reason}`;
   const recordingKeyRef = useRef(recordingKey);
-  const [skillName, setSkillName] = useState("");
+  const [skillName, setSkillName] = useState('');
   const parameterCount = useMemo(
     () =>
-      recording.status === "recorded"
+      recording.status === 'recorded'
         ? suggestProcedureSkillParameterSlotsV1(recording.document).length
         : 0,
     [recording],
@@ -101,11 +101,11 @@ export function SaveRunAsProcedure({
     setSavedSkill(null);
     setNameError(null);
     setFeedback(null);
-    skillNameRef.current = "";
-    setSkillName("");
+    skillNameRef.current = '';
+    setSkillName('');
   }, [recordingKey, recording]);
   useEffect(() => {
-    if (visible && allowLocalSkillSave && recording.status === "recorded")
+    if (visible && allowLocalSkillSave && recording.status === 'recorded')
       void hydrate();
   }, [allowLocalSkillSave, hydrate, recording.status, visible]);
 
@@ -114,19 +114,19 @@ export function SaveRunAsProcedure({
   const normalizedSkillId = parseProcedureSkillIdV1(skillName.trim());
 
   const copyProcedure = async () => {
-    if (recording.status !== "recorded" || copyBusy) return;
+    if (recording.status !== 'recorded' || copyBusy) return;
     setCopyBusy(true);
     setFeedback(null);
     try {
       await copyTextToClipboard(recording.canonicalJson);
       setFeedback(
-        "Procedure JSON copied locally. Nothing was imported or run.",
+        'Procedure JSON copied locally. Nothing was imported or run.',
       );
     } catch (error) {
       setFeedback(
         clipboardErrorMessage(
           error,
-          "Could not copy the procedure JSON. You can download it instead.",
+          'Could not copy the procedure JSON. You can download it instead.',
         ),
       );
     } finally {
@@ -134,22 +134,22 @@ export function SaveRunAsProcedure({
     }
   };
   const downloadProcedure = () => {
-    if (recording.status !== "recorded") return;
+    if (recording.status !== 'recorded') return;
     try {
       downloadBlob(
-        new Blob([recording.canonicalJson], { type: "application/json" }),
+        new Blob([recording.canonicalJson], { type: 'application/json' }),
         AGENT_RUN_PROCEDURE_FILENAME,
       );
       setFeedback(
-        "Procedure download requested. Confirm it saved; nothing was imported or run.",
+        'Procedure download requested. Confirm it saved; nothing was imported or run.',
       );
     } catch {
-      setFeedback("Could not download the procedure JSON.");
+      setFeedback('Could not download the procedure JSON.');
     }
   };
   const saveLocalSkill = async () => {
     if (
-      recording.status !== "recorded" ||
+      recording.status !== 'recorded' ||
       !allowLocalSkillSave ||
       saveBusyRef.current
     )
@@ -157,7 +157,7 @@ export function SaveRunAsProcedure({
     const skillId = parseProcedureSkillIdV1(skillName.trim());
     if (!skillId) {
       setNameError(
-        "Use lowercase letters, numbers, and hyphens. Identity-like prefixes such as run-, layer-, or user- are reserved.",
+        'Use lowercase letters, numbers, and hyphens. Identity-like prefixes such as run-, layer-, or user- are reserved.',
       );
       return;
     }
@@ -180,37 +180,37 @@ export function SaveRunAsProcedure({
         parseProcedureSkillIdV1(skillNameRef.current.trim()) !== operationSkillId
       )
         return;
-      if (result.status === "created") {
+      if (result.status === 'created') {
         setSavedSkill(result.skill);
         skillNameRef.current = result.skill.skillId;
         setSkillName(result.skill.skillId);
         setFeedback(
           `Saved “${result.skill.skillId}” version ${result.skill.version} locally. Nothing was bound, previewed, or run.`,
         );
-      } else if (result.status === "existing") {
+      } else if (result.status === 'existing') {
         setSavedSkill(result.skill);
         skillNameRef.current = result.skill.skillId;
         setSkillName(result.skill.skillId);
         setFeedback(
           `This exact edit is already saved as “${result.skill.skillId}” version ${result.skill.version}.`,
         );
-      } else if (result.status === "quota-exceeded") {
+      } else if (result.status === 'quota-exceeded') {
         setFeedback(
-          "The local skill library is full. No version was overwritten; Copy and Download remain available.",
+          'The local skill library is full. No version was overwritten; Copy and Download remain available.',
         );
-      } else if (result.status === "conflict") {
+      } else if (result.status === 'conflict') {
         setFeedback(
-          "A corrupt local version blocks saving. Existing data was not overwritten.",
+          'A corrupt local version blocks saving. Existing data was not overwritten.',
         );
       } else {
         setFeedback(
-          "The skill could not be saved locally. No review authority was retained.",
+          'The skill could not be saved locally. No review authority was retained.',
         );
       }
     } catch {
       if (mountedRef.current && recordingKeyRef.current === operationKey)
         setFeedback(
-          "Local skill storage is unavailable. Nothing was saved; Copy and Download remain available.",
+          'Local skill storage is unavailable. Nothing was saved; Copy and Download remain available.',
         );
     } finally {
       if (mountedRef.current && recordingKeyRef.current === operationKey) {
@@ -239,7 +239,7 @@ export function SaveRunAsProcedure({
     if (!handoffId || !dispatchProcedureSkillHandoffV1(handoffId)) {
       reviewBusyRef.current = false;
       setFeedback(
-        "The saved skill could not reach Reviewed Procedure. It remains in the local Skill Library and nothing was loaded or run.",
+        'The saved skill could not reach Reviewed Procedure. It remains in the local Skill Library and nothing was loaded or run.',
       );
       return;
     }
@@ -260,14 +260,14 @@ export function SaveRunAsProcedure({
       >
         Reuse This Run
       </h3>
-      {recording.status === "recorded" ? (
+      {recording.status === 'recorded' ? (
         <>
           <p className="mt-2 text-[12px] text-secondary">
-            This run’s {recording.stepCount} accepted layer{" "}
-            {recording.stepCount === 1 ? "edit" : "edits"} can become one
-            source-only Procedure V3 document with {recording.roleCount}{" "}
-            symbolic layer {recording.roleCount === 1 ? "role" : "roles"} and{" "}
-            {parameterCount} adjustable {parameterCount === 1 ? "value" : "values"}.
+            This run’s {recording.stepCount} accepted layer{' '}
+            {recording.stepCount === 1 ? 'edit' : 'edits'} can become one
+            source-only Procedure V3 document with {recording.roleCount}{' '}
+            symbolic layer {recording.roleCount === 1 ? 'role' : 'roles'} and{' '}
+            {parameterCount} adjustable {parameterCount === 1 ? 'value' : 'values'}.
             No layer identity, goal text, pixels, or run authority is included.
           </p>
           {allowLocalSkillSave ? (
@@ -290,9 +290,9 @@ export function SaveRunAsProcedure({
               </label>
               <div className="mt-1 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <input
-                  aria-describedby={`agent-run-local-skill-name-help${nameError ? " agent-run-local-skill-name-error" : ""}`}
-                  aria-errormessage={nameError ? "agent-run-local-skill-name-error" : undefined}
-                  aria-invalid={nameError ? "true" : undefined}
+                  aria-describedby={`agent-run-local-skill-name-help${nameError ? ' agent-run-local-skill-name-error' : ''}`}
+                  aria-errormessage={nameError ? 'agent-run-local-skill-name-error' : undefined}
+                  aria-invalid={nameError ? 'true' : undefined}
                   className="focus-ring min-h-11 min-w-0 rounded border border-control-border bg-input px-2 text-[12px] text-primary"
                   disabled={saveBusy}
                   id="agent-run-local-skill-name"
@@ -307,7 +307,7 @@ export function SaveRunAsProcedure({
                   onBlur={() => {
                     if (skillName.trim() && !normalizedSkillId)
                       setNameError(
-                        "Use lowercase letters, numbers, and hyphens. Identity-like prefixes such as run-, layer-, or user- are reserved.",
+                        'Use lowercase letters, numbers, and hyphens. Identity-like prefixes such as run-, layer-, or user- are reserved.',
                       );
                   }}
                   placeholder="portrait-polish"
@@ -320,7 +320,7 @@ export function SaveRunAsProcedure({
                   onClick={() => void saveLocalSkill()}
                   type="button"
                 >
-                  {saveBusy ? "Saving Locally…" : "Save to Skill Library"}
+                  {saveBusy ? 'Saving Locally…' : 'Save to Skill Library'}
                 </button>
               </div>
               <p
@@ -399,8 +399,8 @@ export function SaveRunAsProcedure({
                 type="button"
               >
                 {copyBusy
-                  ? "Copying Procedure JSON…"
-                  : "Copy Procedure JSON"}
+                  ? 'Copying Procedure JSON…'
+                  : 'Copy Procedure JSON'}
               </button>
             </div>
           </div>

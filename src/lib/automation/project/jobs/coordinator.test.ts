@@ -1,25 +1,25 @@
-import { IDBFactory } from "fake-indexeddb";
-import { describe, expect, it, vi } from "vitest";
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationRecipe } from "../../recipe/recipes";
-import type { AutomationRuntime } from "../../recipe/runtime";
-import type { LibraryProject } from "@/lib/library/types";
+import type { AutomationRecipe } from '../../recipe/recipes';
+import type { AutomationRuntime } from '../../recipe/runtime';
+import type { LibraryProject } from '@/lib/library/types';
 import {
   AUTOMATION_JOB_ITEMS_STORE,
   AUTOMATION_JOBS_DB_VERSION,
   AutomationJobsDatabase,
-} from "./database";
-import { buildProjectBatchSubmission } from "./projectBatchPlan";
+} from './database';
+import { buildProjectBatchSubmission } from './projectBatchPlan';
 import {
   AutomationJobCoordinator,
   projectBatchCancellationReportSummary,
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
-} from "./coordinator";
+} from './coordinator';
 import {
   hasAutomationJobAttentionCondition,
   type AutomationJobPlan,
-} from "./types";
+} from './types';
 
 const TEST_MUTATION_AUTHORITY = Object.freeze({
   assertActive: () => undefined,
@@ -27,30 +27,30 @@ const TEST_MUTATION_AUTHORITY = Object.freeze({
 });
 
 const recipe: AutomationRecipe = {
-  id: "batch-look",
-  name: "Batch Look",
-  description: "Apply look.",
-  loop: "product-cleanup",
-  tags: ["test"],
-  steps: [{ type: "apply-look-preset", presetId: "clarity-pop" }],
+  id: 'batch-look',
+  name: 'Batch Look',
+  description: 'Apply look.',
+  loop: 'product-cleanup',
+  tags: ['test'],
+  steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
 };
 
-function project(id = "project-1", updatedAt = 10): LibraryProject {
+function project(id = 'project-1', updatedAt = 10): LibraryProject {
   return {
     id,
-    name: "Campaign",
+    name: 'Campaign',
     createdAt: 1,
     updatedAt,
     documents: [
       {
         id: `${id}-doc`,
-        title: "asset.png",
+        title: 'asset.png',
         width: 1,
         height: 1,
         layerCount: 1,
         thumbnail: null,
         addedAt: 1,
-        source: { kind: "snapshot", tileDocumentId: "private-tile-id" },
+        source: { kind: 'snapshot', tileDocumentId: 'private-tile-id' },
       },
     ],
   };
@@ -66,12 +66,12 @@ function runtime(calls: string[]): AutomationRuntime {
         calls.push(`open:${file.name}`);
         return callback({
           assertActive: () => undefined,
-          documentId: "temporary",
-          leaseId: "lease",
+          documentId: 'temporary',
+          leaseId: 'lease',
           mutationAuthority: TEST_MUTATION_AUTHORITY,
-          sourceDocumentId: "source",
-          sourceTabId: "source-tab",
-          tabId: "temporary",
+          sourceDocumentId: 'source',
+          sourceTabId: 'source-tab',
+          tabId: 'temporary',
         });
       },
     },
@@ -81,7 +81,7 @@ function runtime(calls: string[]): AutomationRuntime {
       applyLookPreset: (id) => calls.push(`look:${id}`),
       applyCapturedLookPreset: (preset) => calls.push(`look:${preset.id}`),
       applyTextStylePreset: () => undefined,
-      getDocumentName: () => "asset.png",
+      getDocumentName: () => 'asset.png',
       hasDocument: () => true,
       setBackgroundColor: () => undefined,
       setForegroundColor: () => undefined,
@@ -111,25 +111,25 @@ function adaptivePlan(): AutomationJobPlan {
 
 /** A deliberately single-target-shaped runner receipt: V3 invokes this seam once per ledger item. */
 function completedTarget(
-  documents: readonly LibraryProject["documents"][number][],
+  documents: readonly LibraryProject['documents'][number][],
   exportName?: string,
 ) {
   const document = documents[0];
   if (!document || documents.length !== 1)
     throw new Error(
-      "V3 coordinator must invoke the batch seam for exactly one target.",
+      'V3 coordinator must invoke the batch seam for exactly one target.',
     );
-  const file = new File(["bytes"], document.title, { type: "image/png" });
+  const file = new File(['bytes'], document.title, { type: 'image/png' });
   const steps = exportName
     ? [
         {
           index: 0,
-          label: "Export",
-          status: "ran" as const,
-          type: "export" as const,
+          label: 'Export',
+          status: 'ran' as const,
+          type: 'export' as const,
           artifact: {
             fileName: exportName,
-            format: "png" as const,
+            format: 'png' as const,
             quality: 1,
             scale: 1,
           },
@@ -152,16 +152,16 @@ function completedTarget(
             exportFiles: exportName ? [exportName] : [],
             notes: [],
             parameters: {},
-            recipeId: "batch-look",
-            recipeName: "Batch Look",
+            recipeId: 'batch-look',
+            recipeName: 'Batch Look',
             steps,
           },
         },
       ],
       notes: [],
       processedFileCount: 1,
-      recipeId: "batch-look",
-      recipeName: "Batch Look",
+      recipeId: 'batch-look',
+      recipeName: 'Batch Look',
     },
   };
 }
@@ -182,7 +182,7 @@ async function submit(
       current,
     ),
   );
-  expect(result.status).toBe("created");
+  expect(result.status).toBe('created');
 }
 
 async function putRawJobItem(
@@ -194,20 +194,20 @@ async function putRawJobItem(
     const request = factory.open(databaseName, AUTOMATION_JOBS_DB_VERSION);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () =>
-      reject(request.error ?? new Error("raw jobs database open failed"));
+      reject(request.error ?? new Error('raw jobs database open failed'));
   });
   await new Promise<void>((resolve, reject) => {
-    const tx = database.transaction(AUTOMATION_JOB_ITEMS_STORE, "readwrite");
+    const tx = database.transaction(AUTOMATION_JOB_ITEMS_STORE, 'readwrite');
     tx.objectStore(AUTOMATION_JOB_ITEMS_STORE).put(value);
     tx.oncomplete = () => resolve();
     tx.onerror = () =>
-      reject(tx.error ?? new Error("raw job item write failed"));
+      reject(tx.error ?? new Error('raw job item write failed'));
   });
   database.close();
 }
 
-describe("AutomationJobCoordinator", () => {
-  it("keeps queued adaptive records visible and unclaimed in the default reader release", async () => {
+describe('AutomationJobCoordinator', () => {
+  it('keeps queued adaptive records visible and unclaimed in the default reader release', async () => {
     const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-reader-${Math.random()}`, indexedDb: new IDBFactory() });
     await database.submit({ id: 'adaptive-reader', dedupeKey: 'adaptive-reader', plan: adaptivePlan() });
     const result = await new AutomationJobCoordinator({
@@ -217,7 +217,7 @@ describe("AutomationJobCoordinator", () => {
     expect((await database.load('adaptive-reader')).job?.status).toBe('queued');
   });
 
-  it("does not claim unsupported adaptive records even when a future capability flag is requested", async () => {
+  it('does not claim unsupported adaptive records even when a future capability flag is requested', async () => {
     const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-unsupported-${Math.random()}`, indexedDb: new IDBFactory() });
     const supported = adaptivePlan();
     const unsupported: AutomationJobPlan = {
@@ -235,7 +235,7 @@ describe("AutomationJobCoordinator", () => {
     expect((await database.load('adaptive-unsupported')).job?.status).toBe('queued');
   });
 
-  it("leaves adaptive records queued while claiming an eligible legacy job", async () => {
+  it('leaves adaptive records queued while claiming an eligible legacy job', async () => {
     const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-legacy-${Math.random()}`, indexedDb: new IDBFactory() });
     await database.submit({ id: 'adaptive-first', dedupeKey: 'adaptive-first', plan: adaptivePlan() });
     const current = project();
@@ -250,22 +250,22 @@ describe("AutomationJobCoordinator", () => {
     expect((await database.list()).jobs.some((job) => job.id !== 'adaptive-first' && job.status === 'succeeded')).toBe(true);
   });
 
-  it("recovers then garbage-collects inside runNext before listing candidates, without repeated cleanup in a pump loop", async () => {
+  it('recovers then garbage-collects inside runNext before listing candidates, without repeated cleanup in a pump loop', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-gc-${Math.random()}`,
       indexedDb: new IDBFactory(),
     });
     const order: string[] = [];
     const recover = vi
-      .spyOn(database, "recoverStaleRunning")
+      .spyOn(database, 'recoverStaleRunning')
       .mockImplementation(async () => {
-        order.push("recover");
+        order.push('recover');
         return { recovered: 0, corruptCount: 0 };
       });
     const collect = vi
-      .spyOn(database, "garbageCollect")
+      .spyOn(database, 'garbageCollect')
       .mockImplementation(async () => {
-        order.push("gc");
+        order.push('gc');
         return {
           deletedJobs: 0,
           deletedEvents: 0,
@@ -273,27 +273,27 @@ describe("AutomationJobCoordinator", () => {
           corruptCount: 0,
         };
       });
-    const list = vi.spyOn(database, "list").mockImplementation(async () => {
-      order.push("list");
+    const list = vi.spyOn(database, 'list').mockImplementation(async () => {
+      order.push('list');
       return { jobs: [], corruptCount: 0 };
     });
     const coordinator = new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => null,
       getRuntime: () => runtime([]),
     });
 
-    await expect(coordinator.runNext()).resolves.toEqual({ status: "idle" });
-    await expect(coordinator.runNext()).resolves.toEqual({ status: "idle" });
+    await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
+    await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
 
-    expect(order.slice(0, 3)).toEqual(["recover", "gc", "list"]);
+    expect(order.slice(0, 3)).toEqual(['recover', 'gc', 'list']);
     expect(recover).toHaveBeenCalledTimes(2);
     expect(collect).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(2);
   });
 
-  it("degrades a corrupt stale cancellation receipt without wedging unrelated queued project work", async () => {
+  it('degrades a corrupt stale cancellation receipt without wedging unrelated queued project work', async () => {
     let clock = 0;
     const factory = new IDBFactory();
     const databaseName = `coord-corrupt-stale-cancel-${Math.random()}`;
@@ -302,31 +302,31 @@ describe("AutomationJobCoordinator", () => {
       indexedDb: factory,
       now: () => clock,
     });
-    const corruptProject = project("corrupt-project");
-    const validProject = project("valid-project");
+    const corruptProject = project('corrupt-project');
+    const validProject = project('valid-project');
     await submit(database, corruptProject);
     await submit(database, validProject);
     const corruptJob = (await database.list()).jobs.find(
       (job) =>
-        job.plan.target.kind === "project" &&
+        job.plan.target.kind === 'project' &&
         job.plan.target.projectId === corruptProject.id,
     );
-    if (!corruptJob) throw new Error("expected corrupt project job");
-    const claim = await database.claim(corruptJob.id, "stale-tab", 10);
-    if (claim.status !== "claimed")
-      throw new Error("expected corrupt project claim");
-    await database.requestControl(corruptJob.id, "cancel", "operator");
+    if (!corruptJob) throw new Error('expected corrupt project job');
+    const claim = await database.claim(corruptJob.id, 'stale-tab', 10);
+    if (claim.status !== 'claimed')
+      throw new Error('expected corrupt project claim');
+    await database.requestControl(corruptJob.id, 'cancel', 'operator');
     const item = (await database.listItems(corruptJob.id)).items[0]!;
     await putRawJobItem(factory, databaseName, {
       ...item,
-      attachmentId: "mismatched-attachment",
+      attachmentId: 'mismatched-attachment',
     });
     clock = 11;
 
     const invoked: string[] = [];
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "healthy-tab",
+      ownerId: 'healthy-tab',
       now: () => clock,
       getProject: async (projectId) =>
         projectId === validProject.id ? validProject : null,
@@ -336,43 +336,43 @@ describe("AutomationJobCoordinator", () => {
         return completedTarget(documents);
       },
     }).runNext();
-    expect(result).toMatchObject({ status: "ran" });
+    expect(result).toMatchObject({ status: 'ran' });
     expect(invoked).toEqual([validProject.documents[0]!.id]);
 
     const recovered = (await database.load(corruptJob.id)).job;
     expect(recovered).toMatchObject({
-      status: "cancelled",
-      batchSummary: { activeOrdinal: null, resumeSafety: "uncertain" },
+      status: 'cancelled',
+      batchSummary: { activeOrdinal: null, resumeSafety: 'uncertain' },
     });
     const degradedReport = recovered?.artifacts.find(
       (artifact) => artifact.id === `report:${corruptJob.id}`,
     );
     expect(degradedReport).toMatchObject({
-      kind: "report",
-      name: "Project Batch Cancellation Report",
+      kind: 'report',
+      name: 'Project Batch Cancellation Report',
       summary: expect.stringContaining(
-        "counts are unavailable because the checkpoint ledger is corrupt.",
+        'counts are unavailable because the checkpoint ledger is corrupt.',
       ),
     });
     expect(
-      degradedReport?.kind === "report" ? degradedReport.metrics : undefined,
+      degradedReport?.kind === 'report' ? degradedReport.metrics : undefined,
     ).toBeUndefined();
-    if (!recovered) throw new Error("expected degraded recovered record");
+    if (!recovered) throw new Error('expected degraded recovered record');
     expect(hasAutomationJobAttentionCondition(recovered)).toBe(true);
     expect((await database.listItems(corruptJob.id)).corruptCount).toBe(0);
     expect((await database.listItems(corruptJob.id)).items[0]).toMatchObject({
-      attachmentId: "mismatched-attachment",
+      attachmentId: 'mismatched-attachment',
     });
     expect(
       (await database.list()).jobs.find(
         (job) =>
-          job.plan.target.kind === "project" &&
+          job.plan.target.kind === 'project' &&
           job.plan.target.projectId === validProject.id,
       )?.status,
-    ).toBe("succeeded");
+    ).toBe('succeeded');
   });
 
-  it("renews durably after a synchronous step exceeds the original lease without duplicating the target", async () => {
+  it('renews durably after a synchronous step exceeds the original lease without duplicating the target', async () => {
     let clock = 0;
     const database = new AutomationJobsDatabase({
       databaseName: `coord-expiry-equality-${Math.random()}`,
@@ -384,7 +384,7 @@ describe("AutomationJobCoordinator", () => {
     let downloads = 0;
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       now: () => clock,
@@ -394,7 +394,7 @@ describe("AutomationJobCoordinator", () => {
         _runtime,
         _variables,
         _deps,
-        guard,
+        _guard,
       ) => {
         // A long synchronous GPU/image operation prevents the heartbeat from
         // running. Its next cooperative checkpoint must renew against the
@@ -403,22 +403,22 @@ describe("AutomationJobCoordinator", () => {
         // The coordinator performs the boundary checkpoint after this runner
         // returns, so a third-party runner does not need to infer lease time.
         downloads += 1;
-        return completedTarget(_documents, "renewed.png");
+        return completedTarget(_documents, 'renewed.png');
       },
     }).runNext();
-    expect(result).toMatchObject({ status: "ran" });
+    expect(result).toMatchObject({ status: 'ran' });
     expect(downloads).toBe(1);
     const record = (await database.list()).jobs[0];
     expect(record).toMatchObject({
-      status: "succeeded",
-      batchSummary: { completed: 1, resumeSafety: "safe" },
+      status: 'succeeded',
+      batchSummary: { completed: 1, resumeSafety: 'safe' },
     });
     expect((await database.listItems(record!.id)).items).toMatchObject([
-      { status: "succeeded" },
+      { status: 'succeeded' },
     ]);
   });
 
-  it("awaits a near-expiry checkpoint renewal before allowing subsequent work", async () => {
+  it('awaits a near-expiry checkpoint renewal before allowing subsequent work', async () => {
     let clock = 0;
     const database = new AutomationJobsDatabase({
       databaseName: `coord-near-expiry-${Math.random()}`,
@@ -430,7 +430,7 @@ describe("AutomationJobCoordinator", () => {
     let checkpointed = false;
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       now: () => clock,
@@ -452,12 +452,12 @@ describe("AutomationJobCoordinator", () => {
         return completedTarget(_documents);
       },
     }).runNext();
-    expect(result).toMatchObject({ status: "ran" });
+    expect(result).toMatchObject({ status: 'ran' });
     expect(checkpointed).toBe(true);
-    expect((await database.list()).jobs[0]?.status).toBe("succeeded");
+    expect((await database.list()).jobs[0]?.status).toBe('succeeded');
   });
 
-  it("shares an in-flight renewal between a checkpoint and heartbeat", async () => {
+  it('shares an in-flight renewal between a checkpoint and heartbeat', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-shared-renewal-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -471,14 +471,14 @@ describe("AutomationJobCoordinator", () => {
     const heldRenewal = new Promise<void>((resolve) => {
       releaseRenewal = resolve;
     });
-    vi.spyOn(database, "renewLease").mockImplementation(async (...args) => {
+    vi.spyOn(database, 'renewLease').mockImplementation(async (...args) => {
       renewalCalls += 1;
       if (holdRenewal) await heldRenewal;
       return originalRenew(...args);
     });
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       heartbeatMs: 1,
@@ -495,53 +495,53 @@ describe("AutomationJobCoordinator", () => {
         const checkpoint = guard?.checkpoint?.();
         await new Promise<void>((resolve) => setTimeout(resolve, 8));
         expect(renewalCalls).toBe(renewalsBeforeCheckpoint + 1);
-        if (!releaseRenewal) throw new Error("Renewal was not started.");
+        if (!releaseRenewal) throw new Error('Renewal was not started.');
         holdRenewal = false;
         releaseRenewal();
         await checkpoint;
         return completedTarget(_documents);
       },
     }).runNext();
-    expect(result).toMatchObject({ status: "ran" });
+    expect(result).toMatchObject({ status: 'ran' });
     expect(renewalCalls).toBeGreaterThanOrEqual(1);
   });
 
-  it("leaves queued generic jobs untouched", async () => {
+  it('leaves queued generic jobs untouched', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-generic-${Math.random()}`,
       indexedDb: new IDBFactory(),
     });
     const generic: AutomationJobPlan = {
       schemaVersion: 1,
-      kind: "generic-v1",
-      recipeId: "generic",
-      recipeVersion: "1",
+      kind: 'generic-v1',
+      recipeId: 'generic',
+      recipeVersion: '1',
       recipeSnapshot: {
-        id: "generic",
-        name: "Generic",
-        description: "Generic test.",
-        loop: "proofing-handoff",
-        tags: ["test"],
-        steps: [{ type: "operator-note", note: "No-op." }],
+        id: 'generic',
+        name: 'Generic',
+        description: 'Generic test.',
+        loop: 'proofing-handoff',
+        tags: ['test'],
+        steps: [{ type: 'operator-note', note: 'No-op.' }],
       },
-      target: { kind: "attachments" },
+      target: { kind: 'attachments' },
       parameters: {},
       attachments: [],
-      steps: [{ id: "note", label: "Note", sideEffect: "none" }],
+      steps: [{ id: 'note', label: 'Note', sideEffect: 'none' }],
     };
-    await database.submit({ dedupeKey: "generic-invocation", plan: generic });
+    await database.submit({ dedupeKey: 'generic-invocation', plan: generic });
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => null,
         getRuntime: () => runtime([]),
       }).runNext(),
-    ).resolves.toEqual({ status: "idle" });
-    expect((await database.list()).jobs[0]?.status).toBe("queued");
+    ).resolves.toEqual({ status: 'idle' });
+    expect((await database.list()).jobs[0]?.status).toBe('queued');
   });
 
-  it("dedupes only the same invocation key, allowing intentional repeated runs", async () => {
+  it('dedupes only the same invocation key, allowing intentional repeated runs', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-repeat-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -557,36 +557,36 @@ describe("AutomationJobCoordinator", () => {
       (
         await database.submit(
           buildProjectBatchSubmission(
-            { ...request, dedupeKey: "invocation-a" },
+            { ...request, dedupeKey: 'invocation-a' },
             current,
           ),
         )
       ).status,
-    ).toBe("created");
+    ).toBe('created');
     expect(
       (
         await database.submit(
           buildProjectBatchSubmission(
-            { ...request, dedupeKey: "invocation-a" },
+            { ...request, dedupeKey: 'invocation-a' },
             current,
           ),
         )
       ).status,
-    ).toBe("deduped");
+    ).toBe('deduped');
     expect(
       (
         await database.submit(
           buildProjectBatchSubmission(
-            { ...request, dedupeKey: "invocation-b" },
+            { ...request, dedupeKey: 'invocation-b' },
             current,
           ),
         )
       ).status,
-    ).toBe("created");
+    ).toBe('created');
     expect((await database.list()).jobs).toHaveLength(2);
   });
 
-  it("runs a reviewed project batch and records metadata-only report milestones", async () => {
+  it('runs a reviewed project batch and records metadata-only report milestones', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -596,37 +596,37 @@ describe("AutomationJobCoordinator", () => {
     const calls: string[] = [];
     const coordinator = new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime(calls),
       materialization: {
         loadSnapshotFile: async (ref) =>
-          new File(["bytes"], ref.title, { type: "image/png" }),
+          new File(['bytes'], ref.title, { type: 'image/png' }),
       },
     });
     await expect(coordinator.runNext()).resolves.toMatchObject({
-      status: "ran",
+      status: 'ran',
     });
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("succeeded");
+    expect(job?.status).toBe('succeeded');
     expect(job?.steps.map((step) => step.status)).toEqual([
-      "succeeded",
-      "succeeded",
-      "succeeded",
+      'succeeded',
+      'succeeded',
+      'succeeded',
     ]);
     expect(
-      job?.artifacts.find((artifact) => artifact.kind === "report"),
+      job?.artifacts.find((artifact) => artifact.kind === 'report'),
     ).toMatchObject({
-      kind: "report",
+      kind: 'report',
       summary: expect.stringMatching(
         /Project: Campaign \(project-1\)[\s\S]*Processed: 1; skipped: 0; browser download requests initiated: 0\.[\s\S]*not retained/,
       ),
     });
-    expect(JSON.stringify(job)).not.toContain("private-tile-id");
-    expect(calls).toEqual(["open:asset.png", "look:clarity-pop"]);
+    expect(JSON.stringify(job)).not.toContain('private-tile-id');
+    expect(calls).toEqual(['open:asset.png', 'look:clarity-pop']);
   });
 
-  it("renews after a stalled canary materialization before strict phase and target-boundary writes", async () => {
+  it('renews after a stalled canary materialization before strict phase and target-boundary writes', async () => {
     let clock = 0;
     const database = new AutomationJobsDatabase({
       databaseName: `coord-canary-stall-${Math.random()}`,
@@ -637,7 +637,7 @@ describe("AutomationJobCoordinator", () => {
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "canary-stall",
+          dedupeKey: 'canary-stall',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -651,14 +651,14 @@ describe("AutomationJobCoordinator", () => {
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         now: () => clock,
         materialization: {
           loadSnapshotFile: async (ref) => {
             clock = 12_001;
-            return new File(["bytes"], ref.title, { type: "image/png" });
+            return new File(['bytes'], ref.title, { type: 'image/png' });
           },
         },
         runProjectBatch: async (_recipe, documents) => {
@@ -666,87 +666,87 @@ describe("AutomationJobCoordinator", () => {
           return completedTarget(documents);
         },
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
     expect(targets).toBe(1);
     expect((await database.list()).jobs[0]).toMatchObject({
-      status: "succeeded",
-      batchSummary: { completed: 1, resumeSafety: "safe" },
+      status: 'succeeded',
+      batchSummary: { completed: 1, resumeSafety: 'safe' },
     });
   });
 
-  it("makes deterministic bounded report summaries with only operational metadata", () => {
+  it('makes deterministic bounded report summaries with only operational metadata', () => {
     const summary = projectBatchReportSummary({
-      projectName: "Campaign",
-      projectId: "project-1",
-      recipeName: "Batch Look",
+      projectName: 'Campaign',
+      projectId: 'project-1',
+      recipeName: 'Batch Look',
       processed: 2,
       skipped: 4,
       exports: 3,
-      skippedReasons: ["Read permission was denied.", "Snapshot unavailable."],
+      skippedReasons: ['Read permission was denied.', 'Snapshot unavailable.'],
       completedAt: 0,
     });
-    expect(summary).toContain("Completed: 1970-01-01T00:00:00.000Z");
-    expect(summary).toContain("browser download requests initiated: 3.");
+    expect(summary).toContain('Completed: 1970-01-01T00:00:00.000Z');
+    expect(summary).toContain('browser download requests initiated: 3.');
     expect(summary).toContain(
-      "Outputs are not retained; this record cannot confirm local filesystem persistence.",
+      'Outputs are not retained; this record cannot confirm local filesystem persistence.',
     );
-    expect(summary).not.toContain("Output bytes were downloaded");
+    expect(summary).not.toContain('Output bytes were downloaded');
     expect(summary).toContain(
-      "Skipped reasons: Read permission was denied. | Snapshot unavailable.",
+      'Skipped reasons: Read permission was denied. | Snapshot unavailable.',
     );
     expect(summary.length).toBeLessThanOrEqual(800);
     expect(
       projectBatchReportSummary({
-        projectName: "Campaign",
-        projectId: "project-1",
-        recipeName: "Batch Look",
+        projectName: 'Campaign',
+        projectId: 'project-1',
+        recipeName: 'Batch Look',
         processed: 0,
         skipped: 0,
         exports: 0,
         skippedReasons: [],
         completedAt: Number.MAX_VALUE,
       }),
-    ).toContain("Completed: time unavailable");
+    ).toContain('Completed: time unavailable');
     const provenanceSummary = projectBatchReportSummary({
-      projectName: "Campaign",
-      projectId: "project-1",
-      recipeName: "Batch Look",
+      projectName: 'Campaign',
+      projectId: 'project-1',
+      recipeName: 'Batch Look',
       processed: 0,
       skipped: 0,
       exports: 0,
       skippedReasons: [],
       completedAt: 0,
       plannerProvenance: {
-        kind: "ai-treatment-plan-v1",
-        providerLabel: "Gemini",
-        modelLabel: "gemini-fast",
-        planFingerprint: "fnv1a64:0123456789abcdef",
-        plannedAt: "2026-07-27T12:00:00.000Z",
-        planSource: "local-companion",
-        intentMode: "describe-goal",
-        plannerRole: "fast",
+        kind: 'ai-treatment-plan-v1',
+        providerLabel: 'Gemini',
+        modelLabel: 'gemini-fast',
+        planFingerprint: 'fnv1a64:0123456789abcdef',
+        plannedAt: '2026-07-27T12:00:00.000Z',
+        planSource: 'local-companion',
+        intentMode: 'describe-goal',
+        plannerRole: 'fast',
       },
     });
     expect(provenanceSummary).toContain(
-      "Reported planner (unverified): Gemini · gemini-fast · fast · describe-goal · fnv1a64:0123456789abcdef",
+      'Reported planner (unverified): Gemini · gemini-fast · fast · describe-goal · fnv1a64:0123456789abcdef',
     );
   });
 
-  it("omits Mission planner fingerprints from every terminal report shape while retaining its reported route", () => {
+  it('omits Mission planner fingerprints from every terminal report shape while retaining its reported route', () => {
     const plannerProvenance = {
-      kind: "ai-treatment-plan-v1" as const,
-      providerLabel: "Gemini",
-      modelLabel: "gemini-fast",
-      planFingerprint: "fnv1a64:0123456789abcdef",
-      plannedAt: "2026-07-27T12:00:00.000Z",
-      planSource: "local-companion" as const,
-      intentMode: "describe-goal" as const,
-      plannerRole: "fast" as const,
+      kind: 'ai-treatment-plan-v1' as const,
+      providerLabel: 'Gemini',
+      modelLabel: 'gemini-fast',
+      planFingerprint: 'fnv1a64:0123456789abcdef',
+      plannedAt: '2026-07-27T12:00:00.000Z',
+      planSource: 'local-companion' as const,
+      intentMode: 'describe-goal' as const,
+      plannerRole: 'fast' as const,
     };
     const identity = {
-      projectName: "Campaign",
-      projectId: "project-1",
-      recipeName: "Batch Look",
+      projectName: 'Campaign',
+      projectId: 'project-1',
+      recipeName: 'Batch Look',
       plannerProvenance,
       omitPlannerFingerprint: true,
     };
@@ -763,7 +763,7 @@ describe("AutomationJobCoordinator", () => {
         ...identity,
         processed: 1,
         exports: 1,
-        error: "Interrupted.",
+        error: 'Interrupted.',
         completedAt: 0,
       }),
       projectBatchCancellationReportSummary({
@@ -780,26 +780,26 @@ describe("AutomationJobCoordinator", () => {
     ];
     for (const report of terminalReports) {
       expect(report).toContain(
-        "Reported planner (unverified): Gemini · gemini-fast · fast · describe-goal",
+        'Reported planner (unverified): Gemini · gemini-fast · fast · describe-goal',
       );
       expect(report).not.toContain(plannerProvenance.planFingerprint);
     }
   });
 
-  it("bounds and sanitizes display fields without truncating mandatory report facts", () => {
+  it('bounds and sanitizes display fields without truncating mandatory report facts', () => {
     const identity = {
-      projectName: `Campaign\nFORGED PROJECT ${"P".repeat(400)}`,
-      projectId: `project\u0000FORGED-ID-${"I".repeat(1_100)}`,
-      recipeName: `Batch\nFORGED RECIPE ${"R".repeat(400)}`,
+      projectName: `Campaign\nFORGED PROJECT ${'P'.repeat(400)}`,
+      projectId: `project\u0000FORGED-ID-${'I'.repeat(1_100)}`,
+      recipeName: `Batch\nFORGED RECIPE ${'R'.repeat(400)}`,
       plannerProvenance: {
-        kind: "ai-treatment-plan-v1" as const,
-        providerLabel: "Provider".repeat(50),
-        modelLabel: "Model".repeat(60),
-        planFingerprint: "fnv1a64:0123456789abcdef",
-        plannedAt: "2026-07-28T12:00:00.000Z",
-        planSource: "local-companion" as const,
-        intentMode: "describe-goal" as const,
-        plannerRole: "fast" as const,
+        kind: 'ai-treatment-plan-v1' as const,
+        providerLabel: 'Provider'.repeat(50),
+        modelLabel: 'Model'.repeat(60),
+        planFingerprint: 'fnv1a64:0123456789abcdef',
+        plannedAt: '2026-07-28T12:00:00.000Z',
+        planSource: 'local-companion' as const,
+        intentMode: 'describe-goal' as const,
+        plannerRole: 'fast' as const,
       },
     };
     const cancellation = projectBatchCancellationReportSummary({
@@ -811,25 +811,25 @@ describe("AutomationJobCoordinator", () => {
       uncertain: 1,
       skippedReasons: Array.from(
         { length: 5 },
-        (_, index) => `Skipped reason ${index} ${"S".repeat(200)}`,
+        (_, index) => `Skipped reason ${index} ${'S'.repeat(200)}`,
       ),
       uncertainReasons: Array.from(
         { length: 5 },
-        (_, index) => `Uncertain reason ${index} ${"U".repeat(200)}`,
+        (_, index) => `Uncertain reason ${index} ${'U'.repeat(200)}`,
       ),
       cancelledAt: 0,
     });
     expect(cancellation.length).toBeLessThanOrEqual(800);
     expect(cancellation).toContain(
-      "Cancelled outcome: 12 processed; 34 skipped; 78 remaining; 1 uncertain; browser download requests initiated: 56.",
+      'Cancelled outcome: 12 processed; 34 skipped; 78 remaining; 1 uncertain; browser download requests initiated: 56.',
     );
-    expect(cancellation).toContain("Cancelled: 1970-01-01T00:00:00.000Z");
+    expect(cancellation).toContain('Cancelled: 1970-01-01T00:00:00.000Z');
     expect(cancellation).toContain(
-      "Outputs are not retained; this record cannot confirm local filesystem persistence.",
+      'Outputs are not retained; this record cannot confirm local filesystem persistence.',
     );
     expect(cancellation.match(/Additional reasons omitted\./g)).toHaveLength(2);
-    expect(cancellation).not.toContain("\nFORGED");
-    expect(cancellation).not.toContain("\u0000");
+    expect(cancellation).not.toContain('\nFORGED');
+    expect(cancellation).not.toContain('\u0000');
 
     const completed = projectBatchReportSummary({
       ...identity,
@@ -838,38 +838,38 @@ describe("AutomationJobCoordinator", () => {
       exports: 56,
       skippedReasons: Array.from(
         { length: 5 },
-        (_, index) => `Skipped reason ${index} ${"S".repeat(200)}`,
+        (_, index) => `Skipped reason ${index} ${'S'.repeat(200)}`,
       ),
       completedAt: 0,
     });
     expect(completed.length).toBeLessThanOrEqual(800);
     expect(completed).toContain(
-      "Processed: 12; skipped: 34; browser download requests initiated: 56.",
+      'Processed: 12; skipped: 34; browser download requests initiated: 56.',
     );
-    expect(completed).toContain("Completed: 1970-01-01T00:00:00.000Z");
+    expect(completed).toContain('Completed: 1970-01-01T00:00:00.000Z');
     expect(completed).toContain(
-      "Outputs are not retained; this record cannot confirm local filesystem persistence.",
+      'Outputs are not retained; this record cannot confirm local filesystem persistence.',
     );
-    expect(completed).toContain("Additional reasons omitted.");
+    expect(completed).toContain('Additional reasons omitted.');
 
     const partial = projectBatchPartialReportSummary({
       ...identity,
       processed: 12,
       exports: 56,
-      error: `Failure\nFORGED OUTCOME ${"E".repeat(1_000)}`,
+      error: `Failure\nFORGED OUTCOME ${'E'.repeat(1_000)}`,
       completedAt: 0,
     });
     expect(partial.length).toBeLessThanOrEqual(800);
     expect(partial).toContain(
-      "Partial outcome: 12 completed targets; skipped: unknown; browser download requests initiated: 56.",
+      'Partial outcome: 12 completed targets; skipped: unknown; browser download requests initiated: 56.',
     );
     expect(partial).toContain(
-      "Outputs are not retained; this record cannot confirm local filesystem persistence. Review this uncertain attempt before retrying.",
+      'Outputs are not retained; this record cannot confirm local filesystem persistence. Review this uncertain attempt before retrying.',
     );
-    expect(partial).not.toContain("\nFORGED");
+    expect(partial).not.toContain('\nFORGED');
   });
 
-  it("fails changed or deleted projects before snapshot materialization", async () => {
+  it('fails changed or deleted projects before snapshot materialization', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-stale-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -877,24 +877,24 @@ describe("AutomationJobCoordinator", () => {
     const reviewed = project();
     await submit(database, reviewed);
     const materialize = vi.fn(
-      async (ref: LibraryProject["documents"][number]) =>
-        new File(["bytes"], ref.title),
+      async (ref: LibraryProject['documents'][number]) =>
+        new File(['bytes'], ref.title),
     );
     const coordinator = new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => ({ ...reviewed, updatedAt: 11 }),
       getRuntime: () => runtime([]),
       materialization: { loadSnapshotFile: materialize },
     });
     await coordinator.runNext();
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("failed");
-    expect(job?.outcome?.kind).toBe("failed");
+    expect(job?.status).toBe('failed');
+    expect(job?.outcome?.kind).toBe('failed');
     expect(materialize).not.toHaveBeenCalled();
   });
 
-  it("records a real zero-file safe skip in the terminal report without replay or uncertainty", async () => {
+  it('records a real zero-file safe skip in the terminal report without replay or uncertainty', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-partial-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -904,42 +904,42 @@ describe("AutomationJobCoordinator", () => {
       ...current.documents,
       {
         ...current.documents[0]!,
-        id: "missing-doc",
-        title: "missing.png",
-        source: { kind: "snapshot", tileDocumentId: "missing-private-tile" },
+        id: 'missing-doc',
+        title: 'missing.png',
+        source: { kind: 'snapshot', tileDocumentId: 'missing-private-tile' },
       },
     ];
     await submit(database, current);
     const materialize = vi.fn(
-      async (ref: LibraryProject["documents"][number]) =>
-        ref.id === "missing-doc"
+      async (ref: LibraryProject['documents'][number]) =>
+        ref.id === 'missing-doc'
           ? null
-          : new File(["bytes"], ref.title, { type: "image/png" }),
+          : new File(['bytes'], ref.title, { type: 'image/png' }),
     );
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       materialization: { loadSnapshotFile: materialize },
     }).runNext();
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("succeeded");
-    const items = await database.listItems(job?.id ?? "missing");
+    expect(job?.status).toBe('succeeded');
+    const items = await database.listItems(job?.id ?? 'missing');
     expect(items.items.map((item) => item.status)).toEqual([
-      "succeeded",
-      "skipped",
+      'succeeded',
+      'skipped',
     ]);
     expect(job?.batchSummary).toMatchObject({
       total: 2,
       completed: 2,
       processed: 1,
       skipped: 1,
-      resumeSafety: "safe",
+      resumeSafety: 'safe',
     });
-    expect(job?.steps.some((step) => step.status === "uncertain")).toBe(false);
+    expect(job?.steps.some((step) => step.status === 'uncertain')).toBe(false);
     expect(
-      job?.artifacts.find((artifact) => artifact.kind === "report"),
+      job?.artifacts.find((artifact) => artifact.kind === 'report'),
     ).toMatchObject({
       summary: expect.stringContaining(
         'Skipped reasons: Could not reconstruct the saved snapshot for "missing.png".',
@@ -947,10 +947,10 @@ describe("AutomationJobCoordinator", () => {
       metrics: { processed: 1, skipped: 1, exported: 0 },
     });
     expect(materialize).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(job)).not.toContain("missing-private-tile");
+    expect(JSON.stringify(job)).not.toContain('missing-private-tile');
   });
 
-  it("fails closed before target execution when a V3 checkpoint ledger is corrupt or incomplete", async () => {
+  it('fails closed before target execution when a V3 checkpoint ledger is corrupt or incomplete', async () => {
     for (const ledger of [
       { items: [], corruptCount: 1 },
       { items: [], corruptCount: 0 },
@@ -964,37 +964,37 @@ describe("AutomationJobCoordinator", () => {
       const ran = vi.fn(
         async (
           _recipe: AutomationRecipe,
-          documents: readonly LibraryProject["documents"][number][],
+          documents: readonly LibraryProject['documents'][number][],
         ) => completedTarget(documents),
       );
-      vi.spyOn(database, "listItems").mockResolvedValueOnce(ledger);
+      vi.spyOn(database, 'listItems').mockResolvedValueOnce(ledger);
       await expect(
         new AutomationJobCoordinator({
           database,
-          ownerId: "tab-a",
+          ownerId: 'tab-a',
           getProject: async () => current,
           getRuntime: () => runtime([]),
           runProjectBatch: ran,
         }).runNext(),
-      ).resolves.toMatchObject({ status: "ran" });
+      ).resolves.toMatchObject({ status: 'ran' });
       expect(ran).not.toHaveBeenCalled();
       expect((await database.list()).jobs[0]).toMatchObject({
-        status: "failed",
+        status: 'failed',
         outcome: {
-          kind: "failed",
+          kind: 'failed',
           error: expect.stringMatching(/checkpoint ledger/),
         },
       });
     }
   });
 
-  it("fails closed before target execution when claimed V3 summary totals are forged", async () => {
+  it('fails closed before target execution when claimed V3 summary totals are forged', async () => {
     for (const field of [
-      "completed",
-      "processed",
-      "skipped",
-      "exported",
-      "nextOrdinal",
+      'completed',
+      'processed',
+      'skipped',
+      'exported',
+      'nextOrdinal',
     ] as const) {
       const database = new AutomationJobsDatabase({
         databaseName: `coord-ledger-summary-${field}-${Math.random()}`,
@@ -1003,9 +1003,9 @@ describe("AutomationJobCoordinator", () => {
       const current = project();
       await submit(database, current);
       const claim = database.claim.bind(database);
-      vi.spyOn(database, "claim").mockImplementation(async (...args) => {
+      vi.spyOn(database, 'claim').mockImplementation(async (...args) => {
         const result = await claim(...args);
-        if (result.status !== "claimed") return result;
+        if (result.status !== 'claimed') return result;
         return {
           ...result,
           job: {
@@ -1017,28 +1017,28 @@ describe("AutomationJobCoordinator", () => {
       const ran = vi.fn(
         async (
           _recipe: AutomationRecipe,
-          documents: readonly LibraryProject["documents"][number][],
+          documents: readonly LibraryProject['documents'][number][],
         ) => completedTarget(documents),
       );
       await new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         runProjectBatch: ran,
       }).runNext();
       expect(ran).not.toHaveBeenCalled();
       expect((await database.list()).jobs[0]).toMatchObject({
-        status: "failed",
+        status: 'failed',
         outcome: {
-          kind: "failed",
+          kind: 'failed',
           error: expect.stringMatching(/checkpoint totals/),
         },
       });
     }
   });
 
-  it("fails closed before target execution when the V3 terminal prefix is noncontiguous", async () => {
+  it('fails closed before target execution when the V3 terminal prefix is noncontiguous', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-ledger-noncontiguous-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1048,55 +1048,55 @@ describe("AutomationJobCoordinator", () => {
       ...current.documents,
       {
         ...current.documents[0]!,
-        id: "second",
-        title: "second.png",
-        source: { kind: "snapshot", tileDocumentId: "second-tile" },
+        id: 'second',
+        title: 'second.png',
+        source: { kind: 'snapshot', tileDocumentId: 'second-tile' },
       },
     ];
     await submit(database, current);
     const jobId = (await database.list()).jobs[0]!.id;
-    const initialClaim = await database.claim(jobId, "seed", 10_000);
-    if (initialClaim.status !== "claimed")
-      throw new Error("Expected seed claim.");
+    const initialClaim = await database.claim(jobId, 'seed', 10_000);
+    if (initialClaim.status !== 'claimed')
+      throw new Error('Expected seed claim.');
     await database.beginItem(jobId, initialClaim.fence, 0);
     await database.finishItem(jobId, initialClaim.fence, 0, 0);
-    await database.requestControl(jobId, "pause", "seed");
-    await database.transition(jobId, initialClaim.fence, { status: "paused" });
-    await database.requestControl(jobId, "resume", "seed");
+    await database.requestControl(jobId, 'pause', 'seed');
+    await database.transition(jobId, initialClaim.fence, { status: 'paused' });
+    await database.requestControl(jobId, 'resume', 'seed');
     const ledger = await database.listItems(jobId);
-    vi.spyOn(database, "listItems").mockResolvedValueOnce({
+    vi.spyOn(database, 'listItems').mockResolvedValueOnce({
       corruptCount: 0,
       items: [
         {
           ...ledger.items[0]!,
-          status: "pending",
+          status: 'pending',
           startedAt: null,
           endedAt: null,
         },
-        { ...ledger.items[1]!, status: "succeeded", startedAt: 1, endedAt: 1 },
+        { ...ledger.items[1]!, status: 'succeeded', startedAt: 1, endedAt: 1 },
       ],
     });
     const ran = vi.fn(
       async (
         _recipe: AutomationRecipe,
-        documents: readonly LibraryProject["documents"][number][],
+        documents: readonly LibraryProject['documents'][number][],
       ) => completedTarget(documents),
     );
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: ran,
     }).runNext();
     expect(ran).not.toHaveBeenCalled();
     expect((await database.load(jobId)).job).toMatchObject({
-      status: "failed",
+      status: 'failed',
       outcome: { error: expect.stringMatching(/terminal prefix/) },
     });
   });
 
-  it("fails an approved-canary materialization mismatch before any other target can run", async () => {
+  it('fails an approved-canary materialization mismatch before any other target can run', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-canary-mismatch-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1106,15 +1106,15 @@ describe("AutomationJobCoordinator", () => {
       ...current.documents,
       {
         ...current.documents[0]!,
-        id: "second",
-        title: "second.png",
-        source: { kind: "snapshot", tileDocumentId: "second-private-tile" },
+        id: 'second',
+        title: 'second.png',
+        source: { kind: 'snapshot', tileDocumentId: 'second-private-tile' },
       },
     ];
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "canary-mismatch",
+          dedupeKey: 'canary-mismatch',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -1129,26 +1129,26 @@ describe("AutomationJobCoordinator", () => {
     const ran = vi.fn(
       async (
         _recipe: AutomationRecipe,
-        documents: readonly LibraryProject["documents"][number][],
+        documents: readonly LibraryProject['documents'][number][],
       ) => completedTarget(documents),
     );
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime(calls),
       materialization: { loadSnapshotFile: materialize },
       runProjectBatch: ran,
     }).runNext();
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("failed");
+    expect(job?.status).toBe('failed');
     expect(materialize).toHaveBeenCalledTimes(1);
     expect(ran).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
     expect(job?.artifacts).toEqual([]);
   });
 
-  it("isolates a runner failure without retaining materialized file data", async () => {
+  it('isolates a runner failure without retaining materialized file data', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-fail-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1157,37 +1157,37 @@ describe("AutomationJobCoordinator", () => {
     await submit(database, current);
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: async () => {
-        throw new Error("look engine exploded");
+        throw new Error('look engine exploded');
       },
     }).runNext();
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("interrupted");
+    expect(job?.status).toBe('interrupted');
     expect(
-      (await database.listItems(job?.id ?? "missing")).items[0],
+      (await database.listItems(job?.id ?? 'missing')).items[0],
     ).toMatchObject({
-      status: "uncertain",
+      status: 'uncertain',
       skipReason: expect.stringMatching(/look engine exploded/),
     });
-    expect(JSON.stringify(job)).not.toContain("private-file-bytes");
+    expect(JSON.stringify(job)).not.toContain('private-file-bytes');
   });
 
-  it("contains heartbeat storage failures and stops through the run guard", async () => {
+  it('contains heartbeat storage failures and stops through the run guard', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-heartbeat-${Math.random()}`,
       indexedDb: new IDBFactory(),
     });
     const current = project();
     await submit(database, current);
-    vi.spyOn(database, "renewLease").mockRejectedValueOnce(
-      new Error("temporary IndexedDB failure"),
+    vi.spyOn(database, 'renewLease').mockRejectedValueOnce(
+      new Error('temporary IndexedDB failure'),
     );
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       heartbeatMs: 1,
@@ -1201,13 +1201,13 @@ describe("AutomationJobCoordinator", () => {
       ) => {
         await new Promise<void>((resolve) => setTimeout(resolve, 12));
         await guard?.checkpoint?.();
-        throw new Error("guard should have stopped execution");
+        throw new Error('guard should have stopped execution');
       },
     }).runNext();
-    expect(result).toMatchObject({ status: "lost-fence" });
+    expect(result).toMatchObject({ status: 'lost-fence' });
   });
 
-  it("cancels at the confirmed target boundary before a report is committed", async () => {
+  it('cancels at the confirmed target boundary before a report is committed', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-cancel-finish-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1218,40 +1218,40 @@ describe("AutomationJobCoordinator", () => {
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         runProjectBatch: async (_recipe, documents) => {
-          await database.requestControl(jobId, "cancel", "operator");
+          await database.requestControl(jobId, 'cancel', 'operator');
           return completedTarget(documents);
         },
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("cancelled");
+    expect(job?.status).toBe('cancelled');
     expect(job?.lease).toBeNull();
-    expect(job?.outcome).toMatchObject({ kind: "cancelled" });
-    expect(job?.steps.find((step) => step.id === "run-batch")?.status).toBe(
-      "skipped",
+    expect(job?.outcome).toMatchObject({ kind: 'cancelled' });
+    expect(job?.steps.find((step) => step.id === 'run-batch')?.status).toBe(
+      'skipped',
     );
-    expect(job?.steps.some((step) => step.status === "uncertain")).toBe(false);
+    expect(job?.steps.some((step) => step.status === 'uncertain')).toBe(false);
     expect(
       job?.artifacts.filter(
         (artifact) =>
-          artifact.kind === "report" && artifact.id === `report:${jobId}`,
+          artifact.kind === 'report' && artifact.id === `report:${jobId}`,
       ),
     ).toHaveLength(1);
     expect(
-      job?.artifacts.find((artifact) => artifact.kind === "report"),
+      job?.artifacts.find((artifact) => artifact.kind === 'report'),
     ).toMatchObject({
       summary: expect.stringContaining(
-        "Cancelled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.",
+        'Cancelled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
       ),
       metrics: { processed: 1, skipped: 0, exported: 0 },
     });
   });
 
-  it("replaces an earlier canonical completion report with the shared ledger-derived cancellation report", async () => {
+  it('replaces an earlier canonical completion report with the shared ledger-derived cancellation report', async () => {
     let clock = 0;
     const database = new AutomationJobsDatabase({
       databaseName: `coord-cancel-replace-report-${Math.random()}`,
@@ -1261,54 +1261,54 @@ describe("AutomationJobCoordinator", () => {
     const current = project();
     await submit(database, current);
     const jobId = (await database.list()).jobs[0]!.id;
-    const crashed = await database.claim(jobId, "crashed-tab", 10);
-    if (crashed.status !== "claimed") throw new Error("expected seeded claim");
+    const crashed = await database.claim(jobId, 'crashed-tab', 10);
+    if (crashed.status !== 'claimed') throw new Error('expected seeded claim');
     await database.appendArtifact(jobId, crashed.fence, {
-      kind: "report",
+      kind: 'report',
       id: `report:${jobId}`,
-      name: "Project Batch Report",
-      summary: "Earlier completion report.",
+      name: 'Project Batch Report',
+      summary: 'Earlier completion report.',
       metrics: { processed: 0, skipped: 0, exported: 0 },
       createdAt: clock,
     });
     clock = 10;
     await database.recoverStaleRunning();
-    await database.requestControl(jobId, "resume", "operator");
+    await database.requestControl(jobId, 'resume', 'operator');
 
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         now: () => clock,
         runProjectBatch: async (_recipe, documents) => {
-          await database.requestControl(jobId, "cancel", "operator");
+          await database.requestControl(jobId, 'cancel', 'operator');
           return completedTarget(documents);
         },
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
 
     const cancelled = (await database.load(jobId)).job;
     const reports =
       cancelled?.artifacts.filter(
         (artifact) => artifact.id === `report:${jobId}`,
       ) ?? [];
-    expect(cancelled?.status).toBe("cancelled");
+    expect(cancelled?.status).toBe('cancelled');
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({
-      kind: "report",
-      name: "Project Batch Cancellation Report",
+      kind: 'report',
+      name: 'Project Batch Cancellation Report',
       summary: expect.stringContaining(
-        "Cancelled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.",
+        'Cancelled outcome: 1 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
       ),
     });
     expect(
-      reports[0]?.kind === "report" ? reports[0].summary : "",
-    ).not.toContain("Earlier completion report.");
+      reports[0]?.kind === 'report' ? reports[0].summary : '',
+    ).not.toContain('Earlier completion report.');
   });
 
-  it("records exactly one copy-ready cancellation receipt for an uncertain active target", async () => {
+  it('records exactly one copy-ready cancellation receipt for an uncertain active target', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-cancel-uncertain-receipt-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1318,45 +1318,45 @@ describe("AutomationJobCoordinator", () => {
     const jobId = (await database.list()).jobs[0]!.id;
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: async () => {
-        await database.requestControl(jobId, "cancel", "operator");
+        await database.requestControl(jobId, 'cancel', 'operator');
         throw new Error(
-          "The render stopped after an unconfirmed output request.",
+          'The render stopped after an unconfirmed output request.',
         );
       },
     }).runNext();
     const job = (await database.load(jobId)).job;
     expect(job).toMatchObject({
-      status: "cancelled",
+      status: 'cancelled',
       batchSummary: {
         processed: 0,
         skipped: 0,
         exported: 0,
         completed: 0,
-        resumeSafety: "uncertain",
+        resumeSafety: 'uncertain',
       },
     });
     expect((await database.listItems(jobId)).items[0]).toMatchObject({
-      status: "uncertain",
+      status: 'uncertain',
     });
     const reports =
       job?.artifacts.filter(
         (artifact) =>
-          artifact.kind === "report" && artifact.id === `report:${jobId}`,
+          artifact.kind === 'report' && artifact.id === `report:${jobId}`,
       ) ?? [];
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({
       summary: expect.stringContaining(
-        "Cancelled outcome: 0 processed; 0 skipped; 0 remaining; 1 uncertain; browser download requests initiated: 0.",
+        'Cancelled outcome: 0 processed; 0 skipped; 0 remaining; 1 uncertain; browser download requests initiated: 0.',
       ),
       metrics: { processed: 0, skipped: 0, exported: 0 },
     });
   });
 
-  it("cancels before the first target without inventing uncertain work", async () => {
+  it('cancels before the first target without inventing uncertain work', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-cancel-before-target-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1367,33 +1367,33 @@ describe("AutomationJobCoordinator", () => {
     const ran = vi.fn(
       async (
         _recipe: AutomationRecipe,
-        documents: readonly LibraryProject["documents"][number][],
+        documents: readonly LibraryProject['documents'][number][],
       ) => completedTarget(documents),
     );
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => {
-        await database.requestControl(jobId, "cancel", "operator");
+        await database.requestControl(jobId, 'cancel', 'operator');
         return current;
       },
       getRuntime: () => runtime([]),
       runProjectBatch: ran,
     }).runNext();
-    expect(result).toMatchObject({ status: "ran" });
+    expect(result).toMatchObject({ status: 'ran' });
     expect(ran).not.toHaveBeenCalled();
     const job = (await database.load(jobId)).job;
     expect(job).toMatchObject({
-      status: "cancelled",
-      outcome: { kind: "cancelled" },
+      status: 'cancelled',
+      outcome: { kind: 'cancelled' },
     });
-    expect(job?.steps.find((step) => step.id === "run-batch")?.status).toBe(
-      "skipped",
+    expect(job?.steps.find((step) => step.id === 'run-batch')?.status).toBe(
+      'skipped',
     );
-    expect(job?.steps.some((step) => step.status === "uncertain")).toBe(false);
+    expect(job?.steps.some((step) => step.status === 'uncertain')).toBe(false);
   });
 
-  it("atomically records the cancellation report when cancellation wins before a missing-project failure", async () => {
+  it('atomically records the cancellation report when cancellation wins before a missing-project failure', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-cancel-missing-project-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1401,31 +1401,31 @@ describe("AutomationJobCoordinator", () => {
     const current = project();
     await submit(database, current);
     const jobId = (await database.list()).jobs[0]!.id;
-    const finalize = vi.spyOn(database, "finalizeProjectBatchCancellation");
+    const finalize = vi.spyOn(database, 'finalizeProjectBatchCancellation');
     const ran = vi.fn(
       async (
         _recipe: AutomationRecipe,
-        documents: readonly LibraryProject["documents"][number][],
+        documents: readonly LibraryProject['documents'][number][],
       ) => completedTarget(documents),
     );
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => {
-        await database.requestControl(jobId, "cancel", "operator");
+        await database.requestControl(jobId, 'cancel', 'operator');
         return null;
       },
       getRuntime: () => runtime([]),
       runProjectBatch: ran,
     }).runNext();
 
-    expect(result).toMatchObject({ status: "ran" });
+    expect(result).toMatchObject({ status: 'ran' });
     expect(ran).not.toHaveBeenCalled();
     expect(finalize).toHaveBeenCalledTimes(1);
     const job = (await database.load(jobId)).job;
     expect(job).toMatchObject({
-      status: "cancelled",
-      outcome: { kind: "cancelled" },
+      status: 'cancelled',
+      outcome: { kind: 'cancelled' },
     });
     expect(
       job?.artifacts.filter((artifact) => artifact.id === `report:${jobId}`),
@@ -1433,15 +1433,15 @@ describe("AutomationJobCoordinator", () => {
     expect(
       job?.artifacts.find((artifact) => artifact.id === `report:${jobId}`),
     ).toMatchObject({
-      kind: "report",
-      name: "Project Batch Cancellation Report",
+      kind: 'report',
+      name: 'Project Batch Cancellation Report',
       summary: expect.stringContaining(
-        "Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.",
+        'Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.',
       ),
     });
   });
 
-  it("reports lost-fence rather than ran when a before-first-target cancel cannot commit", async () => {
+  it('reports lost-fence rather than ran when a before-first-target cancel cannot commit', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-cancel-before-target-fenced-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1449,31 +1449,31 @@ describe("AutomationJobCoordinator", () => {
     const current = project();
     await submit(database, current);
     const jobId = (await database.list()).jobs[0]!.id;
-    vi.spyOn(database, "finalizeProjectBatchCancellation").mockResolvedValue({
-      status: "fenced",
+    vi.spyOn(database, 'finalizeProjectBatchCancellation').mockResolvedValue({
+      status: 'fenced',
     });
     const ran = vi.fn(
       async (
         _recipe: AutomationRecipe,
-        documents: readonly LibraryProject["documents"][number][],
+        documents: readonly LibraryProject['documents'][number][],
       ) => completedTarget(documents),
     );
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => {
-        await database.requestControl(jobId, "cancel", "operator");
+        await database.requestControl(jobId, 'cancel', 'operator');
         return current;
       },
       getRuntime: () => runtime([]),
       runProjectBatch: ran,
     }).runNext();
-    expect(result).toMatchObject({ status: "lost-fence" });
+    expect(result).toMatchObject({ status: 'lost-fence' });
     expect(ran).not.toHaveBeenCalled();
-    expect((await database.load(jobId)).job?.status).toBe("running");
+    expect((await database.load(jobId)).job?.status).toBe('running');
   });
 
-  it("gives cancel precedence over a pending pause request", async () => {
+  it('gives cancel precedence over a pending pause request', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-cancel-failure-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1484,23 +1484,23 @@ describe("AutomationJobCoordinator", () => {
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         runProjectBatch: async (_recipe, documents) => {
-          await database.requestControl(jobId, "pause", "operator");
-          await database.requestControl(jobId, "cancel", "operator");
+          await database.requestControl(jobId, 'pause', 'operator');
+          await database.requestControl(jobId, 'cancel', 'operator');
           return completedTarget(documents);
         },
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("cancelled");
+    expect(job?.status).toBe('cancelled');
     expect(job?.lease).toBeNull();
-    expect(job?.outcome).toMatchObject({ kind: "cancelled" });
+    expect(job?.outcome).toMatchObject({ kind: 'cancelled' });
   });
 
-  it("stops at the current boundary when the durable pause transition loses its fence", async () => {
+  it('stops at the current boundary when the durable pause transition loses its fence', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-pause-fenced-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1510,38 +1510,38 @@ describe("AutomationJobCoordinator", () => {
       ...current.documents,
       {
         ...current.documents[0]!,
-        id: "second",
-        title: "second.png",
-        source: { kind: "snapshot", tileDocumentId: "second-tile" },
+        id: 'second',
+        title: 'second.png',
+        source: { kind: 'snapshot', tileDocumentId: 'second-tile' },
       },
     ];
     await submit(database, current);
     const jobId = (await database.list()).jobs[0]!.id;
     const transition = database.transition.bind(database);
-    vi.spyOn(database, "transition").mockImplementation(
+    vi.spyOn(database, 'transition').mockImplementation(
       async (id, fence, completion) =>
-        completion.status === "paused"
-          ? { status: "fenced" }
+        completion.status === 'paused'
+          ? { status: 'fenced' }
           : transition(id, fence, completion),
     );
     const invoked: string[] = [];
     const result = await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: async (_recipe, documents) => {
         invoked.push(documents[0]!.id);
-        await database.requestControl(jobId, "pause", "operator");
+        await database.requestControl(jobId, 'pause', 'operator');
         return completedTarget(documents);
       },
     }).runNext();
-    expect(result).toMatchObject({ status: "lost-fence" });
-    expect(invoked).toEqual(["project-1-doc"]);
-    expect((await database.load(jobId)).job?.status).toBe("running");
+    expect(result).toMatchObject({ status: 'lost-fence' });
+    expect(invoked).toEqual(['project-1-doc']);
+    expect((await database.load(jobId)).job?.status).toBe('running');
   });
 
-  it("pauses after the current target, resumes only pending targets, and publishes ledger progress", async () => {
+  it('pauses after the current target, resumes only pending targets, and publishes ledger progress', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-pause-resume-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1551,9 +1551,9 @@ describe("AutomationJobCoordinator", () => {
       ...current.documents,
       {
         ...current.documents[0]!,
-        id: "second",
-        title: "second.png",
-        source: { kind: "snapshot", tileDocumentId: "second-private-tile" },
+        id: 'second',
+        title: 'second.png',
+        source: { kind: 'snapshot', tileDocumentId: 'second-private-tile' },
       },
     ];
     await submit(database, current);
@@ -1563,7 +1563,7 @@ describe("AutomationJobCoordinator", () => {
     let requestPause = true;
     const coordinator = new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       onChanged: (id) => changed.push(id),
@@ -1571,55 +1571,55 @@ describe("AutomationJobCoordinator", () => {
         invoked.push(documents[0]!.id);
         if (requestPause) {
           requestPause = false;
-          await database.requestControl(jobId, "pause", "operator");
+          await database.requestControl(jobId, 'pause', 'operator');
         }
         return completedTarget(documents);
       },
     });
     await expect(coordinator.runNext()).resolves.toMatchObject({
-      status: "ran",
+      status: 'ran',
     });
     expect((await database.load(jobId)).job).toMatchObject({
-      status: "paused",
-      batchSummary: { completed: 1, nextOrdinal: 1, resumeSafety: "safe" },
+      status: 'paused',
+      batchSummary: { completed: 1, nextOrdinal: 1, resumeSafety: 'safe' },
     });
-    expect(invoked).toEqual(["project-1-doc"]);
+    expect(invoked).toEqual(['project-1-doc']);
     await expect(
-      database.requestControl(jobId, "resume", "operator"),
-    ).resolves.toMatchObject({ status: "updated" });
+      database.requestControl(jobId, 'resume', 'operator'),
+    ).resolves.toMatchObject({ status: 'updated' });
     await expect(coordinator.runNext()).resolves.toMatchObject({
-      status: "ran",
+      status: 'ran',
     });
-    expect(invoked).toEqual(["project-1-doc", "second"]);
+    expect(invoked).toEqual(['project-1-doc', 'second']);
     expect(
       (await database.listItems(jobId)).items.map((item) => item.status),
-    ).toEqual(["succeeded", "succeeded"]);
+    ).toEqual(['succeeded', 'succeeded']);
     expect((await database.load(jobId)).job).toMatchObject({
-      status: "succeeded",
+      status: 'succeeded',
       batchSummary: { processed: 2, completed: 2, nextOrdinal: 2 },
     });
     expect(changed).toContain(jobId);
     expect(
       (await database.listEvents(jobId)).events.some(
         (event) =>
-          event.payload.type === "progress" &&
+          event.payload.type === 'progress' &&
           event.payload.completed === 2 &&
           event.payload.total === 2,
       ),
     ).toBe(true);
   });
 
-  it("stops heartbeat renewals after a terminal v3 batch", async () => {
+  it('stops heartbeat renewals after a terminal v3 batch', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-heartbeat-stop-${Math.random()}`,
       indexedDb: new IDBFactory(),
     });
     const current = project();
     await submit(database, current);
-    const renew = vi.spyOn(database, "renewLease");
+    const renew = vi.spyOn(database, 'renewLease');
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       heartbeatMs: 1,
@@ -1640,7 +1640,7 @@ describe("AutomationJobCoordinator", () => {
     expect(renew.mock.calls.length).toBe(callsAtTerminal);
   });
 
-  it("bounds audit samples and progress records while preserving the terminal report", async () => {
+  it('bounds audit samples and progress records while preserving the terminal report', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-audit-caps-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1652,18 +1652,18 @@ describe("AutomationJobCoordinator", () => {
       id: `asset-${ordinal}`,
       title: `asset-${ordinal}.png`,
       source: {
-        kind: "snapshot" as const,
+        kind: 'snapshot' as const,
         tileDocumentId: `private-${ordinal}`,
       },
     }));
     const exportRecipe: AutomationRecipe = {
       ...recipe,
-      steps: [{ type: "export", export: { format: "png", fileSuffix: "web" } }],
+      steps: [{ type: 'export', export: { format: 'png', fileSuffix: 'web' } }],
     };
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "audit-caps",
+          dedupeKey: 'audit-caps',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -1675,7 +1675,7 @@ describe("AutomationJobCoordinator", () => {
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         runProjectBatch: async (
@@ -1693,45 +1693,45 @@ describe("AutomationJobCoordinator", () => {
           await stepObserver?.({
             documentId: document.id,
             title: document.title,
-            file: new File(["bytes"], document.title),
+            file: new File(['bytes'], document.title),
             index: 0,
             step: {
               index: 0,
-              label: "Export",
-              status: "ran",
-              type: "export",
-              artifact: { fileName, format: "png", quality: 1, scale: 1 },
+              label: 'Export',
+              status: 'ran',
+              type: 'export',
+              artifact: { fileName, format: 'png', quality: 1, scale: 1 },
             },
           });
           return completedTarget(documents, fileName);
         },
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
     const job = (await database.list()).jobs[0]!;
-    expect(job.status).toBe("succeeded");
+    expect(job.status).toBe('succeeded');
     expect(job.batchSummary).toMatchObject({
       total: 5,
       processed: 5,
       exported: 5,
     });
     expect(
-      job.artifacts.filter((artifact) => artifact.kind === "file-export"),
+      job.artifacts.filter((artifact) => artifact.kind === 'file-export'),
     ).toHaveLength(2);
     expect(
-      job.artifacts.find((artifact) => artifact.kind === "report"),
+      job.artifacts.find((artifact) => artifact.kind === 'report'),
     ).toBeDefined();
     expect(
       (await database.listEvents(job.id)).events.length,
     ).toBeLessThanOrEqual(3);
   });
 
-  it("coalesces high-frequency target notifications while retaining urgent lifecycle notifications", async () => {
+  it('coalesces high-frequency target notifications while retaining urgent lifecycle notifications', async () => {
     // This assertion is about the coalescer's 75 ms window, not wall-clock
     // throughput. Under the full suite, IndexedDB/event-loop contention can
     // stretch the 30-target replay past several real timer windows and make
     // the count depend on unrelated test load. Keep the timer deterministic
     // while leaving promise/IndexedDB scheduling real.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const database = new AutomationJobsDatabase({
         databaseName: `coord-change-coalescing-${Math.random()}`,
@@ -1743,7 +1743,7 @@ describe("AutomationJobCoordinator", () => {
         id: `asset-${ordinal}`,
         title: `asset-${ordinal}.png`,
         source: {
-          kind: "snapshot" as const,
+          kind: 'snapshot' as const,
           tileDocumentId: `tile-${ordinal}`,
         },
       }));
@@ -1759,13 +1759,13 @@ describe("AutomationJobCoordinator", () => {
       });
       const run = new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         onChanged: (_id, options) =>
           notifications.push(options?.urgent ?? true),
         runProjectBatch: async (_recipe, documents) => {
-          if (documents[0]!.id === "asset-29") {
+          if (documents[0]!.id === 'asset-29') {
             lastTargetObserved?.();
             await lastTargetStarted;
           }
@@ -1786,7 +1786,7 @@ describe("AutomationJobCoordinator", () => {
     }
   });
 
-  it("recovers a stale report phase without loading a deleted project or replaying completed targets", async () => {
+  it('recovers a stale report phase without loading a deleted project or replaying completed targets', async () => {
     let clock = 0;
     const database = new AutomationJobsDatabase({
       databaseName: `coord-recover-report-pending-${Math.random()}`,
@@ -1797,7 +1797,7 @@ describe("AutomationJobCoordinator", () => {
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "recover-report-pending",
+          dedupeKey: 'recover-report-pending',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((document) => document.id),
@@ -1808,55 +1808,55 @@ describe("AutomationJobCoordinator", () => {
       ),
     );
     const jobId = (await database.list()).jobs[0]!.id;
-    const claim = await database.claim(jobId, "crashed-tab", 10);
-    if (claim.status !== "claimed") throw new Error("Expected a claimed job.");
-    await database.updateStep(jobId, claim.fence, "preflight", {
-      status: "running",
+    const claim = await database.claim(jobId, 'crashed-tab', 10);
+    if (claim.status !== 'claimed') throw new Error('Expected a claimed job.');
+    await database.updateStep(jobId, claim.fence, 'preflight', {
+      status: 'running',
     });
-    await database.updateStep(jobId, claim.fence, "preflight", {
-      status: "succeeded",
+    await database.updateStep(jobId, claim.fence, 'preflight', {
+      status: 'succeeded',
     });
-    await database.updateStep(jobId, claim.fence, "run-batch", {
-      status: "running",
+    await database.updateStep(jobId, claim.fence, 'run-batch', {
+      status: 'running',
     });
     const item = (await database.listItems(jobId)).items[0]!;
     await database.beginItem(jobId, claim.fence, item.ordinal);
     await database.finishItem(jobId, claim.fence, item.ordinal, 0);
-    await database.updateStep(jobId, claim.fence, "run-batch", {
-      status: "succeeded",
+    await database.updateStep(jobId, claim.fence, 'run-batch', {
+      status: 'succeeded',
     });
     clock = 10;
     await database.recoverStaleRunning();
-    await database.requestControl(jobId, "resume", "operator");
+    await database.requestControl(jobId, 'resume', 'operator');
     const reruns = vi.fn(
       async (
         _recipe: AutomationRecipe,
-        documents: readonly LibraryProject["documents"][number][],
+        documents: readonly LibraryProject['documents'][number][],
       ) => completedTarget(documents),
     );
     const getProject = vi.fn(async () => null);
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "new-tab",
+        ownerId: 'new-tab',
         getProject,
         getRuntime: () => runtime([]),
         runProjectBatch: reruns,
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
     const recovered = (await database.load(jobId)).job;
-    expect(recovered?.status).toBe("succeeded");
+    expect(recovered?.status).toBe('succeeded');
     expect(getProject).not.toHaveBeenCalled();
     expect(reruns).not.toHaveBeenCalled();
     expect(
       recovered?.artifacts.filter(
         (artifact) =>
-          artifact.kind === "report" && artifact.id === `report:${jobId}`,
+          artifact.kind === 'report' && artifact.id === `report:${jobId}`,
       ),
     ).toHaveLength(1);
   });
 
-  it("terminalizes a recovered job with an existing report without duplicating it or replaying targets", async () => {
+  it('terminalizes a recovered job with an existing report without duplicating it or replaying targets', async () => {
     let clock = 0;
     const database = new AutomationJobsDatabase({
       databaseName: `coord-recover-existing-report-${Math.random()}`,
@@ -1866,67 +1866,67 @@ describe("AutomationJobCoordinator", () => {
     const current = project();
     await submit(database, current);
     const jobId = (await database.list()).jobs[0]!.id;
-    const claim = await database.claim(jobId, "crashed-tab", 10);
-    if (claim.status !== "claimed") throw new Error("Expected a claimed job.");
-    await database.updateStep(jobId, claim.fence, "preflight", {
-      status: "running",
+    const claim = await database.claim(jobId, 'crashed-tab', 10);
+    if (claim.status !== 'claimed') throw new Error('Expected a claimed job.');
+    await database.updateStep(jobId, claim.fence, 'preflight', {
+      status: 'running',
     });
-    await database.updateStep(jobId, claim.fence, "preflight", {
-      status: "succeeded",
+    await database.updateStep(jobId, claim.fence, 'preflight', {
+      status: 'succeeded',
     });
-    await database.updateStep(jobId, claim.fence, "run-batch", {
-      status: "running",
+    await database.updateStep(jobId, claim.fence, 'run-batch', {
+      status: 'running',
     });
     const item = (await database.listItems(jobId)).items[0]!;
     await database.beginItem(jobId, claim.fence, item.ordinal);
     await database.finishItem(jobId, claim.fence, item.ordinal, 0);
-    await database.updateStep(jobId, claim.fence, "run-batch", {
-      status: "succeeded",
+    await database.updateStep(jobId, claim.fence, 'run-batch', {
+      status: 'succeeded',
     });
-    await database.updateStep(jobId, claim.fence, "record-report", {
-      status: "running",
+    await database.updateStep(jobId, claim.fence, 'record-report', {
+      status: 'running',
     });
     await database.appendArtifact(jobId, claim.fence, {
-      kind: "report",
+      kind: 'report',
       id: `report:${jobId}`,
-      name: "Project Batch Report",
-      summary: "Existing durable report.",
+      name: 'Project Batch Report',
+      summary: 'Existing durable report.',
       metrics: { processed: 1, skipped: 0, exported: 0 },
       createdAt: clock,
     });
-    await database.updateStep(jobId, claim.fence, "record-report", {
-      status: "succeeded",
+    await database.updateStep(jobId, claim.fence, 'record-report', {
+      status: 'succeeded',
     });
     clock = 10;
     await database.recoverStaleRunning();
-    await database.requestControl(jobId, "resume", "operator");
+    await database.requestControl(jobId, 'resume', 'operator');
     const reruns = vi.fn(
       async (
         _recipe: AutomationRecipe,
-        documents: readonly LibraryProject["documents"][number][],
+        documents: readonly LibraryProject['documents'][number][],
       ) => completedTarget(documents),
     );
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "new-tab",
+        ownerId: 'new-tab',
         getProject: async () => current,
         getRuntime: () => runtime([]),
         runProjectBatch: reruns,
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
     const recovered = (await database.load(jobId)).job;
-    expect(recovered?.status).toBe("succeeded");
+    expect(recovered?.status).toBe('succeeded');
     expect(reruns).not.toHaveBeenCalled();
     expect(
       recovered?.artifacts.filter(
         (artifact) =>
-          artifact.kind === "report" && artifact.id === `report:${jobId}`,
+          artifact.kind === 'report' && artifact.id === `report:${jobId}`,
       ),
     ).toHaveLength(1);
   });
 
-  it("marks the active v3 target uncertain when its runner fails", async () => {
+  it('marks the active v3 target uncertain when its runner fails', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-stream-failure-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -1936,19 +1936,19 @@ describe("AutomationJobCoordinator", () => {
       ...current.documents,
       {
         ...current.documents[0]!,
-        id: "second",
-        title: "same.png",
-        source: { kind: "snapshot", tileDocumentId: "second-tile" },
+        id: 'second',
+        title: 'same.png',
+        source: { kind: 'snapshot', tileDocumentId: 'second-tile' },
       },
     ];
     const exportRecipe: AutomationRecipe = {
       ...recipe,
-      steps: [{ type: "export", export: { format: "png", fileSuffix: "web" } }],
+      steps: [{ type: 'export', export: { format: 'png', fileSuffix: 'web' } }],
     };
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "stream-failure",
+          dedupeKey: 'stream-failure',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -1959,7 +1959,7 @@ describe("AutomationJobCoordinator", () => {
     );
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: async (
@@ -1971,8 +1971,8 @@ describe("AutomationJobCoordinator", () => {
         _guard,
         observer,
       ) => {
-        const first = new File(["bytes"], documents[0]!.title, {
-          type: "image/png",
+        const first = new File(['bytes'], documents[0]!.title, {
+          type: 'image/png',
         });
         await observer?.({
           documentId: documents[0]!.id,
@@ -1981,20 +1981,20 @@ describe("AutomationJobCoordinator", () => {
           index: 0,
           result: {
             documentName: first.name,
-            exportFiles: ["same-web.png"],
+            exportFiles: ['same-web.png'],
             notes: [],
             parameters: {},
-            recipeId: "batch-look",
-            recipeName: "Batch Look",
+            recipeId: 'batch-look',
+            recipeName: 'Batch Look',
             steps: [
               {
                 index: 0,
-                label: "Export",
-                status: "ran",
-                type: "export",
+                label: 'Export',
+                status: 'ran',
+                type: 'export',
                 artifact: {
-                  fileName: "same-web.png",
-                  format: "png",
+                  fileName: 'same-web.png',
+                  format: 'png',
                   quality: 1,
                   scale: 1,
                 },
@@ -2002,24 +2002,24 @@ describe("AutomationJobCoordinator", () => {
             ],
           },
         });
-        throw new Error("second source failed");
+        throw new Error('second source failed');
       },
     }).runNext();
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("interrupted");
+    expect(job?.status).toBe('interrupted');
     expect(
-      (await database.listItems(job?.id ?? "missing")).items[0],
+      (await database.listItems(job?.id ?? 'missing')).items[0],
     ).toMatchObject({
-      status: "uncertain",
+      status: 'uncertain',
       skipReason: expect.stringMatching(/second source failed/),
     });
     expect(job?.batchSummary).toMatchObject({
-      resumeSafety: "uncertain",
+      resumeSafety: 'uncertain',
       nextOrdinal: 0,
     });
   });
 
-  it("requires review when an export completes before a later recipe step fails", async () => {
+  it('requires review when an export completes before a later recipe step fails', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-export-then-fail-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -2028,14 +2028,14 @@ describe("AutomationJobCoordinator", () => {
     const exportThenFail: AutomationRecipe = {
       ...recipe,
       steps: [
-        { type: "export", export: { format: "png", fileSuffix: "proof" } },
-        { type: "apply-look-preset", presetId: "clarity-pop" },
+        { type: 'export', export: { format: 'png', fileSuffix: 'proof' } },
+        { type: 'apply-look-preset', presetId: 'clarity-pop' },
       ],
     };
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "export-then-fail",
+          dedupeKey: 'export-then-fail',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -2046,7 +2046,7 @@ describe("AutomationJobCoordinator", () => {
     );
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: async (
@@ -2059,8 +2059,8 @@ describe("AutomationJobCoordinator", () => {
         _observer,
         stepObserver,
       ) => {
-        const file = new File(["bytes"], documents[0]!.title, {
-          type: "image/png",
+        const file = new File(['bytes'], documents[0]!.title, {
+          type: 'image/png',
         });
         await stepObserver?.({
           documentId: documents[0]!.id,
@@ -2069,43 +2069,43 @@ describe("AutomationJobCoordinator", () => {
           index: 0,
           step: {
             index: 0,
-            label: "Export",
-            status: "ran",
-            type: "export",
+            label: 'Export',
+            status: 'ran',
+            type: 'export',
             artifact: {
-              fileName: "asset-proof.png",
-              format: "png",
+              fileName: 'asset-proof.png',
+              format: 'png',
               quality: 1,
               scale: 1,
             },
           },
         });
-        throw new Error("look engine exploded");
+        throw new Error('look engine exploded');
       },
     }).runNext();
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("interrupted");
+    expect(job?.status).toBe('interrupted');
     expect(
-      (await database.listItems(job?.id ?? "missing")).items[0],
+      (await database.listItems(job?.id ?? 'missing')).items[0],
     ).toMatchObject({
-      status: "uncertain",
+      status: 'uncertain',
       skipReason: expect.stringMatching(/look engine exploded/),
     });
     // The export receipt is durable even though the target itself is unsafe to
     // replay. It proves a browser request was initiated, never persistence.
     expect(job?.batchSummary).toMatchObject({
       exported: 1,
-      resumeSafety: "uncertain",
+      resumeSafety: 'uncertain',
     });
     expect(
-      (await database.listItems(job?.id ?? "missing")).items[0],
+      (await database.listItems(job?.id ?? 'missing')).items[0],
     ).toMatchObject({ exportCount: 1 });
     expect(
-      job?.artifacts.filter((artifact) => artifact.kind === "file-export"),
+      job?.artifacts.filter((artifact) => artifact.kind === 'file-export'),
     ).toHaveLength(1);
   });
 
-  it("writes a cancellation report with the confirmed export when a later operator note is cancelled", async () => {
+  it('writes a cancellation report with the confirmed export when a later operator note is cancelled', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-export-then-cancel-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -2114,14 +2114,14 @@ describe("AutomationJobCoordinator", () => {
     const exportThenNote: AutomationRecipe = {
       ...recipe,
       steps: [
-        { type: "export", export: { format: "png", fileSuffix: "proof" } },
-        { type: "operator-note", note: "Review the finished output." },
+        { type: 'export', export: { format: 'png', fileSuffix: 'proof' } },
+        { type: 'operator-note', note: 'Review the finished output.' },
       ],
     };
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "export-then-cancel",
+          dedupeKey: 'export-then-cancel',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -2133,7 +2133,7 @@ describe("AutomationJobCoordinator", () => {
     const jobId = (await database.list()).jobs[0]!.id;
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: async (
@@ -2146,8 +2146,8 @@ describe("AutomationJobCoordinator", () => {
         _observer,
         stepObserver,
       ) => {
-        const file = new File(["bytes"], documents[0]!.title, {
-          type: "image/png",
+        const file = new File(['bytes'], documents[0]!.title, {
+          type: 'image/png',
         });
         await stepObserver?.({
           documentId: documents[0]!.id,
@@ -2156,40 +2156,40 @@ describe("AutomationJobCoordinator", () => {
           index: 0,
           step: {
             index: 0,
-            label: "Export",
-            status: "ran",
-            type: "export",
+            label: 'Export',
+            status: 'ran',
+            type: 'export',
             artifact: {
-              fileName: "asset-proof.png",
-              format: "png",
+              fileName: 'asset-proof.png',
+              format: 'png',
               quality: 1,
               scale: 1,
             },
           },
         });
-        await database.requestControl(jobId, "cancel", "operator");
-        throw new Error("Operator note was cancelled.");
+        await database.requestControl(jobId, 'cancel', 'operator');
+        throw new Error('Operator note was cancelled.');
       },
     }).runNext();
     const job = (await database.load(jobId)).job;
-    expect(job?.status).toBe("cancelled");
+    expect(job?.status).toBe('cancelled');
     expect(job?.batchSummary).toMatchObject({
       exported: 1,
-      resumeSafety: "uncertain",
+      resumeSafety: 'uncertain',
     });
     expect((await database.listItems(jobId)).items[0]).toMatchObject({
-      status: "uncertain",
+      status: 'uncertain',
       exportCount: 1,
     });
     expect(
-      job?.artifacts.filter((artifact) => artifact.kind === "file-export"),
+      job?.artifacts.filter((artifact) => artifact.kind === 'file-export'),
     ).toHaveLength(1);
     expect(
-      job?.artifacts.find((artifact) => artifact.kind === "report"),
+      job?.artifacts.find((artifact) => artifact.kind === 'report'),
     ).toMatchObject({ metrics: { exported: 1 } });
   });
 
-  it("renews and receipts a long completed export before cancellation stops the next recipe step", async () => {
+  it('renews and receipts a long completed export before cancellation stops the next recipe step', async () => {
     let clock = 0;
     const database = new AutomationJobsDatabase({
       databaseName: `coord-long-export-cancel-${Math.random()}`,
@@ -2200,14 +2200,14 @@ describe("AutomationJobCoordinator", () => {
     const exportThenLook: AutomationRecipe = {
       ...recipe,
       steps: [
-        { type: "export", export: { format: "png", fileSuffix: "proof" } },
-        { type: "apply-look-preset", presetId: "clarity-pop" },
+        { type: 'export', export: { format: 'png', fileSuffix: 'proof' } },
+        { type: 'apply-look-preset', presetId: 'clarity-pop' },
       ],
     };
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "long-export-cancel",
+          dedupeKey: 'long-export-cancel',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -2219,45 +2219,45 @@ describe("AutomationJobCoordinator", () => {
     const jobId = (await database.list()).jobs[0]!.id;
     const calls: string[] = [];
     const activeRuntime = runtime(calls);
-    if (!activeRuntime.actions) throw new Error("Expected canvas actions.");
+    if (!activeRuntime.actions) throw new Error('Expected canvas actions.');
     activeRuntime.actions.exportComposite = async (request) => {
       clock = 12_001;
       await request.beforeDownload?.();
-      await database.requestControl(jobId, "cancel", "operator");
+      await database.requestControl(jobId, 'cancel', 'operator');
     };
 
     await expect(
       new AutomationJobCoordinator({
         database,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject: async () => current,
         getRuntime: () => activeRuntime,
         now: () => clock,
         materialization: {
           loadSnapshotFile: async (ref) =>
-            new File(["bytes"], ref.title, { type: "image/png" }),
+            new File(['bytes'], ref.title, { type: 'image/png' }),
         },
       }).runNext(),
-    ).resolves.toMatchObject({ status: "ran" });
+    ).resolves.toMatchObject({ status: 'ran' });
     const job = (await database.load(jobId)).job;
     expect(job).toMatchObject({
-      status: "cancelled",
-      batchSummary: { exported: 1, resumeSafety: "uncertain" },
+      status: 'cancelled',
+      batchSummary: { exported: 1, resumeSafety: 'uncertain' },
     });
     expect((await database.listItems(jobId)).items[0]).toMatchObject({
-      status: "uncertain",
+      status: 'uncertain',
       exportCount: 1,
     });
     expect(
-      job?.artifacts.filter((artifact) => artifact.kind === "file-export"),
+      job?.artifacts.filter((artifact) => artifact.kind === 'file-export'),
     ).toHaveLength(1);
     expect(
-      job?.artifacts.find((artifact) => artifact.kind === "report"),
+      job?.artifacts.find((artifact) => artifact.kind === 'report'),
     ).toMatchObject({ metrics: { exported: 1 } });
-    expect(calls).toEqual(["open:asset.png"]);
+    expect(calls).toEqual(['open:asset.png']);
   });
 
-  it("does not let a heartbeat renewal hide a completed-export receipt when cancellation wins", async () => {
+  it('does not let a heartbeat renewal hide a completed-export receipt when cancellation wins', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-heartbeat-export-cancel-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -2272,14 +2272,14 @@ describe("AutomationJobCoordinator", () => {
     });
     let renewals = 0;
     let holdRenewal = false;
-    vi.spyOn(database, "renewLease").mockImplementation(async (...args) => {
+    vi.spyOn(database, 'renewLease').mockImplementation(async (...args) => {
       renewals += 1;
       if (holdRenewal) await heldRenewal;
       return originalRenew(...args);
     });
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       heartbeatMs: 1,
@@ -2295,16 +2295,16 @@ describe("AutomationJobCoordinator", () => {
       ) => {
         holdRenewal = true;
         await new Promise<void>((resolve) => setTimeout(resolve, 8));
-        if (!startedRenewal) throw new Error("Expected a heartbeat renewal.");
-        await database.requestControl(jobId, "cancel", "operator");
+        if (!startedRenewal) throw new Error('Expected a heartbeat renewal.');
+        await database.requestControl(jobId, 'cancel', 'operator');
         const deferredReceiptCheckpoint = guard?.checkpoint?.({
           afterExternalSideEffect: true,
         });
         holdRenewal = false;
         startedRenewal();
         await deferredReceiptCheckpoint;
-        const file = new File(["bytes"], documents[0]!.title, {
-          type: "image/png",
+        const file = new File(['bytes'], documents[0]!.title, {
+          type: 'image/png',
         });
         await stepObserver?.({
           documentId: documents[0]!.id,
@@ -2313,54 +2313,54 @@ describe("AutomationJobCoordinator", () => {
           index: 0,
           step: {
             index: 0,
-            label: "Export",
-            status: "ran",
-            type: "export",
+            label: 'Export',
+            status: 'ran',
+            type: 'export',
             artifact: {
-              fileName: "asset-proof.png",
-              format: "png",
+              fileName: 'asset-proof.png',
+              format: 'png',
               quality: 1,
               scale: 1,
             },
           },
         });
         guard?.assertActive();
-        throw new Error("The next step must not start.");
+        throw new Error('The next step must not start.');
       },
     }).runNext();
     const job = (await database.load(jobId)).job;
     expect(renewals).toBeGreaterThanOrEqual(1);
     expect(job).toMatchObject({
-      status: "cancelled",
-      batchSummary: { exported: 1, resumeSafety: "uncertain" },
+      status: 'cancelled',
+      batchSummary: { exported: 1, resumeSafety: 'uncertain' },
     });
     expect((await database.listItems(jobId)).items[0]).toMatchObject({
-      status: "uncertain",
+      status: 'uncertain',
       exportCount: 1,
     });
     expect(
-      job?.artifacts.filter((artifact) => artifact.kind === "file-export"),
+      job?.artifacts.filter((artifact) => artifact.kind === 'file-export'),
     ).toHaveLength(1);
   });
 
-  it("uses the queued look snapshot when the live resolver deletes it after preflight", async () => {
+  it('uses the queued look snapshot when the live resolver deletes it after preflight', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-look-toctou-${Math.random()}`,
       indexedDb: new IDBFactory(),
     });
     const current = project();
     const captured = {
-      id: "clarity-pop",
-      label: "Queued Clarity",
+      id: 'clarity-pop',
+      label: 'Queued Clarity',
       nodes: [
-        { type: "brightness-contrast" as const, params: { contrast: 0.2 } },
+        { type: 'brightness-contrast' as const, params: { contrast: 0.2 } },
       ],
     };
     let deleted = false;
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "look-toctou",
+          dedupeKey: 'look-toctou',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -2375,10 +2375,10 @@ describe("AutomationJobCoordinator", () => {
     const capturedRuntime = runtime(calls);
     capturedRuntime.editor.applyCapturedLookPreset = (preset) =>
       calls.push(`captured:${preset.label}`);
-    capturedRuntime.editor.applyLookPreset = () => calls.push("live-id-lookup");
+    capturedRuntime.editor.applyLookPreset = () => calls.push('live-id-lookup');
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => capturedRuntime,
       resolveLookPreset: (id) =>
@@ -2386,15 +2386,15 @@ describe("AutomationJobCoordinator", () => {
       materialization: {
         loadSnapshotFile: async (ref) => {
           deleted = true;
-          return new File(["bytes"], ref.title, { type: "image/png" });
+          return new File(['bytes'], ref.title, { type: 'image/png' });
         },
       },
     }).runNext();
-    expect((await database.list()).jobs[0]?.status).toBe("succeeded");
-    expect(calls).toEqual(["open:asset.png", "captured:Queued Clarity"]);
+    expect((await database.list()).jobs[0]?.status).toBe('succeeded');
+    expect(calls).toEqual(['open:asset.png', 'captured:Queued Clarity']);
   });
 
-  it("keeps a confirmed export count when later receipt sampling cannot be written", async () => {
+  it('keeps a confirmed export count when later receipt sampling cannot be written', async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-artifact-write-failure-${Math.random()}`,
       indexedDb: new IDBFactory(),
@@ -2402,12 +2402,12 @@ describe("AutomationJobCoordinator", () => {
     const current = project();
     const exportRecipe: AutomationRecipe = {
       ...recipe,
-      steps: [{ type: "export", export: { format: "png", fileSuffix: "web" } }],
+      steps: [{ type: 'export', export: { format: 'png', fileSuffix: 'web' } }],
     };
     await database.submit(
       buildProjectBatchSubmission(
         {
-          dedupeKey: "artifact-write-failure",
+          dedupeKey: 'artifact-write-failure',
           projectId: current.id,
           projectUpdatedAt: current.updatedAt,
           documentRefIds: current.documents.map((item) => item.id),
@@ -2416,12 +2416,12 @@ describe("AutomationJobCoordinator", () => {
         current,
       ),
     );
-    vi.spyOn(database, "recordItemExport").mockResolvedValueOnce({
-      status: "invalid-transition",
+    vi.spyOn(database, 'recordItemExport').mockResolvedValueOnce({
+      status: 'invalid-transition',
     });
     await new AutomationJobCoordinator({
       database,
-      ownerId: "tab-a",
+      ownerId: 'tab-a',
       getProject: async () => current,
       getRuntime: () => runtime([]),
       runProjectBatch: async (
@@ -2434,8 +2434,8 @@ describe("AutomationJobCoordinator", () => {
         _observer,
         stepObserver,
       ) => {
-        const file = new File(["bytes"], documents[0]!.title, {
-          type: "image/png",
+        const file = new File(['bytes'], documents[0]!.title, {
+          type: 'image/png',
         });
         await stepObserver?.({
           documentId: documents[0]!.id,
@@ -2444,35 +2444,35 @@ describe("AutomationJobCoordinator", () => {
           index: 0,
           step: {
             index: 0,
-            label: "Export",
-            status: "ran",
-            type: "export",
+            label: 'Export',
+            status: 'ran',
+            type: 'export',
             artifact: {
-              fileName: "asset-web.png",
-              format: "png",
+              fileName: 'asset-web.png',
+              format: 'png',
               quality: 1,
               scale: 1,
             },
           },
         });
-        return completedTarget(documents, "asset-web.png");
+        return completedTarget(documents, 'asset-web.png');
       },
     }).runNext();
     const job = (await database.list()).jobs[0];
-    expect(job?.status).toBe("interrupted");
+    expect(job?.status).toBe('interrupted');
     expect(
-      (await database.listItems(job?.id ?? "missing")).items[0],
-    ).toMatchObject({ status: "uncertain" });
+      (await database.listItems(job?.id ?? 'missing')).items[0],
+    ).toMatchObject({ status: 'uncertain' });
     // The mocked storage failure prevents a durable claim about the export;
     // the target is still explicitly uncertain and never replayed.
     expect(job?.batchSummary).toMatchObject({
       exported: 0,
-      resumeSafety: "uncertain",
+      resumeSafety: 'uncertain',
     });
     expect(job?.artifacts).toHaveLength(0);
   });
 
-  it("leaves interrupted records untouched and allows only one coordinator claim across distinct jobs", async () => {
+  it('leaves interrupted records untouched and allows only one coordinator claim across distinct jobs', async () => {
     const factory = new IDBFactory();
     const name = `coord-race-${Math.random()}`;
     const one = new AutomationJobsDatabase({
@@ -2483,34 +2483,34 @@ describe("AutomationJobCoordinator", () => {
       databaseName: name,
       indexedDb: factory,
     });
-    const first = project("one");
-    const second = project("two");
+    const first = project('one');
+    const second = project('two');
     await submit(one, first);
     await submit(one, second);
-    const getProject = async (id: string) => (id === "one" ? first : second);
+    const getProject = async (id: string) => (id === 'one' ? first : second);
     const materialization = {
-      loadSnapshotFile: async (ref: LibraryProject["documents"][number]) =>
-        new File(["bytes"], ref.title),
+      loadSnapshotFile: async (ref: LibraryProject['documents'][number]) =>
+        new File(['bytes'], ref.title),
     };
     const results = await Promise.all([
       new AutomationJobCoordinator({
         database: one,
-        ownerId: "tab-a",
+        ownerId: 'tab-a',
         getProject,
         getRuntime: () => runtime([]),
         materialization,
       }).runNext(),
       new AutomationJobCoordinator({
         database: two,
-        ownerId: "tab-b",
+        ownerId: 'tab-b',
         getProject,
         getRuntime: () => runtime([]),
         materialization,
       }).runNext(),
     ]);
-    expect(results.filter((result) => result.status === "ran")).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'ran')).toHaveLength(1);
     expect(
-      results.filter((result) => result.status === "blocked"),
+      results.filter((result) => result.status === 'blocked'),
     ).toHaveLength(1);
   });
 });

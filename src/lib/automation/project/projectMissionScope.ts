@@ -8,17 +8,17 @@
  * version, a source file, or preview bytes. Those require their own later,
  * separately-consented execution-time checks.
  */
-import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
-import type { LibraryDocumentRef } from "@/lib/library/types";
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import {
   createProjectTargetCriteriaV1,
   fingerprintProjectTargetCriteriaV1,
   resolveProjectTargetCriteriaV1,
   type ProjectTargetCriteriaV1,
-} from "./projectTargetCriteria";
+} from './projectTargetCriteria';
 
-export const PROJECT_MISSION_SCOPE_V1_KIND = "project-mission-scope";
+export const PROJECT_MISSION_SCOPE_V1_KIND = 'project-mission-scope';
 export const PROJECT_MISSION_SCOPE_V1_VERSION = 1;
 export const PROJECT_MISSION_SCOPE_V1_MAX_DOCUMENT_REFS = 1000;
 
@@ -53,7 +53,7 @@ function ownPlainRecord(value: unknown): Record<string, unknown> | null {
   try {
     if (
       value === null ||
-      typeof value !== "object" ||
+      typeof value !== 'object' ||
       Array.isArray(value) ||
       Object.getPrototypeOf(value) !== Object.prototype ||
       Object.getOwnPropertySymbols(value).length !== 0
@@ -64,7 +64,7 @@ function ownPlainRecord(value: unknown): Record<string, unknown> | null {
       !Object.values(descriptors).every(
         (descriptor) =>
           descriptor.enumerable &&
-          "value" in descriptor &&
+          'value' in descriptor &&
           descriptor.get === undefined &&
           descriptor.set === undefined,
       )
@@ -83,16 +83,16 @@ function ownPlainRecord(value: unknown): Record<string, unknown> | null {
  */
 function enumerableDataTree(value: unknown, seen = new Set<object>()): boolean {
   try {
-    if (value === null || typeof value !== "object") return true;
+    if (value === null || typeof value !== 'object') return true;
     if (seen.has(value)) return false;
     seen.add(value);
     if (Object.getOwnPropertySymbols(value).length !== 0) return false;
     const descriptors = Object.getOwnPropertyDescriptors(value);
     for (const [key, descriptor] of Object.entries(descriptors)) {
-      if (Array.isArray(value) && key === "length") continue;
+      if (Array.isArray(value) && key === 'length') continue;
       if (
         !descriptor.enumerable ||
-        !("value" in descriptor) ||
+        !('value' in descriptor) ||
         descriptor.get !== undefined ||
         descriptor.set !== undefined ||
         !enumerableDataTree(descriptor.value, seen)
@@ -108,7 +108,7 @@ function enumerableDataTree(value: unknown, seen = new Set<object>()): boolean {
 function ownData(record: Record<string, unknown>, key: string): unknown {
   try {
     const descriptor = Object.getOwnPropertyDescriptor(record, key);
-    return descriptor && "value" in descriptor ? descriptor.value : undefined;
+    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
   } catch {
     return undefined;
   }
@@ -141,17 +141,17 @@ function strictArray(
     )
       return null;
     const descriptors = Object.getOwnPropertyDescriptors(value);
-    const length = Object.getOwnPropertyDescriptor(value, "length");
+    const length = Object.getOwnPropertyDescriptor(value, 'length');
     if (
       !length ||
-      !("value" in length) ||
+      !('value' in length) ||
       !Number.isSafeInteger(length.value) ||
       length.value < 0 ||
       length.value > maximum
     )
       return null;
     const names = Object.getOwnPropertyNames(value);
-    if (names.length !== length.value + 1 || !names.includes("length"))
+    if (names.length !== length.value + 1 || !names.includes('length'))
       return null;
     const detached: unknown[] = [];
     for (let index = 0; index < length.value; index += 1) {
@@ -159,7 +159,7 @@ function strictArray(
       if (
         !descriptor ||
         !descriptor.enumerable ||
-        !("value" in descriptor) ||
+        !('value' in descriptor) ||
         descriptor.get !== undefined ||
         descriptor.set !== undefined
       )
@@ -178,7 +178,7 @@ function validDocumentRefId(value: unknown): value is string {
   // that opaque, locally-created reference grammar; arbitrary identifiers are
   // never a substitute for a project document reference.
   return (
-    typeof value === "string" &&
+    typeof value === 'string' &&
     value.length <= 256 &&
     !CONTROL_OR_BIDI.test(value) &&
     /^library-doc-ref-(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-z]+-[0-9a-z]+)$/u.test(
@@ -193,30 +193,30 @@ export function parseProjectMissionScopeV1(
 ): ProjectMissionScopeParseResult {
   const record = ownPlainRecord(value);
   const required = [
-    "kind",
-    "version",
-    "criteria",
-    "criteriaFingerprint",
-    "selectedTargetCount",
-    "documentRefIds",
-    "representativeDocumentRefId",
+    'kind',
+    'version',
+    'criteria',
+    'criteriaFingerprint',
+    'selectedTargetCount',
+    'documentRefIds',
+    'representativeDocumentRefId',
   ] as const;
   if (!record || !enumerableDataTree(value) || !exactKeys(record, required))
     return frozen({
       scope: null,
-      errors: frozen(["Project Mission scope must be a closed plain record."]),
+      errors: frozen(['Project Mission scope must be a closed plain record.']),
     });
-  const kind = ownData(record, "kind");
-  const version = ownData(record, "version");
-  const criteriaInput = ownData(record, "criteria");
-  const criteriaFingerprint = ownData(record, "criteriaFingerprint");
-  const selectedTargetCount = ownData(record, "selectedTargetCount");
+  const kind = ownData(record, 'kind');
+  const version = ownData(record, 'version');
+  const criteriaInput = ownData(record, 'criteria');
+  const criteriaFingerprint = ownData(record, 'criteriaFingerprint');
+  const selectedTargetCount = ownData(record, 'selectedTargetCount');
   const representativeDocumentRefId = ownData(
     record,
-    "representativeDocumentRefId",
+    'representativeDocumentRefId',
   );
   const ids = strictArray(
-    ownData(record, "documentRefIds"),
+    ownData(record, 'documentRefIds'),
     PROJECT_MISSION_SCOPE_V1_MAX_DOCUMENT_REFS,
   );
   const errors: string[] = [];
@@ -224,54 +224,54 @@ export function parseProjectMissionScopeV1(
     kind !== PROJECT_MISSION_SCOPE_V1_KIND ||
     version !== PROJECT_MISSION_SCOPE_V1_VERSION
   )
-    errors.push("Project Mission scope kind or version is unsupported.");
+    errors.push('Project Mission scope kind or version is unsupported.');
   let criteria: ProjectTargetCriteriaV1 | null = null;
   try {
     criteria = createProjectTargetCriteriaV1(criteriaInput);
   } catch {
-    errors.push("Project Mission scope criteria are invalid.");
+    errors.push('Project Mission scope criteria are invalid.');
   }
   if (
-    typeof criteriaFingerprint !== "string" ||
+    typeof criteriaFingerprint !== 'string' ||
     !criteria ||
     criteriaFingerprint !== fingerprintProjectTargetCriteriaV1(criteria)
   )
     errors.push(
-      "Project Mission scope criteria fingerprint does not match its criteria.",
+      'Project Mission scope criteria fingerprint does not match its criteria.',
     );
   if (
-    typeof selectedTargetCount !== "number" ||
+    typeof selectedTargetCount !== 'number' ||
     !Number.isSafeInteger(selectedTargetCount) ||
     selectedTargetCount < 1 ||
     selectedTargetCount > PROJECT_MISSION_SCOPE_V1_MAX_DOCUMENT_REFS
   )
-    errors.push("Project Mission scope target count is out of bounds.");
+    errors.push('Project Mission scope target count is out of bounds.');
   if (
     !ids ||
     !ids.every(validDocumentRefId) ||
     new Set(ids).size !== ids.length
   )
     errors.push(
-      "Project Mission scope document references must be a dense, distinct ID list.",
+      'Project Mission scope document references must be a dense, distinct ID list.',
     );
   if (ids && selectedTargetCount !== ids.length)
     errors.push(
-      "Project Mission scope target count must equal its document reference count.",
+      'Project Mission scope target count must equal its document reference count.',
     );
   if (
     !validDocumentRefId(representativeDocumentRefId) ||
     !ids?.includes(representativeDocumentRefId)
   )
     errors.push(
-      "Project Mission scope representative must be a selected document reference.",
+      'Project Mission scope representative must be a selected document reference.',
     );
   if (
     errors.length > 0 ||
     !criteria ||
     !ids ||
-    typeof criteriaFingerprint !== "string" ||
-    typeof selectedTargetCount !== "number" ||
-    typeof representativeDocumentRefId !== "string"
+    typeof criteriaFingerprint !== 'string' ||
+    typeof selectedTargetCount !== 'number' ||
+    typeof representativeDocumentRefId !== 'string'
   )
     return frozen({ scope: null, errors: frozen(errors) });
   return frozen({
@@ -292,7 +292,7 @@ export function createDetachedProjectMissionScopeV1(
   value: unknown,
 ): ProjectMissionScopeV1 {
   const parsed = parseProjectMissionScopeV1(value);
-  if (!parsed.scope) throw new TypeError(parsed.errors.join(" "));
+  if (!parsed.scope) throw new TypeError(parsed.errors.join(' '));
   return parsed.scope;
 }
 
@@ -324,15 +324,15 @@ function detachCurrentProjectDocuments(
   // parsed scope keeps its exact frozen ID list at that cap.
   const documents = strictArray(value, Number.MAX_SAFE_INTEGER);
   if (!documents)
-    throw new TypeError("Project documents must be a dense local data array.");
+    throw new TypeError('Project documents must be a dense local data array.');
   const detached: CurrentProjectDocument[] = [];
   for (const document of documents) {
     const record = ownPlainRecord(document);
-    const id = record && ownData(record, "id");
-    const thumbnail = record && ownData(record, "thumbnail");
+    const id = record && ownData(record, 'id');
+    const thumbnail = record && ownData(record, 'thumbnail');
     if (!record || !validDocumentRefId(id))
       throw new TypeError(
-        "Project documents must expose plain data document reference IDs.",
+        'Project documents must expose plain data document reference IDs.',
       );
     detached.push(
       frozen({
@@ -343,7 +343,7 @@ function detachCurrentProjectDocuments(
   }
   if (new Set(detached.map((document) => document.id)).size !== detached.length)
     throw new TypeError(
-      "Project documents must not contain duplicate document reference IDs.",
+      'Project documents must not contain duplicate document reference IDs.',
     );
   return frozen(detached);
 }
@@ -383,7 +383,7 @@ export function validateProjectMissionScopeV1(
     expectedIds.some((id, index) => id !== scope.documentRefIds[index])
   )
     throw new TypeError(
-      "Project Mission scope no longer matches the current project selection.",
+      'Project Mission scope no longer matches the current project selection.',
     );
   const representative = detachedDocuments.find(
     (document) => document.id === scope.representativeDocumentRefId,
@@ -394,7 +394,7 @@ export function validateProjectMissionScopeV1(
     !representative.previewAvailable
   )
     throw new TypeError(
-      "Project Mission scope representative is not a current selected document with a bounded local preview.",
+      'Project Mission scope representative is not a current selected document with a bounded local preview.',
     );
   return scope;
 }

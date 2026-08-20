@@ -274,13 +274,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     activeRecentCaptureTokensRef,
     recentCapturePredecessorsRef,
     recentCaptureStatesRef,
-    cloneRef,
     closeLoadedProjectLayers,
     compositorRef,
     confirmDiscardIfNeeded,
     deferHeavyWorkRef,
     dirtyRef,
-    document,
     documentTabsRef,
     documentFileHandlesRef,
     documentFileHandleDocumentsRef,
@@ -288,17 +286,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     fileInputRef,
     filePickerModeRef,
     inlineTextEditRef,
-    interactionRef,
     isPhotoshop: isPhotoshopFileCandidate,
-    liquifyRef,
-    moveRef,
     normalizeProjectFileName,
     remapImportedProjectIds,
     setCloseDocumentRequest,
     showToast,
     sourceDocumentDraftIsActive,
     sourceDocumentEditIsActive,
-    strokeRef,
     tabOperationBusyRef,
     tabTransitionRef,
   } = ports;
@@ -345,7 +339,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   }, []);
   const setLoadedDocument = useCallback(
     (
-      nextDocument: NonNullable<typeof document>,
+      nextDocument: EditorDocument,
       options?: {
         dirty?: boolean;
         savedProjectName?: string | null;
@@ -1515,11 +1509,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       throw new Error('Open or create a document before running an automation variant.');
     }
 
-    try {
-      acquireTabBusy();
-    } catch (error) {
-      throw error;
-    }
+    acquireTabBusy();
     const documentId = active.id;
     let leaseActive = true;
     const assertActive = () => {
@@ -1529,8 +1519,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!leaseActive) throw new Error('Automation source branch has ended.');
     };
 
+    // The lost-source-tab verdict is recorded inside the cleanup but raised
+    // after it. Throwing from `finally` discards whatever the branch already
+    // had in flight, and the store's rejection is the more specific report:
+    // it names the failing work AND, via CleanupAggregateError, whether the
+    // variant branch was left quarantined. That diagnosis must not be replaced
+    // by this generic message.
+    let branchResult: T;
+    let lostSourceTab = false;
+
     try {
-      return await useEditorStore.getState().withRevertedDocumentState(async () => {
+      branchResult = await useEditorStore.getState().withRevertedDocumentState(async () => {
         assertActive();
         const result = await callback({
           documentId,
@@ -1552,11 +1551,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         syncLiveDocumentTab(tabId);
       }
       releaseTabBusy();
-
-      if (!sourceStillActive) {
-        throw new Error('Automation lost its source document tab.');
-      }
+      lostSourceTab = !sourceStillActive;
     }
+
+    // Reached only when the branch itself succeeded, so a successful variant
+    // result still cannot be returned once the source tab moved out from under
+    // it — the original guard's purpose is preserved exactly.
+    if (lostSourceTab) {
+      throw new Error('Automation lost its source document tab.');
+    }
+    return branchResult;
   }, [acquireTabBusy, releaseTabBusy, syncLiveDocumentTab]);
 
   const openProjectInDocumentTab = useCallback(async (
@@ -2064,7 +2068,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     try {
       saveStage = 'prepare';
       const requestedSaveAs = requestedFileName !== undefined;
-      let writableHandle = requestedSaveAs ? null : documentFileHandlesRef.current.get(savingTabId) ?? null;
+      const writableHandle = requestedSaveAs ? null : documentFileHandlesRef.current.get(savingTabId) ?? null;
       let writableDocument = requestedSaveAs ? null : documentFileHandleDocumentsRef.current.get(savingTabId) ?? null;
       // Cmd+S may arrive before the low-priority tab/autosave synchronizer has
       // observed a normal immutable history commit. Advance only through the
@@ -2228,6 +2232,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           saveInFlightRef.current.delete(savingTabId);
         }
       }
+      // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
   }, [acquireTabBusy, commitDocumentTabState, documentFileHandleDocumentsRef, documentFileHandlesRef, markDocumentSaved, rememberRecentFile, releaseTabBusy, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
@@ -2377,7 +2382,6 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openOpenRaster: openOpenRasterInDocumentTab,
     openPhotoshop: openPhotoshopInDocumentTab,
     openProject: openProjectInDocumentTab,
-    documentFileHandlesRef,
     pendingHandlesRef,
     latestRecentCaptureTokensRef,
     activeRecentCaptureTokensRef,

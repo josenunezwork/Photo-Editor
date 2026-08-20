@@ -118,7 +118,7 @@ describe('agentRunTelemetry', () => {
   });
 
   it('derives turns, mutation authority, proven mutations, and visual observations from a journal snapshot', () => {
-    const { clock, telemetry } = harness();
+    const { telemetry } = harness();
     const journal: AgentRunTelemetryJournalEntry[] = [
       journalEntry({ turn: 1, outcome: 'ok', sideEffect: 'none' }),
       journalEntry({ turn: 2, outcome: 'ok', sideEffect: 'mutation' }),
@@ -142,7 +142,7 @@ describe('agentRunTelemetry', () => {
   });
 
   it('treats each journal snapshot as a replacement, not an accumulation', () => {
-    const { clock, telemetry } = harness();
+    const { telemetry } = harness();
     const journal = [journalEntry({ turn: 2, outcome: 'ok', sideEffect: 'mutation' })];
     telemetry.observeJournal(journal);
     telemetry.observeJournal(journal);
@@ -171,7 +171,7 @@ describe('agentRunTelemetry', () => {
   });
 
   it('emits frozen projections', () => {
-    const { clock, telemetry } = harness();
+    const { telemetry } = harness();
     const summary = telemetry.summary();
     expect(Object.isFrozen(summary)).toBe(true);
     expect(Object.isFrozen(summary.provider)).toBe(true);

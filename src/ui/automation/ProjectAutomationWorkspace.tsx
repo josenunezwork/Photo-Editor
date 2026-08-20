@@ -7,36 +7,36 @@ import {
   useState,
   type ComponentProps,
   type HTMLAttributes,
-} from "react";
+} from 'react';
 
-import * as Dialog from "@radix-ui/react-dialog";
-import { CheckCircle2, Info, Loader2, Play, Sparkles, X } from "lucide-react";
+import * as Dialog from '@radix-ui/react-dialog';
+import { CheckCircle2, Info, Loader2, Play, Sparkles, X } from 'lucide-react';
 
 import {
   BUILT_IN_AUTOMATION_RECIPES,
   CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
   loadCustomAutomationRecipes,
   type AutomationRecipe,
-} from "@/lib/automation/recipe/recipes";
-import { useLibraryStore } from "@/state/libraryStore";
-import { automationExecutionGate } from "@/lib/automation/recipe/executionGate";
-import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from "@/lib/automation/recipe/status";
-import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
-import type { AiTreatmentCanaryResult } from "@/lib/automation/project/aiTreatmentCanary";
-import type { AiTreatmentPlanArtifact } from "@/lib/automation/project/aiTreatmentPlan";
-import type { ProjectMissionScopeV1 } from "@/lib/automation/project/projectMissionScope";
+} from '@/lib/automation/recipe/recipes';
+import { useLibraryStore } from '@/state/libraryStore';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import type { AiTreatmentCanaryResult } from '@/lib/automation/project/aiTreatmentCanary';
+import type { AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
+import type { ProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 import {
   consumeAgentLocalRegionHandoffV1,
   peekAgentLocalRegionHandoffV1,
-} from "@/lib/automation/agent/agentLocalRegionHandoff";
+} from '@/lib/automation/agent/agentLocalRegionHandoff';
 
-import { AiTreatmentWorkspace } from "./AiTreatmentWorkspace";
-import type { ProjectAiTreatmentCanaryRequest } from "./aiTreatmentWorkspaceModel";
-import type { LocalRegionCleanupWorkspaceState } from "./LocalRegionCleanupWorkspace";
-import { FullProjectRequestWorkspace } from "./FullProjectRequestWorkspace";
-import { AutomationCurrentRun } from "./AutomationCurrentRun";
-import { AdaptiveBatchWorkspace } from "./AdaptiveBatchWorkspace";
-import { useAutomationRuntime } from "@/app/useAutomationRuntime";
+import { AiTreatmentWorkspace } from './AiTreatmentWorkspace';
+import type { ProjectAiTreatmentCanaryRequest } from './aiTreatmentWorkspaceModel';
+import type { LocalRegionCleanupWorkspaceState } from './LocalRegionCleanupWorkspace';
+import { FullProjectRequestWorkspace } from './FullProjectRequestWorkspace';
+import { AutomationCurrentRun } from './AutomationCurrentRun';
+import { AdaptiveBatchWorkspace } from './AdaptiveBatchWorkspace';
+import { useAutomationRuntime } from '@/app/useAutomationRuntime';
 
 import {
   projectAutomationDefaultVariables,
@@ -51,7 +51,7 @@ import {
   type ProjectAutomationJobReceipt,
   type ProjectAutomationSubmission,
   type AiTreatmentApprovalContext,
-} from "./projectAutomationModel";
+} from './projectAutomationModel';
 
 export interface ProjectAutomationWorkspaceProps {
   /** A project may disappear while this surface is open; that state stays actionable. */
@@ -59,7 +59,7 @@ export interface ProjectAutomationWorkspaceProps {
   /** Parent owns route and focus restoration after an idle close. */
   onClose: () => void;
   /** Invoked by Radix before it restores focus; the parent may focus its launch trigger. */
-  onCloseAutoFocus?: ComponentProps<typeof Dialog.Content>["onCloseAutoFocus"];
+  onCloseAutoFocus?: ComponentProps<typeof Dialog.Content>['onCloseAutoFocus'];
   /** Opens the parent-owned Jobs surface; the parent decides whether this workspace closes. */
   onOpenJobs?: () => void;
   /** Runtime and durable-job ownership deliberately stay above this UI boundary. */
@@ -72,25 +72,25 @@ export interface ProjectAutomationWorkspaceProps {
   ) => Promise<AiTreatmentCanaryResult>;
 }
 
-type WorkspaceStage = "ai" | "intent" | "plan" | "adaptive" | "queued";
+type WorkspaceStage = 'ai' | 'intent' | 'plan' | 'adaptive' | 'queued';
 
 export interface ProjectAutomationQueuedReceiptPresentation {
   readonly body: string;
   readonly next: string;
   readonly title: string;
-  readonly tone: "neutral" | "positive";
+  readonly tone: 'neutral' | 'positive';
 }
 
 /** A receipt is an immutable acknowledgement; live durable status is projected separately. */
 export function projectAutomationQueuedReceiptPresentation(
   receipt: ProjectAutomationJobReceipt,
 ): ProjectAutomationQueuedReceiptPresentation {
-  if (receipt.status === "created") {
+  if (receipt.status === 'created') {
     return Object.freeze({
-      body: "This workspace submitted a durable local Batch Treatment. Its current status appears below; operational controls and the final report remain in Jobs.",
-      next: "Use the current status below or open Jobs for authoritative progress, recovery guidance, and results.",
-      title: "Batch Treatment Submitted",
-      tone: "positive",
+      body: 'This workspace submitted a durable local Batch Treatment. Its current status appears below; operational controls and the final report remain in Jobs.',
+      next: 'Use the current status below or open Jobs for authoritative progress, recovery guidance, and results.',
+      title: 'Batch Treatment Submitted',
+      tone: 'positive',
     });
   }
 
@@ -98,17 +98,17 @@ export function projectAutomationQueuedReceiptPresentation(
     receipt.durableStatus[0]!.toUpperCase() + receipt.durableStatus.slice(1);
   return Object.freeze({
     body: `At submission time, this request matched an existing durable Batch Treatment whose saved status was ${statusLabel}. Its current status appears below; Jobs remains the source of truth.`,
-    next: "Use the current status below or open Jobs for authoritative progress, recovery guidance, and results.",
-    title: "Existing Batch Treatment Found",
-    tone: "neutral",
+    next: 'Use the current status below or open Jobs for authoritative progress, recovery guidance, and results.',
+    title: 'Existing Batch Treatment Found',
+    tone: 'neutral',
   });
 }
 
 function queuedReceiptToneClass(
-  tone: ProjectAutomationQueuedReceiptPresentation["tone"],
+  tone: ProjectAutomationQueuedReceiptPresentation['tone'],
 ): string {
-  if (tone === "neutral") return "border-border bg-panel-raised";
-  return "border-success-border bg-success-surface";
+  if (tone === 'neutral') return 'border-border bg-panel-raised';
+  return 'border-success-border bg-success-surface';
 }
 
 /** A consented provider request must stay mounted until its explicit recovery path settles it. */
@@ -129,7 +129,7 @@ export function projectAutomationCloseBlocked(options: {
 }
 
 export type ProjectAutomationWorkspaceSurface =
-  "visible" | "retained-hidden" | "unmounted";
+  'visible' | 'retained-hidden' | 'unmounted';
 
 /**
  * The two planning workspaces share one local-review session. Keep them mounted
@@ -138,16 +138,16 @@ export type ProjectAutomationWorkspaceSurface =
  */
 export function projectAutomationWorkspaceSurface(
   stage: WorkspaceStage,
-  workspace: "ai" | "intent",
+  workspace: 'ai' | 'intent',
 ): ProjectAutomationWorkspaceSurface {
-  if (stage === workspace) return "visible";
-  return stage === "ai" || stage === "intent" ? "retained-hidden" : "unmounted";
+  if (stage === workspace) return 'visible';
+  return stage === 'ai' || stage === 'intent' ? 'retained-hidden' : 'unmounted';
 }
 
 export const PROJECT_AUTOMATION_FULL_PROJECT_BACK_ANNOUNCEMENT =
-  "Full Project draft and review remain local and retained.";
+  'Full Project draft and review remain local and retained.';
 export const PROJECT_AUTOMATION_INITIAL_DESCRIPTION =
-  "Start a guided Batch Treatment or choose another planning, local-region, or reusable-recipe workflow. Nothing is edited or queued from this screen.";
+  'Start a guided Batch Treatment or choose another planning, local-region, or reusable-recipe workflow. Nothing is edited or queued from this screen.';
 
 /**
  * Agent Run opens the existing local-region workflow directly. Keep its dialog
@@ -160,16 +160,16 @@ export function projectAutomationEntryCopy(agentLocalRegionHandoff: boolean): {
 } {
   return agentLocalRegionHandoff
     ? {
-        title: "Local Region Review",
-        closeLabel: "Close Local Region Review",
+        title: 'Local Region Review',
+        closeLabel: 'Close Local Region Review',
         openingAnnouncement:
-          "Local Region Review opened. The reviewed goal stays local; no mask, treatment, consent, approval, provider output, or execution authority was transferred.",
+          'Local Region Review opened. The reviewed goal stays local; no mask, treatment, consent, approval, provider output, or execution authority was transferred.',
       }
     : {
-        title: "Automate Project",
-        closeLabel: "Close project automation",
+        title: 'Automate Project',
+        closeLabel: 'Close project automation',
         openingAnnouncement:
-          "Batch Treatment is the primary guided workflow. Freeze a local scope, review a plan, test one photo, then approve new copies.",
+          'Batch Treatment is the primary guided workflow. Freeze a local scope, review a plan, test one photo, then approve new copies.',
       };
 }
 
@@ -177,10 +177,10 @@ export function projectAutomationEntryCopy(agentLocalRegionHandoff: boolean): {
 export function projectAutomationActivationFocusWorkspace(
   previous: WorkspaceStage,
   next: WorkspaceStage,
-): "ai" | "intent" | null {
+): 'ai' | 'intent' | null {
   return previous !== next &&
-    (previous === "ai" || previous === "intent") &&
-    (next === "ai" || next === "intent")
+    (previous === 'ai' || previous === 'intent') &&
+    (next === 'ai' || next === 'intent')
     ? next
     : null;
 }
@@ -188,14 +188,14 @@ export function projectAutomationActivationFocusWorkspace(
 export function projectAutomationWorkspaceSurfaceProps(
   surface: ProjectAutomationWorkspaceSurface,
 ): HTMLAttributes<HTMLElement> {
-  const hidden = surface !== "visible";
+  const hidden = surface !== 'visible';
   // React 18's bundled HTML attributes predate `inert`; preserve the native
   // attribute without widening the public component API for this local surface.
   return {
-    "aria-hidden": hidden,
+    'aria-hidden': hidden,
     hidden,
     ...({
-      inert: hidden ? "" : undefined,
+      inert: hidden ? '' : undefined,
     } as unknown as HTMLAttributes<HTMLElement>),
   };
 }
@@ -230,26 +230,26 @@ export function projectAutomationZoomCappedHeight(options: {
 }
 
 function sourceBadgeClass(
-  status: "ready" | "skipped" | "verification-needed",
+  status: 'ready' | 'skipped' | 'verification-needed',
 ): string {
   // `sourceLabel` renders a different word per status, so the badge never
   // depends on hue. Colour rides the frame and the wash; the word stays on a
   // text token. The literal palette classes this replaced were one fixed hue
   // across both themes — `text-primary` measured 1.05:1 on the light panel.
-  if (status === "skipped") return "border-danger bg-panel text-primary";
-  if (status === "verification-needed")
-    return "border-warn-border bg-warn-surface text-primary";
-  return "border-success-border bg-success-surface text-primary";
+  if (status === 'skipped') return 'border-danger bg-panel text-primary';
+  if (status === 'verification-needed')
+    return 'border-warn-border bg-warn-surface text-primary';
+  return 'border-success-border bg-success-surface text-primary';
 }
 
 function sourceLabel(
-  status: "ready" | "skipped" | "verification-needed",
+  status: 'ready' | 'skipped' | 'verification-needed',
 ): string {
-  return status === "ready"
-    ? "Ready"
-    : status === "skipped"
-      ? "Skipped"
-      : "Permission at run";
+  return status === 'ready'
+    ? 'Ready'
+    : status === 'skipped'
+      ? 'Skipped'
+      : 'Permission at run';
 }
 
 /**
@@ -281,9 +281,9 @@ export function ProjectAutomationWorkspace({
     ...BUILT_IN_AUTOMATION_RECIPES,
     ...loadCustomAutomationRecipes(),
   ]);
-  const [recipeId, setRecipeId] = useState(() => recipes[0]?.id ?? "");
+  const [recipeId, setRecipeId] = useState(() => recipes[0]?.id ?? '');
   const [variables, setVariables] = useState<Record<string, string>>({});
-  const [stage, setStage] = useState<WorkspaceStage>("ai");
+  const [stage, setStage] = useState<WorkspaceStage>('ai');
   const [receipt, setReceipt] = useState<ProjectAutomationJobReceipt | null>(
     null,
   );
@@ -297,7 +297,7 @@ export function ProjectAutomationWorkspace({
   } | null>(null);
   const [handoffReviewing, setHandoffReviewing] = useState(false);
   const [intentTreatmentHandoffOutcome, setIntentTreatmentHandoffOutcome] =
-    useState<"applied" | "kept" | "unavailable" | null>(null);
+    useState<'applied' | 'kept' | 'unavailable' | null>(null);
   const [focusIntentReviewLanesRequest, setFocusIntentReviewLanesRequest] =
     useState(0);
   const [localCleanup, setLocalCleanup] =
@@ -322,7 +322,7 @@ export function ProjectAutomationWorkspace({
   const announcementId = useRef(0);
   const nextIntentTreatmentHandoffId = useRef(0);
   const activeIntentTreatmentHandoffId = useRef<number | null>(null);
-  const previousStage = useRef<WorkspaceStage>("ai");
+  const previousStage = useRef<WorkspaceStage>('ai');
 
   useEffect(() => {
     if (initialAgentLocalRegionHandoff)
@@ -339,7 +339,7 @@ export function ProjectAutomationWorkspace({
     () =>
       project
         ? validateProjectAutomationPlan(project, selectedRecipe, variables)
-        : { errors: ["This project is no longer available."], plan: null },
+        : { errors: ['This project is no longer available.'], plan: null },
     [project, selectedRecipe, variables],
   );
   const plan = planValidation.plan;
@@ -354,8 +354,8 @@ export function ProjectAutomationWorkspace({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [contentNode, setContentNode] = useState<HTMLDivElement | null>(null);
   const [surfaceHeight, setSurfaceHeight] = useState<number | null>(null);
-  const aiSurface = projectAutomationWorkspaceSurface(stage, "ai");
-  const intentSurface = projectAutomationWorkspaceSurface(stage, "intent");
+  const aiSurface = projectAutomationWorkspaceSurface(stage, 'ai');
+  const intentSurface = projectAutomationWorkspaceSurface(stage, 'intent');
 
   const setContent = useCallback((node: HTMLDivElement | null) => {
     contentRef.current = node;
@@ -370,8 +370,8 @@ export function ProjectAutomationWorkspace({
       // React commits the next cap; no intermediate layout is painted.
       const previousHeight = contentNode.style.height;
       const previousMaxHeight = contentNode.style.maxHeight;
-      contentNode.style.height = "";
-      contentNode.style.maxHeight = "";
+      contentNode.style.height = '';
+      contentNode.style.maxHeight = '';
       const nextHeight = projectAutomationZoomCappedHeight({
         offsetHeight: contentNode.offsetHeight,
         rectHeight: contentNode.getBoundingClientRect().height,
@@ -384,19 +384,19 @@ export function ProjectAutomationWorkspace({
       );
     };
     measure();
-    window.addEventListener("resize", measure);
-    window.visualViewport?.addEventListener("resize", measure);
+    window.addEventListener('resize', measure);
+    window.visualViewport?.addEventListener('resize', measure);
     // CSS zoom can be applied after the portal mounts without producing a
     // visualViewport resize. Observe the root style/class for that browser
     // accessibility path while retaining the normal resize listeners above.
     const rootStyleObserver = new MutationObserver(measure);
     rootStyleObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "style"],
+      attributeFilter: ['class', 'style'],
     });
     return () => {
-      window.removeEventListener("resize", measure);
-      window.visualViewport?.removeEventListener("resize", measure);
+      window.removeEventListener('resize', measure);
+      window.visualViewport?.removeEventListener('resize', measure);
       rootStyleObserver.disconnect();
     };
   }, [contentNode]);
@@ -424,7 +424,7 @@ export function ProjectAutomationWorkspace({
   }, [selectedRecipe?.id]);
 
   useEffect(() => {
-    if (stage === "queued") queuedHeadingRef.current?.focus();
+    if (stage === 'queued') queuedHeadingRef.current?.focus();
   }, [stage]);
 
   useLayoutEffect(() => {
@@ -434,9 +434,9 @@ export function ProjectAutomationWorkspace({
     );
     previousStage.current = stage;
     const surface =
-      focusWorkspace === "ai"
+      focusWorkspace === 'ai'
         ? aiSurfaceRef.current
-        : focusWorkspace === "intent"
+        : focusWorkspace === 'intent'
           ? intentSurfaceRef.current
           : null;
     surface?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus();
@@ -455,7 +455,7 @@ export function ProjectAutomationWorkspace({
     // Clear first and replace the live-region node with a unique identity so a
     // repeated Back announcement is announced instead of being ignored as text
     // that has not changed.
-    setStatus({ id: ++announcementId.current, message: "" });
+    setStatus({ id: ++announcementId.current, message: '' });
     statusTimer.current = window.setTimeout(
       () => setStatus({ id: ++announcementId.current, message }),
       120,
@@ -466,7 +466,7 @@ export function ProjectAutomationWorkspace({
     setRecipeId(nextRecipeId);
     setError(null);
     setEnqueueInvocationId(null);
-    announce("Recipe changed. Review the plan before running.");
+    announce('Recipe changed. Review the plan before running.');
   };
 
   const updateVariable = (id: string, value: string) => {
@@ -500,16 +500,16 @@ export function ProjectAutomationWorkspace({
   };
 
   const returnToAiTreatment = () => {
-    setStage("ai");
+    setStage('ai');
     announce(PROJECT_AUTOMATION_FULL_PROJECT_BACK_ANNOUNCEMENT);
   };
   const openFullProjectRequest = useCallback(
-    (reason?: "review-excluded-items") => {
-      setStage("intent");
-      if (reason === "review-excluded-items") {
+    (reason?: 'review-excluded-items') => {
+      setStage('intent');
+      if (reason === 'review-excluded-items') {
         setFocusIntentReviewLanesRequest((current) => current + 1);
         announce(
-          "Review the excluded Project Intent items. The fresh AI Treatment review remains local and retained.",
+          'Review the excluded Project Intent items. The fresh AI Treatment review remains local and retained.',
         );
       }
     },
@@ -526,7 +526,7 @@ export function ProjectAutomationWorkspace({
         handoffReviewing ||
         activeIntentTreatmentHandoffId.current !== null
       ) {
-        throw new Error("Project Intent treatment handoff is unavailable.");
+        throw new Error('Project Intent treatment handoff is unavailable.');
       }
       const id = nextIntentTreatmentHandoffId.current + 1;
       nextIntentTreatmentHandoffId.current = id;
@@ -534,9 +534,9 @@ export function ProjectAutomationWorkspace({
       setIntentTreatmentHandoffOutcome(null);
       setHandoffReviewing(true);
       setIntentTreatmentHandoff({ id, canonicalText });
-      setStage("ai");
+      setStage('ai');
       announce(
-        "Opening a fresh local AI Treatment review. Nothing was sent, run, approved, or queued.",
+        'Opening a fresh local AI Treatment review. Nothing was sent, run, approved, or queued.',
       );
     },
     [
@@ -549,7 +549,7 @@ export function ProjectAutomationWorkspace({
     ],
   );
   const settleIntentTreatmentHandoff = useCallback(
-    (id: number, outcome: "applied" | "kept" | "unavailable" = "applied") => {
+    (id: number, outcome: 'applied' | 'kept' | 'unavailable' = 'applied') => {
       if (activeIntentTreatmentHandoffId.current !== id) return;
       activeIntentTreatmentHandoffId.current = null;
       setIntentTreatmentHandoff((current) =>
@@ -557,17 +557,17 @@ export function ProjectAutomationWorkspace({
       );
       setHandoffReviewing(false);
       setIntentTreatmentHandoffOutcome(outcome);
-      if (outcome === "kept") {
-        setStage("intent");
+      if (outcome === 'kept') {
+        setStage('intent');
         announce(
-          "Current AI Treatment review was kept. Project Intent handoff remains local and untransferred.",
+          'Current AI Treatment review was kept. Project Intent handoff remains local and untransferred.',
         );
-      } else if (outcome === "unavailable") {
-        setStage("intent");
-        announce("Project Intent treatment import is unavailable.");
+      } else if (outcome === 'unavailable') {
+        setStage('intent');
+        announce('Project Intent treatment import is unavailable.');
       } else {
         announce(
-          "Fresh AI Treatment review opened locally. Nothing was sent, run, approved, or queued.",
+          'Fresh AI Treatment review opened locally. Nothing was sent, run, approved, or queued.',
         );
       }
     },
@@ -578,7 +578,7 @@ export function ProjectAutomationWorkspace({
     if (!plan || running) return;
     setRunning(true);
     setError(null);
-    announce("Preparing the project automation run.");
+    announce('Preparing the project automation run.');
     try {
       // Keep this guard in the click path as well as the provider: callers can
       // supply a custom submitter, but no UI mutation should begin without it.
@@ -590,19 +590,19 @@ export function ProjectAutomationWorkspace({
         projectAutomationSubmission(plan, invocationId),
       );
       setReceipt(submitted);
-      setStage("queued");
+      setStage('queued');
       announce(
-        submitted.status === "deduped"
+        submitted.status === 'deduped'
           ? `Matching project automation job is ${submitted.durableStatus}.`
-          : "Project automation job queued.",
+          : 'Project automation job queued.',
       );
     } catch (submissionError) {
       const message =
         submissionError instanceof Error
           ? submissionError.message
-          : "Project automation could not be completed.";
+          : 'Project automation could not be completed.';
       setError(message);
-      announce("Project automation needs attention.");
+      announce('Project automation needs attention.');
     } finally {
       setRunning(false);
     }
@@ -614,15 +614,15 @@ export function ProjectAutomationWorkspace({
     context: AiTreatmentApprovalContext,
     projectMissionScope?: ProjectMissionScopeV1,
   ): Promise<void> => {
-    if (!project) throw new Error("This project is no longer available.");
+    if (!project) throw new Error('This project is no longer available.');
     if (running)
-      throw new Error("Another automation request is already being queued.");
+      throw new Error('Another automation request is already being queued.');
     const approvedArtifact = reparseAiTreatmentApprovalArtifact(artifact);
     const treatmentErrors = validateAiTreatmentPlanForProject(
       project,
       approvedArtifact,
     );
-    if (treatmentErrors.length) throw new Error(treatmentErrors.join(" "));
+    if (treatmentErrors.length) throw new Error(treatmentErrors.join(' '));
     const projectedRecipe =
       projectAutomationAiTreatmentRecipe(approvedArtifact);
     const validated = validateProjectAutomationPlan(
@@ -631,7 +631,7 @@ export function ProjectAutomationWorkspace({
       {},
       approvedArtifact.selectedProjectRefIds,
     );
-    if (!validated.plan) throw new Error(validated.errors.join(" "));
+    if (!validated.plan) throw new Error(validated.errors.join(' '));
     setRecipeId(approvedArtifact.recipeSnapshot.id);
     setVariables({});
     setError(null);
@@ -656,11 +656,11 @@ export function ProjectAutomationWorkspace({
         ),
       );
       setReceipt(submitted);
-      setStage("queued");
+      setStage('queued');
       announce(
-        submitted.status === "deduped"
+        submitted.status === 'deduped'
           ? `Matching approved treatment job is ${submitted.durableStatus}.`
-          : "Approved AI treatment job queued.",
+          : 'Approved AI treatment job queued.',
       );
     } finally {
       setRunning(false);
@@ -668,15 +668,15 @@ export function ProjectAutomationWorkspace({
   };
 
   const approveAdaptiveBatch = async (submission: ProjectAutomationSubmission): Promise<void> => {
-    if (running) throw new Error("Another automation request is already being queued.");
+    if (running) throw new Error('Another automation request is already being queued.');
     setRunning(true);
     setError(null);
     try {
       automationExecutionGate.assertAvailable();
       const submitted = await onSubmit(submission);
       setReceipt(submitted);
-      setStage("queued");
-      announce(submitted.status === "deduped" ? `Matching Adaptive Batch Treatment is ${submitted.durableStatus}.` : "Adaptive Batch Treatment queued.");
+      setStage('queued');
+      announce(submitted.status === 'deduped' ? `Matching Adaptive Batch Treatment is ${submitted.durableStatus}.` : 'Adaptive Batch Treatment queued.');
     } finally {
       setRunning(false);
     }
@@ -741,24 +741,24 @@ export function ProjectAutomationWorkspace({
               >
                 {localCleanup.active
                   ? localCleanup.remotePreviewSuggestionAvailable
-                    ? `${project ? project.name : "Project unavailable"} · Guided local region treatment review. Manual treatment and its reviewed result stay local. An optional exact preview and query may be sent only after separate consent; nothing is queued or batched.`
-                    : `${project ? project.name : "Project unavailable"} · Guided local region treatment review. A new PNG download may be requested; nothing is queued, batched, or sent to a provider.`
-                  : stage === "adaptive"
-                    ? `${project ? project.name : "Project unavailable"} · Local-only adaptive opacity canary review. Inspect one disposable copy, review its exact result, then explicitly queue new browser-download exports.`
-                  : stage === "queued" && receipt
-                    ? `${project ? project.name : "Project unavailable"} · Adaptive or Batch Treatment submitted. Jobs shows its durable local progress, verification, and export results.`
-                  : stage === "plan"
-                    ? `${project ? project.name : "Project unavailable"} · Review a reusable recipe, or open Adaptive Batch Treatment for a separate local canary workflow.`
-                  : stage === "intent"
-                    ? `${project ? project.name : "Project unavailable"} · Planning-only review. Nothing is edited or queued here.`
-                    : `${project ? project.name : "Project unavailable"} · ${PROJECT_AUTOMATION_INITIAL_DESCRIPTION}`}
+                    ? `${project ? project.name : 'Project unavailable'} · Guided local region treatment review. Manual treatment and its reviewed result stay local. An optional exact preview and query may be sent only after separate consent; nothing is queued or batched.`
+                    : `${project ? project.name : 'Project unavailable'} · Guided local region treatment review. A new PNG download may be requested; nothing is queued, batched, or sent to a provider.`
+                  : stage === 'adaptive'
+                    ? `${project ? project.name : 'Project unavailable'} · Local-only adaptive opacity canary review. Inspect one disposable copy, review its exact result, then explicitly queue new browser-download exports.`
+                  : stage === 'queued' && receipt
+                    ? `${project ? project.name : 'Project unavailable'} · Adaptive or Batch Treatment submitted. Jobs shows its durable local progress, verification, and export results.`
+                  : stage === 'plan'
+                    ? `${project ? project.name : 'Project unavailable'} · Review a reusable recipe, or open Adaptive Batch Treatment for a separate local canary workflow.`
+                  : stage === 'intent'
+                    ? `${project ? project.name : 'Project unavailable'} · Planning-only review. Nothing is edited or queued here.`
+                    : `${project ? project.name : 'Project unavailable'} · ${PROJECT_AUTOMATION_INITIAL_DESCRIPTION}`}
               </Dialog.Description>
             </div>
             <button
               aria-label={entryCopy.closeLabel}
               aria-describedby={
                 closeBlocked
-                  ? "project-automation-close-blocked-status"
+                  ? 'project-automation-close-blocked-status'
                   : undefined
               }
               className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
@@ -776,7 +776,7 @@ export function ProjectAutomationWorkspace({
             ) : null}
           </div>
 
-          {stage === "queued" && receipt && queuedReceiptPresentation ? (
+          {stage === 'queued' && receipt && queuedReceiptPresentation ? (
             <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               <section
                 className="mx-auto max-w-3xl space-y-5"
@@ -786,7 +786,7 @@ export function ProjectAutomationWorkspace({
                   className={`rounded border p-4 ${queuedReceiptToneClass(queuedReceiptPresentation.tone)}`}
                 >
                   <div className="flex items-start gap-3">
-                    {queuedReceiptPresentation.tone === "neutral" ? (
+                    {queuedReceiptPresentation.tone === 'neutral' ? (
                       <Info
                         aria-hidden="true"
                         className="mt-0.5 h-5 w-5 shrink-0 text-secondary"
@@ -843,7 +843,7 @@ export function ProjectAutomationWorkspace({
                 </section>
               </section>
             </main>
-          ) : (stage === "ai" || stage === "intent") && project ? (
+          ) : (stage === 'ai' || stage === 'intent') && project ? (
             <>
               <main
                 className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6"
@@ -852,7 +852,7 @@ export function ProjectAutomationWorkspace({
               >
                 <div className="mx-auto max-w-3xl">
                   <AiTreatmentWorkspace
-                    active={stage === "ai"}
+                    active={stage === 'ai'}
                     executionReady={execution.available}
                     executionReason={
                       execution.available
@@ -873,7 +873,7 @@ export function ProjectAutomationWorkspace({
                     onReturnToProject={onClose}
                     onRunCanary={execution.available ? onRunCanary : undefined}
                     onUseFullProjectRequest={openFullProjectRequest}
-                    onUseRecipe={() => setStage("plan")}
+                    onUseRecipe={() => setStage('plan')}
                     project={project}
                   />
                 </div>
@@ -885,7 +885,7 @@ export function ProjectAutomationWorkspace({
               >
                 <div className="mx-auto max-w-3xl">
                   <FullProjectRequestWorkspace
-                    active={stage === "intent"}
+                    active={stage === 'intent'}
                     focusReviewLanesRequest={focusIntentReviewLanesRequest}
                     onBack={returnToAiTreatment}
                     onPlanningChange={setIntentPlanning}
@@ -896,10 +896,10 @@ export function ProjectAutomationWorkspace({
                 </div>
               </main>
             </>
-          ) : stage === "adaptive" && project ? (
+          ) : stage === 'adaptive' && project ? (
             <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl">
-                <button className="focus-ring mb-4 min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={canaryRunning} onClick={() => setStage("plan")} type="button">Back to Recipe Plan</button>
+                <button className="focus-ring mb-4 min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={canaryRunning} onClick={() => setStage('plan')} type="button">Back to Recipe Plan</button>
                 <AdaptiveBatchWorkspace onApprove={approveAdaptiveBatch} onBusyChange={setCanaryRunning} plan={plan} project={project} runtime={execution.available ? adaptiveRuntime : undefined} />
               </div>
             </main>
@@ -921,8 +921,8 @@ export function ProjectAutomationWorkspace({
                     </div>
                     {plan ? (
                       <span className="text-[11px] text-muted">
-                        {plan.sourceCounts.readySnapshots} ready snapshots ·{" "}
-                        {plan.sourceCounts.permissionCheck} permission checks ·{" "}
+                        {plan.sourceCounts.readySnapshots} ready snapshots ·{' '}
+                        {plan.sourceCounts.permissionCheck} permission checks ·{' '}
                         {plan.sourceCounts.unavailable} unavailable
                       </span>
                     ) : null}
@@ -943,7 +943,7 @@ export function ProjectAutomationWorkspace({
                         </div>
                         <span
                           className={
-                            "shrink-0 rounded border px-2 py-1 text-[10px] font-medium " +
+                            'shrink-0 rounded border px-2 py-1 text-[10px] font-medium ' +
                             sourceBadgeClass(source.status)
                           }
                         >
@@ -976,7 +976,7 @@ export function ProjectAutomationWorkspace({
                     className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-3 text-[13px] text-primary outline-none transition-colors focus:border-accent"
                     id="project-automation-recipe"
                     onChange={(event) => selectRecipe(event.target.value)}
-                    value={selectedRecipe?.id ?? ""}
+                    value={selectedRecipe?.id ?? ''}
                   >
                     {recipes.map((recipe) => (
                       <option key={recipe.id} value={recipe.id}>
@@ -986,7 +986,7 @@ export function ProjectAutomationWorkspace({
                   </select>
                   {selectedRecipe ? (
                     <p className="mt-2 text-[11px] text-muted">
-                      {selectedRecipe.tags.join(" · ")}
+                      {selectedRecipe.tags.join(' · ')}
                     </p>
                   ) : (
                     <p className="mt-2 text-[12px] text-secondary">
@@ -1008,7 +1008,7 @@ export function ProjectAutomationWorkspace({
                         <label
                           className="block"
                           htmlFor={
-                            "project-automation-variable-" + parameter.id
+                            'project-automation-variable-' + parameter.id
                           }
                           key={parameter.id}
                         >
@@ -1021,31 +1021,31 @@ export function ProjectAutomationWorkspace({
                           <input
                             aria-describedby={
                               parameter.description
-                                ? "project-automation-variable-description-" +
+                                ? 'project-automation-variable-description-' +
                                   parameter.id
                                 : undefined
                             }
                             aria-invalid={
                               parameter.required &&
-                              (variables[parameter.id] ?? "").trim().length ===
+                              (variables[parameter.id] ?? '').trim().length ===
                                 0
                             }
                             className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-3 text-[13px] text-primary outline-none transition-colors placeholder:text-muted focus:border-accent"
-                            id={"project-automation-variable-" + parameter.id}
+                            id={'project-automation-variable-' + parameter.id}
                             onChange={(event) =>
                               updateVariable(parameter.id, event.target.value)
                             }
                             placeholder={
-                              parameter.description ?? "Enter a value"
+                              parameter.description ?? 'Enter a value'
                             }
                             required={parameter.required}
-                            value={variables[parameter.id] ?? ""}
+                            value={variables[parameter.id] ?? ''}
                           />
                           {parameter.description ? (
                             <span
                               className="mt-1 block text-[11px] leading-4 text-muted"
                               id={
-                                "project-automation-variable-description-" +
+                                'project-automation-variable-description-' +
                                 parameter.id
                               }
                             >
@@ -1143,38 +1143,38 @@ export function ProjectAutomationWorkspace({
             >
               {localCleanup.active
                 ? localCleanup.remoteSuggestionBusy
-                  ? "The exact preview and query were sent or may have been sent. Keep this workspace open; cancelling cannot retract content."
+                  ? 'The exact preview and query were sent or may have been sent. Keep this workspace open; cancelling cannot retract content.'
                   : localCleanup.busy
-                    ? "Local region treatment is preparing a reviewed result. Keep this workspace open."
+                    ? 'Local region treatment is preparing a reviewed result. Keep this workspace open.'
                     : localCleanup.dirty
-                      ? "Local region treatment has unexported regions, proposals, or a reviewed result. Closing requires confirmation."
+                      ? 'Local region treatment has unexported regions, proposals, or a reviewed result. Closing requires confirmation.'
                       : localCleanup.remotePreviewSuggestionAvailable
-                        ? "Manual treatment and its reviewed result stay local. An optional exact preview and query require separate consent; nothing is queued or batched."
-                        : "Local region treatment stays on this device; no provider request or canary is involved."
+                        ? 'Manual treatment and its reviewed result stay local. An optional exact preview and query require separate consent; nothing is queued or batched.'
+                        : 'Local region treatment stays on this device; no provider request or canary is involved.'
                 : aiPlanning || intentPlanning
-                  ? "Planning is active. Use the visible cancel action before leaving; content already sent cannot be retracted."
+                  ? 'Planning is active. Use the visible cancel action before leaving; content already sent cannot be retracted.'
                   : running
-                    ? "Do not close this workspace while enqueueing."
+                    ? 'Do not close this workspace while enqueueing.'
                     : canaryRunning
-                      ? "Wait for the disposable canary to finish before closing this workspace."
-                  : stage === "adaptive"
-                    ? `${project ? project.name : "Project unavailable"} · Review a local-only adaptive opacity canary, then explicitly queue new browser-download exports.`
-                  : stage === "intent"
-                        ? "Planning-only review. Nothing is queued or edited in this stage."
-                        : stage === "queued"
-                          ? "The durable job continues after this workspace closes."
-                          : stage === "ai"
-                            ? "One disposable canary is required before an AI treatment can run."
+                      ? 'Wait for the disposable canary to finish before closing this workspace.'
+                  : stage === 'adaptive'
+                    ? `${project ? project.name : 'Project unavailable'} · Review a local-only adaptive opacity canary, then explicitly queue new browser-download exports.`
+                  : stage === 'intent'
+                        ? 'Planning-only review. Nothing is queued or edited in this stage.'
+                        : stage === 'queued'
+                          ? 'The durable job continues after this workspace closes.'
+                          : stage === 'ai'
+                            ? 'One disposable canary is required before an AI treatment can run.'
                             : plan
-                              ? "Queue this exact project snapshot."
+                              ? 'Queue this exact project snapshot.'
                               : (planValidation.errors[0] ??
-                                "Review the project before queueing.")}
+                                'Review the project before queueing.')}
             </span>
             <div className="flex flex-wrap justify-end gap-2">
               <button
                 aria-describedby={
                   closeBlocked
-                    ? "project-automation-close-blocked-status"
+                    ? 'project-automation-close-blocked-status'
                     : undefined
                 }
                 className="focus-ring inline-flex h-11 items-center justify-center rounded border border-border px-4 text-[12px] transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -1184,14 +1184,14 @@ export function ProjectAutomationWorkspace({
               >
                 Close
               </button>
-              {stage === "plan" ? (
-                <button className="focus-ring inline-flex h-11 items-center justify-center rounded border border-accent-muted px-4 text-[12px] text-primary transition-colors hover:bg-accent-surface" onClick={() => setStage("adaptive")} type="button">Adaptive Batch Treatment…</button>
+              {stage === 'plan' ? (
+                <button className="focus-ring inline-flex h-11 items-center justify-center rounded border border-accent-muted px-4 text-[12px] text-primary transition-colors hover:bg-accent-surface" onClick={() => setStage('adaptive')} type="button">Adaptive Batch Treatment…</button>
               ) : null}
-              {stage === "plan" ? (
+              {stage === 'plan' ? (
                 <button
                   aria-describedby={
                     !plan || !execution.available
-                      ? "project-automation-disabled-reason"
+                      ? 'project-automation-disabled-reason'
                       : undefined
                   }
                   className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -1208,14 +1208,14 @@ export function ProjectAutomationWorkspace({
                   ) : (
                     <Play aria-hidden="true" className="h-4 w-4" />
                   )}
-                  {running ? "Queueing…" : "Queue Automation"}
+                  {running ? 'Queueing…' : 'Queue Automation'}
                 </button>
-              ) : stage === "queued" ? (
+              ) : stage === 'queued' ? (
                 <>
                   <button
                     className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded border border-border px-4 text-[12px] transition-colors hover:bg-hover"
                     onClick={() => {
-                      setStage("ai");
+                      setStage('ai');
                       setReceipt(null);
                       setEnqueueInvocationId(null);
                     }}
@@ -1237,18 +1237,18 @@ export function ProjectAutomationWorkspace({
               ) : null}
             </div>
           </footer>
-          {stage === "plan" && (!plan || !execution.available) ? (
+          {stage === 'plan' && (!plan || !execution.available) ? (
             <p
               className={
                 execution.available
-                  ? "sr-only"
-                  : "mt-3 rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary"
+                  ? 'sr-only'
+                  : 'mt-3 rounded border border-warn-border bg-warn-surface p-3 text-[12px] leading-5 text-primary'
               }
               id="project-automation-disabled-reason"
             >
               {execution.available
                 ? (planValidation.errors[0] ??
-                  "Complete the required fields before queueing automation.")
+                  'Complete the required fields before queueing automation.')
                 : AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}
             </p>
           ) : null}

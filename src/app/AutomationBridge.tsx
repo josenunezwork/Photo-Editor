@@ -475,8 +475,9 @@ function createAutomationBridgeInstance({
   runtime,
   submitProjectBatch,
 }: AutomationBridgeDependencies): AutomationBridgeInstance {
-  let executor: AutomationMutationExecutor;
-  executor = new AutomationMutationExecutor({
+  // The annotation is required, not decorative: the callbacks below close over
+  // `executor`, so without it the initializer would reference its own inferred type.
+  const executor: AutomationMutationExecutor = new AutomationMutationExecutor({
     assertDocumentTransitionIdle: () => {
       useEditorStore.getState().assertDocumentTransitionIdle();
     },

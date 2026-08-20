@@ -98,7 +98,9 @@ describe('project intent plan comparison model', () => {
     const prepared = prepareProjectIntentPlanComparisonDraft(input());
     expect(validateProjectIntentPlanReplacementDraft({ ...prepared.draft }, input()).errors).not.toEqual([]);
     const accessor = { ...input(), project: { ...project(), get id() { throw new Error('no'); } } }; expect(prepareProjectIntentPlanComparisonDraft(accessor).draft).toBeNull();
-    const sparse = plan() as unknown as { targets: unknown[] }; sparse.targets = [sparse.targets[0], , sparse.targets[1]]; expect(prepareProjectIntentPlanComparisonDraft(input(plan(), sparse as unknown as ProjectIntentPlanV1)).draft).toBeNull();
+    // Index 1 stays a genuine hole, never a dense `undefined`: the model rejects an array
+    // whose element own-properties are missing, and `undefined` would not reproduce that.
+    const sparse = plan() as unknown as { targets: unknown[] }; sparse.targets = Object.assign(new Array<unknown>(3), { 0: sparse.targets[0], 2: sparse.targets[1] }); expect(prepareProjectIntentPlanComparisonDraft(input(plan(), sparse as unknown as ProjectIntentPlanV1)).draft).toBeNull();
     const symbolic = plan() as ProjectIntentPlanV1 & { [key: symbol]: string }; symbolic[Symbol('x')] = 'x'; expect(prepareProjectIntentPlanComparisonDraft(input(plan(), symbolic)).draft).toBeNull();
     expect(prepareProjectIntentPlanComparisonDraft({ ...input(), project: { ...project(), updatedAt: 8 } }).draft).toBeNull();
     const changed = plan({ steps: [{ type: 'apply-photo-action', action: 'dehaze' }] }); const live = input(plan(), changed); const good = prepareProjectIntentPlanComparisonDraft(live).draft!; expect(validateProjectIntentPlanReplacementDraft(good, { ...live, current: changed }).candidate).toBeNull();
@@ -225,7 +227,7 @@ describe('project intent plan comparison model', () => {
     const sameRealm = structuredClone(live.project) as LibraryProject;
     sameRealm.documents[0]!.source = { kind: 'handle', handle: new Blob([new Uint8Array(1024 * 1024)]) as unknown as FileSystemFileHandle };
     expect(prepareProjectIntentPlanComparisonDraft({ ...live, project: sameRealm }).draft).toBeNull();
-    const foreignBlob = runInNewContext("new Blob([new Uint8Array(1024 * 1024)])", { Blob, Uint8Array }) as Blob;
+    const foreignBlob = runInNewContext('new Blob([new Uint8Array(1024 * 1024)])', { Blob, Uint8Array }) as Blob;
     const crossRealm = structuredClone(live.project) as LibraryProject;
     crossRealm.documents[0]!.source = { kind: 'handle', handle: foreignBlob as unknown as FileSystemFileHandle };
     expect(prepareProjectIntentPlanComparisonDraft({ ...live, project: crossRealm }).draft).toBeNull();

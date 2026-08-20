@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AutomationJobRecord } from "@/lib/automation/project/jobs/index";
-import { AUTOMATION_PANEL_COMMAND_EVENT } from "@/lib/panelDock";
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
   subscribeInteractiveAgentRunRecovery,
-} from "@/app/interactiveAgentRunRecoveryBridge";
+} from '@/app/interactiveAgentRunRecoveryBridge';
 
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,
@@ -27,18 +27,18 @@ import {
   dispatchAutomationJobsContinueInteractiveAgentRun,
   openInteractiveAgentRunRecovery,
   refreshAutomationJobsWithoutUnhandledRejection,
-} from "./AutomationJobsDialog";
-import { automationJobsHealth } from "./automationJobsHealth";
+} from './AutomationJobsDialog';
+import { automationJobsHealth } from './automationJobsHealth';
 
-describe("Automation Jobs dialog contracts", () => {
-  it("uses the bounded announcement duration", () => {
+describe('Automation Jobs dialog contracts', () => {
+  it('uses the bounded announcement duration', () => {
     expect(AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS).toBe(2000);
   });
 });
 
-describe("interactive Agent Run handoff event", () => {
+describe('interactive Agent Run handoff event', () => {
   afterEach(() => clearInteractiveAgentRunRecoveryBridgeForTests());
-  it("emits only the verified local checkpoint locator and grants no authority", () => {
+  it('emits only the verified local checkpoint locator and grants no authority', () => {
     const receive = vi.fn();
     window.addEventListener(
       AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
@@ -47,37 +47,37 @@ describe("interactive Agent Run handoff event", () => {
     );
 
     dispatchAutomationJobsContinueInteractiveAgentRun({
-      jobId: "interactive-job",
-      checkpointDigest: "a".repeat(64),
+      jobId: 'interactive-job',
+      checkpointDigest: 'a'.repeat(64),
       authorityGranted: false,
     });
 
     expect(receive).toHaveBeenCalledTimes(1);
     const event = receive.mock.calls[0]?.[0] as CustomEvent;
     expect(event.detail).toEqual({
-      jobId: "interactive-job",
-      checkpointDigest: "a".repeat(64),
+      jobId: 'interactive-job',
+      checkpointDigest: 'a'.repeat(64),
       authorityGranted: false,
     });
     expect(Object.keys(event.detail)).toEqual([
-      "jobId",
-      "checkpointDigest",
-      "authorityGranted",
+      'jobId',
+      'checkpointDigest',
+      'authorityGranted',
     ]);
   });
 
-  it("opens and focuses mounted narrow Automation before delivering recovery", () => {
-    const goal = document.createElement("textarea");
-    goal.id = "agent-run-goal";
+  it('opens and focuses mounted narrow Automation before delivering recovery', () => {
+    const goal = document.createElement('textarea');
+    goal.id = 'agent-run-goal';
     document.body.append(goal);
     const sequence: string[] = [];
     const focusPanel = (event: Event) => {
       const detail = (event as CustomEvent<{ command?: string }>).detail;
-      if (detail?.command !== "focus") return;
-      sequence.push("panel-focus");
+      if (detail?.command !== 'focus') return;
+      sequence.push('panel-focus');
       goal.focus();
     };
-    const receiveRecovery = () => sequence.push("recovery");
+    const receiveRecovery = () => sequence.push('recovery');
     window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, focusPanel);
     window.addEventListener(
       AUTOMATION_JOBS_CONTINUE_INTERACTIVE_AGENT_RUN_EVENT,
@@ -86,11 +86,11 @@ describe("interactive Agent Run handoff event", () => {
 
     try {
       openInteractiveAgentRunRecovery({
-        jobId: "interactive-job",
-        checkpointDigest: "b".repeat(64),
+        jobId: 'interactive-job',
+        checkpointDigest: 'b'.repeat(64),
         authorityGranted: false,
       });
-      expect(sequence).toEqual(["panel-focus", "recovery"]);
+      expect(sequence).toEqual(['panel-focus', 'recovery']);
       expect(document.activeElement).toBe(goal);
     } finally {
       window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, focusPanel);
@@ -102,43 +102,43 @@ describe("interactive Agent Run handoff event", () => {
     }
   });
 
-  it("queues a verified recovery locator until a lazy Agent Run host mounts", () => {
+  it('queues a verified recovery locator until a lazy Agent Run host mounts', () => {
     dispatchAutomationJobsContinueInteractiveAgentRun({
-      jobId: "interactive-job",
-      checkpointDigest: "d".repeat(64),
+      jobId: 'interactive-job',
+      checkpointDigest: 'd'.repeat(64),
       authorityGranted: false,
     });
     const receive = vi.fn();
     subscribeInteractiveAgentRunRecovery(receive);
     expect(receive).toHaveBeenCalledOnce();
     expect(receive.mock.calls[0]?.[0]).toEqual({
-      jobId: "interactive-job",
-      checkpointDigest: "d".repeat(64),
+      jobId: 'interactive-job',
+      checkpointDigest: 'd'.repeat(64),
       authorityGranted: false,
     });
   });
 });
 
 function queuedProjectBatch(
-  batchSummary: AutomationJobRecord["batchSummary"],
-): Pick<AutomationJobRecord, "status" | "plan" | "batchSummary"> {
+  batchSummary: AutomationJobRecord['batchSummary'],
+): Pick<AutomationJobRecord, 'status' | 'plan' | 'batchSummary'> {
   return {
-    status: "queued",
+    status: 'queued',
     batchSummary,
     plan: {
       schemaVersion: 1,
-      kind: "project-batch-v1",
-      recipeId: "recipe",
-      recipeVersion: "1",
+      kind: 'project-batch-v1',
+      recipeId: 'recipe',
+      recipeVersion: '1',
       recipeSnapshot: {
-        id: "recipe",
-        name: "Recipe",
-        description: "Recipe",
-        loop: "social-variants",
+        id: 'recipe',
+        name: 'Recipe',
+        description: 'Recipe',
+        loop: 'social-variants',
         tags: [],
         steps: [],
       },
-      target: { kind: "project", projectId: "project" },
+      target: { kind: 'project', projectId: 'project' },
       parameters: {},
       attachments: [],
       steps: [],
@@ -146,8 +146,8 @@ function queuedProjectBatch(
   };
 }
 
-describe("automationJobCancelCopy", () => {
-  it("describes an untouched queued batch as not started", () => {
+describe('automationJobCancelCopy', () => {
+  it('describes an untouched queued batch as not started', () => {
     expect(
       automationJobCancelCopy(
         queuedProjectBatch({
@@ -159,17 +159,17 @@ describe("automationJobCancelCopy", () => {
           nextOrdinal: 0,
           activeOrdinal: null,
           activeTimeMs: null,
-          resumeSafety: "safe",
+          resumeSafety: 'safe',
         }),
       ),
     ).toMatchObject({
-      title: "Cancel Queued Batch?",
-      body: "This queued batch will not start. No target work or browser download requests have begun. Prior browser download requests cannot be retracted. Confirm any requested files were saved.",
-      cancelLabel: "Keep Queued",
+      title: 'Cancel Queued Batch?',
+      body: 'This queued batch will not start. No target work or browser download requests have begun. Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
+      cancelLabel: 'Keep Queued',
     });
   });
 
-  it("does not overstate saved browser downloads when a resumed batch returns to the queue", () => {
+  it('does not overstate saved browser downloads when a resumed batch returns to the queue', () => {
     expect(
       automationJobCancelCopy(
         queuedProjectBatch({
@@ -181,18 +181,18 @@ describe("automationJobCancelCopy", () => {
           nextOrdinal: 1,
           activeOrdinal: null,
           activeTimeMs: null,
-          resumeSafety: "safe",
+          resumeSafety: 'safe',
         }),
       ),
     ).toMatchObject({
-      title: "Cancel Remaining Batch?",
-      body: "The remaining targets will not start. Prior browser download requests cannot be retracted. Confirm any requested files were saved.",
-      cancelLabel: "Keep Remaining Batch",
+      title: 'Cancel Remaining Batch?',
+      body: 'The remaining targets will not start. Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
+      cancelLabel: 'Keep Remaining Batch',
     });
   });
 
-  it.each(["running", "paused", "interrupted"] as const)(
-    "keeps %s cancellation truthful about earlier browser requests",
+  it.each(['running', 'paused', 'interrupted'] as const)(
+    'keeps %s cancellation truthful about earlier browser requests',
     (status) => {
       const copy = automationJobCancelCopy({
         ...queuedProjectBatch({
@@ -202,15 +202,15 @@ describe("automationJobCancelCopy", () => {
           skipped: 0,
           exported: 1,
           nextOrdinal: 1,
-          activeOrdinal: status === "running" ? 1 : null,
+          activeOrdinal: status === 'running' ? 1 : null,
           activeTimeMs: null,
-          resumeSafety: "safe",
+          resumeSafety: 'safe',
         }),
         status,
       });
 
       expect(copy?.body).toContain(
-        "Prior browser download requests cannot be retracted. Confirm any requested files were saved.",
+        'Prior browser download requests cannot be retracted. Confirm any requested files were saved.',
       );
       expect(copy?.body).not.toMatch(
         /completed downloads remain available|downloads are not undone|does not undo completed downloads/i,
@@ -219,105 +219,105 @@ describe("automationJobCancelCopy", () => {
   );
 });
 
-describe("automationJobReviewAcknowledgement", () => {
-  it("uses the authoritative returned status rather than the stale attention-row status", () => {
+describe('automationJobReviewAcknowledgement', () => {
+  it('uses the authoritative returned status rather than the stale attention-row status', () => {
     // Another tab can terminalize a paused/interrupted row before this tab's
     // acknowledgement transaction commits. The returned record is durable;
     // the rendered row is only an old snapshot and must not choose Saved.
-    const staleRenderedStatus: AutomationJobRecord["status"] = "interrupted";
-    const authoritativeReturnedStatus: AutomationJobRecord["status"] =
-      "cancelled";
+    const staleRenderedStatus: AutomationJobRecord['status'] = 'interrupted';
+    const authoritativeReturnedStatus: AutomationJobRecord['status'] =
+      'cancelled';
 
-    expect(staleRenderedStatus).toBe("interrupted");
+    expect(staleRenderedStatus).toBe('interrupted');
     expect(
       automationJobReviewAcknowledgement({
         status: authoritativeReturnedStatus,
       }),
     ).toEqual({
-      announcement: "Alert acknowledged. The job moved to History.",
-      destination: "history",
+      announcement: 'Alert acknowledged. The job moved to History.',
+      destination: 'history',
     });
   });
 
-  it("keeps acknowledged operational work in Saved", () => {
-    expect(automationJobReviewAcknowledgement({ status: "paused" })).toEqual({
-      announcement: "Alert acknowledged. The saved job remains operational.",
-      destination: "saved",
+  it('keeps acknowledged operational work in Saved', () => {
+    expect(automationJobReviewAcknowledgement({ status: 'paused' })).toEqual({
+      announcement: 'Alert acknowledged. The saved job remains operational.',
+      destination: 'saved',
     });
   });
 });
 
-describe("automationJobResumeAvailability", () => {
-  it("disables Resume only for the known-unavailable runner in this tab", () => {
+describe('automationJobResumeAvailability', () => {
+  it('disables Resume only for the known-unavailable runner in this tab', () => {
     expect(
       automationJobResumeAvailability({
-        capability: { available: false, reason: "web-locks-rejected" },
-        latestPumpFailure: "raw lock error",
+        capability: { available: false, reason: 'web-locks-rejected' },
+        latestPumpFailure: 'raw lock error',
       }),
     ).toEqual({
       disabled: true,
       description:
-        "This tab could not obtain the Web Locks coordination required to resume Jobs. This applies only to this tab; another tab’s runner may differ.",
+        'This tab could not obtain the Web Locks coordination required to resume Jobs. This applies only to this tab; another tab’s runner may differ.',
     });
   });
 
-  it("does not turn an unavailable runner in this tab into a claim about peer tabs", () => {
+  it('does not turn an unavailable runner in this tab into a claim about peer tabs', () => {
     const availability = automationJobResumeAvailability({
-      capability: { available: false, reason: "insecure-context" },
+      capability: { available: false, reason: 'insecure-context' },
       latestPumpFailure: null,
     });
     expect(availability.description).toContain(
-      "This applies only to this tab; another tab’s runner may differ.",
+      'This applies only to this tab; another tab’s runner may differ.',
     );
-    expect(availability.description).not.toContain("will run");
+    expect(availability.description).not.toContain('will run');
   });
 
-  it("keeps Resume available when the current tab has no known capability failure", () => {
+  it('keeps Resume available when the current tab has no known capability failure', () => {
     expect(automationJobResumeAvailability(undefined)).toEqual({
       disabled: false,
       description: null,
     });
     expect(
       automationJobResumeAvailability({
-        capability: { available: true, mode: "web-locks" },
-        latestPumpFailure: "runner stopped",
+        capability: { available: true, mode: 'web-locks' },
+        latestPumpFailure: 'runner stopped',
       }),
     ).toEqual({ disabled: false, description: null });
   });
 });
 
-describe("automationJobResumeHandoff", () => {
-  it("uses the returned durable status for dialog feedback and the reclassified row destination", () => {
+describe('automationJobResumeHandoff', () => {
+  it('uses the returned durable status for dialog feedback and the reclassified row destination', () => {
     // The stale rendered row was Saved before Resume. The mutation result is
     // authoritative and moves it into Queued before row-local feedback paints.
-    const staleRenderedStatus: AutomationJobRecord["status"] = "paused";
-    const authoritativeReturnedStatus: AutomationJobRecord["status"] = "queued";
+    const staleRenderedStatus: AutomationJobRecord['status'] = 'paused';
+    const authoritativeReturnedStatus: AutomationJobRecord['status'] = 'queued';
 
-    expect(staleRenderedStatus).toBe("paused");
+    expect(staleRenderedStatus).toBe('paused');
     expect(
       automationJobResumeHandoff({
-        id: "resume-job",
+        id: 'resume-job',
         status: authoritativeReturnedStatus,
       }),
     ).toEqual({
-      announcement: "Resume saved. Job is Queued.",
-      destination: "queued",
-      jobId: "resume-job",
+      announcement: 'Resume saved. Job is Queued.',
+      destination: 'queued',
+      jobId: 'resume-job',
     });
   });
 
-  it("keeps a concurrently claimed returned record focused in Running", () => {
+  it('keeps a concurrently claimed returned record focused in Running', () => {
     expect(
-      automationJobResumeHandoff({ id: "claimed-job", status: "running" }),
+      automationJobResumeHandoff({ id: 'claimed-job', status: 'running' }),
     ).toEqual({
-      announcement: "Resume saved. Job is Running.",
-      destination: "running",
-      jobId: "claimed-job",
+      announcement: 'Resume saved. Job is Running.',
+      destination: 'running',
+      jobId: 'claimed-job',
     });
   });
 });
 
-describe("Jobs degraded-health presentation", () => {
+describe('Jobs degraded-health presentation', () => {
   const clear = {
     fatalLoadUnavailable: false,
     mutationUnconfirmed: false,
@@ -326,7 +326,7 @@ describe("Jobs degraded-health presentation", () => {
     snapshotStale: false,
   };
 
-  it("renders fixed issue copy in precedence order without surfacing raw store errors", () => {
+  it('renders fixed issue copy in precedence order without surfacing raw store errors', () => {
     const presentation = automationJobsDialogHealthPresentation(
       automationJobsHealth({
         ...clear,
@@ -334,29 +334,29 @@ describe("Jobs degraded-health presentation", () => {
         runnerUnavailable: true,
         snapshotStale: true,
       }),
-      "web-locks-rejected",
+      'web-locks-rejected',
     );
     expect(presentation).toEqual({
-      heading: "Jobs Need Attention",
+      heading: 'Jobs Need Attention',
       bodies: [
-        "The last Jobs change was not confirmed. Do not assume it took effect; review the saved job before trying again.",
-        "The local runner is unavailable because this browser rejected the Web Locks request. Keep Jobs open and reload in a secure browser context before resuming queued work.",
-        "Jobs could not refresh. This view shows the last saved local snapshot and may be out of date.",
+        'The last Jobs change was not confirmed. Do not assume it took effect; review the saved job before trying again.',
+        'The local runner is unavailable because this browser rejected the Web Locks request. Keep Jobs open and reload in a secure browser context before resuming queued work.',
+        'Jobs could not refresh. This view shows the last saved local snapshot and may be out of date.',
       ],
     });
     expect(JSON.stringify(presentation)).not.toContain(
-      "IndexedDB diagnostic secret",
+      'IndexedDB diagnostic secret',
     );
   });
 
-  it("keeps footer status from contradicting degraded and fatal health", () => {
+  it('keeps footer status from contradicting degraded and fatal health', () => {
     expect(
       automationJobsDialogFooter(
         automationJobsHealth({ ...clear, snapshotStale: true }),
         true,
       ),
     ).toBe(
-      "Jobs are degraded. Review the notices above before relying on the current view or runner.",
+      'Jobs are degraded. Review the notices above before relying on the current view or runner.',
     );
     expect(
       automationJobsDialogFooter(
@@ -364,23 +364,23 @@ describe("Jobs degraded-health presentation", () => {
         true,
       ),
     ).toBe(
-      "Job status is unavailable. Retry before relying on the current view or runner.",
+      'Job status is unavailable. Retry before relying on the current view or runner.',
     );
   });
 
-  it("resolves workspace and launcher focus by source priority rather than DOM order", () => {
+  it('resolves workspace and launcher focus by source priority rather than DOM order', () => {
     const attention = '[data-automation-jobs-section="attention"] h2';
     const running = '[data-automation-jobs-section="running"] h2';
     const available = new Set([attention, running]);
 
     expect(automationJobsFocusCandidates(false, true)).toEqual([
-      "#automation-jobs-health-heading",
+      '#automation-jobs-health-heading',
       running,
       '[data-automation-jobs-section="queued"] h2',
       '[data-automation-jobs-section="saved"] h2',
       attention,
-      "#automation-jobs-empty-heading",
-      "#automation-jobs-history",
+      '#automation-jobs-empty-heading',
+      '#automation-jobs-history',
     ]);
     expect(
       automationJobsFocusTarget(
@@ -396,7 +396,7 @@ describe("Jobs degraded-health presentation", () => {
     ).toBe(attention);
   });
 
-  it("uses the same source priority after a clean recovery, independently of DOM order", () => {
+  it('uses the same source priority after a clean recovery, independently of DOM order', () => {
     const attention = '[data-automation-jobs-section="attention"] h2';
     const saved = '[data-automation-jobs-section="saved"] h2';
     // Attention is intentionally listed first to model its earlier DOM position.
@@ -418,21 +418,21 @@ describe("Jobs degraded-health presentation", () => {
     ).toBe(attention);
   });
 
-  it("falls back to the History heading when it is the only available Jobs focus target", () => {
+  it('falls back to the History heading when it is the only available Jobs focus target', () => {
     expect(
       automationJobsFocusTarget(
         automationJobsFocusCandidates(false, false),
-        (candidate) => candidate === "#automation-jobs-history",
+        (candidate) => candidate === '#automation-jobs-history',
       ),
-    ).toBe("#automation-jobs-history");
+    ).toBe('#automation-jobs-history');
   });
 
-  it("consumes an observational refresh rejection after the store call has run", async () => {
+  it('consumes an observational refresh rejection after the store call has run', async () => {
     let healthPublished = false;
     await expect(
       refreshAutomationJobsWithoutUnhandledRejection(async () => {
         healthPublished = true;
-        throw new Error("diagnostic detail remains in store only");
+        throw new Error('diagnostic detail remains in store only');
       }),
     ).resolves.toBe(false);
     expect(healthPublished).toBe(true);
@@ -441,7 +441,7 @@ describe("Jobs degraded-health presentation", () => {
     ).resolves.toBe(true);
   });
 
-  it("offers fixed refresh labels only for safely recoverable health states", () => {
+  it('offers fixed refresh labels only for safely recoverable health states', () => {
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({
@@ -450,17 +450,17 @@ describe("Jobs degraded-health presentation", () => {
           snapshotStale: true,
         }),
       ),
-    ).toBe("Retry Loading Jobs");
+    ).toBe('Retry Loading Jobs');
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, snapshotStale: true }),
       ),
-    ).toBe("Refresh Jobs");
+    ).toBe('Refresh Jobs');
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, mutationUnconfirmed: true }),
       ),
-    ).toBe("Refresh Jobs");
+    ).toBe('Refresh Jobs');
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({
@@ -469,79 +469,79 @@ describe("Jobs degraded-health presentation", () => {
           snapshotStale: true,
         }),
       ),
-    ).toBe("Refresh Jobs");
+    ).toBe('Refresh Jobs');
     expect(
       automationJobsHealthActionLabel(
         automationJobsHealth({ ...clear, runnerUnavailable: true }),
       ),
     ).toBeNull();
     expect(AUTOMATION_JOBS_EMPTY_COPY).toBe(
-      "Open a project → Automate Project → run and review a canary → approve and queue.",
+      'Open a project → Automate Project → run and review a canary → approve and queue.',
     );
   });
 
-  it("makes refresh feedback depend on both settlement and the current store health", () => {
+  it('makes refresh feedback depend on both settlement and the current store health', () => {
     expect(
       automationJobsRefreshFeedback(1, true, {
         error: null,
         refreshError: null,
       }),
-    ).toEqual({ id: 1, kind: "status", text: "Job list refreshed." });
+    ).toEqual({ id: 1, kind: 'status', text: 'Job list refreshed.' });
     expect(
       automationJobsRefreshFeedback(2, false, {
         error: null,
-        refreshError: "hidden diagnostic",
+        refreshError: 'hidden diagnostic',
       }),
     ).toEqual({
       id: 2,
-      kind: "failure",
-      text: "Jobs could not refresh. The last saved local snapshot remains shown.",
+      kind: 'failure',
+      text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
     });
     expect(
       automationJobsRefreshFeedback(3, true, {
         error: null,
-        refreshError: "post-settlement snapshot stale",
+        refreshError: 'post-settlement snapshot stale',
       }),
     ).toEqual({
       id: 3,
-      kind: "failure",
-      text: "Jobs could not refresh. The last saved local snapshot remains shown.",
+      kind: 'failure',
+      text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
     });
     expect(
       automationJobsRefreshFeedback(4, false, {
-        error: "post-settlement load failure",
+        error: 'post-settlement load failure',
         refreshError: null,
       }),
     ).toEqual({
       id: 4,
-      kind: "failure",
-      text: "Local job history still could not be loaded.",
+      kind: 'failure',
+      text: 'Local job history still could not be loaded.',
     });
     expect(
       automationJobsRefreshFeedback(5, false, {
         error: null,
-        refreshError: "fatal click became stale",
+        refreshError: 'fatal click became stale',
       }),
     ).toEqual({
       id: 5,
-      kind: "failure",
-      text: "Jobs could not refresh. The last saved local snapshot remains shown.",
+      kind: 'failure',
+      text: 'Jobs could not refresh. The last saved local snapshot remains shown.',
     });
   });
 
-  it("clears stale status during degraded health and failure after background recovery", () => {
+  it('clears stale status during degraded health and failure after background recovery', () => {
     const success = automationJobsRefreshFeedback(1, true, {
       error: null,
       refreshError: null,
     });
     const failure = automationJobsRefreshFeedback(2, false, {
       error: null,
-      refreshError: "snapshot stale",
+      refreshError: 'snapshot stale',
     });
     expect(
       automationJobsVisibleRefreshFeedback(
         success,
-        { error: null, refreshError: "batched degradation" },
+        { error: null, refreshError: 'batched degradation' },
         true,
       ),
     ).toBeNull();
@@ -555,7 +555,7 @@ describe("Jobs degraded-health presentation", () => {
     expect(
       automationJobsVisibleRefreshFeedback(
         failure,
-        { error: null, refreshError: "still stale" },
+        { error: null, refreshError: 'still stale' },
         true,
       ),
     ).toEqual(failure);
@@ -568,7 +568,7 @@ describe("Jobs degraded-health presentation", () => {
     ).toBeNull();
   });
 
-  it("cancels scheduled recovery focus when health degrades after a clean refresh", () => {
+  it('cancels scheduled recovery focus when health degrades after a clean refresh', () => {
     const success = automationJobsRefreshFeedback(1, true, {
       error: null,
       refreshError: null,
@@ -583,7 +583,7 @@ describe("Jobs degraded-health presentation", () => {
     expect(
       automationJobsMayFocusAfterRefresh(
         success,
-        { error: null, refreshError: "newer snapshot failure" },
+        { error: null, refreshError: 'newer snapshot failure' },
         true,
       ),
     ).toBe(false);
@@ -596,7 +596,7 @@ describe("Jobs degraded-health presentation", () => {
     ).toBe(false);
   });
 
-  it("allows post-refresh focus only after mutation health has fully recovered", () => {
+  it('allows post-refresh focus only after mutation health has fully recovered', () => {
     const success = automationJobsRefreshFeedback(1, true, {
       error: null,
       refreshError: null,

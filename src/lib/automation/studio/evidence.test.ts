@@ -12,7 +12,6 @@ function chunk(type: string, data: number[]): number[] { const name = [...type].
 function pngChunks(chunks: number[][]): Uint8Array { return new Uint8Array([137,80,78,71,13,10,26,10, ...chunks.flat()]); }
 function rgbaIhdr(mode: number = 6): number[] { return [0,0,0,1,0,0,0,1,8,mode,0,0,0]; }
 const d = (letter: string) => letter.repeat(64) as StudioDigest;
-const rawRgbaRow = new Uint8Array([0, 255, 0, 0, 255]);
 
 /** Keeps decompression boundary tests deterministic without allocating a bomb. */
 async function withInflateChunks<T>(chunks: readonly Uint8Array[], action: (cancelled: () => number) => Promise<T>): Promise<T> {

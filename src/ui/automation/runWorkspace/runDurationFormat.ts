@@ -26,7 +26,7 @@ export function formatDurationMs(ms: number): string {
   if (totalSeconds < 60) return `${totalSeconds}s`;
   const totalMinutes = Math.floor(totalSeconds / 60);
   if (totalMinutes < 60)
-    return `${totalMinutes}m ${(totalSeconds % 60).toString().padStart(2, "0")}s`;
+    return `${totalMinutes}m ${(totalSeconds % 60).toString().padStart(2, '0')}s`;
   const hours = Math.floor(totalMinutes / 60);
-  return `${hours}h ${(totalMinutes % 60).toString().padStart(2, "0")}m`;
+  return `${hours}h ${(totalMinutes % 60).toString().padStart(2, '0')}m`;
 }

@@ -7,7 +7,6 @@ import {
   createAspectFitPreprocess,
   createLocalSegmentationCandidate,
   createLocalSegmentationSelectionCandidate,
-  localSegmentationBackgroundInversionAllowed,
   mintLocalSegmentationAcceptanceToken,
   mintLocalSegmentationSelectionAcceptanceToken,
   preprocessRgba8ForLocalSegmentation,
@@ -43,7 +42,7 @@ describe('local segmentation candidate core', () => {
     const probabilities = softmaxSix([1000, 1001, 999, -1000, -1001, -999], 0);
     expect(probabilities).toHaveLength(6); expect(probabilities.reduce((total, value) => total + value, 0)).toBeCloseTo(1); expect(probabilities[1]).toBeGreaterThan(probabilities[0]!);
     const tiny = preprocessRgba8ForLocalSegmentation(Uint8Array.of(12, 34, 56, 255), 1, 1).input;
-    for (const value of tiny) expect(value).toBeGreaterThanOrEqual(0), expect(value).toBeLessThanOrEqual(1);
+    for (const value of tiny) { expect(value).toBeGreaterThanOrEqual(0); expect(value).toBeLessThanOrEqual(1); }
     expect(tiny[(128 * 256 + 128) * 3]).toBeCloseTo(12 / 255);
   });
 

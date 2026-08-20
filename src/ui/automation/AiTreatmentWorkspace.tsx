@@ -5,49 +5,49 @@ import {
   useMemo,
   useRef,
   useState,
-} from "react";
-import { ImagePlus, Sparkles, Upload, WandSparkles } from "lucide-react";
+} from 'react';
+import { ImagePlus, Sparkles, Upload, WandSparkles } from 'lucide-react';
 import {
   parseAiTreatmentPlanArtifact,
   serializeAiTreatmentPlanArtifact,
   type AiTreatmentPlanArtifact,
-} from "@/lib/automation/project/aiTreatmentPlan";
-import type { AiTreatmentCanaryResult } from "@/lib/automation/project/aiTreatmentCanary";
+} from '@/lib/automation/project/aiTreatmentPlan';
+import type { AiTreatmentCanaryResult } from '@/lib/automation/project/aiTreatmentCanary';
 import type {
   AiTreatmentCompanionImage,
   AiTreatmentCompanionImageRole,
-} from "@/lib/automation/provider/aiTreatmentCompanion";
-import type { AgentLocalRegionHandoffV1 } from "@/lib/automation/agent/agentLocalRegionHandoff";
-import type { AiTreatmentPlanningActivity } from "@/lib/automation/provider/aiTreatmentCompanion";
-import { saveTextFile } from "@/lib/export/encode";
-import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
-import { automationPlanningReceiptFilename } from "@/lib/automation/project/jobs/index";
-import { probeAiExampleEncodedDimensions } from "@/lib/image/encodedDimensions";
-import type { LibraryProject } from "@/lib/library/types";
+} from '@/lib/automation/provider/aiTreatmentCompanion';
+import type { AgentLocalRegionHandoffV1 } from '@/lib/automation/agent/agentLocalRegionHandoff';
+import type { AiTreatmentPlanningActivity } from '@/lib/automation/provider/aiTreatmentCompanion';
+import { saveTextFile } from '@/lib/export/encode';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { automationPlanningReceiptFilename } from '@/lib/automation/project/jobs/index';
+import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
+import type { LibraryProject } from '@/lib/library/types';
 import {
   LocalPlanningFailureError,
   localPlanningFailure,
   type LocalPlanningFailure,
-} from "@/lib/automation/provider/localPlanningFailure";
-import { inspectPlanningGoalSafety } from "@/lib/automation/core/planningGoalSafety";
-import { fingerprintProjectTargetCriteriaV1 } from "@/lib/automation/project/projectTargetCriteria";
+} from '@/lib/automation/provider/localPlanningFailure';
+import { inspectPlanningGoalSafety } from '@/lib/automation/core/planningGoalSafety';
+import { fingerprintProjectTargetCriteriaV1 } from '@/lib/automation/project/projectTargetCriteria';
 import {
   validateProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from "@/lib/automation/project/projectMissionScope";
+} from '@/lib/automation/project/projectMissionScope';
 import {
   inspectLocalSpatialTreatmentPreflight,
   type LocalSpatialTreatment,
-} from "@/lib/automation/spatial/localSpatialGoalPreflight";
-import { importProjectIntentTreatmentHandoffToAiTreatmentPlan } from "./projectIntentTreatmentImportModel";
-import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
+} from '@/lib/automation/spatial/localSpatialGoalPreflight';
+import { importProjectIntentTreatmentHandoffToAiTreatmentPlan } from './projectIntentTreatmentImportModel';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import {
   aiTreatmentPlanningActivityProvenance,
   projectAutomationEligibleDocumentRefIds,
   summarizeProjectAutomationSources,
   validateAiTreatmentPlanForProject,
   type AiTreatmentApprovalContext,
-} from "./projectAutomationModel";
+} from './projectAutomationModel';
 import {
   compareAiTreatmentPlanSnapshots,
   createAiTreatmentPlanComparisonSession,
@@ -55,25 +55,25 @@ import {
   type AiTreatmentPlanComparisonResult,
   type AiTreatmentPlanComparisonSession,
   type AiTreatmentPlanComparisonSnapshot,
-} from "./aiTreatmentPlanChanges";
-import { AiTreatmentPlanChangesCard } from "./AiTreatmentPlanChangesCard";
+} from './aiTreatmentPlanChanges';
+import { AiTreatmentPlanChangesCard } from './AiTreatmentPlanChangesCard';
 import {
   LocalRegionCleanupWorkspace,
   type LocalRegionCleanupWorkspaceState,
-} from "./LocalRegionCleanupWorkspace";
+} from './LocalRegionCleanupWorkspace';
 import {
   reviewedGoalCarryoverQuery,
   validRegionSuggestionQuery,
-} from "./regionSuggestionUiModel";
+} from './regionSuggestionUiModel';
 import {
   aiTreatmentComposeIssues,
   aiTreatmentGenerationBlockerCopy,
   type AiTreatmentComposeIssue,
-} from "./aiTreatmentComposeIssues";
-import type { ProjectMissionHandoff } from "./ProjectMissionWorkspace";
-import { LazyProjectMissionWorkspace } from "./ProjectMissionWorkspaceBoundary";
-import { normalizeProjectMissionGoal } from "./projectMissionModel";
-import { BatchTreatmentJourney } from "./BatchTreatmentJourney";
+} from './aiTreatmentComposeIssues';
+import type { ProjectMissionHandoff } from './ProjectMissionWorkspace';
+import { LazyProjectMissionWorkspace } from './ProjectMissionWorkspaceBoundary';
+import { normalizeProjectMissionGoal } from './projectMissionModel';
+import { BatchTreatmentJourney } from './BatchTreatmentJourney';
 
 import {
   AI_TREATMENT_CHOICE_CARD_CLASS,
@@ -175,8 +175,8 @@ import {
   aiTreatmentToggledSelectedTargets,
   aiTreatmentUsesLocalCompanion,
   resetAiTreatmentImportInput,
-} from "./aiTreatmentWorkspaceModel";
-type ProjectMissionReturnTarget = "entry" | "review";
+} from './aiTreatmentWorkspaceModel';
+type ProjectMissionReturnTarget = 'entry' | 'review';
 
 type AiTreatmentCompanionState = {
   label: string;
@@ -212,7 +212,7 @@ export function aiTreatmentProjectMissionScopeForHandoff(value: {
   readonly handoff: ProjectMissionHandoff | null;
   readonly matchSet: AiTreatmentProjectMissionMatchSet | null;
   readonly planSource:
-    "imported" | "local-companion" | "project-intent-handoff" | null;
+    'imported' | 'local-companion' | 'project-intent-handoff' | null;
   readonly project: LibraryProject;
   readonly representativeTargetId: string | null;
   readonly rolloutTargetIds: readonly string[];
@@ -220,7 +220,7 @@ export function aiTreatmentProjectMissionScopeForHandoff(value: {
 }): ProjectMissionScopeV1 | null {
   const { handoff, matchSet } = value;
   if (
-    value.planSource !== "local-companion" ||
+    value.planSource !== 'local-companion' ||
     !handoff ||
     !matchSet ||
     matchSet.locallyModified ||
@@ -245,7 +245,7 @@ export function aiTreatmentProjectMissionScopeForHandoff(value: {
     handoff.representativeTargetId !== scope.representativeDocumentRefId
   )
     throw new TypeError(
-      "The retained Project Mission provenance is inconsistent.",
+      'The retained Project Mission provenance is inconsistent.',
     );
 
   // These are intentional later-local choices, so they only omit correlation.
@@ -269,7 +269,7 @@ export function aiTreatmentProjectMissionHasMaterialChange(
   },
   handoff: Pick<
     ProjectMissionHandoff,
-    "goal" | "representativeTargetId" | "selectedTargetIds"
+    'goal' | 'representativeTargetId' | 'selectedTargetIds'
   >,
 ): boolean {
   const currentGoal = normalizeProjectMissionGoal(current.goal);
@@ -298,7 +298,7 @@ export interface AiTreatmentWorkspaceProps {
   ) => Promise<void>;
   onUseRecipe: () => void;
   /** Opens the planning-only broad project request; it does not authorize execution. */
-  onUseFullProjectRequest: (reason?: "review-excluded-items") => void;
+  onUseFullProjectRequest: (reason?: 'review-excluded-items') => void;
   /** Returns to the current project so a photo can be opened and re-added locally. */
   onReturnToProject?: () => void;
   /** Host owns runtime/materialization and resolves this reviewed project reference. */
@@ -319,14 +319,14 @@ export interface AiTreatmentWorkspaceProps {
   /** Acknowledges that this exact one-shot handoff was kept or settled locally. */
   onProjectIntentTreatmentHandoffSettled?: (
     id: number,
-    outcome?: "applied" | "kept" | "unavailable",
+    outcome?: 'applied' | 'kept' | 'unavailable',
   ) => void;
   executionReady: boolean;
   executionReason?: string;
 }
 const MAX_EXAMPLE_BYTES = 20 * 1024 * 1024;
 const MAX_PLAN_BYTES = 1024 * 1024;
-const EXAMPLE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const EXAMPLE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 function scrollAiTreatmentRecoveryTargetIntoView(
   target: HTMLElement | null,
@@ -334,8 +334,8 @@ function scrollAiTreatmentRecoveryTargetIntoView(
 ): void {
   target?.scrollIntoView({
     behavior: aiTreatmentRecoveryScrollBehavior(
-      typeof window !== "undefined" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     ),
     block,
   });
@@ -345,11 +345,11 @@ function readPreview(file: File): Promise<LocalExample> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () =>
-      reject(new Error("The selected image could not be read."));
+      reject(new Error('The selected image could not be read.'));
     reader.onload = () =>
-      typeof reader.result === "string"
+      typeof reader.result === 'string'
         ? resolve({ file, preview: reader.result })
-        : reject(new Error("The selected image could not be previewed."));
+        : reject(new Error('The selected image could not be previewed.'));
     reader.readAsDataURL(file);
   });
 }
@@ -359,7 +359,7 @@ function isImage(file: File): boolean {
 }
 
 const FRESH_PLAN_GUIDANCE =
-  "This treatment plan changed or is invalid. Import or generate a fresh plan before continuing.";
+  'This treatment plan changed or is invalid. Import or generate a fresh plan before continuing.';
 
 function portableLookDisclosure(
   details: AiTreatmentPortableLookDetails | null,
@@ -371,7 +371,7 @@ function portableLookDisclosure(
         Frozen {details.label} look
       </span>
       <br />
-      Includes {details.operationLabels.join(", ")}. GIMPshop Web renders these
+      Includes {details.operationLabels.join(', ')}. GIMPshop Web renders these
       as non-destructive adjustments, then exports each approved target as a
       flattened PNG copy.
     </p>
@@ -380,8 +380,8 @@ function portableLookDisclosure(
 
 function orderedRecipeSteps(artifact: AiTreatmentPlanArtifact) {
   const steps = aiTreatmentRecipeStepReview(artifact);
-  const mutations = steps.filter((step) => step.kind === "mutation");
-  const exportStep = steps.find((step) => step.kind === "export");
+  const mutations = steps.filter((step) => step.kind === 'mutation');
+  const exportStep = steps.find((step) => step.kind === 'export');
   return (
     <section
       aria-label="Complete treatment steps"
@@ -402,7 +402,7 @@ function orderedRecipeSteps(artifact: AiTreatmentPlanArtifact) {
               step.textContent.length > 160 ? (
                 <details className="mt-2">
                   <summary className="cursor-pointer text-primary">
-                    Show fixed text ({step.textContent.length.toLocaleString()}{" "}
+                    Show fixed text ({step.textContent.length.toLocaleString()}{' '}
                     characters)
                   </summary>
                   <pre className="mt-2 whitespace-pre-wrap break-words rounded bg-panel p-2 font-sans text-secondary">
@@ -443,7 +443,7 @@ function downloadPlan(
   saveTextFile(
     aiTreatmentPlanFilename(projectName),
     serializeAiTreatmentPlanArtifact(artifact),
-    "application/json;charset=utf-8",
+    'application/json;charset=utf-8',
   );
 }
 
@@ -456,7 +456,7 @@ function AiTreatmentPlanningReceiptCard({
 }: {
   busy: boolean;
   feedback: { id: number; text: string } | null;
-  pendingAction: "copy" | "download" | null;
+  pendingAction: 'copy' | 'download' | null;
   onCopy: () => void;
   onDownload: () => void;
 }) {
@@ -491,9 +491,9 @@ function AiTreatmentPlanningReceiptCard({
           onClick={onCopy}
           type="button"
         >
-          {pendingAction === "copy"
-            ? "Copying Planning Receipt…"
-            : "Copy Planning Receipt"}
+          {pendingAction === 'copy'
+            ? 'Copying Planning Receipt…'
+            : 'Copy Planning Receipt'}
         </button>
         <button
           className="focus-ring min-h-11 flex-1 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
@@ -501,9 +501,9 @@ function AiTreatmentPlanningReceiptCard({
           onClick={onDownload}
           type="button"
         >
-          {pendingAction === "download"
-            ? "Preparing Planning Receipt Download…"
-            : "Download Planning Receipt"}
+          {pendingAction === 'download'
+            ? 'Preparing Planning Receipt Download…'
+            : 'Download Planning Receipt'}
         </button>
       </div>
       {feedback ? (
@@ -538,9 +538,9 @@ export function AiTreatmentWorkspace({
   onUseFullProjectRequest,
   onUseRecipe,
 }: AiTreatmentWorkspaceProps) {
-  const [stage, setStage] = useState<AiTreatmentStage>("choose");
-  const [mode, setMode] = useState<AiTreatmentMode>("goal");
-  const [goal, setGoal] = useState("");
+  const [stage, setStage] = useState<AiTreatmentStage>('choose');
+  const [mode, setMode] = useState<AiTreatmentMode>('goal');
+  const [goal, setGoal] = useState('');
   const [original, setOriginal] = useState<LocalExample | null>(null);
   const [desired, setDesired] = useState<LocalExample | null>(null);
   const [teachingProjectRefs, setTeachingProjectRefs] =
@@ -567,7 +567,7 @@ export function AiTreatmentWorkspace({
     null,
   );
   const [planSource, setPlanSource] = useState<
-    "imported" | "local-companion" | "project-intent-handoff" | null
+    'imported' | 'local-companion' | 'project-intent-handoff' | null
   >(null);
   const [projectIntentHandoffPending, setProjectIntentHandoffPending] =
     useState<{ id: number; canonicalText: string } | null>(null);
@@ -589,7 +589,7 @@ export function AiTreatmentWorkspace({
     useState<AiTreatmentPlanComparisonResult | null>(null);
   const [companion, setCompanion] = useState<AiTreatmentCompanionState>({
     ready: false,
-    label: "Setup or import required",
+    label: 'Setup or import required',
   });
   const [companionChecking, setCompanionChecking] = useState(() =>
     aiTreatmentUsesLocalCompanion(import.meta.env.DEV),
@@ -671,9 +671,9 @@ export function AiTreatmentWorkspace({
   } | null>(null);
   const [planningReceiptCopyBusy, setPlanningReceiptCopyBusy] = useState(false);
   const [planningReceiptPendingAction, setPlanningReceiptPendingAction] =
-    useState<"copy" | "download" | null>(null);
+    useState<'copy' | 'download' | null>(null);
   const [planImportBusy, setPlanImportBusy] = useState(false);
-  const [planImportStatus, setPlanImportStatus] = useState("");
+  const [planImportStatus, setPlanImportStatus] = useState('');
   const [reviewedPlanImportError, setReviewedPlanImportError] = useState<
     string | null
   >(null);
@@ -689,7 +689,7 @@ export function AiTreatmentWorkspace({
   );
   const [planningElapsedSeconds, setPlanningElapsedSeconds] = useState(0);
   useEffect(() => {
-    if (stage !== "planning" || planningStartedAt === null) return;
+    if (stage !== 'planning' || planningStartedAt === null) return;
     const timer = window.setInterval(
       () =>
         setPlanningElapsedSeconds(
@@ -701,7 +701,7 @@ export function AiTreatmentWorkspace({
   }, [planningStartedAt, stage]);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewTransferState, setPreviewTransferState] =
-    useState<AiTreatmentPreviewTransferState>("local-only");
+    useState<AiTreatmentPreviewTransferState>('local-only');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const skipComposeHeadingFocusRef = useRef(false);
   const exactPreviewRef = useRef<HTMLElement>(null);
@@ -731,7 +731,7 @@ export function AiTreatmentWorkspace({
   const projectMissionButtonRef = useRef<HTMLButtonElement>(null);
   const projectMissionReviewButtonRef = useRef<HTMLButtonElement>(null);
   const projectMissionReturnTargetRef =
-    useRef<ProjectMissionReturnTarget>("entry");
+    useRef<ProjectMissionReturnTarget>('entry');
   const projectMissionMatchSetHeadingRef = useRef<HTMLHeadingElement>(null);
   const planningAbortControllerRef = useRef<AbortController | null>(null);
   const planningOperationTokenRef = useRef(0);
@@ -833,7 +833,7 @@ export function AiTreatmentWorkspace({
     () =>
       selectedSummary.reduce(
         (count, item) =>
-          count + (item.status === "verification-needed" ? 1 : 0),
+          count + (item.status === 'verification-needed' ? 1 : 0),
         0,
       ),
     [selectedSummary],
@@ -864,19 +864,19 @@ export function AiTreatmentWorkspace({
   const originalProjectDocument = useMemo(
     () =>
       projectDocumentsById.get(
-        normalizedTeachingProjectRefs.originalRefId ?? "",
+        normalizedTeachingProjectRefs.originalRefId ?? '',
       ) ?? null,
     [normalizedTeachingProjectRefs.originalRefId, projectDocumentsById],
   );
   const desiredProjectDocument = useMemo(
     () =>
       projectDocumentsById.get(
-        normalizedTeachingProjectRefs.desiredRefId ?? "",
+        normalizedTeachingProjectRefs.desiredRefId ?? '',
       ) ?? null,
     [normalizedTeachingProjectRefs.desiredRefId, projectDocumentsById],
   );
   const representativeTargetDocument = useMemo(
-    () => projectDocumentsById.get(representativeTargetId ?? "") ?? null,
+    () => projectDocumentsById.get(representativeTargetId ?? '') ?? null,
     [projectDocumentsById, representativeTargetId],
   );
   useEffect(() => {
@@ -912,30 +912,30 @@ export function AiTreatmentWorkspace({
   const originalTeachingReview = originalProjectThumbnail
     ? {
         ...aiTreatmentProjectTeachingReviewCopy(
-          "original",
-          originalProjectDocument?.title ?? "Project image",
+          'original',
+          originalProjectDocument?.title ?? 'Project image',
         ),
         dataUrl: originalProjectThumbnail,
       }
     : original
       ? {
-          alt: "Teaching example original: " + original.file.name,
-          caption: "Original · " + original.file.name,
+          alt: 'Teaching example original: ' + original.file.name,
+          caption: 'Original · ' + original.file.name,
           dataUrl: original.preview,
         }
       : null;
   const desiredTeachingReview = desiredProjectThumbnail
     ? {
         ...aiTreatmentProjectTeachingReviewCopy(
-          "desired",
-          desiredProjectDocument?.title ?? "Project image",
+          'desired',
+          desiredProjectDocument?.title ?? 'Project image',
         ),
         dataUrl: desiredProjectThumbnail,
       }
     : desired
       ? {
-          alt: "Teaching example desired result: " + desired.file.name,
-          caption: "Desired Result · " + desired.file.name,
+          alt: 'Teaching example desired result: ' + desired.file.name,
+          caption: 'Desired Result · ' + desired.file.name,
           dataUrl: desired.preview,
         }
       : null;
@@ -949,9 +949,9 @@ export function AiTreatmentWorkspace({
   const exampleError = exampleValidation.error;
   const effectiveGoal =
     goal.trim() ||
-    (mode === "example"
-      ? "Match the supplied desired result while preserving the subject."
-      : "");
+    (mode === 'example'
+      ? 'Match the supplied desired result while preserving the subject.'
+      : '');
   const goalSafety = useMemo(() => inspectPlanningGoalSafety(goal), [goal]);
   // Advisory only: this local classifier never changes consent, goal text, or the provider request.
   const localSpatialTreatmentPreflight = useMemo(
@@ -969,21 +969,21 @@ export function AiTreatmentWorkspace({
       label: string;
       role: AiTreatmentCompanionImageRole;
     }[] => [
-      ...(mode === "example" && (originalProjectThumbnail ?? original?.preview)
+      ...(mode === 'example' && (originalProjectThumbnail ?? original?.preview)
         ? [
             {
               dataUrl: originalProjectThumbnail ?? original!.preview,
               label: AI_TREATMENT_COMPANION_IMAGE_LABELS.original,
-              role: "before" as const,
+              role: 'before' as const,
             },
           ]
         : []),
-      ...(mode === "example" && (desiredProjectThumbnail ?? desired?.preview)
+      ...(mode === 'example' && (desiredProjectThumbnail ?? desired?.preview)
         ? [
             {
               dataUrl: desiredProjectThumbnail ?? desired!.preview,
               label: AI_TREATMENT_COMPANION_IMAGE_LABELS.desired,
-              role: "desired-after" as const,
+              role: 'desired-after' as const,
             },
           ]
         : []),
@@ -992,7 +992,7 @@ export function AiTreatmentWorkspace({
             {
               dataUrl: representativeTargetThumbnail,
               label: AI_TREATMENT_COMPANION_IMAGE_LABELS.target,
-              role: "target" as const,
+              role: 'target' as const,
             },
           ]
         : []),
@@ -1006,7 +1006,7 @@ export function AiTreatmentWorkspace({
       representativeTargetThumbnail,
     ],
   );
-  const expectedPreviewCount = mode === "example" ? 3 : 1;
+  const expectedPreviewCount = mode === 'example' ? 3 : 1;
   const currentPreviewSourcesRef = useRef(companionPreviewSources);
   currentPreviewSourcesRef.current = companionPreviewSources;
   const previewsReady =
@@ -1020,10 +1020,10 @@ export function AiTreatmentWorkspace({
     aiTreatmentCapabilityGapCanTryDetailedPlan(
       capabilityGapProfile,
       advertisedPlanningProfiles,
-      localSpatialTreatmentPreflight.recommendation !== "none",
+      localSpatialTreatmentPreflight.recommendation !== 'none',
     );
   const capabilityGapPresentation = aiTreatmentCapabilityGapPresentation(
-    localSpatialTreatmentPreflight.recommendation !== "none",
+    localSpatialTreatmentPreflight.recommendation !== 'none',
   );
   const selectedPlanningProfile = aiTreatmentPlanningProfileSelection(
     planningProfile,
@@ -1056,10 +1056,10 @@ export function AiTreatmentWorkspace({
     planComparison !== null,
   );
   const approvalContext: AiTreatmentApprovalContext =
-    planSource === "local-companion"
+    planSource === 'local-companion'
       ? {
-          planSource: "local-companion",
-          intentMode: mode === "example" ? "teach-by-example" : "describe-goal",
+          planSource: 'local-companion',
+          intentMode: mode === 'example' ? 'teach-by-example' : 'describe-goal',
           plannerRole: plannedProfile ?? selectedPlanningProfile,
           ...(aiTreatmentPlanningActivityProvenance(
             plannedProfile ?? selectedPlanningProfile,
@@ -1074,9 +1074,9 @@ export function AiTreatmentWorkspace({
             : {}),
         }
       : {
-          planSource: "imported-plan",
-          intentMode: "unknown",
-          plannerRole: "unknown",
+          planSource: 'imported-plan',
+          intentMode: 'unknown',
+          plannerRole: 'unknown',
         };
   const announcePlanningReceipt = useCallback((token: number, text: string) => {
     if (token !== planningReceiptActionTokenRef.current) return;
@@ -1093,10 +1093,10 @@ export function AiTreatmentWorkspace({
     const token = planningReceiptActionTokenRef.current + 1;
     planningReceiptActionTokenRef.current = token;
     setPlanningReceiptCopyBusy(true);
-    setPlanningReceiptPendingAction("copy");
+    setPlanningReceiptPendingAction('copy');
     announcePlanningReceipt(
       token,
-      aiTreatmentPlanningReceiptPendingCopy("copy"),
+      aiTreatmentPlanningReceiptPendingCopy('copy'),
     );
     try {
       const serialized = planningReceiptText();
@@ -1107,12 +1107,12 @@ export function AiTreatmentWorkspace({
       await navigator.clipboard.writeText(serialized);
       announcePlanningReceipt(
         token,
-        "Planning receipt copied. Planner metadata is unverified; actual usage is unavailable.",
+        'Planning receipt copied. Planner metadata is unverified; actual usage is unavailable.',
       );
     } catch {
       announcePlanningReceipt(
         token,
-        "Could not copy the planning receipt. Download the local JSON instead.",
+        'Could not copy the planning receipt. Download the local JSON instead.',
       );
     } finally {
       if (token === planningReceiptActionTokenRef.current) {
@@ -1125,10 +1125,10 @@ export function AiTreatmentWorkspace({
     const token = planningReceiptActionTokenRef.current + 1;
     planningReceiptActionTokenRef.current = token;
     setPlanningReceiptCopyBusy(true);
-    setPlanningReceiptPendingAction("download");
+    setPlanningReceiptPendingAction('download');
     announcePlanningReceipt(
       token,
-      aiTreatmentPlanningReceiptPendingCopy("download"),
+      aiTreatmentPlanningReceiptPendingCopy('download'),
     );
     try {
       const serialized = planningReceiptText();
@@ -1139,16 +1139,16 @@ export function AiTreatmentWorkspace({
       saveTextFile(
         automationPlanningReceiptFilename(),
         serialized,
-        "application/json;charset=utf-8",
+        'application/json;charset=utf-8',
       );
       announcePlanningReceipt(
         token,
-        "Planning receipt download started. Planner metadata is unverified; actual usage is unavailable.",
+        'Planning receipt download started. Planner metadata is unverified; actual usage is unavailable.',
       );
     } catch {
       announcePlanningReceipt(
         token,
-        "Could not download the planning receipt. Try Copy Planning Receipt instead.",
+        'Could not download the planning receipt. Try Copy Planning Receipt instead.',
       );
     } finally {
       if (token === planningReceiptActionTokenRef.current) {
@@ -1158,7 +1158,7 @@ export function AiTreatmentWorkspace({
     }
   }, [announcePlanningReceipt, planningReceiptText]);
   const planningReceiptAvailable =
-    planSource !== "project-intent-handoff" && Boolean(planningReceiptText());
+    planSource !== 'project-intent-handoff' && Boolean(planningReceiptText());
   const clearReviewAuthority = useCallback(() => {
     canaryReviewBindingRef.current = null;
     setCanary(null);
@@ -1177,7 +1177,7 @@ export function AiTreatmentWorkspace({
   const acceptPlan = useCallback(
     (
       candidate: AiTreatmentPlanArtifact,
-      source: "imported" | "local-companion" | "project-intent-handoff",
+      source: 'imported' | 'local-companion' | 'project-intent-handoff',
       profile: AiTreatmentPlanningProfile | null,
       representativeId: string | null,
       intentMode: AiTreatmentMode,
@@ -1191,7 +1191,7 @@ export function AiTreatmentWorkspace({
           artifact.projectId === project.id &&
           artifact.projectUpdatedAt === project.updatedAt;
         const recovery = aiTreatmentComparisonFailureRecovery(
-          source === "project-intent-handoff" ? "imported" : source,
+          source === 'project-intent-handoff' ? 'imported' : source,
           hasRestorablePriorPlan,
         );
         clearReviewAuthority();
@@ -1202,7 +1202,7 @@ export function AiTreatmentWorkspace({
         if (recovery.usesImportRecovery) {
           setError(null);
           setImportRecoveryError(
-            "The Gemini plan could not be imported for this project.",
+            'The Gemini plan could not be imported for this project.',
           );
         } else {
           setError(message);
@@ -1221,19 +1221,19 @@ export function AiTreatmentWorkspace({
         return null;
       };
       const origin =
-        source === "imported" || source === "project-intent-handoff"
+        source === 'imported' || source === 'project-intent-handoff'
           ? {
-              plan: "imported" as const,
-              prompt: "unknown" as const,
-              effort: "unknown" as const,
+              plan: 'imported' as const,
+              prompt: 'unknown' as const,
+              effort: 'unknown' as const,
             }
           : {
-              plan: "local-companion" as const,
+              plan: 'local-companion' as const,
               prompt: intentMode,
               effort:
-                profile === "reasoning"
-                  ? ("detailed" as const)
-                  : ("fast" as const),
+                profile === 'reasoning'
+                  ? ('detailed' as const)
+                  : ('fast' as const),
             };
       const prepared = prepareAiTreatmentPlanComparisonSnapshot(
         comparisonSessionRef.current,
@@ -1248,7 +1248,7 @@ export function AiTreatmentWorkspace({
       );
       if (!prepared.snapshot) {
         return failComparison(
-          "The current plan could not be prepared for local review.",
+          'The current plan could not be prepared for local review.',
         );
       }
       const comparison = previous
@@ -1257,7 +1257,7 @@ export function AiTreatmentWorkspace({
         : null;
       if (previous && !comparison) {
         return failComparison(
-          "The current plan could not be compared locally.",
+          'The current plan could not be compared locally.',
         );
       }
       comparisonBaselineRef.current = prepared.snapshot;
@@ -1280,16 +1280,16 @@ export function AiTreatmentWorkspace({
       setPlanSource(source);
       // Imported plans and Project Intent handoffs begin an independent review
       // boundary. Do not let a later local plan inherit an older Mission.
-      if (source === "imported" || source === "project-intent-handoff") {
+      if (source === 'imported' || source === 'project-intent-handoff') {
         setProjectMissionDraft(null);
         setProjectMissionMatchSet(null);
       }
-      if (source !== "project-intent-handoff")
+      if (source !== 'project-intent-handoff')
         setProjectIntentHandoffMeta(null);
       setPlannedProfile(profile);
-      if (source === "imported" || source === "project-intent-handoff")
+      if (source === 'imported' || source === 'project-intent-handoff')
         setFinalPlanningActivity(null);
-      setStage("plan-ready");
+      setStage('plan-ready');
       return binding;
     },
     [artifact, clearReviewAuthority, planSource, project],
@@ -1319,10 +1319,10 @@ export function AiTreatmentWorkspace({
       setCanaryPlanFingerprint(null);
       setError(
         reviewedArtifact && issues.length
-          ? issues.join(" ")
+          ? issues.join(' ')
           : FRESH_PLAN_GUIDANCE,
       );
-      setStage("compose");
+      setStage('compose');
       throw new Error(FRESH_PLAN_GUIDANCE);
     }
     setArtifact(reviewedArtifact);
@@ -1357,7 +1357,7 @@ export function AiTreatmentWorkspace({
     hasPreviewableSelectedPhoto: selectedSavedPlanningPreviewAvailable,
     hasAdvertisedPlanningRoute: advertisedPlanningProfiles.length > 0,
     hasSelectedPhoto: rolloutTargetIds.length > 0,
-    isExampleMode: mode === "example",
+    isExampleMode: mode === 'example',
     planningRouteAvailable: selectedPlanningProfileAvailable,
     previewsReady,
     representativePreviewAvailable: representativeTargetPreviewAvailable,
@@ -1380,7 +1380,7 @@ export function AiTreatmentWorkspace({
     setCompanionChecking(true);
     try {
       const { getAiTreatmentCompanionStatus } =
-        await import("@/lib/automation/provider/aiTreatmentCompanion");
+        await import('@/lib/automation/provider/aiTreatmentCompanion');
       const status = await getAiTreatmentCompanionStatus();
       if (
         !aiTreatmentCompanionStatusOperationIsCurrent(
@@ -1393,10 +1393,10 @@ export function AiTreatmentWorkspace({
         status.ready
           ? {
               ready: true,
-              label: `${status.provider ?? "Local Gemini"} · ${status.model ?? "ready"}`,
+              label: `${status.provider ?? 'Local Gemini'} · ${status.model ?? 'ready'}`,
               planningProfiles: status.planningProfiles,
             }
-          : { ready: false, label: "Setup or import required" },
+          : { ready: false, label: 'Setup or import required' },
       );
     } catch {
       if (
@@ -1406,7 +1406,7 @@ export function AiTreatmentWorkspace({
         )
       )
         return;
-      setCompanion({ ready: false, label: "Setup or import required" });
+      setCompanion({ ready: false, label: 'Setup or import required' });
     } finally {
       if (
         aiTreatmentCompanionStatusOperationIsCurrent(
@@ -1426,13 +1426,13 @@ export function AiTreatmentWorkspace({
   const cancelPlanning = () => {
     sentPreviewSourcesRef.current =
       preparedPreview?.sources ?? companionPreviewSources;
-    setPreviewTransferState("sent-or-may-have-been-sent");
+    setPreviewTransferState('sent-or-may-have-been-sent');
     abandonPlanning();
     invalidatePlanningReceiptAction();
     providerDispatchStartedRef.current = false;
     setConsent(false);
     setConsentNotice(
-      "The prior request was sent or may have been sent. Confirm again before another provider attempt.",
+      'The prior request was sent or may have been sent. Confirm again before another provider attempt.',
     );
     setArtifact(null);
     setPlanSource(null);
@@ -1443,15 +1443,15 @@ export function AiTreatmentWorkspace({
     setModelActivityOpen(true);
     setError(null);
     setImportRecoveryError(null);
-    setPlanningFailure(localPlanningFailure("cancelled"));
+    setPlanningFailure(localPlanningFailure('cancelled'));
     setRecoveryFocusRequest((current) => current + 1);
     setCapabilityGap(false);
-    setStage("compose");
+    setStage('compose');
   };
   const clearProviderConsent = (change: AiTreatmentConsentMaterialChange) => {
     if (!consent || !aiTreatmentConsentRequiresReconfirmation(change)) return;
     setConsent(false);
-    setConsentNotice("Review and confirm the updated provider consent.");
+    setConsentNotice('Review and confirm the updated provider consent.');
   };
 
   useEffect(() => {
@@ -1462,7 +1462,7 @@ export function AiTreatmentWorkspace({
     let innerFrame: number | null = null;
     const outerFrame = window.requestAnimationFrame(() => {
       innerFrame = window.requestAnimationFrame(() =>
-        (projectMissionReturnTargetRef.current === "review"
+        (projectMissionReturnTargetRef.current === 'review'
           ? projectMissionReviewButtonRef.current
           : projectMissionButtonRef.current
         )?.focus({ preventScroll: true }),
@@ -1480,7 +1480,7 @@ export function AiTreatmentWorkspace({
   }, [stage]);
   useEffect(() => {
     if (
-      stage !== "plan-ready" ||
+      stage !== 'plan-ready' ||
       !planComparison ||
       !focusPlanComparisonAfterAcceptRef.current
     )
@@ -1489,7 +1489,7 @@ export function AiTreatmentWorkspace({
     planComparisonRef.current?.focus();
   }, [planComparison, stage]);
   useEffect(() => {
-    if (stage !== "compose" || !error || !shouldFocusComposeError) return;
+    if (stage !== 'compose' || !error || !shouldFocusComposeError) return;
     composeErrorAlertRef.current?.focus();
     setShouldFocusComposeError(false);
   }, [error, shouldFocusComposeError, stage]);
@@ -1506,11 +1506,11 @@ export function AiTreatmentWorkspace({
     reviewedPlanImportControlRef.current?.focus();
   }, [reviewedPlanImportError]);
   useEffect(() => {
-    onCanaryRunningChange?.(stage === "canary-running");
+    onCanaryRunningChange?.(stage === 'canary-running');
     return () => onCanaryRunningChange?.(false);
   }, [onCanaryRunningChange, stage]);
   useEffect(() => {
-    onPlanningChange?.(stage === "planning" || projectMissionCriteriaPlanning);
+    onPlanningChange?.(stage === 'planning' || projectMissionCriteriaPlanning);
     return () => onPlanningChange?.(false);
   }, [onPlanningChange, projectMissionCriteriaPlanning, stage]);
   useEffect(() => {
@@ -1569,12 +1569,12 @@ export function AiTreatmentWorkspace({
     planImportOperationTokenRef.current += 1;
     inputOperationTokenRef.current += 1;
     abandonPlanning();
-    if (stage !== "planning") {
+    if (stage !== 'planning') {
       setStage((current) =>
-        current === "plan-ready" ||
-        current === "review" ||
-        current === "canary-running"
-          ? "compose"
+        current === 'plan-ready' ||
+        current === 'review' ||
+        current === 'canary-running'
+          ? 'compose'
           : current,
       );
       return;
@@ -1583,16 +1583,16 @@ export function AiTreatmentWorkspace({
     setConsent(false);
     setConsentNotice(
       providerDispatchStarted
-        ? "The prior request was sent or may have been sent. Confirm again before another provider attempt."
-        : "The project changed while planning. Review the current preview and confirm again before another provider attempt.",
+        ? 'The prior request was sent or may have been sent. Confirm again before another provider attempt.'
+        : 'The project changed while planning. Review the current preview and confirm again before another provider attempt.',
     );
     if (providerDispatchStarted) {
       sentPreviewSourcesRef.current ??= companionPreviewSources;
-      setPreviewTransferState("sent-or-may-have-been-sent");
+      setPreviewTransferState('sent-or-may-have-been-sent');
     }
-    setPlanningFailure(localPlanningFailure("cancelled"));
+    setPlanningFailure(localPlanningFailure('cancelled'));
     setRecoveryFocusRequest((current) => current + 1);
-    setStage("compose");
+    setStage('compose');
   }, [
     clearComparisonSession,
     companionPreviewSources,
@@ -1608,10 +1608,10 @@ export function AiTreatmentWorkspace({
     if (planningAbortControllerRef.current) {
       abandonPlanning();
       providerDispatchStartedRef.current = false;
-      setStage((current) => (current === "planning" ? "compose" : current));
+      setStage((current) => (current === 'planning' ? 'compose' : current));
       if (providerDispatchStarted) {
         setConsentNotice(
-          "The prior request was sent or may have been sent. Confirm again before another provider attempt.",
+          'The prior request was sent or may have been sent. Confirm again before another provider attempt.',
         );
       }
     }
@@ -1626,8 +1626,8 @@ export function AiTreatmentWorkspace({
     setPreviewTransferState(
       providerDispatchStarted ||
         sentPreviewSourcesRef.current === companionPreviewSources
-        ? "sent-or-may-have-been-sent"
-        : "local-only",
+        ? 'sent-or-may-have-been-sent'
+        : 'local-only',
     );
     setConsent(false);
   }, [companionPreviewSources]);
@@ -1646,22 +1646,22 @@ export function AiTreatmentWorkspace({
     const recheckOnFocus = () => {
       void refreshCompanionStatus();
     };
-    window.addEventListener("focus", recheckOnFocus);
+    window.addEventListener('focus', recheckOnFocus);
     return () => {
       companionStatusOperationTokenRef.current += 1;
-      window.removeEventListener("focus", recheckOnFocus);
+      window.removeEventListener('focus', recheckOnFocus);
     };
   }, [active, refreshCompanionStatus]);
   useEffect(() => {
     if (
-      stage !== "planning" &&
+      stage !== 'planning' &&
       consent &&
       advertisedPlanningProfiles.length > 0 &&
       !selectedPlanningProfileAvailable
     ) {
       setConsent(false);
       setConsentNotice(
-        "The selected planning route is no longer available. Review the exact preview and confirm a currently available route before another provider attempt.",
+        'The selected planning route is no longer available. Review the exact preview and confirm a currently available route before another provider attempt.',
       );
     }
   }, [
@@ -1679,7 +1679,7 @@ export function AiTreatmentWorkspace({
     setPreparedPreview(null);
     setPreparingPreview(false);
     setPreviewError(null);
-    setPreviewTransferState("local-only");
+    setPreviewTransferState('local-only');
   };
   const invalidate = () => {
     abandonPlanning();
@@ -1699,7 +1699,7 @@ export function AiTreatmentWorkspace({
     setPlanningFailure(null);
     setCapabilityGap(false);
     setCapabilityGapProfile(null);
-    if (stage === "review" || stage === "plan-ready") setStage("compose");
+    if (stage === 'review' || stage === 'plan-ready') setStage('compose');
   };
   const markProjectMissionLocallyModified = () => {
     setProjectMissionMatchSet((current) =>
@@ -1733,7 +1733,7 @@ export function AiTreatmentWorkspace({
     // clears teaching sources because the new match set is now the only input
     // scope for the later, separately consented representative preview.
     if (materialChange) {
-      clearProviderConsent("mode");
+      clearProviderConsent('mode');
       setConsent(false);
       setConsentNotice(null);
       invalidatePreparedPreview();
@@ -1741,7 +1741,7 @@ export function AiTreatmentWorkspace({
       setOriginal(null);
       setDesired(null);
       setTeachingProjectRefs({ originalRefId: null, desiredRefId: null });
-      setMode("goal");
+      setMode('goal');
       setGoal(handoff.goal);
       setSelected(targetIds);
       setRepresentativeTargetId(representativeId);
@@ -1756,7 +1756,7 @@ export function AiTreatmentWorkspace({
       locallyModified: false,
     });
     setProjectMissionOpen(false);
-    if (materialChange) setStage("compose");
+    if (materialChange) setStage('compose');
     window.requestAnimationFrame(() =>
       (projectMissionMatchSetHeadingRef.current ?? headingRef.current)?.focus(),
     );
@@ -1768,7 +1768,7 @@ export function AiTreatmentWorkspace({
     // exact preview and provider consent. A representative removal does change
     // provider bytes and must invalidate both before paint.
     if (id === representativeTargetId) {
-      clearProviderConsent("representative-target");
+      clearProviderConsent('representative-target');
       invalidatePreparedPreview();
     }
     invalidate();
@@ -1778,7 +1778,7 @@ export function AiTreatmentWorkspace({
     );
   };
   const selectTeachingProjectRef = (
-    role: "originalRefId" | "desiredRefId",
+    role: 'originalRefId' | 'desiredRefId',
     refId: string | null,
   ) => {
     const next = aiTreatmentNormalizedTeachingProjectRefs(
@@ -1790,28 +1790,28 @@ export function AiTreatmentWorkspace({
       next.desiredRefId === normalizedTeachingProjectRefs.desiredRefId
     )
       return;
-    clearProviderConsent("example-content");
+    clearProviderConsent('example-content');
     invalidatePreparedPreview();
     invalidate();
     markProjectMissionLocallyModified();
     setTeachingProjectRefs(next);
     // A project source replaces only its matching external slot. This keeps
     // each role unambiguous while preserving the other external example.
-    if (role === "originalRefId" && next.originalRefId !== null)
+    if (role === 'originalRefId' && next.originalRefId !== null)
       setOriginal(null);
-    if (role === "desiredRefId" && next.desiredRefId !== null) setDesired(null);
+    if (role === 'desiredRefId' && next.desiredRefId !== null) setDesired(null);
   };
   const selectRepresentativeTarget = (id: string) => {
     if (projectMissionScopeFrozen) return;
     if (id === representativeTargetId) return;
-    clearProviderConsent("representative-target");
+    clearProviderConsent('representative-target');
     invalidatePreparedPreview();
     invalidate();
     markProjectMissionLocallyModified();
     setRepresentativeTargetId(id);
   };
   const chooseFile = async (
-    role: "original" | "desired",
+    role: 'original' | 'desired',
     file: File | null,
     input: HTMLInputElement,
   ) => {
@@ -1820,9 +1820,9 @@ export function AiTreatmentWorkspace({
     exampleReadOperationTokenRef.current[role] = operationToken;
     // A replacement attempt changes disclosed content even when it is rejected.
     // Clear the old slot first so an invalid replacement cannot silently reuse it.
-    clearProviderConsent("example-content");
+    clearProviderConsent('example-content');
     invalidatePreparedPreview();
-    if (role === "original") {
+    if (role === 'original') {
       setOriginal(null);
       setTeachingProjectRefs((current) => ({
         ...current,
@@ -1833,16 +1833,16 @@ export function AiTreatmentWorkspace({
       setTeachingProjectRefs((current) => ({ ...current, desiredRefId: null }));
     }
     invalidate();
-    input.value = "";
+    input.value = '';
     setExampleInputError(null);
     if (!isImage(file)) {
       setExampleInputError(
-        "Choose a PNG, JPEG, or WebP image for the example.",
+        'Choose a PNG, JPEG, or WebP image for the example.',
       );
       return;
     }
     if (file.size > MAX_EXAMPLE_BYTES) {
-      setExampleInputError("Choose an example image smaller than 20 MiB.");
+      setExampleInputError('Choose an example image smaller than 20 MiB.');
       return;
     }
     let headerVerified = false;
@@ -1867,7 +1867,8 @@ export function AiTreatmentWorkspace({
         )
       )
         return;
-      role === "original" ? setOriginal(value) : setDesired(value);
+      if (role === 'original') setOriginal(value);
+      else setDesired(value);
     } catch (fileError) {
       if (
         !aiTreatmentFileReadOperationIsCurrent(
@@ -1880,8 +1881,8 @@ export function AiTreatmentWorkspace({
         headerVerified
           ? fileError instanceof Error
             ? fileError.message
-            : "The image could not be previewed."
-          : "The example image header is invalid or exceeds the safe limit of 16,384 px per side and 64 million pixels.",
+            : 'The image could not be previewed.'
+          : 'The example image header is invalid or exceeds the safe limit of 16,384 px per side and 64 million pixels.',
       );
     }
   };
@@ -1890,12 +1891,12 @@ export function AiTreatmentWorkspace({
     if (
       planImportBusyOwnerTokenRef.current !== null ||
       approving ||
-      stage === "canary-running" ||
-      stage === "planning"
+      stage === 'canary-running' ||
+      stage === 'planning'
     )
       return;
     setPlanImportBusy(true);
-    setPlanImportStatus("Checking the imported plan locally…");
+    setPlanImportStatus('Checking the imported plan locally…');
     setReviewedPlanImportError(null);
     const operationToken = planImportOperationTokenRef.current + 1;
     planImportOperationTokenRef.current = operationToken;
@@ -1914,9 +1915,9 @@ export function AiTreatmentWorkspace({
       setCapabilityGap(false);
       setImportRecoveryError(null);
       if (file.size > MAX_PLAN_BYTES) {
-        showImportRecovery("Choose a Gemini plan smaller than 1 MiB.");
-        setPlanImportStatus("The imported plan was not changed.");
-        if (stage === "plan-ready" || stage === "review")
+        showImportRecovery('Choose a Gemini plan smaller than 1 MiB.');
+        setPlanImportStatus('The imported plan was not changed.');
+        if (stage === 'plan-ready' || stage === 'review')
           setReviewedPlanImportError(
             aiTreatmentReviewedPlanImportFailureCopy(stage),
           );
@@ -1930,10 +1931,10 @@ export function AiTreatmentWorkspace({
         : parsed.errors;
       if (!parsed.artifact || issues.length) {
         showImportRecovery(
-          "The Gemini plan could not be imported for this project.",
+          'The Gemini plan could not be imported for this project.',
         );
-        setPlanImportStatus("The imported plan was not changed.");
-        if (stage === "plan-ready" || stage === "review")
+        setPlanImportStatus('The imported plan was not changed.');
+        if (stage === 'plan-ready' || stage === 'review')
           setReviewedPlanImportError(
             aiTreatmentReviewedPlanImportFailureCopy(stage),
           );
@@ -1948,7 +1949,7 @@ export function AiTreatmentWorkspace({
       setGoal(parsed.artifact.goal);
       // An imported artifact is self-contained. It must not appear to have
       // learned from arbitrary local examples chosen before the import.
-      setMode("goal");
+      setMode('goal');
       setOriginal(null);
       setDesired(null);
       setTeachingProjectRefs({ originalRefId: null, desiredRefId: null });
@@ -1960,14 +1961,14 @@ export function AiTreatmentWorkspace({
       if (
         !acceptPlan(
           parsed.artifact,
-          "imported",
+          'imported',
           null,
           parsed.artifact.selectedProjectRefIds[0] ?? null,
-          "goal",
+          'goal',
         )
       ) {
-        setPlanImportStatus("The imported plan was not changed.");
-        if (stage === "plan-ready" || stage === "review")
+        setPlanImportStatus('The imported plan was not changed.');
+        if (stage === 'plan-ready' || stage === 'review')
           setReviewedPlanImportError(
             aiTreatmentReviewedPlanImportFailureCopy(stage),
           );
@@ -1978,13 +1979,13 @@ export function AiTreatmentWorkspace({
       setImportRecoveryError(null);
       setModelActivity([]);
       setModelActivityOpen(false);
-      setPlanImportStatus("Imported plan is ready for review.");
+      setPlanImportStatus('Imported plan is ready for review.');
     } catch {
       if (isCurrent())
-        showImportRecovery("The Gemini plan could not be imported.");
+        showImportRecovery('The Gemini plan could not be imported.');
       if (isCurrent())
-        setPlanImportStatus("The imported plan was not changed.");
-      if (isCurrent() && (stage === "plan-ready" || stage === "review"))
+        setPlanImportStatus('The imported plan was not changed.');
+      if (isCurrent() && (stage === 'plan-ready' || stage === 'review'))
         setReviewedPlanImportError(
           aiTreatmentReviewedPlanImportFailureCopy(stage),
         );
@@ -2002,7 +2003,7 @@ export function AiTreatmentWorkspace({
     }
   };
   const settleProjectIntentHandoff = useCallback(
-    (id: number, outcome: "applied" | "kept" | "unavailable" = "applied") => {
+    (id: number, outcome: 'applied' | 'kept' | 'unavailable' = 'applied') => {
       if (settledProjectIntentHandoffIdsRef.current.has(id)) return;
       settledProjectIntentHandoffIdsRef.current.add(id);
       onProjectIntentTreatmentHandoffSettled?.(id, outcome);
@@ -2018,12 +2019,12 @@ export function AiTreatmentWorkspace({
         project,
       );
       if (
-        imported.kind !== "success" ||
+        imported.kind !== 'success' ||
         validateAiTreatmentPlanForProject(project, imported.artifact).length
       ) {
         setProjectIntentHandoffPending(null);
-        setError("Project Intent treatment import is unavailable.");
-        settleProjectIntentHandoff(handoff.id, "unavailable");
+        setError('Project Intent treatment import is unavailable.');
+        settleProjectIntentHandoff(handoff.id, 'unavailable');
         return false;
       }
       const preflight = prepareAiTreatmentPlanComparisonSnapshot(
@@ -2031,14 +2032,14 @@ export function AiTreatmentWorkspace({
         imported.artifact,
         {
           project,
-          origin: { plan: "imported", prompt: "unknown", effort: "unknown" },
+          origin: { plan: 'imported', prompt: 'unknown', effort: 'unknown' },
           representativeTargetId: imported.representativeTargetId,
         },
       );
       if (!preflight.snapshot) {
         setProjectIntentHandoffPending(null);
-        setError("Project Intent treatment import is unavailable.");
-        settleProjectIntentHandoff(handoff.id, "unavailable");
+        setError('Project Intent treatment import is unavailable.');
+        settleProjectIntentHandoff(handoff.id, 'unavailable');
         return false;
       }
       exampleReadOperationTokenRef.current.original += 1;
@@ -2048,7 +2049,7 @@ export function AiTreatmentWorkspace({
       setSelected(imported.artifact.selectedProjectRefIds);
       setRepresentativeTargetId(imported.representativeTargetId);
       setGoal(imported.artifact.goal);
-      setMode("goal");
+      setMode('goal');
       setOriginal(null);
       setDesired(null);
       setTeachingProjectRefs({ originalRefId: null, desiredRefId: null });
@@ -2066,20 +2067,20 @@ export function AiTreatmentWorkspace({
       setPreviousAttemptActivity(
         aiTreatmentProjectIntentHandoffReset().previousAttemptActivity,
       );
-      setPlanImportStatus("");
+      setPlanImportStatus('');
       setReviewedPlanImportError(null);
       if (
         !acceptPlan(
           imported.artifact,
-          "project-intent-handoff",
+          'project-intent-handoff',
           null,
           imported.representativeTargetId,
-          "goal",
+          'goal',
         )
       ) {
         setProjectIntentHandoffPending(null);
-        setError("Project Intent treatment import is unavailable.");
-        settleProjectIntentHandoff(handoff.id, "unavailable");
+        setError('Project Intent treatment import is unavailable.');
+        settleProjectIntentHandoff(handoff.id, 'unavailable');
         return false;
       }
       setProjectIntentHandoffMeta({
@@ -2105,8 +2106,8 @@ export function AiTreatmentWorkspace({
     if (
       planImportBusy ||
       approving ||
-      stage === "planning" ||
-      stage === "canary-running"
+      stage === 'planning' ||
+      stage === 'canary-running'
     )
       return;
     consumedProjectIntentHandoffIdsRef.current.add(handoff.id);
@@ -2202,12 +2203,12 @@ export function AiTreatmentWorkspace({
     setFinalPlanningActivity(null);
     setPlanningStartedAt(Date.now());
     setPlanningElapsedSeconds(0);
-    setStage("planning");
+    setStage('planning');
     try {
       // The companion is intentionally lazy-loaded only in development; the
       // static product never ships its local endpoint/provider seam.
       const { requestAiTreatmentCompanionPlan } =
-        await import("@/lib/automation/provider/aiTreatmentCompanion");
+        await import('@/lib/automation/provider/aiTreatmentCompanion');
       const images = frozenPreview.images;
       if (!isCurrent()) return;
       if (
@@ -2215,23 +2216,23 @@ export function AiTreatmentWorkspace({
         images.length !== expectedPreviewCount
       )
         throw new Error(
-          "The exact grid previews changed. Show What Gemini Sees again before planning.",
+          'The exact grid previews changed. Show What Gemini Sees again before planning.',
         );
       providerDispatchStartedRef.current = true;
       sentPreviewSourcesRef.current = frozenPreview.sources;
-      setPreviewTransferState("sent-or-may-have-been-sent");
+      setPreviewTransferState('sent-or-may-have-been-sent');
       // Provider consent is one attempt, not a reusable session grant. Consume
       // it before transport so every later retry requires an explicit check.
       setConsent(false);
       setConsentNotice(
-        "This consent covered one provider attempt. Confirm again before another provider attempt.",
+        'This consent covered one provider attempt. Confirm again before another provider attempt.',
       );
       const artifact = await requestAiTreatmentCompanionPlan(
         {
           allowRemoteContent: true,
           goal: effectiveGoal,
           images: [...images],
-          mode: mode === "example" ? "teach-by-example" : "describe-goal",
+          mode: mode === 'example' ? 'teach-by-example' : 'describe-goal',
           planningProfile: attemptPlanningProfile,
           project: { id: project.id, updatedAt: project.updatedAt },
           selectedProjectRefIds: rolloutTargetIds,
@@ -2259,12 +2260,12 @@ export function AiTreatmentWorkspace({
       );
       if (!isCurrent()) return;
       const issues = validateAiTreatmentPlanForProject(project, artifact);
-      if (issues.length) throw new Error(issues.join(" "));
+      if (issues.length) throw new Error(issues.join(' '));
       if (!isCurrent()) return;
       if (
         !acceptPlan(
           artifact,
-          "local-companion",
+          'local-companion',
           attemptPlanningProfile,
           representativeTargetId,
           mode,
@@ -2275,21 +2276,21 @@ export function AiTreatmentWorkspace({
       if (!isCurrent()) return;
       setConsent(false);
       setConsentNotice(
-        "This attempt requires fresh consent before another provider attempt.",
+        'This attempt requires fresh consent before another provider attempt.',
       );
       if (aiTreatmentIsCapabilityGap(planningError)) {
         setCapabilityGap(true);
         setCapabilityGapProfile(attemptPlanningProfile);
         setError(null);
-        setStage("compose");
+        setStage('compose');
         return;
       }
       const failure =
         planningError instanceof LocalPlanningFailureError
           ? planningError
-          : localPlanningFailure("provider-unavailable");
+          : localPlanningFailure('provider-unavailable');
       setPlanningFailure(failure);
-      setPreviewTransferState((previous) =>
+      setPreviewTransferState((_previous) =>
         aiTreatmentPreviewTransferAfterPlanningFailure(
           transferBeforeAttempt,
           failure,
@@ -2299,7 +2300,7 @@ export function AiTreatmentWorkspace({
       setError(null);
       setImportRecoveryError(null);
       setRecoveryFocusRequest((current) => current + 1);
-      setStage("compose");
+      setStage('compose');
     } finally {
       if (planningOperationTokenRef.current === operationToken) {
         planningAbortControllerRef.current = null;
@@ -2323,15 +2324,15 @@ export function AiTreatmentWorkspace({
     setPreviewError(null);
     setPreviewTransferState(
       sentPreviewSourcesRef.current === inputSources
-        ? "sent-or-may-have-been-sent"
-        : "local-only",
+        ? 'sent-or-may-have-been-sent'
+        : 'local-only',
     );
     setConsent(false);
     try {
       // This is a local, lazy-loaded canvas operation. It prepares the exact
       // encoded bytes rendered below; it does not contact the companion.
       const { prepareAiTreatmentCompanionImage } =
-        await import("@/lib/automation/provider/aiTreatmentCompanion");
+        await import('@/lib/automation/provider/aiTreatmentCompanion');
       const images = await Promise.all(
         companionPreviewSources.map((source) =>
           prepareAiTreatmentCompanionImage(source),
@@ -2347,7 +2348,7 @@ export function AiTreatmentWorkspace({
         images.length !== expectedPreviewCount
       ) {
         setPreviewError(
-          "GIMPshop Web could not prepare every exact grid preview. This preview attempt did not contact Gemini.",
+          'GIMPshop Web could not prepare every exact grid preview. This preview attempt did not contact Gemini.',
         );
         return;
       }
@@ -2361,7 +2362,7 @@ export function AiTreatmentWorkspace({
         inputSources === currentPreviewSourcesRef.current
       )
         setPreviewError(
-          "GIMPshop Web could not prepare the exact grid previews. This preview attempt did not contact Gemini.",
+          'GIMPshop Web could not prepare the exact grid previews. This preview attempt did not contact Gemini.',
         );
     } finally {
       if (operationToken === previewOperationTokenRef.current)
@@ -2416,13 +2417,13 @@ export function AiTreatmentWorkspace({
         setCanary(null);
         setCanaryPlanFingerprint(null);
         setError(
-          reviewedArtifact ? freshErrors.join(" ") : FRESH_PLAN_GUIDANCE,
+          reviewedArtifact ? freshErrors.join(' ') : FRESH_PLAN_GUIDANCE,
         );
-        setStage("compose");
+        setStage('compose');
         return;
       }
       clearReviewAuthority();
-      setStage("canary-running");
+      setStage('canary-running');
       setError(null);
       const projectMissionScope = aiTreatmentProjectMissionScopeForHandoff({
         artifactTargetIds: reviewedArtifact.selectedProjectRefIds,
@@ -2452,15 +2453,15 @@ export function AiTreatmentWorkspace({
         planFingerprint: reviewedArtifact.planFingerprint,
         reviewSessionId,
       };
-      setStage("review");
+      setStage('review');
     } catch (canaryError) {
       if (!isCurrent()) return;
       setError(
         canaryError instanceof Error
           ? canaryError.message
-          : "The disposable canary could not be generated.",
+          : 'The disposable canary could not be generated.',
       );
-      setStage("plan-ready");
+      setStage('plan-ready');
     } finally {
       if (
         aiTreatmentCanaryOperationIsCurrent(
@@ -2495,7 +2496,7 @@ export function AiTreatmentWorkspace({
     setModelActivityOpen(false);
     setPreviousAttemptActivity(true);
     skipComposeHeadingFocusRef.current = true;
-    setStage("compose");
+    setStage('compose');
     window.requestAnimationFrame(() => {
       try {
         const input = goalRef.current;
@@ -2516,7 +2517,7 @@ export function AiTreatmentWorkspace({
       aiTreatmentNextGoalStarterFeedback(current, result.feedback),
     );
     if (!result.changed) return;
-    clearProviderConsent("goal");
+    clearProviderConsent('goal');
     setGoal(result.goal);
     invalidate();
     window.requestAnimationFrame(() => {
@@ -2536,50 +2537,50 @@ export function AiTreatmentWorkspace({
     latestComposeIssueRef.current = composeNextStep;
   }, [composeNextStep]);
   const composeNextStepIsDedicated =
-    composeNextStep?.kind === "compose-error" ||
-    composeNextStep?.kind === "planning-recovery" ||
-    composeNextStep?.kind === "capability-gap";
+    composeNextStep?.kind === 'compose-error' ||
+    composeNextStep?.kind === 'planning-recovery' ||
+    composeNextStep?.kind === 'capability-gap';
   const focusComposeNextStep = () => {
     const currentIssue = latestComposeIssueRef.current;
     if (!currentIssue) return;
     const target: HTMLElement | null = (() => {
       switch (currentIssue.kind) {
-        case "compose-error":
+        case 'compose-error':
           return composeErrorAlertRef.current;
-        case "planning-recovery":
+        case 'planning-recovery':
           return recoveryCardRef.current;
-        case "capability-gap":
+        case 'capability-gap':
           return capabilityGapRef.current;
-        case "unsafe-goal":
-        case "goal":
+        case 'unsafe-goal':
+        case 'goal':
           return goalRef.current;
-        case "missing-original":
+        case 'missing-original':
           return originalExampleInputRef.current;
-        case "missing-desired":
-        case "duplicate-local-examples":
+        case 'missing-desired':
+        case 'duplicate-local-examples':
           return desiredExampleInputRef.current;
-        case "photos":
+        case 'photos':
           return photosToProcessRef.current;
-        case "open-or-readd-preview-photo":
+        case 'open-or-readd-preview-photo':
           return returnToProjectRef.current ?? photosToProcessRef.current;
-        case "choose-preview-photo":
+        case 'choose-preview-photo':
           return testPhotoRef.current;
-        case "planning-quality":
+        case 'planning-quality':
           return planningQualitySummaryRef.current;
-        case "connection":
+        case 'connection':
           return canonicalConnectionControlRef.current;
-        case "connection-checking":
+        case 'connection-checking':
           return connectionStatusRef.current;
-        case "preview":
+        case 'preview':
           return exactPreviewRef.current;
-        case "consent":
+        case 'consent':
           return consentRef.current;
       }
     })();
     const focusTarget =
-      target && !target.matches(":disabled") ? target : nextStepRef.current;
+      target && !target.matches(':disabled') ? target : nextStepRef.current;
     if (!focusTarget) return;
-    scrollAiTreatmentRecoveryTargetIntoView(focusTarget, "center");
+    scrollAiTreatmentRecoveryTargetIntoView(focusTarget, 'center');
     focusTarget.focus({ preventScroll: true });
   };
   const canaryUnavailableCopy = aiTreatmentCanaryUnavailableCopy(
@@ -2590,12 +2591,12 @@ export function AiTreatmentWorkspace({
   const reviewedPlanImport =
     aiTreatmentReviewedPlanImportPresentation(planImportBusy);
   const returnToExactPreview = () => {
-    scrollAiTreatmentRecoveryTargetIntoView(exactPreviewRef.current, "start");
+    scrollAiTreatmentRecoveryTargetIntoView(exactPreviewRef.current, 'start');
     exactPreviewRef.current?.focus({ preventScroll: true });
   };
   const selectMode = (nextMode: AiTreatmentMode) => {
     if (nextMode !== mode) {
-      clearProviderConsent("mode");
+      clearProviderConsent('mode');
       invalidatePreparedPreview();
       invalidate();
     }
@@ -2605,12 +2606,12 @@ export function AiTreatmentWorkspace({
     setMode(nextMode);
   };
   const tryDetailedPlan = () => {
-    clearProviderConsent("planning-profile");
+    clearProviderConsent('planning-profile');
     invalidate();
     setConsent(false);
-    setConsentNotice("Review and confirm the Detailed Plan provider consent.");
-    setPlanningProfile("reasoning");
-    setStage("compose");
+    setConsentNotice('Review and confirm the Detailed Plan provider consent.');
+    setPlanningProfile('reasoning');
+    setStage('compose');
     goalRef.current?.focus();
   };
   const discardTreatment = () => {
@@ -2624,7 +2625,7 @@ export function AiTreatmentWorkspace({
     setError(null);
     setCapabilityGap(false);
     setCapabilityGapProfile(null);
-    setStage("choose");
+    setStage('choose');
   };
   const openLocalRegionCleanup = (
     advisoryTreatment: LocalSpatialTreatment | null,
@@ -2637,7 +2638,7 @@ export function AiTreatmentWorkspace({
       reviewedGoalCarryoverQuery(
         goal,
         advisoryTreatment !== null &&
-          localSpatialTreatmentPreflight.recommendation === "suggest-treatment",
+          localSpatialTreatmentPreflight.recommendation === 'suggest-treatment',
       ),
     );
     setLocalRegionCleanupOpen(true);
@@ -2712,7 +2713,7 @@ export function AiTreatmentWorkspace({
     );
   }
 
-  if (stage === "choose" && !isDevelopment)
+  if (stage === 'choose' && !isDevelopment)
     return (
       <section aria-labelledby="ai-treatment-title" className="space-y-5">
         <div>
@@ -2805,7 +2806,7 @@ export function AiTreatmentWorkspace({
       </section>
     );
 
-  if (stage === "choose")
+  if (stage === 'choose')
     return (
       <section aria-labelledby="ai-treatment-title" className="space-y-5">
         <div>
@@ -2843,7 +2844,7 @@ export function AiTreatmentWorkspace({
           </p>
           <button
             className="focus-ring mt-3 min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover"
-            onClick={() => openProjectMission("entry")}
+            onClick={() => openProjectMission('entry')}
             ref={projectMissionButtonRef}
             type="button"
           >
@@ -2858,17 +2859,17 @@ export function AiTreatmentWorkspace({
           <label
             className={
               AI_TREATMENT_CHOICE_CARD_CLASS +
-              " min-h-28 cursor-pointer rounded border p-4 text-left transition-colors " +
-              (mode === "example"
-                ? "border-accent bg-accent-surface"
-                : "border-border bg-input hover:bg-hover")
+              ' min-h-28 cursor-pointer rounded border p-4 text-left transition-colors ' +
+              (mode === 'example'
+                ? 'border-accent bg-accent-surface'
+                : 'border-border bg-input hover:bg-hover')
             }
           >
             <input
-              checked={mode === "example"}
+              checked={mode === 'example'}
               className="sr-only"
               name="ai-treatment-mode"
-              onChange={() => selectMode("example")}
+              onChange={() => selectMode('example')}
               type="radio"
               value="example"
             />
@@ -2884,17 +2885,17 @@ export function AiTreatmentWorkspace({
           <label
             className={
               AI_TREATMENT_CHOICE_CARD_CLASS +
-              " min-h-28 cursor-pointer rounded border p-4 text-left transition-colors " +
-              (mode === "goal"
-                ? "border-accent bg-accent-surface"
-                : "border-border bg-input hover:bg-hover")
+              ' min-h-28 cursor-pointer rounded border p-4 text-left transition-colors ' +
+              (mode === 'goal'
+                ? 'border-accent bg-accent-surface'
+                : 'border-border bg-input hover:bg-hover')
             }
           >
             <input
-              checked={mode === "goal"}
+              checked={mode === 'goal'}
               className="sr-only"
               name="ai-treatment-mode"
-              onChange={() => selectMode("goal")}
+              onChange={() => selectMode('goal')}
               type="radio"
               value="goal"
             />
@@ -2952,7 +2953,7 @@ export function AiTreatmentWorkspace({
           <button
             className={
               AI_TREATMENT_CHOICE_CARD_CLASS +
-              " mt-2 min-h-11 w-full rounded border border-border bg-input p-4 text-left transition-colors hover:bg-hover"
+              ' mt-2 min-h-11 w-full rounded border border-border bg-input p-4 text-left transition-colors hover:bg-hover'
             }
             onClick={() => onUseFullProjectRequest()}
             type="button"
@@ -2995,7 +2996,7 @@ export function AiTreatmentWorkspace({
           onClick={() => {
             planImportOperationTokenRef.current += 1;
             inputOperationTokenRef.current += 1;
-            setStage("compose");
+            setStage('compose');
           }}
           type="button"
         >
@@ -3023,7 +3024,7 @@ export function AiTreatmentWorkspace({
               onClick={() => void refreshCompanionStatus()}
               type="button"
             >
-              {companionChecking ? "Checking…" : firstScreenConnection.action}
+              {companionChecking ? 'Checking…' : firstScreenConnection.action}
             </button>
           </div>
         </section>
@@ -3037,7 +3038,7 @@ export function AiTreatmentWorkspace({
             </span>
             <br />
             Choose the change for {rolloutTargetIds.length} photo
-            {rolloutTargetIds.length === 1 ? "" : "s"}.
+            {rolloutTargetIds.length === 1 ? '' : 's'}.
           </li>
           <li>
             <span className="font-medium text-primary">2. Review the plan</span>
@@ -3076,8 +3077,8 @@ export function AiTreatmentWorkspace({
         <div>
           <h2
             aria-describedby={
-              stage === "plan-ready"
-                ? "ai-treatment-plan-ready-lead"
+              stage === 'plan-ready'
+                ? 'ai-treatment-plan-ready-lead'
                 : undefined
             }
             className="rounded focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:ring-offset-bg-app text-base font-semibold"
@@ -3085,19 +3086,19 @@ export function AiTreatmentWorkspace({
             ref={headingRef}
             tabIndex={-1}
           >
-            {stage === "review"
-              ? "Review Disposable Canary"
-              : stage === "plan-ready"
-                ? "Treatment Plan Ready"
-                : stage === "planning"
-                  ? "Planning Treatment"
-                  : stage === "canary-running"
-                    ? "Applying Disposable Canary"
-                    : mode === "example"
-                      ? "Match a Before & After"
-                      : "Describe the Outcome"}
+            {stage === 'review'
+              ? 'Review Disposable Canary'
+              : stage === 'plan-ready'
+                ? 'Treatment Plan Ready'
+                : stage === 'planning'
+                  ? 'Planning Treatment'
+                  : stage === 'canary-running'
+                    ? 'Applying Disposable Canary'
+                    : mode === 'example'
+                      ? 'Match a Before & After'
+                      : 'Describe the Outcome'}
           </h2>
-          {stage === "plan-ready" ? (
+          {stage === 'plan-ready' ? (
             <p
               className="mt-1 text-[12px] leading-5 text-secondary"
               id="ai-treatment-plan-ready-lead"
@@ -3113,7 +3114,7 @@ export function AiTreatmentWorkspace({
             )}
           </p>
         </div>
-        {stage === "planning" ? (
+        {stage === 'planning' ? (
           <button
             className="focus-ring min-h-11 text-[12px] text-secondary underline underline-offset-4 hover:text-primary"
             onClick={cancelPlanning}
@@ -3121,7 +3122,7 @@ export function AiTreatmentWorkspace({
           >
             Cancel Planning
           </button>
-        ) : stage === "canary-running" ? (
+        ) : stage === 'canary-running' ? (
           <span className="pt-3 text-[11px] text-secondary">
             Canary finishing…
           </span>
@@ -3130,7 +3131,7 @@ export function AiTreatmentWorkspace({
             className="focus-ring min-h-11 text-[12px] text-secondary underline underline-offset-4 hover:text-primary"
             onClick={() => {
               invalidate();
-              setStage("choose");
+              setStage('choose');
             }}
             type="button"
           >
@@ -3141,12 +3142,12 @@ export function AiTreatmentWorkspace({
       {projectMissionDraft ? (
         <BatchTreatmentJourney
           current={
-            stage === "canary-running" || stage === "review" ? "test" : "plan"
+            stage === 'canary-running' || stage === 'review' ? 'test' : 'plan'
           }
           targetCount={rolloutTargetIds.length}
         />
       ) : null}
-      {stage === "compose" && composeNextStep && !composeNextStepIsDedicated ? (
+      {stage === 'compose' && composeNextStep && !composeNextStepIsDedicated ? (
         <section
           aria-atomic="true"
           aria-live="polite"
@@ -3169,7 +3170,7 @@ export function AiTreatmentWorkspace({
           </button>
         </section>
       ) : null}
-      {stage === "compose" && error ? (
+      {stage === 'compose' && error ? (
         <p
           className="rounded border border-danger bg-danger-surface p-3 text-[12px] text-primary"
           ref={composeErrorAlertRef}
@@ -3179,9 +3180,9 @@ export function AiTreatmentWorkspace({
           {error}
         </p>
       ) : null}
-      {stage === "compose" ? (
+      {stage === 'compose' ? (
         <>
-          {mode === "example" ? (
+          {mode === 'example' ? (
             <>
               <div className="grid gap-3 sm:grid-cols-2">
                 <fieldset className="rounded border border-border bg-input p-3 text-[12px]">
@@ -3202,7 +3203,7 @@ export function AiTreatmentWorkspace({
                     ref={originalExampleInputRef}
                     onChange={(event) =>
                       void chooseFile(
-                        "original",
+                        'original',
                         event.target.files?.[0] ?? null,
                         event.currentTarget,
                       )
@@ -3220,11 +3221,11 @@ export function AiTreatmentWorkspace({
                     id="ai-treatment-project-original"
                     onChange={(event) =>
                       selectTeachingProjectRef(
-                        "originalRefId",
+                        'originalRefId',
                         event.target.value || null,
                       )
                     }
-                    value={normalizedTeachingProjectRefs.originalRefId ?? ""}
+                    value={normalizedTeachingProjectRefs.originalRefId ?? ''}
                   >
                     <option value="">Choose a project image</option>
                     {project.documents.map((document) => (
@@ -3246,15 +3247,15 @@ export function AiTreatmentWorkspace({
                   {originalProjectThumbnail ? (
                     <img
                       alt={
-                        "Original project teaching image: " +
-                        (originalProjectDocument?.title ?? "Project image")
+                        'Original project teaching image: ' +
+                        (originalProjectDocument?.title ?? 'Project image')
                       }
                       className="mt-3 aspect-video w-full rounded object-contain"
                       src={originalProjectThumbnail}
                     />
                   ) : original ? (
                     <img
-                      alt={"Original example: " + original.file.name}
+                      alt={'Original example: ' + original.file.name}
                       className="mt-3 aspect-video w-full rounded object-contain"
                       src={original.preview}
                     />
@@ -3278,7 +3279,7 @@ export function AiTreatmentWorkspace({
                     ref={desiredExampleInputRef}
                     onChange={(event) =>
                       void chooseFile(
-                        "desired",
+                        'desired',
                         event.target.files?.[0] ?? null,
                         event.currentTarget,
                       )
@@ -3296,11 +3297,11 @@ export function AiTreatmentWorkspace({
                     id="ai-treatment-project-desired"
                     onChange={(event) =>
                       selectTeachingProjectRef(
-                        "desiredRefId",
+                        'desiredRefId',
                         event.target.value || null,
                       )
                     }
-                    value={normalizedTeachingProjectRefs.desiredRefId ?? ""}
+                    value={normalizedTeachingProjectRefs.desiredRefId ?? ''}
                   >
                     <option value="">Choose a project image</option>
                     {project.documents.map((document) => (
@@ -3322,15 +3323,15 @@ export function AiTreatmentWorkspace({
                   {desiredProjectThumbnail ? (
                     <img
                       alt={
-                        "Desired result project teaching image: " +
-                        (desiredProjectDocument?.title ?? "Project image")
+                        'Desired result project teaching image: ' +
+                        (desiredProjectDocument?.title ?? 'Project image')
                       }
                       className="mt-3 aspect-video w-full rounded object-contain"
                       src={desiredProjectThumbnail}
                     />
                   ) : desired ? (
                     <img
-                      alt={"Desired-result example: " + desired.file.name}
+                      alt={'Desired-result example: ' + desired.file.name}
                       className="mt-3 aspect-video w-full rounded object-contain"
                       src={desired.preview}
                     />
@@ -3342,9 +3343,9 @@ export function AiTreatmentWorkspace({
                 role="status"
               >
                 {teachingProjectRefIds.length} project teaching image
-                {teachingProjectRefIds.length === 1 ? "" : "s"} ·{" "}
+                {teachingProjectRefIds.length === 1 ? '' : 's'} ·{' '}
                 {rolloutTargetIds.length} photo
-                {rolloutTargetIds.length === 1 ? "" : "s"} to process · Teaching
+                {rolloutTargetIds.length === 1 ? '' : 's'} to process · Teaching
                 images will not be changed.
               </p>
               {exampleInputError ||
@@ -3376,16 +3377,16 @@ export function AiTreatmentWorkspace({
                     tabIndex={-1}
                   >
                     {projectMissionMatchSet.locallyModified
-                      ? "Batch Treatment Scope Locally Modified"
-                      : "Batch Treatment Frozen Scope"}
+                      ? 'Batch Treatment Scope Locally Modified'
+                      : 'Batch Treatment Frozen Scope'}
                   </h3>
                   <p className="mt-1">
                     {rolloutTargetIds.length} selected photo
-                    {rolloutTargetIds.length === 1 ? "" : "s"} · Exact local
+                    {rolloutTargetIds.length === 1 ? '' : 's'} · Exact local
                     criteria correlation retained internally
                     {projectMissionMatchSet.locallyModified
-                      ? ". The original criteria no longer describes this exact selection."
-                      : "; not authentication or authority."}
+                      ? '. The original criteria no longer describes this exact selection.'
+                      : '; not authentication or authority.'}
                   </p>
                   <p className="mt-1">
                     Current Library project only—not a watched folder. Matching
@@ -3405,7 +3406,7 @@ export function AiTreatmentWorkspace({
                 </div>
                 <button
                   className="focus-ring min-h-11 shrink-0 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover"
-                  onClick={() => openProjectMission("review")}
+                  onClick={() => openProjectMission('review')}
                   ref={projectMissionReviewButtonRef}
                   type="button"
                 >
@@ -3441,7 +3442,7 @@ export function AiTreatmentWorkspace({
             className="block text-[12px] font-medium"
             htmlFor="ai-treatment-goal"
           >
-            {mode === "example" ? "Optional Goal" : "What should change?"}
+            {mode === 'example' ? 'Optional Goal' : 'What should change?'}
             <textarea
               className="focus-ring mt-2 min-h-32 w-full rounded border border-border bg-input p-3 text-[13px] font-normal text-primary placeholder:text-muted"
               id="ai-treatment-goal"
@@ -3452,7 +3453,7 @@ export function AiTreatmentWorkspace({
               maxLength={MAX_GOAL_CHARS}
               onChange={(event) => {
                 setGoalStarterFeedback(null);
-                clearProviderConsent("goal");
+                clearProviderConsent('goal');
                 setGoal(event.target.value);
                 invalidate();
               }}
@@ -3480,14 +3481,14 @@ export function AiTreatmentWorkspace({
             </span>
             {goal.length >= MAX_GOAL_CHARS - 1_000 ? (
               <p className="mt-1 text-[11px] font-normal text-secondary">
-                {goal.length.toLocaleString()} /{" "}
+                {goal.length.toLocaleString()} /{' '}
                 {MAX_GOAL_CHARS.toLocaleString()} characters. Keep the treatment
                 brief focused.
               </p>
             ) : null}
           </label>
-          {mode === "goal" &&
-          localSpatialTreatmentPreflight.recommendation !== "none" ? (
+          {mode === 'goal' &&
+          localSpatialTreatmentPreflight.recommendation !== 'none' ? (
             <section
               aria-labelledby="ai-treatment-local-region-preflight-title"
               aria-live="polite"
@@ -3519,7 +3520,7 @@ export function AiTreatmentWorkspace({
               </button>
             </section>
           ) : null}
-          {mode === "goal" ? (
+          {mode === 'goal' ? (
             <section
               aria-labelledby="ai-treatment-goal-building-blocks-title"
               className="rounded border border-border bg-input p-3"
@@ -3584,7 +3585,7 @@ export function AiTreatmentWorkspace({
           <fieldset
             aria-describedby={
               projectMissionScopeFrozen
-                ? "ai-treatment-project-mission-frozen-scope"
+                ? 'ai-treatment-project-mission-frozen-scope'
                 : undefined
             }
             aria-readonly={projectMissionScopeFrozen || undefined}
@@ -3620,7 +3621,7 @@ export function AiTreatmentWorkspace({
                 }
                 onClick={() => {
                   if (projectMissionScopeFrozen) return;
-                  clearProviderConsent("representative-target");
+                  clearProviderConsent('representative-target');
                   invalidatePreparedPreview();
                   invalidate();
                   markProjectMissionLocallyModified();
@@ -3644,7 +3645,7 @@ export function AiTreatmentWorkspace({
                       checked={selectedTargetIds.has(source.refId)}
                       disabled={
                         projectMissionScopeFrozen ||
-                        source.status === "skipped" ||
+                        source.status === 'skipped' ||
                         isTeaching
                       }
                       onChange={() => toggle(source.refId)}
@@ -3655,12 +3656,12 @@ export function AiTreatmentWorkspace({
                     </span>
                     <span className="text-[10px] text-muted">
                       {isTeaching
-                        ? "Teaching image"
-                        : source.status === "skipped"
-                          ? "Unavailable"
-                          : source.status === "ready"
-                            ? "Ready"
-                            : "Local read access at test/run"}
+                        ? 'Teaching image'
+                        : source.status === 'skipped'
+                          ? 'Unavailable'
+                          : source.status === 'ready'
+                            ? 'Ready'
+                            : 'Local read access at test/run'}
                     </span>
                   </label>
                 );
@@ -3723,7 +3724,7 @@ export function AiTreatmentWorkspace({
           <fieldset
             aria-describedby={
               projectMissionScopeFrozen
-                ? "ai-treatment-project-mission-frozen-scope"
+                ? 'ai-treatment-project-mission-frozen-scope'
                 : undefined
             }
             aria-readonly={projectMissionScopeFrozen || undefined}
@@ -3759,10 +3760,10 @@ export function AiTreatmentWorkspace({
                   return (
                     <label
                       className={
-                        "focus-ring-within forced-colors:focus-within:outline forced-colors:focus-within:outline-2 flex min-h-11 cursor-pointer items-center gap-3 rounded border p-2 text-[12px] " +
+                        'focus-ring-within forced-colors:focus-within:outline forced-colors:focus-within:outline-2 flex min-h-11 cursor-pointer items-center gap-3 rounded border p-2 text-[12px] ' +
                         (representativeTargetId === source.refId
-                          ? "border-accent bg-accent-surface"
-                          : "border-border bg-panel hover:bg-hover")
+                          ? 'border-accent bg-accent-surface'
+                          : 'border-border bg-panel hover:bg-hover')
                       }
                       key={source.refId}
                     >
@@ -3789,8 +3790,8 @@ export function AiTreatmentWorkspace({
                       {representativeTargetId === source.refId ? (
                         <span className="text-[10px] text-accent-hover">
                           {previewAvailable
-                            ? "Test photo"
-                            : "Preview unavailable"}
+                            ? 'Test photo'
+                            : 'Preview unavailable'}
                         </span>
                       ) : null}
                     </label>
@@ -3885,10 +3886,10 @@ export function AiTreatmentWorkspace({
                     <label
                       className={
                         AI_TREATMENT_CHOICE_CARD_CLASS +
-                        " flex min-h-11 cursor-pointer items-start gap-2 rounded border p-3 transition-colors " +
+                        ' flex min-h-11 cursor-pointer items-start gap-2 rounded border p-3 transition-colors ' +
                         (selectedPlanningProfile === profile.id
-                          ? "border-accent bg-accent-surface"
-                          : "border-border bg-panel hover:bg-hover")
+                          ? 'border-accent bg-accent-surface'
+                          : 'border-border bg-panel hover:bg-hover')
                       }
                       key={profile.id}
                     >
@@ -3896,9 +3897,9 @@ export function AiTreatmentWorkspace({
                         checked={selectedPlanningProfile === profile.id}
                         name="ai-treatment-planning-profile"
                         onChange={() => {
-                          clearProviderConsent("planning-profile");
+                          clearProviderConsent('planning-profile');
                           if (profile.id !== planningProfile) {
-                            clearProviderConsent("planning-profile");
+                            clearProviderConsent('planning-profile');
                             invalidate();
                             setPlanningProfile(profile.id);
                           }
@@ -3909,9 +3910,9 @@ export function AiTreatmentWorkspace({
                       />
                       <span>
                         <span className="font-medium text-primary">
-                          {profile.id === "fast"
-                            ? "Fast Plan (Default, Lower Cost)"
-                            : "Detailed Plan (Best for subtle matching or complex goals)"}
+                          {profile.id === 'fast'
+                            ? 'Fast Plan (Default, Lower Cost)'
+                            : 'Detailed Plan (Best for subtle matching or complex goals)'}
                         </span>
                         <span className="block text-[11px] leading-4 text-secondary">
                           {aiTreatmentPlanningProfileCopy(profile.id)}
@@ -3944,17 +3945,17 @@ export function AiTreatmentWorkspace({
               className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary"
               role="status"
             >
-              The selected{" "}
-              {selectedPlanningProfile === "reasoning"
-                ? "Detailed Plan"
-                : "Fast Plan"}{" "}
+              The selected{' '}
+              {selectedPlanningProfile === 'reasoning'
+                ? 'Detailed Plan'
+                : 'Fast Plan'}{' '}
               route is not currently available. Your route selection was kept;
               choose an available route and review consent before planning.
             </p>
           ) : null}
-          {mode === "example" &&
+          {mode === 'example' &&
           advertisedPlanningProfiles.some(
-            (profile) => profile.id === "reasoning",
+            (profile) => profile.id === 'reasoning',
           ) ? (
             <p className="rounded border border-accent bg-accent-surface p-3 text-[11px] leading-4 text-secondary">
               <b className="text-primary">For subtle matching:</b> Detailed Plan
@@ -3991,8 +3992,8 @@ export function AiTreatmentWorkspace({
                 type="button"
               >
                 {preparingPreview
-                  ? "Preparing Exact Grid Previews…"
-                  : "Show What Gemini Sees"}
+                  ? 'Preparing Exact Grid Previews…'
+                  : 'Show What Gemini Sees'}
               </button>
               {!representativeTargetPreviewAvailable ? (
                 <p className="mt-2 text-[11px] leading-4 text-secondary">
@@ -4025,9 +4026,9 @@ export function AiTreatmentWorkspace({
                     className="text-[11px] leading-4 text-secondary"
                     role="status"
                   >
-                    {previewTransferState === "local-only"
-                      ? "These exact bytes are prepared only in memory. Reviewing them has not started a new provider request."
-                      : "These exact bytes were sent or may have been sent during the prior planning attempt. Confirm again before another provider attempt."}
+                    {previewTransferState === 'local-only'
+                      ? 'These exact bytes are prepared only in memory. Reviewing them has not started a new provider request.'
+                      : 'These exact bytes were sent or may have been sent during the prior planning attempt. Confirm again before another provider attempt.'}
                   </p>
                   <div className="grid gap-3 sm:grid-cols-3">
                     {preparedPreview?.images.map((image) => (
@@ -4045,8 +4046,8 @@ export function AiTreatmentWorkspace({
                             {image.label ?? image.role}
                           </span>
                           <span className="block text-secondary">
-                            Provider role:{" "}
-                            {aiTreatmentCompanionPreviewRoleLabel(image.role)} ·{" "}
+                            Provider role:{' '}
+                            {aiTreatmentCompanionPreviewRoleLabel(image.role)} ·{' '}
                             {aiTreatmentCompanionPreviewDetails(image)}
                           </span>
                         </figcaption>
@@ -4121,7 +4122,7 @@ export function AiTreatmentWorkspace({
                   onClick={() => {
                     scrollAiTreatmentRecoveryTargetIntoView(
                       canonicalConnectionControlRef.current,
-                      "center",
+                      'center',
                     );
                     canonicalConnectionControlRef.current?.focus({
                       preventScroll: true,
@@ -4143,7 +4144,7 @@ export function AiTreatmentWorkspace({
                   onClick={() => {
                     scrollAiTreatmentRecoveryTargetIntoView(
                       canonicalPlanImportInputRef.current,
-                      "center",
+                      'center',
                     );
                     canonicalPlanImportInputRef.current?.focus({
                       preventScroll: true,
@@ -4200,8 +4201,8 @@ export function AiTreatmentWorkspace({
           >
             {aiTreatmentConsentPolicyCopy(selectedPlanningProfile)}
             {!previewsReady
-              ? " Show What Gemini Sees to prepare and review the exact grid previews before consenting."
-              : ""}
+              ? ' Show What Gemini Sees to prepare and review the exact grid previews before consenting.'
+              : ''}
           </p>
           {consentNotice && !aiTreatmentIsReviseRequestNotice(consentNotice) ? (
             <p
@@ -4222,7 +4223,7 @@ export function AiTreatmentWorkspace({
                 ? companion.ready
                   ? `Ready: ${companion.label}. Low-resolution, gridded previews are sent only after your consent.`
                   : `${companion.label}. This browser build never contains a provider key.`
-                : "This static build uses validated Gemini plan imports. It never contains a provider key or a companion endpoint."}
+                : 'This static build uses validated Gemini plan imports. It never contains a provider key or a companion endpoint.'}
             </p>
             {isDevelopment ? (
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -4234,17 +4235,17 @@ export function AiTreatmentWorkspace({
                   type="button"
                 >
                   {companionChecking
-                    ? "Checking…"
+                    ? 'Checking…'
                     : companion.ready
-                      ? "Recheck Connection"
-                      : "Check Connection"}
+                      ? 'Recheck Connection'
+                      : 'Check Connection'}
                 </button>
                 <span aria-live="polite" className="text-[11px] text-secondary">
                   {companionChecking
-                    ? "Checking connection"
+                    ? 'Checking connection'
                     : companion.ready
-                      ? "Connected"
-                      : "Connection unavailable"}
+                      ? 'Connected'
+                      : 'Connection unavailable'}
                 </span>
               </div>
             ) : null}
@@ -4252,10 +4253,10 @@ export function AiTreatmentWorkspace({
               <details className="mt-2 text-[11px] text-secondary">
                 <summary className="cursor-pointer">Local setup</summary>
                 <p className="mt-1 leading-4">
-                  Run{" "}
+                  Run{' '}
                   <code className="select-all rounded bg-input px-1 text-primary">
                     npm run automation:ai-companion
-                  </code>{" "}
+                  </code>{' '}
                   in a local terminal, then use Check Connection. Keep provider
                   credentials outside the browser.
                 </p>
@@ -4294,7 +4295,7 @@ export function AiTreatmentWorkspace({
               </h3>
               <p className="mt-1">
                 {capabilityGapPresentation.isRegional
-                  ? "Low-resolution planning-grid coordinates are planning-only, not authoritative for a local region. Mark exact regions against each local source, then choose Content-Aware Fill, Opaque Cover, or Regional Blur locally before previewing. Regional Blur is cosmetic only, not secure redaction: details may remain recognizable or recoverable. Use Opaque Cover for sensitive information."
+                  ? 'Low-resolution planning-grid coordinates are planning-only, not authoritative for a local region. Mark exact regions against each local source, then choose Content-Aware Fill, Opaque Cover, or Regional Blur locally before previewing. Regional Blur is cosmetic only, not secure redaction: details may remain recognizable or recoverable. Use Opaque Cover for sensitive information.'
                   : aiTreatmentCapabilityGapGuidance()}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -4309,7 +4310,7 @@ export function AiTreatmentWorkspace({
                   </button>
                 ) : null}
                 <button
-                  className={`focus-ring inline-flex min-h-11 items-center justify-center rounded px-4 text-[12px] font-medium ${capabilityGapPresentation.isRegional ? "border border-border bg-panel-raised text-primary hover:bg-hover" : "bg-primary text-app hover:bg-secondary"}`}
+                  className={`focus-ring inline-flex min-h-11 items-center justify-center rounded px-4 text-[12px] font-medium ${capabilityGapPresentation.isRegional ? 'border border-border bg-panel-raised text-primary hover:bg-hover' : 'bg-primary text-app hover:bg-secondary'}`}
                   onClick={() => goalRef.current?.focus()}
                   type="button"
                 >
@@ -4416,7 +4417,7 @@ export function AiTreatmentWorkspace({
               </div>
               <button
                 aria-describedby={
-                  !canGenerate ? "ai-treatment-send-blockers" : undefined
+                  !canGenerate ? 'ai-treatment-send-blockers' : undefined
                 }
                 className="focus-ring inline-flex min-h-11 w-full items-center justify-center rounded bg-primary px-4 text-[12px] font-medium text-app hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
                 disabled={!canGenerate}
@@ -4436,23 +4437,23 @@ export function AiTreatmentWorkspace({
           )}
         </>
       ) : null}
-      {stage === "plan-ready" && artifact ? (
+      {stage === 'plan-ready' && artifact ? (
         <>
           <div className="min-w-0 rounded border border-accent bg-accent-surface p-4">
             <p className="text-[12px] font-medium">
-              {planSource === "local-companion"
-                ? "Planned by Local Gemini companion"
-                : planSource === "project-intent-handoff"
-                  ? "Project Intent Handoff"
-                  : "Imported validated recipe"}
+              {planSource === 'local-companion'
+                ? 'Planned by Local Gemini companion'
+                : planSource === 'project-intent-handoff'
+                  ? 'Project Intent Handoff'
+                  : 'Imported validated recipe'}
             </p>
-            {planSource === "imported" ? (
+            {planSource === 'imported' ? (
               <p className="mt-1 text-[12px] text-secondary">
                 Imported plans are validated artifacts, not instructions learned
                 from any Before &amp; After uploads in this session.
               </p>
             ) : null}
-            {planSource === "project-intent-handoff" ? (
+            {planSource === 'project-intent-handoff' ? (
               <>
                 <p className="mt-1 text-[12px] text-secondary">
                   Local Only · Unverified Proposal · Fresh Canary Required. This
@@ -4461,29 +4462,29 @@ export function AiTreatmentWorkspace({
                 </p>
                 {projectIntentHandoffMeta ? (
                   <p className="mt-1 text-[11px] text-muted">
-                    {projectIntentHandoffMeta.excludedLaneCounts.oneOffActions}{" "}
+                    {projectIntentHandoffMeta.excludedLaneCounts.oneOffActions}{' '}
                     one-time action
                     {projectIntentHandoffMeta.excludedLaneCounts
                       .oneOffActions === 1
-                      ? ""
-                      : "s"}
-                    ,{" "}
+                      ? ''
+                      : 's'}
+                    ,{' '}
                     {
                       projectIntentHandoffMeta.excludedLaneCounts
                         .planningOnlyReads
-                    }{" "}
+                    }{' '}
                     planning-only read
                     {projectIntentHandoffMeta.excludedLaneCounts
                       .planningOnlyReads === 1
-                      ? ""
-                      : "s"}
-                    , and{" "}
-                    {projectIntentHandoffMeta.excludedLaneCounts.capabilityGaps}{" "}
+                      ? ''
+                      : 's'}
+                    , and{' '}
+                    {projectIntentHandoffMeta.excludedLaneCounts.capabilityGaps}{' '}
                     capability gap
                     {projectIntentHandoffMeta.excludedLaneCounts
                       .capabilityGaps === 1
-                      ? ""
-                      : "s"}{" "}
+                      ? ''
+                      : 's'}{' '}
                     remain in Project Intent review.
                   </p>
                 ) : null}
@@ -4493,7 +4494,7 @@ export function AiTreatmentWorkspace({
                       Correlation Details
                     </summary>
                     <p className="break-all">
-                      Correlation only; not approval or authority:{" "}
+                      Correlation only; not approval or authority:{' '}
                       {projectIntentHandoffMeta.handoffFingerprint}
                     </p>
                   </details>
@@ -4508,7 +4509,7 @@ export function AiTreatmentWorkspace({
               {artifact.toolCallSummaries.map((step, index) => (
                 <li key={index}>
                   {step.tool}: {step.stepCount} treatment step
-                  {step.stepCount === 1 ? "" : "s"}
+                  {step.stepCount === 1 ? '' : 's'}
                 </li>
               ))}
             </ol>
@@ -4563,12 +4564,12 @@ export function AiTreatmentWorkspace({
               </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              {planSource === "project-intent-handoff" ? (
+              {planSource === 'project-intent-handoff' ? (
                 <button
                   className="focus-ring inline-flex min-h-11 items-center justify-center rounded border border-border px-4 text-[12px] hover:bg-hover"
                   disabled={planImportBusy || approving}
                   onClick={() =>
-                    onUseFullProjectRequest("review-excluded-items")
+                    onUseFullProjectRequest('review-excluded-items')
                   }
                   type="button"
                 >
@@ -4588,7 +4589,7 @@ export function AiTreatmentWorkspace({
               <button
                 aria-describedby={
                   canaryUnavailableCopy
-                    ? "ai-treatment-canary-unavailable"
+                    ? 'ai-treatment-canary-unavailable'
                     : undefined
                 }
                 className="focus-ring inline-flex min-h-11 items-center justify-center rounded bg-primary px-4 text-[12px] font-medium text-app hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-45"
@@ -4657,7 +4658,7 @@ export function AiTreatmentWorkspace({
           ) : null}
         </>
       ) : null}
-      {stage === "planning" ? (
+      {stage === 'planning' ? (
         <p
           aria-live="polite"
           className="rounded border border-accent bg-accent-surface p-3 text-[12px] text-primary"
@@ -4669,7 +4670,7 @@ export function AiTreatmentWorkspace({
           )}
         </p>
       ) : null}
-      {stage === "planning" ||
+      {stage === 'planning' ||
       modelActivity.length > 0 ||
       planningFailure ||
       previousAttemptActivity ? (
@@ -4680,8 +4681,8 @@ export function AiTreatmentWorkspace({
         >
           <summary className="focus-ring block min-h-11 w-full cursor-pointer py-2 font-medium">
             {previousAttemptActivity
-              ? "Previous Attempt Activity"
-              : "Model Activity"}
+              ? 'Previous Attempt Activity'
+              : 'Model Activity'}
           </summary>
           {previousAttemptActivity ? (
             <p className="mt-2 text-secondary">
@@ -4695,31 +4696,31 @@ export function AiTreatmentWorkspace({
           </p>
           <p className="mt-2 text-muted">
             {aiTreatmentModelActivityBudgetCopy(selectedPlanningProfile)}
-            {planningStartedAt ? ` · elapsed ${planningElapsedSeconds}s` : ""}
+            {planningStartedAt ? ` · elapsed ${planningElapsedSeconds}s` : ''}
           </p>
           <ol className="mt-2 space-y-1 text-secondary">
             <li>Preparing reviewed previews</li>
             {modelActivity.map((activity, index) => (
               <li key={index}>
-                {activity.stage === "request-sent"
+                {activity.stage === 'request-sent'
                   ? `Request sent · Provider round ${activity.round}/${activity.maxRounds}`
-                  : activity.stage === "validating"
-                    ? "Validating proposed recipe"
-                    : activity.stage === "correction"
-                      ? "Safe correction requested"
-                      : activity.stage === "plan-validated"
-                        ? "Plan validated"
-                        : activity.stage === "failed"
-                          ? "Planning failed"
-                          : activity.stage === "provider-response"
+                  : activity.stage === 'validating'
+                    ? 'Validating proposed recipe'
+                    : activity.stage === 'correction'
+                      ? 'Safe correction requested'
+                      : activity.stage === 'plan-validated'
+                        ? 'Plan validated'
+                        : activity.stage === 'failed'
+                          ? 'Planning failed'
+                          : activity.stage === 'provider-response'
                             ? `Provider round ${activity.round}/${activity.maxRounds} received`
-                            : "Preparing reviewed previews"}
+                            : 'Preparing reviewed previews'}
               </li>
             ))}
           </ol>
         </details>
       ) : null}
-      {stage === "planning" ? (
+      {stage === 'planning' ? (
         <p className="rounded border border-border bg-input p-4 text-[12px] text-secondary">
           Planning the treatment with the Local Gemini companion. Cancel
           Planning stops local waiting, cannot retract content already sent to
@@ -4727,18 +4728,18 @@ export function AiTreatmentWorkspace({
           edited yet.
         </p>
       ) : null}
-      {stage === "canary-running" ? (
+      {stage === 'canary-running' ? (
         <p className="rounded border border-border bg-input p-4 text-[12px] text-secondary">
           The disposable canary is finishing and cannot be canceled. The
           remaining {Math.max(0, rolloutTargetIds.length - 1)} targets are held.
         </p>
       ) : null}
-      {stage === "review" && canary && artifact ? (
+      {stage === 'review' && canary && artifact ? (
         <p className="rounded border border-border bg-input p-3 text-[11px] leading-4 text-secondary">
           {aiTreatmentCanaryScopeCopy()}
         </p>
       ) : null}
-      {stage === "review" && canary && artifact ? (
+      {stage === 'review' && canary && artifact ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <h3 className="sm:col-span-2 text-[12px] font-medium text-primary">
@@ -4746,7 +4747,7 @@ export function AiTreatmentWorkspace({
             </h3>
             <figure className="rounded border border-border bg-input p-2">
               <img
-                alt={"Before canary: " + canary.document.title}
+                alt={'Before canary: ' + canary.document.title}
                 className="aspect-video w-full rounded object-contain"
                 src={canary.before.dataUrl}
               />
@@ -4756,7 +4757,7 @@ export function AiTreatmentWorkspace({
             </figure>
             <figure className="rounded border border-success-border bg-input p-2">
               <img
-                alt={"Disposable canary result: " + canary.document.title}
+                alt={'Disposable canary result: ' + canary.document.title}
                 className="aspect-video w-full rounded object-contain"
                 src={canary.after.dataUrl}
               />
@@ -4772,7 +4773,7 @@ export function AiTreatmentWorkspace({
             />
           ) : null}
           {orderedRecipeSteps(artifact)}
-          {mode === "example" &&
+          {mode === 'example' &&
           originalTeachingReview &&
           desiredTeachingReview ? (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -4801,7 +4802,7 @@ export function AiTreatmentWorkspace({
               </figure>
             </div>
           ) : null}
-          {mode === "example" ? (
+          {mode === 'example' ? (
             <p className="rounded border border-accent bg-accent-surface p-3 text-[11px] leading-4 text-secondary">
               The planner transfers color and tone treatment from the example,
               not the subject or composition.
@@ -4813,7 +4814,7 @@ export function AiTreatmentWorkspace({
             </p>
             {portableLookDisclosure(aiTreatmentPortableLookDetails(artifact))}
             <p className="mt-2">
-              <b>Mutation steps:</b>{" "}
+              <b>Mutation steps:</b>{' '}
               {aiTreatmentPortableLookMutationCopy(
                 aiTreatmentPortableLookDetails(artifact),
                 canary.mutations.map((step) => step.label),
@@ -4834,7 +4835,7 @@ export function AiTreatmentWorkspace({
               disabled={approving || planImportBusy}
               onClick={() => {
                 invalidate();
-                setStage("compose");
+                setStage('compose');
               }}
               type="button"
             >
@@ -4881,10 +4882,10 @@ export function AiTreatmentWorkspace({
                     setCanaryPlanFingerprint(null);
                     setError(
                       issues.length
-                        ? issues.join(" ")
-                        : "Run a fresh disposable local canary before approval.",
+                        ? issues.join(' ')
+                        : 'Run a fresh disposable local canary before approval.',
                     );
-                    setStage("compose");
+                    setStage('compose');
                     return;
                   }
                   setApproving(true);
@@ -4895,7 +4896,7 @@ export function AiTreatmentWorkspace({
                     setError(
                       approvalError instanceof Error
                         ? approvalError.message
-                        : "The approved treatment could not be queued.",
+                        : 'The approved treatment could not be queued.',
                     );
                   } finally {
                     setApproving(false);
@@ -4905,8 +4906,8 @@ export function AiTreatmentWorkspace({
               type="button"
             >
               {approving
-                ? "Queueing…"
-                : `Approve & Queue ${rolloutTargetIds.length} Target${rolloutTargetIds.length === 1 ? "" : "s"}`}
+                ? 'Queueing…'
+                : `Approve & Queue ${rolloutTargetIds.length} Target${rolloutTargetIds.length === 1 ? '' : 's'}`}
             </button>
             <button
               className="focus-ring min-h-11 rounded border border-border px-4 text-[12px] hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -4979,7 +4980,7 @@ export function AiTreatmentWorkspace({
         }}
         onOpenChange={(open) => {
           if (!open && projectIntentHandoffPending) {
-            settleProjectIntentHandoff(projectIntentHandoffPending.id, "kept");
+            settleProjectIntentHandoff(projectIntentHandoffPending.id, 'kept');
             setProjectIntentHandoffPending(null);
           }
         }}

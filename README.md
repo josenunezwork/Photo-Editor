@@ -648,6 +648,8 @@ separate evidence.
 | `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run lint` | `eslint .` — the idiom gate (IMP56). Must be error-free |
+| `npm run lint:fix` | `eslint . --fix` — autofixes quote style and `prefer-const` |
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |

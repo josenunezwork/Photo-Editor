@@ -9,15 +9,14 @@ import {
   parseAgentImageInspectionResultV1,
   parseAgentRectInspectionResultV2,
   type AgentJournalEntryV1,
-  type AgentReadResultV1,
   type AgentRunBudgetV1,
-} from "./agentRunProtocol";
+} from './agentRunProtocol';
 
-export const AGENT_RUN_RECEIPT_VERSION = "agent-run-receipt-v1" as const;
+export const AGENT_RUN_RECEIPT_VERSION = 'agent-run-receipt-v1' as const;
 export const AGENT_RUN_RECEIPT_FILENAME =
-  "gimpshop-agent-run-receipt.json" as const;
+  'gimpshop-agent-run-receipt.json' as const;
 
-type ReceiptStage = "idle" | "active" | "paused" | "finished" | "stopped";
+type ReceiptStage = 'idle' | 'active' | 'paused' | 'finished' | 'stopped';
 
 export interface AgentRunReceiptV1 {
   readonly version: typeof AGENT_RUN_RECEIPT_VERSION;
@@ -42,15 +41,15 @@ export interface AgentRunReceiptV1 {
   readonly journal: readonly Readonly<
     Pick<
       AgentJournalEntryV1,
-      | "turn"
-      | "kind"
-      | "tool"
-      | "outcome"
-      | "sideEffect"
-      | "revisionBefore"
-      | "revisionAfter"
-      | "summaryCode"
-      | "errorCode"
+      | 'turn'
+      | 'kind'
+      | 'tool'
+      | 'outcome'
+      | 'sideEffect'
+      | 'revisionBefore'
+      | 'revisionAfter'
+      | 'summaryCode'
+      | 'errorCode'
     >
   >[];
   readonly inspections: readonly Readonly<{
@@ -80,58 +79,58 @@ const DIGEST = /^[a-f0-9]{64}$/;
 const METRIC_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const STAGES = new Set<ReceiptStage>([
-  "idle",
-  "active",
-  "paused",
-  "finished",
-  "stopped",
+  'idle',
+  'active',
+  'paused',
+  'finished',
+  'stopped',
 ]);
 const FINISHED_AGENT_STATUSES = new Set([
-  "agent-completed",
-  "agent-needs-user-input",
-  "agent-budget-exhausted",
-  "agent-no-safe-action",
+  'agent-completed',
+  'agent-needs-user-input',
+  'agent-budget-exhausted',
+  'agent-no-safe-action',
 ]);
-const JOURNAL_KINDS = new Set<AgentJournalEntryV1["kind"]>([
-  "observation",
-  "tool-call",
-  "proposal",
-  "execution",
-  "validation",
+const JOURNAL_KINDS = new Set<AgentJournalEntryV1['kind']>([
+  'observation',
+  'tool-call',
+  'proposal',
+  'execution',
+  'validation',
 ]);
-const JOURNAL_TOOLS = new Set<string>(["none", ...AGENT_TOOL_NAMES]);
-const JOURNAL_OUTCOMES = new Set<AgentJournalEntryV1["outcome"]>([
-  "ok",
-  "rejected",
-  "failed",
-  "skipped",
+const JOURNAL_TOOLS = new Set<string>(['none', ...AGENT_TOOL_NAMES]);
+const JOURNAL_OUTCOMES = new Set<AgentJournalEntryV1['outcome']>([
+  'ok',
+  'rejected',
+  'failed',
+  'skipped',
 ]);
-const JOURNAL_SIDE_EFFECTS = new Set<AgentJournalEntryV1["sideEffect"]>([
-  "none",
-  "visual-observation",
-  "mutation",
-  "local-region-review",
+const JOURNAL_SIDE_EFFECTS = new Set<AgentJournalEntryV1['sideEffect']>([
+  'none',
+  'visual-observation',
+  'mutation',
+  'local-region-review',
 ]);
 // Deliberately a local copy rather than an import: the receipt parser treats
 // its input as untrusted persisted data and validates against its own closed
 // vocabulary. Keep in step with JOURNAL_SUMMARY_CODES in agentRunProtocol.ts.
 const JOURNAL_SUMMARY_CODES = new Set([
-  "observed",
-  "proposed",
-  "executed",
-  "validated",
-  "review-required",
-  "no-safe-action",
+  'observed',
+  'proposed',
+  'executed',
+  'validated',
+  'review-required',
+  'no-safe-action',
   // ADR 0026. Only the revert tool may carry it — enforced in
   // hasValidSuccessfulSemantics, because the refund count derives from it.
-  "repair-attempt-reverted",
+  'repair-attempt-reverted',
 ]);
 const JOURNAL_ERROR_CODES = new Set([
-  "invalid-observation",
-  "budget-exhausted",
-  "validation-failed",
-  "execution-failed",
-  "capability-gap",
+  'invalid-observation',
+  'budget-exhausted',
+  'validation-failed',
+  'execution-failed',
+  'capability-gap',
 ]);
 /**
  * ADR 0024 amendment: the partition remainder's closed reason grammar —
@@ -156,12 +155,12 @@ const UNSERVED_CLAUSE_TEXT_FORBIDDEN =
   /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069]/;
 
 /** The only tool that can cancel an earlier same-run mutation. */
-const REVERT_TOOL = "gimpshop.revert_last_agent_change";
+const REVERT_TOOL = 'gimpshop.revert_last_agent_change';
 const READ_TOOLS = new Set([
-  "gimpshop.get_status",
-  "gimpshop.inspect_image",
-  "gimpshop.inspect_rect",
-  "gimpshop.validate_recipe",
+  'gimpshop.get_status',
+  'gimpshop.inspect_image',
+  'gimpshop.inspect_rect',
+  'gimpshop.validate_recipe',
 ]);
 const MUTATION_TOOLS = new Set<string>(
   AGENT_TOOL_NAMES.filter((tool) => !READ_TOOLS.has(tool)),
@@ -169,7 +168,7 @@ const MUTATION_TOOLS = new Set<string>(
 
 function ownDataRecord(value: unknown): Record<string, unknown> | null {
   try {
-    if (value === null || typeof value !== "object" || Array.isArray(value))
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
       return null;
     const prototype = Object.getPrototypeOf(value);
     if (
@@ -179,7 +178,7 @@ function ownDataRecord(value: unknown): Record<string, unknown> | null {
       return null;
     const descriptors = Object.getOwnPropertyDescriptors(value);
     for (const descriptor of Object.values(descriptors))
-      if (!OWN.call(descriptor, "value") || !descriptor.enumerable) return null;
+      if (!OWN.call(descriptor, 'value') || !descriptor.enumerable) return null;
     return value as Record<string, unknown>;
   } catch {
     return null;
@@ -207,7 +206,7 @@ function integer(
   minimum: number,
   maximum: number,
 ): number | null {
-  return typeof value === "number" &&
+  return typeof value === 'number' &&
     Number.isSafeInteger(value) &&
     value >= minimum &&
     value <= maximum
@@ -224,9 +223,9 @@ function immutableArray<T>(items: readonly T[]): readonly T[] {
 
 function budget(value: unknown): AgentRunBudgetV1 | null {
   const record = exact(value, [
-    "maxTurns",
-    "maxMutations",
-    "maxVisualObservations",
+    'maxTurns',
+    'maxMutations',
+    'maxVisualObservations',
   ]);
   if (!record) return null;
   const maxTurns = integer(record.maxTurns, 1, MAX_AGENT_TURNS);
@@ -244,7 +243,7 @@ function budget(value: unknown): AgentRunBudgetV1 | null {
 }
 
 function numericMetricValue(value: unknown, depth = 0): unknown | null {
-  if (typeof value === "number")
+  if (typeof value === 'number')
     return Number.isSafeInteger(value) && value >= 0 && value <= 10_000
       ? value
       : null;
@@ -274,14 +273,14 @@ function numericMetricValue(value: unknown, depth = 0): unknown | null {
 
 type ParsedJournalEntry = Readonly<{
   actionId: string;
-  receipt: AgentRunReceiptV1["journal"][number];
+  receipt: AgentRunReceiptV1['journal'][number];
 }>;
 
 type ParsedInspection = Readonly<{
   actionId: string;
   observationDigest: string;
   resultDigest: string;
-  receipt: AgentRunReceiptV1["inspections"][number];
+  receipt: AgentRunReceiptV1['inspections'][number];
 }>;
 
 function journal(value: unknown): readonly ParsedJournalEntry[] | null {
@@ -296,16 +295,16 @@ function journal(value: unknown): readonly ParsedJournalEntry[] | null {
   let priorTurn = 0;
   for (let index = 0; index < value.length; index += 1) {
     const entry = exact(value[index], [
-      "turn",
-      "actionId",
-      "kind",
-      "tool",
-      "outcome",
-      "sideEffect",
-      "revisionBefore",
-      "revisionAfter",
-      "summaryCode",
-      "errorCode",
+      'turn',
+      'actionId',
+      'kind',
+      'tool',
+      'outcome',
+      'sideEffect',
+      'revisionBefore',
+      'revisionAfter',
+      'summaryCode',
+      'errorCode',
     ]);
     if (!entry) return null;
     const turn = integer(entry.turn, 0, MAX_AGENT_TURNS);
@@ -315,33 +314,33 @@ function journal(value: unknown): readonly ParsedJournalEntry[] | null {
       turn === null ||
       revisionBefore === null ||
       revisionAfter === null ||
-      typeof entry.actionId !== "string" ||
+      typeof entry.actionId !== 'string' ||
       !ACTION_ID.test(entry.actionId) ||
       actionIds.has(entry.actionId) ||
-      typeof entry.kind !== "string" ||
-      !JOURNAL_KINDS.has(entry.kind as AgentJournalEntryV1["kind"]) ||
-      typeof entry.tool !== "string" ||
+      typeof entry.kind !== 'string' ||
+      !JOURNAL_KINDS.has(entry.kind as AgentJournalEntryV1['kind']) ||
+      typeof entry.tool !== 'string' ||
       !JOURNAL_TOOLS.has(entry.tool) ||
-      typeof entry.outcome !== "string" ||
-      !JOURNAL_OUTCOMES.has(entry.outcome as AgentJournalEntryV1["outcome"]) ||
-      typeof entry.sideEffect !== "string" ||
+      typeof entry.outcome !== 'string' ||
+      !JOURNAL_OUTCOMES.has(entry.outcome as AgentJournalEntryV1['outcome']) ||
+      typeof entry.sideEffect !== 'string' ||
       !JOURNAL_SIDE_EFFECTS.has(
-        entry.sideEffect as AgentJournalEntryV1["sideEffect"],
+        entry.sideEffect as AgentJournalEntryV1['sideEffect'],
       ) ||
-      typeof entry.summaryCode !== "string" ||
+      typeof entry.summaryCode !== 'string' ||
       !JOURNAL_SUMMARY_CODES.has(entry.summaryCode) ||
       (entry.errorCode !== null &&
-        (typeof entry.errorCode !== "string" ||
+        (typeof entry.errorCode !== 'string' ||
           !JOURNAL_ERROR_CODES.has(entry.errorCode)))
     )
       return null;
     const approvedPlanMarker =
       turn === 0 &&
-      entry.kind === "proposal" &&
-      entry.tool === "none" &&
-      entry.outcome === "ok" &&
-      entry.sideEffect === "none" &&
-      entry.summaryCode === "proposed" &&
+      entry.kind === 'proposal' &&
+      entry.tool === 'none' &&
+      entry.outcome === 'ok' &&
+      entry.sideEffect === 'none' &&
+      entry.summaryCode === 'proposed' &&
       entry.errorCode === null &&
       revisionBefore === revisionAfter;
     // Turn zero has exactly one meaning: the zero-cost decision receipt that
@@ -356,14 +355,14 @@ function journal(value: unknown): readonly ParsedJournalEntry[] | null {
         actionId: entry.actionId,
         receipt: immutable({
           turn,
-          kind: entry.kind as AgentJournalEntryV1["kind"],
+          kind: entry.kind as AgentJournalEntryV1['kind'],
           tool: entry.tool,
-          outcome: entry.outcome as AgentJournalEntryV1["outcome"],
-          sideEffect: entry.sideEffect as AgentJournalEntryV1["sideEffect"],
+          outcome: entry.outcome as AgentJournalEntryV1['outcome'],
+          sideEffect: entry.sideEffect as AgentJournalEntryV1['sideEffect'],
           revisionBefore,
           revisionAfter,
-          summaryCode: entry.summaryCode as AgentJournalEntryV1["summaryCode"],
-          errorCode: entry.errorCode as AgentJournalEntryV1["errorCode"],
+          summaryCode: entry.summaryCode as AgentJournalEntryV1['summaryCode'],
+          errorCode: entry.errorCode as AgentJournalEntryV1['errorCode'],
         }),
       }),
     );
@@ -382,27 +381,27 @@ function inspections(value: unknown): readonly ParsedInspection[] | null {
   const actionIds = new Set<string>();
   for (let index = 0; index < value.length; index += 1) {
     const item = exact(value[index], [
-      "actionId",
-      "observationDigest",
-      "documentRevision",
-      "result",
+      'actionId',
+      'observationDigest',
+      'documentRevision',
+      'result',
     ]);
     if (!item) return null;
     const documentRevision = integer(item.documentRevision, 0, 2 ** 31 - 1);
-    const result = (ownDataRecord(item.result)?.scope === "rect" ? parseAgentRectInspectionResultV2(item.result) : parseAgentImageInspectionResultV1(item.result));
+    const result = (ownDataRecord(item.result)?.scope === 'rect' ? parseAgentRectInspectionResultV2(item.result) : parseAgentImageInspectionResultV1(item.result));
     if (
       documentRevision === null ||
       !result ||
-      typeof item.actionId !== "string" ||
+      typeof item.actionId !== 'string' ||
       !ACTION_ID.test(item.actionId) ||
       actionIds.has(item.actionId) ||
-      typeof item.observationDigest !== "string" ||
+      typeof item.observationDigest !== 'string' ||
       !DIGEST.test(item.observationDigest) ||
       !DIGEST.test(result.digest)
     )
       return null;
     const metrics = numericMetricValue(result.metrics);
-    if (!metrics || typeof metrics !== "object" || Array.isArray(metrics))
+    if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics))
       return null;
     actionIds.add(item.actionId);
     output.push(
@@ -435,7 +434,7 @@ function inspections(value: unknown): readonly ParsedInspection[] | null {
  */
 function unservedClauses(
   value: unknown,
-): AgentRunReceiptV1["unservedClauses"] | null | undefined {
+): AgentRunReceiptV1['unservedClauses'] | null | undefined {
   if (value === undefined) return undefined;
   if (
     !Array.isArray(value) ||
@@ -446,11 +445,11 @@ function unservedClauses(
   let cumulativeChars = 0;
   const output: Readonly<{ text: string; reason: string }>[] = [];
   for (let index = 0; index < value.length; index += 1) {
-    const entry = exact(value[index], ["text", "reason"]);
+    const entry = exact(value[index], ['text', 'reason']);
     if (
       !entry ||
-      typeof entry.text !== "string" ||
-      typeof entry.reason !== "string" ||
+      typeof entry.text !== 'string' ||
+      typeof entry.reason !== 'string' ||
       entry.text.length === 0 ||
       entry.text !== entry.text.trim() ||
       entry.text.length > MAX_UNSERVED_CLAUSE_TEXT_CHARS ||
@@ -466,7 +465,7 @@ function unservedClauses(
 }
 
 function hasValidSuccessfulSemantics(
-  entry: AgentRunReceiptV1["journal"][number],
+  entry: AgentRunReceiptV1['journal'][number],
 ): boolean {
   // ADR 0026. A refunded authority unit rests entirely on this code, so it
   // belongs only to a proven revert: a successful mutation performed by the
@@ -475,104 +474,104 @@ function hasValidSuccessfulSemantics(
   // failed, or skipped entry could carry the code for free and mint itself a
   // refund it never proved. Checked ahead of that shortcut on purpose.
   if (
-    entry.summaryCode === "repair-attempt-reverted" &&
+    entry.summaryCode === 'repair-attempt-reverted' &&
     !(
-      entry.outcome === "ok" &&
-      entry.sideEffect === "mutation" &&
+      entry.outcome === 'ok' &&
+      entry.sideEffect === 'mutation' &&
       entry.tool === REVERT_TOOL
     )
   )
     return false;
-  if (entry.outcome !== "ok") return true;
+  if (entry.outcome !== 'ok') return true;
   if (entry.errorCode !== null) return false;
 
   if (entry.turn === 0)
     return (
-      entry.kind === "proposal" &&
-      entry.tool === "none" &&
-      entry.sideEffect === "none" &&
-      entry.summaryCode === "proposed" &&
+      entry.kind === 'proposal' &&
+      entry.tool === 'none' &&
+      entry.sideEffect === 'none' &&
+      entry.summaryCode === 'proposed' &&
       entry.revisionBefore === entry.revisionAfter
     );
 
-  if (entry.sideEffect === "mutation")
+  if (entry.sideEffect === 'mutation')
     return (
-      entry.kind === "execution" &&
+      entry.kind === 'execution' &&
       MUTATION_TOOLS.has(entry.tool) &&
       // ADR 0026: `repair-attempt-reverted` is the evidence a refunded
       // authority unit rests on, so only the revert tool may carry it. Any
       // other mutation claiming the code would be minting itself a refund.
-      (entry.summaryCode === "executed" ||
-        (entry.summaryCode === "repair-attempt-reverted" &&
+      (entry.summaryCode === 'executed' ||
+        (entry.summaryCode === 'repair-attempt-reverted' &&
           entry.tool === REVERT_TOOL))
     );
-  if (entry.sideEffect === "visual-observation")
+  if (entry.sideEffect === 'visual-observation')
     return (
-      entry.kind === "validation" && entry.summaryCode === "review-required"
+      entry.kind === 'validation' && entry.summaryCode === 'review-required'
     );
-  if (entry.sideEffect === "local-region-review")
+  if (entry.sideEffect === 'local-region-review')
     return (
-      entry.kind === "validation" && entry.summaryCode === "review-required"
+      entry.kind === 'validation' && entry.summaryCode === 'review-required'
     );
-  if (entry.kind === "observation")
-    return entry.tool === "none" && entry.summaryCode === "observed";
-  if (entry.kind !== "execution" || !READ_TOOLS.has(entry.tool)) return false;
-  return entry.tool === "gimpshop.validate_recipe"
-    ? entry.summaryCode === "validated"
-    : entry.summaryCode === "executed";
+  if (entry.kind === 'observation')
+    return entry.tool === 'none' && entry.summaryCode === 'observed';
+  if (entry.kind !== 'execution' || !READ_TOOLS.has(entry.tool)) return false;
+  return entry.tool === 'gimpshop.validate_recipe'
+    ? entry.summaryCode === 'validated'
+    : entry.summaryCode === 'executed';
 }
 
 function hasCoherentTerminal(
   stage: ReceiptStage,
   status: string,
 ): boolean {
-  if (status === "provider-turn-requested") return stage === "active";
+  if (status === 'provider-turn-requested') return stage === 'active';
   if (
-    status === "pause-requested" ||
-    status === "paused-after-bounded-action" ||
-    status === "visual-check-required" ||
-    status === "local-region-review-required"
+    status === 'pause-requested' ||
+    status === 'paused-after-bounded-action' ||
+    status === 'visual-check-required' ||
+    status === 'local-region-review-required'
   )
-    return stage === "paused";
+    return stage === 'paused';
   if (
-    status === "run-cleared" ||
-    status === "run-stopped" ||
-    status === "stop-requested" ||
-    status === "result-undone"
+    status === 'run-cleared' ||
+    status === 'run-stopped' ||
+    status === 'stop-requested' ||
+    status === 'result-undone'
   )
-    return stage === "stopped";
+    return stage === 'stopped';
   if (
-    status === "turn-budget-exhausted" ||
-    status === "visual-budget-exhausted" ||
+    status === 'turn-budget-exhausted' ||
+    status === 'visual-budget-exhausted' ||
     FINISHED_AGENT_STATUSES.has(status) ||
-    status.startsWith("capability-gap-")
+    status.startsWith('capability-gap-')
   )
-    return stage === "finished";
+    return stage === 'finished';
   return true;
 }
 
 function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
   const input = exact(
     value,
-    ["model", "profile", "budget", "counts", "terminal", "journal", "readResults"],
+    ['model', 'profile', 'budget', 'counts', 'terminal', 'journal', 'readResults'],
     // ADR 0024 amendment: the partition remainder is the closed grammar's one
     // OPTIONAL input field; every input without it builds byte-identically.
-    ["unservedClauses"],
+    ['unservedClauses'],
   );
   if (
     !input ||
-    typeof input.model !== "string" ||
+    typeof input.model !== 'string' ||
     !MODEL.test(input.model) ||
     input.profile !== AGENT_RUN_PROFILE
   )
     return null;
   const parsedBudget = budget(input.budget);
   const counts = exact(input.counts, [
-    "turns",
-    "mutations",
-    "visualObservations",
+    'turns',
+    'mutations',
+    'visualObservations',
   ]);
-  const terminal = exact(input.terminal, ["stage", "status"]);
+  const terminal = exact(input.terminal, ['stage', 'status']);
   const parsedJournal = journal(input.journal);
   const parsedInspections = inspections(input.readResults);
   const parsedUnservedClauses = unservedClauses(input.unservedClauses);
@@ -583,9 +582,9 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     !parsedJournal ||
     !parsedInspections ||
     parsedUnservedClauses === null ||
-    typeof terminal.stage !== "string" ||
+    typeof terminal.stage !== 'string' ||
     !STAGES.has(terminal.stage as ReceiptStage) ||
-    typeof terminal.status !== "string" ||
+    typeof terminal.status !== 'string' ||
     !CODE.test(terminal.status)
   )
     return null;
@@ -603,7 +602,7 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     0,
   );
   const mutationReceipts = parsedJournal.filter(
-    (entry) => entry.receipt.sideEffect === "mutation",
+    (entry) => entry.receipt.sideEffect === 'mutation',
   ).length;
   // ADR 0026. A repair attempt that was proven undone leaves TWO mutation
   // entries in the journal — the attempt and its revert — while consuming no
@@ -619,15 +618,15 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
   // have widened the mutation ceiling by the time the entry was rejected.
   const repairReverts = parsedJournal.filter(
     (entry) =>
-      entry.receipt.summaryCode === "repair-attempt-reverted" &&
-      entry.receipt.outcome === "ok" &&
-      entry.receipt.sideEffect === "mutation" &&
+      entry.receipt.summaryCode === 'repair-attempt-reverted' &&
+      entry.receipt.outcome === 'ok' &&
+      entry.receipt.sideEffect === 'mutation' &&
       entry.receipt.tool === REVERT_TOOL,
   ).length;
   const visualReceipts = parsedJournal.filter(
     (entry) =>
-      entry.receipt.outcome === "ok" &&
-      entry.receipt.sideEffect === "visual-observation",
+      entry.receipt.outcome === 'ok' &&
+      entry.receipt.sideEffect === 'visual-observation',
   ).length;
   if (
     highestJournalTurn > turns ||
@@ -636,11 +635,11 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     !hasCoherentTerminal(terminal.stage as ReceiptStage, terminal.status)
   )
     return null;
-  let priorSuccessfulMutation: AgentRunReceiptV1["journal"][number] | null = null;
+  let priorSuccessfulMutation: AgentRunReceiptV1['journal'][number] | null = null;
   for (const parsedEntry of parsedJournal) {
     const entry = parsedEntry.receipt;
     if (!hasValidSuccessfulSemantics(entry)) return null;
-    if (entry.outcome === "ok" && entry.sideEffect === "mutation") {
+    if (entry.outcome === 'ok' && entry.sideEffect === 'mutation') {
       if (entry.tool === REVERT_TOOL) {
         const isImmutableUndo = entry.revisionAfter === entry.revisionBefore - 1;
         const isResourceRestore =
@@ -649,12 +648,12 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
       } else if (entry.revisionAfter !== entry.revisionBefore + 1) return null;
     }
     if (
-      entry.outcome === "ok" &&
-      entry.sideEffect !== "mutation" &&
+      entry.outcome === 'ok' &&
+      entry.sideEffect !== 'mutation' &&
       entry.revisionAfter !== entry.revisionBefore
     )
       return null;
-    if (entry.outcome === "ok" && entry.sideEffect === "mutation") {
+    if (entry.outcome === 'ok' && entry.sideEffect === 'mutation') {
       if (
         priorSuccessfulMutation &&
         entry.revisionBefore !== priorSuccessfulMutation.revisionAfter
@@ -670,11 +669,11 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     const match = journalByActionId.get(inspection.actionId);
     if (
       !match ||
-      match.kind !== "execution" ||
-      (match.tool !== "gimpshop.inspect_image" && match.tool !== "gimpshop.inspect_rect") ||
-      match.outcome !== "ok" ||
-      match.sideEffect !== "none" ||
-      match.summaryCode !== "executed" ||
+      match.kind !== 'execution' ||
+      (match.tool !== 'gimpshop.inspect_image' && match.tool !== 'gimpshop.inspect_rect') ||
+      match.outcome !== 'ok' ||
+      match.sideEffect !== 'none' ||
+      match.summaryCode !== 'executed' ||
       match.errorCode !== null ||
       match.revisionBefore !== inspection.receipt.documentRevision ||
       match.revisionAfter !== inspection.receipt.documentRevision
@@ -690,8 +689,8 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
       turns,
       provenMutations: parsedJournal.filter(
         (entry) =>
-          entry.receipt.outcome === "ok" &&
-          entry.receipt.sideEffect === "mutation",
+          entry.receipt.outcome === 'ok' &&
+          entry.receipt.sideEffect === 'mutation',
       ).length,
       mutationAuthorityConsumed: mutations,
       visualObservations,
@@ -778,7 +777,7 @@ export function agentRunEditAccountingV1(
   let attempts = 0;
   let standing = 0;
   for (const entry of receipt.journal) {
-    if (entry.outcome !== "ok" || entry.sideEffect !== "mutation") continue;
+    if (entry.outcome !== 'ok' || entry.sideEffect !== 'mutation') continue;
     if (entry.tool === REVERT_TOOL) {
       if (standing > 0) standing -= 1;
       continue;
@@ -792,8 +791,8 @@ export function agentRunEditAccountingV1(
 export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
   const edits = agentRunEditAccountingV1(receipt);
   const lines = [
-    "# GIMPshop Web Agent Run Receipt",
-    "",
+    '# GIMPshop Web Agent Run Receipt',
+    '',
     `- Format: \`${receipt.version}\``,
     `- Model: \`${receipt.model}\``,
     `- Profile: \`${receipt.profile}\``,
@@ -802,26 +801,26 @@ export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
     // ADR 0026: reverted attempts are stated even though they cost no net
     // authority. A refund that left no trace in the summary would make a
     // three-attempt run read exactly like a first-try success.
-    `- Repair: ${receipt.counts.attemptsReverted} reverted attempt${receipt.counts.attemptsReverted === 1 ? "" : "s"}, ${receipt.counts.mutationAuthorityRefunded} mutation-authority unit${receipt.counts.mutationAuthorityRefunded === 1 ? "" : "s"} refunded`,
+    `- Repair: ${receipt.counts.attemptsReverted} reverted attempt${receipt.counts.attemptsReverted === 1 ? '' : 's'}, ${receipt.counts.mutationAuthorityRefunded} mutation-authority unit${receipt.counts.mutationAuthorityRefunded === 1 ? '' : 's'} refunded`,
     // ADR 0026's sentence, in full. The "proven edits" figure on the Counts
     // line above counts reverts as edits, so a three-attempt repair reads 5
     // there and 3/2/1 here. This line, not that one, answers "what is still in
     // the document". The two can differ from the Repair line above when a
     // revert was requested outright rather than as a refunded repair: that
     // removes an edit without refunding authority.
-    `- Edits: ${edits.attempts} attempt${edits.attempts === 1 ? "" : "s"}, ${edits.reverted} reverted, ${edits.committed} committed`,
-    "",
-    "## Journal",
+    `- Edits: ${edits.attempts} attempt${edits.attempts === 1 ? '' : 's'}, ${edits.reverted} reverted, ${edits.committed} committed`,
+    '',
+    '## Journal',
     ...(receipt.journal.length === 0
-      ? ["No journal entries."]
+      ? ['No journal entries.']
       : receipt.journal.map(
           (entry) =>
-            `- Turn ${entry.turn}: ${entry.kind} · ${entry.tool} · ${entry.outcome} · ${entry.sideEffect} · revision ${entry.revisionBefore} → ${entry.revisionAfter} · ${entry.summaryCode}${entry.errorCode ? ` · ${entry.errorCode}` : ""}`,
+            `- Turn ${entry.turn}: ${entry.kind} · ${entry.tool} · ${entry.outcome} · ${entry.sideEffect} · revision ${entry.revisionBefore} → ${entry.revisionAfter} · ${entry.summaryCode}${entry.errorCode ? ` · ${entry.errorCode}` : ''}`,
         )),
-    "",
-    "## Numeric Inspections",
+    '',
+    '## Numeric Inspections',
     ...(receipt.inspections.length === 0
-      ? ["No numeric inspections."]
+      ? ['No numeric inspections.']
       : receipt.inspections.map(
           (inspection) =>
             `- Revision ${inspection.documentRevision}: ${inspection.scope}, ${inspection.sampleCount} samples — ${canonicalStableJson(inspection.metrics)}`,
@@ -830,13 +829,13 @@ export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
     // NOT done, so "partially done" can never read as "done".
     ...(receipt.unservedClauses !== undefined && receipt.unservedClauses.length > 0
       ? [
-          "",
-          "## Not Included (Unserved Clauses)",
+          '',
+          '## Not Included (Unserved Clauses)',
           ...receipt.unservedClauses.map(
             (clause) => `- “${clause.text}” · ${clause.reason}`,
           ),
         ]
       : []),
   ];
-  return lines.join("\n");
+  return lines.join('\n');
 }

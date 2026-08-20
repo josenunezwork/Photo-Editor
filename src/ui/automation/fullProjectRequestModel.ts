@@ -1,35 +1,35 @@
-import { type GeminiPlanningProfile } from "@/lib/automation/provider/providerDefaults";
+import { type GeminiPlanningProfile } from '@/lib/automation/provider/providerDefaults';
 import {
   serializeProjectIntentPlanV1,
   type ProjectIntentPlanV1,
-} from "@/lib/automation/project/projectIntentPlan";
-import type { LibraryProject } from "@/lib/library/types";
-import { type LocalPlanningFailure } from "@/lib/automation/provider/localPlanningFailure";
-import { type RankedProcedureSkillV1 } from "@/lib/automation/project/memory/procedureSkillRetrieval";
-import { PROJECT_VISUAL_ANALYSIS_MAX_CANDIDATES } from "@/lib/automation/project/projectVisualAnalysis";
+} from '@/lib/automation/project/projectIntentPlan';
+import type { LibraryProject } from '@/lib/library/types';
+import { type LocalPlanningFailure } from '@/lib/automation/provider/localPlanningFailure';
+import { type RankedProcedureSkillV1 } from '@/lib/automation/project/memory/procedureSkillRetrieval';
+import { PROJECT_VISUAL_ANALYSIS_MAX_CANDIDATES } from '@/lib/automation/project/projectVisualAnalysis';
 import {
   projectIntentReviewSummary,
   type ProjectIntentReviewOrigin,
-} from "./projectIntentReviewSummary";
+} from './projectIntentReviewSummary';
 import {
   projectIntentReviewerDecisionSummary,
   type ProjectIntentReviewerDecisionSession,
-} from "./projectIntentReviewerDecisions";
+} from './projectIntentReviewerDecisions';
 import {
   prepareProjectIntentTreatmentHandoffReviewDraft,
   type ProjectIntentTreatmentHandoffReviewDraft,
-} from "./projectIntentTreatmentHandoffReviewModel";
+} from './projectIntentTreatmentHandoffReviewModel';
 
 export const PROJECT_INTENT_TREATMENT_HANDOFF_FILENAME =
-  "gimpshop-project-intent-treatment-handoff.json";
+  'gimpshop-project-intent-treatment-handoff.json';
 export const PROJECT_INTENT_CANDIDATE_REVIEW_FILENAME =
-  "gimpshop-project-intent-candidate.json";
+  'gimpshop-project-intent-candidate.json';
 export const PROJECT_INTENT_PLAN_COMPARISON_SUMMARY_FILENAME =
-  "gimpshop-project-plan-comparison.md";
+  'gimpshop-project-plan-comparison.md';
 
 /** Kept structural here so static source maps never name the dev-only module. */
 export type ProcedureSkillCompanionResponseV1 = Readonly<{
-  readonly applicability: "applicable" | "not-applicable";
+  readonly applicability: 'applicable' | 'not-applicable';
   readonly assignments: readonly Readonly<{
     readonly ref: string;
     readonly value: boolean | number | string;
@@ -37,23 +37,23 @@ export type ProcedureSkillCompanionResponseV1 = Readonly<{
 }>;
 
 export function fullProjectRequestCandidateReviewUnavailableCopy(): string {
-  return "This local candidate review is no longer current. The current plan was kept; stage a fresh candidate to review it.";
+  return 'This local candidate review is no longer current. The current plan was kept; stage a fresh candidate to review it.';
 }
 
 export function fullProjectRequestCandidateReviewDownloadFailureCopy(): string {
-  return "The candidate JSON could not be downloaded. The current plan and local candidate review remain unchanged.";
+  return 'The candidate JSON could not be downloaded. The current plan and local candidate review remain unchanged.';
 }
 
 export function fullProjectRequestCandidateReviewDownloadSuccessCopy(): string {
-  return "Candidate JSON download started locally.";
+  return 'Candidate JSON download started locally.';
 }
 
 export function fullProjectRequestCandidateReviewCopyFailureCopy(): string {
-  return "The candidate JSON could not be copied. The current plan and local candidate review remain unchanged.";
+  return 'The candidate JSON could not be copied. The current plan and local candidate review remain unchanged.';
 }
 
 export function fullProjectRequestCandidateReviewCopySuccessCopy(): string {
-  return "Candidate JSON copied locally.";
+  return 'Candidate JSON copied locally.';
 }
 
 /** The review disclosure, download, and clipboard handoff share these exact canonical bytes. */
@@ -64,38 +64,38 @@ export function fullProjectRequestCandidateReviewCanonicalJson(
 }
 
 export function fullProjectRequestComparisonSummaryUnavailableCopy(): string {
-  return "This local comparison is no longer current. The current plan was kept; stage a fresh candidate to compare it.";
+  return 'This local comparison is no longer current. The current plan was kept; stage a fresh candidate to compare it.';
 }
 
 export function fullProjectRequestComparisonSummaryFailureCopy(
-  kind: "copying" | "downloading",
+  kind: 'copying' | 'downloading',
 ): string {
-  return kind === "copying"
-    ? "The comparison summary could not be copied. The current plan and candidate comparison remain unchanged."
-    : "The comparison summary could not be downloaded. The current plan and candidate comparison remain unchanged.";
+  return kind === 'copying'
+    ? 'The comparison summary could not be copied. The current plan and candidate comparison remain unchanged.'
+    : 'The comparison summary could not be downloaded. The current plan and candidate comparison remain unchanged.';
 }
 
 export function fullProjectRequestComparisonSummarySuccessCopy(
-  kind: "copying" | "downloading",
+  kind: 'copying' | 'downloading',
 ): string {
-  return kind === "copying"
-    ? "Comparison summary copied locally."
-    : "Comparison summary download started locally.";
+  return kind === 'copying'
+    ? 'Comparison summary copied locally.'
+    : 'Comparison summary download started locally.';
 }
 
 export function fullProjectRequestRevisionBaselineSourceLabel(
   origin: ProjectIntentReviewOrigin | null,
-): "Local Companion Proposal" | "Imported Plan" {
-  return origin?.kind === "generated-locally"
-    ? "Local Companion Proposal"
-    : "Imported Plan";
+): 'Local Companion Proposal' | 'Imported Plan' {
+  return origin?.kind === 'generated-locally'
+    ? 'Local Companion Proposal'
+    : 'Imported Plan';
 }
 
 export const PROJECT_INTENT_REVISION_BASELINE_COPY =
-  "The retained current comparison baseline is stored locally, unverified, and not approved. A revision is staged only for comparison; opening it sends nothing and a fresh preview and consent are required before any companion request.";
+  'The retained current comparison baseline is stored locally, unverified, and not approved. A revision is staged only for comparison; opening it sends nothing and a fresh preview and consent are required before any companion request.';
 
 export const FULL_PROJECT_REQUEST_REMOTE_DATA_DISCLOSURE_ID =
-  "full-project-remote-data-disclosure";
+  'full-project-remote-data-disclosure';
 
 /** Keeps provider consent descriptions in their visible, DOM reading order. */
 export function fullProjectRequestConsentDescribedBy(
@@ -107,27 +107,27 @@ export function fullProjectRequestConsentDescribedBy(
 }
 
 export type TreatmentHandoffPendingKind =
-  "preparing" | "copying" | "downloading" | "reviewing";
+  'preparing' | 'copying' | 'downloading' | 'reviewing';
 
 export const PROJECT_INTENT_REVIEWER_ANNOTATIONS_BOUNDARY =
-  "Reviewer annotations stay in this local review. “Agree” is not approval, does not change the plan, and cannot run a canary, queue Jobs, or authorize execution.";
+  'Reviewer annotations stay in this local review. “Agree” is not approval, does not change the plan, and cannot run a canary, queue Jobs, or authorize execution.';
 export const PROJECT_INTENT_REVIEWER_NEXT_UNAVAILABLE_COPY =
-  "The next unreviewed item is unavailable in this local review.";
+  'The next unreviewed item is unavailable in this local review.';
 
 export function fullProjectRequestReviewerNextScrollBehavior(
   reducedMotion: boolean,
-): "auto" | "smooth" {
-  return reducedMotion ? "auto" : "smooth";
+): 'auto' | 'smooth' {
+  return reducedMotion ? 'auto' : 'smooth';
 }
 export const PROJECT_INTENT_TREATMENT_HANDOFF_ANNOTATIONS_EXCLUSION =
-  "Reviewer annotations are not included.";
+  'Reviewer annotations are not included.';
 
 export function fullProjectRequestReviewerNoteByteLength(note: string): number {
   return new TextEncoder().encode(note).byteLength;
 }
 
 export const PROJECT_INTENT_REVIEWER_NOTE_RECOVERY_COPY =
-  "Use no more than 256 UTF-8 bytes and remove credentials, opaque encoded payloads, or unsafe control formatting.";
+  'Use no more than 256 UTF-8 bytes and remove credentials, opaque encoded payloads, or unsafe control formatting.';
 
 export function fullProjectRequestReviewerNoteRecoveryCopy(
   rejection: string,
@@ -203,8 +203,8 @@ export function fullProjectRequestComparisonReviewReferencesLabel(
   changed: boolean,
 ): string {
   return changed
-    ? "Local review references changed"
-    : "Local review references unchanged";
+    ? 'Local review references changed'
+    : 'Local review references unchanged';
 }
 
 export function fullProjectRequestRevisionSeed(
@@ -212,7 +212,7 @@ export function fullProjectRequestRevisionSeed(
   origin: ProjectIntentReviewOrigin,
 ): { goal: string; representativeId: string; selectedIds: string[] } {
   return {
-    goal: origin.kind === "generated-locally" ? origin.requestedOutcome : "",
+    goal: origin.kind === 'generated-locally' ? origin.requestedOutcome : '',
     representativeId: plan.representativeTargetId,
     selectedIds: plan.targets.map((target) => target.id),
   };
@@ -238,7 +238,7 @@ export function fullProjectRequestTreatmentHandoffEligible(
       project,
       plan,
       origin,
-      "1970-01-01T00:00:00.000Z",
+      '1970-01-01T00:00:00.000Z',
     ).draft,
   );
 }
@@ -246,9 +246,9 @@ export function fullProjectRequestTreatmentHandoffEligible(
 export function fullProjectRequestTreatmentHandoffSourceLabel(
   draft: ProjectIntentTreatmentHandoffReviewDraft,
 ): string {
-  return draft.sourceOrigin === "local-companion-unverified"
-    ? "Local companion proposal · Unverified"
-    : "Imported plan · Unverified";
+  return draft.sourceOrigin === 'local-companion-unverified'
+    ? 'Local companion proposal · Unverified'
+    : 'Imported plan · Unverified';
 }
 
 export function fullProjectRequestTreatmentHandoffProposalSplit(
@@ -274,18 +274,18 @@ export function fullProjectRequestTreatmentHandoffProposalSplit(
 export function fullProjectRequestTreatmentHandoffProgressLabel(
   pending: TreatmentHandoffPendingKind | null,
 ): string | null {
-  if (pending === "preparing")
-    return "Preparing the AI Treatment handoff locally…";
-  if (pending === "copying") return "Copying the AI Treatment handoff locally…";
-  if (pending === "downloading")
-    return "Preparing the AI Treatment handoff download locally…";
-  if (pending === "reviewing")
-    return "Opening a fresh AI Treatment review locally…";
+  if (pending === 'preparing')
+    return 'Preparing the AI Treatment handoff locally…';
+  if (pending === 'copying') return 'Copying the AI Treatment handoff locally…';
+  if (pending === 'downloading')
+    return 'Preparing the AI Treatment handoff download locally…';
+  if (pending === 'reviewing')
+    return 'Opening a fresh AI Treatment review locally…';
   return null;
 }
 
 export function fullProjectRequestTreatmentHandoffPreparationFailureCopy(): string {
-  return "This Project Intent plan no longer matches the current local AI Treatment handoff boundary. Nothing was changed or sent. Keep the Project Intent Plan or review the current project and replayable batch.";
+  return 'This Project Intent plan no longer matches the current local AI Treatment handoff boundary. Nothing was changed or sent. Keep the Project Intent Plan or review the current project and replayable batch.';
 }
 
 /** An explicit excluded-items return must outrank generic retained-surface focus restoration. */
@@ -293,9 +293,9 @@ export function fullProjectRequestReturnFocusTarget(value: {
   excludedItemsRequested: boolean;
   hasHandoff: boolean;
   returnedFromInactive: boolean;
-}): "review-lanes" | "handoff" | null {
-  if (value.excludedItemsRequested) return "review-lanes";
-  return value.returnedFromInactive && value.hasHandoff ? "handoff" : null;
+}): 'review-lanes' | 'handoff' | null {
+  if (value.excludedItemsRequested) return 'review-lanes';
+  return value.returnedFromInactive && value.hasHandoff ? 'handoff' : null;
 }
 
 export interface FullProjectRequestWorkspaceProps {
@@ -308,18 +308,18 @@ export interface FullProjectRequestWorkspaceProps {
   /** Opens a separate, fresh AI Treatment review with exact local handoff bytes. */
   onReviewInAiTreatment?: (canonicalText: string) => void | Promise<void>;
   /** Parent-reported terminal result for the exact local handoff request. */
-  reviewInAiTreatmentOutcome?: "applied" | "kept" | "unavailable" | null;
+  reviewInAiTreatmentOutcome?: 'applied' | 'kept' | 'unavailable' | null;
   /** Monotonic parent request to focus the separate review-lanes destination. */
   focusReviewLanesRequest?: number;
 }
 
-export type TransferState = "local-only" | "sent-or-may-have-been-sent";
+export type TransferState = 'local-only' | 'sent-or-may-have-been-sent';
 
 /** Smaller requests retain the reviewed one-image planning path. */
 export const FULL_PROJECT_REQUEST_VISUAL_ANALYSIS_THRESHOLD = 13;
 
 export type FullProjectRequestVisualMode =
-  "representative" | "project-analysis";
+  'representative' | 'project-analysis';
 
 export function fullProjectRequestVisualMode(
   previewableSelectedTargetCount: number,
@@ -327,8 +327,8 @@ export function fullProjectRequestVisualMode(
   return Number.isSafeInteger(previewableSelectedTargetCount) &&
     previewableSelectedTargetCount >=
       FULL_PROJECT_REQUEST_VISUAL_ANALYSIS_THRESHOLD
-    ? "project-analysis"
-    : "representative";
+    ? 'project-analysis'
+    : 'representative';
 }
 
 export function fullProjectRequestProjectAnalysisCounts(value: {
@@ -351,24 +351,24 @@ export function fullProjectRequestProjectAnalysisCounts(value: {
 /** The visual bundle is consent material, so every reviewed input invalidates it. */
 export function fullProjectRequestProjectAnalysisInvalidates(
   change:
-    | "goal"
-    | "profile"
-    | "membership"
-    | "representative"
-    | "thumbnail"
-    | "mode"
-    | "tokens"
-    | "details",
+    | 'goal'
+    | 'profile'
+    | 'membership'
+    | 'representative'
+    | 'thumbnail'
+    | 'mode'
+    | 'tokens'
+    | 'details',
 ): boolean {
   return (
-    change === "goal" ||
-    change === "profile" ||
-    change === "membership" ||
-    change === "representative" ||
-    change === "thumbnail" ||
-    change === "mode" ||
-    change === "tokens" ||
-    change === "details"
+    change === 'goal' ||
+    change === 'profile' ||
+    change === 'membership' ||
+    change === 'representative' ||
+    change === 'thumbnail' ||
+    change === 'mode' ||
+    change === 'tokens' ||
+    change === 'details'
   );
 }
 
@@ -383,9 +383,9 @@ export function fullProjectRequestProjectAnalysisPreviewIsCurrent(
 
 /** Membership changes the provider-visible selected target count, so consent must be renewed. */
 export function fullProjectRequestInvalidation(
-  change: "goal" | "profile" | "representative" | "thumbnail" | "membership",
+  change: 'goal' | 'profile' | 'representative' | 'thumbnail' | 'membership',
 ): { consent: boolean; plan: boolean; preview: boolean } {
-  return change === "membership" || change === "goal" || change === "profile"
+  return change === 'membership' || change === 'goal' || change === 'profile'
     ? { consent: true, plan: true, preview: false }
     : { consent: true, plan: true, preview: true };
 }
@@ -394,7 +394,7 @@ export function fullProjectRequestInvalidation(
 export function fullProjectRequestAvailableProfiles(
   value: Partial<Record<GeminiPlanningProfile, unknown>> | undefined,
 ): GeminiPlanningProfile[] {
-  return (["fast", "reasoning"] as const).filter(
+  return (['fast', 'reasoning'] as const).filter(
     (profile) => value?.[profile] !== undefined,
   );
 }
@@ -474,25 +474,25 @@ export function fullProjectRequestPlanningBlocked(value: {
 }
 
 export function fullProjectRequestActivityLabel(stage: string): string {
-  if (stage === "request-sent") return "Request sent";
-  if (stage === "provider-response") return "Response checked";
-  if (stage === "correction") return "Safe contract correction requested";
-  if (stage === "validating") return "Validating plan";
-  if (stage === "plan-validated") return "Plan validated";
-  if (stage === "failed") return "Planning stopped safely";
-  return "Preparing reviewed preview";
+  if (stage === 'request-sent') return 'Request sent';
+  if (stage === 'provider-response') return 'Response checked';
+  if (stage === 'correction') return 'Safe contract correction requested';
+  if (stage === 'validating') return 'Validating plan';
+  if (stage === 'plan-validated') return 'Plan validated';
+  if (stage === 'failed') return 'Planning stopped safely';
+  return 'Preparing reviewed preview';
 }
 
 export function fullProjectRequestErrorMessage(error: unknown): string {
   if (
     error instanceof Error &&
-    (error as Error & { code?: unknown }).code === "invalid-plan"
+    (error as Error & { code?: unknown }).code === 'invalid-plan'
   ) {
-    return "Local AI returned a proposal that did not match the safe planning contract.";
+    return 'Local AI returned a proposal that did not match the safe planning contract.';
   }
   return error instanceof Error
     ? error.message
-    : "Gemini planning could not create a valid plan.";
+    : 'Gemini planning could not create a valid plan.';
 }
 
 /** Fixed UI copy: never expose transport or provider-generated error text. */
@@ -500,9 +500,9 @@ export function fullProjectRequestPlanningFailureCopy(
   failure: LocalPlanningFailure,
 ): string {
   const transfer =
-    failure.transfer === "provider-not-contacted"
-      ? "This attempt did not contact Gemini."
-      : "The request was sent or may have been sent and cannot be retracted.";
+    failure.transfer === 'provider-not-contacted'
+      ? 'This attempt did not contact Gemini.'
+      : 'The request was sent or may have been sent and cannot be retracted.';
   return `${failure.reason} ${transfer} No automatic retry will run. The exact planning preview is unchanged; review it and confirm fresh consent before another provider attempt.`;
 }
 
@@ -511,7 +511,7 @@ export function fullProjectRequestSkillAssignments(
   selected: RankedProcedureSkillV1,
   advice: ProcedureSkillCompanionResponseV1,
 ): readonly { readonly key: string; readonly value: boolean | number | string }[] | null {
-  if (advice.applicability !== "applicable") return null;
+  if (advice.applicability !== 'applicable') return null;
   const values = new Map(selected.summary.parameters.map((parameter) => [parameter.ref, parameter.value]));
   for (const assignment of advice.assignments) values.set(assignment.ref, assignment.value);
   if (selected.skill.parameters.length !== selected.summary.parameters.length) return null;
@@ -529,9 +529,9 @@ export function fullProjectRequestRevisionRecoveryCopy(
   failure: LocalPlanningFailure,
 ): string {
   const transfer =
-    failure.transfer === "provider-not-contacted"
-      ? "This attempt did not contact Gemini."
-      : "The request was sent or may have been sent and cannot be retracted.";
+    failure.transfer === 'provider-not-contacted'
+      ? 'This attempt did not contact Gemini.'
+      : 'The request was sent or may have been sent and cannot be retracted.';
   return `${failure.reason} ${transfer} No automatic retry will run. The revision preview was cleared. Prepare a fresh revision preview and confirm fresh consent before another attempt.`;
 }
 
@@ -540,8 +540,8 @@ export function fullProjectRequestTransferAfterPlanningFailure(
   previous: TransferState,
   failure: LocalPlanningFailure,
 ): TransferState {
-  return previous === "sent-or-may-have-been-sent" ||
-    failure.transfer !== "provider-not-contacted"
-    ? "sent-or-may-have-been-sent"
-    : "local-only";
+  return previous === 'sent-or-may-have-been-sent' ||
+    failure.transfer !== 'provider-not-contacted'
+    ? 'sent-or-may-have-been-sent'
+    : 'local-only';
 }

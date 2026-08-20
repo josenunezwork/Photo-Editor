@@ -8,7 +8,7 @@
  * validation ladder (already pinned in `hostedAgentTransport.test.ts`) then
  * runs unchanged.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const transport = vi.hoisted(() => ({
   available: vi.fn(),
@@ -16,21 +16,21 @@ const transport = vi.hoisted(() => ({
   status: vi.fn(),
 }));
 
-vi.mock("@/lib/automation/provider/hostedAgentTransport", async (importOriginal) => ({
+vi.mock('@/lib/automation/provider/hostedAgentTransport', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@/lib/automation/provider/hostedAgentTransport")
+    typeof import('@/lib/automation/provider/hostedAgentTransport')
   >()),
   getHostedAgentTransportStatus: transport.status,
   hostedAgentTransportAvailable: transport.available,
   requestHostedAgentTurn: transport.requestTurn,
 }));
 
-import { resolveHostedAgentRunTransportV1 } from "./hostedProviderTransport";
+import { resolveHostedAgentRunTransportV1 } from './hostedProviderTransport';
 
 const CONFIG = {
   enabled: true,
-  supabaseUrl: "https://example-project.supabase.co",
-  supabaseAnonKey: "anon-key",
+  supabaseUrl: 'https://example-project.supabase.co',
+  supabaseAnonKey: 'anon-key',
 };
 
 function accessWithToken(token: string | null) {
@@ -55,23 +55,23 @@ beforeEach(() => {
     (gate: { auth: { accessToken: string } | null; config: unknown }) =>
       gate.auth !== null && gate.config !== null,
   );
-  transport.status.mockReturnValue({ model: "gemini-3.6-flash", profile: "agentic-reasoning-v1", ready: true });
-  transport.requestTurn.mockResolvedValue({ envelope: "sentinel" });
+  transport.status.mockReturnValue({ model: 'gemini-3.6-flash', profile: 'agentic-reasoning-v1', ready: true });
+  transport.requestTurn.mockResolvedValue({ envelope: 'sentinel' });
 });
 
-describe("resolveHostedAgentRunTransportV1 (ADR 0029 double gate)", () => {
-  it("resolves null with no context at all (bare test mounts, static builds)", async () => {
+describe('resolveHostedAgentRunTransportV1 (ADR 0029 double gate)', () => {
+  it('resolves null with no context at all (bare test mounts, static builds)', async () => {
     expect(await resolveHostedAgentRunTransportV1(null)).toBeNull();
     expect(transport.requestTurn).not.toHaveBeenCalled();
   });
 
-  it("resolves null when the hosted build config is disabled", async () => {
-    const access = accessWithToken("token-1");
+  it('resolves null when the hosted build config is disabled', async () => {
+    const access = accessWithToken('token-1');
     const disabled = { ...access, config: { ...CONFIG, enabled: false } };
     expect(await resolveHostedAgentRunTransportV1(disabled)).toBeNull();
   });
 
-  it("resolves null with no signed-in session token", async () => {
+  it('resolves null with no signed-in session token', async () => {
     expect(await resolveHostedAgentRunTransportV1(accessWithToken(null))).toBeNull();
     expect(
       await resolveHostedAgentRunTransportV1({
@@ -81,13 +81,13 @@ describe("resolveHostedAgentRunTransportV1 (ADR 0029 double gate)", () => {
     ).toBeNull();
   });
 
-  it("fails closed to null when the duck-typed session read throws", async () => {
+  it('fails closed to null when the duck-typed session read throws', async () => {
     const access = {
       config: { ...CONFIG },
       getSyncClient: () => ({
         auth: {
           getSession: async () => {
-            throw new Error("session backend down");
+            throw new Error('session backend down');
           },
         },
       }),
@@ -95,27 +95,27 @@ describe("resolveHostedAgentRunTransportV1 (ADR 0029 double gate)", () => {
     expect(await resolveHostedAgentRunTransportV1(access)).toBeNull();
   });
 
-  it("defers to the pure predicate: available=false refuses even with a token", async () => {
+  it('defers to the pure predicate: available=false refuses even with a token', async () => {
     transport.available.mockReturnValue(false);
-    expect(await resolveHostedAgentRunTransportV1(accessWithToken("token-1"))).toBeNull();
+    expect(await resolveHostedAgentRunTransportV1(accessWithToken('token-1'))).toBeNull();
   });
 
-  it("resolves a ready binding and dispatches with gate, planArmed, and signal intact", async () => {
-    const binding = await resolveHostedAgentRunTransportV1(accessWithToken("token-1"));
+  it('resolves a ready binding and dispatches with gate, planArmed, and signal intact', async () => {
+    const binding = await resolveHostedAgentRunTransportV1(accessWithToken('token-1'));
     expect(binding).not.toBeNull();
     expect(binding!.status.ready).toBe(true);
 
     const controller = new AbortController();
-    const request = { runId: "run-1", turn: 1 };
+    const request = { runId: 'run-1', turn: 1 };
     await expect(
       binding!.requestTurn(request, { planArmed: true, signal: controller.signal }),
-    ).resolves.toEqual({ envelope: "sentinel" });
+    ).resolves.toEqual({ envelope: 'sentinel' });
 
     expect(transport.requestTurn).toHaveBeenCalledOnce();
     const [sentRequest, options] = transport.requestTurn.mock.calls[0]!;
     expect(sentRequest).toBe(request);
     expect(options).toMatchObject({
-      auth: { accessToken: "token-1" },
+      auth: { accessToken: 'token-1' },
       config: CONFIG,
       planArmed: true,
     });
@@ -123,15 +123,15 @@ describe("resolveHostedAgentRunTransportV1 (ADR 0029 double gate)", () => {
     // No credential-shaped extras: the options carry exactly the gate + turn
     // controls the transport's own types define.
     expect(Object.keys(options).sort()).toEqual([
-      "auth",
-      "config",
-      "planArmed",
-      "signal",
+      'auth',
+      'config',
+      'planArmed',
+      'signal',
     ]);
   });
 
-  it("re-reads the session token per turn instead of pinning the resolve-time one", async () => {
-    let token = "token-early";
+  it('re-reads the session token per turn instead of pinning the resolve-time one', async () => {
+    let token = 'token-early';
     const access = {
       config: { ...CONFIG },
       getSyncClient: () => ({
@@ -141,15 +141,15 @@ describe("resolveHostedAgentRunTransportV1 (ADR 0029 double gate)", () => {
       }),
     };
     const binding = await resolveHostedAgentRunTransportV1(access);
-    token = "token-refreshed";
+    token = 'token-refreshed';
     await binding!.requestTurn({}, {});
     expect(transport.requestTurn.mock.calls[0]![1]).toMatchObject({
-      auth: { accessToken: "token-refreshed" },
+      auth: { accessToken: 'token-refreshed' },
     });
   });
 
-  it("hands a turn whose gate has gone stale to the transport with a null auth (fails closed there)", async () => {
-    let token: string | null = "token-early";
+  it('hands a turn whose gate has gone stale to the transport with a null auth (fails closed there)', async () => {
+    let token: string | null = 'token-early';
     const access = {
       config: { ...CONFIG },
       getSyncClient: () => ({

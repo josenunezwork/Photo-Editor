@@ -17,6 +17,7 @@ describe('Studio evidence ladder', () => {
     expect(report).toMatchObject({ status: 'passed', executedCaseCount: 0, pendingSchemaOnlyCaseCount: 1 });
   });
   it('rejects sparse, inherited, extra, prototype, count, and repeated-layout sets without reading accessors', async () => {
+    // eslint-disable-next-line no-sparse-arrays -- the hole IS the subject: the poisoned Array.prototype['1'] getter below proves the reader never reads through a missing own index, which a dense `undefined` would not test.
     const value = await candidates(); let reads = 0; const sparse = [value[0], , value[2]] as unknown[];
     Object.defineProperty(Array.prototype, '1', { configurable: true, get() { reads += 1; return value[1]; } });
     try { await expect(evaluateStudioEvidenceLadderV1(sparse)).resolves.toMatchObject({ status: 'failed', pendingSchemaOnlyCaseCount: 0 }); } finally { delete (Array.prototype as unknown as Record<string, unknown>)['1']; }

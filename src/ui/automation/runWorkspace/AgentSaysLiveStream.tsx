@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react';
 
-import { AgentSaysBlock } from "./AgentSaysBlock";
+import { AgentSaysBlock } from './AgentSaysBlock';
 
 /**
  * Streamed "Agent says" intent deltas for the in-flight turn. The host

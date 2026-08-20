@@ -9,46 +9,46 @@ import {
   type AutomationRecipe,
   type AutomationRecipeStats,
   type AutomationRecipeVariables,
-} from "@/lib/automation/recipe/recipes";
-import type { LibraryDocumentRef, LibraryProject } from "@/lib/library/types";
+} from '@/lib/automation/recipe/recipes';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   aiTreatmentPlanLookPresetSnapshots,
   aiTreatmentReplaySafeRecipeErrors,
   parseAiTreatmentPlanArtifact,
   validateAiTreatmentPortableLookSnapshots,
   type AiTreatmentPlanArtifact,
-} from "@/lib/automation/project/aiTreatmentPlan";
+} from '@/lib/automation/project/aiTreatmentPlan';
 import {
   isSourceFileWitness,
   type SourceFileWitness,
-} from "@/lib/automation/core/sourceFileWitness";
-import type { AutomationJobPlannerProvenance } from "@/lib/automation/project/jobs/index";
+} from '@/lib/automation/core/sourceFileWitness';
+import type { AutomationJobPlannerProvenance } from '@/lib/automation/project/jobs/index';
 import {
   resolveGeminiPlanningProfile,
   type GeminiPlanningProfile,
-} from "@/lib/automation/provider/providerDefaults";
+} from '@/lib/automation/provider/providerDefaults';
 import {
   assertLookPresetSnapshotCoverage,
   serializeLookPresetSnapshotsCanonical,
   type LookPresetSnapshotV1,
-} from "@/lib/automation/project/lookPresetSnapshots";
-import { projectBatchActionPolicyErrors } from "@/lib/automation/project/projectBatchActionPolicy";
+} from '@/lib/automation/project/lookPresetSnapshots';
+import { projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
 import {
   canonicalProjectMissionScopeV1Json,
   createDetachedProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from "@/lib/automation/project/projectMissionScope";
-import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from "@/lib/automation/project/jobs/goalEnvelope";
-import { fingerprintAdaptiveGoalEnvelopeV1 } from "@/lib/automation/project/jobs/goalEnvelope";
-import { buildAdaptiveSubmissionFromCanary, type AdaptiveCanaryResult } from "@/lib/automation/project/jobs/adaptiveCanary";
+} from '@/lib/automation/project/projectMissionScope';
+import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
+import { fingerprintAdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
+import { buildAdaptiveSubmissionFromCanary, type AdaptiveCanaryResult } from '@/lib/automation/project/jobs/adaptiveCanary';
 
 export type ProjectAutomationSourceFidelity =
-  "handle" | "placeholder" | "snapshot";
+  'handle' | 'placeholder' | 'snapshot';
 
 export interface ProjectAutomationSourceSummary {
   fidelity: ProjectAutomationSourceFidelity;
   refId: string;
-  status: "ready" | "skipped" | "verification-needed";
+  status: 'ready' | 'skipped' | 'verification-needed';
   title: string;
   detail: string;
 }
@@ -66,7 +66,7 @@ export interface ProjectAutomationReviewedStep {
   detail: string | null;
   index: number;
   label: string;
-  type: AutomationRecipeStep["type"];
+  type: AutomationRecipeStep['type'];
 }
 
 export interface ProjectAutomationPlan {
@@ -125,23 +125,23 @@ export interface ProjectAutomationSubmission {
 }
 
 export interface AiTreatmentApprovalContext {
-  intentMode: AutomationJobPlannerProvenance["intentMode"];
-  plannerRole: AutomationJobPlannerProvenance["plannerRole"];
-  planSource: AutomationJobPlannerProvenance["planSource"];
+  intentMode: AutomationJobPlannerProvenance['intentMode'];
+  plannerRole: AutomationJobPlannerProvenance['plannerRole'];
+  planSource: AutomationJobPlannerProvenance['planSource'];
   /** Present only after the local companion emitted its final safe receipt. */
-  planningActivity?: AutomationJobPlannerProvenance["planningActivity"];
+  planningActivity?: AutomationJobPlannerProvenance['planningActivity'];
 }
 
 /** Builds the intentionally small AI approval handoff, excluding artifact.goal and all inputs. */
 export function aiTreatmentApprovalProvenance(
   artifact: Pick<
     AiTreatmentPlanArtifact,
-    "providerLabel" | "modelLabel" | "planFingerprint" | "createdAt"
+    'providerLabel' | 'modelLabel' | 'planFingerprint' | 'createdAt'
   >,
   context: AiTreatmentApprovalContext,
 ): AutomationJobPlannerProvenance {
   return {
-    kind: "ai-treatment-plan-v1",
+    kind: 'ai-treatment-plan-v1',
     providerLabel: artifact.providerLabel,
     modelLabel: artifact.modelLabel,
     planFingerprint: artifact.planFingerprint,
@@ -149,7 +149,7 @@ export function aiTreatmentApprovalProvenance(
     planSource: context.planSource,
     intentMode: context.intentMode,
     plannerRole: context.plannerRole,
-    ...(context.planSource === "local-companion" && context.planningActivity
+    ...(context.planSource === 'local-companion' && context.planningActivity
       ? { planningActivity: { ...context.planningActivity } }
       : {}),
   };
@@ -163,11 +163,11 @@ export function aiTreatmentApprovalProvenance(
 export function aiTreatmentPlanningActivityProvenance(
   profile: GeminiPlanningProfile,
   activity: { maxRounds: number; round: number; stage: string } | null,
-): AutomationJobPlannerProvenance["planningActivity"] | undefined {
+): AutomationJobPlannerProvenance['planningActivity'] | undefined {
   const route = resolveGeminiPlanningProfile(profile);
   if (
     !activity ||
-    activity.stage !== "plan-validated" ||
+    activity.stage !== 'plan-validated' ||
     activity.maxRounds !== route.maxRounds ||
     !Number.isSafeInteger(activity.round) ||
     activity.round < 1 ||
@@ -175,11 +175,11 @@ export function aiTreatmentPlanningActivityProvenance(
   )
     return undefined;
   return {
-    kind: "planning-activity-v1",
+    kind: 'planning-activity-v1',
     maxRounds: route.maxRounds,
     maxOutputTokens: route.maxOutputTokens,
     observedRound: activity.round,
-    finalStage: "plan-validated",
+    finalStage: 'plan-validated',
     thinkingLevel: route.thinkingLevel,
   };
 }
@@ -193,7 +193,7 @@ const AI_TREATMENT_PLAN_MARKER_PATTERN = /([0-9a-f]{8})$/;
  * kinds only. In particular, it must never use planner prose or text content.
  */
 export function projectAutomationAiTreatmentJobName(
-  recipe: Pick<AutomationRecipe, "steps">,
+  recipe: Pick<AutomationRecipe, 'steps'>,
   planFingerprint: string,
   hidePlanMarker = false,
 ): string {
@@ -203,17 +203,17 @@ export function projectAutomationAiTreatmentJobName(
   };
 
   for (const step of recipe.steps) {
-    if (step.type === "apply-photo-action") {
+    if (step.type === 'apply-photo-action') {
       addCategory(
         AUTOMATION_PHOTO_ACTIONS.find((action) => action.id === step.action)
           ?.label,
       );
-    } else if (step.type === "add-text-layer") {
-      addCategory("Text");
-    } else if (step.type === "resize-canvas") {
-      addCategory("Resize");
-    } else if (step.type === "apply-look-preset") {
-      addCategory("Look");
+    } else if (step.type === 'add-text-layer') {
+      addCategory('Text');
+    } else if (step.type === 'resize-canvas') {
+      addCategory('Resize');
+    } else if (step.type === 'apply-look-preset') {
+      addCategory('Look');
     }
   }
 
@@ -229,9 +229,9 @@ export function projectAutomationAiTreatmentJobName(
     [
       ...visibleCategories,
       ...(remainingCategoryCount > 0 ? [`+${remainingCategoryCount}`] : []),
-    ].join(", ") || "No Mutations";
+    ].join(', ') || 'No Mutations';
   const marker =
-    AI_TREATMENT_PLAN_MARKER_PATTERN.exec(planFingerprint)?.[1] ?? "00000000";
+    AI_TREATMENT_PLAN_MARKER_PATTERN.exec(planFingerprint)?.[1] ?? '00000000';
 
   return hidePlanMarker
     ? `AI Treatment · ${categoryLabel}`
@@ -257,8 +257,8 @@ export function projectAutomationAiTreatmentRecipe(
       artifact.planFingerprint,
       hidePlanMarker,
     ),
-    description: "Approved AI treatment recipe.",
-    tags: ["ai-treatment"],
+    description: 'Approved AI treatment recipe.',
+    tags: ['ai-treatment'],
   };
 }
 
@@ -267,43 +267,43 @@ export interface ProjectAutomationJobReceipt {
   dedupeKey: string;
   jobId: string;
   /** `deduped` means an existing durable record, never an assumed queue state. */
-  status: "created" | "deduped";
-  durableStatus: import("@/lib/automation/project/jobs/index").AutomationJobStatus;
+  status: 'created' | 'deduped';
+  durableStatus: import('@/lib/automation/project/jobs/index').AutomationJobStatus;
 }
 
 function sourceSummary(
   ref: LibraryDocumentRef,
 ): ProjectAutomationSourceSummary {
-  if (ref.source.kind === "handle") {
+  if (ref.source.kind === 'handle') {
     return {
-      fidelity: "handle",
+      fidelity: 'handle',
       refId: ref.id,
-      status: "verification-needed",
+      status: 'verification-needed',
       title: ref.title,
       detail:
-        "Original file; read permission is checked only when the run starts.",
+        'Original file; read permission is checked only when the run starts.',
     };
   }
 
-  if (ref.source.kind === "snapshot") {
+  if (ref.source.kind === 'snapshot') {
     return {
-      fidelity: "snapshot",
+      fidelity: 'snapshot',
       refId: ref.id,
-      status: "ready",
+      status: 'ready',
       title: ref.title,
-      detail: "Saved snapshot; it runs as a flattened PNG reconstruction.",
+      detail: 'Saved snapshot; it runs as a flattened PNG reconstruction.',
     };
   }
 
   return {
-    fidelity: "placeholder",
+    fidelity: 'placeholder',
     refId: ref.id,
-    status: "skipped",
+    status: 'skipped',
     title: ref.title,
     detail:
-      ref.source.reason === "remote-handle"
-        ? "Skipped: the original file is available only on another device."
-        : "Skipped: download this cloud snapshot before running it.",
+      ref.source.reason === 'remote-handle'
+        ? 'Skipped: the original file is available only on another device.'
+        : 'Skipped: download this cloud snapshot before running it.',
   };
 }
 
@@ -318,17 +318,17 @@ export function countProjectAutomationSources(
 ): ProjectAutomationSourceCounts {
   return sources.reduce<ProjectAutomationSourceCounts>(
     (counts, source) => ({
-      handle: counts.handle + Number(source.fidelity === "handle"),
+      handle: counts.handle + Number(source.fidelity === 'handle'),
       permissionCheck:
         counts.permissionCheck +
-        Number(source.status === "verification-needed"),
+        Number(source.status === 'verification-needed'),
       placeholder:
-        counts.placeholder + Number(source.fidelity === "placeholder"),
+        counts.placeholder + Number(source.fidelity === 'placeholder'),
       readySnapshots:
         counts.readySnapshots +
-        Number(source.fidelity === "snapshot" && source.status === "ready"),
-      snapshot: counts.snapshot + Number(source.fidelity === "snapshot"),
-      unavailable: counts.unavailable + Number(source.status === "skipped"),
+        Number(source.fidelity === 'snapshot' && source.status === 'ready'),
+      snapshot: counts.snapshot + Number(source.fidelity === 'snapshot'),
+      unavailable: counts.unavailable + Number(source.status === 'skipped'),
     }),
     {
       handle: 0,
@@ -352,58 +352,58 @@ export function projectAutomationDefaultVariables(
 }
 
 export function projectAutomationDocumentRefIds(
-  project: Pick<LibraryProject, "documents">,
+  project: Pick<LibraryProject, 'documents'>,
 ): string[] {
   return project.documents.map((document) => document.id);
 }
 
 /** Documents that can be selected for a canary or durable project treatment. */
 export function projectAutomationEligibleDocumentRefIds(
-  project: Pick<LibraryProject, "documents">,
+  project: Pick<LibraryProject, 'documents'>,
 ): string[] {
   return summarizeProjectAutomationSources(project.documents)
-    .filter((source) => source.status !== "skipped")
+    .filter((source) => source.status !== 'skipped')
     .map((source) => source.refId);
 }
 
 /** Reject imported plans when their frozen scope no longer matches this project review. */
 export function validateAiTreatmentPlanForProject(
-  project: Pick<LibraryProject, "id" | "updatedAt" | "documents">,
+  project: Pick<LibraryProject, 'id' | 'updatedAt' | 'documents'>,
   artifact: AiTreatmentPlanArtifact,
 ): string[] {
   const errors: string[] = [];
   if (artifact.projectId !== project.id)
-    errors.push("This Gemini plan belongs to a different project.");
+    errors.push('This Gemini plan belongs to a different project.');
   if (artifact.projectUpdatedAt !== project.updatedAt)
     errors.push(
-      "This project changed after the Gemini plan was created. Generate or import a fresh plan.",
+      'This project changed after the Gemini plan was created. Generate or import a fresh plan.',
     );
   const eligible = projectAutomationEligibleDocumentRefIds(project);
   const selected = artifact.selectedProjectRefIds;
   if (selected.length === 0 || selected.some((id) => !eligible.includes(id)))
     errors.push(
-      "This Gemini plan includes unavailable or missing project targets.",
+      'This Gemini plan includes unavailable or missing project targets.',
     );
   let cursor = 0;
   for (const id of eligible) if (selected[cursor] === id) cursor += 1;
   if (cursor !== selected.length)
     errors.push(
-      "This Gemini plan target order does not match the current project.",
+      'This Gemini plan target order does not match the current project.',
     );
   const selectedDocuments = project.documents.filter((document) =>
     selected.includes(document.id),
   );
   const textSteps = artifact.recipeSnapshot.steps.filter(
-    (step): step is Extract<AutomationRecipeStep, { type: "add-text-layer" }> =>
-      step.type === "add-text-layer",
+    (step): step is Extract<AutomationRecipeStep, { type: 'add-text-layer' }> =>
+      step.type === 'add-text-layer',
   );
   const leadingResize =
-    artifact.recipeSnapshot.steps[0]?.type === "resize-canvas"
+    artifact.recipeSnapshot.steps[0]?.type === 'resize-canvas'
       ? artifact.recipeSnapshot.steps[0]
       : null;
   if (artifact.version === 2 && textSteps.length > 0 && !leadingResize) {
     const snapshotsOnly = selectedDocuments.every(
-      (document) => document.source.kind === "snapshot",
+      (document) => document.source.kind === 'snapshot',
     );
     const sharedCanvas =
       new Set(
@@ -413,11 +413,11 @@ export function validateAiTreatmentPlanForProject(
       ).size === 1;
     if (!snapshotsOnly) {
       errors.push(
-        "Resize selected targets before adding fixed-position text because original-file dimensions can be stale.",
+        'Resize selected targets before adding fixed-position text because original-file dimensions can be stale.',
       );
     } else if (!sharedCanvas) {
       errors.push(
-        "Resize selected targets to one canvas size before adding fixed-position text.",
+        'Resize selected targets to one canvas size before adding fixed-position text.',
       );
     } else {
       const canvas = selectedDocuments[0];
@@ -431,7 +431,7 @@ export function validateAiTreatmentPlanForProject(
             position.y >= canvas.height)
         ) {
           errors.push(
-            "Fixed text position must fit the shared saved-snapshot canvas.",
+            'Fixed text position must fit the shared saved-snapshot canvas.',
           );
           break;
         }
@@ -442,26 +442,26 @@ export function validateAiTreatmentPlanForProject(
 }
 
 function reviewDetail(step: AutomationRecipeStep): string | null {
-  if (step.type === "export") {
+  if (step.type === 'export') {
     const settings = [
       step.export.format.toUpperCase(),
       step.export.scale === undefined
         ? null
-        : step.export.scale.toString() + "×",
+        : step.export.scale.toString() + '×',
       step.export.quality === undefined
         ? null
-        : "quality " + Math.round(step.export.quality * 100).toString() + "%",
+        : 'quality ' + Math.round(step.export.quality * 100).toString() + '%',
       step.export.background === undefined
         ? null
-        : step.export.background + " background",
+        : step.export.background + ' background',
     ].filter((value): value is string => value !== null);
-    return settings.join(" · ");
+    return settings.join(' · ');
   }
-  return step.type === "operator-note" ? step.note : null;
+  return step.type === 'operator-note' ? step.note : null;
 }
 
 export function projectAutomationReviewedSteps(
-  recipe: Pick<AutomationRecipe, "steps">,
+  recipe: Pick<AutomationRecipe, 'steps'>,
 ): ProjectAutomationReviewedStep[] {
   return recipe.steps.map((step, index) => ({
     detail: reviewDetail(step),
@@ -479,7 +479,7 @@ export function validateProjectAutomationPlan(
 ): ProjectAutomationPlanValidation {
   if (!recipe) {
     return {
-      errors: ["Choose a recipe before reviewing the plan."],
+      errors: ['Choose a recipe before reviewing the plan.'],
       plan: null,
     };
   }
@@ -499,7 +499,7 @@ export function validateProjectAutomationPlan(
     cursor !== documentRefIds.length
   ) {
     return {
-      errors: ["Select one or more current project targets in project order."],
+      errors: ['Select one or more current project targets in project order.'],
       plan: null,
     };
   }
@@ -507,7 +507,7 @@ export function validateProjectAutomationPlan(
   if (sourceCounts.readySnapshots + sourceCounts.permissionCheck === 0) {
     return {
       errors: [
-        "This project has no available documents. Add a saved snapshot or re-grant an original file before queueing automation.",
+        'This project has no available documents. Add a saved snapshot or re-grant an original file before queueing automation.',
       ],
       plan: null,
     };
@@ -538,7 +538,7 @@ export function validateProjectAutomationPlan(
       errors: [
         error instanceof Error
           ? error.message
-          : "The automation plan could not be validated.",
+          : 'The automation plan could not be validated.',
       ],
       plan: null,
     };
@@ -551,7 +551,7 @@ function boundedInvocationId(value: string | undefined): string {
   const candidate = value.trim();
   if (!/^[a-zA-Z0-9_-]{8,96}$/.test(candidate)) {
     throw new Error(
-      "Automation idempotency keys must use 8–96 letters, numbers, underscores, or hyphens.",
+      'Automation idempotency keys must use 8–96 letters, numbers, underscores, or hyphens.',
     );
   }
 
@@ -560,10 +560,10 @@ function boundedInvocationId(value: string | undefined): string {
 
 /** Creates a URL/IndexedDB-safe per-enqueue identity without relying on a browser-only API. */
 export function projectAutomationInvocationId(): string {
-  const cryptoId = globalThis.crypto?.randomUUID?.().replace(/-/g, "");
+  const cryptoId = globalThis.crypto?.randomUUID?.().replace(/-/g, '');
   if (cryptoId) return cryptoId;
   return (
-    "fallback" +
+    'fallback' +
     Date.now().toString(36) +
     Math.random().toString(36).slice(2, 14)
   );
@@ -575,7 +575,7 @@ function fingerprint(value: string): string {
     hash ^= value.charCodeAt(index);
     hash = Math.imul(hash, 0x01000193);
   }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 /**
@@ -594,26 +594,26 @@ function projectAutomationDedupeKey(
 export function projectAutomationPlanFingerprint(
   input: Pick<
     ProjectAutomationSubmission,
-    | "projectId"
-    | "projectUpdatedAt"
-    | "recipe"
-    | "documentRefIds"
-    | "variables"
-    | "canarySource"
-    | "plannerProvenance"
-    | "reviewedLookPresetSnapshots"
-    | "projectMissionScope"
-    | "adaptiveEnvelope"
+    | 'projectId'
+    | 'projectUpdatedAt'
+    | 'recipe'
+    | 'documentRefIds'
+    | 'variables'
+    | 'canarySource'
+    | 'plannerProvenance'
+    | 'reviewedLookPresetSnapshots'
+    | 'projectMissionScope'
+    | 'adaptiveEnvelope'
   >,
 ): string {
   return (
-    "project-plan-" +
+    'project-plan-' +
     fingerprint(
       JSON.stringify([
         input.projectId,
         input.projectUpdatedAt.toString(),
         input.recipe.id,
-        input.documentRefIds.join(","),
+        input.documentRefIds.join(','),
         JSON.stringify(
           Object.entries(input.variables).sort(([left], [right]) =>
             left.localeCompare(right),
@@ -625,18 +625,18 @@ export function projectAutomationPlanFingerprint(
               input.canarySource.documentRefId,
               input.canarySource.witness,
             ])
-          : "",
-        input.plannerProvenance ? JSON.stringify(input.plannerProvenance) : "",
+          : '',
+        input.plannerProvenance ? JSON.stringify(input.plannerProvenance) : '',
         input.reviewedLookPresetSnapshots === undefined
-          ? ""
+          ? ''
           : serializeLookPresetSnapshotsCanonical(
               input.reviewedLookPresetSnapshots,
             ),
         input.projectMissionScope === undefined
-          ? ""
+          ? ''
           : canonicalProjectMissionScopeV1Json(input.projectMissionScope),
         input.adaptiveEnvelope === undefined
-          ? ""
+          ? ''
           : JSON.stringify([input.adaptiveEnvelope.envelope, input.adaptiveEnvelope.fingerprint, input.adaptiveEnvelope.reviewedAt]),
       ]),
     )
@@ -658,7 +658,7 @@ export function reparseAiTreatmentApprovalArtifact(
   artifact: AiTreatmentPlanArtifact,
 ): AiTreatmentPlanArtifact {
   const parsed = parseAiTreatmentPlanArtifact(JSON.stringify(artifact));
-  if (!parsed.artifact) throw new Error(parsed.errors.join(" "));
+  if (!parsed.artifact) throw new Error(parsed.errors.join(' '));
   return parsed.artifact;
 }
 
@@ -741,7 +741,7 @@ export function projectAutomationSubmission(
 ): ProjectAutomationSubmission {
   if (plannerProvenance || reviewedLookPresetSnapshots !== undefined) {
     throw new Error(
-      "Approved AI treatments must use the sealed AI approval submission helper.",
+      'Approved AI treatments must use the sealed AI approval submission helper.',
     );
   }
   return createProjectAutomationSubmission(
@@ -819,13 +819,13 @@ export function projectAutomationAiTreatmentSubmission(
     Object.keys(plan.variables).length !== 0
   ) {
     throw new Error(
-      "The approved AI treatment plan no longer matches its reviewed artifact.",
+      'The approved AI treatment plan no longer matches its reviewed artifact.',
     );
   }
   const expectedRecipe = projectAutomationAiTreatmentRecipe(approved);
   if (JSON.stringify(plan.recipe) !== JSON.stringify(expectedRecipe)) {
     throw new Error(
-      "The approved AI treatment recipe no longer matches its reviewed artifact.",
+      'The approved AI treatment recipe no longer matches its reviewed artifact.',
     );
   }
   const detachedMissionScope =
@@ -834,7 +834,7 @@ export function projectAutomationAiTreatmentSubmission(
       : createDetachedProjectMissionScopeV1(projectMissionScope);
   if (
     detachedMissionScope &&
-    (context.planSource !== "local-companion" ||
+    (context.planSource !== 'local-companion' ||
       !exactStringArray(
         detachedMissionScope.documentRefIds,
         approved.selectedProjectRefIds,
@@ -847,7 +847,7 @@ export function projectAutomationAiTreatmentSubmission(
         canarySource.documentRefId)
   ) {
     throw new Error(
-      "Project Mission scope no longer matches the approved local AI treatment and canary.",
+      'Project Mission scope no longer matches the approved local AI treatment and canary.',
     );
   }
   const durablePlan = detachedMissionScope
@@ -873,26 +873,26 @@ export function detachProjectAutomationSubmission(
   value: ProjectAutomationSubmission,
 ): ProjectAutomationSubmission {
   const allowed = new Set([
-    "dedupeKey",
-    "documentRefIds",
-    "idempotencyKey",
-    "planFingerprint",
-    "projectId",
-    "projectUpdatedAt",
-    "recipe",
-    "variables",
-    "canarySource",
-    "plannerProvenance",
-    "reviewedLookPresetSnapshots",
-    "projectMissionScope",
-    "adaptiveEnvelope",
+    'dedupeKey',
+    'documentRefIds',
+    'idempotencyKey',
+    'planFingerprint',
+    'projectId',
+    'projectUpdatedAt',
+    'recipe',
+    'variables',
+    'canarySource',
+    'plannerProvenance',
+    'reviewedLookPresetSnapshots',
+    'projectMissionScope',
+    'adaptiveEnvelope',
   ]);
   if (
     !value ||
-    typeof value !== "object" ||
+    typeof value !== 'object' ||
     Object.keys(value).some((key) => !allowed.has(key))
   )
-    throw new Error("Project automation submission has unsupported fields.");
+    throw new Error('Project automation submission has unsupported fields.');
   const detached = JSON.parse(
     JSON.stringify(value),
   ) as ProjectAutomationSubmission;
@@ -900,7 +900,7 @@ export function detachProjectAutomationSubmission(
     !/^[a-zA-Z0-9_-]{8,512}$/.test(detached.dedupeKey) ||
     detached.idempotencyKey !== detached.dedupeKey ||
     !/^project-plan-[0-9a-f]{8}$/.test(detached.planFingerprint) ||
-    typeof detached.projectId !== "string" ||
+    typeof detached.projectId !== 'string' ||
     detached.projectId.trim().length === 0 ||
     !Number.isSafeInteger(detached.projectUpdatedAt) ||
     detached.projectUpdatedAt < 0 ||
@@ -908,35 +908,35 @@ export function detachProjectAutomationSubmission(
     detached.documentRefIds.length === 0 ||
     new Set(detached.documentRefIds).size !== detached.documentRefIds.length ||
     !detached.documentRefIds.every(
-      (id) => typeof id === "string" && id.trim().length > 0,
+      (id) => typeof id === 'string' && id.trim().length > 0,
     ) ||
     !detached.variables ||
-    typeof detached.variables !== "object" ||
+    typeof detached.variables !== 'object' ||
     !Object.values(detached.variables).every(
-      (entry) => typeof entry === "string",
+      (entry) => typeof entry === 'string',
     )
   ) {
-    throw new Error("Project automation submission is malformed.");
+    throw new Error('Project automation submission is malformed.');
   }
   const recipeValidation = validateAutomationRecipe(detached.recipe);
   if (!recipeValidation.ok)
     throw new Error(
-      `Project automation submission recipe is invalid: ${recipeValidation.errors.join(" ")}`,
+      `Project automation submission recipe is invalid: ${recipeValidation.errors.join(' ')}`,
     );
   const actionPolicyErrors = projectBatchActionPolicyErrors(detached.recipe);
   if (actionPolicyErrors.length > 0) throw new Error(actionPolicyErrors[0]);
   if (
     detached.canarySource &&
     (!Object.keys(detached.canarySource).every(
-      (key) => key === "documentRefId" || key === "witness",
+      (key) => key === 'documentRefId' || key === 'witness',
     ) ||
-      typeof detached.canarySource.documentRefId !== "string" ||
+      typeof detached.canarySource.documentRefId !== 'string' ||
       detached.canarySource.documentRefId.trim().length === 0 ||
       (detached.canarySource.witness !== undefined &&
         !isSourceFileWitness(detached.canarySource.witness)))
   ) {
     throw new Error(
-      "Project automation submission canary source is malformed.",
+      'Project automation submission canary source is malformed.',
     );
   }
   const isAiApproval =
@@ -949,19 +949,19 @@ export function detachProjectAutomationSubmission(
       detached.reviewedLookPresetSnapshots === undefined)
   ) {
     throw new Error(
-      "Approved AI treatment submissions require correlated provenance and snapshots.",
+      'Approved AI treatment submissions require correlated provenance and snapshots.',
     );
   }
   const provenance = detached.plannerProvenance;
   if (
     isAiApproval &&
     (!provenance ||
-      provenance.kind !== "ai-treatment-plan-v1" ||
-      !["local-companion", "imported-plan"].includes(provenance.planSource) ||
-      !["teach-by-example", "describe-goal", "unknown"].includes(
+      provenance.kind !== 'ai-treatment-plan-v1' ||
+      !['local-companion', 'imported-plan'].includes(provenance.planSource) ||
+      !['teach-by-example', 'describe-goal', 'unknown'].includes(
         provenance.intentMode,
       ) ||
-      !["fast", "reasoning", "unknown"].includes(provenance.plannerRole) ||
+      !['fast', 'reasoning', 'unknown'].includes(provenance.plannerRole) ||
       !/^fnv1a64:[0-9a-f]{16}$/.test(provenance.planFingerprint) ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(
         provenance.plannedAt,
@@ -970,7 +970,7 @@ export function detachProjectAutomationSubmission(
       new Date(provenance.plannedAt).toISOString() !== provenance.plannedAt ||
       ![provenance.providerLabel, provenance.modelLabel].every(
         (label) =>
-          typeof label === "string" &&
+          typeof label === 'string' &&
           label === label.trim() &&
           label.length > 0 &&
           label.length <= 256 &&
@@ -980,7 +980,7 @@ export function detachProjectAutomationSubmission(
       ))
   ) {
     throw new Error(
-      "Approved AI treatment submission provenance is malformed.",
+      'Approved AI treatment submission provenance is malformed.',
     );
   }
   const activity = provenance?.planningActivity;
@@ -989,16 +989,16 @@ export function detachProjectAutomationSubmission(
     (Object.keys(activity).some(
       (key) =>
         ![
-          "kind",
-          "maxRounds",
-          "maxOutputTokens",
-          "observedRound",
-          "finalStage",
-          "thinkingLevel",
+          'kind',
+          'maxRounds',
+          'maxOutputTokens',
+          'observedRound',
+          'finalStage',
+          'thinkingLevel',
         ].includes(key),
     ) ||
-      provenance?.planSource !== "local-companion" ||
-      activity.kind !== "planning-activity-v1" ||
+      provenance?.planSource !== 'local-companion' ||
+      activity.kind !== 'planning-activity-v1' ||
       !Number.isSafeInteger(activity.maxRounds) ||
       activity.maxRounds < 1 ||
       activity.maxRounds > 6 ||
@@ -1008,15 +1008,15 @@ export function detachProjectAutomationSubmission(
       !Number.isSafeInteger(activity.observedRound) ||
       activity.observedRound < 1 ||
       activity.observedRound > activity.maxRounds ||
-      activity.finalStage !== "plan-validated" ||
-      !["minimal", "medium"].includes(activity.thinkingLevel))
+      activity.finalStage !== 'plan-validated' ||
+      !['minimal', 'medium'].includes(activity.thinkingLevel))
   ) {
-    throw new Error("Approved AI treatment planning activity is malformed.");
+    throw new Error('Approved AI treatment planning activity is malformed.');
   }
   if (
     activity &&
     provenance &&
-    (provenance.plannerRole === "unknown" ||
+    (provenance.plannerRole === 'unknown' ||
       activity.maxRounds !==
         resolveGeminiPlanningProfile(provenance.plannerRole).maxRounds ||
       activity.maxOutputTokens !==
@@ -1025,7 +1025,7 @@ export function detachProjectAutomationSubmission(
         resolveGeminiPlanningProfile(provenance.plannerRole).thinkingLevel)
   ) {
     throw new Error(
-      "Approved AI treatment planning activity does not match its selected planning profile.",
+      'Approved AI treatment planning activity does not match its selected planning profile.',
     );
   }
   if (isAiApproval) {
@@ -1036,13 +1036,13 @@ export function detachProjectAutomationSubmission(
     const replayErrors = aiTreatmentReplaySafeRecipeErrors(detached.recipe);
     if (replayErrors.length > 0)
       throw new Error(
-        `Approved AI treatment submission recipe is invalid: ${replayErrors.join(" ")}`,
+        `Approved AI treatment submission recipe is invalid: ${replayErrors.join(' ')}`,
       );
-    if (detached.recipe.steps.some((step) => step.type === "apply-look-preset"))
+    if (detached.recipe.steps.some((step) => step.type === 'apply-look-preset'))
       validateAiTreatmentPortableLookSnapshots(snapshots);
     else if (snapshots.length !== 0)
       throw new Error(
-        "Standard AI treatment submissions require an explicit empty reviewed snapshot collection.",
+        'Standard AI treatment submissions require an explicit empty reviewed snapshot collection.',
       );
     detached.reviewedLookPresetSnapshots = snapshots;
   }
@@ -1052,13 +1052,13 @@ export function detachProjectAutomationSubmission(
     );
     if (
       !provenance ||
-      provenance.planSource !== "local-companion" ||
+      provenance.planSource !== 'local-companion' ||
       !exactStringArray(scope.documentRefIds, detached.documentRefIds) ||
       !detached.canarySource ||
       scope.representativeDocumentRefId !== detached.canarySource.documentRefId
     ) {
       throw new Error(
-        "Project Mission scope must match a local-companion approved AI treatment and its exact canary.",
+        'Project Mission scope must match a local-companion approved AI treatment and its exact canary.',
       );
     }
     detached.projectMissionScope = scope;
@@ -1087,7 +1087,7 @@ export function detachProjectAutomationSubmission(
     dedupeMatch[2] !== expectedFingerprint
   ) {
     throw new Error(
-      "Project automation submission fingerprint does not match its reviewed contents.",
+      'Project automation submission fingerprint does not match its reviewed contents.',
     );
   }
   return detached;

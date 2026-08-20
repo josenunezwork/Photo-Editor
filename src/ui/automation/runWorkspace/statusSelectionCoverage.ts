@@ -9,9 +9,9 @@
  * enriched selection record is returned, and any failure returns the original
  * status unchanged (the summary then simply omits the optional field).
  */
-import type { AutomationEditorStatus } from "@/lib/automation/recipe/status";
-import type { Document as EditorDocument } from "@/model/Document";
-import { readAgentSelectionCoverageV1 } from "@/ui/canvas/agentSelectionCoverageCompute";
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import type { Document as EditorDocument } from '@/model/Document';
+import { readAgentSelectionCoverageV1 } from '@/ui/canvas/agentSelectionCoverageCompute';
 
 export function withAgentSelectionCoverageV1(
   status: AutomationEditorStatus,

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from 'react';
 
-import { CircleAlert, Info, TriangleAlert, Undo2 } from "lucide-react";
+import { CircleAlert, Info, TriangleAlert, Undo2 } from 'lucide-react';
 
 import {
   AGENT_RUN_ROLLBACK_EXECUTION_REFUSAL_COPY,
@@ -8,11 +8,11 @@ import {
   AGENT_RUN_ROLLBACK_UNVERIFIED_COPY,
   type AgentRunRollbackOutcomeV1,
   type AgentRunRollbackPlanV1,
-} from "@/lib/automation/agent/agentRunRollback";
+} from '@/lib/automation/agent/agentRunRollback';
 
 export type AvailableRunRollbackPlan = Extract<
   AgentRunRollbackPlanV1,
-  { status: "available" }
+  { status: 'available' }
 >;
 
 /**
@@ -38,12 +38,12 @@ export type AvailableRunRollbackPlan = Extract<
  */
 
 /** Destructive-confirmation sentence: the one paragraph nobody may skim. */
-const CONFIRM_PROSE = "text-[12px] leading-5 text-primary";
+const CONFIRM_PROSE = 'text-[12px] leading-5 text-primary';
 /** Danger card: a full-strength left border, since `--danger` has no alpha ramp. */
 const DANGER_CARD =
-  "flex items-start gap-2 rounded border border-border border-l-2 border-l-danger bg-panel px-3 py-2 text-[12px] leading-5 text-primary";
+  'flex items-start gap-2 rounded border border-border border-l-2 border-l-danger bg-panel px-3 py-2 text-[12px] leading-5 text-primary';
 const SETTLED_CARD =
-  "flex items-start gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] leading-5 text-primary";
+  'flex items-start gap-2 rounded border border-border bg-panel px-3 py-2 text-[12px] leading-5 text-primary';
 
 export function RunRollbackControl({
   onRollback,
@@ -54,8 +54,8 @@ export function RunRollbackControl({
   ) => Promise<AgentRunRollbackOutcomeV1>;
   readonly plan: AgentRunRollbackPlanV1;
 }) {
-  const [phase, setPhase] = useState<"idle" | "confirming" | "executing">(
-    "idle",
+  const [phase, setPhase] = useState<'idle' | 'confirming' | 'executing'>(
+    'idle',
   );
   const [outcome, setOutcome] = useState<AgentRunRollbackOutcomeV1 | null>(
     null,
@@ -71,7 +71,7 @@ export function RunRollbackControl({
   // If the world moves while the confirmation is open, the plan flips to
   // unavailable and the confirmation is withdrawn rather than left actionable.
   useEffect(() => {
-    if (plan.status !== "available" && phase === "confirming") setPhase("idle");
+    if (plan.status !== 'available' && phase === 'confirming') setPhase('idle');
   }, [phase, plan]);
   // The settled result is the one transition worth announcing; move focus to
   // it so keyboard users land on the verdict they just caused.
@@ -80,13 +80,13 @@ export function RunRollbackControl({
   }, [outcome]);
 
   const confirmRollback = () => {
-    if (plan.status !== "available" || phase === "executing") return;
-    setPhase("executing");
+    if (plan.status !== 'available' || phase === 'executing') return;
+    setPhase('executing');
     void onRollback(plan).then(
       (settled) => {
         if (!mountedRef.current) return;
         setOutcome(settled);
-        setPhase("idle");
+        setPhase('idle');
       },
       () => {
         // A rejected port means the attempt's effect is unknown. Classify
@@ -94,19 +94,19 @@ export function RunRollbackControl({
         if (!mountedRef.current) return;
         setOutcome(
           Object.freeze({
-            status: "rollback-unverified" as const,
-            code: "undo-interrupted" as const,
+            status: 'rollback-unverified' as const,
+            code: 'undo-interrupted' as const,
             undoStepsTaken: 0,
             observedRevision: null,
           }),
         );
-        setPhase("idle");
+        setPhase('idle');
       },
     );
   };
 
   if (outcome) {
-    if (outcome.status === "rollback-unverified") {
+    if (outcome.status === 'rollback-unverified') {
       return (
         <section aria-label="Run rollback" className="mt-3">
           <p
@@ -120,7 +120,7 @@ export function RunRollbackControl({
               className="mt-0.5 h-4 w-4 shrink-0 text-danger"
             />
             <span className="min-w-0">
-              Rollback needs attention:{" "}
+              Rollback needs attention:{' '}
               {AGENT_RUN_ROLLBACK_UNVERIFIED_COPY[outcome.code]}
             </span>
           </p>
@@ -135,9 +135,9 @@ export function RunRollbackControl({
             className="mt-0.5 h-4 w-4 shrink-0 text-muted"
           />
           <span className="min-w-0">
-            {outcome.status === "rolled-back"
+            {outcome.status === 'rolled-back'
               ? `Rolled back this entire run: ${outcome.undoSteps} ${
-                  outcome.undoSteps === 1 ? "change" : "changes"
+                  outcome.undoSteps === 1 ? 'change' : 'changes'
                 } undone with native Undo; the document returned to revision ${outcome.toRevision}. Redo remains available in History.`
               : `Rollback did not run. ${AGENT_RUN_ROLLBACK_EXECUTION_REFUSAL_COPY[outcome.reason]}`}
           </span>
@@ -146,7 +146,7 @@ export function RunRollbackControl({
     );
   }
 
-  if (plan.status !== "available") {
+  if (plan.status !== 'available') {
     return (
       <section aria-label="Run rollback" className="mt-3">
         <p className="flex items-start gap-2 text-[12px] leading-5 text-muted">
@@ -159,7 +159,7 @@ export function RunRollbackControl({
     );
   }
 
-  if (phase === "executing") {
+  if (phase === 'executing') {
     return (
       <section aria-label="Run rollback" className="mt-3">
         <button
@@ -173,7 +173,7 @@ export function RunRollbackControl({
     );
   }
 
-  if (phase === "confirming") {
+  if (phase === 'confirming') {
     return (
       <section
         aria-label="Run rollback"
@@ -186,9 +186,9 @@ export function RunRollbackControl({
           />
           <span className="min-w-0">
             {`Rolling back will press native Undo ${plan.undoSteps} ${
-              plan.undoSteps === 1 ? "time" : "times"
+              plan.undoSteps === 1 ? 'time' : 'times'
             } to remove this run's ${plan.mutationCount} committed ${
-              plan.mutationCount === 1 ? "change" : "changes"
+              plan.mutationCount === 1 ? 'change' : 'changes'
             }, returning the document from revision ${plan.fromRevision} to revision ${plan.toRevision}. Each undone change stays available to native Redo in History.`}
           </span>
         </p>
@@ -203,7 +203,7 @@ export function RunRollbackControl({
           </button>
           <button
             className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-            onClick={() => setPhase("idle")}
+            onClick={() => setPhase('idle')}
             type="button"
           >
             Cancel
@@ -217,7 +217,7 @@ export function RunRollbackControl({
     <section aria-label="Run rollback" className="mt-3">
       <button
         className="focus-ring flex min-h-11 w-full items-center justify-center gap-2 rounded border border-border bg-panel px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-        onClick={() => setPhase("confirming")}
+        onClick={() => setPhase('confirming')}
         type="button"
       >
         <Undo2 aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
@@ -225,7 +225,7 @@ export function RunRollbackControl({
       </button>
       <p className="numeric mt-2 text-[12px] leading-5 text-muted">
         {`Provably returns the document to revision ${plan.toRevision}, the state before this run's ${plan.mutationCount} committed ${
-          plan.mutationCount === 1 ? "change" : "changes"
+          plan.mutationCount === 1 ? 'change' : 'changes'
         }.`}
       </p>
     </section>

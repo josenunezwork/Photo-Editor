@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from 'react';
 
 /** m:ss rendering for the live budget meter; input is already clamped ms. */
 export function formatTelemetryElapsed(elapsedMs: number): string {
   const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
-  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
 /**
@@ -31,7 +31,7 @@ export function ElapsedMeter({
   // eye lands on. The rendered text is unchanged — "Elapsed 1:05".
   return (
     <span>
-      <span className="text-muted">Elapsed</span>{" "}
+      <span className="text-muted">Elapsed</span>{' '}
       <span className="text-secondary">
         {formatTelemetryElapsed(readElapsedMs())}
       </span>

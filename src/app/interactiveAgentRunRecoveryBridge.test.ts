@@ -1,18 +1,18 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
   enqueueInteractiveAgentRunRecovery,
   subscribeInteractiveAgentRunRecovery,
-} from "./interactiveAgentRunRecoveryBridge";
+} from './interactiveAgentRunRecoveryBridge';
 
-describe("interactive Agent Run recovery bridge", () => {
+describe('interactive Agent Run recovery bridge', () => {
   afterEach(() => clearInteractiveAgentRunRecoveryBridgeForTests());
 
-  it("delivers a Jobs recovery visit queued before the lazy Agent Run host mounts exactly once", () => {
+  it('delivers a Jobs recovery visit queued before the lazy Agent Run host mounts exactly once', () => {
     enqueueInteractiveAgentRunRecovery({
-      jobId: "interactive-job",
-      checkpointDigest: "a".repeat(64),
+      jobId: 'interactive-job',
+      checkpointDigest: 'a'.repeat(64),
       authorityGranted: false,
     });
     const receive = vi.fn();
@@ -20,8 +20,8 @@ describe("interactive Agent Run recovery bridge", () => {
 
     expect(receive).toHaveBeenCalledOnce();
     expect(receive).toHaveBeenCalledWith({
-      jobId: "interactive-job",
-      checkpointDigest: "a".repeat(64),
+      jobId: 'interactive-job',
+      checkpointDigest: 'a'.repeat(64),
       authorityGranted: false,
     });
     unsubscribe();
@@ -29,12 +29,12 @@ describe("interactive Agent Run recovery bridge", () => {
     expect(receive).toHaveBeenCalledOnce();
   });
 
-  it("keeps only the newest unmounted recovery locator and never turns it into authority", () => {
-    enqueueInteractiveAgentRunRecovery({ jobId: "old", checkpointDigest: "b".repeat(64), authorityGranted: false });
-    enqueueInteractiveAgentRunRecovery({ jobId: "new", checkpointDigest: "c".repeat(64), authorityGranted: false });
+  it('keeps only the newest unmounted recovery locator and never turns it into authority', () => {
+    enqueueInteractiveAgentRunRecovery({ jobId: 'old', checkpointDigest: 'b'.repeat(64), authorityGranted: false });
+    enqueueInteractiveAgentRunRecovery({ jobId: 'new', checkpointDigest: 'c'.repeat(64), authorityGranted: false });
     const receive = vi.fn();
     subscribeInteractiveAgentRunRecovery(receive);
-    expect(receive).toHaveBeenCalledWith({ jobId: "new", checkpointDigest: "c".repeat(64), authorityGranted: false });
+    expect(receive).toHaveBeenCalledWith({ jobId: 'new', checkpointDigest: 'c'.repeat(64), authorityGranted: false });
     expect(Object.isFrozen(receive.mock.calls[0]?.[0])).toBe(true);
   });
 });

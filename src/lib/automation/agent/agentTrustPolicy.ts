@@ -9,26 +9,26 @@
 import {
   parseAgentProcedureReviewPlanV3,
   verifyAgentProcedureReviewPlanV3,
-} from "../procedure/agentProcedureExecutionContractV3";
-import { readExactDataRecord } from "./agentAuthorityProfile";
+} from '../procedure/agentProcedureExecutionContractV3';
+import { readExactDataRecord } from './agentAuthorityProfile';
 import {
   activeAgentOperationAllowlistClassesV1,
   isAgentOperationClassAllowlistedV1,
   type AgentOperationAllowlistScopeV1,
   type AgentOperationAllowlistStateV1,
-} from "./agentOperationAllowlist";
+} from './agentOperationAllowlist';
 
-export const AGENT_TRUST_POLICY_VERSION = "agent-trust-policy-v1" as const;
+export const AGENT_TRUST_POLICY_VERSION = 'agent-trust-policy-v1' as const;
 
 export type AgentTrustModeV1 =
-  | "review-every-change"
-  | "review-at-milestones"
-  | "review-destructive-only";
+  | 'review-every-change'
+  | 'review-at-milestones'
+  | 'review-destructive-only';
 
 export interface AgentTrustSessionPolicyV1 {
   readonly version: typeof AGENT_TRUST_POLICY_VERSION;
   readonly mode: AgentTrustModeV1;
-  readonly profileId: "interactive-s" | "procedure-m";
+  readonly profileId: 'interactive-s' | 'procedure-m';
   readonly label: string;
   readonly description: string;
 }
@@ -42,7 +42,7 @@ export interface AgentTrustMilestoneEvidenceV1 {
 
 export type AgentTrustPolicyAvailabilityV1 =
   | Readonly<{ readonly available: true; readonly policy: AgentTrustSessionPolicyV1 }>
-  | Readonly<{ readonly available: false; readonly code: "milestone-schedule-required" | "destructive-tier-unavailable"; readonly reason: string }>;
+  | Readonly<{ readonly available: false; readonly code: 'milestone-schedule-required' | 'destructive-tier-unavailable'; readonly reason: string }>;
 
 export interface AgentTrustPolicyChangeV1 {
   readonly previous: AgentTrustModeV1;
@@ -66,18 +66,18 @@ const INVALIDATES = Object.freeze({
 
 const INTERACTIVE_S = Object.freeze({
   version: AGENT_TRUST_POLICY_VERSION,
-  mode: "review-every-change" as const,
-  profileId: "interactive-s" as const,
-  label: "Review Every Change",
-  description: "Review each proposed mutation before the run continues.",
+  mode: 'review-every-change' as const,
+  profileId: 'interactive-s' as const,
+  label: 'Review Every Change',
+  description: 'Review each proposed mutation before the run continues.',
 });
 
 const PROCEDURE_M = Object.freeze({
   version: AGENT_TRUST_POLICY_VERSION,
-  mode: "review-at-milestones" as const,
-  profileId: "procedure-m" as const,
-  label: "Review At Milestones",
-  description: "Use an exact locally compiled Procedure M schedule, with at most four checked-local mutations between reviews.",
+  mode: 'review-at-milestones' as const,
+  profileId: 'procedure-m' as const,
+  label: 'Review At Milestones',
+  description: 'Use an exact locally compiled Procedure M schedule, with at most four checked-local mutations between reviews.',
 });
 
 /**
@@ -87,10 +87,10 @@ const PROCEDURE_M = Object.freeze({
  */
 const INTERACTIVE_S_ALLOWLIST_MILESTONES = Object.freeze({
   version: AGENT_TRUST_POLICY_VERSION,
-  mode: "review-at-milestones" as const,
-  profileId: "interactive-s" as const,
-  label: "Review At Milestones",
-  description: "Defer review of session-allowlisted non-destructive classes to the next milestone (segment end or budget exhaustion). Every other proposal is still reviewed immediately.",
+  mode: 'review-at-milestones' as const,
+  profileId: 'interactive-s' as const,
+  label: 'Review At Milestones',
+  description: 'Defer review of session-allowlisted non-destructive classes to the next milestone (segment end or budget exhaustion). Every other proposal is still reviewed immediately.',
 });
 
 /**
@@ -101,12 +101,12 @@ const INTERACTIVE_S_ALLOWLIST_MILESTONES = Object.freeze({
  * model. Do not make this reachable.
  */
 const DESTRUCTIVE_ONLY_REASON =
-  "This project does not grant a destructive-only automation tier. Destructive changes still require exact local review.";
+  'This project does not grant a destructive-only automation tier. Destructive changes still require exact local review.';
 const MILESTONE_REQUIRED_REASON =
-  "Review at milestones needs an exact locally compiled Procedure M schedule or at least one active session allowlist grant.";
+  'Review at milestones needs an exact locally compiled Procedure M schedule or at least one active session allowlist grant.';
 
 function unavailable(
-  code: Extract<AgentTrustPolicyAvailabilityV1, { readonly available: false }> ["code"],
+  code: Extract<AgentTrustPolicyAvailabilityV1, { readonly available: false }> ['code'],
   reason: string,
 ): AgentTrustPolicyAvailabilityV1 {
   return Object.freeze({ available: false as const, code, reason });
@@ -125,17 +125,17 @@ export async function procedureMilestoneEligibilityV1(
   evidence: AgentTrustMilestoneEvidenceV1 | undefined,
 ): Promise<boolean> {
   if (!evidence) return false;
-  const outer = readExactDataRecord(evidence, ["audit", "reviewPlan"]);
+  const outer = readExactDataRecord(evidence, ['audit', 'reviewPlan']);
   if (!outer) return false;
   const audit = readExactDataRecord(outer.audit, [
-    "sourceDigest",
-    "executionDigest",
-    "worstCaseMutations",
-    "worstCaseReviews",
-    "reviewPolicy",
-    "execution",
-    "providerContacted",
-    "durability",
+    'sourceDigest',
+    'executionDigest',
+    'worstCaseMutations',
+    'worstCaseReviews',
+    'reviewPolicy',
+    'execution',
+    'providerContacted',
+    'durability',
   ]);
   const plan = parseAgentProcedureReviewPlanV3(outer.reviewPlan);
   const worstCaseMutations = audit?.worstCaseMutations;
@@ -146,21 +146,21 @@ export async function procedureMilestoneEligibilityV1(
     !(await verifyAgentProcedureReviewPlanV3(plan)) ||
     audit.sourceDigest !== plan.sourceDigest ||
     audit.executionDigest !== plan.executionDigest ||
-    audit.reviewPolicy !== "human-approved-checked-local-milestones" ||
-    audit.execution !== "local-only" ||
+    audit.reviewPolicy !== 'human-approved-checked-local-milestones' ||
+    audit.execution !== 'local-only' ||
     audit.providerContacted !== false ||
-    audit.durability !== "in-tab-only" ||
-    plan.profileId !== "procedure-m" ||
-    plan.reviewPolicy !== "human-approved-checked-local-milestones" ||
+    audit.durability !== 'in-tab-only' ||
+    plan.profileId !== 'procedure-m' ||
+    plan.reviewPolicy !== 'human-approved-checked-local-milestones' ||
     plan.maxUncheckedMutations < 1 ||
     plan.maxUncheckedMutations > 4 ||
     plan.checkedLocalInvariantKinds.length === 0 ||
     plan.milestones.length === 0 ||
-    typeof worstCaseMutations !== "number" ||
+    typeof worstCaseMutations !== 'number' ||
     !Number.isSafeInteger(worstCaseMutations) ||
     worstCaseMutations < 1 ||
     worstCaseMutations > 16 ||
-    typeof worstCaseReviews !== "number" ||
+    typeof worstCaseReviews !== 'number' ||
     !Number.isSafeInteger(worstCaseReviews) ||
     worstCaseReviews !== 1 + Math.ceil(worstCaseMutations / 4)
   ) return false;
@@ -193,16 +193,16 @@ export async function agentTrustPolicyAvailabilityV1(
   milestoneEvidence?: AgentTrustMilestoneEvidenceV1,
   allowlistEvidence?: AgentTrustAllowlistEvidenceV1,
 ): Promise<AgentTrustPolicyAvailabilityV1> {
-  if (mode === "review-every-change") return available(INTERACTIVE_S);
-  if (mode === "review-destructive-only") {
+  if (mode === 'review-every-change') return available(INTERACTIVE_S);
+  if (mode === 'review-destructive-only') {
     // See the ADR 0010 note on DESTRUCTIVE_ONLY_REASON: never make this available.
-    return unavailable("destructive-tier-unavailable", DESTRUCTIVE_ONLY_REASON);
+    return unavailable('destructive-tier-unavailable', DESTRUCTIVE_ONLY_REASON);
   }
   if (await procedureMilestoneEligibilityV1(milestoneEvidence)) return available(PROCEDURE_M);
   if (hasActiveSessionAllowlistGrantV1(allowlistEvidence)) {
     return available(INTERACTIVE_S_ALLOWLIST_MILESTONES);
   }
-  return unavailable("milestone-schedule-required", MILESTONE_REQUIRED_REASON);
+  return unavailable('milestone-schedule-required', MILESTONE_REQUIRED_REASON);
 }
 
 /**
@@ -224,7 +224,7 @@ export async function changeAgentTrustPolicyV1(
   });
 }
 
-export type AgentProposalReviewTimingV1 = "review-now" | "defer-to-milestone";
+export type AgentProposalReviewTimingV1 = 'review-now' | 'defer-to-milestone';
 
 /**
  * The single ADR 0010 review-timing decision. Pure and fail-closed: review is
@@ -241,8 +241,8 @@ export function evaluateAgentProposalReviewV1(
   dialPosition: AgentTrustModeV1,
   scope: AgentOperationAllowlistScopeV1,
 ): AgentProposalReviewTimingV1 {
-  if (dialPosition !== "review-at-milestones") return "review-now";
+  if (dialPosition !== 'review-at-milestones') return 'review-now';
   return isAgentOperationClassAllowlistedV1(allowlist, proposalClass, scope)
-    ? "defer-to-milestone"
-    : "review-now";
+    ? 'defer-to-milestone'
+    : 'review-now';
 }

@@ -115,7 +115,7 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
   const selectionRects = (() => {
     const start = Math.min(selection.anchor, selection.focus); const end = Math.max(selection.anchor, selection.focus);
     if (start === end) return [] as Array<{ left: number; top: number; height: number; width: number }>;
-    return visibleLines.flatMap((line, index) => {
+    return visibleLines.flatMap((line) => {
       const from = Math.max(start, line.start); const to = Math.min(end, line.end);
       if (from >= to) return [];
       const a = positionForOffset(layout, text, from, line.start === from ? 'downstream' : selection.anchorAffinity); const b = positionForOffset(layout, text, to, line.end === to ? 'upstream' : selection.focusAffinity);

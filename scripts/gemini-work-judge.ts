@@ -3,29 +3,29 @@
  * It never reads repository files beyond the explicitly admitted packet and
  * never turns a provider judgement into a work-test failure.
  */
-import { isAbsolute, relative, resolve } from "node:path";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import {
   disposeGeminiNodeResponder,
   geminiNodeResponder,
   resolveGeminiApiKey,
-} from "../src/lib/automation/provider/geminiNodeTransport";
+} from '../src/lib/automation/provider/geminiNodeTransport';
 import type {
   OpenAiAutomationFunctionTool,
   OpenAiResponsesRequest,
-} from "../src/lib/automation/provider/responsesProtocol";
-import { createProviderDeadline } from "./provider-deadline";
-import { GEMINI_AGENT_RUN_MODEL } from "../src/lib/automation/provider/providerDefaults";
+} from '../src/lib/automation/provider/responsesProtocol';
+import { createProviderDeadline } from './provider-deadline';
+import { GEMINI_AGENT_RUN_MODEL } from '../src/lib/automation/provider/providerDefaults';
 
 const MODEL = GEMINI_AGENT_RUN_MODEL;
 const DEADLINE_MS = 120_000;
-const TOOL_NAME = "submit_codex_work_verdict";
+const TOOL_NAME = 'submit_codex_work_verdict';
 const REQUIRED_FLAGS = new Set([
-  "--live",
-  "--allow-remote-content",
-  "--max-provider-requests=1",
+  '--live',
+  '--allow-remote-content',
+  '--max-provider-requests=1',
 ]);
-const PACKET_PREFIX = "--packet=";
+const PACKET_PREFIX = '--packet=';
 const MAX_ITEMS = 12;
 const MAX_STRING = 600;
 const MAX_PACKET_BYTES = 16_384;
@@ -40,13 +40,13 @@ export type EvidencePacket = Readonly<{
 }>;
 
 export type WorkVerdict = Readonly<{
-  verdict: "evidence-supported" | "evidence-incomplete";
+  verdict: 'evidence-supported' | 'evidence-incomplete';
   rationale: string;
   followUps: readonly string[];
 }>;
 
 export type EvaluationUnavailableStage =
-  "cli" | "packet" | "credential" | "provider" | "verdict";
+  'cli' | 'packet' | 'credential' | 'provider' | 'verdict';
 /**
  * Deliberately closed local classifications for a provider reply that did not
  * yield a usable verdict. These values are safe for tests and internal
@@ -54,11 +54,11 @@ export type EvaluationUnavailableStage =
  * credentials. They are not emitted by the CLI.
  */
 export type VerdictDiagnostic =
-  | "missing-call"
-  | "multiple-calls"
-  | "wrong-call"
-  | "malformed-arguments"
-  | "contradictory-arguments";
+  | 'missing-call'
+  | 'multiple-calls'
+  | 'wrong-call'
+  | 'malformed-arguments'
+  | 'contradictory-arguments';
 
 type Responder = ReturnType<typeof geminiNodeResponder>;
 
@@ -85,14 +85,14 @@ const productionDependencies: GeminiWorkJudgeDependencies = {
 };
 
 function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
 function safeText(value: unknown): value is string {
   if (
-    typeof value !== "string" ||
+    typeof value !== 'string' ||
     value.length === 0 ||
     value.length > MAX_STRING
   )
@@ -126,7 +126,7 @@ function stringList(value: unknown): readonly string[] | null {
 
 /** Parses a closed, text-only evidence format before any credential lookup. */
 export function parseEvidencePacket(source: string): EvidencePacket | null {
-  if (Buffer.byteLength(source, "utf8") > MAX_PACKET_BYTES) return null;
+  if (Buffer.byteLength(source, 'utf8') > MAX_PACKET_BYTES) return null;
   let value: unknown;
   try {
     value = JSON.parse(source) as unknown;
@@ -137,12 +137,12 @@ export function parseEvidencePacket(source: string): EvidencePacket | null {
   if (!packet) return null;
   const keys = Object.keys(packet).sort();
   const expected = [
-    "acceptanceCriteria",
-    "evidenceBoundaries",
-    "gates",
-    "implementationFacts",
-    "knownLimitations",
-    "objective",
+    'acceptanceCriteria',
+    'evidenceBoundaries',
+    'gates',
+    'implementationFacts',
+    'knownLimitations',
+    'objective',
   ];
   if (
     keys.length !== expected.length ||
@@ -193,12 +193,12 @@ export function admittedPacketPath(
   )
     return null;
   const packetPath = packetFlag.slice(PACKET_PREFIX.length);
-  if (!packetPath.endsWith(".json") || isAbsolute(packetPath)) return null;
+  if (!packetPath.endsWith('.json') || isAbsolute(packetPath)) return null;
   const resolved = resolve(cwd, packetPath);
   const outward = relative(cwd, resolved);
-  return outward === "" ||
-    outward === ".." ||
-    outward.startsWith(".." + "/") ||
+  return outward === '' ||
+    outward === '..' ||
+    outward.startsWith('..' + '/') ||
     isAbsolute(outward)
     ? null
     : resolved;
@@ -207,27 +207,27 @@ export function admittedPacketPath(
 function verdictTool(): OpenAiAutomationFunctionTool {
   return {
     description:
-      "Return the closed evidence verdict only. Use evidence-supported only with no follow-ups; otherwise use evidence-incomplete with one to three follow-ups.",
+      'Return the closed evidence verdict only. Use evidence-supported only with no follow-ups; otherwise use evidence-incomplete with one to three follow-ups.',
     name: TOOL_NAME,
     parameters: {
       additionalProperties: false,
       properties: {
         followUps: {
-          items: { maxLength: 300, minLength: 1, type: "string" },
+          items: { maxLength: 300, minLength: 1, type: 'string' },
           maxItems: 3,
-          type: "array",
+          type: 'array',
         },
-        rationale: { maxLength: 500, minLength: 1, type: "string" },
+        rationale: { maxLength: 500, minLength: 1, type: 'string' },
         verdict: {
-          enum: ["evidence-supported", "evidence-incomplete"],
-          type: "string",
+          enum: ['evidence-supported', 'evidence-incomplete'],
+          type: 'string',
         },
       },
-      required: ["verdict", "rationale", "followUps"],
-      type: "object",
+      required: ['verdict', 'rationale', 'followUps'],
+      type: 'object',
     },
     strict: false,
-    type: "function",
+    type: 'function',
   };
 }
 
@@ -237,19 +237,19 @@ export function createJudgeRequest(
   return {
     input: [
       {
-        content: [{ text: JSON.stringify(packet), type: "input_text" }],
-        role: "user",
+        content: [{ text: JSON.stringify(packet), type: 'input_text' }],
+        role: 'user',
       },
     ],
     instructions:
-      "Evaluate only this closed Codex engineering evidence packet. Do not infer facts beyond it. Call submit_codex_work_verdict exactly once and do not write prose or use another tool. Return exactly the three required arguments. For evidence-supported, followUps must be an empty array. For evidence-incomplete, followUps must contain one to three concrete items. Keep the rationale under five hundred characters and every follow-up under three hundred characters. A valid verdict is an evidence assessment, never a test result or work failure.",
+      'Evaluate only this closed Codex engineering evidence packet. Do not infer facts beyond it. Call submit_codex_work_verdict exactly once and do not write prose or use another tool. Return exactly the three required arguments. For evidence-supported, followUps must be an empty array. For evidence-incomplete, followUps must contain one to three concrete items. Keep the rationale under five hundred characters and every follow-up under three hundred characters. A valid verdict is an evidence assessment, never a test result or work failure.',
     // Medium thinking uses the same output budget as the reasoning route.
     // A smaller cap can terminate before the short verdict tool call exists.
     max_output_tokens: 4096,
     model: MODEL,
     parallel_tool_calls: false,
     store: false,
-    tool_choice: "required",
+    tool_choice: 'required',
     tools: [verdictTool()],
   };
 }
@@ -265,27 +265,27 @@ type VerdictEvaluation =
 function evaluateVerdict(response: unknown): VerdictEvaluation {
   const root = record(response);
   if (!root || !Array.isArray(root.output) || root.output.length === 0)
-    return { verdict: null, diagnostic: "missing-call" };
+    return { verdict: null, diagnostic: 'missing-call' };
   if (root.output.length !== 1)
-    return { verdict: null, diagnostic: "multiple-calls" };
+    return { verdict: null, diagnostic: 'multiple-calls' };
   const call = record(root.output[0]);
-  if (!call || call.type !== "function_call" || call.name !== TOOL_NAME)
-    return { verdict: null, diagnostic: "wrong-call" };
-  if (typeof call.arguments !== "string")
-    return { verdict: null, diagnostic: "malformed-arguments" };
+  if (!call || call.type !== 'function_call' || call.name !== TOOL_NAME)
+    return { verdict: null, diagnostic: 'wrong-call' };
+  if (typeof call.arguments !== 'string')
+    return { verdict: null, diagnostic: 'malformed-arguments' };
   let args: unknown;
   try {
     args = JSON.parse(call.arguments) as unknown;
   } catch {
-    return { verdict: null, diagnostic: "malformed-arguments" };
+    return { verdict: null, diagnostic: 'malformed-arguments' };
   }
   const verdict = record(args);
   if (
     !verdict ||
     Object.keys(verdict).length !== 3 ||
-    !("verdict" in verdict) ||
-    !("rationale" in verdict) ||
-    !("followUps" in verdict) ||
+    !('verdict' in verdict) ||
+    !('rationale' in verdict) ||
+    !('followUps' in verdict) ||
     !safeText(verdict.rationale) ||
     verdict.rationale.length > 500 ||
     !Array.isArray(verdict.followUps) ||
@@ -293,17 +293,17 @@ function evaluateVerdict(response: unknown): VerdictEvaluation {
     !verdict.followUps.every(
       (followUp) => safeText(followUp) && followUp.length <= 300,
     ) ||
-    (verdict.verdict !== "evidence-supported" &&
-      verdict.verdict !== "evidence-incomplete")
+    (verdict.verdict !== 'evidence-supported' &&
+      verdict.verdict !== 'evidence-incomplete')
   )
-    return { verdict: null, diagnostic: "malformed-arguments" };
+    return { verdict: null, diagnostic: 'malformed-arguments' };
   if (
-    (verdict.verdict === "evidence-supported" &&
+    (verdict.verdict === 'evidence-supported' &&
       verdict.followUps.length !== 0) ||
-    (verdict.verdict === "evidence-incomplete" &&
+    (verdict.verdict === 'evidence-incomplete' &&
       verdict.followUps.length === 0)
   )
-    return { verdict: null, diagnostic: "contradictory-arguments" };
+    return { verdict: null, diagnostic: 'contradictory-arguments' };
   return {
     verdict: {
       verdict: verdict.verdict,
@@ -333,7 +333,7 @@ function unavailable(
   // This is deliberately the complete public diagnostic surface. In
   // particular, it never reflects provider status, response text, bodies,
   // request IDs, exception messages, or local paths.
-  write(JSON.stringify({ stage, status: "evaluation-unavailable" }));
+  write(JSON.stringify({ stage, status: 'evaluation-unavailable' }));
   return 1;
 }
 
@@ -344,54 +344,54 @@ export async function main(
   dependencies: GeminiWorkJudgeDependencies = productionDependencies,
 ): Promise<number> {
   const path = admittedPacketPath(args, dependencies.cwd());
-  if (!path) return unavailable(write, "cli");
+  if (!path) return unavailable(write, 'cli');
   let packet: EvidencePacket | null;
   try {
     const actualPath = await dependencies.realpath(path);
     const outward = relative(dependencies.cwd(), actualPath);
     if (
-      outward === "" ||
-      outward === ".." ||
-      outward.startsWith(".." + "/") ||
+      outward === '' ||
+      outward === '..' ||
+      outward.startsWith('..' + '/') ||
       isAbsolute(outward)
     )
-      return unavailable(write, "packet");
+      return unavailable(write, 'packet');
     if ((await dependencies.stat(actualPath)).size > MAX_PACKET_BYTES)
-      return unavailable(write, "packet");
+      return unavailable(write, 'packet');
     packet = parseEvidencePacket(
-      await dependencies.readFile(actualPath, "utf8"),
+      await dependencies.readFile(actualPath, 'utf8'),
     );
   } catch {
-    return unavailable(write, "packet");
+    return unavailable(write, 'packet');
   }
-  if (!packet) return unavailable(write, "packet");
+  if (!packet) return unavailable(write, 'packet');
   let apiKey: string;
   try {
     apiKey = dependencies.resolveApiKey(env);
   } catch {
-    return unavailable(write, "credential");
+    return unavailable(write, 'credential');
   }
-  if (!apiKey) return unavailable(write, "credential");
+  if (!apiKey) return unavailable(write, 'credential');
   const deadline = dependencies.createDeadline({ timeoutMs: DEADLINE_MS });
   let responder: Responder | undefined;
   try {
     responder = dependencies.createResponder({
       apiKey,
       signal: deadline.signal,
-      thinkingLevel: "medium",
+      thinkingLevel: 'medium',
     });
     let response: unknown;
     try {
       response = await deadline.race(responder(createJudgeRequest(packet)));
     } catch {
-      return unavailable(write, "provider");
+      return unavailable(write, 'provider');
     }
     const verdict = parseVerdict(response);
-    if (!verdict) return unavailable(write, "verdict");
+    if (!verdict) return unavailable(write, 'verdict');
     write(JSON.stringify(verdict));
     return 0;
   } catch {
-    return unavailable(write, "provider");
+    return unavailable(write, 'provider');
   } finally {
     if (responder) dependencies.disposeResponder(responder);
     deadline.clear();

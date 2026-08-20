@@ -43,7 +43,7 @@ describe('rewriteServiceWorkerVersion', () => {
   it('leaves the rest of the file byte-identical', () => {
     const out = rewriteServiceWorkerVersion(SAMPLE, 'gimpshop-xyz');
     // Everything except the version token must survive verbatim.
-    expect(out.replace("gimpshop-xyz", 'gimpshop-dev')).toEqual(SAMPLE);
+    expect(out.replace('gimpshop-xyz', 'gimpshop-dev')).toEqual(SAMPLE);
     // Same length delta as the token length delta only — no stray edits.
     expect(out.split('\n').length).toBe(SAMPLE.split('\n').length);
   });

@@ -95,7 +95,6 @@ export function findSpotHealSource(
   // deterministic stride, then the winner is still validated pixel-for-pixel.
   const scoreStride = Math.max(1, Math.ceil(sampleRadius / 12));
   const maxCandidates = SPOT_HEAL_MAX_CANDIDATES;
-  let candidatesExamined = 0;
   const footprintIsOpaque = (candidateX: number, candidateY: number): boolean => {
     // The square includes the complete brush footprint *and* every Poisson
     // boundary sample. Literal 255 avoids semi-transparent source leakage.
@@ -134,7 +133,6 @@ export function findSpotHealSource(
     const angle = index * 2.399963229728653;
     const candidateX = targetX + Math.round(Math.cos(angle) * distance);
     const candidateY = targetY + Math.round(Math.sin(angle) * distance);
-    candidatesExamined += 1;
     const score = scoreCandidate(candidateX, candidateY);
     if (score === null) continue;
     const next = { x: candidateX, y: candidateY, score };

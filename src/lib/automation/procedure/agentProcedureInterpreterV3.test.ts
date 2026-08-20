@@ -1,70 +1,70 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
 import {
   compileAgentProcedureV3,
   parseAgentProcedureV3,
-} from "./agentProcedureV3";
+} from './agentProcedureV3';
 import {
   createInitialAgentProcedureInterpreterStateV3,
   parseAgentProcedureInterpreterStateV3,
   runAgentProcedureInterpreterV3,
   validateAgentProcedureInterpreterStateV3,
   type AgentProcedureInterpreterStateV3,
-} from "./agentProcedureInterpreterV3";
-import { digestAgentProcedureReceiptV3 } from "./agentProcedureExecutionContractV3";
+} from './agentProcedureInterpreterV3';
+import { digestAgentProcedureReceiptV3 } from './agentProcedureExecutionContractV3';
 
-const BINDING_DIGEST = "d".repeat(64);
+const BINDING_DIGEST = 'd'.repeat(64);
 
 function branchSource(visible = true): unknown {
   return {
-    version: "agent-procedure-v3",
-    title: "Inspect and set",
+    version: 'agent-procedure-v3',
+    title: 'Inspect and set',
     policy: {
-      review: "after-every-mutation",
-      assertionFailure: "stop-for-review",
+      review: 'after-every-mutation',
+      assertionFailure: 'stop-for-review',
     },
-    roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+    roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
     targetSets: [],
     body: [
       {
-        kind: "inspect",
-        id: "read",
-        title: "Read",
-        bind: "before",
-        tool: "gimpshop.inspect_image",
-        args: { scope: "document", metrics: ["contrast"] },
+        kind: 'inspect',
+        id: 'read',
+        title: 'Read',
+        bind: 'before',
+        tool: 'gimpshop.inspect_image',
+        args: { scope: 'document', metrics: ['contrast'] },
       },
       {
-        kind: "if",
-        id: "decide",
-        title: "Decide",
+        kind: 'if',
+        id: 'decide',
+        title: 'Decide',
         when: {
-          op: "gte",
+          op: 'gte',
           left: {
-            kind: "inspection-value",
-            variable: "before",
-            metric: "contrast",
-            field: "p01ToP99",
+            kind: 'inspection-value',
+            variable: 'before',
+            metric: 'contrast',
+            field: 'p01ToP99',
           },
-          right: { kind: "basis-points", value: 1 },
+          right: { kind: 'basis-points', value: 1 },
         },
         then: [
           {
-            kind: "call",
-            id: "then-set",
-            title: "Set",
-            tool: "gimpshop.set_layer_properties",
-            target: { kind: "role", role: "subject" },
+            kind: 'call',
+            id: 'then-set',
+            title: 'Set',
+            tool: 'gimpshop.set_layer_properties',
+            target: { kind: 'role', role: 'subject' },
             args: { visible },
           },
         ],
         else: [
           {
-            kind: "call",
-            id: "else-set",
-            title: "Else",
-            tool: "gimpshop.set_layer_properties",
-            target: { kind: "role", role: "subject" },
+            kind: 'call',
+            id: 'else-set',
+            title: 'Else',
+            tool: 'gimpshop.set_layer_properties',
+            target: { kind: 'role', role: 'subject' },
             args: { visible: false },
           },
         ],
@@ -75,37 +75,37 @@ function branchSource(visible = true): unknown {
 
 function postconditionSource(): unknown {
   return {
-    version: "agent-procedure-v3",
-    title: "Set and verify",
+    version: 'agent-procedure-v3',
+    title: 'Set and verify',
     policy: {
-      review: "after-every-mutation",
-      assertionFailure: "stop-for-review",
+      review: 'after-every-mutation',
+      assertionFailure: 'stop-for-review',
     },
-    roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+    roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
     targetSets: [],
     body: [
       {
-        kind: "call",
-        id: "set",
-        title: "Set",
-        tool: "gimpshop.set_layer_properties",
-        target: { kind: "role", role: "subject" },
+        kind: 'call',
+        id: 'set',
+        title: 'Set',
+        tool: 'gimpshop.set_layer_properties',
+        target: { kind: 'role', role: 'subject' },
         args: { visible: false },
         postcondition: {
-          id: "verify",
-          bind: "after",
-          inspect: { scope: "document", metrics: ["contrast"] },
+          id: 'verify',
+          bind: 'after',
+          inspect: { scope: 'document', metrics: ['contrast'] },
           assert: {
-            op: "gte",
+            op: 'gte',
             left: {
-              kind: "inspection-value",
-              variable: "after",
-              metric: "contrast",
-              field: "p01ToP99",
+              kind: 'inspection-value',
+              variable: 'after',
+              metric: 'contrast',
+              field: 'p01ToP99',
             },
-            right: { kind: "basis-points", value: 5000 },
+            right: { kind: 'basis-points', value: 5000 },
           },
-          onFailure: "stop-for-review",
+          onFailure: 'stop-for-review',
         },
       },
     ],
@@ -116,28 +116,28 @@ async function compiled(value: unknown = branchSource()) {
   const parsed = parseAgentProcedureV3(value);
   expect(parsed).not.toBeNull();
   const ir = await compileAgentProcedureV3(parsed!);
-  if (!ir) throw new Error("Procedure failed to compile.");
+  if (!ir) throw new Error('Procedure failed to compile.');
   return ir;
 }
 
 function contrast(value: number) {
   return {
-    digest: "a".repeat(64),
+    digest: 'a'.repeat(64),
     values: { contrast: { p01ToP99: value } },
   };
 }
 
-describe("V3 interpreter", () => {
-  it("keeps the legacy source policy at one mutation when no local milestone schedule is supplied", async () => {
+describe('V3 interpreter', () => {
+  it('keeps the legacy source policy at one mutation when no local milestone schedule is supplied', async () => {
     const ir = await compiled({
-      version: "agent-procedure-v3",
-      title: "Two legacy edits",
-      policy: { review: "after-every-mutation", assertionFailure: "stop-for-review" },
-      roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+      version: 'agent-procedure-v3',
+      title: 'Two legacy edits',
+      policy: { review: 'after-every-mutation', assertionFailure: 'stop-for-review' },
+      roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
       targetSets: [],
       body: [
-        { kind: "call", id: "one", title: "One", tool: "gimpshop.set_layer_properties", target: { kind: "role", role: "subject" }, args: { visible: false } },
-        { kind: "call", id: "two", title: "Two", tool: "gimpshop.set_layer_properties", target: { kind: "role", role: "subject" }, args: { visible: true } },
+        { kind: 'call', id: 'one', title: 'One', tool: 'gimpshop.set_layer_properties', target: { kind: 'role', role: 'subject' }, args: { visible: false } },
+        { kind: 'call', id: 'two', title: 'Two', tool: 'gimpshop.set_layer_properties', target: { kind: 'role', role: 'subject' }, args: { visible: true } },
       ],
     });
     let revision = 1;
@@ -154,39 +154,38 @@ describe("V3 interpreter", () => {
             committed: true,
             revisionBefore: before,
             revisionAfter: revision,
-            commandWitnessDigest: "b".repeat(64),
-            invariantObservedDigest: "c".repeat(64),
+            commandWitnessDigest: 'b'.repeat(64),
+            invariantObservedDigest: 'c'.repeat(64),
           };
         },
         persist: () => true,
       },
     );
-    expect(result.status).toBe("review-required");
+    expect(result.status).toBe('review-required');
     expect(mutations).toBe(1);
   });
 
-  it("does not allow a caller to bypass one-edit review without an activation permit", async () => {
+  it('does not allow a caller to bypass one-edit review without an activation permit', async () => {
     const ir = await compiled({
-      version: "agent-procedure-v3",
-      title: "Four local changes",
+      version: 'agent-procedure-v3',
+      title: 'Four local changes',
       policy: {
-        review: "human-approved-checked-local-milestones",
-        assertionFailure: "stop-for-review",
+        review: 'human-approved-checked-local-milestones',
+        assertionFailure: 'stop-for-review',
       },
-      roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+      roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
       targetSets: [],
       body: Array.from({ length: 5 }, (_, index) => ({
-        kind: "call",
+        kind: 'call',
         id: `opacity-${index}`,
         title: `Opacity ${index}`,
-        tool: "gimpshop.set_layer_properties",
-        target: { kind: "role", role: "subject" },
+        tool: 'gimpshop.set_layer_properties',
+        target: { kind: 'role', role: 'subject' },
         args: { opacityBps: 5000 + index },
       })),
     });
     let revision = 3;
     let mutations = 0;
-    let retained: AgentProcedureInterpreterStateV3 | null = null;
     const adapter = {
       revision: () => revision,
       inspect: async () => null,
@@ -197,25 +196,22 @@ describe("V3 interpreter", () => {
           committed: true,
           revisionBefore: before,
           revisionAfter: revision,
-          commandWitnessDigest: "b".repeat(64),
-          invariantObservedDigest: "c".repeat(64),
+          commandWitnessDigest: 'b'.repeat(64),
+          invariantObservedDigest: 'c'.repeat(64),
         };
       },
-      persist: (state: AgentProcedureInterpreterStateV3) => {
-        retained = state;
-        return true;
-      },
+      persist: () => true,
     };
     const milestone = await runAgentProcedureInterpreterV3(ir, adapter, {
       bindingDigest: BINDING_DIGEST,
     });
-    expect(milestone.status).toBe("review-required");
+    expect(milestone.status).toBe('review-required');
     expect(mutations).toBe(1);
     expect(milestone.state?.checkpoint.cursor.milestone).toBe(1);
   });
-  it("selects one structured branch, commits once, then requires review", async () => {
+  it('selects one structured branch, commits once, then requires review', async () => {
     let revision = 4;
-    let mutated = "";
+    let mutated = '';
     const result = await runAgentProcedureInterpreterV3(await compiled(), {
       revision: () => revision,
       inspect: async () => contrast(2),
@@ -227,18 +223,18 @@ describe("V3 interpreter", () => {
           committed: true,
           revisionBefore: before,
           revisionAfter: revision,
-          commandWitnessDigest: "b".repeat(64),
-          invariantObservedDigest: "c".repeat(64),
+          commandWitnessDigest: 'b'.repeat(64),
+          invariantObservedDigest: 'c'.repeat(64),
         };
       },
       persist: () => true,
     });
-    expect(result.status).toBe("review-required");
-    expect(mutated).toBe("subject");
+    expect(result.status).toBe('review-required');
+    expect(mutated).toBe('subject');
     expect(result.receipts.map((item) => item.kind)).toEqual([
-      "inspection",
-      "branch",
-      "mutation",
+      'inspection',
+      'branch',
+      'mutation',
     ]);
     expect(result.state?.checkpoint.cursor).toMatchObject({
       revision: 5,
@@ -247,7 +243,7 @@ describe("V3 interpreter", () => {
     });
   });
 
-  it("fails closed when an inspection value is unavailable", async () => {
+  it('fails closed when an inspection value is unavailable', async () => {
     const result = await runAgentProcedureInterpreterV3(await compiled(), {
       revision: () => 1,
       inspect: async () => null,
@@ -255,12 +251,12 @@ describe("V3 interpreter", () => {
       persist: () => true,
     });
     expect(result).toMatchObject({
-      status: "stopped",
-      code: "read-unavailable",
+      status: 'stopped',
+      code: 'read-unavailable',
     });
   });
 
-  it("keeps a committed edit recoverable when checkpoint persistence fails", async () => {
+  it('keeps a committed edit recoverable when checkpoint persistence fails', async () => {
     let revision = 1;
     const result = await runAgentProcedureInterpreterV3(await compiled(), {
       revision: () => revision,
@@ -272,46 +268,46 @@ describe("V3 interpreter", () => {
           committed: true,
           revisionBefore: before,
           revisionAfter: revision,
-          commandWitnessDigest: "b".repeat(64),
-          invariantObservedDigest: "c".repeat(64),
+          commandWitnessDigest: 'b'.repeat(64),
+          invariantObservedDigest: 'c'.repeat(64),
         };
       },
       persist: () => false,
     });
     expect(result).toMatchObject({
-      status: "attention-required",
-      code: "checkpoint-failed-after-mutation",
+      status: 'attention-required',
+      code: 'checkpoint-failed-after-mutation',
     });
     expect(result.state?.checkpoint.cursor.revision).toBe(2);
   });
 
-  it("resumes a foreach at its exact next role without replay", async () => {
+  it('resumes a foreach at its exact next role without replay', async () => {
     const ir = await compiled({
-      version: "agent-procedure-v3",
-      title: "Set both",
+      version: 'agent-procedure-v3',
+      title: 'Set both',
       policy: {
-        review: "after-every-mutation",
-        assertionFailure: "stop-for-review",
+        review: 'after-every-mutation',
+        assertionFailure: 'stop-for-review',
       },
       roles: [
-        { key: "first", label: "First", accepts: ["raster"] },
-        { key: "second", label: "Second", accepts: ["raster"] },
+        { key: 'first', label: 'First', accepts: ['raster'] },
+        { key: 'second', label: 'Second', accepts: ['raster'] },
       ],
-      targetSets: [{ key: "both", label: "Both", roles: ["first", "second"] }],
+      targetSets: [{ key: 'both', label: 'Both', roles: ['first', 'second'] }],
       body: [
         {
-          kind: "foreach",
-          id: "each",
-          title: "Each",
-          targetSet: "both",
-          as: "item",
+          kind: 'foreach',
+          id: 'each',
+          title: 'Each',
+          targetSet: 'both',
+          as: 'item',
           body: [
             {
-              kind: "call",
-              id: "set",
-              title: "Set",
-              tool: "gimpshop.set_layer_properties",
-              target: { kind: "loop-target", variable: "item" },
+              kind: 'call',
+              id: 'set',
+              title: 'Set',
+              tool: 'gimpshop.set_layer_properties',
+              target: { kind: 'loop-target', variable: 'item' },
               args: { visible: false },
             },
           ],
@@ -332,8 +328,8 @@ describe("V3 interpreter", () => {
           committed: true,
           revisionBefore: before,
           revisionAfter: revision,
-          commandWitnessDigest: "b".repeat(64),
-          invariantObservedDigest: "c".repeat(64),
+          commandWitnessDigest: 'b'.repeat(64),
+          invariantObservedDigest: 'c'.repeat(64),
         };
       },
       persist: (state: AgentProcedureInterpreterStateV3) => {
@@ -344,15 +340,15 @@ describe("V3 interpreter", () => {
     const first = await runAgentProcedureInterpreterV3(ir, adapter, {
       bindingDigest: BINDING_DIGEST,
     });
-    expect(first.status).toBe("review-required");
-    expect(roles).toEqual(["first"]);
+    expect(first.status).toBe('review-required');
+    expect(roles).toEqual(['first']);
     expect(first.state?.checkpoint.cursor.frames).toEqual([
-      { kind: "block", block: "root", nodeId: "root", index: 1 },
-      { kind: "foreach", nodeId: "each", iteration: 1, role: "second" },
+      { kind: 'block', block: 'root', nodeId: 'root', index: 1 },
+      { kind: 'foreach', nodeId: 'each', iteration: 1, role: 'second' },
       {
-        kind: "block",
-        block: "foreach-body",
-        nodeId: "each",
+        kind: 'block',
+        block: 'foreach-body',
+        nodeId: 'each',
         index: 0,
       },
     ]);
@@ -360,56 +356,56 @@ describe("V3 interpreter", () => {
       bindingDigest: BINDING_DIGEST,
       resume: retained,
     });
-    expect(second.status).toBe("review-required");
-    expect(roles).toEqual(["first", "second"]);
+    expect(second.status).toBe('review-required');
+    expect(roles).toEqual(['first', 'second']);
     expect(second.state?.checkpoint.cursor.frames).toEqual([
-      { kind: "block", block: "root", nodeId: "root", index: 1 },
+      { kind: 'block', block: 'root', nodeId: 'root', index: 1 },
     ]);
     const complete = await runAgentProcedureInterpreterV3(ir, adapter, {
       bindingDigest: BINDING_DIGEST,
       resume: retained,
     });
-    expect(complete.status).toBe("complete");
-    expect(roles).toEqual(["first", "second"]);
+    expect(complete.status).toBe('complete');
+    expect(roles).toEqual(['first', 'second']);
   });
 
-  it("completes the exact 16-receipt boundary without replaying twelve retained reads", async () => {
-    const roles = ["one", "two", "three", "four"];
+  it('completes the exact 16-receipt boundary without replaying twelve retained reads', async () => {
+    const roles = ['one', 'two', 'three', 'four'];
     const ir = await compiled({
-      version: "agent-procedure-v3",
-      title: "Full checkpoint boundary",
+      version: 'agent-procedure-v3',
+      title: 'Full checkpoint boundary',
       policy: {
-        review: "after-every-mutation",
-        assertionFailure: "stop-for-review",
+        review: 'after-every-mutation',
+        assertionFailure: 'stop-for-review',
       },
       roles: roles.map((key) => ({
         key,
         label: key,
-        accepts: ["raster"],
+        accepts: ['raster'],
       })),
-      targetSets: [{ key: "all", label: "All", roles }],
+      targetSets: [{ key: 'all', label: 'All', roles }],
       body: [
         ...Array.from({ length: 12 }, (_, index) => ({
-          kind: "inspect",
+          kind: 'inspect',
           id: `read-${index}`,
           title: `Read ${index}`,
           bind: `sample-${index}`,
-          tool: "gimpshop.inspect_image",
-          args: { scope: "document", metrics: ["contrast"] },
+          tool: 'gimpshop.inspect_image',
+          args: { scope: 'document', metrics: ['contrast'] },
         })),
         {
-          kind: "foreach",
-          id: "each",
-          title: "Each",
-          targetSet: "all",
-          as: "item",
+          kind: 'foreach',
+          id: 'each',
+          title: 'Each',
+          targetSet: 'all',
+          as: 'item',
           body: [
             {
-              kind: "call",
-              id: "hide",
-              title: "Hide",
-              tool: "gimpshop.set_layer_properties",
-              target: { kind: "loop-target", variable: "item" },
+              kind: 'call',
+              id: 'hide',
+              title: 'Hide',
+              tool: 'gimpshop.set_layer_properties',
+              target: { kind: 'loop-target', variable: 'item' },
               args: { visible: false },
             },
           ],
@@ -430,8 +426,8 @@ describe("V3 interpreter", () => {
           committed: true as const,
           revisionBefore: before,
           revisionAfter: revision,
-          commandWitnessDigest: "b".repeat(64),
-          invariantObservedDigest: "c".repeat(64),
+          commandWitnessDigest: 'b'.repeat(64),
+          invariantObservedDigest: 'c'.repeat(64),
         };
       },
       persist: (state: AgentProcedureInterpreterStateV3) => {
@@ -444,7 +440,7 @@ describe("V3 interpreter", () => {
         bindingDigest: BINDING_DIGEST,
         ...(retained ? { resume: retained } : {}),
       });
-      expect(next.status).toBe("review-required");
+      expect(next.status).toBe('review-required');
     }
     expect(mutated).toEqual(roles);
     expect(retained?.checkpoint.receipts).toHaveLength(16);
@@ -454,11 +450,11 @@ describe("V3 interpreter", () => {
         bindingDigest: BINDING_DIGEST,
         resume: retained,
       }),
-    ).resolves.toMatchObject({ status: "complete" });
+    ).resolves.toMatchObject({ status: 'complete' });
     expect(mutated).toEqual(roles);
   });
 
-  it("rejects a tampered cursor or retained inspection environment", async () => {
+  it('rejects a tampered cursor or retained inspection environment', async () => {
     let revision = 2;
     let mutations = 0;
     const ir = await compiled();
@@ -475,8 +471,8 @@ describe("V3 interpreter", () => {
             committed: true,
             revisionBefore: before,
             revisionAfter: revision,
-            commandWitnessDigest: "b".repeat(64),
-            invariantObservedDigest: "c".repeat(64),
+            commandWitnessDigest: 'b'.repeat(64),
+            invariantObservedDigest: 'c'.repeat(64),
           };
         },
         persist: () => true,
@@ -510,13 +506,13 @@ describe("V3 interpreter", () => {
       { bindingDigest: BINDING_DIGEST, resume: tampered },
     );
     expect(rejected).toMatchObject({
-      status: "stopped",
-      code: "checkpoint-invalid",
+      status: 'stopped',
+      code: 'checkpoint-invalid',
     });
     expect(mutations).toBe(1);
   });
 
-  it("rejects a rehashed fabricated checkpoint without its private in-tab identity", async () => {
+  it('rejects a rehashed fabricated checkpoint without its private in-tab identity', async () => {
     let revision = 6;
     const ir = await compiled();
     const first = await runAgentProcedureInterpreterV3(
@@ -531,8 +527,8 @@ describe("V3 interpreter", () => {
             committed: true,
             revisionBefore: before,
             revisionAfter: revision,
-            commandWitnessDigest: "b".repeat(64),
-            invariantObservedDigest: "c".repeat(64),
+            commandWitnessDigest: 'b'.repeat(64),
+            invariantObservedDigest: 'c'.repeat(64),
           };
         },
         persist: () => true,
@@ -552,7 +548,7 @@ describe("V3 interpreter", () => {
     };
     const mutation =
       forged.checkpoint.receipts[forged.checkpoint.receipts.length - 1]!;
-    mutation.commandWitnessDigest = "e".repeat(64);
+    mutation.commandWitnessDigest = 'e'.repeat(64);
     const { resultDigest: _discarded, ...receiptInput } = mutation;
     mutation.resultDigest = await digestAgentProcedureReceiptV3(
       receiptInput as Parameters<typeof digestAgentProcedureReceiptV3>[0],
@@ -570,32 +566,32 @@ describe("V3 interpreter", () => {
           revision: () => revision,
           inspect: async () => null,
           mutate: async () => {
-            throw new Error("A fabricated cursor must not reach mutation.");
+            throw new Error('A fabricated cursor must not reach mutation.');
           },
           persist: () => true,
         },
         { bindingDigest: BINDING_DIGEST, resume: forged },
       ),
     ).resolves.toMatchObject({
-      status: "stopped",
-      code: "checkpoint-invalid",
+      status: 'stopped',
+      code: 'checkpoint-invalid',
     });
   });
 
-  it("detaches hostile parser records and never leaks a Proxy exception", async () => {
+  it('detaches hostile parser records and never leaks a Proxy exception', async () => {
     const hostile = new Proxy(
       {},
       {
         getPrototypeOf: () => Object.prototype,
-        ownKeys: () => ["checkpoint", "environment"],
+        ownKeys: () => ['checkpoint', 'environment'],
         getOwnPropertyDescriptor: (_target, key) => ({
           configurable: true,
           enumerable: true,
           writable: false,
-          value: key === "checkpoint" ? null : [],
+          value: key === 'checkpoint' ? null : [],
         }),
         get: () => {
-          throw new Error("attacker getter");
+          throw new Error('attacker getter');
         },
       },
     );
@@ -613,8 +609,8 @@ describe("V3 interpreter", () => {
         { bindingDigest: BINDING_DIGEST, resume: hostile },
       ),
     ).resolves.toMatchObject({
-      status: "stopped",
-      code: "checkpoint-invalid",
+      status: 'stopped',
+      code: 'checkpoint-invalid',
     });
 
     const ir = await compiled();
@@ -625,27 +621,27 @@ describe("V3 interpreter", () => {
     );
     expect(initial).not.toBeNull();
     const entries = Array.from({ length: 17 }, (_, index) => ({
-      kind: "inspection",
+      kind: 'inspection',
       nodeId: `read-${index}`,
       bind: `sample-${index}`,
-      inspectionDigest: "a".repeat(64),
+      inspectionDigest: 'a'.repeat(64),
       values: { contrast: { p01ToP99: index } },
-      receiptDigest: index.toString(16).padStart(64, "0"),
+      receiptDigest: index.toString(16).padStart(64, '0'),
     }));
     let lengthReads = 0;
     const changingLength = new Proxy([], {
       get: (target, key, receiver) =>
-        key === "length"
+        key === 'length'
           ? lengthReads++ === 0
             ? 0
             : entries.length
           : Reflect.get(target, key, receiver),
       ownKeys: () => [
         ...entries.map((_entry, index) => String(index)),
-        "length",
+        'length',
       ],
       getOwnPropertyDescriptor: (target, key) =>
-        key === "length"
+        key === 'length'
           ? Reflect.getOwnPropertyDescriptor(target, key)
           : {
               configurable: true,
@@ -662,12 +658,12 @@ describe("V3 interpreter", () => {
     ).toBeNull();
 
     const wrongKeys = new Proxy(new Array(1), {
-      ownKeys: () => ["extra", "length"],
+      ownKeys: () => ['extra', 'length'],
       getOwnPropertyDescriptor: (target, key) => {
-        if (key === "length") {
+        if (key === 'length') {
           return Reflect.getOwnPropertyDescriptor(target, key);
         }
-        if (key === "0" || key === "extra") {
+        if (key === '0' || key === 'extra') {
           return {
             configurable: true,
             enumerable: true,
@@ -686,23 +682,23 @@ describe("V3 interpreter", () => {
     ).toBeNull();
   });
 
-  it("checks cancellation and revision drift before terminal completion", async () => {
+  it('checks cancellation and revision drift before terminal completion', async () => {
     const ir = await compiled({
-      version: "agent-procedure-v3",
-      title: "One mutation",
+      version: 'agent-procedure-v3',
+      title: 'One mutation',
       policy: {
-        review: "after-every-mutation",
-        assertionFailure: "stop-for-review",
+        review: 'after-every-mutation',
+        assertionFailure: 'stop-for-review',
       },
-      roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+      roles: [{ key: 'subject', label: 'Subject', accepts: ['raster'] }],
       targetSets: [],
       body: [
         {
-          kind: "call",
-          id: "set",
-          title: "Set",
-          tool: "gimpshop.set_layer_properties",
-          target: { kind: "role", role: "subject" },
+          kind: 'call',
+          id: 'set',
+          title: 'Set',
+          tool: 'gimpshop.set_layer_properties',
+          target: { kind: 'role', role: 'subject' },
           args: { visible: false },
         },
       ],
@@ -720,8 +716,8 @@ describe("V3 interpreter", () => {
             committed: true,
             revisionBefore: before,
             revisionAfter: revision,
-            commandWitnessDigest: "b".repeat(64),
-            invariantObservedDigest: "c".repeat(64),
+            commandWitnessDigest: 'b'.repeat(64),
+            invariantObservedDigest: 'c'.repeat(64),
           };
         },
         persist: () => true,
@@ -745,7 +741,7 @@ describe("V3 interpreter", () => {
           signal: controller.signal,
         },
       ),
-    ).resolves.toMatchObject({ status: "stopped", code: "cancelled" });
+    ).resolves.toMatchObject({ status: 'stopped', code: 'cancelled' });
 
     let revisionReads = 0;
     await expect(
@@ -760,12 +756,12 @@ describe("V3 interpreter", () => {
         { bindingDigest: BINDING_DIGEST, resume: first.state },
       ),
     ).resolves.toMatchObject({
-      status: "stopped",
-      code: "revision-changed",
+      status: 'stopped',
+      code: 'revision-changed',
     });
   });
 
-  it("persists an authenticated failed postcondition before review", async () => {
+  it('persists an authenticated failed postcondition before review', async () => {
     const ir = await compiled(postconditionSource());
     let revision = 11;
     let persisted: AgentProcedureInterpreterStateV3 | null = null;
@@ -781,8 +777,8 @@ describe("V3 interpreter", () => {
             committed: true,
             revisionBefore: before,
             revisionAfter: revision,
-            commandWitnessDigest: "b".repeat(64),
-            invariantObservedDigest: "c".repeat(64),
+            commandWitnessDigest: 'b'.repeat(64),
+            invariantObservedDigest: 'c'.repeat(64),
           };
         },
         persist: (state) => {
@@ -793,17 +789,17 @@ describe("V3 interpreter", () => {
       { bindingDigest: BINDING_DIGEST },
     );
     expect(result).toMatchObject({
-      status: "review-required",
-      code: "postcondition-failed",
+      status: 'review-required',
+      code: 'postcondition-failed',
     });
     expect(persisted).toBe(result.state);
     expect(result.state?.checkpoint.receipts.map((item) => item.kind)).toEqual([
-      "mutation",
-      "assertion",
+      'mutation',
+      'assertion',
     ]);
     expect(result.state?.checkpoint.receipts[1]).toMatchObject({
-      kind: "assertion",
-      outcome: "failed",
+      kind: 'assertion',
+      outcome: 'failed',
     });
     expect(
       await validateAgentProcedureInterpreterStateV3(ir, result.state, {
@@ -813,7 +809,7 @@ describe("V3 interpreter", () => {
     ).toBe(true);
   });
 
-  it("settles and checkpoints a proven commit when Stop arrives after publication", async () => {
+  it('settles and checkpoints a proven commit when Stop arrives after publication', async () => {
     const controller = new AbortController();
     let revision = 20;
     let persisted = 0;
@@ -831,8 +827,8 @@ describe("V3 interpreter", () => {
             committed: true,
             revisionBefore: before,
             revisionAfter: revision,
-            commandWitnessDigest: "b".repeat(64),
-            invariantObservedDigest: "c".repeat(64),
+            commandWitnessDigest: 'b'.repeat(64),
+            invariantObservedDigest: 'c'.repeat(64),
           };
         },
         persist: () => {
@@ -842,12 +838,12 @@ describe("V3 interpreter", () => {
       },
       { bindingDigest: BINDING_DIGEST, signal: controller.signal },
     );
-    expect(result.status).toBe("review-required");
+    expect(result.status).toBe('review-required');
     expect(result.state?.checkpoint.cursor.revision).toBe(21);
     expect(persisted).toBe(1);
   });
 
-  it("retains mutation state but blocks resume when a postcondition is unavailable", async () => {
+  it('retains mutation state but blocks resume when a postcondition is unavailable', async () => {
     const ir = await compiled(postconditionSource());
     let revision = 30;
     let persisted: AgentProcedureInterpreterStateV3 | null = null;
@@ -863,8 +859,8 @@ describe("V3 interpreter", () => {
             committed: true,
             revisionBefore: before,
             revisionAfter: revision,
-            commandWitnessDigest: "b".repeat(64),
-            invariantObservedDigest: "c".repeat(64),
+            commandWitnessDigest: 'b'.repeat(64),
+            invariantObservedDigest: 'c'.repeat(64),
           };
         },
         persist: (state) => {
@@ -875,8 +871,8 @@ describe("V3 interpreter", () => {
       { bindingDigest: BINDING_DIGEST },
     );
     expect(result).toMatchObject({
-      status: "attention-required",
-      code: "postcondition-unavailable",
+      status: 'attention-required',
+      code: 'postcondition-unavailable',
     });
     expect(persisted).toBe(result.state);
     expect(

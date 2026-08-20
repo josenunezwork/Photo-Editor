@@ -15,8 +15,8 @@ describe('reviewed spatial commit atomicity', () => {
     useEditorStore.setState({ resourceBridge: null });
   });
 
-  it.each(['Content-aware fill', 'Opaque cover', 'Regional Blur'])
-    ('keeps the published commit coherent when a synchronous subscriber rejects %s', (label) => {
+  it.each(['Content-aware fill', 'Opaque cover', 'Regional Blur'])(
+    'keeps the published commit coherent when a synchronous subscriber rejects %s', (label) => {
       const source = createBlankDocument(1, 1, 'Spatial source');
       useEditorStore.getState().setDocument(source);
       const revisionBefore = source.revision;

@@ -9,11 +9,11 @@
  * every consumer.
  */
 
-import type { AgentOutcomeMetricV1 } from "@/lib/automation/agent/agentOutcomeAssertion";
+import type { AgentOutcomeMetricV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 
 /** Machine code → display text: `gimpshop.` prefix and `_`/`-` separators dropped. */
 export function humanizeAgentCode(value: string): string {
-  return value.replace(/^gimpshop\./, "").replace(/[_-]/g, " ");
+  return value.replace(/^gimpshop\./, '').replace(/[_-]/g, ' ');
 }
 
 /**
@@ -26,30 +26,30 @@ export function humanizeAgentCode(value: string): string {
  * a display name is a type error rather than a machine id leaking into copy.
  */
 const AGENT_OUTCOME_METRIC_DISPLAY = {
-  "luminance-p01": "darkest-tone brightness",
-  "luminance-p50": "median brightness",
-  "luminance-p99": "brightest-tone brightness",
-  "channel-mean-red": "average red level",
-  "channel-mean-green": "average green level",
-  "channel-mean-blue": "average blue level",
-  "clipping-shadows": "clipped shadows",
-  "clipping-highlights": "clipped highlights",
-  "contrast-p01-to-p99": "overall contrast",
-  "noise-local-residual": "noise level",
-  "edge-sharpness-adjacent-rgb-delta": "edge sharpness",
-  "alpha-mean-opacity": "average opacity",
-  "alpha-nontransparent-coverage": "non-transparent area",
-  "diff-changed-pixel-coverage": "changed area",
-  "diff-mean-absolute-rgba-delta": "average pixel change",
-  "diff-max-absolute-rgba-delta": "largest pixel change",
+  'luminance-p01': 'darkest-tone brightness',
+  'luminance-p50': 'median brightness',
+  'luminance-p99': 'brightest-tone brightness',
+  'channel-mean-red': 'average red level',
+  'channel-mean-green': 'average green level',
+  'channel-mean-blue': 'average blue level',
+  'clipping-shadows': 'clipped shadows',
+  'clipping-highlights': 'clipped highlights',
+  'contrast-p01-to-p99': 'overall contrast',
+  'noise-local-residual': 'noise level',
+  'edge-sharpness-adjacent-rgb-delta': 'edge sharpness',
+  'alpha-mean-opacity': 'average opacity',
+  'alpha-nontransparent-coverage': 'non-transparent area',
+  'diff-changed-pixel-coverage': 'changed area',
+  'diff-mean-absolute-rgba-delta': 'average pixel change',
+  'diff-max-absolute-rgba-delta': 'largest pixel change',
   // Deliberate change (ADR 0031): display names for the widened outcome
   // vocabulary — zone means, gray-world white balance, perceptual delta.
-  "zone-mean-shadows": "shadow-zone brightness",
-  "zone-mean-midtones": "midtone-zone brightness",
-  "zone-mean-highlights": "highlight-zone brightness",
-  "white-balance-red-green": "red–green balance",
-  "white-balance-blue-green": "blue–green balance",
-  "diff-mean-delta-e": "average color difference",
+  'zone-mean-shadows': 'shadow-zone brightness',
+  'zone-mean-midtones': 'midtone-zone brightness',
+  'zone-mean-highlights': 'highlight-zone brightness',
+  'white-balance-red-green': 'red–green balance',
+  'white-balance-blue-green': 'blue–green balance',
+  'diff-mean-delta-e': 'average color difference',
 } as const satisfies Record<AgentOutcomeMetricV1, string>;
 
 /** Outcome metric id → display name; unknown strings fall back to `humanizeAgentCode`. */
@@ -88,21 +88,21 @@ export function agentShortfallSummary(shortfallBp: number): string {
  * value change; review summaries and caption deltas omit them.
  */
 export const PROPOSAL_TARGETING_KEYS: ReadonlySet<string> = new Set([
-  "layer",
-  "target",
-  "action",
-  "operation",
-  "op",
+  'layer',
+  'target',
+  'action',
+  'operation',
+  'op',
 ]);
 
 /** Parameter keys whose numeric values are pixel measurements. */
 const PIXEL_VALUE_KEYS: ReadonlySet<string> = new Set([
-  "radius",
-  "width",
-  "height",
-  "fontSize",
-  "x",
-  "y",
+  'radius',
+  'width',
+  'height',
+  'fontSize',
+  'x',
+  'y',
 ]);
 
 /** Validated scalar parameter values only — no objects, no model prose. */
@@ -110,7 +110,7 @@ export type AgentProposalScalar = string | number | boolean | null;
 
 /** Parameter label rule (`opacityBps` → Opacity; everything else humanized). */
 export function agentProposalParameterLabel(parameter: string): string {
-  return parameter === "opacityBps" ? "Opacity" : humanizeAgentCode(parameter);
+  return parameter === 'opacityBps' ? 'Opacity' : humanizeAgentCode(parameter);
 }
 
 /**
@@ -122,16 +122,16 @@ export function agentProposalScalarValue(
   parameter: string,
   value: AgentProposalScalar,
 ): string {
-  if (value === null) return "none";
-  if (parameter === "opacityBps" && typeof value === "number")
+  if (value === null) return 'none';
+  if (parameter === 'opacityBps' && typeof value === 'number')
     return `${value / 100}%`;
-  if (parameter === "milliDegrees" && typeof value === "number")
+  if (parameter === 'milliDegrees' && typeof value === 'number')
     return `${value / 1000}°`;
-  if (PIXEL_VALUE_KEYS.has(parameter) && typeof value === "number")
+  if (PIXEL_VALUE_KEYS.has(parameter) && typeof value === 'number')
     return `${value} px`;
-  if (parameter === "lineHeight" && typeof value === "number")
+  if (parameter === 'lineHeight' && typeof value === 'number')
     return `${value}×`;
-  if (parameter === "content" && typeof value === "string") return `“${value}”`;
-  if (typeof value === "string") return value;
+  if (parameter === 'content' && typeof value === 'string') return `“${value}”`;
+  if (typeof value === 'string') return value;
   return String(value);
 }

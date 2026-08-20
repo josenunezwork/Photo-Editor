@@ -3533,7 +3533,7 @@ export function CanvasView() {
             void clearRecoverySession(tab.id);
           }
         }
-      } catch (error) {
+      } catch (_error) {
         /* best-effort per tab; one failure must not block the other dirty tabs */
       }
     }

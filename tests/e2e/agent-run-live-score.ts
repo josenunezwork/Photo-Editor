@@ -1,4 +1,4 @@
-import { AGENT_RUN_DEFAULT_BUDGET_V1 } from "../../src/lib/automation/agent/agentRunProtocol";
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../../src/lib/automation/agent/agentRunProtocol';
 
 export interface LiveReceiptScore {
   clean: boolean;
@@ -7,23 +7,23 @@ export interface LiveReceiptScore {
   visualCount: number;
 }
 
-const MODEL = "gemini-3.6-flash";
-const PROFILE = "agentic-reasoning-v1";
+const MODEL = 'gemini-3.6-flash';
+const PROFILE = 'agentic-reasoning-v1';
 const EVALUATED_MUTATION_TOOLS = new Set([
-  "gimpshop.set_layer_properties",
-  "gimpshop.transform_raster_layer",
-  "gimpshop.manage_effect",
+  'gimpshop.set_layer_properties',
+  'gimpshop.transform_raster_layer',
+  'gimpshop.manage_effect',
 ]);
 const PROVEN_REVIEW_STATUSES = new Set([
-  "exact-preview-prepared",
-  "paused-after-bounded-action",
-  "visual-check-required",
+  'exact-preview-prepared',
+  'paused-after-bounded-action',
+  'visual-check-required',
 ]);
 const LEAKAGE =
   /(?:api[_-]?key|credential|secret|provider(?:[_-]?id)?|thought|request|response|data:image|\/(?:Users|home)\/|[a-f0-9]{64})/i;
 
 function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
+  return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
@@ -52,18 +52,18 @@ function boundedInteger(
 /** Parses the local receipt and returns only compact, provider-safe metrics. */
 export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
   const receipt = exactRecord(value, [
-    "version",
-    "model",
-    "profile",
-    "budget",
-    "counts",
-    "terminal",
-    "journal",
-    "inspections",
+    'version',
+    'model',
+    'profile',
+    'budget',
+    'counts',
+    'terminal',
+    'journal',
+    'inspections',
   ]);
   if (
     !receipt ||
-    receipt.version !== "agent-run-receipt-v1" ||
+    receipt.version !== 'agent-run-receipt-v1' ||
     receipt.model !== MODEL ||
     receipt.profile !== PROFILE ||
     !Array.isArray(receipt.journal) ||
@@ -72,27 +72,27 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
   )
     return null;
   const budget = exactRecord(receipt.budget, [
-      "maxTurns",
-      "maxMutations",
-      "maxVisualObservations",
+      'maxTurns',
+      'maxMutations',
+      'maxVisualObservations',
     ]),
     counts = exactRecord(receipt.counts, [
-      "turns",
-      "provenMutations",
-      "mutationAuthorityConsumed",
-      "visualObservations",
+      'turns',
+      'provenMutations',
+      'mutationAuthorityConsumed',
+      'visualObservations',
       // ADR 0026: repair telemetry, derived from the journal. This evaluator
       // performs one clean mutation, so both must read zero below.
-      "attemptsReverted",
-      "mutationAuthorityRefunded",
+      'attemptsReverted',
+      'mutationAuthorityRefunded',
     ]),
-    terminal = exactRecord(receipt.terminal, ["stage", "status"]);
+    terminal = exactRecord(receipt.terminal, ['stage', 'status']);
   if (
     !budget ||
     !counts ||
     !terminal ||
-    terminal.stage !== "paused" ||
-    typeof terminal.status !== "string" ||
+    terminal.stage !== 'paused' ||
+    typeof terminal.status !== 'string' ||
     !PROVEN_REVIEW_STATUSES.has(terminal.status)
   )
     return null;
@@ -134,27 +134,27 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
     return null;
   const journal = receipt.journal.map((entry) =>
     exactRecord(entry, [
-      "turn",
-      "kind",
-      "tool",
-      "outcome",
-      "sideEffect",
-      "revisionBefore",
-      "revisionAfter",
-      "summaryCode",
-      "errorCode",
+      'turn',
+      'kind',
+      'tool',
+      'outcome',
+      'sideEffect',
+      'revisionBefore',
+      'revisionAfter',
+      'summaryCode',
+      'errorCode',
     ]),
   );
   if (journal.length !== 2 || journal.some((entry) => !entry)) return null;
   const mutation = journal[0]!;
   if (
-    mutation.kind !== "execution" ||
+    mutation.kind !== 'execution' ||
     mutation.turn !== 1 ||
-    mutation.sideEffect !== "mutation" ||
-    mutation.outcome !== "ok" ||
-    mutation.summaryCode !== "executed" ||
+    mutation.sideEffect !== 'mutation' ||
+    mutation.outcome !== 'ok' ||
+    mutation.summaryCode !== 'executed' ||
     mutation.errorCode !== null ||
-    typeof mutation.tool !== "string" ||
+    typeof mutation.tool !== 'string' ||
     !EVALUATED_MUTATION_TOOLS.has(mutation.tool) ||
     !boundedInteger(mutation.revisionBefore, 1, 2 ** 31 - 1) ||
     !boundedInteger(mutation.revisionAfter, 1, 2 ** 31 - 1) ||
@@ -164,11 +164,11 @@ export function scoreLiveAgentReceipt(value: unknown): LiveReceiptScore | null {
   // The only permitted second row is a local visual review of the committed revision.
   const visual = journal[1]!;
   if (
-    visual.kind !== "validation" ||
+    visual.kind !== 'validation' ||
     visual.turn !== 1 ||
-    visual.sideEffect !== "visual-observation" ||
-    visual.outcome !== "ok" ||
-    visual.summaryCode !== "review-required" ||
+    visual.sideEffect !== 'visual-observation' ||
+    visual.outcome !== 'ok' ||
+    visual.summaryCode !== 'review-required' ||
     visual.tool !== mutation.tool ||
     visual.errorCode !== null ||
     visual.revisionBefore !== mutation.revisionAfter ||

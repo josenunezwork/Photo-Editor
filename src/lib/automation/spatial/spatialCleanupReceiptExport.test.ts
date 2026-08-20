@@ -139,7 +139,7 @@ describe('spatial cleanup receipt export V1', () => {
     const exported = await createSpatialCleanupReceiptExportV1(operation, approval, execution, 'Cleanup');
     const text = exported.text;
     for (const forbidden of ['runtimeDocumentId', 'runtimeLayerId', 'fileHandle', 'path', 'prompt', 'goal', 'provider', 'credential', 'reasoning', 'maskBytes', 'sourcePixels']) {
-      expect(text).not.toContain(`\"${forbidden}\"`);
+      expect(text).not.toContain(`"${forbidden}"`);
     }
     expect(JSON.parse(text).disclosures).toMatchObject({ sourcePixelsIncluded: false, maskBytesIncluded: false, localPathsIncluded: false, promptsIncluded: false, providerOutputIncluded: false, credentialsIncluded: false, hiddenReasoningIncluded: false });
   });

@@ -5,10 +5,10 @@ import {
   type AutomationJobArtifact,
   type AutomationJobRecord,
   type AutomationJobStatus,
-} from "@/lib/automation/project/jobs/index";
-import { decodeProjectBatchPlan } from "@/lib/automation/project/jobs/projectBatchPlan";
-import { validateProjectMissionScopeV1 } from "@/lib/automation/project/projectMissionScope";
-import type { LibraryProject } from "@/lib/library/types";
+} from '@/lib/automation/project/jobs/index';
+import { decodeProjectBatchPlan } from '@/lib/automation/project/jobs/projectBatchPlan';
+import { validateProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import type { LibraryProject } from '@/lib/library/types';
 
 export interface AutomationJobProgress {
   completed: number;
@@ -30,8 +30,8 @@ export interface AutomationJobThroughput {
 }
 
 export interface AutomationJobSection {
-  id: "attention" | "running" | "queued" | "saved" | "history";
-  label: "Needs Attention" | "Running" | "Queued" | "Saved" | "History";
+  id: 'attention' | 'running' | 'queued' | 'saved' | 'history';
+  label: 'Needs Attention' | 'Running' | 'Queued' | 'Saved' | 'History';
   jobs: AutomationJobRecord[];
 }
 
@@ -49,9 +49,9 @@ export interface InteractiveAgentRunJobPresentation {
 }
 
 export function interactiveAgentRunJobPresentation(
-  job: Pick<AutomationJobRecord, "plan" | "status">,
+  job: Pick<AutomationJobRecord, 'plan' | 'status'>,
 ): InteractiveAgentRunJobPresentation {
-  if (job.plan.kind !== "interactive-agent-run-v1") {
+  if (job.plan.kind !== 'interactive-agent-run-v1') {
     return Object.freeze({
       isInteractiveAgentRun: false,
       recoveryCopy: null,
@@ -59,11 +59,11 @@ export function interactiveAgentRunJobPresentation(
       showGenericRunnerControls: true,
     });
   }
-  if (job.status === "interrupted") {
+  if (job.status === 'interrupted') {
     return Object.freeze({
       isInteractiveAgentRun: true,
       recoveryCopy:
-        "Inspect the document and its history, then start a fresh Agent Run. This local recovery checkpoint will not replay automatically.",
+        'Inspect the document and its history, then start a fresh Agent Run. This local recovery checkpoint will not replay automatically.',
       canContinue: false,
       showGenericRunnerControls: false,
     });
@@ -71,8 +71,8 @@ export function interactiveAgentRunJobPresentation(
   return Object.freeze({
     isInteractiveAgentRun: true,
     recoveryCopy:
-      "Interactive Agent Run · local recovery checkpoint. Open recovery in Agent Run to recheck the current document with fresh review; no background runner can replay it.",
-    canContinue: job.status === "paused",
+      'Interactive Agent Run · local recovery checkpoint. Open recovery in Agent Run to recheck the current document with fresh review; no background runner can replay it.',
+    canContinue: job.status === 'paused',
     showGenericRunnerControls: false,
   });
 }
@@ -114,12 +114,12 @@ export interface AutomationJobOutcomeSummary {
  */
 export type AutomationJobMissionScopePresentation =
   | {
-      readonly status: "available";
+      readonly status: 'available';
       readonly targetCount: number;
       readonly representativeOrdinal: number;
       readonly ruleSummary: readonly string[];
     }
-  | { readonly status: "unavailable" };
+  | { readonly status: 'unavailable' };
 
 /**
  * Mission Scope fingerprints are deliberately retained in the durable record
@@ -129,7 +129,7 @@ export type AutomationJobMissionScopePresentation =
 export type AutomationJobTechnicalCorrelation =
   | {
       readonly hidden: true;
-      readonly message: "Internal correlation hidden for Mission provenance.";
+      readonly message: 'Internal correlation hidden for Mission provenance.';
     }
   | {
       readonly hidden: false;
@@ -138,12 +138,12 @@ export type AutomationJobTechnicalCorrelation =
     };
 
 export function automationJobTechnicalCorrelation(
-  job: Pick<AutomationJobRecord, "dedupeKey" | "plan">,
+  job: Pick<AutomationJobRecord, 'dedupeKey' | 'plan'>,
 ): AutomationJobTechnicalCorrelation {
   if (job.plan.projectMissionScope !== undefined) {
     return Object.freeze({
       hidden: true,
-      message: "Internal correlation hidden for Mission provenance.",
+      message: 'Internal correlation hidden for Mission provenance.',
     });
   }
   return Object.freeze({
@@ -153,30 +153,30 @@ export function automationJobTechnicalCorrelation(
   });
 }
 
-function missionScopeComparison(operator: "eq" | "gte" | "lte"): string {
-  return operator === "eq"
-    ? "is"
-    : operator === "gte"
-      ? "is at least"
-      : "is at most";
+function missionScopeComparison(operator: 'eq' | 'gte' | 'lte'): string {
+  return operator === 'eq'
+    ? 'is'
+    : operator === 'gte'
+      ? 'is at least'
+      : 'is at most';
 }
 
 function missionScopeOrderLabel(
-  order: "project-order" | "rating-desc" | "added-newest" | "title-asc",
+  order: 'project-order' | 'rating-desc' | 'added-newest' | 'title-asc',
 ): string {
-  if (order === "rating-desc") return "Highest rating first";
-  if (order === "added-newest") return "Newest added first";
-  if (order === "title-asc") return "Title A–Z";
-  return "Project order";
+  if (order === 'rating-desc') return 'Highest rating first';
+  if (order === 'added-newest') return 'Newest added first';
+  if (order === 'title-asc') return 'Title A–Z';
+  return 'Project order';
 }
 
 function missionScopeTitleOperatorLabel(
-  operator: "equals" | "contains" | "starts-with" | "ends-with",
+  operator: 'equals' | 'contains' | 'starts-with' | 'ends-with',
 ): string {
-  if (operator === "equals") return "is exactly";
-  if (operator === "starts-with") return "starts with";
-  if (operator === "ends-with") return "ends with";
-  return "contains";
+  if (operator === 'equals') return 'is exactly';
+  if (operator === 'starts-with') return 'starts with';
+  if (operator === 'ends-with') return 'ends with';
+  return 'contains';
 }
 
 function missionScopeRuleSummary(
@@ -184,40 +184,40 @@ function missionScopeRuleSummary(
 ): readonly string[] {
   const predicateLines = scope.criteria.predicates.map((predicate) => {
     switch (predicate.field) {
-      case "rating":
-        return predicate.operator === "unset"
-          ? "Rating is unset."
+      case 'rating':
+        return predicate.operator === 'unset'
+          ? 'Rating is unset.'
           : `Rating ${missionScopeComparison(predicate.operator)} ${predicate.value} stars.`;
       // The title value is intentionally never copied to Jobs, even after the
       // closed-record parser has validated it.
-      case "title":
+      case 'title':
         return `Title ${missionScopeTitleOperatorLabel(predicate.operator)} rule included; literal redacted.`;
-      case "flag":
+      case 'flag':
         return `Flag is ${predicate.value}.`;
-      case "width":
+      case 'width':
         return `Width ${missionScopeComparison(predicate.operator)} ${predicate.value} px.`;
-      case "height":
+      case 'height':
         return `Height ${missionScopeComparison(predicate.operator)} ${predicate.value} px.`;
-      case "layer-count":
+      case 'layer-count':
         return `Layer count ${missionScopeComparison(predicate.operator)} ${predicate.value}.`;
-      case "orientation":
+      case 'orientation':
         return `Orientation is ${predicate.value}.`;
-      case "source-kind":
+      case 'source-kind':
         return `Source kind is ${predicate.value}.`;
-      case "megapixels":
+      case 'megapixels':
         return `Megapixels ${missionScopeComparison(predicate.operator)} ${predicate.value}.`;
-      case "aspect-ratio":
+      case 'aspect-ratio':
         return `Aspect ratio ${missionScopeComparison(predicate.operator)} ${predicate.value}.`;
     }
   });
   return Object.freeze([
     scope.criteria.predicates.length === 0
-      ? "All local candidates."
-      : `Match ${scope.criteria.match === "all" ? "all" : "any"} of the frozen local rules.`,
+      ? 'All local candidates.'
+      : `Match ${scope.criteria.match === 'all' ? 'all' : 'any'} of the frozen local rules.`,
     ...predicateLines,
     `Order: ${missionScopeOrderLabel(scope.criteria.order)}.`,
     scope.criteria.take === null
-      ? "Maximum: all matching local candidates."
+      ? 'Maximum: all matching local candidates.'
       : `Maximum: ${scope.criteria.take} matches.`,
   ]);
 }
@@ -229,7 +229,7 @@ function missionScopeRuleSummary(
  * stale counts, IDs, or rules.
  */
 export function automationJobMissionScopePresentation(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
   currentProject: LibraryProject | null,
 ): AutomationJobMissionScopePresentation | null {
   if (job.plan.projectMissionScope === undefined) return null;
@@ -241,7 +241,7 @@ export function automationJobMissionScopePresentation(
       projectBatch.projectId !== currentProject.id ||
       projectBatch.projectUpdatedAt !== currentProject.updatedAt
     ) {
-      return Object.freeze({ status: "unavailable" });
+      return Object.freeze({ status: 'unavailable' });
     }
     const scope = validateProjectMissionScopeV1(
       job.plan.projectMissionScope,
@@ -250,15 +250,15 @@ export function automationJobMissionScopePresentation(
     const representativeOrdinal =
       scope.documentRefIds.indexOf(scope.representativeDocumentRefId) + 1;
     if (representativeOrdinal < 1)
-      return Object.freeze({ status: "unavailable" });
+      return Object.freeze({ status: 'unavailable' });
     return Object.freeze({
-      status: "available",
+      status: 'available',
       targetCount: scope.selectedTargetCount,
       representativeOrdinal,
       ruleSummary: missionScopeRuleSummary(scope),
     });
   } catch {
-    return Object.freeze({ status: "unavailable" });
+    return Object.freeze({ status: 'unavailable' });
   }
 }
 
@@ -275,13 +275,13 @@ const STATUS_ORDER: Readonly<Record<AutomationJobStatus, number>> =
 
 const STATUS_LABEL: Readonly<Record<AutomationJobStatus, string>> =
   Object.freeze({
-    queued: "Queued",
-    running: "Running",
-    paused: "Paused",
-    interrupted: "Interrupted",
-    succeeded: "Succeeded",
-    failed: "Failed",
-    cancelled: "Cancelled",
+    queued: 'Queued',
+    running: 'Running',
+    paused: 'Paused',
+    interrupted: 'Interrupted',
+    succeeded: 'Succeeded',
+    failed: 'Failed',
+    cancelled: 'Cancelled',
   });
 
 export function automationJobStatusLabel(status: AutomationJobStatus): string {
@@ -290,49 +290,49 @@ export function automationJobStatusLabel(status: AutomationJobStatus): string {
 
 /** Work that survived a tab or worker loss is deliberately not replayed implicitly. */
 export function automationJobInterruptedMessage(
-  job: Pick<AutomationJobRecord, "steps" | "batchSummary">,
+  job: Pick<AutomationJobRecord, 'steps' | 'batchSummary'>,
 ): string | null {
   const uncertainSteps = job.steps.filter(
-    (step) => step.status === "uncertain",
+    (step) => step.status === 'uncertain',
   );
   // V3 checkpoint recovery confirms no target was in flight. The separate
   // resume message is the truthful, neutral status in that case; do not pair
   // it with a red "effects not confirmed" warning.
   if (
-    job.batchSummary?.resumeSafety === "safe" &&
+    job.batchSummary?.resumeSafety === 'safe' &&
     job.batchSummary.activeOrdinal === null &&
     uncertainSteps.length === 0
   ) {
     return null;
   }
   if (uncertainSteps.length === 0) {
-    return "This run stopped before completion. Its effects are not confirmed and it will not restart automatically.";
+    return 'This run stopped before completion. Its effects are not confirmed and it will not restart automatically.';
   }
-  const names = uncertainSteps.map((step) => step.label).join(", ");
+  const names = uncertainSteps.map((step) => step.label).join(', ');
   return `This run stopped during ${names}. Its effects are not confirmed and it will not restart automatically.`;
 }
 
 /** Uncertainty applies equally to failed/cancelled runs: an external export may already exist. */
 export function automationJobUncertaintyMessage(
-  job: Pick<AutomationJobRecord, "steps">,
+  job: Pick<AutomationJobRecord, 'steps'>,
 ): string | null {
   const uncertainSteps = job.steps.filter(
-    (step) => step.status === "uncertain",
+    (step) => step.status === 'uncertain',
   );
   if (uncertainSteps.length === 0) return null;
-  const names = uncertainSteps.map((step) => step.label).join(", ");
+  const names = uncertainSteps.map((step) => step.label).join(', ');
   return `Effects or exports from ${names} are not confirmed. Review the project before running another batch.`;
 }
 
 export function automationJobProgress(
-  job: Pick<AutomationJobRecord, "steps">,
+  job: Pick<AutomationJobRecord, 'steps'>,
 ): AutomationJobProgress {
   const total = job.steps.length;
   const completed = job.steps.filter(
     (step) =>
-      step.status === "succeeded" ||
-      step.status === "failed" ||
-      step.status === "skipped",
+      step.status === 'succeeded' ||
+      step.status === 'failed' ||
+      step.status === 'skipped',
   ).length;
   return { completed, total };
 }
@@ -342,10 +342,10 @@ export function automationJobProgress(
  * plan steps. Older records intentionally retain their step-only display.
  */
 export function automationJobBatchProgress(
-  job: Pick<AutomationJobRecord, "batchSummary" | "plan" | "steps">,
+  job: Pick<AutomationJobRecord, 'batchSummary' | 'plan' | 'steps'>,
 ): AutomationJobBatchProgress | null {
   const summary = job.batchSummary;
-  if (!summary || job.plan.kind !== "project-batch-v1") return null;
+  if (!summary || job.plan.kind !== 'project-batch-v1') return null;
   return {
     completed: summary.completed,
     exported: summary.exported,
@@ -360,8 +360,8 @@ export function automationJobBatchProgress(
  * observed serial browser throughput, never a provider or parallelism claim.
  */
 export function automationJobThroughput(
-  job: Pick<AutomationJobRecord, "attempts">,
-  progress: Pick<AutomationJobBatchProgress, "completed" | "total">,
+  job: Pick<AutomationJobRecord, 'attempts'>,
+  progress: Pick<AutomationJobBatchProgress, 'completed' | 'total'>,
   now = Date.now(),
 ): AutomationJobThroughput | null {
   if (progress.completed < 1 || progress.total <= progress.completed)
@@ -385,7 +385,7 @@ export function automationJobThroughput(
  * pause are deliberately excluded from an observed processing-rate claim.
  */
 export function automationJobActiveElapsedMs(
-  job: Pick<AutomationJobRecord, "attempts">,
+  job: Pick<AutomationJobRecord, 'attempts'>,
   now = Date.now(),
 ): number | null {
   if (job.attempts.length === 0) return null;
@@ -406,7 +406,7 @@ export function formatAutomationJobDuration(durationMs: number): string {
 }
 
 export function formatAutomationJobRate(targetsPerMinute: number): string {
-  return `${targetsPerMinute.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${targetsPerMinute === 1 ? "target" : "targets"}/min`;
+  return `${targetsPerMinute.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${targetsPerMinute === 1 ? 'target' : 'targets'}/min`;
 }
 
 /**
@@ -415,12 +415,12 @@ export function formatAutomationJobRate(targetsPerMinute: number): string {
  * project’s current document count, which may have changed since approval.
  */
 export function automationJobSelectedTargetCount(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
 ): number | null {
-  if (job.plan.target.kind !== "project") return null;
+  if (job.plan.target.kind !== 'project') return null;
   return new Set(
     job.plan.attachments
-      .filter((attachment) => attachment.kind === "project-document")
+      .filter((attachment) => attachment.kind === 'project-document')
       .map((attachment) => attachment.documentRefId),
   ).size;
 }
@@ -432,7 +432,7 @@ export function automationJobSelectedTargetCount(
  * dedupe keys never become user-facing metadata.
  */
 export function automationJobPlanFingerprint(
-  job: Pick<AutomationJobRecord, "dedupeKey">,
+  job: Pick<AutomationJobRecord, 'dedupeKey'>,
 ): string | null {
   const match =
     /^project-enqueue-[A-Za-z0-9_-]{8,96}--(project-plan-[0-9a-f]{8})$/.exec(
@@ -443,21 +443,21 @@ export function automationJobPlanFingerprint(
 
 /** Reported planner labels are correlation metadata, not provider authentication. */
 export function automationJobPlannerLine(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
 ): string | null {
   const provenance = job.plan.plannerProvenance;
   if (!provenance) return null;
   const role =
-    provenance.plannerRole === "fast"
-      ? "Fast Plan"
-      : provenance.plannerRole === "reasoning"
-        ? "Detailed Plan"
-        : "Imported Plan";
+    provenance.plannerRole === 'fast'
+      ? 'Fast Plan'
+      : provenance.plannerRole === 'reasoning'
+        ? 'Detailed Plan'
+        : 'Imported Plan';
   return `Unverified Reported Planner: ${role} · ${provenance.providerLabel} · ${provenance.modelLabel}`;
 }
 
 export function automationJobPlannerTechnicalDetails(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
 ): {
   fingerprint: string;
   plannedAt: string;
@@ -487,43 +487,43 @@ export function automationJobPlannerTechnicalDetails(
  * planner provenance.
  */
 export function automationJobReportSummary(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
   summary: string,
 ): string {
   if (job.plan.projectMissionScope === undefined) return summary;
   return summary
-    .replace(/ · fnv1a64:[0-9a-f]{16}/gu, "")
-    .replace(/fnv1a64:[0-9a-f]{16}/gu, "");
+    .replace(/ · fnv1a64:[0-9a-f]{16}/gu, '')
+    .replace(/fnv1a64:[0-9a-f]{16}/gu, '');
 }
 
 /** Hides legacy short plan markers from Mission-scoped job names. */
 export function automationJobDisplayName(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
 ): string {
   const name = job.plan.recipeSnapshot.name;
   if (
     job.plan.projectMissionScope === undefined ||
-    !job.plan.recipeSnapshot.tags.includes("ai-treatment")
+    !job.plan.recipeSnapshot.tags.includes('ai-treatment')
   )
     return name;
-  return name.replace(/ · [0-9a-f]{8}$/u, "");
+  return name.replace(/ · [0-9a-f]{8}$/u, '');
 }
 
 export function automationJobOutcomeSummary(
-  job: Pick<AutomationJobRecord, "status" | "plan" | "artifacts">,
+  job: Pick<AutomationJobRecord, 'status' | 'plan' | 'artifacts'>,
 ): AutomationJobOutcomeSummary | null {
   const targetCount = automationJobSelectedTargetCount(job);
   const report = job.artifacts.find(
     (
       artifact,
-    ): artifact is Extract<AutomationJobArtifact, { kind: "report" }> =>
-      artifact.kind === "report",
+    ): artifact is Extract<AutomationJobArtifact, { kind: 'report' }> =>
+      artifact.kind === 'report',
   );
 
   if (
-    (job.status === "succeeded" ||
-      job.status === "failed" ||
-      job.status === "cancelled") &&
+    (job.status === 'succeeded' ||
+      job.status === 'failed' ||
+      job.status === 'cancelled') &&
     report?.metrics
   ) {
     const { processed, exported, skipped } = report.metrics;
@@ -533,33 +533,33 @@ export function automationJobOutcomeSummary(
     };
   }
   if (targetCount === null) return null;
-  const targetLabel = `${targetCount} selected ${targetCount === 1 ? "target" : "targets"}`;
-  if (job.status === "queued")
+  const targetLabel = `${targetCount} selected ${targetCount === 1 ? 'target' : 'targets'}`;
+  if (job.status === 'queued')
     return {
       text: `Project batch queued for ${targetLabel}.`,
       hasMetrics: false,
     };
-  if (job.status === "running")
+  if (job.status === 'running')
     return {
       text: `Project batch running for ${targetLabel}.`,
       hasMetrics: false,
     };
-  if (job.status === "paused")
+  if (job.status === 'paused')
     return {
       text: `Project batch paused for ${targetLabel}.`,
       hasMetrics: false,
     };
-  if (job.status === "succeeded")
+  if (job.status === 'succeeded')
     return {
       text: `Project batch succeeded with ${targetLabel}.`,
       hasMetrics: false,
     };
-  if (job.status === "failed")
+  if (job.status === 'failed')
     return {
       text: `Project batch failed with ${targetLabel}.`,
       hasMetrics: false,
     };
-  if (job.status === "cancelled")
+  if (job.status === 'cancelled')
     return {
       text: `Project batch cancelled with ${targetLabel}.`,
       hasMetrics: false,
@@ -577,28 +577,28 @@ export function automationJobOutcomeSummary(
 export function automationJobLiveStatus(
   job: Pick<
     AutomationJobRecord,
-    "artifacts" | "batchSummary" | "plan" | "status" | "steps"
+    'artifacts' | 'batchSummary' | 'plan' | 'status' | 'steps'
   >,
 ): string {
   const batchProgress = automationJobBatchProgress(job);
   const progress = batchProgress ?? automationJobProgress(job);
-  const unit = batchProgress ? "targets" : "steps";
+  const unit = batchProgress ? 'targets' : 'steps';
   const progressLabel = `${progress.completed} of ${progress.total} ${unit} completed`;
   const currentStep =
-    job.steps.find((step) => step.status === "running") ?? null;
+    job.steps.find((step) => step.status === 'running') ?? null;
 
   if (
     batchProgress &&
-    (job.status === "queued" ||
-      job.status === "running" ||
-      job.status === "paused")
+    (job.status === 'queued' ||
+      job.status === 'running' ||
+      job.status === 'paused')
   ) {
     const activeTarget =
-      job.status === "running" &&
+      job.status === 'running' &&
       job.batchSummary?.activeOrdinal !== null &&
       job.batchSummary?.activeOrdinal !== undefined
         ? ` Active target ${job.batchSummary.activeOrdinal + 1}.`
-        : "";
+        : '';
     return `${automationJobStatusLabel(job.status)}. ${progressLabel}.${activeTarget}`;
   }
   const outcomeSummary = automationJobOutcomeSummary(job);
@@ -611,29 +611,29 @@ export function automationJobLiveStatus(
 }
 
 export function automationJobProjectIdentity(
-  job: Pick<AutomationJobRecord, "plan">,
-  projects: readonly Pick<LibraryProject, "id" | "name">[],
+  job: Pick<AutomationJobRecord, 'plan'>,
+  projects: readonly Pick<LibraryProject, 'id' | 'name'>[],
 ): { name: string; id: string; available: boolean } | null {
   const target = job.plan.target;
-  if (target.kind !== "project") return null;
+  if (target.kind !== 'project') return null;
   const current = projects.find((project) => project.id === target.projectId);
   return current
     ? { name: current.name, id: current.id, available: true }
     : {
-        name: target.projectName ?? "Deleted Project",
+        name: target.projectName ?? 'Deleted Project',
         id: target.projectId,
         available: false,
       };
 }
 
 export function automationJobExportSource(
-  job: Pick<AutomationJobRecord, "plan">,
-  artifact: Extract<AutomationJobArtifact, { kind: "file-export" }>,
+  job: Pick<AutomationJobRecord, 'plan'>,
+  artifact: Extract<AutomationJobArtifact, { kind: 'file-export' }>,
 ): string | null {
   if (!artifact.attachmentId) return null;
   const attachment = job.plan.attachments.find(
     (entry) =>
-      entry.id === artifact.attachmentId && entry.kind === "project-document",
+      entry.id === artifact.attachmentId && entry.kind === 'project-document',
   );
   return attachment?.name ?? null;
 }
@@ -641,41 +641,41 @@ export function automationJobExportSource(
 export function canResumeAutomationJob(
   job: Pick<
     AutomationJobRecord,
-    "status" | "plan" | "attempts" | "steps" | "batchSummary"
+    'status' | 'plan' | 'attempts' | 'steps' | 'batchSummary'
   >,
 ): boolean {
   if (
-    (job.status !== "paused" && job.status !== "interrupted") ||
-    job.plan.kind !== "project-batch-v1"
+    (job.status !== 'paused' && job.status !== 'interrupted') ||
+    job.plan.kind !== 'project-batch-v1'
   )
     return false;
   // V3 batches explicitly certify that no dispatched target is ambiguous.
-  if (job.batchSummary) return job.batchSummary.resumeSafety === "safe";
+  if (job.batchSummary) return job.batchSummary.resumeSafety === 'safe';
   // V1/V2 fallback: only an untouched job has a defensible resume path.
   return (
-    job.status === "paused" &&
+    job.status === 'paused' &&
     job.attempts.length === 0 &&
-    job.steps.every((step) => step.status === "pending")
+    job.steps.every((step) => step.status === 'pending')
   );
 }
 
 export function automationJobResumeMessage(
   job: Pick<
     AutomationJobRecord,
-    "status" | "plan" | "attempts" | "steps" | "batchSummary"
+    'status' | 'plan' | 'attempts' | 'steps' | 'batchSummary'
   >,
 ): string | null {
-  if (job.status !== "paused" && job.status !== "interrupted") return null;
-  if (job.status === "interrupted" && canResumeAutomationJob(job)) {
-    return "The runner stopped at a completed target boundary. Resume continues only the remaining targets.";
+  if (job.status !== 'paused' && job.status !== 'interrupted') return null;
+  if (job.status === 'interrupted' && canResumeAutomationJob(job)) {
+    return 'The runner stopped at a completed target boundary. Resume continues only the remaining targets.';
   }
   if (canResumeAutomationJob(job))
     return job.batchSummary
-      ? "Paused at a completed target boundary. Resume continues only the remaining targets."
-      : "Paused before work began. You can safely resume it.";
-  if (job.batchSummary?.resumeSafety === "uncertain")
-    return "A target was interrupted after dispatch. Review the project before starting a new batch; this job cannot auto-resume.";
-  return "Work was attempted. Review the project before running again; this job cannot auto-resume.";
+      ? 'Paused at a completed target boundary. Resume continues only the remaining targets.'
+      : 'Paused before work began. You can safely resume it.';
+  if (job.batchSummary?.resumeSafety === 'uncertain')
+    return 'A target was interrupted after dispatch. Review the project before starting a new batch; this job cannot auto-resume.';
+  return 'Work was attempted. Review the project before running again; this job cannot auto-resume.';
 }
 
 /**
@@ -686,65 +686,65 @@ export function automationJobResumeMessage(
 export function automationJobRequiresReview(
   job: Pick<
     AutomationJobRecord,
-    "status" | "attempts" | "steps" | "batchSummary"
+    'status' | 'attempts' | 'steps' | 'batchSummary'
   >,
 ): boolean {
   const uncertain =
-    job.steps.some((step) => step.status === "uncertain") ||
-    job.batchSummary?.resumeSafety === "uncertain";
+    job.steps.some((step) => step.status === 'uncertain') ||
+    job.batchSummary?.resumeSafety === 'uncertain';
   if (uncertain) return true;
-  if (job.status === "interrupted")
-    return job.batchSummary?.resumeSafety !== "safe";
-  if (job.status === "failed")
+  if (job.status === 'interrupted')
+    return job.batchSummary?.resumeSafety !== 'safe';
+  if (job.status === 'failed')
     return (
       job.attempts.length > 0 ||
-      job.steps.some((step) => step.status === "failed")
+      job.steps.some((step) => step.status === 'failed')
     );
-  if (job.status === "paused")
-    return job.attempts.length > 0 && job.batchSummary?.resumeSafety !== "safe";
+  if (job.status === 'paused')
+    return job.attempts.length > 0 && job.batchSummary?.resumeSafety !== 'safe';
   return false;
 }
 
 function recipeStepLabel(
-  step: AutomationJobRecord["plan"]["recipeSnapshot"]["steps"][number],
+  step: AutomationJobRecord['plan']['recipeSnapshot']['steps'][number],
 ): string {
   switch (step.type) {
-    case "apply-photo-action":
-      return "photo action";
-    case "apply-look-preset":
-      return "look preset";
-    case "apply-layer-style-preset":
-      return "layer style";
-    case "apply-text-style-preset":
-      return "text style";
-    case "add-text-layer":
-      return "text layer";
-    case "set-foreground-color":
-      return "foreground color";
-    case "set-background-color":
-      return "background color";
-    case "resize-canvas":
-      return "canvas resize";
-    case "fit-to-window":
-      return "canvas fit";
-    case "export":
-      return "export";
-    case "operator-note":
-      return "operator note";
+    case 'apply-photo-action':
+      return 'photo action';
+    case 'apply-look-preset':
+      return 'look preset';
+    case 'apply-layer-style-preset':
+      return 'layer style';
+    case 'apply-text-style-preset':
+      return 'text style';
+    case 'add-text-layer':
+      return 'text layer';
+    case 'set-foreground-color':
+      return 'foreground color';
+    case 'set-background-color':
+      return 'background color';
+    case 'resize-canvas':
+      return 'canvas resize';
+    case 'fit-to-window':
+      return 'canvas fit';
+    case 'export':
+      return 'export';
+    case 'operator-note':
+      return 'operator note';
     // ADR 0030 deliberate change: the mint-only step namespace is part of the
     // closed recipe step union, so this exhaustive label switch names it.
-    case "minted-effect-add":
-      return "reviewed agent-run effect";
-    case "minted-adjustment-add":
-      return "reviewed agent-run adjustment";
-    case "minted-layer-property":
-      return "reviewed agent-run layer property";
+    case 'minted-effect-add':
+      return 'reviewed agent-run effect';
+    case 'minted-adjustment-add':
+      return 'reviewed agent-run adjustment';
+    case 'minted-layer-property':
+      return 'reviewed agent-run layer property';
   }
 }
 
 /** Safe, persisted audit metadata only—never provider reasoning or raw output. */
 export function automationJobModelActivity(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
 ): AutomationJobModelActivity | null {
   const provenance = job.plan.plannerProvenance;
   if (!provenance) return null;
@@ -753,25 +753,25 @@ export function automationJobModelActivity(
   ];
   const recipeSummary =
     types.length > 0
-      ? `Frozen recipe: ${job.plan.recipeSnapshot.steps.length} reviewed ${job.plan.recipeSnapshot.steps.length === 1 ? "step" : "steps"} (${types.join(", ")}).`
-      : "Frozen recipe: no executable recipe steps.";
+      ? `Frozen recipe: ${job.plan.recipeSnapshot.steps.length} reviewed ${job.plan.recipeSnapshot.steps.length === 1 ? 'step' : 'steps'} (${types.join(', ')}).`
+      : 'Frozen recipe: no executable recipe steps.';
   const receipt = buildAutomationPlanningReceipt(job);
   const hasObservedReceipt = receipt !== null;
   const role =
-    receipt?.planner.plannerRole === "fast" ? "Fast Plan" : "Detailed Plan";
+    receipt?.planner.plannerRole === 'fast' ? 'Fast Plan' : 'Detailed Plan';
   return {
     planner: hasObservedReceipt
       ? `Planning finished once before this job was queued. Reported planner: ${role} · ${receipt.planner.providerLabel} · ${receipt.planner.modelLabel}.`
-      : "Planner metadata is unverified. No observed local-companion planning receipt is available.",
+      : 'Planner metadata is unverified. No observed local-companion planning receipt is available.',
     activitySummary: receipt
-      ? `Route budget: ${receipt.activity.thinkingLevel} thinking · ${receipt.activity.maxRounds} max ${receipt.activity.maxRounds === 1 ? "round" : "rounds"} · ${String(receipt.activity.maxOutputTokens)} output tokens per provider round; actual usage unavailable. Observed round ${receipt.activity.observedRound}/${receipt.activity.maxRounds}; final validated stage: plan validated.`
+      ? `Route budget: ${receipt.activity.thinkingLevel} thinking · ${receipt.activity.maxRounds} max ${receipt.activity.maxRounds === 1 ? 'round' : 'rounds'} · ${String(receipt.activity.maxOutputTokens)} output tokens per provider round; actual usage unavailable. Observed round ${receipt.activity.observedRound}/${receipt.activity.maxRounds}; final validated stage: plan validated.`
       : null,
     recipeSummary,
     replaySummary:
-      "The reviewed recipe replays locally for each target; this job does not ask the planner again per target.",
+      'The reviewed recipe replays locally for each target; this job does not ask the planner again per target.',
     safetyNotice: hasObservedReceipt
-      ? "Hidden reasoning and raw provider output are not recorded or shown."
-      : "This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown.",
+      ? 'Hidden reasoning and raw provider output are not recorded or shown.'
+      : 'This record cannot verify an observed local-companion planning pass. Hidden reasoning and raw provider output are not recorded or shown.',
   };
 }
 
@@ -781,16 +781,16 @@ export function automationJobModelActivity(
  * target metadata, provider payloads, and raw output are never copied.
  */
 export function automationJobModelActivityHandoffText(
-  job: Pick<AutomationJobRecord, "plan">,
+  job: Pick<AutomationJobRecord, 'plan'>,
 ): string | null {
   const activity = automationJobModelActivity(job);
   if (!activity) return null;
   return [
     `Planner: ${activity.planner}`,
-    `Activity: ${activity.activitySummary ?? "No observed bounded planning activity is available for this record."}`,
+    `Activity: ${activity.activitySummary ?? 'No observed bounded planning activity is available for this record.'}`,
     `Recipe: ${activity.recipeSummary}`,
     `Replay and safety: ${activity.replaySummary} ${activity.safetyNotice} This local brief is descriptive only; it does not approve, queue, rerun, or change the job.`,
-  ].join("\n");
+  ].join('\n');
 }
 
 /**
@@ -799,7 +799,7 @@ export function automationJobModelActivityHandoffText(
  * excluded: neither is evidence of an observed provider planning pass.
  */
 export function automationJobPlanningReceiptsSummary(
-  jobs: readonly Pick<AutomationJobRecord, "plan">[],
+  jobs: readonly Pick<AutomationJobRecord, 'plan'>[],
 ): AutomationJobPlanningReceiptsSummary | null {
   const groups = new Map<string, { count: number; label: string }>();
   const receiptKeys = new Set<string>();
@@ -825,11 +825,11 @@ export function automationJobPlanningReceiptsSummary(
     observedRounds += activity.observedRound;
     configuredRoundCaps += activity.maxRounds;
     const role =
-      provenance.plannerRole === "fast"
-        ? "Fast Plan"
-        : provenance.plannerRole === "reasoning"
-          ? "Detailed Plan"
-          : "Unknown Role";
+      provenance.plannerRole === 'fast'
+        ? 'Fast Plan'
+        : provenance.plannerRole === 'reasoning'
+          ? 'Detailed Plan'
+          : 'Unknown Role';
     const label = `${provenance.providerLabel} · ${provenance.modelLabel} · ${role}`;
     const existing = groups.get(label);
     groups.set(label, { count: (existing?.count ?? 0) + 1, label });
@@ -846,15 +846,15 @@ export function automationJobPlanningReceiptsSummary(
 }
 
 export function automationJobControlError(
-  status: "missing" | "corrupt" | "fenced" | "invalid-transition",
+  status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition',
 ): string {
-  if (status === "missing")
-    return "This job no longer exists. Refresh the Jobs list.";
-  if (status === "corrupt")
-    return "This job cannot be safely changed because its local record is unreadable.";
-  if (status === "fenced")
-    return "Another runner now owns this job. Refresh the Jobs list before trying again.";
-  return "That action is no longer safe for this job. Review its current state.";
+  if (status === 'missing')
+    return 'This job no longer exists. Refresh the Jobs list.';
+  if (status === 'corrupt')
+    return 'This job cannot be safely changed because its local record is unreadable.';
+  if (status === 'fenced')
+    return 'Another runner now owns this job. Refresh the Jobs list before trying again.';
+  return 'That action is no longer safe for this job. Review its current state.';
 }
 
 /** Operational jobs appear before historical outcomes; ties remain newest-first. */
@@ -878,32 +878,32 @@ export function automationJobSections(
   const newest = (left: AutomationJobRecord, right: AutomationJobRecord) =>
     right.updatedAt - left.updatedAt || left.id.localeCompare(right.id);
   const attention = jobs.filter(automationJobNeedsAttention).sort(newest);
-  const running = jobs.filter((job) => job.status === "running").sort(fifo);
-  const queued = jobs.filter((job) => job.status === "queued").sort(fifo);
+  const running = jobs.filter((job) => job.status === 'running').sort(fifo);
+  const queued = jobs.filter((job) => job.status === 'queued').sort(fifo);
   // Paused and safely interrupted work remains operational even after its
   // warning acknowledgement; History is terminal-only.
   const saved = jobs
     .filter(
       (job) =>
-        (job.status === "paused" || job.status === "interrupted") &&
+        (job.status === 'paused' || job.status === 'interrupted') &&
         !automationJobNeedsAttention(job),
     )
     .sort(newest);
   const history = jobs
     .filter(
       (job) =>
-        job.status !== "running" &&
-        job.status !== "queued" &&
-        job.status !== "paused" &&
-        job.status !== "interrupted" &&
+        job.status !== 'running' &&
+        job.status !== 'queued' &&
+        job.status !== 'paused' &&
+        job.status !== 'interrupted' &&
         !automationJobNeedsAttention(job),
     )
     .sort(newest);
   return [
-    { id: "attention", label: "Needs Attention", jobs: attention },
-    { id: "running", label: "Running", jobs: running },
-    { id: "queued", label: "Queued", jobs: queued },
-    { id: "saved", label: "Saved", jobs: saved },
-    { id: "history", label: "History", jobs: history },
+    { id: 'attention', label: 'Needs Attention', jobs: attention },
+    { id: 'running', label: 'Running', jobs: running },
+    { id: 'queued', label: 'Queued', jobs: queued },
+    { id: 'saved', label: 'Saved', jobs: saved },
+    { id: 'history', label: 'History', jobs: history },
   ];
 }

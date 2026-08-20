@@ -16,6 +16,7 @@
 
 import { create } from 'zustand';
 
+import { describeError, recordDiagnostic } from '@/lib/errorLog';
 import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
@@ -352,7 +353,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       // a false Library error. Maintenance is deliberately nonblocking.
       if (typeof reconcileProjectDocumentTileIntegrity === 'function') {
         void reconcileProjectDocumentTileIntegrity().catch((error: unknown) => {
-          console.warn('Project snapshot integrity maintenance was deferred.', error);
+          recordDiagnostic({
+            kind: 'notification',
+            message: 'Project snapshot integrity maintenance was deferred: ' + describeError(error),
+          });
         });
       }
     } catch {
@@ -546,7 +550,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       // not churn just because a document was opened).
       set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
     } catch (error) {
-      console.warn('Failed to persist project open-tracking analytics.', error);
+      recordDiagnostic({
+        kind: 'notification',
+        message: 'Failed to persist project open-tracking analytics: ' + describeError(error),
+      });
     }
   },
 

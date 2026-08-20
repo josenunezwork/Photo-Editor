@@ -27,7 +27,6 @@ import {
   parseAgentTurnRequestV1,
   type AgentOutcomeFeedbackV1,
   type AgentPolicyFeedbackV1,
-  type AgentTurnRequestV1,
 } from './agentRunProtocol';
 import { requestAgentCompanionTurn } from '../provider/agentCompanion';
 import { requestHostedAgentTurn, type HostedAgentTransportConfig } from '../provider/hostedAgentTransport';

@@ -26,9 +26,8 @@ import {
   simulateDesignColorVisionV1,
 } from './designColorMetrics';
 import {
-  assertDesignRenderSampleV1, boxDownsampleDesignRegionV1, createDesignCoverageGridV1,
-  designCoverageBpV1, designFramePixelRectV1, designRegionEdgeDensityBpV1,
-  designRegionLuminanceSpreadBpV1, extractDesignRegionV1, markDesignCoverageV1,
+  assertDesignRenderSampleV1, boxDownsampleDesignRegionV1, designFramePixelRectV1,
+  designRegionEdgeDensityBpV1, designRegionLuminanceSpreadBpV1, extractDesignRegionV1,
   splitDesignRegionByOtsuV1, type DesignRegionSplitV1,
 } from './designRenderSampling';
 import {

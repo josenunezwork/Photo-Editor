@@ -8928,3 +8928,129 @@ across the alpha sweep.
 Every guard added here was proven to fail closed by injecting the defect it exists to catch: the
 selection billing (three separate defects), the project fidelity test, the recipes surface pin, and
 the GPU parity spec.
+
+## IMP56 — Convention becomes enforcement (opened 2026-08-20) 🔵
+
+Spec: `.codex/imp56-convention-becomes-enforcement.md`. Structural debt, not a feature. Three
+stages, run serially: **A — the lint tier** ✅ · **B — one guard vocabulary, and a layer lookup** ⬜ ·
+**C — the dead surface the marker count hides** ⬜.
+
+An audit of code quality found this repo's idiom is excellent and **entirely unenforced**: 14 `any`
+across 1,669 files, zero `@ts-ignore`, zero empty catches out of 1,286, ten `console.*` calls in all
+of `src` — held by convention, with no ESLint, no Prettier, and `strict: true` without
+`noUncheckedIndexedAccess` or `noUnusedLocals`. The 94 gate scripts guard **contracts**; nothing
+guarded **idiom**, and it had already begun to drift.
+
+### Stage A — the lint tier ✅
+
+ESLint 9 flat config + `typescript-eslint` + `eslint-plugin-react-hooks`, **devDependencies only**,
+so the stage has zero bundle impact by construction. `npm run lint` / `lint:fix` added (additive
+siblings, per the AGENTS.md rule), wired into `.github/workflows/ci.yml` ahead of `Type-check`.
+
+**Measured before it was configured.** A candidate-rule pass over the whole repo produced the
+counts the final rule set was chosen from: **38,127 quote violations (100% autofixable)**, 385
+`no-unused-vars`, 132 `no-console`, and a thin tail. Two of those counts were misleading and were
+run down rather than acted on: `no-console` is almost entirely `scripts/**` and the generated
+`automation-agent-kit/**` — CLI tools that print for a living — so the rule is scoped to `src/**`
+non-test code, where it finds exactly **3**. And the "2 parse errors" were **stale
+`eslint-disable` directives**: this codebase was already written *as if* it were linted, including
+five `// eslint-disable-next-line react-hooks/exhaustive-deps` comments for a plugin that had never
+been installed. That is why the plugin is now installed rather than those lines deleted.
+
+**The autofix, and the proof it was safe.** 38,040 quote fixes across 298 files, plus 11
+`prefer-const`. Safety was *proven*, not asserted: a normalized diff (both revisions with all quote
+characters stripped) showed the only non-quote changes were the `prefer-const` rewrites; `avoidEscape`
+means no string value changed, confirmed by evaluating the two escape-affected literals — 
+`"…[type=\"hidden\"]…"` and `'…[type="hidden"]…'` are the same string; and all three byte-exact
+surface pins (`recipes.surfacePin`, `MenuBar.menuTreePin`, `MenuBar.commandCatalogPin`) went through
+unchanged.
+
+**A full Prettier reflow was considered and rejected**, with the reason recorded in `AGENTS.md` and
+in `eslint.config.js`: reformatting ~311k production lines would destroy `git blame` repo-wide,
+produce an unreviewable diff, and put those pins at risk for zero behavioural gain. The drift that
+actually happened is quote style, and one autofixable rule closes it.
+
+**The config's own first draft was wrong, and the correction is the load-bearing lesson.** ESLint 9
+enables `reportUnusedDisableDirectives` **by default** in flat config, and `--fix` then *deletes* the
+directive. On first contact that removed **six hand-written justifications**, including a two-line
+note explaining why a hook dependency was safe to omit — whose second line was left behind as an
+orphaned fragment — and the whole-file `/* eslint-disable */` on `text.legacy.fixture.ts`, a fixture
+whose entire value is being character-for-character unchanged. The option is now set to `'off'`
+**explicitly**, because omitting it re-enables the default, and the six files were restored and
+re-fixed. A directive for a rule the config does not enable is a record of intent, not litter.
+
+**The 323 remaining errors were fixed across 8 parallel lanes** partitioned by *file ownership*
+rather than by rule (120 error-carrying files; only 11 carried more than one rule class), so no two
+lanes could collide. Every added `eslint-disable` carries a written reason — verified by grepping the
+diff — and several are better judgements than a mechanical fix would have made: six `no-sparse-arrays`
+sites were silenced because **the array hole IS the test subject** (writing `undefined` makes the
+array dense and tests a different rejection path), and unused-symbol sites were disabled-with-reason
+rather than deleted, deferring removal to Stage C's per-symbol protocol instead of overstepping the
+milestone boundary.
+
+**Four findings the tier produced on day one.**
+
+1. **21 `rules-of-hooks` violations were naming collisions, not hook bugs.** `useText` is a *parser
+   helper* called in loops; `useAsGoal`, `useComparisonSummary`, `useTreatmentHandoff`,
+   `useReviewSummary` are *"apply this" button callbacks*. In a React codebase `useX` means "hook" to
+   every reader and every tool, so all five were renamed (`takeText` — not `consumeText`, which would
+   have shadowed an existing local — and `applyAsGoal`, `applyComparisonSummary`,
+   `applyTreatmentHandoff`, `applyReviewSummary`). Zero stale references survive. The exported
+   `onUseAsGoal` prop was deliberately left alone: ESLint does not flag it and renaming it is an API
+   change.
+2. **One real latent defect, confirmed by an adversarial reviewer that tried to refute it.**
+   `withRevertedDocumentState` (`useDocumentIO.ts`) threw `new Error('Automation lost its source
+   document tab.')` from inside a `finally`, which by plain JS semantics **discards any exception
+   already propagating out of the `try`** — including the store's `CleanupAggregateError`, i.e. the
+   diagnosis naming the failing work and whether a variant branch was left quarantined. The `finally`
+   now records the verdict and the throw happens after it, so an in-flight rejection survives. The
+   *second* `no-unsafe-finally` site (`saveProject`) was the opposite verdict and is left as-is behind
+   a documented disable: its enclosing `catch` converts every save failure to `return false` before
+   the `finally` runs, so that `return` can only downgrade a result, never report a failed save as
+   saved. Same rule, two sites, opposite correct answers — which is why the brief forbade guessing.
+3. **7 of 8 claimed "real bugs" were refuted** by independent skeptics prompted to disprove them —
+   the strongest argument for the adversarial pass. Two claimed a component was "rendered nowhere"
+   and were simply wrong: `AgentTrustDial` is rendered at `AgentRunSettingsDisclosure.tsx:305` and
+   `AgentCandidateContactSheet` via `AgentCandidateComparisonPanel`. Others (`billingReturnUrl`
+   ignoring its `intent`, `exactQuotedContentInGoal` "never running", `detachedKeyCopy` as a missing
+   guard) were shown unreachable or superseded. None was reported as a defect.
+4. **`editorStore.ts`'s 53 unused bindings were all unused *imports*, and they have one cause**:
+   the `workspaceSlice` / `presetSlices` extraction **copied** imports and helpers into the new
+   slices without removing the originals, leaving the store carrying a dead shadow copy of its own
+   workspace/preset layer. This is why the entry chunk got *smaller*.
+
+**Five tests broke, all one mechanism, and the repair made them stronger.** Source-reading guards
+(`readFileSync` + `toContain`) assert on source *text*, so quote-normalisation broke them even though
+every value was preserved. Each was made **quote-agnostic** rather than re-pinned to the new
+spelling, because their false-negative direction is the dangerous one: `copy.checkpoint.policy` would
+have reported live UI copy as dead (inviting someone to delete a rendered sentence), and
+`AgentRunHistoryPanel.replay` would have reported a still-lazy import as eager. Every repaired
+matcher was then **proven not to be vacuously true** by testing it against the wrong spelling as well
+as the right one, and the dead-copy guard was proven to still return `false` for a key the workspace
+does not read. Notably `agent-run-live-browser-eval.test.ts` already used `["']` in three assertions
+directly above the three that were pinned to double quotes.
+
+**Also fixed: CI was red on `main` before this milestone opened.** `npm audit --audit-level=high` is
+a CI step, and the committed lockfile carried `nanoid@3.3.16` (GHSA-2v37-7h3g-55p8). Closed by an
+in-range transitive bump to **3.3.18** — lockfile only, no `postcss` change, no `package.json`
+change. That nobody noticed a red CI step is the same thesis this milestone is about.
+
+**Verification.** `npm run lint` **0 errors** (134 warnings, all `react-hooks/exhaustive-deps`,
+deliberately warning-level — see below) · `npm run typecheck` clean · `npm run build` clean ·
+`npx vitest run --no-file-parallelism` **827 files / 10,642 passed / 1 skipped, zero failures** ·
+`docs:check`, `ui:contract:check`, `agent:parity:check`, `automation:check`,
+`automation:artifacts:check` all pass · `npm audit --audit-level=high` clean.
+Bundle green and slightly *better*: entry **298.87 → 298.05**
+(−0.82 kB, the editorStore import removal), boot 521.22 → **521.20**, install-precached 1117.06 →
+**1117.08**, on-demand Agent Run 272.17 → **272.14**, non-Agent on-demand 214.33 → **214.34**; shape
+guard clean, WASM and precache gates clean.
+
+**Deferred, explicitly.** `react-hooks/exhaustive-deps` is a **warning**, not an error: 134
+pre-existing cases are real debt, but they are not lint fixes — adding a dependency changes when an
+effect re-fires. The largest clusters are `CanvasView.tsx` (22, nearly all deliberately-omitted
+stable `*Ref` objects) and `useDocumentIO.ts` (33). Promoting the rule to `error` is its own
+milestone. Also deferred to Stage C, each currently disabled-with-reason rather than deleted:
+`restoreRuntimeFrames` (78 lines, superseded by `replayCheckpoint`), `thumbnailFragmentShader` in
+`Compositor.ts` (a dead duplicate of the shader `CompositorReadback.ts` actually compiles — confirmed
+dead, and confirmed *not* a defect), and the staged evidence-ladder scaffolding in
+`scripts/agent-run-evidence-ladder.ts`.

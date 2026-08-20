@@ -1,4 +1,4 @@
-import type { ProposalOutcomeMemoryPresentationV1 } from "./outcomeProjection";
+import type { ProposalOutcomeMemoryPresentationV1 } from './outcomeProjection';
 
 /**
  * A deliberately inert reminder. It carries no provenance, no outcome claim,

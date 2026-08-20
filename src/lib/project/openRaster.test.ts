@@ -11,7 +11,6 @@ import {
   createRasterLayer,
   createTextContent,
   layerSourceSize,
-  type Layer,
 } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import type { BlendMode } from '@/model/types';

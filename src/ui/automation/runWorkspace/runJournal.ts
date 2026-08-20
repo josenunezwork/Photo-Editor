@@ -1,14 +1,14 @@
-import type { AutomationEditorStatus } from "@/lib/automation/recipe/status";
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import {
   MAX_AGENT_JOURNAL_ENTRIES,
   type AgentJournalEntryV1,
-} from "@/lib/automation/agent/agentRunProtocol";
-import type { Document as EditorDocument } from "@/model/Document";
+} from '@/lib/automation/agent/agentRunProtocol';
+import type { Document as EditorDocument } from '@/model/Document';
 
 export function nowRunId(): string {
   const entropy =
     globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-  return ("agent-run-" + entropy).replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 96);
+  return ('agent-run-' + entropy).replace(/[^A-Za-z0-9._:-]/g, '').slice(0, 96);
 }
 
 export function statusFenceMatches(
@@ -25,14 +25,14 @@ export function appendJournal(
   journal: readonly AgentJournalEntryV1[],
   turn: number,
   actionId: string,
-  kind: AgentJournalEntryV1["kind"],
+  kind: AgentJournalEntryV1['kind'],
   tool: string,
-  outcome: AgentJournalEntryV1["outcome"],
-  sideEffect: AgentJournalEntryV1["sideEffect"],
+  outcome: AgentJournalEntryV1['outcome'],
+  sideEffect: AgentJournalEntryV1['sideEffect'],
   revisionBefore: number,
   revisionAfter: number,
-  summaryCode: AgentJournalEntryV1["summaryCode"],
-  errorCode: AgentJournalEntryV1["errorCode"],
+  summaryCode: AgentJournalEntryV1['summaryCode'],
+  errorCode: AgentJournalEntryV1['errorCode'],
 ): readonly AgentJournalEntryV1[] {
   return [
     ...journal,
@@ -73,10 +73,10 @@ export function latestConfirmedMutation(
 ): AgentJournalEntryV1 | null {
   for (let index = journal.length - 1; index >= 0; index -= 1) {
     const entry = journal[index];
-    if (entry.sideEffect !== "mutation" || entry.outcome === "skipped")
+    if (entry.sideEffect !== 'mutation' || entry.outcome === 'skipped')
       continue;
-    if (entry.outcome !== "ok") return null;
-    if (entry.tool === "gimpshop.revert_last_agent_change") {
+    if (entry.outcome !== 'ok') return null;
+    if (entry.tool === 'gimpshop.revert_last_agent_change') {
       const isImmutableUndo = entry.revisionAfter === entry.revisionBefore - 1;
       const isResourceRestore =
         entry.revisionAfter === entry.revisionBefore + 1;

@@ -69,12 +69,6 @@ function nullRecord<T extends object>(properties: T): T {
   return Object.freeze(Object.assign(Object.create(null), properties)) as T;
 }
 
-function nullArray<T>(items: readonly T[]): readonly T[] {
-  const copy = items.slice();
-  Object.setPrototypeOf(copy, null);
-  return Object.freeze(copy);
-}
-
 /**
  * Takes the preview declaration across the trust boundary exactly once. The
  * provider later receives the returned data URL, so it must be the same value

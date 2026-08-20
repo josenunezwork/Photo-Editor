@@ -18,7 +18,6 @@ import {
   rasterizeRectangle,
   selectionValueAt,
   shrinkSelection,
-  type Selection,
 } from './Selection';
 
 // Helper: build a Float32Array from a flat list of numbers.

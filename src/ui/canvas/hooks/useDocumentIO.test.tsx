@@ -776,3 +776,45 @@ describe('useDocumentLifecycle save identity', () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+describe('useDocumentLifecycle automation variant failure reporting', () => {
+  beforeEach(resetTabAndEditorStores);
+
+  it('reports why the variant failed when the source tab is lost in the same run', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession)], 'source');
+    const ports = lifecyclePorts(source);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    // The branch fails *and* the source tab moves away in the same run. The
+    // cleanup used to `throw` from inside `finally`, which discarded the
+    // in-flight rejection — including a CleanupAggregateError that would have
+    // said the variant branch was left quarantined — and replaced it with the
+    // generic lost-tab message.
+    await expect(result.current.withRevertedDocumentState(async () => {
+      ports.activeDocumentTabIdRef.current = 'elsewhere';
+      throw new Error('variant work failed for a specific reason');
+    })).rejects.toThrow('variant work failed for a specific reason');
+
+    // The cleanup still ran to completion on the way out.
+    expect(ports.tabOperationBusyRef.current).toBe(false);
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)).toBe(true);
+  });
+
+  it('still refuses to hand back a variant result once the source tab moved', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', sourceSession)], 'source');
+    const ports = lifecyclePorts(source);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.withRevertedDocumentState(async () => {
+      ports.activeDocumentTabIdRef.current = 'elsewhere';
+      return 'variant-result';
+    })).rejects.toThrow('Automation lost its source document tab.');
+    expect(ports.tabOperationBusyRef.current).toBe(false);
+  });
+});

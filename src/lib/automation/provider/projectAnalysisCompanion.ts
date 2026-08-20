@@ -1,36 +1,36 @@
 import {
   LOCAL_AI_COMPANION_NONCE_HEADER,
   localAiCompanionNonce,
-} from "./aiTreatmentCompanion";
+} from './aiTreatmentCompanion';
 import {
   LocalPlanningFailureError,
   isLocalPlanningFailureCode,
   localPlanningFailureErrorFromJsonWire,
-} from "./localPlanningFailure";
-import { type ProjectIntentCompanionTarget } from "./projectIntentCompanion";
+} from './localPlanningFailure';
+import { type ProjectIntentCompanionTarget } from './projectIntentCompanion';
 import {
   parseProjectIntentPlanV1,
   type ProjectIntentPlanV1,
-} from "../project/projectIntentPlan";
+} from '../project/projectIntentPlan';
 import {
   parseProjectVisualAnalysisBundle,
   type ProjectVisualAnalysisBundle,
-} from "../project/projectVisualAnalysis";
+} from '../project/projectVisualAnalysis';
 import {
   GEMINI_PLANNING_PROFILES,
   type GeminiPlanningProfile,
-} from "./providerDefaults";
+} from './providerDefaults';
 import {
   inspectPlanningGoalSafety,
   snapshotPlainData,
-} from "../core/planningGoalSafety";
+} from '../core/planningGoalSafety';
 
 /** A dev-only, two-stage companion route for efficient large-project visual review. */
 export const LOCAL_PROJECT_ANALYSIS_COMPANION_PATH =
-  "/__gimpshop/local-ai/project-analysis-plan";
+  '/__gimpshop/local-ai/project-analysis-plan';
 export const LOCAL_PROJECT_ANALYSIS_COMPANION_REQUEST_VERSION = 1 as const;
 
-export type ProjectAnalysisCompanionPhase = "overview" | "reviewed-details";
+export type ProjectAnalysisCompanionPhase = 'overview' | 'reviewed-details';
 export type ProjectAnalysisCompanionPlanRequest = Readonly<{
   allowRemoteContent: true;
   bundle: ProjectVisualAnalysisBundle;
@@ -44,15 +44,15 @@ export type ProjectAnalysisCompanionPlanRequest = Readonly<{
   version: typeof LOCAL_PROJECT_ANALYSIS_COMPANION_REQUEST_VERSION;
 }>;
 export type ProjectAnalysisCompanionResult =
-  | Readonly<{ kind: "plan"; plan: ProjectIntentPlanV1 }>
+  | Readonly<{ kind: 'plan'; plan: ProjectIntentPlanV1 }>
   | Readonly<{
       detailTokens: readonly string[];
-      kind: "detail-review-required";
+      kind: 'detail-review-required';
     }>;
 
 type RecordValue = Record<string, unknown>;
 function record(value: unknown): RecordValue | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
     return null;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null
@@ -61,7 +61,7 @@ function record(value: unknown): RecordValue | null {
 }
 function id(value: unknown): value is string {
   return (
-    typeof value === "string" &&
+    typeof value === 'string' &&
     value.trim() === value &&
     value.length > 0 &&
     value.length <= 128
@@ -77,20 +77,20 @@ export function parseProjectAnalysisCompanionPlanRequest(value: unknown): {
   const input = snapshot.ok ? record(snapshot.value) : null;
   if (!input)
     return {
-      errors: ["Project Analysis request must be a plain data object."],
+      errors: ['Project Analysis request must be a plain data object.'],
       request: null,
     };
   const allowed = [
-    "allowRemoteContent",
-    "bundle",
-    "goal",
-    "phase",
-    "planningProfile",
-    "project",
-    "representativeTargetId",
-    "selectedProjectRefIds",
-    "targets",
-    "version",
+    'allowRemoteContent',
+    'bundle',
+    'goal',
+    'phase',
+    'planningProfile',
+    'project',
+    'representativeTargetId',
+    'selectedProjectRefIds',
+    'targets',
+    'version',
   ];
   const errors = Object.keys(input)
     .filter((key) => !allowed.includes(key))
@@ -98,19 +98,19 @@ export function parseProjectAnalysisCompanionPlanRequest(value: unknown): {
       (key) => `Project Analysis request contains unsupported field: ${key}.`,
     );
   if (input.version !== LOCAL_PROJECT_ANALYSIS_COMPANION_REQUEST_VERSION)
-    errors.push("Project Analysis request version is not supported.");
-  if (input.phase !== "overview" && input.phase !== "reviewed-details")
-    errors.push("Project Analysis request phase is not supported.");
+    errors.push('Project Analysis request version is not supported.');
+  if (input.phase !== 'overview' && input.phase !== 'reviewed-details')
+    errors.push('Project Analysis request phase is not supported.');
   if (input.allowRemoteContent !== true)
     errors.push(
-      "Project Analysis requires explicit allowRemoteContent consent.",
+      'Project Analysis requires explicit allowRemoteContent consent.',
     );
   if (
-    typeof input.goal !== "string" ||
+    typeof input.goal !== 'string' ||
     input.goal.length === 0 ||
     input.goal.length > 12_000
   )
-    errors.push("Project Analysis goal must be non-empty bounded text.");
+    errors.push('Project Analysis goal must be non-empty bounded text.');
   else {
     const safety = inspectPlanningGoalSafety(input.goal);
     if (!safety.safe) errors.push(safety.message);
@@ -118,28 +118,28 @@ export function parseProjectAnalysisCompanionPlanRequest(value: unknown): {
   if (
     input.planningProfile !== undefined &&
     !(
-      typeof input.planningProfile === "string" &&
+      typeof input.planningProfile === 'string' &&
       (GEMINI_PLANNING_PROFILES as readonly string[]).includes(
         input.planningProfile,
       )
     )
   )
     errors.push(
-      "planningProfile must be one of the published planning profiles.",
+      'planningProfile must be one of the published planning profiles.',
     );
   const project = record(input.project);
   if (
     !project ||
-    Object.keys(project).some((key) => key !== "id" && key !== "updatedAt") ||
+    Object.keys(project).some((key) => key !== 'id' && key !== 'updatedAt') ||
     !id(project?.id) ||
     !Number.isSafeInteger(project?.updatedAt) ||
     (project.updatedAt as number) < 0
   )
     errors.push(
-      "project must contain exact safe id and non-negative integer updatedAt.",
+      'project must contain exact safe id and non-negative integer updatedAt.',
     );
   if (!id(input.representativeTargetId))
-    errors.push("representativeTargetId must be bounded safe text.");
+    errors.push('representativeTargetId must be bounded safe text.');
   const refs = Array.isArray(input.selectedProjectRefIds)
     ? input.selectedProjectRefIds
     : null;
@@ -151,7 +151,7 @@ export function parseProjectAnalysisCompanionPlanRequest(value: unknown): {
     new Set(refs).size !== refs?.length
   )
     errors.push(
-      "selectedProjectRefIds must contain 1 to 1000 unique safe ids.",
+      'selectedProjectRefIds must contain 1 to 1000 unique safe ids.',
     );
   const targets: ProjectIntentCompanionTarget[] = [];
   if (
@@ -159,17 +159,17 @@ export function parseProjectAnalysisCompanionPlanRequest(value: unknown): {
     input.targets.length < 1 ||
     input.targets.length > 1000
   )
-    errors.push("targets must contain 1 to 1000 entries.");
+    errors.push('targets must contain 1 to 1000 entries.');
   else
     input.targets.forEach((entry, index) => {
       const target = record(entry);
       if (
         !target ||
-        Object.keys(target).some((key) => key !== "id" && key !== "version") ||
+        Object.keys(target).some((key) => key !== 'id' && key !== 'version') ||
         !id(target.id) ||
         !(
           target.version === null ||
-          (typeof target.version === "number" &&
+          (typeof target.version === 'number' &&
             Number.isSafeInteger(target.version) &&
             target.version >= 0)
         )
@@ -184,36 +184,36 @@ export function parseProjectAnalysisCompanionPlanRequest(value: unknown): {
         });
     });
   if (new Set(targets.map((target) => target.id)).size !== targets.length)
-    errors.push("targets must have unique ids.");
+    errors.push('targets must have unique ids.');
   if (
     id(input.representativeTargetId) &&
     !targets.some((target) => target.id === input.representativeTargetId)
   )
-    errors.push("representativeTargetId must be one of targets.");
+    errors.push('representativeTargetId must be one of targets.');
   if (
     refs &&
     (refs.length !== targets.length ||
       refs.some((ref, index) => ref !== targets[index]?.id))
   )
-    errors.push("selectedProjectRefIds must exactly match ordered target ids.");
+    errors.push('selectedProjectRefIds must exactly match ordered target ids.');
   const parsedBundle = parseProjectVisualAnalysisBundle(input.bundle);
   if (!parsedBundle.bundle) errors.push(...parsedBundle.errors);
   if (
     parsedBundle.bundle &&
-    input.phase === "overview" &&
+    input.phase === 'overview' &&
     parsedBundle.bundle.details.length !== 0
   )
     errors.push(
-      "Overview Project Analysis requests cannot include detail images.",
+      'Overview Project Analysis requests cannot include detail images.',
     );
   if (
     parsedBundle.bundle &&
-    input.phase === "reviewed-details" &&
+    input.phase === 'reviewed-details' &&
     (parsedBundle.bundle.details.length < 1 ||
       parsedBundle.bundle.details.length > 6)
   )
     errors.push(
-      "Reviewed-detail Project Analysis requests require one to six exact detail images.",
+      'Reviewed-detail Project Analysis requests require one to six exact detail images.',
     );
   if (
     errors.length ||
@@ -222,7 +222,7 @@ export function parseProjectAnalysisCompanionPlanRequest(value: unknown): {
     !Number.isSafeInteger(project.updatedAt) ||
     !refs ||
     !parsedBundle.bundle ||
-    (input.phase !== "overview" && input.phase !== "reviewed-details")
+    (input.phase !== 'overview' && input.phase !== 'reviewed-details')
   )
     return { errors, request: null };
   return {
@@ -265,12 +265,12 @@ function safeDetailReviewTokens(
   request: ProjectAnalysisCompanionPlanRequest,
 ): readonly string[] | null {
   if (
-    !hasExactKeys(value, ["detailTokens", "type"]) ||
-    value.type !== "detail-review-required" ||
+    !hasExactKeys(value, ['detailTokens', 'type']) ||
+    value.type !== 'detail-review-required' ||
     !Array.isArray(value.detailTokens) ||
     value.detailTokens.length < 1 ||
     value.detailTokens.length > 6 ||
-    value.detailTokens.some((token) => typeof token !== "string")
+    value.detailTokens.some((token) => typeof token !== 'string')
   )
     return null;
   const tokens = value.detailTokens as string[];
@@ -286,9 +286,9 @@ function safeDetailReviewTokens(
 export async function requestProjectAnalysisCompanionPlan(
   request: ProjectAnalysisCompanionPlanRequest,
   options: {
-    documentRef?: Pick<Document, "querySelector">;
+    documentRef?: Pick<Document, 'querySelector'>;
     fetcher?: typeof fetch;
-    locationRef?: Pick<Location, "origin">;
+    locationRef?: Pick<Location, 'origin'>;
     onActivity?: (activity: {
       maxRounds: number;
       round: number;
@@ -299,11 +299,11 @@ export async function requestProjectAnalysisCompanionPlan(
   } = {},
 ): Promise<ProjectAnalysisCompanionResult> {
   const parsed = parseProjectAnalysisCompanionPlanRequest(request);
-  if (!parsed.request) throw new Error(parsed.errors.join(" "));
+  if (!parsed.request) throw new Error(parsed.errors.join(' '));
   const nonce = localAiCompanionNonce(options.documentRef);
   if (!nonce)
     throw new Error(
-      "Local AI companion is not enabled for this development server.",
+      'Local AI companion is not enabled for this development server.',
     );
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 45_000;
@@ -317,7 +317,7 @@ export async function requestProjectAnalysisCompanionPlan(
     timedOut = true;
     controller.abort();
   }, timeoutMs);
-  options.signal?.addEventListener("abort", abort, { once: true });
+  options.signal?.addEventListener('abort', abort, { once: true });
   try {
     const fetcher = options.fetcher ?? fetch;
     const origin = (options.locationRef ?? window.location).origin;
@@ -325,12 +325,12 @@ export async function requestProjectAnalysisCompanionPlan(
       new URL(LOCAL_PROJECT_ANALYSIS_COMPANION_PATH, origin),
       {
         body: JSON.stringify(parsed.request),
-        credentials: "same-origin",
-        method: "POST",
+        credentials: 'same-origin',
+        method: 'POST',
         signal: controller.signal,
         headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
           [LOCAL_AI_COMPANION_NONCE_HEADER]: nonce,
         },
       },
@@ -339,27 +339,27 @@ export async function requestProjectAnalysisCompanionPlan(
     if (externalAbort || options.signal?.aborted)
       throw (
         options.signal?.reason ??
-        new DOMException("Local companion request was aborted.", "AbortError")
+        new DOMException('Local companion request was aborted.', 'AbortError')
       );
     const detailTokens = value && safeDetailReviewTokens(value, parsed.request);
     if (response.ok && detailTokens)
       return {
         detailTokens,
-        kind: "detail-review-required",
+        kind: 'detail-review-required',
       };
     const parsedPlan =
       response.ok &&
       value &&
-      hasExactKeys(value, ["plan", "type"]) &&
-      value.type === "plan"
+      hasExactKeys(value, ['plan', 'type']) &&
+      value.type === 'plan'
         ? parseProjectIntentPlanV1(value.plan)
         : { plan: null };
     if (response.ok && parsedPlan.plan)
-      return { kind: "plan", plan: parsedPlan.plan };
+      return { kind: 'plan', plan: parsedPlan.plan };
     throw (
       localPlanningFailureErrorFromJsonWire(value) ??
       new LocalPlanningFailureError(
-        isLocalPlanningFailureCode(value?.code) ? value.code : "invalid-plan",
+        isLocalPlanningFailureCode(value?.code) ? value.code : 'invalid-plan',
       )
     );
   } catch (error) {
@@ -368,11 +368,11 @@ export async function requestProjectAnalysisCompanionPlan(
     if (error instanceof LocalPlanningFailureError) throw error;
     throw new LocalPlanningFailureError(
       timedOut || controller.signal.aborted
-        ? "timeout"
-        : "provider-unavailable",
+        ? 'timeout'
+        : 'provider-unavailable',
     );
   } finally {
     clearTimeout(timer);
-    options.signal?.removeEventListener("abort", abort);
+    options.signal?.removeEventListener('abort', abort);
   }
 }

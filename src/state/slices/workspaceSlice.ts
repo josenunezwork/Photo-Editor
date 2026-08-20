@@ -113,7 +113,7 @@ function persistPanelLayout(activeEssentialPanel: EssentialPanelDockPanelId, col
 }
 
 export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: WorkspaceSlicePorts<State>): WorkspaceSlice {
-  const { set, get, assertWorkspaceMutationAllowed } = ports;
+  const { set, assertWorkspaceMutationAllowed } = ports;
   const panelDockLayout = loadPanelDockLayoutPrefs();
   const panelsCollapsedState = (current: Record<PanelDockPanelId, boolean>, mode: ExperienceMode, collapsed: boolean) => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed])) as Record<PanelDockPanelId, boolean> & typeof current;
 

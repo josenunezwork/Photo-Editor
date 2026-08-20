@@ -323,7 +323,7 @@ function run(): void {
     'hosted:functions:smoke',
     'hosted:test:capacity',
   ]) {
-    if (!packageSource.includes(`\"${scriptName}\"`)) errors.push(`package.json must define ${scriptName}.`);
+    if (!packageSource.includes(`"${scriptName}"`)) errors.push(`package.json must define ${scriptName}.`);
   }
 
   const appSource = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');

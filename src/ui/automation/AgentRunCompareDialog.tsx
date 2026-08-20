@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useRef, useState } from 'react';
 
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import {
   AGENT_RUN_COMPARISON_CAVEAT_COPY,
@@ -14,13 +14,13 @@ import {
   type AgentRunComparisonJournalV1,
   type AgentRunComparisonResultV1,
   type AgentRunComparisonVerdict,
-} from "@/lib/automation/agent/agentRunComparison";
-import { humanizeAgentCode } from "./agentProposalHumanization";
+} from '@/lib/automation/agent/agentRunComparison';
+import { humanizeAgentCode } from './agentProposalHumanization';
 // IMP30 R0-P4 — one copy of the run-duration formatter, shared with the history
 // panel. The insights panel's `formatMs` is a different formatter on purpose;
 // see the note in `runDurationFormat.ts`.
-import { formatDurationMs } from "./runWorkspace/runDurationFormat";
-import { Dialog } from "@/ui/primitives/Dialog";
+import { formatDurationMs } from './runWorkspace/runDurationFormat';
+import { Dialog } from '@/ui/primitives/Dialog';
 
 /**
  * A/B view of two stored Agent Runs.
@@ -47,8 +47,8 @@ export interface AgentRunCompareDialogProps {
   readonly rightTitle?: string;
 }
 
-const DEFAULT_LEFT_TITLE = "Earlier run";
-const DEFAULT_RIGHT_TITLE = "Later run";
+const DEFAULT_LEFT_TITLE = 'Earlier run';
+const DEFAULT_RIGHT_TITLE = 'Later run';
 
 /**
  * Verdict chip classes. Colour is a reinforcement; the label carries the meaning.
@@ -72,50 +72,50 @@ const VERDICT_CLASSES: Readonly<Record<AgentRunComparisonVerdict, string>> =
   Object.freeze({
     // A full accent ring is reserved for "waiting on the operator", so the
     // accent appears here only as the directional edge.
-    "left-better":
-      "border-border border-l-4 border-l-accent bg-accent-muted text-primary",
-    "right-better":
-      "border-border border-r-4 border-r-accent bg-accent-muted text-primary",
-    equal: "border-border bg-input text-secondary",
-    "not-comparable": "border-border bg-input text-muted",
+    'left-better':
+      'border-border border-l-4 border-l-accent bg-accent-muted text-primary',
+    'right-better':
+      'border-border border-r-4 border-r-accent bg-accent-muted text-primary',
+    equal: 'border-border bg-input text-secondary',
+    'not-comparable': 'border-border bg-input text-muted',
   });
 
 /** Journal row copy. Enum-driven; one entry per closed row kind. */
 const JOURNAL_ROW_COPY: Readonly<
   Record<AgentRunComparisonJournalRowKind, string>
 > = Object.freeze({
-  same: "Same",
-  changed: "Changed",
-  "only-left": "Only in the earlier run",
-  "only-right": "Only in the later run",
+  same: 'Same',
+  changed: 'Changed',
+  'only-left': 'Only in the earlier run',
+  'only-right': 'Only in the later run',
 });
 
 const JOURNAL_ROW_CLASSES: Readonly<
   Record<AgentRunComparisonJournalRowKind, string>
 > = Object.freeze({
-  same: "border-border bg-panel text-secondary",
-  changed: "border-accent bg-accent-muted text-primary",
-  "only-left": "border-border border-dashed bg-input text-secondary",
-  "only-right": "border-border border-dashed bg-input text-secondary",
+  same: 'border-border bg-panel text-secondary',
+  changed: 'border-accent bg-accent-muted text-primary',
+  'only-left': 'border-border border-dashed bg-input text-secondary',
+  'only-right': 'border-border border-dashed bg-input text-secondary',
 });
 
 const JOURNAL_REFUSAL_COPY = Object.freeze({
-  "alignment-cell-cap-exceeded":
-    "These journals are longer than this comparison aligns, so their steps are not paired.",
+  'alignment-cell-cap-exceeded':
+    'These journals are longer than this comparison aligns, so their steps are not paired.',
 });
 
 const INSPECTION_REFUSAL_COPY: Readonly<
   Record<
-    Extract<AgentRunComparisonInspectionV1, { status: "unavailable" }>["reason"],
+    Extract<AgentRunComparisonInspectionV1, { status: 'unavailable' }>['reason'],
     string
   >
 > = Object.freeze({
-  "no-whole-image-inspection":
-    "At least one of these runs never took a whole-image reading, so there is no metric to compare.",
-  "metric-key-cap-exceeded":
-    "One of these readings carries more metrics than this comparison admits.",
-  "no-shared-metrics":
-    "These two readings have no metric key in common, so nothing is compared. One-sided metrics are skipped, never estimated.",
+  'no-whole-image-inspection':
+    'At least one of these runs never took a whole-image reading, so there is no metric to compare.',
+  'metric-key-cap-exceeded':
+    'One of these readings carries more metrics than this comparison admits.',
+  'no-shared-metrics':
+    'These two readings have no metric key in common, so nothing is compared. One-sided metrics are skipped, never estimated.',
 });
 
 function formatAxisValue(
@@ -123,31 +123,31 @@ function formatAxisValue(
   value: number | null,
   code: string | null,
 ): string {
-  if (unit === "status-code") return code === null ? "—" : humanizeAgentCode(code);
-  if (value === null) return "—";
-  return unit === "milliseconds" ? formatDurationMs(value) : String(value);
+  if (unit === 'status-code') return code === null ? '—' : humanizeAgentCode(code);
+  if (value === null) return '—';
+  return unit === 'milliseconds' ? formatDurationMs(value) : String(value);
 }
 
 function formatDelta(unit: AgentRunComparisonAxisUnit, delta: number | null): string {
-  if (delta === null) return "—";
-  if (delta === 0) return "no change";
-  const sign = delta > 0 ? "+" : "−";
+  if (delta === null) return '—';
+  if (delta === 0) return 'no change';
+  const sign = delta > 0 ? '+' : '−';
   const magnitude = Math.abs(delta);
-  return unit === "milliseconds"
+  return unit === 'milliseconds'
     ? `${sign}${formatDurationMs(magnitude)}`
     : `${sign}${magnitude}`;
 }
 
 function formatDeltaBps(delta: number): string {
-  if (delta === 0) return "no change";
-  return `${delta > 0 ? "+" : "−"}${Math.abs(delta)} bp`;
+  if (delta === 0) return 'no change';
+  return `${delta > 0 ? '+' : '−'}${Math.abs(delta)} bp`;
 }
 
 function VerdictBadge({ verdict }: { readonly verdict: AgentRunComparisonVerdict }) {
   return (
     <span
       className={
-        "inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] " +
+        'inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] ' +
         VERDICT_CLASSES[verdict]
       }
       data-verdict={verdict}
@@ -180,10 +180,10 @@ function AxesTable({
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLTableSectionElement>) => {
-    if (event.key === "ArrowDown") focusRow(activeRow + 1);
-    else if (event.key === "ArrowUp") focusRow(activeRow - 1);
-    else if (event.key === "Home") focusRow(0);
-    else if (event.key === "End") focusRow(axes.length - 1);
+    if (event.key === 'ArrowDown') focusRow(activeRow + 1);
+    else if (event.key === 'ArrowUp') focusRow(activeRow - 1);
+    else if (event.key === 'Home') focusRow(0);
+    else if (event.key === 'End') focusRow(axes.length - 1);
     else return;
     event.preventDefault();
   };
@@ -267,7 +267,7 @@ function JournalAlignment({
   readonly leftTitle: string;
   readonly rightTitle: string;
 }) {
-  if (journal.status === "not-comparable") {
+  if (journal.status === 'not-comparable') {
     return (
       <p className="mt-2 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
         {JOURNAL_REFUSAL_COPY[journal.reason]}
@@ -284,8 +284,8 @@ function JournalAlignment({
   return (
     <>
       <p className="mt-2 text-[11px] text-muted">
-        {journal.counts.same} identical · {journal.counts.changed} changed ·{" "}
-        {journal.counts.onlyLeft} only in {leftTitle.toLowerCase()} ·{" "}
+        {journal.counts.same} identical · {journal.counts.changed} changed ·{' '}
+        {journal.counts.onlyLeft} only in {leftTitle.toLowerCase()} ·{' '}
         {journal.counts.onlyRight} only in {rightTitle.toLowerCase()}
       </p>
       <ol
@@ -294,7 +294,7 @@ function JournalAlignment({
       >
         {journal.rows.map((row, index) => (
           <li
-            className={"rounded border px-2 py-2 " + JOURNAL_ROW_CLASSES[row.kind]}
+            className={'rounded border px-2 py-2 ' + JOURNAL_ROW_CLASSES[row.kind]}
             data-journal-row={row.kind}
             key={`${row.key.turn}-${row.key.tool}-${row.key.sideEffect}-${index}`}
           >
@@ -306,21 +306,21 @@ function JournalAlignment({
             </span>
             <span className="mt-1 grid gap-1 sm:grid-cols-2">
               <span>
-                {leftTitle}:{" "}
+                {leftTitle}:{' '}
                 {row.left
-                  ? `${row.left.outcome} · ${row.left.summaryCode}${row.left.errorCode ? ` · ${row.left.errorCode}` : ""}`
-                  : "not present"}
+                  ? `${row.left.outcome} · ${row.left.summaryCode}${row.left.errorCode ? ` · ${row.left.errorCode}` : ''}`
+                  : 'not present'}
               </span>
               <span>
-                {rightTitle}:{" "}
+                {rightTitle}:{' '}
                 {row.right
-                  ? `${row.right.outcome} · ${row.right.summaryCode}${row.right.errorCode ? ` · ${row.right.errorCode}` : ""}`
-                  : "not present"}
+                  ? `${row.right.outcome} · ${row.right.summaryCode}${row.right.errorCode ? ` · ${row.right.errorCode}` : ''}`
+                  : 'not present'}
               </span>
             </span>
             {row.differences.length > 0 ? (
               <span className="mt-1 block">
-                Differs by: {row.differences.join(", ")}
+                Differs by: {row.differences.join(', ')}
               </span>
             ) : null}
           </li>
@@ -339,7 +339,7 @@ function InspectionDeltas({
   readonly leftTitle: string;
   readonly rightTitle: string;
 }) {
-  if (inspection.status === "unavailable") {
+  if (inspection.status === 'unavailable') {
     return (
       <p className="mt-2 rounded border border-dashed border-border p-3 text-[12px] text-secondary">
         {INSPECTION_REFUSAL_COPY[inspection.reason]}
@@ -349,7 +349,7 @@ function InspectionDeltas({
   return (
     <>
       <p className="mt-2 text-[11px] text-muted">
-        Whole-image readings over {inspection.leftSampleCount} and{" "}
+        Whole-image readings over {inspection.leftSampleCount} and{' '}
         {inspection.rightSampleCount} samples. Deltas are basis points; a
         direction is deliberately not implied.
       </p>
@@ -365,7 +365,7 @@ function InspectionDeltas({
           >
             <span className="font-medium text-primary">{metric.key}</span>
             <span className="mt-1 block tabular-nums">
-              {leftTitle} {metric.leftBps} bp · {rightTitle} {metric.rightBps} bp ·{" "}
+              {leftTitle} {metric.leftBps} bp · {rightTitle} {metric.rightBps} bp ·{' '}
               {formatDeltaBps(metric.deltaBps)}
             </span>
           </li>
@@ -373,7 +373,7 @@ function InspectionDeltas({
       </ul>
       {inspection.skippedKeys.length > 0 ? (
         <p className="mt-2 text-[11px] text-muted">
-          Skipped (present in only one run): {inspection.skippedKeys.join(", ")}
+          Skipped (present in only one run): {inspection.skippedKeys.join(', ')}
         </p>
       ) : null}
     </>
@@ -396,7 +396,7 @@ export function AgentRunCompareDialog({
       title="Compare Two Agent Runs"
     >
       <div data-agent-run-compare>
-        {result.status === "not-comparable" ? (
+        {result.status === 'not-comparable' ? (
           <div
             className="rounded border border-border bg-input p-3"
             data-compare-refusal={result.reason}

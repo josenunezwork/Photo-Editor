@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => {
   return { created, FakeFramebuffer };
 });
 
-type FakeFramebuffer = InstanceType<typeof mocks.FakeFramebuffer>;
 vi.mock('./framebuffer', () => ({ Framebuffer: mocks.FakeFramebuffer }));
 
 import { FboPool } from './fboPool';

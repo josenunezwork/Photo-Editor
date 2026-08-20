@@ -66,7 +66,7 @@ async function closeExternalRequests(page: Page): Promise<() => number> {
 
 async function openProcedureV2(
   page: Page,
-  options: { readonly narrow?: boolean } = {},
+  _options: { readonly narrow?: boolean } = {},
 ): Promise<ReturnType<Page['getByRole']>> {
   await openFreshEditor(page);
   await openLayeredSample(page);
@@ -115,8 +115,8 @@ async function openProcedureV2(
   // top-bar entry (exact name — the Automation panel keeps a longer-named
   // draft button) opens it in every presentation: a column beside the canvas
   // at ≥900 px, a modal sheet below that. The old Inspector-drawer and dock
-  // routes died with the panel mount; `options.narrow` still exercises the
-  // narrow presentation because the viewport, not the route, selects it.
+  // routes died with the panel mount; `_options.narrow` is now inert — the
+  // caller's viewport, not this helper, selects the narrow presentation.
   await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();

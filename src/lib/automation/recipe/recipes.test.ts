@@ -597,7 +597,7 @@ describe('automation recipes', () => {
     const recipe = BUILT_IN_AUTOMATION_RECIPES[0]!;
     const prior = '[{"id":"prior"}]';
     const cases: Array<{ readonly getItem: (key: string) => string | null; readonly setItem: (key: string, value: string) => void; readonly value: () => string }> = [];
-    let quotaValue = prior;
+    const quotaValue = prior;
     cases.push({ getItem: () => quotaValue, setItem: () => { throw new Error('quota'); }, value: () => quotaValue });
     let malformedValue = prior;
     cases.push({ getItem: () => malformedValue === prior ? prior : '{bad', setItem: (_key, value) => { malformedValue = value; }, value: () => malformedValue });

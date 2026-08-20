@@ -8,6 +8,7 @@ describe('automation core exact data readers', () => {
     expect(Object.isFrozen(record)).toBe(true);
     expect(readExactDataRecord({ version: 'v1', extra: true }, { required: ['version'] })).toBeNull();
     expect(readExactDataRecord(Object.create(null, { version: { enumerable: true, get: () => 'v1' } }), { required: ['version'] })).toBeNull();
+    // eslint-disable-next-line no-sparse-arrays -- the hole IS the subject under test: the reader rejects a missing own index, and `['one', undefined, 'three']` is dense and would pass.
     expect(readDenseDataArray(['one', , 'three'], 3)).toBeNull();
     const dense = readDenseDataArray(['one', 'two'], 2);
     expect(dense).toEqual(['one', 'two']);
@@ -15,6 +16,7 @@ describe('automation core exact data readers', () => {
     const detached = ['one', 'two'];
     Object.setPrototypeOf(detached, null);
     expect(readDenseDataArray(detached, 2)).toEqual(['one', 'two']);
+    // eslint-disable-next-line no-sparse-arrays -- the hole IS the subject under test: the reader rejects a missing own index, and `['one', undefined, 'three']` is dense and would pass.
     const detachedSparse = ['one', , 'three'];
     Object.setPrototypeOf(detachedSparse, null);
     expect(readDenseDataArray(detachedSparse, 3)).toBeNull();
@@ -52,6 +54,7 @@ describe('automation core canonical JSON and digest', () => {
     const detached = [{ key: 'base' }];
     Object.setPrototypeOf(detached, null);
     expect(canonicalStableJson({ roles: detached }, AUTOMATION_CORE_BUDGETS.parser)).toBe('{"roles":[{"key":"base"}]}');
+    // eslint-disable-next-line no-sparse-arrays -- the hole IS the subject under test: canonicalStableJson must throw on a missing own index, and `['one', undefined, 'three']` is dense.
     const detachedSparse = ['one', , 'three'];
     Object.setPrototypeOf(detachedSparse, null);
     expect(() => canonicalStableJson(detachedSparse, AUTOMATION_CORE_BUDGETS.parser)).toThrow(AutomationCoreValidationError);

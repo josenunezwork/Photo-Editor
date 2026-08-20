@@ -1,6 +1,6 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown } from 'lucide-react';
 
-import type { ReactNode, Ref } from "react";
+import type { ReactNode, Ref } from 'react';
 
 /**
  * IMP30 lane B — the one disclosure idiom the Agent Run intake uses.
@@ -24,7 +24,7 @@ import type { ReactNode, Ref } from "react";
  */
 export function IntakeDisclosure({
   children,
-  className = "",
+  className = '',
   defaultOpen = false,
   id,
   meta,

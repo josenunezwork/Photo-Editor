@@ -72,7 +72,6 @@ import {
 import {
   createSpatialTreatmentApprovalV4,
   createSpatialTreatmentExecutionReceiptV4,
-  fingerprintSpatialTreatmentV4,
   type SpatialTreatmentApprovalV4,
   type SpatialTreatmentExecutionReceiptV4,
   type SpatialTreatmentV4,
@@ -1440,7 +1439,9 @@ export function LocalRegionCleanupWorkspace({
       }
       setApproved(true);
       window.requestAnimationFrame(() => approvalStatusRef.current?.focus());
-    } catch (error) {
+    } catch (_error) {
+      // The failure is reported to the user as a fixed message rather than the
+      // thrown detail: approval/receipt failures must not leak internals.
       if (mountedRef.current && operation === operationRef.current) {
         discardReviewed();
         if ('segmentation' in result) {

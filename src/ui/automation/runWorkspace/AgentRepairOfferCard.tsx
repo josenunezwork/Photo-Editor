@@ -1,10 +1,10 @@
-import { Undo2 } from "lucide-react";
+import { Undo2 } from 'lucide-react';
 
-import type { AgentRepairFailureContextEntryV1 } from "@/lib/automation/agent/agentRepairLoop";
+import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
 import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
-} from "../agentProposalHumanization";
+} from '../agentProposalHumanization';
 
 /**
  * The default-posture (Review Every Change) half of ADR 0026.
@@ -123,8 +123,8 @@ export function AgentRepairOfferCard({
                   className="numeric text-[10px] leading-4 text-muted"
                   key={entry.metric}
                 >
-                  {entry.metric} · {entry.comparator} · {entry.observedBp ?? 0}{" "}
-                  bp against {entry.targetBp[0]}–{entry.targetBp[1]} bp ·{" "}
+                  {entry.metric} · {entry.comparator} · {entry.observedBp ?? 0}{' '}
+                  bp against {entry.targetBp[0]}–{entry.targetBp[1]} bp ·{' '}
                   {entry.shortfallBp >= 0
                     ? `${entry.shortfallBp} bp short`
                     : `${-entry.shortfallBp} bp over`}

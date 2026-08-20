@@ -5,22 +5,22 @@
  * Instantiation creates fresh source and sends it through the normal workspace
  * admission policy; callers must still bind roles and accept the exact preview.
  */
-import { AGENT_LAYER_BLEND_MODE_IDS } from "../../agent/agentDocumentGraph";
-import { AUTOMATION_CORE_BUDGETS } from "../../core/budgets";
-import { canonicalStableJson } from "../../core/canonicalJson";
-import { admitAgentProcedureVersionedWorkspacePolicy } from "../../procedure/agentProcedureVersionedWorkspacePolicy";
+import { AGENT_LAYER_BLEND_MODE_IDS } from '../../agent/agentDocumentGraph';
+import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { canonicalStableJson } from '../../core/canonicalJson';
+import { admitAgentProcedureVersionedWorkspacePolicy } from '../../procedure/agentProcedureVersionedWorkspacePolicy';
 import {
   type AgentProcedureV3,
   type AgentProcedureV3CallNode,
   type AgentProcedureV3Node,
-} from "../../procedure/agentProcedureV3";
+} from '../../procedure/agentProcedureV3';
 import {
   parseProcedureSkillParameterSlotsV1,
   canonicalizeProcedureSkillSourceV1,
   verifyProcedureSkillVersionV1,
   type ProcedureSkillParameterSlotV1,
   type ProcedureSkillVersionV1,
-} from "./types";
+} from './types';
 
 export type ProcedureSkillParameterValueV1 = boolean | number | string;
 
@@ -31,23 +31,23 @@ export interface ProcedureSkillParameterAssignmentV1 {
 
 export type InstantiateProcedureSkillResultV1 =
   | Readonly<{
-      readonly status: "admitted";
+      readonly status: 'admitted';
       readonly source: string;
       readonly procedure: AgentProcedureV3;
     }>
   | Readonly<{
-      readonly status: "rejected";
+      readonly status: 'rejected';
       readonly code:
-        | "invalid-skill"
-        | "invalid-parameters"
-        | "substitution-failed"
-        | "admission-rejected";
+        | 'invalid-skill'
+        | 'invalid-parameters'
+        | 'substitution-failed'
+        | 'admission-rejected';
     }>;
 
-const FIELD_SUFFIX: Readonly<Record<ProcedureSkillParameterSlotV1["field"], string>> = Object.freeze({
-  visible: "visible",
-  opacityBps: "opacity",
-  blendMode: "blend-mode",
+const FIELD_SUFFIX: Readonly<Record<ProcedureSkillParameterSlotV1['field'], string>> = Object.freeze({
+  visible: 'visible',
+  opacityBps: 'opacity',
+  blendMode: 'blend-mode',
 });
 
 function visitCalls(
@@ -56,11 +56,11 @@ function visitCalls(
 ): void {
   for (let index = 0; index < nodes.length; index += 1) {
     const node = nodes[index]!;
-    if (node.kind === "call") visit(node);
-    else if (node.kind === "if") {
+    if (node.kind === 'call') visit(node);
+    else if (node.kind === 'if') {
       visitCalls(node.then, visit);
       visitCalls(node.else, visit);
-    } else if (node.kind === "foreach") visitCalls(node.body, visit);
+    } else if (node.kind === 'foreach') visitCalls(node.body, visit);
   }
 }
 
@@ -70,7 +70,7 @@ export function suggestProcedureSkillParameterSlotsV1(
 ): readonly ProcedureSkillParameterSlotV1[] {
   const slots: ProcedureSkillParameterSlotV1[] = [];
   visitCalls(procedure.body, (call) => {
-    for (const field of ["visible", "opacityBps", "blendMode"] as const) {
+    for (const field of ['visible', 'opacityBps', 'blendMode'] as const) {
       if (!Object.prototype.hasOwnProperty.call(call.args, field)) continue;
       const suffix = FIELD_SUFFIX[field];
       const key = `${call.id}-${suffix}`.slice(0, 64);
@@ -81,7 +81,7 @@ export function suggestProcedureSkillParameterSlotsV1(
         label: `${call.title} ${suffix}`.slice(0, 64),
         nodeId: call.id,
         field,
-        valueType: field === "visible" ? "boolean" : field === "opacityBps" ? "basis-points" : "blend-mode",
+        valueType: field === 'visible' ? 'boolean' : field === 'opacityBps' ? 'basis-points' : 'blend-mode',
       }));
     }
   });
@@ -89,10 +89,10 @@ export function suggestProcedureSkillParameterSlotsV1(
 }
 
 function validValue(slot: ProcedureSkillParameterSlotV1, value: unknown): value is ProcedureSkillParameterValueV1 {
-  if (slot.valueType === "boolean") return typeof value === "boolean";
-  if (slot.valueType === "basis-points")
-    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
-  return typeof value === "string" && (AGENT_LAYER_BLEND_MODE_IDS as readonly string[]).includes(value);
+  if (slot.valueType === 'boolean') return typeof value === 'boolean';
+  if (slot.valueType === 'basis-points')
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
+  return typeof value === 'string' && (AGENT_LAYER_BLEND_MODE_IDS as readonly string[]).includes(value);
 }
 
 export function defaultProcedureSkillParameterAssignmentsV1(
@@ -130,10 +130,10 @@ function replaceExactCallArg(
 ): boolean {
   if (!Array.isArray(nodes)) return false;
   for (const node of nodes) {
-    if (!node || typeof node !== "object" || Array.isArray(node)) return false;
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return false;
     const record = node as Record<string, unknown>;
-    if (record.kind === "call") {
-      if (typeof record.id !== "string" || !record.args || typeof record.args !== "object" || Array.isArray(record.args)) return false;
+    if (record.kind === 'call') {
+      if (typeof record.id !== 'string' || !record.args || typeof record.args !== 'object' || Array.isArray(record.args)) return false;
       const fields = replacements.get(record.id);
       if (!fields) continue;
       const args = record.args as Record<string, unknown>;
@@ -141,9 +141,9 @@ function replaceExactCallArg(
         if (!Object.prototype.hasOwnProperty.call(args, field)) return false;
         args[field] = value;
       }
-    } else if (record.kind === "if") {
+    } else if (record.kind === 'if') {
       if (!replaceExactCallArg(record.then, replacements) || !replaceExactCallArg(record.else, replacements)) return false;
-    } else if (record.kind === "foreach" && !replaceExactCallArg(record.body, replacements)) return false;
+    } else if (record.kind === 'foreach' && !replaceExactCallArg(record.body, replacements)) return false;
   }
   return true;
 }
@@ -158,11 +158,11 @@ export async function instantiateProcedureSkillV1(
   assignments: unknown,
 ): Promise<InstantiateProcedureSkillResultV1> {
   const skill = await verifyProcedureSkillVersionV1(input);
-  if (!skill) return Object.freeze({ status: "rejected", code: "invalid-skill" });
+  if (!skill) return Object.freeze({ status: 'rejected', code: 'invalid-skill' });
   const normalized = canonicalizeProcedureSkillSourceV1(skill.procedure);
-  if (!normalized) return Object.freeze({ status: "rejected", code: "invalid-skill" });
+  if (!normalized) return Object.freeze({ status: 'rejected', code: 'invalid-skill' });
   if (!Array.isArray(assignments) || assignments.length !== skill.parameters.length)
-    return Object.freeze({ status: "rejected", code: "invalid-parameters" });
+    return Object.freeze({ status: 'rejected', code: 'invalid-parameters' });
   const slotByKey = new Map<string, ProcedureSkillParameterSlotV1>();
   for (let index = 0; index < skill.parameters.length; index += 1) {
     const slot = skill.parameters[index]!;
@@ -171,35 +171,35 @@ export async function instantiateProcedureSkillV1(
   const seen = new Set<string>();
   const replacements = new Map<string, Map<string, ProcedureSkillParameterValueV1>>();
   for (const assignment of assignments) {
-    if (!assignment || typeof assignment !== "object" || Array.isArray(assignment))
-      return Object.freeze({ status: "rejected", code: "invalid-parameters" });
+    if (!assignment || typeof assignment !== 'object' || Array.isArray(assignment))
+      return Object.freeze({ status: 'rejected', code: 'invalid-parameters' });
     const record = assignment as Record<string, unknown>;
-    const slot = typeof record.key === "string" ? slotByKey.get(record.key) : undefined;
+    const slot = typeof record.key === 'string' ? slotByKey.get(record.key) : undefined;
     if (!slot || seen.has(slot.key) || !validValue(slot, record.value))
-      return Object.freeze({ status: "rejected", code: "invalid-parameters" });
+      return Object.freeze({ status: 'rejected', code: 'invalid-parameters' });
     seen.add(slot.key);
     const fields = replacements.get(slot.nodeId) ?? new Map<string, ProcedureSkillParameterValueV1>();
-    if (fields.has(slot.field)) return Object.freeze({ status: "rejected", code: "invalid-parameters" });
+    if (fields.has(slot.field)) return Object.freeze({ status: 'rejected', code: 'invalid-parameters' });
     fields.set(slot.field, record.value);
     replacements.set(slot.nodeId, fields);
   }
   const cloned = cloneProcedure(normalized);
-  if (!cloned || typeof cloned !== "object" || Array.isArray(cloned))
-    return Object.freeze({ status: "rejected", code: "substitution-failed" });
+  if (!cloned || typeof cloned !== 'object' || Array.isArray(cloned))
+    return Object.freeze({ status: 'rejected', code: 'substitution-failed' });
   const body = (cloned as Record<string, unknown>).body;
   if (!replaceExactCallArg(body, replacements))
-    return Object.freeze({ status: "rejected", code: "substitution-failed" });
+    return Object.freeze({ status: 'rejected', code: 'substitution-failed' });
   let source: string;
   try {
     source = canonicalStableJson(cloned, AUTOMATION_CORE_BUDGETS.parser);
   } catch {
-    return Object.freeze({ status: "rejected", code: "substitution-failed" });
+    return Object.freeze({ status: 'rejected', code: 'substitution-failed' });
   }
   const admitted = await admitAgentProcedureVersionedWorkspacePolicy(source);
-  if (admitted.status !== "admitted" || admitted.version !== "agent-procedure-v3")
-    return Object.freeze({ status: "rejected", code: "admission-rejected" });
+  if (admitted.status !== 'admitted' || admitted.version !== 'agent-procedure-v3')
+    return Object.freeze({ status: 'rejected', code: 'admission-rejected' });
   // Ensure the saved slot declarations still match the freshly normalized AST.
   if (!parseProcedureSkillParameterSlotsV1(skill.parameters, admitted.procedure))
-    return Object.freeze({ status: "rejected", code: "admission-rejected" });
-  return Object.freeze({ status: "admitted", source, procedure: admitted.procedure });
+    return Object.freeze({ status: 'rejected', code: 'admission-rejected' });
+  return Object.freeze({ status: 'admitted', source, procedure: admitted.procedure });
 }

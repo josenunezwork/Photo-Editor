@@ -6,38 +6,38 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { detachWireArrays } from "@/test/agentWireFixture";
-import { useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { detachWireArrays } from '@/test/agentWireFixture';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   agentRunDocumentGeneration,
   agentRunHistoryCommandId,
-} from "@/app/agentRunDocumentWitness";
-import { AGENT_RUN_OPERATIONAL_BUDGET } from "@/lib/automation/agent/agentRunBudget";
-import { buildAgentRunReceiptV1 } from "@/lib/automation/agent/agentRunReceipt";
-import { AGENT_RUN_ROLLBACK_REFUSAL_COPY } from "@/lib/automation/agent/agentRunRollback";
-import { createAgentRunTelemetry } from "@/lib/automation/agent/agentRunTelemetry";
+} from '@/app/agentRunDocumentWitness';
+import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
+import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import { AGENT_RUN_ROLLBACK_REFUSAL_COPY } from '@/lib/automation/agent/agentRunRollback';
+import { createAgentRunTelemetry } from '@/lib/automation/agent/agentRunTelemetry';
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
   type AgentRunRewindLedgerV1,
-} from "@/lib/automation/agent/agentRunRewindLedger";
+} from '@/lib/automation/agent/agentRunRewindLedger';
 import {
   automationEditorStatus,
   type AutomationEditorStatus,
-} from "@/lib/automation/recipe/status";
-import { createBlankDocument, type Document } from "@/model/Document";
-import type { Command } from "@/state/history";
-import { useEditorStore } from "@/state/editorStore";
+} from '@/lib/automation/recipe/status';
+import { createBlankDocument, type Document } from '@/model/Document';
+import type { Command } from '@/state/history';
+import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   useCanvasActionsRegistry,
   type CanvasActions,
-} from "@/ui/canvas/CanvasActionsContext";
-import { TooltipProvider } from "@/ui/primitives/Tooltip";
+} from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 /**
  * IMP18 lane D — the wiring the pure modules cannot prove on their own: that a
@@ -53,9 +53,9 @@ const companion = vi.hoisted(() => ({
 }));
 const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
 
-vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
+vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@/lib/automation/provider/agentCompanion")
+    typeof import('@/lib/automation/provider/agentCompanion')
   >()),
   getAgentCompanionStatus: companion.getStatus,
   requestAgentCompanionTurn: companion.requestTurn,
@@ -63,32 +63,32 @@ vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock("@/lib/automation/agent/agentLocalToolExecution", () => ({
+vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
-vi.mock("@/lib/automation/core/index", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/automation/core/index")>()),
+vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/automation/core/index')>()),
   sha256Blob: vi
     .fn()
     .mockResolvedValue(
-      "8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6",
+      '8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6',
     ),
 }));
 
-import { AgentRunWorkspace } from "./AgentRunWorkspace";
+import { AgentRunWorkspace } from './AgentRunWorkspace';
 
 const PNG_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
 const PNG_BYTES = Uint8Array.from(
-  atob(PNG_DATA_URL.slice("data:image/png;base64,".length)),
+  atob(PNG_DATA_URL.slice('data:image/png;base64,'.length)),
   (character) => character.charCodeAt(0),
 );
 
 const LAYER_OPACITY_PROPOSAL = {
-  args: { layer: "layer-1", opacityBps: 5000 },
-  kind: "tool-call",
-  tool: "gimpshop.set_layer_properties",
+  args: { layer: 'layer-1', opacityBps: 5000 },
+  kind: 'tool-call',
+  tool: 'gimpshop.set_layer_properties',
 } as const;
 
 function currentStatus(): AutomationEditorStatus {
@@ -122,15 +122,15 @@ function responseFor(
   proposal: unknown,
 ) {
   return {
-    actionDigest: "a".repeat(64),
+    actionDigest: 'a'.repeat(64),
     actionId: `action-${request.turn}`,
     basedOnObservationDigest: request.observation.observationDigest,
-    model: "gemini-3.6-flash",
-    profile: "interactive-s",
+    model: 'gemini-3.6-flash',
+    profile: 'interactive-s',
     proposal: detachWireArrays(proposal),
     runId: request.runId,
     turn: request.turn,
-    version: "agent-run-v1",
+    version: 'agent-run-v1',
   };
 }
 
@@ -144,7 +144,7 @@ function installCommittedExecution() {
       const document = state.document as Document;
       const successor = { ...document, revision: document.revision + 1 };
       const command = {
-        label: "Agent edit",
+        label: 'Agent edit',
         do: () => {
           useEditorStore.setState({ document: successor });
         },
@@ -163,7 +163,7 @@ function installCommittedExecution() {
       input.onCheckedDocumentSuccessor(successor);
       return {
         checkpoint: {},
-        kind: "committed",
+        kind: 'committed',
         priorCheckpointConsumed: false,
         rendererAvailable: true,
         revisionAfter: successor.revision,
@@ -175,9 +175,9 @@ function installCommittedExecution() {
 
 function canvasActions(): CanvasActions {
   return {
-    renderPrecision: "uint8",
+    renderPrecision: 'uint8',
     snapshotComposite: vi.fn(async () => ({
-      blob: new Blob([PNG_BYTES], { type: "image/png" }),
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
       dataUrl: PNG_DATA_URL,
       height: 1,
       width: 1,
@@ -204,7 +204,7 @@ function CanvasHarness({
 }
 
 function installDocument(): Document {
-  const document = createBlankDocument(32, 32, "Mounted Agent Run");
+  const document = createBlankDocument(32, 32, 'Mounted Agent Run');
   useEditorStore.getState().setDocument(document);
   return document;
 }
@@ -213,7 +213,7 @@ function renderWorkspace(
   props: {
     readonly historyStore?: Parameters<
       typeof AgentRunWorkspace
-    >[0]["historyStore"];
+    >[0]['historyStore'];
   } = {},
 ) {
   return render(
@@ -230,11 +230,11 @@ function renderWorkspace(
 /** A decodable history row, so the Run History panel renders it normally. */
 function storedRow(id: string, rewind: unknown): Record<string, unknown> {
   const receipt = buildAgentRunReceiptV1({
-    model: "gemini-3.6-flash",
-    profile: "agentic-reasoning-v1",
+    model: 'gemini-3.6-flash',
+    profile: 'agentic-reasoning-v1',
     budget: AGENT_RUN_OPERATIONAL_BUDGET,
     counts: { turns: 2, mutations: 2, visualObservations: 0 },
-    terminal: { stage: "stopped", status: "run-stopped" },
+    terminal: { stage: 'stopped', status: 'run-stopped' },
     journal: [],
     readResults: [],
   });
@@ -242,9 +242,9 @@ function storedRow(id: string, rewind: unknown): Record<string, unknown> {
     schemaVersion: 1,
     id,
     endedAt: 10_000,
-    terminalStatus: "run-stopped",
+    terminalStatus: 'run-stopped',
     receipt,
-    goalText: "Set the active layer opacity to 50%.",
+    goalText: 'Set the active layer opacity to 50%.',
     telemetry: createAgentRunTelemetry({ now: () => 10_000 }).summary(),
     rewind,
   };
@@ -262,31 +262,31 @@ function historyStoreDouble(
   entries: readonly unknown[] = [],
 ): HistoryStoreDouble {
   return {
-    append: vi.fn(async () => ({ status: "stored" }) as never),
+    append: vi.fn(async () => ({ status: 'stored' }) as never),
     list: vi.fn(
-      async () => ({ status: "listed", entries, corruptCount: 0 }) as never,
+      async () => ({ status: 'listed', entries, corruptCount: 0 }) as never,
     ),
-    deleteEntry: vi.fn(async () => ({ status: "deleted" }) as never),
-    clearAll: vi.fn(async () => ({ status: "cleared", deleted: 0 }) as never),
-    setRewindLedger: vi.fn(async () => ({ status: "updated" }) as never),
+    deleteEntry: vi.fn(async () => ({ status: 'deleted' }) as never),
+    clearAll: vi.fn(async () => ({ status: 'cleared', deleted: 0 }) as never),
+    setRewindLedger: vi.fn(async () => ({ status: 'updated' }) as never),
   };
 }
 
 async function prepareAndConsent(
   user: ReturnType<typeof userEvent.setup>,
-  goal = "Set the active layer opacity to 50%.",
+  goal = 'Set the active layer opacity to 50%.',
 ) {
   await user.type(
-    screen.getByRole("textbox", { name: "Agent Run goal" }),
+    screen.getByRole('textbox', { name: 'Agent Run goal' }),
     goal,
   );
-  const prepare = screen.getByRole("button", {
+  const prepare = screen.getByRole('button', {
     name: /Prepare Exact Preview|Refresh Exact Preview/,
   }) as HTMLButtonElement;
   await waitFor(() => expect(prepare.disabled).toBe(false));
   await user.click(prepare);
   await user.click(
-    await screen.findByTestId("agent-run-interactive-s-consent"),
+    await screen.findByTestId('agent-run-interactive-s-consent'),
   );
 }
 
@@ -296,26 +296,26 @@ async function runOneReviewedMutation(
 ) {
   await prepareAndConsent(user);
   await user.click(
-    screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
   );
-  await user.click(await screen.findByRole("button", { name: "Approve" }));
+  await user.click(await screen.findByRole('button', { name: 'Approve' }));
   await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
-  await screen.findByRole("heading", { name: "Applied — Review Result" });
+  await screen.findByRole('heading', { name: 'Applied — Review Result' });
 }
 
 async function grantLayerPropertiesAndSelectMilestones(
   user: ReturnType<typeof userEvent.setup>,
 ) {
-  await user.click(screen.getByText("Run Settings & Privacy"));
+  await user.click(screen.getByText('Run Settings & Privacy'));
   await user.click(
-    screen.getByRole("button", {
-      name: "Allow Layer Properties until milestone review",
+    screen.getByRole('button', {
+      name: 'Allow Layer Properties until milestone review',
     }),
   );
   await user.click(
-    screen.getByRole("button", { name: "Confirm allow Layer Properties" }),
+    screen.getByRole('button', { name: 'Confirm allow Layer Properties' }),
   );
-  const milestoneRadio = (await screen.findByRole("radio", {
+  const milestoneRadio = (await screen.findByRole('radio', {
     name: /Review At Milestones/,
   })) as HTMLInputElement;
   await waitFor(() => expect(milestoneRadio.disabled).toBe(false));
@@ -324,17 +324,17 @@ async function grantLayerPropertiesAndSelectMilestones(
 }
 
 async function consentAndContinue(user: ReturnType<typeof userEvent.setup>) {
-  if (!screen.queryByTestId("agent-run-interactive-s-consent")) {
-    const prepare = screen.getByRole("button", {
+  if (!screen.queryByTestId('agent-run-interactive-s-consent')) {
+    const prepare = screen.getByRole('button', {
       name: /Prepare Exact Preview|Refresh Exact Preview/,
     }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
   }
   await user.click(
-    await screen.findByTestId("agent-run-interactive-s-consent"),
+    await screen.findByTestId('agent-run-interactive-s-consent'),
   );
-  const run = screen.getByRole("button", {
+  const run = screen.getByRole('button', {
     name: /Review & Continue/,
   }) as HTMLButtonElement;
   await waitFor(() => expect(run.disabled).toBe(false));
@@ -352,8 +352,8 @@ async function runTwoMutationsToTerminal(
   await grantLayerPropertiesAndSelectMilestones(user);
   await consentAndContinue(user);
   const milestoneReview = await screen.findByRole(
-    "region",
-    { name: "Milestone review" },
+    'region',
+    { name: 'Milestone review' },
     { timeout: 6000 },
   );
   // Turn 3 proposes a selection change: never allowlistable, so it reviews
@@ -361,17 +361,17 @@ async function runTwoMutationsToTerminal(
   // mutations on the undo stack.
   await consentAndContinue(user);
   await screen.findByRole(
-    "region",
-    { name: "Exact proposal review details" },
+    'region',
+    { name: 'Exact proposal review details' },
     { timeout: 6000 },
   );
   await user.click(
     within(
-      screen.getByRole("region", { name: "Agent Run Conversation" }),
-    ).getByRole("button", { name: "Stop" }),
+      screen.getByRole('region', { name: 'Agent Run Conversation' }),
+    ).getByRole('button', { name: 'Stop' }),
   );
   await user.click(
-    within(milestoneReview).getByRole("button", { name: "Keep Edit" }),
+    within(milestoneReview).getByRole('button', { name: 'Keep Edit' }),
   );
 }
 
@@ -391,12 +391,12 @@ function seedRehydratableRun(): {
   // needs-attention and never reaches the truncation it is here to prove.
   const commands: Command[] = [
     {
-      label: "one",
+      label: 'one',
       do: () => useEditorStore.setState({ document: afterFirst }),
       undo: () => useEditorStore.setState({ document: base }),
     },
     {
-      label: "two",
+      label: 'two',
       do: () => useEditorStore.setState({ document: live }),
       undo: () => useEditorStore.setState({ document: afterFirst }),
     },
@@ -417,15 +417,15 @@ function seedRehydratableRun(): {
     generation: agentRunDocumentGeneration(live),
     checkpoints: [
       {
-        actionId: "action-1",
-        tool: "gimpshop.set_layer_properties",
+        actionId: 'action-1',
+        tool: 'gimpshop.set_layer_properties',
         revisionBefore: base.revision,
         revisionAfter: base.revision + 1,
         undoCommandId: agentRunHistoryCommandId(commands[0]!),
       },
       {
-        actionId: "action-2",
-        tool: "gimpshop.set_layer_properties",
+        actionId: 'action-2',
+        tool: 'gimpshop.set_layer_properties',
         revisionBefore: base.revision + 1,
         revisionAfter: base.revision + 2,
         undoCommandId: agentRunHistoryCommandId(commands[1]!),
@@ -436,11 +436,11 @@ function seedRehydratableRun(): {
   expect(ledger).not.toBeNull();
   return {
     ledger: ledger!,
-    row: storedRow("run-history-a", ledger),
+    row: storedRow('run-history-a', ledger),
   };
 }
 
-describe("Agent Run checkpoint rewind wiring", () => {
+describe('Agent Run checkpoint rewind wiring', () => {
   afterEach(() => {
     cleanup();
   });
@@ -474,9 +474,9 @@ describe("Agent Run checkpoint rewind wiring", () => {
             dispatches < 3
               ? LAYER_OPACITY_PROPOSAL
               : {
-                  args: { operation: "feather", radius: 12 },
-                  kind: "tool-call",
-                  tool: "gimpshop.manage_selection",
+                  args: { operation: 'feather', radius: 12 },
+                  kind: 'tool-call',
+                  tool: 'gimpshop.manage_selection',
                 },
           ),
         );
@@ -501,10 +501,10 @@ describe("Agent Run checkpoint rewind wiring", () => {
     // A partial rewind, over the live witnessed context — this workspace was
     // never remounted, so nothing rehydrated.
     await user.click(
-      await screen.findByRole("button", { name: "Rewind to Checkpoint 1…" }),
+      await screen.findByRole('button', { name: 'Rewind to Checkpoint 1…' }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Confirm: Rewind to Checkpoint 1" }),
+      screen.getByRole('button', { name: 'Confirm: Rewind to Checkpoint 1' }),
     );
     await waitFor(() =>
       expect(historyStore.setRewindLedger).toHaveBeenCalledOnce(),
@@ -522,21 +522,21 @@ describe("Agent Run checkpoint rewind wiring", () => {
     expect(written?.rewoundToIndex).toBe(1);
   }, 30000);
 
-  it("renders the coded reason when a stored rewind offer cannot be proven here", async () => {
+  it('renders the coded reason when a stored rewind offer cannot be proven here', async () => {
     installDocument();
     const historyStore = historyStoreDouble([
-      storedRow("run-history-foreign", {
-        version: "agent-run-rewind-ledger-v1",
-        pageSessionId: "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee",
+      storedRow('run-history-foreign', {
+        version: 'agent-run-rewind-ledger-v1',
+        pageSessionId: 'ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee',
         documentId: useEditorStore.getState().document!.id,
         generation: 0,
         checkpoints: [
           {
-            actionId: "action-1",
-            tool: "gimpshop.set_layer_properties",
+            actionId: 'action-1',
+            tool: 'gimpshop.set_layer_properties',
             revisionBefore: 0,
             revisionAfter: 1,
-            undoCommandId: "agent-history-1",
+            undoCommandId: 'agent-history-1',
           },
         ],
         undoDepthAfterFirstMutation: 1,
@@ -546,19 +546,19 @@ describe("Agent Run checkpoint rewind wiring", () => {
     renderWorkspace({ historyStore: historyStore as never });
 
     const refusal = await screen.findByTestId(
-      "agent-run-rewind-rehydration-refusal",
+      'agent-run-rewind-rehydration-refusal',
     );
     expect(refusal.textContent).toBe(
-      `Rewind unavailable: ${AGENT_RUN_ROLLBACK_REFUSAL_COPY["checkpoint-ledger-foreign-session"]}`,
+      `Rewind unavailable: ${AGENT_RUN_ROLLBACK_REFUSAL_COPY['checkpoint-ledger-foreign-session']}`,
     );
     // A refusal never becomes an offer.
     expect(
-      screen.queryByRole("button", { name: /Rewind to Checkpoint/ }),
+      screen.queryByRole('button', { name: /Rewind to Checkpoint/ }),
     ).toBeNull();
     expect(historyStore.setRewindLedger).not.toHaveBeenCalled();
   }, 15000);
 
-  it("stops offering a rehydrated rewind once this workspace starts its own run", async () => {
+  it('stops offering a rehydrated rewind once this workspace starts its own run', async () => {
     const user = userEvent.setup();
     const { row } = seedRehydratableRun();
     const historyStore = historyStoreDouble([row]);
@@ -566,19 +566,19 @@ describe("Agent Run checkpoint rewind wiring", () => {
 
     // The offer is restored for an idle workspace: that run ended in an
     // earlier mount, so its rewind is genuinely terminal.
-    await screen.findByRole("button", { name: "Rewind to Checkpoint 1…" });
+    await screen.findByRole('button', { name: 'Rewind to Checkpoint 1…' });
 
     // Starting a run here makes the stage non-terminal again. A stale offer
     // must refuse rather than stay pressable underneath a live run.
-    await prepareAndConsent(user, "Brighten the midtones a little.");
+    await prepareAndConsent(user, 'Brighten the midtones a little.');
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: "Rewind to Checkpoint 1…" }),
+        screen.queryByRole('button', { name: 'Rewind to Checkpoint 1…' }),
       ).toBeNull(),
     );
     expect(
       screen.getByText(
-        `Checkpoint 1: ${AGENT_RUN_ROLLBACK_REFUSAL_COPY["run-not-terminal"]}`,
+        `Checkpoint 1: ${AGENT_RUN_ROLLBACK_REFUSAL_COPY['run-not-terminal']}`,
       ),
     ).toBeTruthy();
     expect(historyStore.setRewindLedger).not.toHaveBeenCalled();
@@ -592,14 +592,14 @@ describe("Agent Run checkpoint rewind wiring", () => {
       (request: Parameters<typeof responseFor>[0]) =>
         Promise.resolve(
           responseFor(request, {
-            args: { metrics: ["contrast"], scope: "document" },
-            kind: "tool-call",
-            tool: "gimpshop.inspect_image",
+            args: { metrics: ['contrast'], scope: 'document' },
+            kind: 'tool-call',
+            tool: 'gimpshop.inspect_image',
           }),
         ),
     );
     localExecution.execute.mockImplementation(async () => ({
-      kind: "read",
+      kind: 'read',
       revision: useEditorStore.getState().document!.revision,
     }));
     renderWorkspace({ historyStore: historyStore as never });
@@ -607,31 +607,31 @@ describe("Agent Run checkpoint rewind wiring", () => {
     // Run A is rewound to checkpoint 1, leaving a one-checkpoint ledger behind
     // on run A's own row.
     await user.click(
-      await screen.findByRole("button", { name: "Rewind to Checkpoint 1…" }),
+      await screen.findByRole('button', { name: 'Rewind to Checkpoint 1…' }),
     );
     await user.click(
-      screen.getByRole("button", { name: "Confirm: Rewind to Checkpoint 1" }),
+      screen.getByRole('button', { name: 'Confirm: Rewind to Checkpoint 1' }),
     );
     await waitFor(() =>
       expect(historyStore.setRewindLedger).toHaveBeenCalledOnce(),
     );
     const [rowId, written] = historyStore.setRewindLedger.mock
       .calls[0] as unknown as readonly [string, AgentRunRewindLedgerV1 | null];
-    expect(rowId).toBe("run-history-a");
+    expect(rowId).toBe('run-history-a');
     expect(written?.checkpoints).toHaveLength(1);
 
     // Run B commits nothing at all — a read-only run this workspace then
     // stops. Its row must carry no rewind ledger, least of all run A's.
-    await prepareAndConsent(user, "Inspect the overall image contrast.");
+    await prepareAndConsent(user, 'Inspect the overall image contrast.');
     await user.click(
-      screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
     );
-    await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
     await user.click(
       within(
-        await screen.findByRole("region", { name: "Agent Run Conversation" }),
-      ).getByRole("button", { name: "Stop" }),
+        await screen.findByRole('region', { name: 'Agent Run Conversation' }),
+      ).getByRole('button', { name: 'Stop' }),
     );
     await waitFor(() => expect(historyStore.append).toHaveBeenCalledOnce());
     const appended = (
@@ -639,8 +639,8 @@ describe("Agent Run checkpoint rewind wiring", () => {
         readonly unknown[]
       >
     )[0]?.[0] as Record<string, unknown>;
-    expect(appended.id).not.toBe("run-history-a");
-    expect(Object.prototype.hasOwnProperty.call(appended, "rewind")).toBe(
+    expect(appended.id).not.toBe('run-history-a');
+    expect(Object.prototype.hasOwnProperty.call(appended, 'rewind')).toBe(
       false,
     );
     expect(historyStore.setRewindLedger).toHaveBeenCalledOnce();

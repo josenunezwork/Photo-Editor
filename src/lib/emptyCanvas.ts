@@ -34,8 +34,6 @@ export interface EmptyCanvasSampleTourItem {
   tooltip: string;
 }
 
-const DEFAULT_WIDTH = 1600;
-const DEFAULT_HEIGHT = 1000;
 const DEFAULT_DPI = 72;
 const DEFAULT_FILL: DocumentSetupFill = 'transparent';
 

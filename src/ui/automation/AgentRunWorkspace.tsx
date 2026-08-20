@@ -9,7 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
-} from "react";
+} from 'react';
 
 /** Supplied by the IMP24 build flag split (lane A). */
 declare const __LOCAL_AI_COMPANION__: boolean;
@@ -17,33 +17,33 @@ declare const __LOCAL_AI_COMPANION__: boolean;
 // Vite replaces the symbol in artifacts. Vitest does not apply Vite defines,
 // so its existing dev-workspace fixtures retain the companion presentation.
 const localAiCompanionEnabled =
-  typeof __LOCAL_AI_COMPANION__ === "undefined" || __LOCAL_AI_COMPANION__;
+  typeof __LOCAL_AI_COMPANION__ === 'undefined' || __LOCAL_AI_COMPANION__;
 
-import { Pause, Play, Square } from "lucide-react";
+import { Pause, Play, Square } from 'lucide-react';
 
 // The value import is already in this chunk's graph via `runWorkspace/copy.ts`;
 // only the route-bearing companion CLIENT stays behind the compile-time flag.
 import {
   AgentCompanionFailureError,
   type AgentCompanionStreamEvent,
-} from "@/lib/automation/provider/agentCompanion";
+} from '@/lib/automation/provider/agentCompanion';
 // ADR 0029 follow-up — the hosted provider path. The context is app-wide (a
 // disabled value in offline/static builds, `null` in bare test mounts), and
 // the seam module resolves it into an inert transport binding or `null`.
-import { HostedAccessContext } from "@/ui/hosted/HostedAccessContext";
+import { HostedAccessContext } from '@/ui/hosted/HostedAccessContext';
 import {
   resolveHostedAgentRunTransportV1,
   type HostedAgentRunTransportV1,
-} from "./runWorkspace/hostedProviderTransport";
+} from './runWorkspace/hostedProviderTransport';
 import {
   buildAgentDocumentGraphV1,
-} from "@/lib/automation/agent/agentDocumentGraph";
+} from '@/lib/automation/agent/agentDocumentGraph';
 import {
   agentGoalRequiresLocalRegionReview,
   classifyAgentExecutionCall,
   classifyAgentOperatorFeedbackTurnV1,
   type AgentExecutionPolicyOptions,
-} from "@/lib/automation/agent/agentExecutionPolicy";
+} from '@/lib/automation/agent/agentExecutionPolicy';
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
   evaluateAgentOutcomeExpectationV1,
@@ -51,18 +51,18 @@ import {
   parseAgentOutcomeExpectationV1,
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationParseV1,
-} from "@/lib/automation/agent/agentOutcomeAssertion";
-import { projectAgentRunBurndown } from "@/lib/automation/agent/agentRunBurndown";
-import { agentRunNarrationBudgetPressureFromBurndownV1 } from "@/lib/automation/agent/agentRunNarration";
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import { projectAgentRunBurndown } from '@/lib/automation/agent/agentRunBurndown';
+import { agentRunNarrationBudgetPressureFromBurndownV1 } from '@/lib/automation/agent/agentRunNarration';
 import {
   evaluateAgentProposalReviewV1,
   type AgentTrustModeV1,
   type AgentTrustPolicyChangeV1,
-} from "@/lib/automation/agent/agentTrustPolicy";
+} from '@/lib/automation/agent/agentTrustPolicy';
 import {
   isAllowlistableOperationClassV1,
   type AgentOperationAllowlistStateV1,
-} from "@/lib/automation/agent/agentOperationAllowlist";
+} from '@/lib/automation/agent/agentOperationAllowlist';
 // ADR 0026 — the outcome-driven repair loop. `agentRepairLoop` decides,
 // `agentRepairLedger` counts, and this workspace is the only execution layer
 // that may act on either. The decision module is deliberately powerless: the
@@ -74,13 +74,13 @@ import {
   agentRepairFailureContextV1,
   type AgentRepairDecisionV1,
   type AgentRepairFailureContextEntryV1,
-} from "@/lib/automation/agent/agentRepairLoop";
+} from '@/lib/automation/agent/agentRepairLoop';
 import {
   agentRepairTargetKeyV1,
   createAgentRepairLedgerV1,
   type AgentRepairLedgerV1,
-} from "@/lib/automation/agent/agentRepairLedger";
-import { AGENT_STEP_TOOL_CLASS_V1 } from "@/lib/automation/agent/agentStepExplanation";
+} from '@/lib/automation/agent/agentRepairLedger';
+import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
 import {
   admitAgentRunPlanV1,
   approvedAgentRunPlanPendingStepV1,
@@ -92,7 +92,7 @@ import {
   type AgentRunPlanPredictionTemplateV1,
   type AgentRunPlanStateV1,
   type AgentRunPlanViewV1,
-} from "@/lib/automation/agent/agentRunPlan";
+} from '@/lib/automation/agent/agentRunPlan';
 import {
   agentPlanPreviewConsentIsLiveV1,
   agentPreviewConsentPartsSentenceV1,
@@ -100,7 +100,7 @@ import {
   type AgentPlanPreviewConsentGrantV1,
   type AgentPreviewConsentPartsV1,
   type AgentPreviewConsentScopeV1,
-} from "./runWorkspace/agentPreviewConsent";
+} from './runWorkspace/agentPreviewConsent';
 import {
   agentOperationPolicySummaryV1,
   createDefaultAgentOperationPolicyV1,
@@ -109,27 +109,27 @@ import {
   type AgentOperationPolicyClassMapV1,
   type AgentOperationPolicyResolutionV1,
   type AgentOperationPolicyV1,
-} from "@/lib/automation/agent/agentOperationPolicy";
+} from '@/lib/automation/agent/agentOperationPolicy';
 import {
   clearAgentOperationPolicyV1,
   loadAgentOperationPolicyV1,
   saveAgentOperationPolicyV1,
-} from "@/lib/automation/agent/agentOperationPolicyStore";
-import type { AgentImageInspectionV1 } from "@/lib/automation/agent/agentImageInspection";
+} from '@/lib/automation/agent/agentOperationPolicyStore';
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import {
   stageAgentLocalRegionHandoffV1,
   stageAgentSelectRectLocalRegionReviewV2,
-} from "@/lib/automation/agent/agentLocalRegionHandoff";
-import { executeAgentLocalToolV1 } from "@/lib/automation/agent/agentLocalToolExecution";
+} from '@/lib/automation/agent/agentLocalRegionHandoff';
+import { executeAgentLocalToolV1 } from '@/lib/automation/agent/agentLocalToolExecution';
 import {
   verifyAgentMutationCheckpointTransition,
   type AgentMutationCheckpoint,
-} from "@/lib/automation/agent/agentMutationCheckpoint";
+} from '@/lib/automation/agent/agentMutationCheckpoint';
 import {
   agentObservationFenceStaleness,
   buildAgentObservationV1,
   type AgentObservationSnapshotInput,
-} from "@/lib/automation/agent/agentObservation";
+} from '@/lib/automation/agent/agentObservation';
 import {
   AGENT_RUN_PROTOCOL_VERSION,
   AGENT_RUN_PROFILE,
@@ -148,80 +148,78 @@ import {
   type AgentProposalV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
-} from "@/lib/automation/agent/agentRunProtocol";
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   agentRunContinuationOutcomeFromStatusV1,
   agentRunContinuationContextFromSeedV1,
   buildAgentRunContinuationSeedV1,
   type AgentRunContinuationSeedV1,
-} from "@/lib/automation/agent/agentRunContinuation";
+} from '@/lib/automation/agent/agentRunContinuation';
 import {
   AGENT_RUN_OPERATIONAL_BUDGET,
   agentRunBudgetForProposalV1,
   waitForAgentRunDispatchSlot,
-} from "@/lib/automation/agent/agentRunBudget";
-import { denseList, sha256Blob } from "@/lib/automation/core/index";
-import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
+} from '@/lib/automation/agent/agentRunBudget';
+import { denseList, sha256Blob } from '@/lib/automation/core/index';
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
   buildAgentRunReceiptV1,
-} from "@/lib/automation/agent/agentRunReceipt";
+} from '@/lib/automation/agent/agentRunReceipt';
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
-} from "@/lib/clipboardText";
-import { downloadBlob } from "@/lib/export/encode";
-import type { AutomationEditorStatus } from "@/lib/automation/recipe/status";
-import type { Document as EditorDocument } from "@/model/Document";
-import { useEditorStore } from "@/state/editorStore";
-import { useLibraryStore } from "@/state/libraryStore";
-import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
-import { useAutomationRuntime } from "@/app/useAutomationRuntime";
+} from '@/lib/clipboardText';
+import { downloadBlob } from '@/lib/export/encode';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import type { Document as EditorDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useAutomationRuntime } from '@/app/useAutomationRuntime';
 import {
   reviewedProcedureV3RunCoordinator,
   useReviewedProcedureV3RunPresentation,
-} from "@/app/reviewedProcedureV3RunCoordinator";
-import { addCurrentDocument } from "@/ui/projects/addCurrentDocument";
+} from '@/app/reviewedProcedureV3RunCoordinator';
+import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
 import {
   AGENT_PREVIEW_INITIAL_EDGE,
   AGENT_PREVIEW_MAX_BYTES,
   AGENT_PREVIEW_MIN_EDGE,
   captureAdaptiveAgentPreview,
-} from "./agentPreviewCapture";
+} from './agentPreviewCapture';
 import {
   buildAgentOutcomeFeedbackV1,
   buildAgentPolicyFeedbackV1,
-} from "./runWorkspace/agentTurnFeedback";
+} from './runWorkspace/agentTurnFeedback';
 import {
   assembleAgentVerifyPreviewPartsV1,
   sha256OfPngDataUrlV1,
   type AgentVerifyPreviewAssemblyV1,
   type AgentVerifyPreviewPartInputV1,
-} from "./runWorkspace/verifyPreviewParts";
-import { withAgentSelectionCoverageV1 } from "./runWorkspace/statusSelectionCoverage";
-import { parseAgentDocumentPixelRectV2 } from "@/lib/automation/agent/agentObservationContractV2";
+} from './runWorkspace/verifyPreviewParts';
+import { withAgentSelectionCoverageV1 } from './runWorkspace/statusSelectionCoverage';
+import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
   createAgentSelectRectAdvisoryBindingV2,
   resolveAgentSelectRectAdvisoryBindingV2,
   type AgentSelectRectAdvisoryBindingV2,
   type AgentSelectRectAdvisoryLiveContextV2,
-} from "./agentSelectRectAdvisoryBinding";
-import type { AgentCapabilityBrowserSelectionV1 } from "./AgentCapabilityBrowser";
+} from './agentSelectRectAdvisoryBinding';
+import type { AgentCapabilityBrowserSelectionV1 } from './AgentCapabilityBrowser';
 import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
-} from "@/lib/automation/agent/agentConversation";
-import { AgentTrustDial } from "./AgentTrustDial";
+} from '@/lib/automation/agent/agentConversation';
 import {
   AGENT_CAPABILITY_STARTERS_V1,
   type AgentCapabilityStarterSelectionV1,
-} from "@/lib/automation/agent/agentCapabilityStarters";
-import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from "@/lib/automation/agent/agentCapabilityCatalog";
-import type { AgentOutputCoordinatorRuntime } from "@/app/agentOutputCoordinator";
-import { AgentExportRequestCard } from "./runWorkspace/AgentExportRequestCard";
-import type { AgentExportRequestV1 } from "@/lib/automation/agent/agentExportRequest";
-import { AgentCandidateContactSheet } from "./AgentCandidateContactSheet";
+} from '@/lib/automation/agent/agentCapabilityStarters';
+import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
+import { AgentExportRequestCard } from './runWorkspace/AgentExportRequestCard';
+import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
   createProposalPreviewCoordinator,
   previewImageDataUrl,
@@ -230,12 +228,12 @@ import {
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
   type ProposalStrengthVariantPreviewedV1,
-} from "@/app/proposalPreviewCoordinator";
+} from '@/app/proposalPreviewCoordinator';
 import {
   createAgentRunTelemetry,
   type AgentRunTelemetryLiveViewV1,
   type AgentRunTelemetryRecorder,
-} from "@/lib/automation/agent/agentRunTelemetry";
+} from '@/lib/automation/agent/agentRunTelemetry';
 import {
   consumeAgentWorkspaceGoalDraft,
   setAgentWorkspaceComposerOccupied,
@@ -245,39 +243,39 @@ import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
-} from "@/lib/automation/agent/agentRunHistoryStore";
-import type { AgentCheckpointDiffImageResultV1 } from "@/lib/automation/agent/agentCheckpointDiffImage";
+} from '@/lib/automation/agent/agentRunHistoryStore';
+import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
 import {
   createActiveLayerOpacityCandidateSession,
   type ActiveLayerOpacityCandidateSession,
-} from "@/app/parameterCandidateCoordinator";
-import { useDocumentTabsStore } from "@/state/documentTabsStore";
-import { automationJobsDatabase } from "@/lib/automation/project/jobs";
+} from '@/app/parameterCandidateCoordinator';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { automationJobsDatabase } from '@/lib/automation/project/jobs';
 import {
   buildInteractiveRunCheckpointV1,
   buildInteractiveRunJournalProjectionV1,
   type InteractiveRunJournalProjectionV1,
-} from "@/lib/automation/project/jobs/interactiveRunCheckpoint";
+} from '@/lib/automation/project/jobs/interactiveRunCheckpoint';
 import {
   AutomationMemoryDatabase,
-} from "@/lib/automation/project/memory";
+} from '@/lib/automation/project/memory';
 import {
   subscribeInteractiveAgentRunRecovery,
   type InteractiveAgentRunRecoveryLocator,
-} from "@/app/interactiveAgentRunRecoveryBridge";
-import { digestCanonicalJson } from "@/lib/automation/core";
+} from '@/app/interactiveAgentRunRecoveryBridge';
+import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   agentRunDocumentGeneration,
   agentRunHistoryCommandId,
-} from "@/app/agentRunDocumentWitness";
-import { automationTransientBranchActive } from "@/ui/canvas/transientDocumentLifecycle";
-import type { ReviewedProcedureExecutionLease } from "./ReviewedProcedureWorkspace";
-import { RunHistoryDisclosure } from "./runWorkspace/RunHistoryDisclosure";
-import { RunReceiptTail } from "./runWorkspace/RunReceiptTail";
+} from '@/app/agentRunDocumentWitness';
+import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLifecycle';
+import type { ReviewedProcedureExecutionLease } from './ReviewedProcedureWorkspace';
+import { RunHistoryDisclosure } from './runWorkspace/RunHistoryDisclosure';
+import { RunReceiptTail } from './runWorkspace/RunReceiptTail';
 import {
   OutcomeVerdictBadge,
   expectationSummaryLine,
-} from "./runWorkspace/OutcomeVerdictBadge";
+} from './runWorkspace/OutcomeVerdictBadge';
 import {
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
@@ -287,49 +285,49 @@ import {
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
-} from "./runWorkspace/copy";
+} from './runWorkspace/copy';
 import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
-} from "./agentProposalHumanization";
-import { AgentRepairOfferCard } from "./runWorkspace/AgentRepairOfferCard";
-import { AgentRunSettingsDisclosure } from "./runWorkspace/AgentRunSettingsDisclosure";
-import { AgentAuthorityProfileNotice } from "./runWorkspace/AgentAuthorityProfileNotice";
+} from './agentProposalHumanization';
+import { AgentRepairOfferCard } from './runWorkspace/AgentRepairOfferCard';
+import { AgentRunSettingsDisclosure } from './runWorkspace/AgentRunSettingsDisclosure';
+import { AgentAuthorityProfileNotice } from './runWorkspace/AgentAuthorityProfileNotice';
 import {
   AgentRunHeaderDisclosure,
   AgentRunHeaderRail,
   AgentRunHeaderStatus,
   AgentRunModeTab,
   AgentRunModeTabList,
-} from "./runWorkspace/AgentRunHeaderControls";
-import { ReviewedProcedureRecoveryNotice } from "./runWorkspace/ReviewedProcedureRecoveryNotice";
-import { ReviewedProcedureWorkspaceMount } from "./runWorkspace/ReviewedProcedureWorkspaceMount";
-import { AgentCandidateComparisonPanel } from "./runWorkspace/AgentCandidateComparisonPanel";
-import { AgentRunStatusPanel } from "./runWorkspace/AgentRunStatusPanel";
+} from './runWorkspace/AgentRunHeaderControls';
+import { ReviewedProcedureRecoveryNotice } from './runWorkspace/ReviewedProcedureRecoveryNotice';
+import { ReviewedProcedureWorkspaceMount } from './runWorkspace/ReviewedProcedureWorkspaceMount';
+import { AgentCandidateComparisonPanel } from './runWorkspace/AgentCandidateComparisonPanel';
+import { AgentRunStatusPanel } from './runWorkspace/AgentRunStatusPanel';
 import {
   PlanModeToggle,
   PlanReviewCard,
-} from "./runWorkspace/PlanReviewCard";
+} from './runWorkspace/PlanReviewCard';
 import {
   admitAgentPresetPlanStepsV1,
   pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanResolutionV1,
-} from "./runWorkspace/presetPlanAdmission";
-import { useFocusHandoffs } from "./runWorkspace/focusHandoff";
-import { observedEffectStatesForPolicy } from "./runWorkspace/observedEffectStates";
+} from './runWorkspace/presetPlanAdmission';
+import { useFocusHandoffs } from './runWorkspace/focusHandoff';
+import { observedEffectStatesForPolicy } from './runWorkspace/observedEffectStates';
 import {
   OUTCOME_TOOL_MAP,
   proposalOutcomeMemoryPresentationV1,
   proposalOutcomeMemoryQueryV1,
   type ProposalOutcomeMemoryPresentationV1,
-} from "./runWorkspace/outcomeProjection";
-import { ProposalOutcomeMemoryNote } from "./runWorkspace/ProposalOutcomeMemoryNote";
+} from './runWorkspace/outcomeProjection';
+import { ProposalOutcomeMemoryNote } from './runWorkspace/ProposalOutcomeMemoryNote';
 import {
   proposalConversation,
   proposalParameterDeltas,
   proposalPreviewableRequest,
   proposalReviewDetails,
-} from "./runWorkspace/proposalReview";
+} from './runWorkspace/proposalReview';
 import {
   appendJournal,
   combinedRawJournal,
@@ -337,7 +335,7 @@ import {
   latestConfirmedMutation,
   nowRunId,
   statusFenceMatches,
-} from "./runWorkspace/runJournal";
+} from './runWorkspace/runJournal';
 import {
   agentRunStageNeedsCloseGuard,
   type AgentExecutionOwner,
@@ -355,13 +353,13 @@ import {
   type ResultDiffPresentation,
   type TimelineEntry,
   type TimelineOutcome,
-} from "./runWorkspace/types";
+} from './runWorkspace/types';
 // IMP15 lane D
-import { AgentRunBudgetHud } from "./runWorkspace/AgentRunBudgetHud";
+import { AgentRunBudgetHud } from './runWorkspace/AgentRunBudgetHud';
 // The model id lives only in the provider registry; spelling it here would
 // break the single-source invariant (scripts/gemini-model-literal.test.ts).
 // The import folds away with the __LOCAL_AI_COMPANION__ branch in a build.
-import { GEMINI_AGENT_RUN_MODEL } from "@/lib/automation/provider/providerDefaults";
+import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_LOCAL_PLANNER_VERSION,
@@ -369,13 +367,13 @@ import {
   resolveAgentRunSourceV1,
   type AgentRunSourceChoiceV1,
   type AgentRunSourceV1,
-} from "@/lib/automation/agent/agentLocalPlanner";
-import { AgentRunSourceSelector } from "./runWorkspace/AgentRunSourceSelector";
+} from '@/lib/automation/agent/agentLocalPlanner';
+import { AgentRunSourceSelector } from './runWorkspace/AgentRunSourceSelector';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
-} from "./runWorkspace/keylessLocalPlannerPresentation";
+} from './runWorkspace/keylessLocalPlannerPresentation';
 // IMP30 lane A — the region slots this workspace renders its leaf surfaces
 // into. INTAKE / STREAM / DECISION are stacked in the agent column; LEDGER is
 // the shell's collapsible drawer, reached from here through a portal so the
@@ -383,16 +381,16 @@ import {
 import {
   AgentRunLedgerRegion,
   AgentRunRegion,
-} from "./runWorkspace/AgentRunRegion";
+} from './runWorkspace/AgentRunRegion';
 // IMP15 lane G
 import {
   GOAL_HELP_DISCLOSURE_ID,
   GoalComposer,
   GoalComposerHelpers,
-} from "./runWorkspace/GoalComposer";
-import { RunContinuationCard } from "./runWorkspace/RunContinuationCard";
+} from './runWorkspace/GoalComposer';
+import { RunContinuationCard } from './runWorkspace/RunContinuationCard';
 // IMP15 lane I
-import { StepExplanationCard } from "./runWorkspace/StepExplanationCard";
+import { StepExplanationCard } from './runWorkspace/StepExplanationCard';
 // IMP15 lane A — whole-run rollback (human gesture only).
 import {
   AGENT_RUN_ROLLBACK_REFUSAL_COPY,
@@ -403,37 +401,37 @@ import {
   type AgentRunRollbackMutationV1,
   type AgentRunRollbackOutcomeV1,
   type AgentRunRollbackRefusalCodeV1,
-} from "@/lib/automation/agent/agentRunRollback";
+} from '@/lib/automation/agent/agentRunRollback';
 import {
   createAgentProcedureDocumentEpochTracker,
   type AgentProcedureDocumentEpochTracker,
-} from "@/lib/automation/procedure/agentProcedureDocumentEpochV2";
+} from '@/lib/automation/procedure/agentProcedureDocumentEpochV2';
 import {
   buildRunRollbackPlanInput,
   nextRunRollbackContext,
   rehydratedRunRollbackContext,
   type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
-} from "./runWorkspace/runRollback";
-import type { AvailableRunRollbackPlan } from "./runWorkspace/RunRollbackControl";
+} from './runWorkspace/runRollback';
+import type { AvailableRunRollbackPlan } from './runWorkspace/RunRollbackControl';
 // IMP18 lane D — step-level rewind.
-import type { RunCheckpointOfferV1 } from "./runWorkspace/RunCheckpointList";
+import type { RunCheckpointOfferV1 } from './runWorkspace/RunCheckpointList';
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
   proveAgentRunRewindLedgerV1,
   truncateAgentRunRewindLedgerV1,
   type AgentRunRewindLedgerV1,
-} from "@/lib/automation/agent/agentRunRewindLedger";
+} from '@/lib/automation/agent/agentRunRewindLedger';
 // IMP15 lane F
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
-} from "@/lib/automation/agent/agentRunProcedureRecorder";
+} from '@/lib/automation/agent/agentRunProcedureRecorder';
 // IMP15 lane H
-import { RunNarrationLiveRegion } from "./runWorkspace/RunNarrationLiveRegion";
-import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
+import { RunNarrationLiveRegion } from './runWorkspace/RunNarrationLiveRegion';
+import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
 
 /**
  * The browser may only import the route-bearing companion client in an
@@ -441,7 +439,7 @@ import { useAgentRunKeyboard } from "./runWorkspace/useAgentRunKeyboard";
  * production builds, leaving the shipped local planner with no provider path.
  */
 const loadAgentCompanion = __LOCAL_AI_COMPANION__
-  ? () => import("@/lib/automation/provider/agentCompanion")
+  ? () => import('@/lib/automation/provider/agentCompanion')
   : null;
 /**
  * The model id a receipt names, per run source. A provider run — dev companion
@@ -452,7 +450,7 @@ const loadAgentCompanion = __LOCAL_AI_COMPANION__
  * path); a hosted production run made that fold dishonest.
  */
 const agentRunReceiptModelFor = (source: AgentRunSourceV1): string =>
-  source === "local-planner" ? AGENT_LOCAL_PLANNER_VERSION : GEMINI_AGENT_RUN_MODEL;
+  source === 'local-planner' ? AGENT_LOCAL_PLANNER_VERSION : GEMINI_AGENT_RUN_MODEL;
 
 /**
  * These settings dialogs only become reachable after their explicit buttons
@@ -460,44 +458,44 @@ const agentRunReceiptModelFor = (source: AgentRunSourceV1): string =>
  * the first Agent Run open lighter without changing their authority or flow.
  */
 const AgentCapabilityBrowser = lazy(async () => ({
-  default: (await import("./AgentCapabilityBrowser")).AgentCapabilityBrowser,
+  default: (await import('./AgentCapabilityBrowser')).AgentCapabilityBrowser,
 }));
 
 const AgentOperationPolicyEditor = lazy(async () => ({
-  default: (await import("./AgentOperationPolicyEditor")).AgentOperationPolicyEditor,
+  default: (await import('./AgentOperationPolicyEditor')).AgentOperationPolicyEditor,
 }));
 
 const AgentConversationThread = lazy(async () => ({
-  default: (await import("./AgentConversationThread")).AgentConversationThread,
+  default: (await import('./AgentConversationThread')).AgentConversationThread,
 }));
 const AgentOutputWorkspace = lazy(async () => ({
-  default: (await import("./AgentOutputWorkspace")).AgentOutputWorkspace,
+  default: (await import('./AgentOutputWorkspace')).AgentOutputWorkspace,
 }));
 const DeferredMilestoneReview = lazy(async () => ({
-  default: (await import("./runWorkspace/DeferredMilestoneReview")).DeferredMilestoneReview,
+  default: (await import('./runWorkspace/DeferredMilestoneReview')).DeferredMilestoneReview,
 }));
 const ProposalPreviewControls = lazy(async () => ({
-  default: (await import("./runWorkspace/ProposalPreviewControls")).ProposalPreviewControls,
+  default: (await import('./runWorkspace/ProposalPreviewControls')).ProposalPreviewControls,
 }));
 const ProposalOptionsSheet = lazy(async () => ({
-  default: (await import("./runWorkspace/ProposalPreviewControls")).ProposalOptionsSheet,
+  default: (await import('./runWorkspace/ProposalPreviewControls')).ProposalOptionsSheet,
 }));
 const RunRollbackControl = lazy(async () => ({
-  default: (await import("./runWorkspace/RunRollbackControl")).RunRollbackControl,
+  default: (await import('./runWorkspace/RunRollbackControl')).RunRollbackControl,
 }));
 const RunCheckpointList = lazy(async () => ({
-  default: (await import("./runWorkspace/RunCheckpointList")).RunCheckpointList,
+  default: (await import('./runWorkspace/RunCheckpointList')).RunCheckpointList,
 }));
 const SaveRunAsProcedure = lazy(async () => ({
-  default: (await import("./runWorkspace/SaveRunAsProcedure")).SaveRunAsProcedure,
+  default: (await import('./runWorkspace/SaveRunAsProcedure')).SaveRunAsProcedure,
 }));
 const AgentRunShortcutsDialog = lazy(async () => ({
-  default: (await import("./runWorkspace/AgentRunShortcutsDialog")).AgentRunShortcutsDialog,
+  default: (await import('./runWorkspace/AgentRunShortcutsDialog')).AgentRunShortcutsDialog,
 }));
 // ADR 0028 — the settled-run → Jobs bridge offer; lazy like every other
 // terminal-row card so the recipe library never enters the boot path.
 const ApplyRunToProject = lazy(async () => ({
-  default: (await import("./runWorkspace/ApplyRunToProject")).ApplyRunToProject,
+  default: (await import('./runWorkspace/ApplyRunToProject')).ApplyRunToProject,
 }));
 
 function AgentRunDeferredSurface({
@@ -525,12 +523,12 @@ function AgentRunDeferredSurface({
  */
 export type AgentRunWorkspaceHistoryStore = Pick<
   AgentRunHistoryStore,
-  "append" | "list" | "deleteEntry" | "clearAll"
+  'append' | 'list' | 'deleteEntry' | 'clearAll'
 > &
   // IMP18 lane D — optional so every existing injected fake stays valid; a
   // store without it simply keeps a stale ledger, which then fails its own
   // proof and refuses rather than acting.
-  Partial<Pick<AgentRunHistoryStore, "setRewindLedger">>;
+  Partial<Pick<AgentRunHistoryStore, 'setRewindLedger'>>;
 
 /**
  * Every element this workspace hands focus to when a surface opens, closes,
@@ -539,29 +537,29 @@ export type AgentRunWorkspaceHistoryStore = Pick<
  * instead of a fleet of refs and hand-rolled animation frames.
  */
 type AgentRunFocusTarget =
-  | "candidateGenerateButton"
-  | "capabilityBrowserButton"
-  | "checkpointStatus"
-  | "compareOptionsButton"
-  | "decisionHeading"
+  | 'candidateGenerateButton'
+  | 'capabilityBrowserButton'
+  | 'checkpointStatus'
+  | 'compareOptionsButton'
+  | 'decisionHeading'
   // IMP15 lane H
-  | "feedbackField"
-  | "geminiTab"
-  | "goalInput"
-  | "localRegionRecovery"
-  | "prepareButton"
+  | 'feedbackField'
+  | 'geminiTab'
+  | 'goalInput'
+  | 'localRegionRecovery'
+  | 'prepareButton'
   // IMP18 lane C
-  | "planReviewHeading"
-  | "procedureTab"
-  | "projectLProfile"
-  | "proposalDetailsHeading"
-  | "rendererWarning"
-  | "reviewConsent"
-  | "reviewRequiredHeading"
+  | 'planReviewHeading'
+  | 'procedureTab'
+  | 'projectLProfile'
+  | 'proposalDetailsHeading'
+  | 'rendererWarning'
+  | 'reviewConsent'
+  | 'reviewRequiredHeading'
   // IMP35 (ux lens #3): the starters disclosure summary, so a refusal's
   // "Show What It Can Do" redirect can hand focus to the capability list.
-  | "startersSummary"
-  | "proposalOptionInitial";
+  | 'startersSummary'
+  | 'proposalOptionInitial';
 
 interface ProposalOptionComparison {
   readonly generation: number;
@@ -607,7 +605,7 @@ export function AgentRunWorkspace({
   historyStore,
   now = Date.now,
   outcomeMemory,
-  presentation = "boxed",
+  presentation = 'boxed',
 }: {
   executionAvailable: boolean;
   /** Test seam; defaults to the shared local IndexedDB-backed store. */
@@ -615,7 +613,7 @@ export function AgentRunWorkspace({
   /** Injectable clock for telemetry and history timestamps. */
   now?: () => number;
   /** Local-only advisory memory seam. Neither lookup nor failure affects a run. */
-  outcomeMemory?: Pick<AutomationMemoryDatabase, "recordInteractiveRunOutcome" | "listInteractiveOutcomeExemplars">;
+  outcomeMemory?: Pick<AutomationMemoryDatabase, 'recordInteractiveRunOutcome' | 'listInteractiveOutcomeExemplars'>;
   /**
    * IMP30 lane A — how this workspace is framed by whatever hosts it.
    *
@@ -628,21 +626,19 @@ export function AgentRunWorkspace({
    * Presentation only. Nothing about what the workspace does, gates, or grants
    * reads this prop.
    */
-  presentation?: "boxed" | "workspace";
+  presentation?: 'boxed' | 'workspace';
 }) {
   const procedureRunPresentation = useReviewedProcedureV3RunPresentation();
   const procedureRecoveryBlocksAcquisition =
-    procedureRunPresentation.phase !== "idle";
+    procedureRunPresentation.phase !== 'idle';
   const actions = useCanvasActions();
   const runtime = useAutomationRuntime();
   const currentDocument = useEditorStore((state) => state.document);
-  const documentTabs = useDocumentTabsStore((state) => state.tabs);
-  const activeTabId = useDocumentTabsStore((state) => state.activeTabId);
   const libraryProjects = useLibraryStore((state) => state.projects);
   const libraryHydrated = useLibraryStore((state) => state.hydrated);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const [companionState, setCompanionState] =
-    useState<CompanionState>("checking");
+    useState<CompanionState>('checking');
   /**
    * ADR 0029 follow-up — which transport answers the provider ("gemini") run
    * source: the dev loopback companion, or the hosted Edge Function transport.
@@ -653,9 +649,9 @@ export function AgentRunWorkspace({
    * inside the transport and the identical review pipeline runs downstream.
    */
   const [providerTransportKind, setProviderTransportKind] = useState<
-    "companion" | "hosted" | null
+    'companion' | 'hosted' | null
   >(null);
-  const providerTransportKindRef = useRef<"companion" | "hosted" | null>(null);
+  const providerTransportKindRef = useRef<'companion' | 'hosted' | null>(null);
   /** The resolved hosted binding the dispatch branch uses; inert, no key material. */
   const hostedTransportRef = useRef<HostedAgentRunTransportV1 | null>(null);
   /**
@@ -663,7 +659,7 @@ export function AgentRunWorkspace({
    * after dispatch starts, but neither execution nor historical disclosure may
    * silently relabel a hosted run as companion-backed (or vice versa).
    */
-  const runProviderTransportKindRef = useRef<"companion" | "hosted" | null>(
+  const runProviderTransportKindRef = useRef<'companion' | 'hosted' | null>(
     null,
   );
   const runHostedTransportRef = useRef<HostedAgentRunTransportV1 | null>(null);
@@ -672,23 +668,23 @@ export function AgentRunWorkspace({
    * builds; `null` in bare test mounts, which reads as "gate off").
    */
   const hostedAccess = useContext(HostedAccessContext);
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState('');
   useEffect(() => {
     setAgentWorkspaceComposerOccupied(goal.trim().length > 0);
   }, [goal]);
   useEffect(() => () => setAgentWorkspaceComposerOccupied(false), []);
   const [preview, setPreview] = useState<PreparedPreview | null>(null);
   const [previewTransferState, setPreviewTransferState] =
-    useState<PreviewTransferState>("awaiting-consent");
+    useState<PreviewTransferState>('awaiting-consent');
   const [consented, setConsented] = useState(false);
   // IMP15 lane E — run source. The identical pipeline (validation, review,
   // preview, execution, checkpoint, witness, telemetry, receipt, history)
   // runs either from the Gemini companion or from the deterministic local
   // planner; the source is locked per run and never switches mid-run.
   const [runSourceChoice, setRunSourceChoice] =
-    useState<AgentRunSourceChoiceV1>("auto");
+    useState<AgentRunSourceChoiceV1>('auto');
   const [runSourceLive, setRunSourceLive] = useState<AgentRunSourceV1>(
-    localAiCompanionEnabled ? "gemini" : "local-planner",
+    localAiCompanionEnabled ? 'gemini' : 'local-planner',
   );
   const [localPlannerIntent, setLocalPlannerIntent] = useState<string | null>(
     null,
@@ -712,24 +708,24 @@ export function AgentRunWorkspace({
     () => !sessionFirstPreviewPrepared,
   );
   const runSourceRef = useRef<AgentRunSourceV1>(
-    localAiCompanionEnabled ? "gemini" : "local-planner",
+    localAiCompanionEnabled ? 'gemini' : 'local-planner',
   );
   // ADR 0029 follow-up: the provider source exists where the dev companion is
   // compiled in (its historical presentation, connected or not) OR where the
   // hosted transport has resolved ready. With neither, the keyless local
   // planner is the only source — byte-identical to the pre-wiring build.
   const providerSourceOffered =
-    localAiCompanionEnabled || providerTransportKind === "hosted";
+    localAiCompanionEnabled || providerTransportKind === 'hosted';
   const effectiveRunSource: AgentRunSourceV1 = providerSourceOffered
-    ? resolveAgentRunSourceV1(runSourceChoice, companionState === "ready")
-    : "local-planner";
+    ? resolveAgentRunSourceV1(runSourceChoice, companionState === 'ready')
+    : 'local-planner';
   const effectivePreviewBindingKey =
-    effectiveRunSource === "local-planner"
-      ? "local-planner"
-      : `gemini:${providerTransportKind ?? "unavailable"}`;
+    effectiveRunSource === 'local-planner'
+      ? 'local-planner'
+      : `gemini:${providerTransportKind ?? 'unavailable'}`;
   const runSourceInvalidationRef = useRef(effectivePreviewBindingKey);
   const [authorityProfile, setAuthorityProfile] =
-    useState<AgentAuthorityProfileId>("interactive-s");
+    useState<AgentAuthorityProfileId>('interactive-s');
   const [pendingProposalReview, setPendingProposalReview] =
     useState<PendingProposalReview | null>(null);
   const [proposalOutcomeMemory, setProposalOutcomeMemory] = useState<
@@ -739,27 +735,27 @@ export function AgentRunWorkspace({
     useState<AgentConversationInputV1 | null>(null);
   const [rememberKeptResult, setRememberKeptResult] = useState(false);
   const [starterRoute, setStarterRoute] = useState<
-    AgentCapabilityStarterSelectionV1["route"] | null
+    AgentCapabilityStarterSelectionV1['route'] | null
   >(null);
   const [candidateSession, setCandidateSession] =
     useState<ActiveLayerOpacityCandidateSession | null>(null);
   const [candidateGenerating, setCandidateGenerating] = useState(false);
   const [checkpointStatus, setCheckpointStatus] = useState<string | null>(null);
-  const [stage, setStageState] = useState<AgentRunStage>("idle");
+  const [stage, setStageState] = useState<AgentRunStage>('idle');
   /** Mirror for callbacks that must read the live stage outside render. */
-  const stageRef = useRef<AgentRunStage>("idle");
+  const stageRef = useRef<AgentRunStage>('idle');
   const setStage = useCallback((next: AgentRunStage) => {
     stageRef.current = next;
     setStageState(next);
   }, []);
   const [continuationSeed, setContinuationSeed] =
     useState<AgentRunContinuationSeedV1 | null>(null);
-  const [statusCode, setStatusCode] = useState("checking-companion");
+  const [statusCode, setStatusCode] = useState('checking-companion');
   const [timeline, setTimeline] = useState<readonly TimelineEntry[]>([]);
   const [turns, setTurns] = useState(0);
   const [mutations, setMutations] = useState(0);
   const [visuals, setVisuals] = useState(0);
-  const [handoffProjectId, setHandoffProjectId] = useState("");
+  const [handoffProjectId, setHandoffProjectId] = useState('');
   const [handoffBusy, setHandoffBusy] = useState(false);
   const [rendererRecoveryRequired, setRendererRecoveryRequired] =
     useState(false);
@@ -768,7 +764,7 @@ export function AgentRunWorkspace({
   const [capabilityBrowserOpen, setCapabilityBrowserOpen] = useState(false);
   const [operationPolicyOpen, setOperationPolicyOpen] = useState(false);
   const [workspaceMode, setWorkspaceMode] =
-    useState<AgentWorkspaceMode>("gemini");
+    useState<AgentWorkspaceMode>('gemini');
   const [executionOwner, setExecutionOwner] =
     useState<AgentExecutionOwner>(null);
   const [procedureRecoveryBusy, setProcedureRecoveryBusy] = useState(false);
@@ -803,7 +799,7 @@ export function AgentRunWorkspace({
   /** ADR 0010 session allowlist state mirrored from the trust dial. */
   const allowlistStateRef = useRef<AgentOperationAllowlistStateV1 | null>(null);
   /** The trust dial position last confirmed through its host boundary. */
-  const trustDialModeRef = useRef<AgentTrustModeV1>("review-every-change");
+  const trustDialModeRef = useRef<AgentTrustModeV1>('review-every-change');
   /**
    * ADR 0013 Plan Mode. `planModeArmed` is the operator's explicit gesture and
    * grants nothing on its own; with it off, a plan proposal is refused with a
@@ -819,7 +815,7 @@ export function AgentRunWorkspace({
   const activeRunBudgetRef = useRef(AGENT_RUN_OPERATIONAL_BUDGET);
   const [activeRunBudget, setActiveRunBudget] = useState(AGENT_RUN_OPERATIONAL_BUDGET);
   const [previewConsentScope, setPreviewConsentScope] =
-    useState<AgentPreviewConsentScopeV1>("generation");
+    useState<AgentPreviewConsentScopeV1>('generation');
   const planPreviewConsentRef = useRef<AgentPlanPreviewConsentGrantV1 | null>(null);
   /** A plan grant can only auto-consent the generation it prepared. */
   const planConsentGenerationRef = useRef<number | null>(null);
@@ -841,7 +837,7 @@ export function AgentRunWorkspace({
   } | null>(null);
   const [pendingPlanReview, setPendingPlanReview] = useState<Readonly<{
     view: AgentRunPlanViewV1;
-    resolve: (decision: "approve" | "decline") => void;
+    resolve: (decision: 'approve' | 'decline') => void;
     sharePreviews: boolean;
     /** ADR 0024 partition remainder: operator-authored clauses this plan does NOT serve. */
     unservedClauses: readonly { text: string; reason: string }[] | null;
@@ -866,7 +862,7 @@ export function AgentRunWorkspace({
   >(null);
   const pendingPlanReviewRef = useRef<Readonly<{
     view: AgentRunPlanViewV1;
-    resolve: (decision: "approve" | "decline") => void;
+    resolve: (decision: 'approve' | 'decline') => void;
     sharePreviews: boolean;
   }> | null>(null);
   /** Card-local, default-false checkbox state; never persisted or provider-visible. */
@@ -917,7 +913,7 @@ export function AgentRunWorkspace({
   const previewPendingRef = useRef(false);
   const previewPreparationRef = useRef(false);
   const previewPreparationPurposeRef = useRef<
-    "provider-review" | "post-commit-review" | "local-recovery" | null
+    'provider-review' | 'post-commit-review' | 'local-recovery' | null
   >(null);
   const previewGenerationRef = useRef(0);
   /** Consent is valid only for this exact prepared-preview generation. */
@@ -925,7 +921,7 @@ export function AgentRunWorkspace({
   const consentProfileRef = useRef<AgentAuthorityProfileId | null>(null);
   const focus = useFocusHandoffs<AgentRunFocusTarget>();
   const capabilityHandoffFocusRef = useRef<
-    "candidate" | "goal" | "procedure" | "external" | null
+    'candidate' | 'goal' | 'procedure' | 'external' | null
   >(null);
   /**
    * A Jobs visit is an explicit UI handoff, not execution authority.  Keep a
@@ -952,7 +948,7 @@ export function AgentRunWorkspace({
         : effectiveRunSourceRef.current;
     return Object.freeze({
       providerTransportKind:
-        source === "gemini"
+        source === 'gemini'
           ? runIdRef.current !== null
             ? runProviderTransportKindRef.current
             : providerTransportKindRef.current
@@ -1019,7 +1015,7 @@ export function AgentRunWorkspace({
     useRef<AgentSelectRectAdvisoryBindingV2 | null>(null);
   const selectRectReviewLiveRef = useRef<Pick<
     AgentSelectRectAdvisoryLiveContextV2,
-    "actionId" | "actionDigest" | "observationDigest"
+    'actionId' | 'actionDigest' | 'observationDigest'
   > | null>(null);
   /** In-memory object-identity proof for the one immediately preceding Agent edit. */
   const mutationCheckpointRef = useRef<AgentMutationCheckpoint | null>(null);
@@ -1072,7 +1068,7 @@ export function AgentRunWorkspace({
     readonly visualEvidence: boolean;
     used: boolean;
   } | null>(null);
-  const outcomeMemoryDatabaseRef = useRef<Pick<AutomationMemoryDatabase, "recordInteractiveRunOutcome" | "listInteractiveOutcomeExemplars"> | null>(
+  const outcomeMemoryDatabaseRef = useRef<Pick<AutomationMemoryDatabase, 'recordInteractiveRunOutcome' | 'listInteractiveOutcomeExemplars'> | null>(
     null,
   );
   const candidateGenerationRef = useRef(0);
@@ -1155,7 +1151,7 @@ export function AgentRunWorkspace({
     if (pendingProposalReview)
       focus.now({
         preventScroll: true,
-        target: ["proposalDetailsHeading", "decisionHeading"],
+        target: ['proposalDetailsHeading', 'decisionHeading'],
       });
   }, [focus, pendingProposalReview]);
 
@@ -1168,8 +1164,8 @@ export function AgentRunWorkspace({
     if (pendingPlanReviewResolver)
       focus.now({
         preventScroll: true,
-        scrollIntoView: { block: "start" },
-        target: "planReviewHeading",
+        scrollIntoView: { block: 'start' },
+        target: 'planReviewHeading',
       });
   }, [focus, pendingPlanReviewResolver]);
 
@@ -1189,21 +1185,21 @@ export function AgentRunWorkspace({
       if (!coordinated) return null;
       const generation = coordinated.generation;
       procedureExecutionGenerationRef.current = generation;
-      executionOwnerRef.current = "procedure";
-      setExecutionOwner("procedure");
+      executionOwnerRef.current = 'procedure';
+      setExecutionOwner('procedure');
       let released = false;
       return Object.freeze({
         generation,
         isActive: () =>
           !released &&
           coordinated.isActive() &&
-          executionOwnerRef.current === "procedure" &&
+          executionOwnerRef.current === 'procedure' &&
           procedureExecutionGenerationRef.current === generation,
         release: () => {
           if (released) return;
           released = true;
           if (
-            executionOwnerRef.current === "procedure" &&
+            executionOwnerRef.current === 'procedure' &&
             procedureExecutionGenerationRef.current === generation
           ) {
             executionOwnerRef.current = null;
@@ -1213,7 +1209,7 @@ export function AgentRunWorkspace({
         },
         onExactPublication: () => coordinated.onExactPublication(),
         detach: () => coordinated.detach(),
-        settle: (outcome: "idle" | "recovery-required" | "quarantined") =>
+        settle: (outcome: 'idle' | 'recovery-required' | 'quarantined') =>
           coordinated.settle(outcome),
       });
     }, [executionAvailable, procedureRecoveryBlocksAcquisition]);
@@ -1312,22 +1308,22 @@ export function AgentRunWorkspace({
   const revokePlanPreviewConsent = useCallback(() => {
     planPreviewConsentRef.current = null;
     planConsentGenerationRef.current = null;
-    setPreviewConsentScope("generation");
+    setPreviewConsentScope('generation');
   }, []);
 
   const planPreviewConsentIsLive = useCallback(() => {
-    const documentId = useEditorStore.getState().document?.id ?? "";
+    const documentId = useEditorStore.getState().document?.id ?? '';
     return agentPlanPreviewConsentIsLiveV1(
       planPreviewConsentRef.current,
       planStateRef.current,
       {
         documentId,
-        runId: runIdRef.current ?? "",
+        runId: runIdRef.current ?? '',
         nowMs: Date.now(),
         // ADR 0023: the grant covers the completed plan's own terminal
         // verification — live until this run reaches a terminal stage.
         completionVerificationPending:
-          stageRef.current !== "finished" && stageRef.current !== "stopped" && stageRef.current !== "idle",
+          stageRef.current !== 'finished' && stageRef.current !== 'stopped' && stageRef.current !== 'idle',
       },
     );
   }, []);
@@ -1360,7 +1356,7 @@ export function AgentRunWorkspace({
         requiresConsent &&
         (!previewPendingRef.current ||
           consentGenerationRef.current !== candidate.generation ||
-          consentProfileRef.current !== "interactive-s")
+          consentProfileRef.current !== 'interactive-s')
       )
         return false;
       try {
@@ -1378,11 +1374,11 @@ export function AgentRunWorkspace({
 
   const setProviderTransport = useCallback(
     (
-      kind: "companion" | "hosted" | null,
+      kind: 'companion' | 'hosted' | null,
       hosted: HostedAgentRunTransportV1 | null,
     ) => {
       providerTransportKindRef.current = kind;
-      hostedTransportRef.current = kind === "hosted" ? hosted : null;
+      hostedTransportRef.current = kind === 'hosted' ? hosted : null;
       setProviderTransportKind(kind);
     },
     [],
@@ -1395,17 +1391,17 @@ export function AgentRunWorkspace({
       consentGenerationRef.current !== null ||
       previewPreparationRef.current;
     const statusAfterRouteProbe = (
-      nextKind: "companion" | "hosted" | null,
+      nextKind: 'companion' | 'hosted' | null,
       fallback: string,
     ) =>
       runIdRef.current === null &&
       !controllerRef.current &&
       hadPreparedPreview &&
       previousTransportKind !== nextKind
-        ? "source-changed-recapture-required"
+        ? 'source-changed-recapture-required'
         : fallback;
-    setCompanionState("checking");
-    setStatusCode("checking-companion");
+    setCompanionState('checking');
+    setStatusCode('checking-companion');
     // The dev loopback companion, where compiled in and ready, stays the
     // provider transport unchanged.
     if (loadAgentCompanion !== null) {
@@ -1414,18 +1410,18 @@ export function AgentRunWorkspace({
         const status = await companion.getAgentCompanionStatus();
         if (!mountedRef.current) return;
         if (status.ready) {
-          setProviderTransport("companion", null);
-          setCompanionState("ready");
+          setProviderTransport('companion', null);
+          setCompanionState('ready');
           setStatusCode(
-            statusAfterRouteProbe("companion", "companion-ready"),
+            statusAfterRouteProbe('companion', 'companion-ready'),
           );
           return;
         }
-        if (status.reason === "incompatible") {
+        if (status.reason === 'incompatible') {
           setProviderTransport(null, null);
-          setCompanionState("incompatible");
+          setCompanionState('incompatible');
           setStatusCode(
-            statusAfterRouteProbe(null, "companion-incompatible"),
+            statusAfterRouteProbe(null, 'companion-incompatible'),
           );
           return;
         }
@@ -1448,14 +1444,14 @@ export function AgentRunWorkspace({
     }
     if (!mountedRef.current) return;
     if (hosted) {
-      setProviderTransport("hosted", hosted);
-      setCompanionState("ready");
-      setStatusCode(statusAfterRouteProbe("hosted", "companion-ready"));
+      setProviderTransport('hosted', hosted);
+      setCompanionState('ready');
+      setStatusCode(statusAfterRouteProbe('hosted', 'companion-ready'));
     } else {
       setProviderTransport(null, null);
-      setCompanionState("unavailable");
+      setCompanionState('unavailable');
       setStatusCode(
-        statusAfterRouteProbe(null, "companion-unavailable"),
+        statusAfterRouteProbe(null, 'companion-unavailable'),
       );
     }
   }, [hostedAccess, setProviderTransport]);
@@ -1478,7 +1474,7 @@ export function AgentRunWorkspace({
       libraryProjects.some((project) => project.id === handoffProjectId)
     )
       return;
-    setHandoffProjectId(libraryProjects[0]?.id ?? "");
+    setHandoffProjectId(libraryProjects[0]?.id ?? '');
   }, [handoffProjectId, libraryProjects]);
 
   const invalidatePreviewAuthority = useCallback(
@@ -1498,7 +1494,7 @@ export function AgentRunWorkspace({
       consentProfileRef.current = null;
       planConsentGenerationRef.current = null;
       setPreview(null);
-      setPreviewTransferState("awaiting-consent");
+      setPreviewTransferState('awaiting-consent');
       setConsented(false);
       if (!options?.preserveLocalRecovery)
         localReviewRecoveryRef.current = null;
@@ -1524,8 +1520,8 @@ export function AgentRunWorkspace({
     setLocalPlannerIntent(null);
     setLocalPlannerNotice(null);
     if (hadPreparedPreview) {
-      setStage("idle");
-      setStatusCode("source-changed-recapture-required");
+      setStage('idle');
+      setStatusCode('source-changed-recapture-required');
     }
   }, [effectivePreviewBindingKey, invalidatePreviewAuthority, setStage]);
 
@@ -1609,7 +1605,7 @@ export function AgentRunWorkspace({
    * trust-dial change resolves it the safe way.
    */
   const resolvePendingPlanReview = useCallback(
-    (decision: "approve" | "decline") => {
+    (decision: 'approve' | 'decline') => {
       const pending = pendingPlanReviewRef.current;
       if (!pending) return;
       pendingPlanReviewRef.current = null;
@@ -1620,19 +1616,19 @@ export function AgentRunWorkspace({
   );
 
   const awaitPlanReview = useCallback(
-    (view: AgentRunPlanViewV1, signal: AbortSignal): Promise<"approve" | "decline"> =>
+    (view: AgentRunPlanViewV1, signal: AbortSignal): Promise<'approve' | 'decline'> =>
       new Promise((resolve) => {
         let settled = false;
-        const finish = (decision: "approve" | "decline") => {
+        const finish = (decision: 'approve' | 'decline') => {
           if (settled) return;
           settled = true;
-          signal.removeEventListener("abort", abort);
+          signal.removeEventListener('abort', abort);
           resolve(decision);
         };
-        const abort = () => finish("decline");
+        const abort = () => finish('decline');
         // Installed before the actionable card renders: Stop wins even if a
         // click and a late abort land in the same tick.
-        signal.addEventListener("abort", abort, { once: true });
+        signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) return abort();
         const pending = Object.freeze({ view, resolve: finish });
         pendingPlanSharePreviewsRef.current = false;
@@ -1651,12 +1647,12 @@ export function AgentRunWorkspace({
     (decision: ProposalDecision) => {
       // A pending plan card is a review surface too, and the two are never
       // pending at once, so this runs before the early return below.
-      resolvePendingPlanReview("decline");
+      resolvePendingPlanReview('decline');
       const pending = pendingProposalReviewRef.current;
       if (!pending) return;
       pendingProposalReviewRef.current = null;
       // A staged strength-variant swap belongs to this review alone.
-      if (decision !== "approve") approvedProposalOverrideRef.current = null;
+      if (decision !== 'approve') approvedProposalOverrideRef.current = null;
       teardownProposalPreview();
       setProposalOutcomeMemory(null);
       setPendingProposalReview(null);
@@ -1681,13 +1677,13 @@ export function AgentRunWorkspace({
         const finish = (decision: ProposalDecision) => {
           if (settled) return;
           settled = true;
-          signal.removeEventListener("abort", abort);
+          signal.removeEventListener('abort', abort);
           resolve(decision);
         };
-        const abort = () => finish("stop");
+        const abort = () => finish('stop');
         // Install this before rendering the actionable review UI. Abort/Stop wins
         // even if a click and a late provider completion occur in the same tick.
-        signal.addEventListener("abort", abort, { once: true });
+        signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) return abort();
         const pending: PendingProposalReview = Object.freeze({
           conversation,
@@ -1712,7 +1708,7 @@ export function AgentRunWorkspace({
     // dispatch a provider turn; the redacted Jobs record remains durable.
     providerExecutionGenerationRef.current += 1;
     stopRequestedRef.current = true;
-    resolvePendingProposalReview("stop");
+    resolvePendingProposalReview('stop');
     controllerRef.current?.abort();
     runIdRef.current = null;
     runGoalRef.current = null;
@@ -1757,12 +1753,12 @@ export function AgentRunWorkspace({
     setTurns(0);
     setMutations(0);
     setVisuals(0);
-    setStage("stopped");
-    setStatusCode("document-changed-during-action");
+    setStage('stopped');
+    setStatusCode('document-changed-during-action');
     setTimeline([
-      { code: "document-changed-during-action", outcome: "failed", turn: 0 },
+      { code: 'document-changed-during-action', outcome: 'failed', turn: 0 },
     ]);
-    setCheckpointStatus(CHECKPOINT_STATUS_COPY["active-document-switched"]);
+    setCheckpointStatus(CHECKPOINT_STATUS_COPY['active-document-switched']);
   }, [
     commitDeferredResults,
     invalidatePreviewAuthority,
@@ -1813,24 +1809,24 @@ export function AgentRunWorkspace({
       return;
     const outcome = focus.resolve({
       target: previewPendingRef.current
-        ? ["reviewRequiredHeading", "reviewConsent"]
-        : "reviewRequiredHeading",
+        ? ['reviewRequiredHeading', 'reviewConsent']
+        : 'reviewRequiredHeading',
     });
-    if (outcome === "no-target") return;
+    if (outcome === 'no-target') return;
     reviewFocusRequestedRef.current = false;
   }, [currentDocument, focus, preview, previewTransferState, stage, statusCode]);
 
   useEffect(() => {
-    if (rendererRecoveryRequired) focus.now("rendererWarning");
+    if (rendererRecoveryRequired) focus.now('rendererWarning');
   }, [focus, rendererRecoveryRequired]);
 
   useEffect(() => {
     const newest = timeline[timeline.length - 1];
     if (
-      newest?.code === "local-review-project-add-failed" ||
-      newest?.code === "local-review-handoff-failed"
+      newest?.code === 'local-review-project-add-failed' ||
+      newest?.code === 'local-review-handoff-failed'
     ) {
-      focus.now("localRegionRecovery");
+      focus.now('localRegionRecovery');
     }
   }, [focus, timeline]);
   useEffect(() => {
@@ -1839,8 +1835,8 @@ export function AgentRunWorkspace({
       const detail = event.detail;
       if (
         !detail ||
-        typeof detail !== "object" ||
-        (detail as { opener?: unknown }).opener !== "project-l" ||
+        typeof detail !== 'object' ||
+        (detail as { opener?: unknown }).opener !== 'project-l' ||
         (detail as { token?: unknown }).token !==
           projectLJobsOpenerTokenRef.current
       )
@@ -1848,15 +1844,15 @@ export function AgentRunWorkspace({
       // One closure signal consumes the token. A late duplicate must not steal
       // focus from the user's next action.
       projectLJobsOpenerTokenRef.current = null;
-      focus.afterFrame({ preventScroll: true, target: "projectLProfile" });
+      focus.afterFrame({ preventScroll: true, target: 'projectLProfile' });
     };
     window.addEventListener(
-      "gimpshop:automation-jobs-closed",
+      'gimpshop:automation-jobs-closed',
       restoreProjectLFocus,
     );
     return () =>
       window.removeEventListener(
-        "gimpshop:automation-jobs-closed",
+        'gimpshop:automation-jobs-closed',
         restoreProjectLFocus,
       );
   }, [focus]);
@@ -1888,15 +1884,15 @@ export function AgentRunWorkspace({
     async (
       options: {
         resetVisualBudget?: boolean;
-        purpose?: "provider-review" | "post-commit-review" | "local-recovery";
+        purpose?: 'provider-review' | 'post-commit-review' | 'local-recovery';
       } = {},
     ): Promise<PreparedPreview | null> => {
       if (previewPreparationRef.current) return null;
-      const purpose = options.purpose ?? "provider-review";
+      const purpose = options.purpose ?? 'provider-review';
       // Revoke an older checked preview synchronously, before the first await.
       // A late capture can only publish if this exact generation remains live.
       const generation = invalidatePreviewAuthority({
-        preserveLocalRecovery: purpose !== "provider-review",
+        preserveLocalRecovery: purpose !== 'provider-review',
       });
       previewPreparationRef.current = true;
       previewPreparationPurposeRef.current = purpose;
@@ -1907,15 +1903,15 @@ export function AgentRunWorkspace({
       try {
         before = api?.getStatus();
       } catch {
-        setStage("stopped");
-        addTimeline("exact-preview-unavailable", "failed");
+        setStage('stopped');
+        addTimeline('exact-preview-unavailable', 'failed');
         previewPreparationRef.current = false;
         return null;
       }
       const visualCount = options.resetVisualBudget ? 0 : visuals;
       if (visualCount >= activeRunBudgetRef.current.maxVisualObservations) {
-        setStage("finished");
-        addTimeline("visual-budget-exhausted", "rejected");
+        setStage('finished');
+        addTimeline('visual-budget-exhausted', 'rejected');
         previewPreparationRef.current = false;
         return null;
       }
@@ -1927,13 +1923,13 @@ export function AgentRunWorkspace({
         expectedDocument.id !== before.document.id ||
         expectedDocument.revision !== before.document.revision
       ) {
-        addTimeline("document-or-canvas-unavailable", "rejected");
+        addTimeline('document-or-canvas-unavailable', 'rejected');
         previewPreparationRef.current = false;
         return null;
       }
       const beforeDocument = before.document;
-      setStage("preparing-preview");
-      setStatusCode("preparing-exact-preview");
+      setStage('preparing-preview');
+      setStatusCode('preparing-exact-preview');
       try {
         const previewIsCurrent = () => {
           const after = api.getStatus();
@@ -1963,14 +1959,14 @@ export function AgentRunWorkspace({
           isCurrent: previewIsCurrent,
         });
         if (
-          adaptiveCapture.kind !== "success" ||
+          adaptiveCapture.kind !== 'success' ||
           !adaptiveCapture.capture.dataUrl
         ) {
-          throw new Error("snapshot-unavailable");
+          throw new Error('snapshot-unavailable');
         }
         const snapshot = adaptiveCapture.capture;
         if (!previewIsCurrent()) {
-          throw new Error("stale-preview");
+          throw new Error('stale-preview');
         }
         const input: AgentObservationSnapshotInput = {
           byteLength: snapshot.blob.size,
@@ -1981,7 +1977,7 @@ export function AgentRunWorkspace({
           sha256: await sha256Blob(snapshot.blob),
           width: snapshot.width,
         };
-        if (!previewIsCurrent()) throw new Error("stale-preview");
+        if (!previewIsCurrent()) throw new Error('stale-preview');
         const prepared = {
           dataUrl: snapshot.dataUrl,
           document: expectedDocument,
@@ -1991,35 +1987,35 @@ export function AgentRunWorkspace({
           runSource: previewSourceBinding.runSource,
         };
         if (!mountedRef.current || previewGenerationRef.current !== generation)
-          throw new Error("stale-preview");
+          throw new Error('stale-preview');
         const localOnly =
-          purpose === "local-recovery" || stopRequestedRef.current;
+          purpose === 'local-recovery' || stopRequestedRef.current;
         const autoConsented =
           !localOnly &&
           planPreviewConsentIsLive();
         setPreview(prepared);
-        setPreviewTransferState(localOnly ? "local-only" : "awaiting-consent");
+        setPreviewTransferState(localOnly ? 'local-only' : 'awaiting-consent');
         previewPendingRef.current = !localOnly;
         consentGenerationRef.current = autoConsented ? generation : null;
-        consentProfileRef.current = autoConsented ? "interactive-s" : null;
+        consentProfileRef.current = autoConsented ? 'interactive-s' : null;
         planConsentGenerationRef.current = autoConsented ? generation : null;
         setConsented(autoConsented);
         setVisuals((count) => (options.resetVisualBudget ? 1 : count + 1));
         if (localOnly) {
-          setStage("stopped");
-          addTimeline("final-preview-prepared-locally", "ok");
+          setStage('stopped');
+          addTimeline('final-preview-prepared-locally', 'ok');
         } else {
-          setStage("awaiting-consent");
-          addTimeline("exact-preview-prepared", "ok");
+          setStage('awaiting-consent');
+          addTimeline('exact-preview-prepared', 'ok');
         }
         return prepared;
       } catch {
-        setStage("stopped");
-        if (purpose !== "provider-review") {
+        setStage('stopped');
+        if (purpose !== 'provider-review') {
           rendererRecoveryRequiredRef.current = true;
           setRendererRecoveryRequired(true);
         }
-        addTimeline("exact-preview-unavailable", "failed");
+        addTimeline('exact-preview-unavailable', 'failed');
         return null;
       } finally {
         previewPreparationRef.current = false;
@@ -2047,21 +2043,21 @@ export function AgentRunWorkspace({
       observedDocument: EditorDocument,
       observation: Awaited<ReturnType<typeof buildAgentObservationV1>>,
       signal: AbortSignal,
-      approvedPlanStep: AgentExecutionPolicyOptions["approvedPlanStep"],
-    ): Promise<"continue" | "pause" | "finish" | "stop"> => {
+      approvedPlanStep: AgentExecutionPolicyOptions['approvedPlanStep'],
+    ): Promise<'continue' | 'pause' | 'finish' | 'stop'> => {
       const api = window.gimpshopAutomation;
-      if (!api) return "stop";
+      if (!api) return 'stop';
       const stoppedBeforeExecution = () =>
         signal.aborted || stopRequestedRef.current;
       /** Passed into direct executors so a queued Web Lock cannot outlive Stop. */
       const assertRunStillActive = () =>
         !signal.aborted &&
         !stopRequestedRef.current &&
-        executionOwnerRef.current === "gemini" &&
+        executionOwnerRef.current === 'gemini' &&
         controllerRef.current?.signal === signal &&
         runIdRef.current !== null &&
         runGoalRef.current === runGoal;
-      if (stoppedBeforeExecution()) return "stop";
+      if (stoppedBeforeExecution()) return 'stop';
       const revisionBefore = observedStatus.document?.revision ?? 0;
 
       let currentStatus: AutomationEditorStatus;
@@ -2076,55 +2072,55 @@ export function AgentRunWorkspace({
           [],
         );
       } catch {
-        addTimeline("observation-fence-check-failed", "failed", turn);
-        setStage("stopped");
-        return "stop";
+        addTimeline('observation-fence-check-failed', 'failed', turn);
+        setStage('stopped');
+        return 'stop';
       }
       // Stop can arrive while the async fence digest is in flight. No local
       // action may begin after it wins, even when the fence itself is valid.
-      if (stoppedBeforeExecution()) return "stop";
+      if (stoppedBeforeExecution()) return 'stop';
       if (staleReason) {
-        addTimeline("stale-" + staleReason, "rejected", turn);
-        setStage("stopped");
-        return "stop";
+        addTimeline('stale-' + staleReason, 'rejected', turn);
+        setStage('stopped');
+        return 'stop';
       }
       if (useEditorStore.getState().document !== observedDocument) {
-        addTimeline("stale-local-document-object", "rejected", turn);
-        setStage("stopped");
-        return "stop";
+        addTimeline('stale-local-document-object', 'rejected', turn);
+        setStage('stopped');
+        return 'stop';
       }
 
       const requireVisualReview = async (
         tool: string,
-      ): Promise<"pause" | "finish"> => {
+      ): Promise<'pause' | 'finish'> => {
         const localFinalReview = turn >= activeRunBudgetRef.current.maxTurns;
-        addTimeline("visual-check-required", "ok", turn);
+        addTimeline('visual-check-required', 'ok', turn);
         reviewFocusRequestedRef.current = true;
         const prepared = await prepareExactPreview();
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
           actionId,
-          "validation",
+          'validation',
           tool,
-          prepared ? "ok" : "failed",
-          prepared ? "visual-observation" : "none",
+          prepared ? 'ok' : 'failed',
+          prepared ? 'visual-observation' : 'none',
           revisionBefore,
           revisionBefore,
-          prepared ? "review-required" : "no-safe-action",
-          prepared ? null : "execution-failed",
+          prepared ? 'review-required' : 'no-safe-action',
+          prepared ? null : 'execution-failed',
         );
         if (localFinalReview) {
           if (prepared) {
             previewPendingRef.current = false;
-            setPreviewTransferState("local-only");
+            setPreviewTransferState('local-only');
             setConsented(false);
-            addTimeline("final-preview-prepared-locally", "ok", turn);
+            addTimeline('final-preview-prepared-locally', 'ok', turn);
           }
-          setStage("finished");
-          return "finish";
+          setStage('finished');
+          return 'finish';
         }
-        return "pause";
+        return 'pause';
       };
 
       if (agentGoalRequiresLocalRegionReview(runGoal)) {
@@ -2132,20 +2128,20 @@ export function AgentRunWorkspace({
           journalRef.current,
           turn,
           actionId,
-          "validation",
-          "none",
-          "ok",
-          "local-region-review",
+          'validation',
+          'none',
+          'ok',
+          'local-region-review',
           revisionBefore,
           revisionBefore,
-          "review-required",
+          'review-required',
           null,
         );
-        addTimeline("local-region-review-required", "ok", turn);
-        setStage("paused");
-        return "pause";
+        addTimeline('local-region-review-required', 'ok', turn);
+        setStage('paused');
+        return 'pause';
       }
-      if (proposal.kind === "visual-check") {
+      if (proposal.kind === 'visual-check') {
         // ADR 0033: an optional close-up rect frames a 1:1 crop part on the
         // next consented observation. The trusted-rect idiom applies — a rect
         // outside the live document bounds rejects the call (taught via the
@@ -2163,17 +2159,17 @@ export function AgentRunWorkspace({
               journalRef.current,
               turn,
               actionId,
-              "validation",
-              "none",
-              "rejected",
-              "none",
+              'validation',
+              'none',
+              'rejected',
+              'none',
               revisionBefore,
               revisionBefore,
-              "no-safe-action",
-              "validation-failed",
+              'no-safe-action',
+              'validation-failed',
             );
-            addTimeline("visual-check-rect-out-of-bounds", "rejected", turn);
-            return "continue";
+            addTimeline('visual-check-rect-out-of-bounds', 'rejected', turn);
+            return 'continue';
           }
           pendingReviewCropRectRef.current = Object.freeze({
             x: trustedRect.x,
@@ -2182,27 +2178,27 @@ export function AgentRunWorkspace({
             height: trustedRect.height,
           });
         }
-        return requireVisualReview("none");
+        return requireVisualReview('none');
       }
-      if (proposal.kind === "local-region-review") {
+      if (proposal.kind === 'local-region-review') {
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
           actionId,
-          "validation",
-          "none",
-          "ok",
-          "local-region-review",
+          'validation',
+          'none',
+          'ok',
+          'local-region-review',
           revisionBefore,
           revisionBefore,
-          "review-required",
+          'review-required',
           null,
         );
-        addTimeline("local-region-review-required", "ok", turn);
-        setStage("paused");
-        return "pause";
+        addTimeline('local-region-review-required', 'ok', turn);
+        setStage('paused');
+        return 'pause';
       }
-      if (proposal.kind === "finish") {
+      if (proposal.kind === 'finish') {
         if (
           !agentJournalHasPostMutationVisualEvidenceV1(
             combinedRawJournal(
@@ -2211,19 +2207,19 @@ export function AgentRunWorkspace({
             ),
           )
         )
-          return requireVisualReview("none");
+          return requireVisualReview('none');
         // IMP15 lane E — local finishes get local status copy; the Gemini
         // wording would misattribute a provider that was never involved.
         addTimeline(
-          (runSourceRef.current === "local-planner" ? "local-agent-" : "agent-") +
+          (runSourceRef.current === 'local-planner' ? 'local-agent-' : 'agent-') +
             proposal.outcomeCode,
-          "ok",
+          'ok',
           turn,
         );
-        setStage("finished");
-        return "finish";
+        setStage('finished');
+        return 'finish';
       }
-      if (proposal.kind === "capability-gap") {
+      if (proposal.kind === 'capability-gap') {
         if (
           !agentJournalHasPostMutationVisualEvidenceV1(
             combinedRawJournal(
@@ -2232,19 +2228,19 @@ export function AgentRunWorkspace({
             ),
           )
         )
-          return requireVisualReview("none");
-        addTimeline("capability-gap-" + proposal.reasonCode, "rejected", turn);
-        setStage("finished");
-        return "finish";
+          return requireVisualReview('none');
+        addTimeline('capability-gap-' + proposal.reasonCode, 'rejected', turn);
+        setStage('finished');
+        return 'finish';
       }
       // ADR 0013 plan proposals are described, reviewed, and resolved entirely
       // in the dispatch loop's plan-review branch, which never reaches an
       // executor. A plan arriving here would mean a local routing error, so
       // fail closed rather than fall through into the tool-call path.
-      if (proposal.kind === "plan-proposal") {
-        addTimeline("agent-plan-not-executable", "rejected", turn);
-        setStage("stopped");
-        return "stop";
+      if (proposal.kind === 'plan-proposal') {
+        addTimeline('agent-plan-not-executable', 'rejected', turn);
+        setStage('stopped');
+        return 'stop';
       }
 
       // A receipt-confirmed edit is not evidence that its visual result is
@@ -2268,26 +2264,26 @@ export function AgentRunWorkspace({
       // JSON arrays, so detach this one closed read DTO into ordinary containers
       // before policy classification. The strict parser below remains authority.
       const rawInspectionMetrics =
-        proposal.tool === "gimpshop.inspect_image" ||
-        proposal.tool === "gimpshop.inspect_rect"
+        proposal.tool === 'gimpshop.inspect_image' ||
+        proposal.tool === 'gimpshop.inspect_rect'
           ? proposal.args.metrics
           : undefined;
       const inspectionArguments =
-        proposal.tool === "gimpshop.inspect_image" ||
-        proposal.tool === "gimpshop.inspect_rect"
+        proposal.tool === 'gimpshop.inspect_image' ||
+        proposal.tool === 'gimpshop.inspect_rect'
           ? {
               metrics: Array.isArray(rawInspectionMetrics)
                 ? denseList(rawInspectionMetrics)
                 : rawInspectionMetrics,
               scope: proposal.args.scope,
-              ...(proposal.tool === "gimpshop.inspect_rect"
+              ...(proposal.tool === 'gimpshop.inspect_rect'
                 ? { rect: proposal.args.rect }
                 : {}),
             }
           : null;
       const call =
-        proposal.tool === "gimpshop.apply_recipe" ||
-        proposal.tool === "gimpshop.validate_recipe"
+        proposal.tool === 'gimpshop.apply_recipe' ||
+        proposal.tool === 'gimpshop.validate_recipe'
           ? { arguments: { recipe: proposal.args }, name: proposal.tool }
           : {
               arguments: inspectionArguments ?? proposal.args,
@@ -2311,50 +2307,50 @@ export function AgentRunWorkspace({
           status: currentStatus,
         });
       } catch {
-        addTimeline("execution-policy-check-failed", "failed", turn);
-        setStage("stopped");
-        return "stop";
+        addTimeline('execution-policy-check-failed', 'failed', turn);
+        setStage('stopped');
+        return 'stop';
       }
-      if (policy.disposition === "local-region-review-required") {
+      if (policy.disposition === 'local-region-review-required') {
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
           actionId,
-          "validation",
+          'validation',
           proposal.tool,
-          "ok",
-          "local-region-review",
+          'ok',
+          'local-region-review',
           revisionBefore,
           revisionBefore,
-          "review-required",
+          'review-required',
           null,
         );
-        addTimeline("local-region-review-required", "ok", turn);
-        setStage("paused");
-        return "pause";
+        addTimeline('local-region-review-required', 'ok', turn);
+        setStage('paused');
+        return 'pause';
       }
-      if (policy.disposition === "visual-check-required") {
+      if (policy.disposition === 'visual-check-required') {
         return requireVisualReview(proposal.tool);
       }
       if (
-        policy.disposition !== "read-only-auto-executable" &&
-        policy.disposition !== "reversible-recipe-auto-executable"
+        policy.disposition !== 'read-only-auto-executable' &&
+        policy.disposition !== 'reversible-recipe-auto-executable'
       ) {
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
           actionId,
-          "validation",
+          'validation',
           proposal.tool,
-          "rejected",
-          "none",
+          'rejected',
+          'none',
           revisionBefore,
           revisionBefore,
-          "no-safe-action",
-          "validation-failed",
+          'no-safe-action',
+          'validation-failed',
         );
         const rejectionSignature =
-          actionDigest + ":" + proposal.tool + ":" + policy.code;
+          actionDigest + ':' + proposal.tool + ':' + policy.code;
         const previousRejection = rejectedProposalRef.current;
         rejectedProposalRef.current =
           previousRejection?.signature === rejectionSignature
@@ -2374,60 +2370,60 @@ export function AgentRunWorkspace({
           policy.code,
         );
         if (rejectedProposalRef.current.count >= (policyFeedback ? 3 : 2)) {
-          addTimeline("repeated-rejected-proposal", "rejected", turn);
-          setStage("finished");
-          return "finish";
+          addTimeline('repeated-rejected-proposal', 'rejected', turn);
+          setStage('finished');
+          return 'finish';
         }
         policyFeedbackForNextTurnRef.current = policyFeedback;
-        addTimeline(policy.code, "rejected", turn, policy.message);
-        return "continue";
+        addTimeline(policy.code, 'rejected', turn, policy.message);
+        return 'continue';
       }
 
-      if (proposal.tool === "gimpshop.request_export") {
+      if (proposal.tool === 'gimpshop.request_export') {
         setAgentExportRequest(proposal.args as unknown as AgentExportRequestV1);
-        journalRef.current = appendJournal(journalRef.current, turn, actionId, "execution", proposal.tool, "ok", "none", revisionBefore, revisionBefore, "review-required", null);
-        addTimeline("agent-export-review-requested", "ok", turn);
-        setStage("paused");
-        return "pause";
+        journalRef.current = appendJournal(journalRef.current, turn, actionId, 'execution', proposal.tool, 'ok', 'none', revisionBefore, revisionBefore, 'review-required', null);
+        addTimeline('agent-export-review-requested', 'ok', turn);
+        setStage('paused');
+        return 'pause';
       }
 
-      if (stoppedBeforeExecution()) return "stop";
-      setStage("executing");
+      if (stoppedBeforeExecution()) return 'stop';
+      setStage('executing');
       let mutationCounted = false;
       const stopForUncertainCommit = async (
         tool: string,
         code:
-          | "commit-state-uncertain"
-          | "rollback-integrity-failed" = "commit-state-uncertain",
+          | 'commit-state-uncertain'
+          | 'rollback-integrity-failed' = 'commit-state-uncertain',
         revisionAfter = revisionBefore,
-      ): Promise<"stop"> => {
+      ): Promise<'stop'> => {
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
           actionId,
-          "execution",
+          'execution',
           tool,
-          "failed",
-          "mutation",
+          'failed',
+          'mutation',
           revisionBefore,
           revisionAfter,
-          "review-required",
-          "execution-failed",
+          'review-required',
+          'execution-failed',
         );
         if (!mutationCounted) {
           recordOneMutation();
           mutationCounted = true;
         }
-        addTimeline(code, "failed", turn);
+        addTimeline(code, 'failed', turn);
         const prepared = await prepareExactPreview();
         if (prepared) {
           previewPendingRef.current = false;
-          setPreviewTransferState("local-only");
+          setPreviewTransferState('local-only');
           setConsented(false);
-          addTimeline("final-preview-prepared-locally", "ok", turn);
+          addTimeline('final-preview-prepared-locally', 'ok', turn);
         }
-        setStage("stopped");
-        return "stop";
+        setStage('stopped');
+        return 'stop';
       };
       const prepareLocalOnlyRecovery = async (
         reviewActionId: string,
@@ -2439,19 +2435,19 @@ export function AgentRunWorkspace({
           journalRef.current,
           turn,
           reviewActionId,
-          "validation",
-          "none",
-          "ok",
-          "visual-observation",
+          'validation',
+          'none',
+          'ok',
+          'visual-observation',
           revisionAfter,
           revisionAfter,
-          "review-required",
+          'review-required',
           null,
         );
         previewPendingRef.current = false;
-        setPreviewTransferState("local-only");
+        setPreviewTransferState('local-only');
         setConsented(false);
-        addTimeline("final-preview-prepared-locally", "ok", turn);
+        addTimeline('final-preview-prepared-locally', 'ok', turn);
       };
       const takePriorCheckpoint = (): AgentMutationCheckpoint | null => {
         const checkpoint = mutationCheckpointRef.current;
@@ -2468,7 +2464,7 @@ export function AgentRunWorkspace({
           // after publication. The checked executor must still be allowed to
           // identify that already-committed successor so the run can record
           // and review the side effect; Stop only forbids later work.
-          executionOwnerRef.current !== "gemini" ||
+          executionOwnerRef.current !== 'gemini' ||
           controllerRef.current?.signal !== signal ||
           runIdRef.current === null ||
           runGoalRef.current !== runGoal ||
@@ -2498,59 +2494,59 @@ export function AgentRunWorkspace({
       });
       if (
         (signal.aborted || stopRequestedRef.current) &&
-        result.kind !== "committed" &&
-        result.kind !== "uncertain" &&
-        result.kind !== "attention-required"
+        result.kind !== 'committed' &&
+        result.kind !== 'uncertain' &&
+        result.kind !== 'attention-required'
       )
-        return "stop";
+        return 'stop';
       const documentAfterExecution = useEditorStore.getState().document;
       const acceptedSuccessor = acceptedSuccessorRef.current;
       if (
-        result.kind === "committed" &&
+        result.kind === 'committed' &&
         (acceptedSuccessor === null ||
           documentAfterExecution !== acceptedSuccessor ||
           result.revisionAfter !== acceptedSuccessor.revision)
       ) {
         clearRunForDocumentChange();
-        return "stop";
+        return 'stop';
       }
       if (
-        (result.kind === "uncertain" || result.kind === "attention-required") &&
+        (result.kind === 'uncertain' || result.kind === 'attention-required') &&
         documentAfterExecution !== observedDocument &&
         documentAfterExecution !== acceptedSuccessor
       ) {
         clearRunForDocumentChange();
-        return "stop";
+        return 'stop';
       }
-      if (result.kind === "uncertain") {
+      if (result.kind === 'uncertain') {
         return stopForUncertainCommit(
           proposal.tool,
           result.code,
           result.revisionAfter,
         );
       }
-      if (result.kind === "attention-required") {
+      if (result.kind === 'attention-required') {
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
           actionId,
-          "execution",
+          'execution',
           proposal.tool,
-          "failed",
-          "mutation",
+          'failed',
+          'mutation',
           result.revisionBefore,
           result.revisionAfter,
-          "review-required",
-          "execution-failed",
+          'review-required',
+          'execution-failed',
         );
-        if (result.code === "partial-revision-change") {
+        if (result.code === 'partial-revision-change') {
           if (!mutationCounted) {
             recordOneMutation();
             mutationCounted = true;
           }
-          addTimeline("partial-mutation-needs-attention", "failed", turn);
+          addTimeline('partial-mutation-needs-attention', 'failed', turn);
           await prepareLocalOnlyRecovery(
-            "abnormal-review-" + turn.toString(),
+            'abnormal-review-' + turn.toString(),
             result.revisionAfter,
           );
         } else {
@@ -2561,22 +2557,22 @@ export function AgentRunWorkspace({
           clearModelFeedbackState();
           checkpointDiffResultsRef.current = Object.freeze([]);
           pendingCheckpointDiffRef.current = false;
-          addTimeline("reentrant-mutation-needs-attention", "failed", turn);
+          addTimeline('reentrant-mutation-needs-attention', 'failed', turn);
           await prepareLocalOnlyRecovery(
-            "reentrant-review-" + turn.toString(),
+            'reentrant-review-' + turn.toString(),
             result.revisionAfter,
           );
         }
-        setStage("stopped");
-        return "stop";
+        setStage('stopped');
+        return 'stop';
       }
-      if (result.kind === "stale" || result.kind === "cancelled") {
-        if (result.code === "stale-document")
-          addTimeline("document-changed-during-action", "failed", turn);
-        setStage("stopped");
-        return "stop";
+      if (result.kind === 'stale' || result.kind === 'cancelled') {
+        if (result.code === 'stale-document')
+          addTimeline('document-changed-during-action', 'failed', turn);
+        setStage('stopped');
+        return 'stop';
       }
-      if (result.kind === "committed") {
+      if (result.kind === 'committed') {
         if (!result.priorCheckpointConsumed)
           mutationCheckpointRef.current = result.checkpoint;
         // ADR 0031 (D6a): a committed edit invalidates old reads as CURRENT
@@ -2608,22 +2604,22 @@ export function AgentRunWorkspace({
           journalRef.current,
           turn,
           actionId,
-          "execution",
+          'execution',
           proposal.tool,
-          "ok",
-          "mutation",
+          'ok',
+          'mutation',
           result.revisionBefore,
           result.revisionAfter,
-          "executed",
+          'executed',
           null,
         );
         previewPendingRef.current = false;
         setPreview(null);
-        setPreviewTransferState("sent-or-may-have-been-sent");
+        setPreviewTransferState('sent-or-may-have-been-sent');
         setConsented(false);
         addTimeline(
-          "local-mutation-applied",
-          "ok",
+          'local-mutation-applied',
+          'ok',
           turn,
           localMutationDetail(proposal),
         );
@@ -2653,11 +2649,11 @@ export function AgentRunWorkspace({
           }
           rendererRecoveryRequiredRef.current = true;
           setRendererRecoveryRequired(true);
-          addTimeline("renderer-unavailable-after-commit", "failed", turn);
-          setStage("paused");
-          return "pause";
+          addTimeline('renderer-unavailable-after-commit', 'failed', turn);
+          setStage('paused');
+          return 'pause';
         }
-      } else if (result.kind === "read") {
+      } else if (result.kind === 'read') {
         if (result.inspection) {
           const read: AgentReadResultV1 = Object.freeze({
             actionId,
@@ -2674,68 +2670,68 @@ export function AgentRunWorkspace({
           journalRef.current,
           turn,
           actionId,
-          "execution",
+          'execution',
           proposal.tool,
-          "ok",
-          "none",
+          'ok',
+          'none',
           revisionBefore,
           result.revision,
-          proposal.tool === "gimpshop.validate_recipe"
-            ? "validated"
-            : "executed",
+          proposal.tool === 'gimpshop.validate_recipe'
+            ? 'validated'
+            : 'executed',
           null,
         );
-        addTimeline("local-read-complete", "ok", turn);
-      } else if (result.kind === "rejected" || result.kind === "failed") {
+        addTimeline('local-read-complete', 'ok', turn);
+      } else if (result.kind === 'rejected' || result.kind === 'failed') {
         const inspectionUnavailable =
-          result.kind === "rejected" &&
-          result.code === "image-inspection-unavailable";
+          result.kind === 'rejected' &&
+          result.code === 'image-inspection-unavailable';
         const stopForRejectedTool =
           inspectionUnavailable ||
-          proposal.tool === "gimpshop.apply_recipe" ||
-          proposal.tool === "gimpshop.set_layer_properties" ||
-          proposal.tool === "gimpshop.manage_effect" ||
-          proposal.tool === "gimpshop.manage_selection" ||
-          proposal.tool === "gimpshop.manage_layer_stack" ||
-          proposal.tool === "gimpshop.transform_raster_layer";
+          proposal.tool === 'gimpshop.apply_recipe' ||
+          proposal.tool === 'gimpshop.set_layer_properties' ||
+          proposal.tool === 'gimpshop.manage_effect' ||
+          proposal.tool === 'gimpshop.manage_selection' ||
+          proposal.tool === 'gimpshop.manage_layer_stack' ||
+          proposal.tool === 'gimpshop.transform_raster_layer';
         journalRef.current = appendJournal(
           journalRef.current,
           turn,
           actionId,
-          "execution",
+          'execution',
           proposal.tool,
-          "failed",
-          "none",
+          'failed',
+          'none',
           revisionBefore,
           result.revision,
-          "no-safe-action",
-          "execution-failed",
+          'no-safe-action',
+          'execution-failed',
         );
         if (inspectionUnavailable)
-          addTimeline("local-inspection-unavailable", "rejected", turn);
-        else if (proposal.tool === "gimpshop.apply_recipe")
-          addTimeline("pixel-action-unverified", "failed", turn);
+          addTimeline('local-inspection-unavailable', 'rejected', turn);
+        else if (proposal.tool === 'gimpshop.apply_recipe')
+          addTimeline('pixel-action-unverified', 'failed', turn);
         else
           addTimeline(
-            result.kind === "rejected"
-              ? "local-action-failed"
-              : "proposal-execution-failed",
-            "failed",
+            result.kind === 'rejected'
+              ? 'local-action-failed'
+              : 'proposal-execution-failed',
+            'failed',
             turn,
           );
         if (stopForRejectedTool || stopRequestedRef.current) {
-          setStage("stopped");
-          return "stop";
+          setStage('stopped');
+          return 'stop';
         }
-        return "continue";
+        return 'continue';
       }
-      if (stopRequestedRef.current) return "stop";
+      if (stopRequestedRef.current) return 'stop';
       if (pauseRequestedRef.current) {
-        addTimeline("paused-after-bounded-action", "ok", turn);
-        setStage("paused");
-        return "pause";
+        addTimeline('paused-after-bounded-action', 'ok', turn);
+        setStage('paused');
+        return 'pause';
       }
-      return "continue";
+      return 'continue';
     },
     [
       actions,
@@ -2757,14 +2753,14 @@ export function AgentRunWorkspace({
     const sourceForRun =
       runIdRef.current !== null ? runSourceRef.current : effectiveRunSource;
     const providerVariantForRun =
-      sourceForRun === "gemini"
+      sourceForRun === 'gemini'
         ? runIdRef.current !== null
           ? runProviderTransportKindRef.current
           : providerTransportKindRef.current
         : null;
     const sourceForRunReady =
-      sourceForRun === "local-planner" ||
-      (companionState === "ready" &&
+      sourceForRun === 'local-planner' ||
+      (companionState === 'ready' &&
         providerVariantForRun !== null &&
         providerTransportKindRef.current === providerVariantForRun);
     if (
@@ -2786,16 +2782,16 @@ export function AgentRunWorkspace({
     setRunSourceLive(sourceForRun);
     if (!continuingRun) {
       runProviderTransportKindRef.current =
-        sourceForRun === "gemini" ? providerTransportKindRef.current : null;
+        sourceForRun === 'gemini' ? providerTransportKindRef.current : null;
       runHostedTransportRef.current =
-        runProviderTransportKindRef.current === "hosted"
+        runProviderTransportKindRef.current === 'hosted'
           ? hostedTransportRef.current
           : null;
     }
     setLocalPlannerNotice(null);
     if (continuingRun && runDocumentRef.current !== reviewedPreview.document) {
       invalidatePreviewAuthority();
-      setStatusCode("document-changed-during-action");
+      setStatusCode('document-changed-during-action');
       return;
     }
     const runGoal = continuingRun ? runGoalRef.current : goal.trim();
@@ -2821,7 +2817,7 @@ export function AgentRunWorkspace({
           maxStringCodeUnits: 2048,
           maxUtf8Bytes: 4096,
         },
-        { domain: "gimpshop/interactive-run-goal/v1" },
+        { domain: 'gimpshop/interactive-run-goal/v1' },
       );
       const catalogDigest = await digestCanonicalJson(
         { protocol: AGENT_RUN_PROTOCOL_VERSION, tools: AGENT_TOOL_NAMES },
@@ -2831,17 +2827,17 @@ export function AgentRunWorkspace({
           maxStringCodeUnits: 4096,
           maxUtf8Bytes: 4096,
         },
-        { domain: "gimpshop/interactive-run-catalog/v1" },
+        { domain: 'gimpshop/interactive-run-catalog/v1' },
       );
       const engineDigest = await digestCanonicalJson(
-        { engine: "gimpshop-webgl", protocol: AGENT_RUN_PROTOCOL_VERSION },
+        { engine: 'gimpshop-webgl', protocol: AGENT_RUN_PROTOCOL_VERSION },
         {
           maxDepth: 2,
           maxNodes: 8,
           maxStringCodeUnits: 128,
           maxUtf8Bytes: 1024,
         },
-        { domain: "gimpshop/interactive-run-engine/v1" },
+        { domain: 'gimpshop/interactive-run-engine/v1' },
       );
       const bindings = runBindingsRef.current;
       if (
@@ -2852,7 +2848,7 @@ export function AgentRunWorkspace({
         engineDigest !== bindings.engine
       ) {
         setCheckpointStatus(
-          CHECKPOINT_STATUS_COPY["checkpoint-bindings-mismatch"],
+          CHECKPOINT_STATUS_COPY['checkpoint-bindings-mismatch'],
         );
         return;
       }
@@ -2880,7 +2876,7 @@ export function AgentRunWorkspace({
               maxStringCodeUnits: 2048,
               maxUtf8Bytes: 4096,
             },
-            { domain: "gimpshop/interactive-run-goal/v1" },
+            { domain: 'gimpshop/interactive-run-goal/v1' },
           ),
           source: reviewedPreview.input.sha256,
           catalog: await digestCanonicalJson(
@@ -2891,17 +2887,17 @@ export function AgentRunWorkspace({
               maxStringCodeUnits: 4096,
               maxUtf8Bytes: 4096,
             },
-            { domain: "gimpshop/interactive-run-catalog/v1" },
+            { domain: 'gimpshop/interactive-run-catalog/v1' },
           ),
           engine: await digestCanonicalJson(
-            { engine: "gimpshop-webgl", protocol: AGENT_RUN_PROTOCOL_VERSION },
+            { engine: 'gimpshop-webgl', protocol: AGENT_RUN_PROTOCOL_VERSION },
             {
               maxDepth: 2,
               maxNodes: 8,
               maxStringCodeUnits: 128,
               maxUtf8Bytes: 1024,
             },
-            { domain: "gimpshop/interactive-run-engine/v1" },
+            { domain: 'gimpshop/interactive-run-engine/v1' },
           ),
         };
       if (!resumingHydrated) {
@@ -2965,8 +2961,8 @@ export function AgentRunWorkspace({
       persistedCheckpointJournalRef.current = [];
       checkpointEpochRef.current += 1;
       invalidatePreviewAuthority();
-      setStatusCode("document-changed-during-action");
-      setStage("stopped");
+      setStatusCode('document-changed-during-action');
+      setStage('stopped');
       return;
     }
     pauseRequestedRef.current = false;
@@ -2977,21 +2973,21 @@ export function AgentRunWorkspace({
     // provider proposal can bypass the region and treatment authority boundary.
     if (agentGoalRequiresLocalRegionReview(runGoal)) {
       previewPendingRef.current = false;
-      setPreviewTransferState("local-only");
+      setPreviewTransferState('local-only');
       setConsented(false);
-      addTimeline("local-region-review-required", "ok");
-      setStage("paused");
+      addTimeline('local-region-review-required', 'ok');
+      setStage('paused');
       return;
     }
 
     providerExecutionGenerationRef.current += 1;
-    executionOwnerRef.current = "gemini";
-    setExecutionOwner("gemini");
+    executionOwnerRef.current = 'gemini';
+    setExecutionOwner('gemini');
     const releaseProviderExecution = () => {
       // Stop advances the provider generation synchronously to revoke late
       // continuations, but this owning controller still must release its lease
       // in finally. A new Gemini owner cannot be acquired before that release.
-      if (executionOwnerRef.current === "gemini") {
+      if (executionOwnerRef.current === 'gemini') {
         executionOwnerRef.current = null;
         if (mountedRef.current) setExecutionOwner(null);
       }
@@ -2999,7 +2995,7 @@ export function AgentRunWorkspace({
     const controller = new AbortController();
     controllerRef.current = controller;
     let turn = continuingRun || resumingHydrated ? turns : 0;
-    let runPhase = "agent-observation";
+    let runPhase = 'agent-observation';
     let lastConfirmedMutationDocument: EditorDocument | null = null;
     /**
      * A consent-proven ADR 0009 operator-feedback value staged for exactly one
@@ -3079,7 +3075,7 @@ export function AgentRunWorkspace({
       });
 
       const prepared = await prepareExactPreview({
-        purpose: "post-commit-review",
+        purpose: 'post-commit-review',
       });
       if (
         !prepared ||
@@ -3088,7 +3084,7 @@ export function AgentRunWorkspace({
       ) {
         if (prepared) {
           setPreview(null);
-          setPreviewTransferState("awaiting-consent");
+          setPreviewTransferState('awaiting-consent');
           previewPendingRef.current = false;
           setConsented(false);
         }
@@ -3101,7 +3097,7 @@ export function AgentRunWorkspace({
         afterStatus = api.getStatus();
       } catch {
         setPreview(null);
-        setPreviewTransferState("awaiting-consent");
+        setPreviewTransferState('awaiting-consent');
         previewPendingRef.current = false;
         setConsented(false);
         rendererRecoveryRequiredRef.current = true;
@@ -3113,7 +3109,7 @@ export function AgentRunWorkspace({
         afterStatus.document.revision !== mutation.revisionAfter
       ) {
         setPreview(null);
-        setPreviewTransferState("awaiting-consent");
+        setPreviewTransferState('awaiting-consent');
         previewPendingRef.current = false;
         setConsented(false);
         rendererRecoveryRequiredRef.current = true;
@@ -3123,18 +3119,18 @@ export function AgentRunWorkspace({
       journalRef.current = appendJournal(
         journalRef.current,
         turn,
-        "abnormal-review-" + turn.toString(),
-        "validation",
-        "none",
-        "ok",
-        "visual-observation",
+        'abnormal-review-' + turn.toString(),
+        'validation',
+        'none',
+        'ok',
+        'visual-observation',
         mutation.revisionAfter,
         mutation.revisionAfter,
-        "review-required",
+        'review-required',
         null,
       );
       previewPendingRef.current = false;
-      setPreviewTransferState("local-only");
+      setPreviewTransferState('local-only');
       setConsented(false);
       localReviewRecoveryRef.current = null;
       // The capture itself announces this local-only review. Keep the journal
@@ -3161,17 +3157,17 @@ export function AgentRunWorkspace({
           observedDocument.id !== status.document?.id ||
           observedDocument.revision !== status.document.revision
         ) {
-          throw new Error("agent-local-status-fence-mismatch");
+          throw new Error('agent-local-status-fence-mismatch');
         }
         const documentGraph = await buildAgentDocumentGraphV1(observedDocument);
         if (status.document && !documentGraph)
-          throw new Error("agent-document-graph-unavailable");
+          throw new Error('agent-document-graph-unavailable');
         const includePreview = previewPendingRef.current;
         if (
           !previewAuthorityMatches(reviewedPreview, includePreview) ||
           (includePreview && reviewedPreview.document !== observedDocument)
         ) {
-          throw new Error("agent-preview-document-object-mismatch");
+          throw new Error('agent-preview-document-object-mismatch');
         }
         // ── ADR 0033 multi-part verify observation ────────────────────────
         // When this consented preview follows a mutation, assemble the extra
@@ -3183,7 +3179,7 @@ export function AgentRunWorkspace({
         // touches the counters. Local-planner runs build no outbound request
         // and keep their manifest-free observations byte-identical.
         let verifyAssembly: AgentVerifyPreviewAssemblyV1 | null = null;
-        if (includePreview && runSourceRef.current !== "local-planner") {
+        if (includePreview && runSourceRef.current !== 'local-planner') {
           const beforePart = beforePreviewPartRef.current;
           const diffPart = diffHeatmapPartRef.current;
           let cropPart: { image: AgentVerifyPreviewPartInputV1; rect: { x: number; y: number; width: number; height: number } } | null = null;
@@ -3206,7 +3202,7 @@ export function AgentRunWorkspace({
                   maxEdge: AGENT_PREVIEW_INITIAL_EDGE,
                   minEdge: AGENT_PREVIEW_MIN_EDGE,
                   rect: { x: trustedRect.x, y: trustedRect.y, width: trustedRect.width, height: trustedRect.height },
-                  scope: "document",
+                  scope: 'document',
                 });
                 if (cropSnapshot?.dataUrl) {
                   const cropDigest = await sha256OfPngDataUrlV1(cropSnapshot.dataUrl);
@@ -3251,7 +3247,7 @@ export function AgentRunWorkspace({
           verifyAssembly?.manifest,
         );
         if (!parseAgentObservationV1(observation, includePreview)) {
-          throw new Error("agent-observation-self-invalid");
+          throw new Error('agent-observation-self-invalid');
         }
         if (verifyAssembly && verifyAssembly.previewParts.length > 0) {
           const { observationDigest } = await fingerprintAgentObservationV1(
@@ -3262,13 +3258,13 @@ export function AgentRunWorkspace({
         }
         turn += 1;
         setTurns(turn);
-        setStage("requesting");
+        setStage('requesting');
         // This is progress, not a confirmed local/provider receipt.
         // IMP15 lane E — honest per-source progress copy.
         setStatusCode(
-          runSourceRef.current === "local-planner"
-            ? "local-planner-turn-requested"
-            : "provider-turn-requested",
+          runSourceRef.current === 'local-planner'
+            ? 'local-planner-turn-requested'
+            : 'provider-turn-requested',
         );
         const checkpointTransitionProven =
           verifyAgentMutationCheckpointTransition(
@@ -3289,9 +3285,9 @@ export function AgentRunWorkspace({
             expectedDocument: observedDocument,
             expectedRevision: observedDocument.revision,
             previewDigest: observation.preview.sha256,
-            samplerVersion: "canvas-sample-v1",
-            scope: "document",
-            mode: "diff",
+            samplerVersion: 'canvas-sample-v1',
+            scope: 'document',
+            mode: 'diff',
           });
           if (!diff) {
             pendingCheckpointDiffRef.current = false;
@@ -3333,7 +3329,7 @@ export function AgentRunWorkspace({
         let parsedOutgoingRequest: ReturnType<
           typeof parseAgentTurnRequestV1
         > = null;
-        if (runSourceRef.current !== "local-planner") {
+        if (runSourceRef.current !== 'local-planner') {
           const outgoingRequest = {
             allowRemoteContent: true,
             budget: activeRunBudgetRef.current,
@@ -3368,13 +3364,13 @@ export function AgentRunWorkspace({
               ? { previewParts: verifyAssembly.previewParts }
               : {}),
           };
-          runPhase = "request-preflight";
+          runPhase = 'request-preflight';
           parsedOutgoingRequest = parseAgentTurnRequestV1(
             outgoingRequest,
             includePreview,
           );
           if (!parsedOutgoingRequest)
-            throw new Error("agent-turn-request-self-invalid");
+            throw new Error('agent-turn-request-self-invalid');
         }
         if (
           actions?.checkpointDiff &&
@@ -3387,9 +3383,9 @@ export function AgentRunWorkspace({
             expectedDocument: observedDocument,
             expectedRevision: observedDocument.revision,
             previewDigest: observation.preview.sha256,
-            samplerVersion: "canvas-sample-v1",
-            scope: "document",
-            mode: "capture",
+            samplerVersion: 'canvas-sample-v1',
+            scope: 'document',
+            mode: 'capture',
           });
           checkpointBaselineDocumentRef.current = observedDocument;
         }
@@ -3401,7 +3397,7 @@ export function AgentRunWorkspace({
         // Pacing is asynchronous: a goal edit, Clear, Stop, or recapture may
         // have synchronously revoked this generation while we were waiting.
         if (!previewAuthorityMatches(reviewedPreview, includePreview)) {
-          throw new Error("agent-preview-authority-lost");
+          throw new Error('agent-preview-authority-lost');
         }
         // Consent is consumed only at the transport boundary. Any failure
         // above has a proven-unsent preview still marked pending, so a later
@@ -3412,18 +3408,18 @@ export function AgentRunWorkspace({
           // IMP15 lane E — a local run's reviewed preview never leaves the
           // browser, so its transfer state is honestly local-only.
           setPreviewTransferState(
-            runSourceRef.current === "local-planner"
-              ? "local-only"
-              : "sent-or-may-have-been-sent",
+            runSourceRef.current === 'local-planner'
+              ? 'local-only'
+              : 'sent-or-may-have-been-sent',
           );
           setConsented(false);
         }
         // Keep a second fence directly beside the side effect. This covers a
         // stale document/generation even for later no-preview turns.
         if (!previewAuthorityMatches(reviewedPreview, false)) {
-          throw new Error("agent-preview-authority-lost");
+          throw new Error('agent-preview-authority-lost');
         }
-        runPhase = "provider-turn";
+        runPhase = 'provider-turn';
         let response: AgentTurnResponseV1;
         // Bound to this one parsed local turn and discarded immediately after
         // its plan card is built. Unlike preset resolutions, storyboard copy
@@ -3437,7 +3433,7 @@ export function AgentRunWorkspace({
         // downstream step (validation, review, preview, execution,
         // checkpoint, witness, receipt, history) is the identical path. A
         // local turn records no provider telemetry and no latency sample.
-        if (runSourceRef.current === "local-planner") {
+        if (runSourceRef.current === 'local-planner') {
           const planned = await planLocalTurn({
             goal: runGoal,
             runId: runIdRef.current ?? nowRunId(),
@@ -3452,25 +3448,25 @@ export function AgentRunWorkspace({
             planArmed: planModeArmedRef.current === true,
           });
           if (controller.signal.aborted || stopRequestedRef.current) return;
-          if (planned.kind === "refusal") {
+          if (planned.kind === 'refusal') {
             // A coded refusal from the closed set: journal it and finish
             // safely instead of guessing an intent.
             journalRef.current = appendJournal(
               journalRef.current,
               turn,
-              "local-planner-refusal-" + turn.toString(),
-              "validation",
-              "none",
-              "rejected",
-              "none",
+              'local-planner-refusal-' + turn.toString(),
+              'validation',
+              'none',
+              'rejected',
+              'none',
               status.document?.revision ?? 0,
               status.document?.revision ?? 0,
-              "no-safe-action",
+              'no-safe-action',
               null,
             );
             setLocalPlannerIntent(null);
             setLocalPlannerNotice(planned.copy);
-            addTimeline("local-planner-refused", "rejected", turn);
+            addTimeline('local-planner-refused', 'rejected', turn);
             // The terminal status carries the refusal's own reason code (IMP35, slate 2.3): a
             // stored refusal used to keep whatever status preceded it, so `goal-unmatched`
             // (lexicon too small), `goal-ambiguous` (matcher tuning), and `unsafe-shape` (route
@@ -3478,8 +3474,8 @@ export function AgentRunWorkspace({
             // see WHY users bounce. The planner's refusal union is closed and kebab-case, so the
             // prefixed code satisfies the status grammar, Insights' status distribution
             // aggregates it with no schema change, and nothing new leaves the device.
-            setStatusCode("local-planner-" + planned.reasonCode);
-            setStage("finished");
+            setStatusCode('local-planner-' + planned.reasonCode);
+            setStage('finished');
             return;
           }
           // The turn's local display copy renders only in the clearly
@@ -3491,7 +3487,7 @@ export function AgentRunWorkspace({
               ? planned.unservedClauses
               : null;
           localPlanPredictionRows =
-            planned.envelope.proposal.kind === "plan-proposal" &&
+            planned.envelope.proposal.kind === 'plan-proposal' &&
             planned.planPredictions !== undefined
               ? planned.planPredictions
               : [];
@@ -3502,7 +3498,7 @@ export function AgentRunWorkspace({
             setRunUnservedClauses(planUnservedClausesRef.current);
           }
           response = planned.envelope;
-        } else if (runProviderTransportKindRef.current === "hosted") {
+        } else if (runProviderTransportKindRef.current === 'hosted') {
           // ADR 0029 follow-up — the hosted Edge Function transport answers
           // the provider turn when no dev companion is ready. One blocking
           // JSON reply, no stream; the transport itself re-runs the entire
@@ -3515,7 +3511,7 @@ export function AgentRunWorkspace({
           // identical degradation to today's absent companion.
           const hosted = runHostedTransportRef.current;
           if (hosted === null)
-            throw new AgentCompanionFailureError("companion-unavailable");
+            throw new AgentCompanionFailureError('companion-unavailable');
           lastProviderDispatchStartedAtRef.current = Date.now();
           // Telemetry observes only that a provider request is in flight and
           // how long it took; it never sees request or response content.
@@ -3534,7 +3530,7 @@ export function AgentRunWorkspace({
         } else {
           const loadCompanion = loadAgentCompanion;
           if (loadCompanion === null)
-            throw new Error("local-ai-companion-disabled");
+            throw new Error('local-ai-companion-disabled');
           const companion = await loadCompanion();
           lastProviderDispatchStartedAtRef.current = Date.now();
           // Telemetry observes only that a provider request is in flight and
@@ -3562,7 +3558,7 @@ export function AgentRunWorkspace({
                   controllerRef.current !== controller
                 )
                   return;
-                if (event.kind === "status") setStreamStage(event.stage);
+                if (event.kind === 'status') setStreamStage(event.stage);
                 else publishAgentSaysLive(event.intentSoFar);
               },
             });
@@ -3583,9 +3579,9 @@ export function AgentRunWorkspace({
         }
         if (controller.signal.aborted || stopRequestedRef.current) return;
         const agentIntent =
-          typeof response.intent === "string" ? response.intent : null;
+          typeof response.intent === 'string' ? response.intent : null;
         const responseExpectation =
-          typeof response.expectation === "string"
+          typeof response.expectation === 'string'
             ? parseAgentOutcomeExpectationV1(response.expectation)
             : null;
         if (response.reviewProposalV2) {
@@ -3614,16 +3610,16 @@ export function AgentRunWorkspace({
           selectRectReviewProposalRef.current = null;
           selectRectReviewLiveRef.current = null;
         }
-        runPhase = "proposal-execution";
+        runPhase = 'proposal-execution';
         // ADR 0013 plan review. A plan executes nothing and mints nothing: it
         // is admitted, described, approved or declined once, and the run then
         // continues on its ordinary path. Every refusal is a closed code that
         // renders only in the local timeline, and the journal entry uses the
         // EXISTING closed vocabulary — a new summary or error code would be
         // new provider-visible vocabulary.
-        if (response.proposal.kind === "plan-proposal") {
+        if (response.proposal.kind === 'plan-proposal') {
           const planDocumentId = observedDocument.id;
-          const planRunId = runIdRef.current ?? "";
+          const planRunId = runIdRef.current ?? '';
           const previouslyProposed =
             planProposedRef.current?.runId === planRunId &&
             planProposedRef.current.documentId === planDocumentId;
@@ -3640,16 +3636,16 @@ export function AgentRunWorkspace({
               journalRef.current,
               turn,
               response.actionId,
-              "proposal",
-              "none",
-              "rejected",
-              "none",
+              'proposal',
+              'none',
+              'rejected',
+              'none',
               status.document?.revision ?? 0,
               status.document?.revision ?? 0,
-              "proposed",
-              "validation-failed",
+              'proposed',
+              'validation-failed',
             );
-            addTimeline("agent-" + presetAdmission.code, "rejected", turn);
+            addTimeline('agent-' + presetAdmission.code, 'rejected', turn);
             continue;
           }
           planPresetResolutionsRef.current = presetAdmission.resolutions;
@@ -3664,7 +3660,7 @@ export function AgentRunWorkspace({
             // planner's offer was admission-refused `plan-not-armed`, journalled as a rejected
             // proposal the operator never saw, and the follow-up turn misread that as a decline.
             armed:
-              runSourceRef.current === "local-planner"
+              runSourceRef.current === 'local-planner'
                 ? true
                 : planModeArmedRef.current,
             alreadyProposed: previouslyProposed,
@@ -3691,14 +3687,14 @@ export function AgentRunWorkspace({
               journalRef.current,
               turn,
               response.actionId,
-              "proposal",
-              "none",
-              "rejected",
-              "none",
+              'proposal',
+              'none',
+              'rejected',
+              'none',
               status.document?.revision ?? 0,
               status.document?.revision ?? 0,
-              "proposed",
-              "validation-failed",
+              'proposed',
+              'validation-failed',
             );
             // A no-progress fence of the plan branch's OWN, so a provider that
             // keeps proposing plans terminates instead of looping without
@@ -3706,7 +3702,7 @@ export function AgentRunWorkspace({
             // Run-scoped, so a refusal in one run can never count toward the
             // fence of the next.
             const planSignature =
-              planRunId + ":agent-plan-refused:" + admission.code;
+              planRunId + ':agent-plan-refused:' + admission.code;
             const previousPlanRejection = rejectedPlanProposalRef.current;
             rejectedPlanProposalRef.current =
               previousPlanRejection?.signature === planSignature
@@ -3716,14 +3712,14 @@ export function AgentRunWorkspace({
                   }
                 : { count: 1, signature: planSignature };
             if (rejectedPlanProposalRef.current.count >= 2) {
-              addTimeline("repeated-refused-plan-proposal", "rejected", turn);
-              setStage("finished");
+              addTimeline('repeated-refused-plan-proposal', 'rejected', turn);
+              setStage('finished');
               return;
             }
-            addTimeline("agent-" + admission.code, "rejected", turn);
+            addTimeline('agent-' + admission.code, 'rejected', turn);
             continue;
           }
-          setStage("paused");
+          setStage('paused');
           const planDecision = await awaitPlanReview(
             // ADR 0034: index-aligned shipped-preset displays ride the view so
             // the card shows the concrete values the operator is approving.
@@ -3743,7 +3739,7 @@ export function AgentRunWorkspace({
               // AgentPlanStepV1[]`. Only the local planner's own envelope keeps
               // Array.prototype, which is why the fixtures hid this.
               denseList(response.proposal.steps).map((_, index) =>
-                runSourceRef.current === "local-planner"
+                runSourceRef.current === 'local-planner'
                   ? presetAdmission.resolutions[index]?.expectationTemplate ??
                     localPlanPredictionRows[index] ?? []
                   : [],
@@ -3752,7 +3748,7 @@ export function AgentRunWorkspace({
             controller.signal,
           );
           if (controller.signal.aborted || stopRequestedRef.current) return;
-          const approved = planDecision === "approve";
+          const approved = planDecision === 'approve';
           planStateRef.current = approved
             ? approveAgentRunPlanV1(admission.state, Date.now)
             : declineAgentRunPlanV1(admission.state);
@@ -3774,23 +3770,23 @@ export function AgentRunWorkspace({
             : null;
           planPreviewConsentRef.current = planPreviewGrant;
           planConsentGenerationRef.current = null;
-          setPreviewConsentScope(planPreviewGrant ? "plan" : "generation");
+          setPreviewConsentScope(planPreviewGrant ? 'plan' : 'generation');
           journalRef.current = appendJournal(
             journalRef.current,
             turn,
             response.actionId,
-            "proposal",
-            "none",
-            approved ? "ok" : "rejected",
-            "none",
+            'proposal',
+            'none',
+            approved ? 'ok' : 'rejected',
+            'none',
             status.document?.revision ?? 0,
             status.document?.revision ?? 0,
-            "proposed",
+            'proposed',
             null,
           );
           addTimeline(
-            approved ? "agent-plan-approved" : "agent-plan-declined",
-            approved ? "ok" : "rejected",
+            approved ? 'agent-plan-approved' : 'agent-plan-declined',
+            approved ? 'ok' : 'rejected',
             turn,
           );
           continue;
@@ -3802,7 +3798,7 @@ export function AgentRunWorkspace({
         // Interactive S limits before it can reach review or execution.
         const planScope = {
           documentId: observedDocument.id,
-          runId: runIdRef.current ?? "",
+          runId: runIdRef.current ?? '',
           nowMs: Date.now(),
           activeLayerHandle: observation.documentGraph?.activeHandle ?? null,
         };
@@ -3816,7 +3812,7 @@ export function AgentRunWorkspace({
           response.proposal,
           planScope,
         );
-        if (response.proposal.kind === "tool-call") {
+        if (response.proposal.kind === 'tool-call') {
           const pinnedBudgetEvaluation = pinAgentPresetPlanEvaluationV1(
             budgetPlanEvaluation,
             livePlan,
@@ -3835,8 +3831,8 @@ export function AgentRunWorkspace({
         );
         const proposalUsesPlanAllowance =
           approvedPlanStep !== undefined &&
-          (budgetPlanEvaluation.outcome === "plan-step-matched" ||
-            budgetPlanEvaluation.outcome === "plan-completed");
+          (budgetPlanEvaluation.outcome === 'plan-step-matched' ||
+            budgetPlanEvaluation.outcome === 'plan-completed');
         const proposalBudget = agentRunBudgetForProposalV1(
           activeRunBudgetRef.current,
           proposalUsesPlanAllowance,
@@ -3853,8 +3849,8 @@ export function AgentRunWorkspace({
           setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
           revokePlanPreviewConsent();
           addTimeline(
-            "agent-" + budgetPlanEvaluation.teardownCode,
-            "rejected",
+            'agent-' + budgetPlanEvaluation.teardownCode,
+            'rejected',
             turn,
           );
           preflightPlanTeardownCommitted = true;
@@ -3875,24 +3871,24 @@ export function AgentRunWorkspace({
             journalRef.current,
             turn,
             response.actionId,
-            "validation",
-            response.proposal.kind === "tool-call"
+            'validation',
+            response.proposal.kind === 'tool-call'
               ? response.proposal.tool
-              : "none",
-            "rejected",
-            "none",
+              : 'none',
+            'rejected',
+            'none',
             status.document?.revision ?? 0,
             status.document?.revision ?? 0,
-            "no-safe-action",
-            "budget-exhausted",
+            'no-safe-action',
+            'budget-exhausted',
           );
           addTimeline(
             visuals >= proposalBudget.maxVisualObservations
-              ? "visual-budget-exhausted"
+              ? 'visual-budget-exhausted'
               : turn >= proposalBudget.maxTurns
-                ? "turn-budget-exhausted"
-                : "mutation-budget-exhausted",
-            "rejected",
+                ? 'turn-budget-exhausted'
+                : 'mutation-budget-exhausted',
+            'rejected',
             turn,
           );
           if (turn >= proposalBudget.maxTurns) {
@@ -3910,23 +3906,23 @@ export function AgentRunWorkspace({
                 journalRef.current = appendJournal(
                   journalRef.current,
                   turn,
-                  "final-review-" + turn.toString(),
-                  "validation",
-                  "none",
-                  "ok",
-                  "visual-observation",
+                  'final-review-' + turn.toString(),
+                  'validation',
+                  'none',
+                  'ok',
+                  'visual-observation',
                   revision,
                   revision,
-                  "review-required",
+                  'review-required',
                   null,
                 );
                 previewPendingRef.current = false;
-                setPreviewTransferState("local-only");
+                setPreviewTransferState('local-only');
                 setConsented(false);
-                addTimeline("final-preview-prepared-locally", "ok", turn);
+                addTimeline('final-preview-prepared-locally', 'ok', turn);
               }
             }
-            setStage("finished");
+            setStage('finished');
             return;
           }
           continue;
@@ -3942,7 +3938,7 @@ export function AgentRunWorkspace({
         // destructive, selection, spatial, export, unknown, or out-of-scope
         // class evaluates review-now (the pure policy function fails closed).
         const proposalOperationClass =
-          response.proposal.kind === "tool-call"
+          response.proposal.kind === 'tool-call'
             ? (OUTCOME_TOOL_MAP[response.proposal.tool]?.capabilityId ?? null)
             : null;
         // ADR 0014 tighten-only policy. The class comes from the EXHAUSTIVE
@@ -3951,14 +3947,14 @@ export function AgentRunWorkspace({
         // inspect-document, photo-actions, or raster-layer-flip. Native undo
         // still maps to `null`, so it keeps its no-policy-opinion baseline.
         const policyOperationClass =
-          response.proposal.kind === "tool-call"
+          response.proposal.kind === 'tool-call'
             ? AGENT_STEP_TOOL_CLASS_V1[response.proposal.tool]
             : null;
         const policyDecision = evaluateAgentOperationPolicyV1(
           operationPolicyRef.current,
           policyOperationClass,
         );
-        if (policyDecision === "policy-blocked") {
+        if (policyDecision === 'policy-blocked') {
           // A block is not a mutation: no budget spend, no checkpoint, no
           // consent claim, no card, no Approve. It refuses here, before
           // awaitProposalReview can render a review surface at all.
@@ -3966,42 +3962,42 @@ export function AgentRunWorkspace({
             journalRef.current,
             turn,
             response.actionId,
-            "validation",
-            response.proposal.kind === "tool-call"
+            'validation',
+            response.proposal.kind === 'tool-call'
               ? response.proposal.tool
-              : "none",
-            "rejected",
-            "none",
+              : 'none',
+            'rejected',
+            'none',
             status.document?.revision ?? 0,
             status.document?.revision ?? 0,
-            "no-safe-action",
-            "validation-failed",
+            'no-safe-action',
+            'validation-failed',
           );
           // Reuse the existing no-progress fence so a provider that keeps
           // proposing a blocked class terminates instead of looping.
           const blockedSignature =
-            "agent-operation-policy-blocked:" + (policyOperationClass ?? "none");
+            'agent-operation-policy-blocked:' + (policyOperationClass ?? 'none');
           const previousRejection = rejectedProposalRef.current;
           rejectedProposalRef.current =
             previousRejection?.signature === blockedSignature
               ? { count: previousRejection.count + 1, signature: blockedSignature }
               : { count: 1, signature: blockedSignature };
           if (rejectedProposalRef.current.count >= 2) {
-            addTimeline("repeated-policy-blocked-proposal", "rejected", turn);
-            setStage("finished");
+            addTimeline('repeated-policy-blocked-proposal', 'rejected', turn);
+            setStage('finished');
             return;
           }
-          addTimeline("agent-operation-policy-blocked", "rejected", turn);
+          addTimeline('agent-operation-policy-blocked', 'rejected', turn);
           continue;
         }
-        if (policyDecision !== "no-policy-opinion") {
+        if (policyDecision !== 'no-policy-opinion') {
           // `ask` and the degraded read both force review now. Announce it so
           // a live ADR 0010 grant never reads as though it silently failed.
           addTimeline(
-            policyDecision === "policy-unreadable-forces-review"
-              ? "agent-operation-policy-unreadable"
-              : "agent-operation-policy-review-required",
-            "ok",
+            policyDecision === 'policy-unreadable-forces-review'
+              ? 'agent-operation-policy-unreadable'
+              : 'agent-operation-policy-review-required',
+            'ok',
             turn,
           );
         }
@@ -4030,7 +4026,7 @@ export function AgentRunWorkspace({
         // execution policy reviews it as an ordinary un-planned proposal.
         if (
           !preflightPlanTeardownCommitted &&
-          response.proposal.kind === "tool-call"
+          response.proposal.kind === 'tool-call'
         ) {
           const pinnedEvaluation = pinAgentPresetPlanEvaluationV1(
             planEvaluation,
@@ -4056,8 +4052,8 @@ export function AgentRunWorkspace({
           // browser; journalling it would be new provider-visible content.
           if (!preflightPlanTeardownCommitted)
             addTimeline(
-              "agent-" + planEvaluation.teardownCode,
-              "rejected",
+              'agent-' + planEvaluation.teardownCode,
+              'rejected',
               turn,
             );
         } else if (proposalConsumesMutation && !proposalUsesPlanAllowance) {
@@ -4076,7 +4072,7 @@ export function AgentRunWorkspace({
           // INSIDE this guard, a Block or an Ask the operator can see always
           // wins over an approved plan. Add relief sources inside it, never
           // beside it.
-          policyDecision === "no-policy-opinion" &&
+          policyDecision === 'no-policy-opinion' &&
           proposalConsumesMutation &&
           (evaluateAgentProposalReviewV1(
             proposalOperationClass,
@@ -4084,37 +4080,37 @@ export function AgentRunWorkspace({
             trustDialModeRef.current,
             {
               documentId: observedDocument.id,
-              runId: runIdRef.current ?? "",
+              runId: runIdRef.current ?? '',
               nowMs: Date.now(),
             },
-          ) === "defer-to-milestone" ||
-            planEvaluation.timing === "defer-to-milestone");
+          ) === 'defer-to-milestone' ||
+            planEvaluation.timing === 'defer-to-milestone');
         // ADR 0023: a visual-check proposal asks for exactly what a live
         // plan preview-consent grant already consented to — preparing and
         // sharing one more bounded preview. It mutates nothing and grants
         // nothing, so the standing grant answers it without a pause.
         const visualCheckCoveredByPlanConsent =
-          response.proposal.kind === "visual-check" && planPreviewConsentIsLive();
+          response.proposal.kind === 'visual-check' && planPreviewConsentIsLive();
         // A clean `finish` after the operator's approved plan ran to
         // completion needs no extra acknowledgement click: the milestone
         // Keep/Undo review of every deferred edit still follows and still
         // blocks the next run. Failures and needs-input outcomes still pause.
         const finishCoveredByCompletedPlan =
-          response.proposal.kind === "finish" &&
-          response.proposal.outcomeCode === "completed" &&
-          planStateRef.current?.status === "completed";
+          response.proposal.kind === 'finish' &&
+          response.proposal.outcomeCode === 'completed' &&
+          planStateRef.current?.status === 'completed';
         // Transport has settled.  The proposal stays only in component
         // memory; pause here so a redacted, metadata-only recovery checkpoint
         // may be written before any local execution begins.
-        let decision: ProposalDecision = "approve";
+        let decision: ProposalDecision = 'approve';
         if (!deferredToMilestone && !visualCheckCoveredByPlanConsent && !finishCoveredByCompletedPlan) {
-          setStage("paused");
+          setStage('paused');
           decision = await awaitProposalReview(
             proposalConversation(runGoal, response.proposal, agentIntent),
             proposalReviewDetails(response.proposal, reviewedPreview.document),
             responseExpectation,
             response.proposal,
-            proposalUsesPlanAllowance ? "matched" : "none",
+            proposalUsesPlanAllowance ? 'matched' : 'none',
             observedDocument,
             controller.signal,
           );
@@ -4123,7 +4119,7 @@ export function AgentRunWorkspace({
         // review it was created for; any non-approve outcome discards it.
         const overrideProposal = approvedProposalOverrideRef.current;
         approvedProposalOverrideRef.current = null;
-        if (decision === "feedback") {
+        if (decision === 'feedback') {
           const feedback = pendingOperatorFeedbackRef.current;
           pendingOperatorFeedbackRef.current = null;
           if (
@@ -4135,15 +4131,15 @@ export function AgentRunWorkspace({
           // The rejected proposal is discarded; the consented steering text
           // continues the run as the next ordinary provider turn.
           operatorFeedbackForNextTurn = feedback;
-          addTimeline("operator-feedback-turn", "ok", turn);
+          addTimeline('operator-feedback-turn', 'ok', turn);
           continue;
         }
         if (
-          decision !== "approve" ||
+          decision !== 'approve' ||
           controller.signal.aborted ||
           stopRequestedRef.current
         ) {
-          if (decision === "revise") {
+          if (decision === 'revise') {
             // Revise rejects this complete reviewed segment.  Do this before
             // any asynchronous continuation: an old consent, goal, proposal,
             // or run identity must never be reusable for a second dispatch.
@@ -4184,8 +4180,8 @@ export function AgentRunWorkspace({
             setTurns(0);
             setMutations(0);
             setVisuals(0);
-            addTimeline("proposal-revised", "ok", turn);
-            setStage("idle");
+            addTimeline('proposal-revised', 'ok', turn);
+            setStage('idle');
           }
           return;
         }
@@ -4194,7 +4190,7 @@ export function AgentRunWorkspace({
         // proposal, re-validated by the same closed family parser, and still
         // passes through every execution-policy and executor check below.
         const approvedProposal: AgentProposalV1 =
-          decision === "approve" && overrideProposal
+          decision === 'approve' && overrideProposal
             ? overrideProposal
             : response.proposal;
         const proposalWasSwapped = approvedProposal !== response.proposal;
@@ -4210,13 +4206,13 @@ export function AgentRunWorkspace({
           if (planForTeardown)
             planStateRef.current = tearDownAgentRunPlanV1(
               planForTeardown,
-              "plan-drift",
+              'plan-drift',
             );
           approvedPlanStep = undefined;
           activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
           setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
           revokePlanPreviewConsent();
-          addTimeline("agent-plan-drift", "rejected", turn);
+          addTimeline('agent-plan-drift', 'rejected', turn);
 
           // The original proposal passed preflight while the plan allowance
           // was still live. Recheck the human-chosen value against ordinary
@@ -4231,28 +4227,28 @@ export function AgentRunWorkspace({
               journalRef.current,
               turn,
               response.actionId,
-              "validation",
-              approvedProposal.kind === "tool-call"
+              'validation',
+              approvedProposal.kind === 'tool-call'
                 ? approvedProposal.tool
-                : "none",
-              "rejected",
-              "none",
+                : 'none',
+              'rejected',
+              'none',
               status.document?.revision ?? 0,
               status.document?.revision ?? 0,
-              "no-safe-action",
-              "budget-exhausted",
+              'no-safe-action',
+              'budget-exhausted',
             );
             addTimeline(
               visuals >=
                 AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations
-                ? "visual-budget-exhausted"
+                ? 'visual-budget-exhausted'
                 : turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns
-                  ? "turn-budget-exhausted"
-                  : "mutation-budget-exhausted",
-              "rejected",
+                  ? 'turn-budget-exhausted'
+                  : 'mutation-budget-exhausted',
+              'rejected',
               turn,
             );
-            setStage("finished");
+            setStage('finished');
             return;
           }
         }
@@ -4284,7 +4280,7 @@ export function AgentRunWorkspace({
               expectedDocument: observedDocument,
               expectedRevision: observedDocument.revision,
               metrics: expectationGroups,
-              scope: "document",
+              scope: 'document',
             });
           } catch {
             expectationBaseline = null;
@@ -4308,9 +4304,9 @@ export function AgentRunWorkspace({
               expectedDocument: observedDocument,
               expectedRevision: observedDocument.revision,
               previewDigest: reviewedPreview.input.sha256,
-              samplerVersion: "canvas-sample-v1",
-              scope: "document",
-              mode: "capture",
+              samplerVersion: 'canvas-sample-v1',
+              scope: 'document',
+              mode: 'capture',
             });
             visualDiffCaptured = true;
           } catch {
@@ -4346,9 +4342,9 @@ export function AgentRunWorkspace({
         rememberLatestConfirmedMutationDocument(
           useEditorStore.getState().document,
         );
-        if (next === "stop") {
+        if (next === 'stop') {
           await prepareLocalFinalReviewAfterConfirmedMutation();
-          setStage("stopped");
+          setStage('stopped');
           return;
         }
         // Count any proven local revision change rather than relying on an
@@ -4372,10 +4368,10 @@ export function AgentRunWorkspace({
           // and needs a new, explicit provider-transfer consent before any
           // subsequent provider turn can exist.
           if (rendererRecoveryRequiredRef.current) {
-            setStage("paused");
+            setStage('paused');
             return;
           }
-          addTimeline("visual-check-required", "ok", turn);
+          addTimeline('visual-check-required', 'ok', turn);
           reviewFocusRequestedRef.current = true;
           const mutation = latestConfirmedMutation(
             combinedRawJournal(
@@ -4399,23 +4395,23 @@ export function AgentRunWorkspace({
             });
           }
           const prepared = await prepareExactPreview({
-            purpose: "post-commit-review",
+            purpose: 'post-commit-review',
           });
           const revision = api.getStatus().document?.revision ?? 0;
           journalRef.current = appendJournal(
             journalRef.current,
             turn,
-            "visual-review-" + turn.toString(),
-            "validation",
-            approvedProposal.kind === "tool-call"
+            'visual-review-' + turn.toString(),
+            'validation',
+            approvedProposal.kind === 'tool-call'
               ? approvedProposal.tool
-              : "none",
-            prepared ? "ok" : "failed",
-            prepared ? "visual-observation" : "none",
+              : 'none',
+            prepared ? 'ok' : 'failed',
+            prepared ? 'visual-observation' : 'none',
             revision,
             revision,
-            prepared ? "review-required" : "no-safe-action",
-            prepared ? null : "execution-failed",
+            prepared ? 'review-required' : 'no-safe-action',
+            prepared ? null : 'execution-failed',
           );
           if (prepared && !stopRequestedRef.current) {
             localReviewRecoveryRef.current = null;
@@ -4439,9 +4435,9 @@ export function AgentRunWorkspace({
                   expectedDocument: committedDocument,
                   expectedRevision: committedDocument.revision,
                   previewDigest: prepared.input.sha256,
-                  samplerVersion: "canvas-sample-v1",
-                  scope: "document",
-                  mode: "diff",
+                  samplerVersion: 'canvas-sample-v1',
+                  scope: 'document',
+                  mode: 'diff',
                 });
               } catch {
                 visualDiff = null;
@@ -4498,7 +4494,7 @@ export function AgentRunWorkspace({
                     expectedDocument: committedDocument,
                     expectedRevision: committedDocument.revision,
                     metrics: expectationGroups,
-                    scope: "document",
+                    scope: 'document',
                   });
                 } catch {
                   afterInspection = null;
@@ -4562,7 +4558,7 @@ export function AgentRunWorkspace({
              * refuse the answer — which the default posture below does.
              */
             const decideRepair = (
-              revert: "proven" | "failed",
+              revert: 'proven' | 'failed',
             ): AgentRepairDecisionV1 | null =>
               repairTargetKey && repairLedger && outcomeEvaluation
                 ? agentRepairDecisionV1({
@@ -4581,7 +4577,7 @@ export function AgentRunWorkspace({
             // out of attempts; either way the run stops rather than pausing
             // for a continuation it has already decided against.
             let repairClosesRun = false;
-            if (deferredToMilestone && outcomeEvaluation?.verdict === "fail") {
+            if (deferredToMilestone && outcomeEvaluation?.verdict === 'fail') {
               // ADR 0010 + assertions: in milestone-deferred mode a failed
               // expectation forces the existing checked Undo path and surfaces
               // the review card — fail-closed toward human attention.
@@ -4609,10 +4605,10 @@ export function AgentRunWorkspace({
               // happened — extending it to undo → refund → re-attempt takes
               // nothing away from the operator, because in this posture they
               // had delegated the per-edit Keep/Undo decision already.
-              const milestoneDecision = decideRepair(undone ? "proven" : "failed");
+              const milestoneDecision = decideRepair(undone ? 'proven' : 'failed');
               if (
                 undone &&
-                milestoneDecision?.kind === "retry" &&
+                milestoneDecision?.kind === 'retry' &&
                 repairTargetKey &&
                 repairLedger &&
                 mutation
@@ -4626,14 +4622,14 @@ export function AgentRunWorkspace({
                 journalRef.current = appendJournal(
                   journalRef.current,
                   turn,
-                  "repair-revert-" + turn.toString() + "-" + response.actionId,
-                  "execution",
-                  "gimpshop.revert_last_agent_change",
-                  "ok",
-                  "mutation",
+                  'repair-revert-' + turn.toString() + '-' + response.actionId,
+                  'execution',
+                  'gimpshop.revert_last_agent_change',
+                  'ok',
+                  'mutation',
                   mutation.revisionAfter,
                   mutation.revisionAfter - 1,
-                  "repair-attempt-reverted",
+                  'repair-attempt-reverted',
                   null,
                 );
                 repairLedger.noteRefund();
@@ -4671,8 +4667,8 @@ export function AgentRunWorkspace({
                 setRememberKeptResult(false);
                 setResultConversation(null);
                 invalidatePreviewAuthority();
-                addTimeline("repair-attempt-reverted", "ok", turn);
-                setStage("paused");
+                addTimeline('repair-attempt-reverted', 'ok', turn);
+                setStage('paused');
                 return;
               }
               // Six distinct reasons, never collapsed into one generic failure
@@ -4680,8 +4676,8 @@ export function AgentRunWorkspace({
               // added last so the live status line names the specific reason
               // rather than the generic auto-undo that preceded it.
               const milestoneTerminalCode =
-                milestoneDecision?.kind === "terminal"
-                  ? "repair-" + milestoneDecision.outcome
+                milestoneDecision?.kind === 'terminal'
+                  ? 'repair-' + milestoneDecision.outcome
                   : null;
               if (milestoneTerminalCode) repairClosesRun = true;
               if (undone) {
@@ -4698,7 +4694,7 @@ export function AgentRunWorkspace({
                   version: AGENT_CONVERSATION_VERSION,
                   goal: runGoal.slice(0, 800),
                   state: {
-                    phase: "review-result",
+                    phase: 'review-result',
                     hydrated: false,
                     actions: {
                       approve: false,
@@ -4712,18 +4708,18 @@ export function AgentRunWorkspace({
                   },
                   proposal: [],
                   milestone: {
-                    kind: "result-review",
+                    kind: 'result-review',
                     before: {
                       dataUrl: reviewedPreview.dataUrl,
-                      alt: "Before local edit",
+                      alt: 'Before local edit',
                     },
                     after: {
                       dataUrl: prepared.dataUrl,
-                      alt: "After local edit",
+                      alt: 'After local edit',
                     },
                   },
                   receipt: {
-                    status: "undone",
+                    status: 'undone',
                     mutationCount: mutationsRef.current,
                     undoAvailable: false,
                   },
@@ -4735,10 +4731,10 @@ export function AgentRunWorkspace({
                 setResultDiff(resultDiffPresentation);
                 setRememberKeptResult(false);
                 setResultConversation(Object.freeze(failedReview));
-                addTimeline("milestone-assertion-auto-undo", "failed", turn);
+                addTimeline('milestone-assertion-auto-undo', 'failed', turn);
                 if (milestoneTerminalCode)
-                  addTimeline(milestoneTerminalCode, "failed", turn);
-                setStage("stopped");
+                  addTimeline(milestoneTerminalCode, 'failed', turn);
+                setStage('stopped');
                 return;
               }
               // The auto-undo could not be proven against the exact history
@@ -4747,7 +4743,7 @@ export function AgentRunWorkspace({
               // — but say which repair outcome ended the loop, and close the
               // run rather than pausing for an attempt it already refused.
               if (milestoneTerminalCode)
-                addTimeline(milestoneTerminalCode, "failed", turn);
+                addTimeline(milestoneTerminalCode, 'failed', turn);
             } else if (
               deferredToMilestone &&
               latestCommand &&
@@ -4765,11 +4761,11 @@ export function AgentRunWorkspace({
                   ...deferredResultsRef.current,
                   Object.freeze({
                     key:
-                      "deferred-" + turn.toString() + "-" + response.actionId,
+                      'deferred-' + turn.toString() + '-' + response.actionId,
                     turn,
                     title:
                       proposalReviewDetails(approvedProposal, committedDocument)
-                        ?.title ?? "Reviewed Local Edit",
+                        ?.title ?? 'Reviewed Local Edit',
                     beforeDataUrl: reviewedPreview.dataUrl,
                     afterDataUrl: prepared.dataUrl,
                     diff: resultDiffPresentation,
@@ -4785,17 +4781,17 @@ export function AgentRunWorkspace({
               setResultDiff(null);
               setRememberKeptResult(false);
               setResultConversation(null);
-              addTimeline("milestone-review-deferred", "ok", turn);
+              addTimeline('milestone-review-deferred', 'ok', turn);
               // ADR 0026 `accept` with `repaired`: a later attempt satisfied
               // every expected measurement. Said out loud so a repaired run
               // never reads exactly like a first-try success.
-              const deferredDecision = decideRepair("proven");
+              const deferredDecision = decideRepair('proven');
               if (
-                deferredDecision?.kind === "accept" &&
+                deferredDecision?.kind === 'accept' &&
                 deferredDecision.repaired
               )
-                addTimeline("repair-repaired", "ok", turn);
-              setStage("paused");
+                addTimeline('repair-repaired', 'ok', turn);
+              setStage('paused');
               return;
             }
             if (
@@ -4832,12 +4828,12 @@ export function AgentRunWorkspace({
             // — it is a question, not a claim, and it refunds nothing.
             if (
               !deferredToMilestone &&
-              outcomeEvaluation?.verdict === "fail" &&
+              outcomeEvaluation?.verdict === 'fail' &&
               repairTargetKey &&
               resultEligibilityRef.current
             ) {
-              const offerDecision = decideRepair("proven");
-              if (offerDecision?.kind === "retry") {
+              const offerDecision = decideRepair('proven');
+              if (offerDecision?.kind === 'retry') {
                 commitRepairOffer(
                   Object.freeze({
                     attemptsUsed: repairAttemptsUsed,
@@ -4849,30 +4845,30 @@ export function AgentRunWorkspace({
                 );
               } else {
                 commitRepairOffer(null);
-                if (offerDecision?.kind === "terminal")
+                if (offerDecision?.kind === 'terminal')
                   addTimeline(
-                    "repair-" + offerDecision.outcome,
-                    "failed",
+                    'repair-' + offerDecision.outcome,
+                    'failed',
                     turn,
                   );
               }
             } else if (
-              outcomeEvaluation?.verdict === "pass" &&
+              outcomeEvaluation?.verdict === 'pass' &&
               repairTargetKey
             ) {
               commitRepairOffer(null);
               // `accept` with `repaired` — a later attempt satisfied every
               // expected measurement. Say so rather than letting a repaired
               // run read exactly like a first-try success.
-              const acceptDecision = decideRepair("proven");
-              if (acceptDecision?.kind === "accept" && acceptDecision.repaired)
-                addTimeline("repair-repaired", "ok", turn);
+              const acceptDecision = decideRepair('proven');
+              if (acceptDecision?.kind === 'accept' && acceptDecision.repaired)
+                addTimeline('repair-repaired', 'ok', turn);
             }
             const resultReview: AgentConversationInputV1 = {
               version: AGENT_CONVERSATION_VERSION,
               goal: runGoal.slice(0, 800),
               state: {
-                phase: "review-result",
+                phase: 'review-result',
                 hydrated: false,
                 actions: {
                   approve: false,
@@ -4886,15 +4882,15 @@ export function AgentRunWorkspace({
               },
               proposal: [],
               milestone: {
-                kind: "result-review",
+                kind: 'result-review',
                 before: {
                   dataUrl: reviewedPreview.dataUrl,
-                  alt: "Before local edit",
+                  alt: 'Before local edit',
                 },
-                after: { dataUrl: prepared.dataUrl, alt: "After local edit" },
+                after: { dataUrl: prepared.dataUrl, alt: 'After local edit' },
               },
               receipt: {
-                status: "applied",
+                status: 'applied',
                 mutationCount: mutationsRef.current,
                 undoAvailable: true,
               },
@@ -4910,15 +4906,15 @@ export function AgentRunWorkspace({
             // outcome without a proven revert closes rather than pausing. The
             // human still decides Keep or Undo on the card above; what is gone
             // is the run's own option to attempt again.
-            setStage(repairClosesRun ? "stopped" : "paused");
-          } else if (stopRequestedRef.current) setStage("stopped");
+            setStage(repairClosesRun ? 'stopped' : 'paused');
+          } else if (stopRequestedRef.current) setStage('stopped');
           return;
         }
-        if (next === "pause" || next === "finish") return;
+        if (next === 'pause' || next === 'finish') return;
       }
       if (pauseRequestedRef.current) {
-        addTimeline("paused-after-bounded-action", "ok", turn);
-        setStage("paused");
+        addTimeline('paused-after-bounded-action', 'ok', turn);
+        setStage('paused');
       } else if (turn >= activeRunBudgetRef.current.maxTurns) {
         if (
           !agentJournalHasPostMutationVisualEvidenceV1(
@@ -4934,29 +4930,29 @@ export function AgentRunWorkspace({
             journalRef.current = appendJournal(
               journalRef.current,
               turn,
-              "final-review-" + turn.toString(),
-              "validation",
-              "none",
-              "ok",
-              "visual-observation",
+              'final-review-' + turn.toString(),
+              'validation',
+              'none',
+              'ok',
+              'visual-observation',
               revision,
               revision,
-              "review-required",
+              'review-required',
               null,
             );
             previewPendingRef.current = false;
-            setPreviewTransferState("local-only");
+            setPreviewTransferState('local-only');
             setConsented(false);
-            addTimeline("final-preview-prepared-locally", "ok", turn);
+            addTimeline('final-preview-prepared-locally', 'ok', turn);
           }
-        } else addTimeline("turn-budget-exhausted", "ok", turn);
-        setStage("finished");
+        } else addTimeline('turn-budget-exhausted', 'ok', turn);
+        setStage('finished');
       }
     } catch (error) {
       if (!controller.signal.aborted) {
         const code = fixedFailureCode(error);
-        if (code === "companion-unavailable") {
-          setCompanionState("unavailable");
+        if (code === 'companion-unavailable') {
+          setCompanionState('unavailable');
           // ADR 0029 kill-path: a hosted transport that failed closed stops
           // being offered, so the run source degrades to the keyless planner
           // exactly like today's absent companion. A later Recheck (or
@@ -4967,18 +4963,18 @@ export function AgentRunWorkspace({
           forceFreshAfterPriorEvidence: true,
         });
         addTimeline(
-          code === "local-action-failed" ? runPhase + "-failed" : code,
-          "failed",
+          code === 'local-action-failed' ? runPhase + '-failed' : code,
+          'failed',
           turn,
         );
-        setStage("stopped");
+        setStage('stopped');
       }
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null;
         if (stopRequestedRef.current) {
-          addTimeline("run-stopped", "ok", turn);
-          setStage("stopped");
+          addTimeline('run-stopped', 'ok', turn);
+          setStage('stopped');
         }
       }
       releaseProviderExecution();
@@ -5009,12 +5005,12 @@ export function AgentRunWorkspace({
 
   const pause = () => {
     pauseRequestedRef.current = true;
-    addTimeline("pause-requested", "ok", turns);
+    addTimeline('pause-requested', 'ok', turns);
   };
   const stopOrClear = () => {
     if (controllerRef.current) {
       stopRequestedRef.current = true;
-      resolvePendingProposalReview("stop");
+      resolvePendingProposalReview('stop');
       readResultsRef.current = Object.freeze([]);
       clearModelFeedbackState();
       checkpointDiffResultsRef.current = Object.freeze([]);
@@ -5025,7 +5021,7 @@ export function AgentRunWorkspace({
       const current = useEditorStore.getState().document;
       const retainedPostCommitCapture =
         previewPreparationRef.current &&
-        previewPreparationPurposeRef.current === "post-commit-review" &&
+        previewPreparationPurposeRef.current === 'post-commit-review' &&
         localReviewRecoveryRef.current?.document === current &&
         localReviewRecoveryRef.current.revision === current?.revision;
       providerExecutionGenerationRef.current += 1;
@@ -5034,11 +5030,11 @@ export function AgentRunWorkspace({
         preserveGeneration: retainedPostCommitCapture,
       });
       controllerRef.current.abort();
-      setStage("stopped");
-      addTimeline("stop-requested", "ok", turns);
+      setStage('stopped');
+      addTimeline('stop-requested', 'ok', turns);
       return;
     }
-    resolvePendingProposalReview("stop");
+    resolvePendingProposalReview('stop');
     runIdRef.current = null;
     runGoalRef.current = null;
     runDocumentRef.current = null;
@@ -5084,9 +5080,9 @@ export function AgentRunWorkspace({
     setTurns(0);
     setMutations(0);
     setVisuals(0);
-    setStage("stopped");
-    setTimeline([{ code: "run-cleared", outcome: "ok", turn: 0 }]);
-    setStatusCode("run-cleared");
+    setStage('stopped');
+    setTimeline([{ code: 'run-cleared', outcome: 'ok', turn: 0 }]);
+    setStatusCode('run-cleared');
   };
   const prepareFromButton = () => {
     // IMP35 (ux lens #7): the first preparation of the session retires the
@@ -5103,7 +5099,7 @@ export function AgentRunWorkspace({
       localReviewRecoveryRef.current?.document === currentDocument;
     const stoppedRecovery = recoveryPreview && stopRequestedRef.current;
     const startNewRun =
-      (stage === "idle" || stage === "finished" || stage === "stopped") &&
+      (stage === 'idle' || stage === 'finished' || stage === 'stopped') &&
       !recoveryPreview;
     if (startNewRun) {
       runIdRef.current = null;
@@ -5159,9 +5155,9 @@ export function AgentRunWorkspace({
       resetVisualBudget: startNewRun,
       purpose: recoveryPreview
         ? stoppedRecovery
-          ? "local-recovery"
-          : "post-commit-review"
-        : "provider-review",
+          ? 'local-recovery'
+          : 'post-commit-review'
+        : 'provider-review',
     })
       .then((prepared) => {
         if (
@@ -5176,14 +5172,14 @@ export function AgentRunWorkspace({
           journalRef.current = appendJournal(
             journalRef.current,
             turns,
-            "recovery-review-" + turns.toString(),
-            "validation",
-            "none",
-            "ok",
-            "visual-observation",
+            'recovery-review-' + turns.toString(),
+            'validation',
+            'none',
+            'ok',
+            'visual-observation',
             revision,
             revision,
-            "review-required",
+            'review-required',
             null,
           );
           localReviewRecoveryRef.current = null;
@@ -5191,19 +5187,19 @@ export function AgentRunWorkspace({
           setRendererRecoveryRequired(false);
           if (stoppedRecovery) {
             previewPendingRef.current = false;
-            setPreviewTransferState("local-only");
+            setPreviewTransferState('local-only');
             setConsented(false);
-            setStage("stopped");
+            setStage('stopped');
           } else {
             // The exact post-commit preview is a new provider-review segment:
             // it is unchecked and cannot dispatch until the user consents.
             setConsented(false);
-            setStage("paused");
+            setStage('paused');
           }
         }
       })
       .finally(() => {
-        if (mountedRef.current) focus.now("prepareButton");
+        if (mountedRef.current) focus.now('prepareButton');
       });
   };
 
@@ -5249,11 +5245,11 @@ export function AgentRunWorkspace({
             reviewedGoal,
           }))
     ) {
-      addTimeline("local-review-handoff-failed", "failed");
+      addTimeline('local-review-handoff-failed', 'failed');
       return;
     }
     useLibraryStore.getState().openProjectAutomation(projectId);
-    addTimeline("local-region-review-opened", "ok");
+    addTimeline('local-region-review-opened', 'ok');
   };
 
   const addCurrentToProjectAndOpen = async (projectId: string | null) => {
@@ -5268,9 +5264,9 @@ export function AgentRunWorkspace({
         ? (library.projects.find((candidate) => candidate.id === projectId) ??
           null)
         : await library.createProject(
-            (currentDocument.name.trim() || "Untitled") + " Local Review",
+            (currentDocument.name.trim() || 'Untitled') + ' Local Review',
           );
-      if (!project) throw new Error("project-unavailable");
+      if (!project) throw new Error('project-unavailable');
       const documentRef = await addCurrentDocument({
         actions,
         addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -5283,7 +5279,7 @@ export function AgentRunWorkspace({
         reviewedGoal,
       );
     } catch {
-      addTimeline("local-review-project-add-failed", "failed");
+      addTimeline('local-review-project-add-failed', 'failed');
     } finally {
       setHandoffBusy(false);
     }
@@ -5302,7 +5298,7 @@ export function AgentRunWorkspace({
     projectId: string | null,
   ): Promise<void> => {
     if (!currentDocument || !actions || handoffBusy)
-      throw new Error("jobs-bridge-unavailable");
+      throw new Error('jobs-bridge-unavailable');
     setHandoffBusy(true);
     try {
       const library = useLibraryStore.getState();
@@ -5310,9 +5306,9 @@ export function AgentRunWorkspace({
         ? (library.projects.find((candidate) => candidate.id === projectId) ??
           null)
         : await library.createProject(
-            (currentDocument.name.trim() || "Untitled") + " Batch",
+            (currentDocument.name.trim() || 'Untitled') + ' Batch',
           );
-      if (!project) throw new Error("project-unavailable");
+      if (!project) throw new Error('project-unavailable');
       await addCurrentDocument({
         actions,
         addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
@@ -5326,38 +5322,38 @@ export function AgentRunWorkspace({
   };
 
   const terminalStage =
-    stage === "idle" || stage === "finished" || stage === "stopped";
+    stage === 'idle' || stage === 'finished' || stage === 'stopped';
   const receiptStage = terminalStage
     ? stage
-    : stage === "paused"
-      ? "paused"
-      : "active";
-  const companionReady = companionState === "ready";
+    : stage === 'paused'
+      ? 'paused'
+      : 'active';
+  const companionReady = companionState === 'ready';
   const activeRunSource: AgentRunSourceV1 =
     runIdRef.current !== null || controllerRef.current
       ? runSourceRef.current
       : effectiveRunSource;
-  const activeProviderVariant: "companion" | "hosted" | null =
-    activeRunSource === "local-planner"
+  const activeProviderVariant: 'companion' | 'hosted' | null =
+    activeRunSource === 'local-planner'
       ? null
       : runIdRef.current !== null || controllerRef.current
         ? runProviderTransportKindRef.current
         : providerTransportKind ??
-          (localAiCompanionEnabled ? "companion" : null);
+          (localAiCompanionEnabled ? 'companion' : null);
   // IMP15 lane E — the local planner needs no companion. Provider readiness
   // is bound to the exact route selected for a fresh run or locked by the
   // current one; another newly available transport cannot revive stale
   // consent or make a historical route appear runnable.
   const runSourceReady =
-    activeRunSource === "local-planner" ||
+    activeRunSource === 'local-planner' ||
     (companionReady &&
       activeProviderVariant !== null &&
       providerTransportKind === activeProviderVariant);
   const goalLocked =
     runIdRef.current !== null &&
-    stage !== "idle" &&
-    stage !== "finished" &&
-    stage !== "stopped";
+    stage !== 'idle' &&
+    stage !== 'finished' &&
+    stage !== 'stopped';
   // Drafting and discovery describe the source a draft would use now. While a
   // run is live that is its exact locked source; after a terminal failure it
   // is the newly resolved next-run source, not the historical route retained
@@ -5372,28 +5368,28 @@ export function AgentRunWorkspace({
    * enum values only, and neither is ever sent anywhere.
    */
   const operationPolicySummary = agentOperationPolicySummaryV1(
-    operationPolicy.status === "ready"
+    operationPolicy.status === 'ready'
       ? operationPolicy.policy
       : createDefaultAgentOperationPolicyV1(),
   );
   const operationPolicyStates: AgentOperationPolicyClassMapV1 | undefined =
-    operationPolicy.status === "ready" ? operationPolicy.policy.classes : undefined;
+    operationPolicy.status === 'ready' ? operationPolicy.policy.classes : undefined;
   const capabilityBrowserContext = {
     hasDocument: Boolean(currentDocument),
     hasEditableLayer:
       activeCapabilityLayer !== null && !activeCapabilityLayer.locked,
     hasEditableRasterLayer:
-      activeCapabilityLayer?.type === "raster" && !activeCapabilityLayer.locked,
+      activeCapabilityLayer?.type === 'raster' && !activeCapabilityLayer.locked,
     hasTextCreationAnchor:
-      activeCapabilityLayer?.type === "raster" && !activeCapabilityLayer.locked,
+      activeCapabilityLayer?.type === 'raster' && !activeCapabilityLayer.locked,
     hasSingleRasterWholeImage:
       currentDocument?.layers.length === 1 &&
-      activeCapabilityLayer?.type === "raster" &&
+      activeCapabilityLayer?.type === 'raster' &&
       !activeCapabilityLayer.locked,
     hasActiveSelection: Boolean(currentDocument?.selection?.bounds),
     canCaptureExactRasterSnapshots:
-      actions?.renderPrecision === "float16" ||
-      actions?.renderPrecision === "uint8",
+      actions?.renderPrecision === 'float16' ||
+      actions?.renderPrecision === 'uint8',
     canDraftGoal: !goalLocked,
     isAgentRunReady:
       companionReady &&
@@ -5409,13 +5405,13 @@ export function AgentRunWorkspace({
     selectedHandoffProject?.sync?.enabled,
   );
   const localReviewReason = !currentDocument
-    ? "Open or create a document before starting Local Region Review."
+    ? 'Open or create a document before starting Local Region Review.'
     : !actions
-      ? "Local canvas actions are not ready yet. Wait for the editor, then try Local Region Review again."
+      ? 'Local canvas actions are not ready yet. Wait for the editor, then try Local Region Review again.'
       : libraryProjects.length === 0 && !libraryHydrated
-        ? "Your local projects are still loading. Wait before creating Local Region Review."
+        ? 'Your local projects are still loading. Wait before creating Local Region Review.'
         : libraryProjects.length > 0 && !handoffProjectId
-          ? "Choose a local project before capturing the current snapshot."
+          ? 'Choose a local project before capturing the current snapshot.'
           : null;
   // Never render a preview from a replaced document object, even during the
   // render/effect gap where the revocation effect is about to clear its state.
@@ -5510,7 +5506,7 @@ export function AgentRunWorkspace({
     telemetryLive !== null && runIdRef.current !== null && !terminalStage;
   const hasGoal = goal.trim().length > 0;
   const planPreviewConsentLive =
-    previewConsentScope === "plan" && planPreviewConsentIsLive();
+    previewConsentScope === 'plan' && planPreviewConsentIsLive();
   /**
    * ADR 0010 milestone gate: every deferred mutation still needs its exact
    * Keep/Undo review before this run can finish into a new one.
@@ -5528,7 +5524,7 @@ export function AgentRunWorkspace({
     hasGoal &&
     Boolean(currentDocument) &&
     Boolean(actions) &&
-    executionOwner !== "procedure" &&
+    executionOwner !== 'procedure' &&
     !controllerRef.current &&
     !previewPreparationRef.current &&
     (terminalStage ||
@@ -5540,12 +5536,12 @@ export function AgentRunWorkspace({
     !procedureRecoveryBlocksAcquisition &&
     previewAuthorityMatches(renderedPreview, previewPendingRef.current) &&
     goal.trim().length > 0 &&
-    stage !== "idle" &&
-    stage !== "finished" &&
-    stage !== "stopped" &&
-    stage !== "requesting" &&
-    stage !== "executing" &&
-    statusCode !== "local-region-review-required" &&
+    stage !== 'idle' &&
+    stage !== 'finished' &&
+    stage !== 'stopped' &&
+    stage !== 'requesting' &&
+    stage !== 'executing' &&
+    statusCode !== 'local-region-review-required' &&
     executionOwner === null &&
     !controllerRef.current;
   /**
@@ -5559,7 +5555,7 @@ export function AgentRunWorkspace({
    */
   useEffect(() => {
     if (!consented || pendingProposalReview || pendingPlanReview) return;
-    if (stage !== "paused" || !canRun) return;
+    if (stage !== 'paused' || !canRun) return;
     // Continue only when the live preview's consent came from the plan grant
     // (auto-consented generation); a manually consented pause never
     // auto-continues, and revocation clears the marker.
@@ -5568,7 +5564,7 @@ export function AgentRunWorkspace({
   }, [consented, pendingProposalReview, pendingPlanReview, stage, canRun, run]);
   const availableContinuationSeed = useMemo(() => {
     const outcomeCode = agentRunContinuationOutcomeFromStatusV1(statusCode);
-    if (stage !== "finished" || !outcomeCode) return null;
+    if (stage !== 'finished' || !outcomeCode) return null;
     return buildAgentRunContinuationSeedV1({
       goal,
       journal: fullRawJournal,
@@ -5619,7 +5615,7 @@ export function AgentRunWorkspace({
       setTimeline([]);
       setResultConversation(null);
       setRememberKeptResult(false);
-      setStage("idle");
+      setStage('idle');
     }
     selectRectReviewProposalRef.current = null;
     selectRectReviewLiveRef.current = null;
@@ -5640,7 +5636,7 @@ export function AgentRunWorkspace({
     const drafted = consumeAgentWorkspaceGoalDraft();
     if (drafted === null) return;
     updateGoal(drafted);
-    focus.afterFrame({ preventScroll: true, target: "goalInput" });
+    focus.afterFrame({ preventScroll: true, target: 'goalInput' });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- updateGoal is a stable-by-content
     // plain function of refs/setters; focus is the stable registry. Seq + lock are the triggers.
   }, [pendingGoalDraftSeq, goalLocked]);
@@ -5652,80 +5648,80 @@ export function AgentRunWorkspace({
     updateGoal(availableContinuationSeed.goal);
   };
   const prepareReason = milestoneReviewBlocking
-    ? "Keep or undo each deferred edit in the milestone review before starting a new run."
+    ? 'Keep or undo each deferred edit in the milestone review before starting a new run.'
     : !rendererRecoveryRequired && !runSourceReady
-      ? "Connect Gemini before preparing a preview, or switch the run source to the local planner."
+      ? 'Connect Gemini before preparing a preview, or switch the run source to the local planner.'
       : !executionAvailable
-        ? "Local automation is not ready yet."
+        ? 'Local automation is not ready yet.'
         : !hasGoal
-          ? "Describe the outcome you want to continue."
+          ? 'Describe the outcome you want to continue.'
           : !currentDocument || !actions
-            ? "Open or create a document before preparing an Agent Run preview."
+            ? 'Open or create a document before preparing an Agent Run preview.'
             : null;
   const latestTimeline = timeline[timeline.length - 1] ?? null;
   const busy =
-    stage === "requesting" ||
-    stage === "executing" ||
-    stage === "preparing-preview";
+    stage === 'requesting' ||
+    stage === 'executing' ||
+    stage === 'preparing-preview';
   const showLocalRegionReview =
-    spatialGoal || statusCode === "local-region-review-required";
+    spatialGoal || statusCode === 'local-region-review-required';
   const pausePending =
     Boolean(controllerRef.current) && pauseRequestedRef.current;
   // IMP30 regionization puts plan and proposal cards BELOW this button, in
   // the Decision region — so while either review is pending the primary
   // button is a wayfinder, never a second approval gesture.
   const primaryActionLabel = pendingPlanReview
-    ? "Go to Plan Review ↓"
+    ? 'Go to Plan Review ↓'
     : pendingProposalReview
-      ? "Go to Proposal Review ↓"
+      ? 'Go to Proposal Review ↓'
     : rendererRecoveryRequired && !renderedPreview
-      ? "Prepare Recovery Preview"
+      ? 'Prepare Recovery Preview'
       : rendererRecoveryRequired
-        ? "Recovery Preview Ready"
-        : stage === "preparing-preview"
-          ? "Preview Is Preparing…"
-          : stage === "requesting"
-            ? activeRunSource === "local-planner"
-              ? "Planning Locally…"
-              : "Waiting for Gemini…"
-            : stage === "executing"
-              ? "Applying Local Action…"
-              : stage === "paused"
-                ? "Review & Continue"
-                : runIdRef.current && stage !== "finished"
-                  ? "Review & Continue"
-                  : activeRunSource === "local-planner"
-                    ? "Ask Local Planner For A Proposal"
-                    : "Ask Gemini For A Proposal";
+        ? 'Recovery Preview Ready'
+        : stage === 'preparing-preview'
+          ? 'Preview Is Preparing…'
+          : stage === 'requesting'
+            ? activeRunSource === 'local-planner'
+              ? 'Planning Locally…'
+              : 'Waiting for Gemini…'
+            : stage === 'executing'
+              ? 'Applying Local Action…'
+              : stage === 'paused'
+                ? 'Review & Continue'
+                : runIdRef.current && stage !== 'finished'
+                  ? 'Review & Continue'
+                  : activeRunSource === 'local-planner'
+                    ? 'Ask Local Planner For A Proposal'
+                    : 'Ask Gemini For A Proposal';
   // Stable so the trust dial's callback effects never churn on unrelated
   // workspace re-renders (its allowlist grants would otherwise re-register).
   const selectWorkspaceTab = useCallback(
     (next: AgentWorkspaceMode) => {
       if (
-        (next === "gemini" && executionOwnerRef.current === "procedure") ||
-        (next === "procedure" && executionOwnerRef.current === "gemini")
+        (next === 'gemini' && executionOwnerRef.current === 'procedure') ||
+        (next === 'procedure' && executionOwnerRef.current === 'gemini')
       )
         return;
       selectRectReviewProposalRef.current = null;
       selectRectReviewLiveRef.current = null;
       const profileForWorkspace: AgentAuthorityProfileId =
-        next === "gemini" ? "interactive-s" : "procedure-m";
+        next === 'gemini' ? 'interactive-s' : 'procedure-m';
       if (authorityProfile !== profileForWorkspace) {
         if (executionOwnerRef.current !== null || controllerRef.current) return;
         providerExecutionGenerationRef.current += 1;
         procedureExecutionGenerationRef.current += 1;
         invalidatePreviewAuthority();
         consentProfileRef.current = null;
-        addTimeline("profile-changed-recapture-required", "ok");
+        addTimeline('profile-changed-recapture-required', 'ok');
         setAuthorityProfile(profileForWorkspace);
       }
       setWorkspaceMode(next);
-      focus.afterFrame(next === "gemini" ? "geminiTab" : "procedureTab");
+      focus.afterFrame(next === 'gemini' ? 'geminiTab' : 'procedureTab');
     },
     [addTimeline, authorityProfile, focus, invalidatePreviewAuthority],
   );
   const openProcedureSetup = useCallback(
-    () => selectWorkspaceTab("procedure"),
+    () => selectWorkspaceTab('procedure'),
     [selectWorkspaceTab],
   );
   const handleAllowlistChange = useCallback(
@@ -5751,12 +5747,12 @@ export function AgentRunWorkspace({
   const handleOperationPolicyChange = useCallback(
     (policy: AgentOperationPolicyV1) => {
       const write = saveAgentOperationPolicyV1(policy);
-      if (!write.ok && operationPolicyRef.current.status === "unreadable")
+      if (!write.ok && operationPolicyRef.current.status === 'unreadable')
         return write;
       const resolution: AgentOperationPolicyResolutionV1 = Object.freeze({
-        origin: "stored" as const,
+        origin: 'stored' as const,
         policy,
-        status: "ready" as const,
+        status: 'ready' as const,
       });
       operationPolicyRef.current = resolution;
       setOperationPolicy(resolution);
@@ -5773,7 +5769,7 @@ export function AgentRunWorkspace({
    */
   const handleOperationPolicyReset = useCallback(() => {
     const write = clearAgentOperationPolicyV1();
-    if (!write.ok && operationPolicyRef.current.status === "unreadable")
+    if (!write.ok && operationPolicyRef.current.status === 'unreadable')
       return write;
     const resolution = defaultAgentOperationPolicyResolutionV1();
     operationPolicyRef.current = resolution;
@@ -5784,21 +5780,21 @@ export function AgentRunWorkspace({
     (change: AgentTrustPolicyChangeV1) => {
       trustDialModeRef.current = change.availability.available
         ? change.requested
-        : "review-every-change";
-      resolvePendingProposalReview("stop");
+        : 'review-every-change';
+      resolvePendingProposalReview('stop');
       invalidatePreviewAuthority();
       // Returning to review-every-change only tightens review timing; keep an
       // already-surfaced result review card (its Keep/Undo re-verify exact
       // objects live) instead of hiding required human attention behind the
       // dial's auto-fallback.
       const tightensToEveryChange =
-        change.previous === "review-at-milestones" &&
-        change.requested === "review-every-change";
+        change.previous === 'review-at-milestones' &&
+        change.requested === 'review-every-change';
       if (!tightensToEveryChange) {
         setResultConversation(null);
         setResultVerdict(null);
         setResultDiff(null);
-        setStatusCode("trust-policy-changed-recapture-required");
+        setStatusCode('trust-policy-changed-recapture-required');
       }
     },
     [invalidatePreviewAuthority, resolvePendingProposalReview],
@@ -5807,14 +5803,14 @@ export function AgentRunWorkspace({
     const token = nowRunId();
     projectLJobsOpenerTokenRef.current = token;
     window.dispatchEvent(
-      new CustomEvent("gimpshop:open-automation-jobs", {
-        detail: { opener: "project-l", token },
+      new CustomEvent('gimpshop:open-automation-jobs', {
+        detail: { opener: 'project-l', token },
       }),
     );
   };
   const selectAuthorityProfile = (next: AgentAuthorityProfileId) => {
     if (next === authorityProfile) {
-      if (next === "project-l") openProjectLJobs();
+      if (next === 'project-l') openProjectLJobs();
       return;
     }
     if (executionOwnerRef.current !== null || controllerRef.current) return;
@@ -5828,32 +5824,32 @@ export function AgentRunWorkspace({
     // A consent check binds both the exact preview generation and surface.
     invalidatePreviewAuthority();
     consentProfileRef.current = null;
-    addTimeline("profile-changed-recapture-required", "ok");
+    addTimeline('profile-changed-recapture-required', 'ok');
     setAuthorityProfile(next);
-    if (next === "procedure-m") {
-      selectWorkspaceTab("procedure");
+    if (next === 'procedure-m') {
+      selectWorkspaceTab('procedure');
       return;
     }
-    if (next === "project-l") {
+    if (next === 'project-l') {
       openProjectLJobs();
       return;
     }
-    selectWorkspaceTab("gemini");
+    selectWorkspaceTab('gemini');
   };
   const onWorkspaceTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const next =
-      event.key === "Home"
-        ? "gemini"
-        : event.key === "End"
-          ? "procedure"
-          : event.key === "ArrowLeft"
-            ? workspaceMode === "gemini"
-              ? "procedure"
-              : "gemini"
-            : event.key === "ArrowRight"
-              ? workspaceMode === "procedure"
-                ? "gemini"
-                : "procedure"
+      event.key === 'Home'
+        ? 'gemini'
+        : event.key === 'End'
+          ? 'procedure'
+          : event.key === 'ArrowLeft'
+            ? workspaceMode === 'gemini'
+              ? 'procedure'
+              : 'gemini'
+            : event.key === 'ArrowRight'
+              ? workspaceMode === 'procedure'
+                ? 'gemini'
+                : 'procedure'
               : null;
     if (!next) return;
     event.preventDefault();
@@ -5866,12 +5862,12 @@ export function AgentRunWorkspace({
     try {
       // Serialized on demand: only these handlers need the JSON text.
       await copyTextToClipboard(agentRunReceiptJsonV1(runReceipt));
-      setReceiptFeedback(RECEIPT_FEEDBACK_COPY["receipt-copied"]);
+      setReceiptFeedback(RECEIPT_FEEDBACK_COPY['receipt-copied']);
     } catch (error) {
       setReceiptFeedback(
         clipboardErrorMessage(
           error,
-          RECEIPT_FEEDBACK_COPY["receipt-copy-failed"],
+          RECEIPT_FEEDBACK_COPY['receipt-copy-failed'],
         ),
       );
     } finally {
@@ -5883,13 +5879,13 @@ export function AgentRunWorkspace({
     try {
       downloadBlob(
         new Blob([agentRunReceiptJsonV1(runReceipt)], {
-          type: "application/json",
+          type: 'application/json',
         }),
         AGENT_RUN_RECEIPT_FILENAME,
       );
-      setReceiptFeedback(RECEIPT_FEEDBACK_COPY["receipt-download-requested"]);
+      setReceiptFeedback(RECEIPT_FEEDBACK_COPY['receipt-download-requested']);
     } catch {
-      setReceiptFeedback(RECEIPT_FEEDBACK_COPY["receipt-download-failed"]);
+      setReceiptFeedback(RECEIPT_FEEDBACK_COPY['receipt-download-failed']);
     }
   };
   const revertDetachedProcedure = useCallback(async () => {
@@ -5919,18 +5915,18 @@ export function AgentRunWorkspace({
       controllerRef.current ||
       executionOwnerRef.current !== null
     ) {
-      setCheckpointStatus(CHECKPOINT_STATUS_COPY["keep-result-ineligible"]);
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY['keep-result-ineligible']);
       setResultConversation(null);
       return;
     }
     eligibility.used = true;
     if (!rememberKeptResult) {
       if (mountedRef.current)
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY["result-kept-memory-off"]);
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY['result-kept-memory-off']);
       if (!mountedRef.current) return;
       setResultConversation(null);
-      setStage("finished");
-      addTimeline("result-kept", "ok");
+      setStage('finished');
+      addTimeline('result-kept', 'ok');
       return;
     }
     try {
@@ -5939,41 +5935,41 @@ export function AgentRunWorkspace({
           capabilityId: map.capabilityId,
           action: map.action,
           taskProfile: {
-            taskPack: "general-layer-polish",
-            assetClass: "unknown",
+            taskPack: 'general-layer-polish',
+            assetClass: 'unknown',
             effects: [map.effect],
-            complexity: "simple",
+            complexity: 'simple',
           },
           // Only fixed, closed classifications enter memory. Provider args and
           // free-form goal text never reach this call.
           parameters: [],
           result: {
-            status: "accepted",
-            mutationBand: "1",
+            status: 'accepted',
+            mutationBand: '1',
             assertionsPassed: 1,
             milestoneReviews: 1,
             recoveryCount: 0,
           },
-          completion: "complete",
-          mutationSettlement: "proven",
-          humanReview: "accepted",
+          completion: 'complete',
+          mutationSettlement: 'proven',
+          humanReview: 'accepted',
         });
       if (!mountedRef.current) return;
       setCheckpointStatus(
-        outcome.status === "created"
-          ? CHECKPOINT_STATUS_COPY["result-kept-example-saved"]
-          : CHECKPOINT_STATUS_COPY["result-kept-example-ineligible"],
+        outcome.status === 'created'
+          ? CHECKPOINT_STATUS_COPY['result-kept-example-saved']
+          : CHECKPOINT_STATUS_COPY['result-kept-example-ineligible'],
       );
     } catch {
       if (mountedRef.current)
         setCheckpointStatus(
-          CHECKPOINT_STATUS_COPY["result-kept-example-save-failed"],
+          CHECKPOINT_STATUS_COPY['result-kept-example-save-failed'],
         );
     }
     if (!mountedRef.current) return;
     setResultConversation(null);
-    setStage("finished");
-    addTimeline("result-kept", "ok");
+    setStage('finished');
+    addTimeline('result-kept', 'ok');
   }, [addTimeline, rememberKeptResult]);
 
   const undoReviewedResult = useCallback(() => {
@@ -5992,7 +5988,7 @@ export function AgentRunWorkspace({
     ) {
       resultEligibilityRef.current = null;
       setCheckpointStatus(
-        CHECKPOINT_STATUS_COPY["revert-unavailable-history-moved"],
+        CHECKPOINT_STATUS_COPY['revert-unavailable-history-moved'],
       );
       return;
     }
@@ -6006,7 +6002,7 @@ export function AgentRunWorkspace({
       after.history.redoStack[after.history.redoStack.length - 1] !==
         eligibility.command
     ) {
-      setCheckpointStatus(CHECKPOINT_STATUS_COPY["revert-unverified"]);
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY['revert-unverified']);
     } else {
       // A checked human Undo is a hard run boundary. Keep the prior bounded
       // receipt visible until the next explicit preview, but synchronously
@@ -6018,9 +6014,9 @@ export function AgentRunWorkspace({
       // renders the table's version in the same moment, so the duplicate meant
       // one rewrite of that sentence would silently make the two disagree on
       // screen. One sentence, one source.
-      setCheckpointStatus(statusMessage("result-undone"));
-      setStage("stopped");
-      addTimeline("result-undone", "ok");
+      setCheckpointStatus(statusMessage('result-undone'));
+      setStage('stopped');
+      addTimeline('result-undone', 'ok');
     }
     resultEligibilityRef.current = null;
     commitRepairOffer(null);
@@ -6060,7 +6056,7 @@ export function AgentRunWorkspace({
       resultEligibilityRef.current = null;
       commitRepairOffer(null);
       setCheckpointStatus(
-        CHECKPOINT_STATUS_COPY["revert-unavailable-history-moved"],
+        CHECKPOINT_STATUS_COPY['revert-unavailable-history-moved'],
       );
       return;
     }
@@ -6082,9 +6078,9 @@ export function AgentRunWorkspace({
       // The revert could not be proven, so nothing is refunded and no further
       // attempt is made. The document may not be where the run believes it is.
       detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
-      setCheckpointStatus(CHECKPOINT_STATUS_COPY["revert-unverified"]);
-      addTimeline("repair-revert-failed", "failed", offer.turn);
-      setStage("stopped");
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY['revert-unverified']);
+      addTimeline('repair-revert-failed', 'failed', offer.turn);
+      setStage('stopped');
       return;
     }
     // Journal before refunding: this entry is the evidence the refunded unit
@@ -6092,14 +6088,14 @@ export function AgentRunWorkspace({
     journalRef.current = appendJournal(
       journalRef.current,
       offer.turn,
-      "repair-revert-" + offer.turn.toString() + "-offer",
-      "execution",
-      "gimpshop.revert_last_agent_change",
-      "ok",
-      "mutation",
+      'repair-revert-' + offer.turn.toString() + '-offer',
+      'execution',
+      'gimpshop.revert_last_agent_change',
+      'ok',
+      'mutation',
       eligibility.revision,
       eligibility.revision - 1,
-      "repair-attempt-reverted",
+      'repair-attempt-reverted',
       null,
     );
     ledger.noteRefund();
@@ -6121,9 +6117,9 @@ export function AgentRunWorkspace({
     rejectedProposalRef.current = null;
     setRememberKeptResult(false);
     invalidatePreviewAuthority();
-    setCheckpointStatus(CHECKPOINT_STATUS_COPY["repair-attempt-undone"]);
-    addTimeline("repair-attempt-reverted", "ok", offer.turn);
-    setStage("paused");
+    setCheckpointStatus(CHECKPOINT_STATUS_COPY['repair-attempt-undone']);
+    addTimeline('repair-attempt-reverted', 'ok', offer.turn);
+    setStage('paused');
   }, [
     addTimeline,
     commitRepairOffer,
@@ -6147,7 +6143,7 @@ export function AgentRunWorkspace({
    */
   const submitOperatorFeedback = (text: string) => {
     const segmentConsentAcknowledged =
-      previewTransferState === "sent-or-may-have-been-sent" &&
+      previewTransferState === 'sent-or-may-have-been-sent' &&
       !stopRequestedRef.current;
     const classified = classifyAgentOperatorFeedbackTurnV1(
       segmentConsentAcknowledged
@@ -6156,14 +6152,14 @@ export function AgentRunWorkspace({
       { budget: activeRunBudgetRef.current, turnsUsed: turns },
     );
     if (
-      classified.disposition !== "feedback-turn-allowed" ||
+      classified.disposition !== 'feedback-turn-allowed' ||
       !classified.feedback
     ) {
       setFeedbackNotice(OPERATOR_FEEDBACK_COPY[classified.code]);
       return;
     }
     pendingOperatorFeedbackRef.current = classified.feedback;
-    resolvePendingProposalReview("feedback");
+    resolvePendingProposalReview('feedback');
   };
 
   /**
@@ -6225,7 +6221,7 @@ export function AgentRunWorkspace({
     if (!pending || !request || proposalPreviewOperationRef.current) return;
     const coordinator = acquireProposalPreviewCoordinator();
     if (!coordinator) {
-      setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY["branch-unavailable"]);
+      setProposalPreviewNotice(PROPOSAL_PREVIEW_COPY['branch-unavailable']);
       return;
     }
     const generation = ++proposalPreviewOperationGenerationRef.current;
@@ -6268,7 +6264,7 @@ export function AgentRunWorkspace({
       (coordinator, request, signal) =>
         coordinator.requestPreview(request, { signal }),
       (outcome) => {
-        if (outcome.code === "previewed") {
+        if (outcome.code === 'previewed') {
           setProposalPreviewImage(
             Object.freeze({
               dataUrl: previewImageDataUrl(outcome.preview),
@@ -6297,7 +6293,7 @@ export function AgentRunWorkspace({
       (coordinator, request, signal) =>
         coordinator.requestStrengthVariantPreviews(request, { signal }),
       (outcome, pending, generation) => {
-        if (outcome.code === "strength-variants-previewed") {
+        if (outcome.code === 'strength-variants-previewed') {
           const comparison: ProposalOptionComparison = Object.freeze({
             generation,
             review: pending,
@@ -6307,8 +6303,8 @@ export function AgentRunWorkspace({
           setProposalOptionComparison(comparison);
           focus.afterFrame({
             preventScroll: true,
-            scrollIntoView: { block: "start" },
-            target: "proposalOptionInitial",
+            scrollIntoView: { block: 'start' },
+            target: 'proposalOptionInitial',
           });
         } else {
           proposalOptionComparisonRef.current = null;
@@ -6327,7 +6323,7 @@ export function AgentRunWorkspace({
       );
     proposalOptionComparisonRef.current = null;
     setProposalOptionComparison(null);
-    focus.afterFrame({ preventScroll: true, target: "compareOptionsButton" });
+    focus.afterFrame({ preventScroll: true, target: 'compareOptionsButton' });
   };
 
   /**
@@ -6344,7 +6340,7 @@ export function AgentRunWorkspace({
     const coordinator = proposalPreviewCoordinatorRef.current;
     if (
       !pending ||
-      pending.proposal.kind !== "tool-call" ||
+      pending.proposal.kind !== 'tool-call' ||
       !comparison ||
       comparison.review !== pending ||
       !coordinator
@@ -6356,13 +6352,13 @@ export function AgentRunWorkspace({
     );
     proposalOptionComparisonRef.current = null;
     setProposalOptionComparison(null);
-    if (selection.code !== "selected") {
+    if (selection.code !== 'selected') {
       setProposalPreviewNotice(
-        PROPOSAL_PREVIEW_COPY["comparison-expired"],
+        PROPOSAL_PREVIEW_COPY['comparison-expired'],
       );
       focus.afterFrame({
         preventScroll: true,
-        target: "compareOptionsButton",
+        target: 'compareOptionsButton',
       });
       return;
     }
@@ -6382,16 +6378,16 @@ export function AgentRunWorkspace({
       // value while Approve silently fell back to the provider's original.
       setProposalPreviewImage(null);
       setProposalPreviewNotice(
-        PROPOSAL_PREVIEW_COPY["proposed-variant-kept"],
+        PROPOSAL_PREVIEW_COPY['proposed-variant-kept'],
       );
       focus.afterFrame({
         preventScroll: true,
-        target: "proposalDetailsHeading",
+        target: 'proposalDetailsHeading',
       });
       return;
     }
     const swapped: AgentToolCallProposalV1 = Object.freeze({
-      kind: "tool-call",
+      kind: 'tool-call',
       tool: pending.proposal.tool,
       args: selectedVariant.proposal as Record<string, unknown>,
     });
@@ -6405,7 +6401,7 @@ export function AgentRunWorkspace({
       expectation: null,
       proposal: swapped,
       planRelation:
-        pending.planRelation === "none" ? "none" : "departed",
+        pending.planRelation === 'none' ? 'none' : 'departed',
       document: pending.document,
       previewRequest: proposalPreviewableRequest(swapped, pending.document),
       resolve: pending.resolve,
@@ -6417,14 +6413,14 @@ export function AgentRunWorkspace({
     setProposalPreviewImage(null);
     setProposalPreviewNotice(
       PROPOSAL_PREVIEW_COPY[
-        next.planRelation !== "none"
-          ? "variant-selected-plan"
-          : "variant-selected"
+        next.planRelation !== 'none'
+          ? 'variant-selected-plan'
+          : 'variant-selected'
       ],
     );
     focus.afterFrame({
       preventScroll: true,
-      target: "proposalDetailsHeading",
+      target: 'proposalDetailsHeading',
     });
   };
 
@@ -6436,7 +6432,7 @@ export function AgentRunWorkspace({
 
   const keepDeferredResult = (card: DeferredMilestoneResult) => {
     removeDeferredResult(card.key);
-    addTimeline("result-kept", "ok", card.turn);
+    addTimeline('result-kept', 'ok', card.turn);
   };
 
   const undoDeferredResult = (card: DeferredMilestoneResult) => {
@@ -6449,7 +6445,7 @@ export function AgentRunWorkspace({
       latest !== card.command
     ) {
       setCheckpointStatus(
-        CHECKPOINT_STATUS_COPY["deferred-undo-unavailable-history-moved"],
+        CHECKPOINT_STATUS_COPY['deferred-undo-unavailable-history-moved'],
       );
       return;
     }
@@ -6467,12 +6463,12 @@ export function AgentRunWorkspace({
     setResultConversation(null);
     setResultVerdict(null);
     setResultDiff(null);
-    setStage("stopped");
+    setStage('stopped');
     if (undone) {
-      setCheckpointStatus(CHECKPOINT_STATUS_COPY["deferred-result-undone"]);
-      addTimeline("result-undone", "ok", card.turn);
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY['deferred-result-undone']);
+      addTimeline('result-undone', 'ok', card.turn);
     } else {
-      setCheckpointStatus(CHECKPOINT_STATUS_COPY["revert-unverified"]);
+      setCheckpointStatus(CHECKPOINT_STATUS_COPY['revert-unverified']);
     }
   };
 
@@ -6544,7 +6540,7 @@ export function AgentRunWorkspace({
       else session.discard();
     } catch {
       if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY["candidates-unavailable"]);
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY['candidates-unavailable']);
     } finally {
       if (mountedRef.current && generation === candidateGenerationRef.current)
         setCandidateGenerating(false);
@@ -6562,18 +6558,18 @@ export function AgentRunWorkspace({
     if (
       (!preview &&
         !journalRef.current.some(
-          (entry) => entry.sideEffect === "mutation" && entry.outcome !== "ok",
+          (entry) => entry.sideEffect === 'mutation' && entry.outcome !== 'ok',
         )) ||
       !bindings ||
       checkpointWritingRef.current ||
       (controllerRef.current && !pendingProposalReviewRef.current) ||
       executionOwnerRef.current !== null ||
-      stage === "executing" ||
-      stage === "requesting"
+      stage === 'executing' ||
+      stage === 'requesting'
     )
       return;
     checkpointWritingRef.current = true;
-    setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-saving"]);
+    setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saving']);
     try {
       const persistedJournal = persistedCheckpointJournalRef.current;
       const capturedJournal = journalRef.current;
@@ -6583,37 +6579,37 @@ export function AgentRunWorkspace({
             sequence: persistedJournal.length + localSequence,
             turn: Math.max(1, entry.turn),
             kind:
-              entry.kind === "execution"
-                ? "execution"
-                : entry.kind === "validation"
-                  ? "validation"
-                  : "checkpoint",
-            operationCode: entry.tool === "none" ? "none" : entry.tool,
+              entry.kind === 'execution'
+                ? 'execution'
+                : entry.kind === 'validation'
+                  ? 'validation'
+                  : 'checkpoint',
+            operationCode: entry.tool === 'none' ? 'none' : entry.tool,
             outcome:
-              entry.sideEffect === "mutation" && entry.outcome !== "ok"
-                ? "uncertain"
-                : entry.outcome === "ok"
-                  ? "ok"
-                  : entry.outcome === "skipped"
-                    ? "skipped"
-                    : entry.outcome === "failed"
-                      ? "failed"
-                      : "rejected",
+              entry.sideEffect === 'mutation' && entry.outcome !== 'ok'
+                ? 'uncertain'
+                : entry.outcome === 'ok'
+                  ? 'ok'
+                  : entry.outcome === 'skipped'
+                    ? 'skipped'
+                    : entry.outcome === 'failed'
+                      ? 'failed'
+                      : 'rejected',
             sideEffect: entry.sideEffect,
             revisionBefore: entry.revisionBefore,
             revisionAfter: entry.revisionAfter,
             summaryCode: entry.summaryCode,
             errorCode: entry.errorCode,
             settlement:
-              entry.sideEffect === "mutation"
-                ? entry.outcome === "ok"
-                  ? "proven-settled"
-                  : "outcome-uncertain"
-                : "not-applicable",
+              entry.sideEffect === 'mutation'
+                ? entry.outcome === 'ok'
+                  ? 'proven-settled'
+                  : 'outcome-uncertain'
+                : 'not-applicable',
           }),
         ),
       );
-      if (receipts.some((entry) => !entry)) throw new Error("unsafe-journal");
+      if (receipts.some((entry) => !entry)) throw new Error('unsafe-journal');
       const journal = Object.freeze([
         ...persistedJournal,
         ...receipts.filter(
@@ -6635,13 +6631,13 @@ export function AgentRunWorkspace({
           externalEffectsInitiated: 0,
         },
         reloadPhase: capturedJournal.some(
-          (entry) => entry.sideEffect === "mutation" && entry.outcome !== "ok",
+          (entry) => entry.sideEffect === 'mutation' && entry.outcome !== 'ok',
         )
-          ? "recovery-required"
-          : "needs-exact-preview-review",
+          ? 'recovery-required'
+          : 'needs-exact-preview-review',
         journal,
       });
-      if (!checkpoint) throw new Error("unsafe-checkpoint");
+      if (!checkpoint) throw new Error('unsafe-checkpoint');
       const prior = interactiveCheckpointRef.current;
       const saved = prior
         ? await automationJobsDatabase.updateInteractiveRunCheckpoint(
@@ -6657,10 +6653,10 @@ export function AgentRunWorkspace({
       )
         return;
       if (
-        (saved.status === "created" ||
-          saved.status === "deduped" ||
-          saved.status === "updated") &&
-        "run" in saved
+        (saved.status === 'created' ||
+          saved.status === 'deduped' ||
+          saved.status === 'updated') &&
+        'run' in saved
       ) {
         interactiveCheckpointRef.current = {
           jobId: saved.run.job.id,
@@ -6681,12 +6677,12 @@ export function AgentRunWorkspace({
           );
           journalRef.current = journalRef.current.slice(capturedJournal.length);
         }
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-saved"]);
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saved']);
       } else
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-save-refused"]);
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-refused']);
     } catch {
       if (checkpointEpoch === checkpointEpochRef.current && mountedRef.current)
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY["checkpoint-save-failed"]);
+        setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-save-failed']);
     } finally {
       checkpointWritingRef.current = false;
     }
@@ -6700,14 +6696,14 @@ export function AgentRunWorkspace({
       Boolean(runBindingsRef.current) &&
       (Boolean(preview) ||
         journalRef.current.some(
-          (entry) => entry.sideEffect === "mutation" && entry.outcome !== "ok",
+          (entry) => entry.sideEffect === 'mutation' && entry.outcome !== 'ok',
         )) &&
       (!controllerRef.current || Boolean(pendingProposalReviewRef.current)) &&
       executionOwnerRef.current === null &&
-      (stage === "paused" ||
-        stage === "finished" ||
-        stage === "stopped" ||
-        stage === "awaiting-consent");
+      (stage === 'paused' ||
+        stage === 'finished' ||
+        stage === 'stopped' ||
+        stage === 'awaiting-consent');
     if (safeBoundary) void saveInteractiveCheckpoint();
   }, [
     preview,
@@ -6746,7 +6742,7 @@ export function AgentRunWorkspace({
   // A history-store failure is swallowed entirely — it can NEVER affect the
   // run outcome; the history panel itself reads as "History unavailable".
   useEffect(() => {
-    if (stage !== "finished" && stage !== "stopped") return;
+    if (stage !== 'finished' && stage !== 'stopped') return;
     const pending = historyPersistRef.current;
     const telemetry = telemetryRef.current;
     if (!pending.runKey || pending.persisted || !telemetry) return;
@@ -6831,7 +6827,7 @@ export function AgentRunWorkspace({
         pendingProposalReviewRef.current
       ) {
         setCheckpointStatus(
-          CHECKPOINT_STATUS_COPY["checkpoint-resume-blocked-by-live-run"],
+          CHECKPOINT_STATUS_COPY['checkpoint-resume-blocked-by-live-run'],
         );
         return;
       }
@@ -6842,8 +6838,8 @@ export function AgentRunWorkspace({
           true,
         )
         .then((loaded) => {
-          if (loaded.status !== "loaded" || !mountedRef.current) return;
-          resolvePendingProposalReview("stop");
+          if (loaded.status !== 'loaded' || !mountedRef.current) return;
+          resolvePendingProposalReview('stop');
           invalidatePreviewAuthority();
           // Hydrate only bounded redacted progress. Goal text, proposals,
           // provider material, pixels and authority never enter this state.
@@ -6886,17 +6882,17 @@ export function AgentRunWorkspace({
           runIdRef.current = null;
           runGoalRef.current = null;
           runDocumentRef.current = null;
-          setGoal("");
+          setGoal('');
           setAgentWorkspaceComposerOccupied(false);
           setResultConversation(null);
-          setStage("idle");
-          setStatusCode("run-cleared");
+          setStage('idle');
+          setStatusCode('run-cleared');
           setCheckpointStatus(
-            CHECKPOINT_STATUS_COPY["checkpoint-resumed-redacted"],
+            CHECKPOINT_STATUS_COPY['checkpoint-resumed-redacted'],
           );
           focus.afterFrame({
             preventScroll: true,
-            target: ["reviewRequiredHeading", "checkpointStatus"],
+            target: ['reviewRequiredHeading', 'checkpointStatus'],
           });
         });
     };
@@ -6909,11 +6905,11 @@ export function AgentRunWorkspace({
   ]);
 
   const authorityProfileLabel =
-    authorityProfile === "interactive-s"
-      ? "Interactive S"
-      : authorityProfile === "procedure-m"
-        ? "Procedure M"
-        : "Project L";
+    authorityProfile === 'interactive-s'
+      ? 'Interactive S'
+      : authorityProfile === 'procedure-m'
+        ? 'Procedure M'
+        : 'Project L';
   const agentRunSettings = (
     <AgentRunSettingsDisclosure
       authorityLocked={
@@ -6923,7 +6919,7 @@ export function AgentRunWorkspace({
       }
       authorityProfile={authorityProfile}
       authorityProfileLabel={authorityProfileLabel}
-      bindProjectLProfile={focus.bind("projectLProfile")}
+      bindProjectLProfile={focus.bind('projectLProfile')}
       budget={activeRunBudget}
       checkpointDisabled={
         !renderedPreview ||
@@ -6940,12 +6936,12 @@ export function AgentRunWorkspace({
       onSelectAuthorityProfile={selectAuthorityProfile}
       onTrustPolicyChange={handleTrustPolicyChange}
       operationPolicyDegradedCode={
-        operationPolicy.status === "unreadable" ? operationPolicy.code : undefined
+        operationPolicy.status === 'unreadable' ? operationPolicy.code : undefined
       }
       operationPolicySummary={operationPolicySummary}
       providerConnected={
         activeProviderVariant !== null &&
-        companionState === "ready" &&
+        companionState === 'ready' &&
         providerTransportKind === activeProviderVariant
       }
       recheckDisabled={Boolean(controllerRef.current)}
@@ -7007,7 +7003,7 @@ export function AgentRunWorkspace({
     rollbackWitnessedRef.current = next;
     // A live capture replaces any rehydrated offer; losing the live capture
     // clears only a witnessed offer, never a proven rehydrated one.
-    if (next !== null || rollbackContextRef.current?.origin === "witnessed") {
+    if (next !== null || rollbackContextRef.current?.origin === 'witnessed') {
       rollbackContextRef.current = next;
       setRollbackContext(next);
     }
@@ -7056,7 +7052,7 @@ export function AgentRunWorkspace({
       .then(() => store.list())
       .then((listed) => {
         if (cancelled || !mountedRef.current) return;
-        if (listed.status !== "listed") return;
+        if (listed.status !== 'listed') return;
         if (rollbackWitnessedRef.current || rollbackContextRef.current) return;
         const row = listed.entries.find((entry) => entry.rewind !== undefined);
         const stored = row?.rewind;
@@ -7138,8 +7134,8 @@ export function AgentRunWorkspace({
     ): Promise<AgentRunRollbackOutcomeV1> => {
       if (controllerRef.current || executionOwnerRef.current !== null)
         return Object.freeze({
-          status: "refused" as const,
-          reason: "execution-owner-active" as const,
+          status: 'refused' as const,
+          reason: 'execution-owner-active' as const,
         });
       // Re-prove the whole plan against the live store at press time; the
       // rendered plan is display state, never execution authority.
@@ -7159,9 +7155,9 @@ export function AgentRunWorkspace({
         }),
         targetCheckpointIndex,
       );
-      if (replanned.status !== "available")
+      if (replanned.status !== 'available')
         return Object.freeze({
-          status: "refused" as const,
+          status: 'refused' as const,
           reason: replanned.reason,
         });
       if (
@@ -7171,8 +7167,8 @@ export function AgentRunWorkspace({
         replanned.toRevision !== plan.toRevision
       )
         return Object.freeze({
-          status: "refused" as const,
-          reason: "plan-divergence" as const,
+          status: 'refused' as const,
+          reason: 'plan-divergence' as const,
         });
       let undoStepsTaken = 0;
       try {
@@ -7206,7 +7202,7 @@ export function AgentRunWorkspace({
       detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
       // The remaining checkpoint prefix is what a later remount may offer. A
       // rewind to 0 leaves nothing, so the row's ledger is removed outright.
-      if (outcome.status === "rolled-back") {
+      if (outcome.status === 'rolled-back') {
         // The row this rewind belongs to, whether it was written by this
         // workspace instance's own persist or read back at rehydration. Both
         // paths populate `rewindRowRef`, so the truncation lands on the row's
@@ -7235,37 +7231,37 @@ export function AgentRunWorkspace({
         rollbackWitnessedRef.current = null;
       }
       if (!mountedRef.current) return outcome;
-      if (outcome.status === "rolled-back") setRollbackContext(null);
+      if (outcome.status === 'rolled-back') setRollbackContext(null);
       // A rehydrated offer belongs to a run this workspace instance never ran,
       // so it must not rewrite this instance's stage, status, or timeline.
-      if (context?.origin !== "rehydrated") {
-        setStage("stopped");
-        if (outcome.status === "rolled-back") {
+      if (context?.origin !== 'rehydrated') {
+        setStage('stopped');
+        if (outcome.status === 'rolled-back') {
           // A proven rewind resolves the deferred milestone debt in the
           // declining direction; the undone edits stay redoable in History.
           commitDeferredResults([]);
           setStatusCode(
             targetCheckpointIndex === 0
-              ? "run-rolled-back"
-              : "run-rewound-to-checkpoint",
+              ? 'run-rolled-back'
+              : 'run-rewound-to-checkpoint',
           );
           addTimeline(
             targetCheckpointIndex === 0
-              ? "run-rolled-back"
-              : "run-rewound-to-checkpoint",
-            "ok",
+              ? 'run-rolled-back'
+              : 'run-rewound-to-checkpoint',
+            'ok',
           );
         } else {
           setStatusCode(
             targetCheckpointIndex === 0
-              ? "run-rollback-unverified"
-              : "run-rewind-unverified",
+              ? 'run-rollback-unverified'
+              : 'run-rewind-unverified',
           );
           addTimeline(
             targetCheckpointIndex === 0
-              ? "run-rollback-unverified"
-              : "run-rewind-unverified",
-            "failed",
+              ? 'run-rollback-unverified'
+              : 'run-rewind-unverified',
+            'failed',
           );
         }
       }
@@ -7297,7 +7293,7 @@ export function AgentRunWorkspace({
         canPrepare &&
         !spatialGoal &&
         !rendererRecoveryRequired &&
-        statusCode !== "profile-changed-recapture-required",
+        statusCode !== 'profile-changed-recapture-required',
       // IMP35 (ux lens #2): mirrors the Prepare button's own primary-action
       // marker condition (the regions test pins that attribute to the render
       // tree, so it is not named here), so the layered Cmd/Ctrl+Enter chord
@@ -7320,13 +7316,13 @@ export function AgentRunWorkspace({
       stage,
     },
     {
-      onApproveProposal: () => resolvePendingProposalReview("approve"),
+      onApproveProposal: () => resolvePendingProposalReview('approve'),
       onDismissSheet: discardProposalOptions,
       onOpenFeedback: () => {
-        focus.now({ target: "feedbackField" });
+        focus.now({ target: 'feedbackField' });
       },
       onPreparePreview: prepareFromButton,
-      onRequestRevision: () => resolvePendingProposalReview("revise"),
+      onRequestRevision: () => resolvePendingProposalReview('revise'),
       onStopRun: stopOrClear,
     },
   );
@@ -7336,9 +7332,9 @@ export function AgentRunWorkspace({
       aria-busy={busy}
       aria-label="Interactive Agent Run"
       className={
-        presentation === "workspace"
-          ? "min-w-0 w-full overflow-hidden bg-panel"
-          : "min-w-0 w-full overflow-hidden rounded border border-border bg-input p-2"
+        presentation === 'workspace'
+          ? 'min-w-0 w-full overflow-hidden bg-panel'
+          : 'min-w-0 w-full overflow-hidden rounded border border-border bg-input p-2'
       }
       data-agent-run={companionState}
       data-agent-run-presentation={presentation}
@@ -7347,9 +7343,9 @@ export function AgentRunWorkspace({
     >
       <div
         className={
-          presentation === "workspace"
-            ? "flex items-start justify-between gap-3 border-b border-border p-4"
-            : "flex items-start justify-between gap-2"
+          presentation === 'workspace'
+            ? 'flex items-start justify-between gap-3 border-b border-border p-4'
+            : 'flex items-start justify-between gap-2'
         }
       >
         <div className="min-w-0">
@@ -7367,7 +7363,7 @@ export function AgentRunWorkspace({
           status={
             // ADR 0029: a ready hosted transport gets an honest provider pill —
             // an "On-device" pill would contradict the hosted source it offers.
-            providerTransportKind === "hosted" ? (
+            providerTransportKind === 'hosted' ? (
               <AgentRunHeaderStatus
                 ariaLabel="Gemini available through the hosted service"
                 tone="ready"
@@ -7377,25 +7373,25 @@ export function AgentRunWorkspace({
             ) : localAiCompanionEnabled ? (
               <AgentRunHeaderStatus
                 ariaLabel={
-                  companionState === "ready"
-                    ? "Gemini companion connected"
-                    : companionState === "checking"
-                      ? "Checking Gemini companion"
-                      : "Gemini companion unavailable"
+                  companionState === 'ready'
+                    ? 'Gemini companion connected'
+                    : companionState === 'checking'
+                      ? 'Checking Gemini companion'
+                      : 'Gemini companion unavailable'
                 }
                 tone={
-                  companionState === "ready"
-                    ? "ready"
-                    : companionState === "checking"
-                      ? "checking"
-                      : "attention"
+                  companionState === 'ready'
+                    ? 'ready'
+                    : companionState === 'checking'
+                      ? 'checking'
+                      : 'attention'
                 }
               >
-                {companionState === "ready"
-                  ? "Gemini Ready"
-                  : companionState === "checking"
-                    ? "Checking…"
-                    : "Gemini Offline"}
+                {companionState === 'ready'
+                  ? 'Gemini Ready'
+                  : companionState === 'checking'
+                    ? 'Checking…'
+                    : 'Gemini Offline'}
               </AgentRunHeaderStatus>
             ) : (
               <AgentRunHeaderStatus
@@ -7411,18 +7407,18 @@ export function AgentRunWorkspace({
             ariaLabel={
               !providerSourceOffered
                 ? `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
-                : draftRunSource === "local-planner"
+                : draftRunSource === 'local-planner'
                   ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities. Local planner selected: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
                   : `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
             }
-            buttonRef={focus.bind("capabilityBrowserButton")}
+            buttonRef={focus.bind('capabilityBrowserButton')}
             controls={
               providerSourceOffered ? undefined : GOAL_HELP_DISCLOSURE_ID
             }
             detail={
               !providerSourceOffered
                 ? `${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
-                : draftRunSource === "local-planner"
+                : draftRunSource === 'local-planner'
                   ? `Local selected · ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
                 : `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
             }
@@ -7432,29 +7428,29 @@ export function AgentRunWorkspace({
             label={
               providerSourceOffered
                 ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
-                : "Explore Local Planner"
+                : 'Explore Local Planner'
             }
             onClick={() => {
               if (!providerSourceOffered) {
                 setStartersOpen(true);
                 focus.afterFrame({
                   preventScroll: true,
-                  scrollIntoView: { block: "nearest" },
-                  target: "startersSummary",
+                  scrollIntoView: { block: 'nearest' },
+                  target: 'startersSummary',
                 });
                 return;
               }
               setCapabilityBrowserOpen(true);
             }}
-            popup={providerSourceOffered ? "dialog" : false}
+            popup={providerSourceOffered ? 'dialog' : false}
           />
           <AgentRunHeaderDisclosure
             ariaLabel={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
             detail={
-              operationPolicy.status === "unreadable"
-                ? "Unreadable \u00b7 reviewing everything"
+              operationPolicy.status === 'unreadable'
+                ? 'Unreadable \u00b7 reviewing everything'
                 : operationPolicySummary.tightenedCount === 0
-                  ? "No classes tightened"
+                  ? 'No classes tightened'
                   : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`
             }
             expanded={operationPolicyOpen}
@@ -7468,7 +7464,7 @@ export function AgentRunWorkspace({
           dedicated workspace the regions below supply their own 16 px
           padding, so this block supplies its own; in the boxed presentation
           the wrapper is `display: contents` and changes nothing. */}
-      <div className={presentation === "workspace" ? "flex flex-col gap-3 border-b border-border p-4" : "contents"}>
+      <div className={presentation === 'workspace' ? 'flex flex-col gap-3 border-b border-border p-4' : 'contents'}>
         <ReviewedProcedureRecoveryNotice
           busy={procedureRecoveryBusy}
           onRevert={() => void revertDetachedProcedure()}
@@ -7478,25 +7474,25 @@ export function AgentRunWorkspace({
           authorityProfile={authorityProfile}
           statusCode={statusCode}
         />
-        {authorityProfile !== "project-l" ? (
+        {authorityProfile !== 'project-l' ? (
           <AgentRunModeTabList ariaLabel="Agent automation mode">
             <p className="sr-only" id="agent-run-mode-lease-reason">
               The other automation mode is unavailable while the current action
               holds the shared execution lease.
             </p>
             <AgentRunModeTab
-              buttonRef={focus.bind("geminiTab")}
+              buttonRef={focus.bind('geminiTab')}
               controls="agent-run-gemini-workspace"
               describedBy={
-                executionOwner === "procedure"
-                  ? "agent-run-mode-lease-reason"
+                executionOwner === 'procedure'
+                  ? 'agent-run-mode-lease-reason'
                   : undefined
               }
-              disabled={executionOwner === "procedure"}
+              disabled={executionOwner === 'procedure'}
               id="agent-run-gemini-tab"
-              onClick={() => selectWorkspaceTab("gemini")}
+              onClick={() => selectWorkspaceTab('gemini')}
               onKeyDown={onWorkspaceTabKeyDown}
-              selected={workspaceMode === "gemini"}
+              selected={workspaceMode === 'gemini'}
             >
               {/* The visible label names the MODE, not the vendor: every build
                   says "Interactive Run". ADR 0024's keyless build runs this
@@ -7511,18 +7507,18 @@ export function AgentRunWorkspace({
               Interactive Run
             </AgentRunModeTab>
             <AgentRunModeTab
-              buttonRef={focus.bind("procedureTab")}
+              buttonRef={focus.bind('procedureTab')}
               controls="agent-run-procedure-workspace"
               describedBy={
-                executionOwner === "gemini"
-                  ? "agent-run-mode-lease-reason"
+                executionOwner === 'gemini'
+                  ? 'agent-run-mode-lease-reason'
                   : undefined
               }
-              disabled={executionOwner === "gemini"}
+              disabled={executionOwner === 'gemini'}
               id="agent-run-procedure-tab"
-              onClick={() => selectWorkspaceTab("procedure")}
+              onClick={() => selectWorkspaceTab('procedure')}
               onKeyDown={onWorkspaceTabKeyDown}
-              selected={workspaceMode === "procedure"}
+              selected={workspaceMode === 'procedure'}
             >
               Reviewed Procedure
             </AgentRunModeTab>
@@ -7546,7 +7542,7 @@ export function AgentRunWorkspace({
           workspaceMode={workspaceMode}
         />
       </div>
-      {workspaceMode === "gemini" && authorityProfile === "interactive-s" ? (
+      {workspaceMode === 'gemini' && authorityProfile === 'interactive-s' ? (
         <div
           aria-labelledby="agent-run-gemini-tab"
           id="agent-run-gemini-workspace"
@@ -7558,31 +7554,31 @@ export function AgentRunWorkspace({
           {capabilityBrowserOpen ? <AgentRunDeferredSurface><AgentCapabilityBrowser
             context={capabilityBrowserContext}
             onSelection={(selection: AgentCapabilityBrowserSelectionV1) => {
-              const route = "route" in selection ? selection.route : undefined;
+              const route = 'route' in selection ? selection.route : undefined;
               capabilityHandoffFocusRef.current =
-                route === "jobs"
-                  ? "external"
-                  : route === "candidate-comparison"
-                    ? "candidate"
-                    : route === "procedure-skill-library"
-                      ? "procedure"
-                      : "goal";
+                route === 'jobs'
+                  ? 'external'
+                  : route === 'candidate-comparison'
+                    ? 'candidate'
+                    : route === 'procedure-skill-library'
+                      ? 'procedure'
+                      : 'goal';
               if (selection.composerDraft) updateGoal(selection.composerDraft);
               setStarterRoute(route ?? null);
               setCandidateSession(null);
-              if (route === "local-region-review") {
+              if (route === 'local-region-review') {
                 updateGoal(
-                  "Blur the background after I approve the exact local mask.",
+                  'Blur the background after I approve the exact local mask.',
                 );
-                addTimeline("local-region-review-required", "ok");
-              } else if (route === "jobs") {
+                addTimeline('local-region-review-required', 'ok');
+              } else if (route === 'jobs') {
                 window.dispatchEvent(
-                  new CustomEvent("gimpshop:open-automation-jobs", {
-                    detail: { opener: "agent-capability" },
+                  new CustomEvent('gimpshop:open-automation-jobs', {
+                    detail: { opener: 'agent-capability' },
                   }),
                 );
-              } else if (route === "procedure-skill-library") {
-                selectWorkspaceTab("procedure");
+              } else if (route === 'procedure-skill-library') {
+                selectWorkspaceTab('procedure');
               }
             }}
             onOpenChange={(open) => {
@@ -7591,22 +7587,22 @@ export function AgentRunWorkspace({
                 focus.afterFrame(() => {
                   const handoff = capabilityHandoffFocusRef.current;
                   capabilityHandoffFocusRef.current = null;
-                  if (handoff === "goal")
-                    return { preventScroll: true, target: "goalInput" };
-                  if (handoff === "candidate")
+                  if (handoff === 'goal')
+                    return { preventScroll: true, target: 'goalInput' };
+                  if (handoff === 'candidate')
                     return {
                       preventScroll: true,
-                      scrollIntoView: { block: "nearest" },
-                      target: "candidateGenerateButton",
+                      scrollIntoView: { block: 'nearest' },
+                      target: 'candidateGenerateButton',
                     };
-                  if (handoff === "procedure")
-                    return { preventScroll: true, target: "procedureTab" };
+                  if (handoff === 'procedure')
+                    return { preventScroll: true, target: 'procedureTab' };
                   // A route that left this workspace ("external") keeps focus
                   // where that route put it; only an unrouted close returns.
                   if (!handoff)
                     return {
                       preventScroll: true,
-                      target: "capabilityBrowserButton",
+                      target: 'capabilityBrowserButton',
                     };
                   return null;
                 });
@@ -7630,15 +7626,15 @@ export function AgentRunWorkspace({
           <AgentRunRegion
             region="intake"
             summary={
-              activeRunSource === "local-planner"
-                ? "Say what you want. The exact preview and planning stay on this device."
-                : "Say what you want. Nothing runs and nothing is shared until you approve it."
+              activeRunSource === 'local-planner'
+                ? 'Say what you want. The exact preview and planning stay on this device.'
+                : 'Say what you want. Nothing runs and nothing is shared until you approve it.'
             }
           >
-            {starterRoute === "candidate-comparison" ? (
+            {starterRoute === 'candidate-comparison' ? (
               <AgentCandidateComparisonPanel
                 generating={candidateGenerating}
-                generateButtonRef={focus.bind("candidateGenerateButton")}
+                generateButtonRef={focus.bind('candidateGenerateButton')}
                 onApplied={(result) => {
                   setCandidateSession(null);
                   setCheckpointStatus(
@@ -7649,27 +7645,27 @@ export function AgentRunWorkspace({
                   candidateSession!.discard();
                   setCandidateSession(null);
                   setCheckpointStatus(
-                    CHECKPOINT_STATUS_COPY["candidate-sheet-discarded"],
+                    CHECKPOINT_STATUS_COPY['candidate-sheet-discarded'],
                   );
                 }}
                 onGenerate={() => void generateCandidates()}
                 session={candidateSession}
               />
             ) : null}
-            {(starterRoute === "output-export" ||
-              starterRoute === "cross-document-copy") &&
+            {(starterRoute === 'output-export' ||
+              starterRoute === 'cross-document-copy') &&
             outputRuntime ? (
               <AgentRunDeferredSurface><div className="mt-2">
                 <AgentOutputWorkspace
-                  runId={runIdRef.current ?? "local-output"}
+                  runId={runIdRef.current ?? 'local-output'}
                   runtime={outputRuntime}
                   task={
-                    starterRoute === "output-export" ? "export" : "embedded-copy"
+                    starterRoute === 'output-export' ? 'export' : 'embedded-copy'
                   }
                 />
               </div></AgentRunDeferredSurface>
             ) : null}
-            {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? "local-output"} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === "rejected" ? CHECKPOINT_STATUS_COPY["export-request-removed"] : outcome === "approved" ? CHECKPOINT_STATUS_COPY["export-download-requested"] : CHECKPOINT_STATUS_COPY["export-request-unprepared"]); }} /> : null}
+            {agentExportRequest && outputRuntime ? <AgentExportRequestCard request={agentExportRequest} runId={runIdRef.current ?? 'local-output'} runtime={outputRuntime} onResolved={(outcome) => { setAgentExportRequest(null); setCheckpointStatus(outcome === 'rejected' ? CHECKPOINT_STATUS_COPY['export-request-removed'] : outcome === 'approved' ? CHECKPOINT_STATUS_COPY['export-download-requested'] : CHECKPOINT_STATUS_COPY['export-request-unprepared']); }} /> : null}
             {/*
               IMP15 lane G: the same textarea (id, label, describedby, locked
               state, focus target, and `updateGoal` teardown) wrapped in local
@@ -7708,7 +7704,7 @@ export function AgentRunWorkspace({
               }
               describedById={
                 spatialGoal
-                  ? "agent-run-local-region-review-announcement"
+                  ? 'agent-run-local-region-review-announcement'
                   : undefined
               }
               onChange={updateGoal}
@@ -7730,11 +7726,11 @@ export function AgentRunWorkspace({
                   // operator's own gesture from inside the goal field.
                   focus.now({
                     preventScroll: true,
-                    scrollIntoView: { block: "start" },
+                    scrollIntoView: { block: 'start' },
                     target: pendingPlanReview
-                      ? "planReviewHeading"
-                      : ["proposalDetailsHeading", "decisionHeading"],
-                    whileTyping: "steal",
+                      ? 'planReviewHeading'
+                      : ['proposalDetailsHeading', 'decisionHeading'],
+                    whileTyping: 'steal',
                   });
                   return;
                 }
@@ -7745,29 +7741,29 @@ export function AgentRunWorkspace({
                 if (!renderedPreview && canPrepare) prepareFromButton();
               }}
               readOnly={goalLocked}
-              textareaRef={focus.bind<HTMLTextAreaElement>("goalInput")}
+              textareaRef={focus.bind<HTMLTextAreaElement>('goalInput')}
               value={goal}
             />
             {planPreviewConsentLive ? (
               <div
                 aria-label={
-                  activeRunSource === "local-planner"
-                    ? "Using reviewed previews on this device while this plan runs"
-                    : "Sharing previews while this plan runs"
+                  activeRunSource === 'local-planner'
+                    ? 'Using reviewed previews on this device while this plan runs'
+                    : 'Sharing previews while this plan runs'
                 }
                 className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
                 data-testid="agent-run-plan-preview-consent-chip"
               >
                 <span>
-                  {activeRunSource === "local-planner"
-                    ? "Using previews on this device · Stop"
-                    : "Sharing previews · Stop"}
+                  {activeRunSource === 'local-planner'
+                    ? 'Using previews on this device · Stop'
+                    : 'Sharing previews · Stop'}
                 </span>
                 <button
                   aria-label={
-                    activeRunSource === "local-planner"
-                      ? "Stop using reviewed previews"
-                      : "Stop sharing previews"
+                    activeRunSource === 'local-planner'
+                      ? 'Stop using reviewed previews'
+                      : 'Stop sharing previews'
                   }
                   className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
                   onClick={revokePlanPreviewConsent}
@@ -7778,14 +7774,14 @@ export function AgentRunWorkspace({
               </div>
             ) : null}
             {!spatialGoal &&
-            statusCode !== "profile-changed-recapture-required" ? (
+            statusCode !== 'profile-changed-recapture-required' ? (
               <>
                 {/* IMP15 lane E — local-planner blocks. The local-intent block
                     is deliberately distinct from, and never inside, the ADR 0009
                     "Agent says" model block. The run-source selector itself is
                     rendered below the primary action: nothing may sit between
                     the goal and the current next action (see below). */}
-                {localPlannerNotice && runSourceLive === "local-planner" ? (
+                {localPlannerNotice && runSourceLive === 'local-planner' ? (
                   <>
                     <p
                       className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
@@ -7810,7 +7806,7 @@ export function AgentRunWorkspace({
                         // After the frame that mounts the expanded content;
                         // a plain focus() lets the browser scroll it into
                         // view the way it normally would.
-                        focus.afterFrame("startersSummary");
+                        focus.afterFrame('startersSummary');
                       }}
                       type="button"
                     >
@@ -7818,7 +7814,7 @@ export function AgentRunWorkspace({
                     </button>
                   </>
                 ) : null}
-                {localPlannerIntent && runSourceLive === "local-planner" ? (
+                {localPlannerIntent && runSourceLive === 'local-planner' ? (
                   <section
                     aria-label="Local planner status, generated on this device"
                     className="mt-2 rounded border border-dashed border-border bg-panel p-2"
@@ -7835,32 +7831,32 @@ export function AgentRunWorkspace({
                 {!rendererRecoveryRequired ? (
                   <button
                     aria-describedby={
-                      !companionReady && activeRunSource === "gemini"
-                        ? "agent-run-connection-status"
+                      !companionReady && activeRunSource === 'gemini'
+                        ? 'agent-run-connection-status'
                         : prepareReason
-                          ? "agent-run-prepare-reason"
+                          ? 'agent-run-prepare-reason'
                           : undefined
                     }
                     className={
-                      "focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 " +
+                      'focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 ' +
                       (renderedPreview
-                        ? "border-border bg-panel text-secondary hover:bg-hover hover:text-primary"
-                        : "border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover")
+                        ? 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary'
+                        : 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover')
                     }
                     data-agent-run-primary-action={
-                      renderedPreview ? undefined : "true"
+                      renderedPreview ? undefined : 'true'
                     }
                     disabled={!canPrepare}
                     onClick={prepareFromButton}
-                    ref={focus.bind("prepareButton")}
+                    ref={focus.bind('prepareButton')}
                     type="button"
                   >
                     <Play aria-hidden="true" className="h-3.5 w-3.5" />
-                    {stage === "preparing-preview"
-                      ? "Preparing Exact Preview…"
+                    {stage === 'preparing-preview'
+                      ? 'Preparing Exact Preview…'
                       : renderedPreview
-                        ? "Refresh Exact Preview"
-                        : "Prepare Exact Preview"}
+                        ? 'Refresh Exact Preview'
+                        : 'Prepare Exact Preview'}
                   </button>
                 ) : null}
                 {prepareReason && runSourceReady ? (
@@ -7921,7 +7917,7 @@ export function AgentRunWorkspace({
                   // source with its own honest copy; the dev companion keeps
                   // its historical presentation whenever it is compiled in.
                   providerVariant={
-                    providerTransportKind === "hosted" ? "hosted" : "companion"
+                    providerTransportKind === 'hosted' ? 'hosted' : 'companion'
                   }
                   showCompanion={providerSourceOffered}
                 />
@@ -7946,15 +7942,15 @@ export function AgentRunWorkspace({
                 setStartersOpen(false);
                 focus.afterFrame({
                   preventScroll: true,
-                  scrollIntoView: { block: "nearest" },
-                  target: "goalInput",
+                  scrollIntoView: { block: 'nearest' },
+                  target: 'goalInput',
                 });
               }}
               onOpenChange={setStartersOpen}
               open={startersOpen}
               readOnly={goalLocked}
-              showKeylessStarters={draftRunSource === "local-planner"}
-              summaryRef={focus.bind<HTMLElement>("startersSummary")}
+              showKeylessStarters={draftRunSource === 'local-planner'}
+              summaryRef={focus.bind<HTMLElement>('startersSummary')}
             />
           </AgentRunRegion>
           {/* STREAM — what the agent is doing, right now. */}
@@ -7965,7 +7961,7 @@ export function AgentRunWorkspace({
             {checkpointStatus ? (
               <p
                 className="mt-1 text-[11px] leading-4 text-secondary"
-                ref={focus.bind("checkpointStatus")}
+                ref={focus.bind('checkpointStatus')}
                 role="status"
                 tabIndex={-1}
               >
@@ -7987,57 +7983,57 @@ export function AgentRunWorkspace({
               />
             ) : null}
             {!spatialGoal &&
-            statusCode !== "profile-changed-recapture-required" ? (
+            statusCode !== 'profile-changed-recapture-required' ? (
               <>
-                {localAiCompanionEnabled && companionState !== "ready" ? (
+                {localAiCompanionEnabled && companionState !== 'ready' ? (
                   <div
                     className="mt-0 flex min-h-11 min-w-0 items-center justify-between gap-2 rounded border border-warn-border bg-warn-surface pl-2 text-[11px] text-primary"
                     id="agent-run-connection-status"
                     role="status"
                   >
                     <span className="min-w-0 leading-4">
-                      {companionState === "checking"
-                        ? "Checking the local Gemini connection…"
-                        : "Gemini isn’t connected yet."}
+                      {companionState === 'checking'
+                        ? 'Checking the local Gemini connection…'
+                        : 'Gemini isn’t connected yet.'}
                     </span>
                     <button
                       className="focus-ring min-h-11 shrink-0 rounded border-l border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
                       disabled={
-                        companionState === "checking" ||
+                        companionState === 'checking' ||
                         Boolean(controllerRef.current)
                       }
                       onClick={() => void checkCompanion()}
                       type="button"
                     >
-                      {companionState === "checking"
-                        ? "Checking Connection…"
-                        : "Recheck Connection"}
+                      {companionState === 'checking'
+                        ? 'Checking Connection…'
+                        : 'Recheck Connection'}
                     </button>
                   </div>
                 ) : null}
                 {rendererRecoveryRequired ? (
                   <div
                     className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
-                    ref={focus.bind("rendererWarning")}
+                    ref={focus.bind('rendererWarning')}
                     role="alert"
                     tabIndex={-1}
                   >
-                    {statusMessage("renderer-unavailable-after-commit")}
+                    {statusMessage('renderer-unavailable-after-commit')}
                   </div>
                 ) : null}
                 {renderedPreview ? (
                   <>
-                    {stage === "paused" ||
-                    statusCode === "visual-check-required" ||
-                    statusCode === "final-preview-prepared-locally" ? (
+                    {stage === 'paused' ||
+                    statusCode === 'visual-check-required' ||
+                    statusCode === 'final-preview-prepared-locally' ? (
                       <h3
                         className="focus-ring mt-2 rounded text-[12px] font-medium text-primary"
-                        ref={focus.bind("reviewRequiredHeading")}
+                        ref={focus.bind('reviewRequiredHeading')}
                         tabIndex={-1}
                       >
                         {mutations > 0
-                          ? "Applied — Review Result"
-                          : "Review Required"}
+                          ? 'Applied — Review Result'
+                          : 'Review Required'}
                       </h3>
                     ) : null}
                     <img
@@ -8046,19 +8042,19 @@ export function AgentRunWorkspace({
                       src={renderedPreview.dataUrl}
                     />
                     <p className="mt-1 text-[10px] leading-4 text-muted">
-                      Encoded preview:{" "}
+                      Encoded preview:{' '}
                       <span className="whitespace-nowrap">
                         {renderedPreview.input.width} × {renderedPreview.input.height} px
                       </span>
                       . Inspect the full canvas at 100% for fine artifacts.
                     </p>
-                    {previewTransferState === "awaiting-consent" ? (
+                    {previewTransferState === 'awaiting-consent' ? (
                       <>
                         {/* IMP15 lane E — consent copy is per run source. A
                             local run must never reuse remote-content consent
                             text: it states plainly that nothing leaves the
                             browser, and it never sets `allowRemoteContent`. */}
-                        {activeRunSource === "local-planner" ? (
+                        {activeRunSource === 'local-planner' ? (
                           <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
                             The local planner runs entirely in this browser: this
                             exact preview, your goal, and observations are used
@@ -8066,7 +8062,7 @@ export function AgentRunWorkspace({
                             nothing is sent to any provider.
                           </p>
                         ) : renderedPreview.providerTransportKind ===
-                          "hosted" ? (
+                          'hosted' ? (
                           /* ADR 0029 consent framing, verbatim in spirit: only
                              goal text and bounded observations cross — plus
                              this consented preview — through the hosted
@@ -8096,7 +8092,7 @@ export function AgentRunWorkspace({
                             the current image (pre-edit image, change heatmap,
                             requested close-up crop), enumerate them here —
                             they are one consented observation, not several. */}
-                        {activeRunSource !== "local-planner" ? (
+                        {activeRunSource !== 'local-planner' ? (
                           <p
                             className="mt-1 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary"
                             data-testid="agent-run-consent-parts"
@@ -8125,31 +8121,31 @@ export function AgentRunWorkspace({
                                 ? renderedPreview.generation
                                 : null;
                               consentProfileRef.current = approved
-                                ? "interactive-s"
+                                ? 'interactive-s'
                                 : null;
                               setConsented(approved);
                             }}
-                            ref={focus.bind("reviewConsent")}
+                            ref={focus.bind('reviewConsent')}
                             type="checkbox"
                           />
-                          {activeRunSource === "local-planner" ? (
+                          {activeRunSource === 'local-planner' ? (
                             <>
                               I approve running the deterministic local planner
                               against this reviewed exact preview for a segment
-                              of up to {activeRunBudget.maxTurns}{" "}
-                              turns and {activeRunBudget.maxMutations}{" "}
+                              of up to {activeRunBudget.maxTurns}{' '}
+                              turns and {activeRunBudget.maxMutations}{' '}
                               edits. Nothing leaves the browser, and review is
                               required after every edit.
                             </>
                           ) : renderedPreview.providerTransportKind ===
-                            "hosted" ? (
+                            'hosted' ? (
                             <>
                               I approve Interactive S sending this exact preview,
                               the displayed goal text, provider-safe
                               observations, and bounded run progress to Google
                               Gemini through the hosted service for this segment
-                              of up to {activeRunBudget.maxTurns}{" "}
-                              turns and {activeRunBudget.maxMutations}{" "}
+                              of up to {activeRunBudget.maxTurns}{' '}
+                              turns and {activeRunBudget.maxMutations}{' '}
                               edits. Review is required after every edit.
                             </>
                           ) : (
@@ -8157,8 +8153,8 @@ export function AgentRunWorkspace({
                               I approve Interactive S sending this exact preview,
                               the displayed goal, provider-safe observations, and
                               bounded run progress to Google Gemini for this
-                              segment of up to{" "}
-                              {activeRunBudget.maxTurns} turns and{" "}
+                              segment of up to{' '}
+                              {activeRunBudget.maxTurns} turns and{' '}
                               {activeRunBudget.maxMutations} edits.
                               Review is required after every edit.
                             </>
@@ -8168,7 +8164,7 @@ export function AgentRunWorkspace({
                           className="mt-1 text-[10px] leading-4 text-muted"
                           id="agent-run-provider-consent-detail"
                         >
-                          {activeRunSource === "local-planner" ? (
+                          {activeRunSource === 'local-planner' ? (
                             <>
                               This run makes no network request: the goal,
                               preview, observations, and progress stay on this
@@ -8194,11 +8190,11 @@ export function AgentRunWorkspace({
                       </>
                     ) : (
                       <p className="mt-1 text-[10px] leading-4 text-muted">
-                        {previewTransferState === "local-only"
+                        {previewTransferState === 'local-only'
                           ? renderedResultConversation || mutations > 0
-                            ? "Local-only final review. These preview bytes were not sent to Google. Review the result and use Undo if you do not want to keep this local edit."
-                            : "This exact preview stayed on this device. The on-device planner used it locally; nothing was sent to Google."
-                          : "Companion dispatch began for this bounded turn. These preview bytes were sent or may have been sent to Google."}
+                            ? 'Local-only final review. These preview bytes were not sent to Google. Review the result and use Undo if you do not want to keep this local edit.'
+                            : 'This exact preview stayed on this device. The on-device planner used it locally; nothing was sent to Google.'
+                          : 'Companion dispatch began for this bounded turn. These preview bytes were sent or may have been sent to Google.'}
                       </p>
                     )}
                   </>
@@ -8212,12 +8208,12 @@ export function AgentRunWorkspace({
                       aria-describedby={
                         rendererRecoveryRequired
                           ? undefined
-                          : "agent-run-run-detail"
+                          : 'agent-run-run-detail'
                       }
                       className="focus-ring min-h-11 w-full rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white ring-1 ring-inset ring-action-border hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
                       data-agent-run-primary-action={
                         renderedPreview || rendererRecoveryRequired
-                          ? "true"
+                          ? 'true'
                           : undefined
                       }
                       disabled={
@@ -8240,14 +8236,14 @@ export function AgentRunWorkspace({
                           // there is no composition to protect.
                           focus.now({
                             preventScroll: true,
-                            scrollIntoView: { block: "start" },
+                            scrollIntoView: { block: 'start' },
                             target: pendingPlanReview
-                              ? "planReviewHeading"
+                              ? 'planReviewHeading'
                               : [
-                                  "proposalDetailsHeading",
-                                  "decisionHeading",
+                                  'proposalDetailsHeading',
+                                  'decisionHeading',
                                 ],
-                            whileTyping: "steal",
+                            whileTyping: 'steal',
                           });
                         else void run();
                       }}
@@ -8264,22 +8260,22 @@ export function AgentRunWorkspace({
                         id="agent-run-run-detail"
                       >
                         {pendingPlanReview
-                          ? activeRunSource === "local-planner"
-                            ? "The reviewed plan is waiting in the Decision region below. Approve or decline it there before this local planner turn can continue."
-                            : "The reviewed plan is waiting in the Decision region below. Approve or decline it there before this Gemini turn can continue."
+                          ? activeRunSource === 'local-planner'
+                            ? 'The reviewed plan is waiting in the Decision region below. Approve or decline it there before this local planner turn can continue.'
+                            : 'The reviewed plan is waiting in the Decision region below. Approve or decline it there before this Gemini turn can continue.'
                           : pendingProposalReview
-                          ? activeRunSource === "local-planner"
-                            ? "The exact proposal is waiting in the Decision region below. Approve or revise it there before this local planner turn can continue."
-                            : "The exact proposal is waiting in the Decision region below. Approve or revise it there before this Gemini turn can continue."
-                          : activeRunSource === "local-planner"
-                            ? "After the local review above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."
-                            : "After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result."}
+                          ? activeRunSource === 'local-planner'
+                            ? 'The exact proposal is waiting in the Decision region below. Approve or revise it there before this local planner turn can continue.'
+                            : 'The exact proposal is waiting in the Decision region below. Approve or revise it there before this Gemini turn can continue.'
+                          : activeRunSource === 'local-planner'
+                            ? 'After the local review above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result.'
+                            : 'After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result.'}
                       </p>
                     ) : null}
                     <div
                       className={
-                        "mt-1 gap-1 " +
-                        (controllerRef.current ? "grid grid-cols-2" : "flex")
+                        'mt-1 gap-1 ' +
+                        (controllerRef.current ? 'grid grid-cols-2' : 'flex')
                       }
                     >
                       {controllerRef.current ? (
@@ -8291,7 +8287,7 @@ export function AgentRunWorkspace({
                         >
                           <span className="inline-flex items-center gap-1">
                             <Pause aria-hidden="true" className="h-3.5 w-3.5" />
-                            {pausePending ? "Pausing…" : "Pause"}
+                            {pausePending ? 'Pausing…' : 'Pause'}
                           </span>
                         </button>
                       ) : null}
@@ -8299,7 +8295,7 @@ export function AgentRunWorkspace({
                         aria-describedby={
                           !controllerRef.current &&
                           (runIdRef.current || renderedPreview)
-                            ? "agent-run-clear-detail"
+                            ? 'agent-run-clear-detail'
                             : undefined
                         }
                         className="focus-ring min-h-11 flex-1 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
@@ -8314,8 +8310,8 @@ export function AgentRunWorkspace({
                         <span className="inline-flex items-center gap-1">
                           <Square aria-hidden="true" className="h-3.5 w-3.5" />
                           {controllerRef.current
-                            ? "Stop"
-                            : "Clear Run & Receipts"}
+                            ? 'Stop'
+                            : 'Clear Run & Receipts'}
                         </span>
                       </button>
                     </div>
@@ -8347,14 +8343,14 @@ export function AgentRunWorkspace({
               keep, undo, repair, rewind. */}
           <AgentRunRegion
             region="decision"
-            headingRef={focus.bind("decisionHeading")}
+            headingRef={focus.bind('decisionHeading')}
             summary="Every edit is reviewable and reversible from here."
           >
             {pendingPlanReview ? (
               <PlanReviewCard
-                headingRef={focus.bind("planReviewHeading")}
-                onApprove={() => resolvePendingPlanReview("approve")}
-                onDecline={() => resolvePendingPlanReview("decline")}
+                headingRef={focus.bind('planReviewHeading')}
+                onApprove={() => resolvePendingPlanReview('approve')}
+                onDecline={() => resolvePendingPlanReview('decline')}
                 onSharePreviewsChange={(checked) => {
                   pendingPlanSharePreviewsRef.current = checked;
                   setPendingPlanReview((pending) =>
@@ -8379,7 +8375,7 @@ export function AgentRunWorkspace({
                     <h3
                       className="focus-ring rounded text-[12px] font-medium text-primary"
                       data-agent-run-sheet-focus-target="true"
-                      ref={focus.bind("proposalDetailsHeading")}
+                      ref={focus.bind('proposalDetailsHeading')}
                       tabIndex={-1}
                     >
                       {pendingProposalReview.details.title}
@@ -8387,7 +8383,7 @@ export function AgentRunWorkspace({
                     <dl className="mt-2 grid gap-1 text-[11px] leading-4 text-secondary">
                       <div>
                         <dt className="inline font-medium text-primary">
-                          Target:{" "}
+                          Target:{' '}
                         </dt>
                         <dd className="inline">
                           {pendingProposalReview.details.target}
@@ -8395,7 +8391,7 @@ export function AgentRunWorkspace({
                       </div>
                       <div>
                         <dt className="inline font-medium text-primary">
-                          Operation:{" "}
+                          Operation:{' '}
                         </dt>
                         <dd className="inline">
                           {pendingProposalReview.details.operation}
@@ -8404,7 +8400,7 @@ export function AgentRunWorkspace({
                       {pendingProposalReview.details.values.length === 0 ? (
                         <div>
                           <dt className="inline font-medium text-primary">
-                            Bounded values:{" "}
+                            Bounded values:{' '}
                           </dt>
                           <dd className="inline">none</dd>
                         </div>
@@ -8412,7 +8408,7 @@ export function AgentRunWorkspace({
                       {pendingProposalReview.details.values.map((detail) => (
                         <div key={detail.label}>
                           <dt className="inline font-medium text-primary">
-                            {detail.label}:{" "}
+                            {detail.label}:{' '}
                           </dt>
                           <dd className="break-words inline">{detail.value}</dd>
                         </div>
@@ -8435,7 +8431,7 @@ export function AgentRunWorkspace({
                         // — the line is a planner-authored prediction rendered
                         // inside the validated details, so the label must not
                         // borrow the system's voice.
-                        "Agent predicts: " +
+                        'Agent predicts: ' +
                         expectationSummaryLine(
                           pendingProposalReview.expectation.expectation,
                         )
@@ -8447,7 +8443,7 @@ export function AgentRunWorkspace({
                 {proposalOptionComparison ? (
                   <AgentRunDeferredSurface>
                     <ProposalOptionsSheet
-                      initialOptionRef={focus.bind("proposalOptionInitial")}
+                      initialOptionRef={focus.bind('proposalOptionInitial')}
                       key={proposalOptionComparison.generation}
                       onDiscard={discardProposalOptions}
                       onSelectVariant={selectStrengthVariant}
@@ -8463,7 +8459,7 @@ export function AgentRunWorkspace({
                         <ProposalPreviewControls
                           busy={proposalPreviewBusy}
                           compareOptionsRef={focus.bind(
-                            "compareOptionsButton",
+                            'compareOptionsButton',
                           )}
                           image={proposalPreviewImage}
                           notice={proposalPreviewNotice}
@@ -8480,29 +8476,29 @@ export function AgentRunWorkspace({
                       documentId={pendingProposalReview.document.id}
                       expectation={pendingProposalReview.expectation}
                       proposal={pendingProposalReview.proposal}
-                      runId={runIdRef.current ?? ""}
+                      runId={runIdRef.current ?? ''}
                       trustMode={trustDialModeRef.current}
                     />
                     {!proposalPreviewBusy ? (
                       <AgentRunDeferredSurface>
                         <AgentConversationThread
                           conversation={pendingProposalReview.conversation}
-                          feedbackFieldRef={focus.bind("feedbackField")}
+                          feedbackFieldRef={focus.bind('feedbackField')}
                           feedbackNotice={feedbackNotice}
                           onApprove={() =>
-                            resolvePendingProposalReview("approve")
+                            resolvePendingProposalReview('approve')
                           }
                           onRevise={() =>
-                            resolvePendingProposalReview("revise")
+                            resolvePendingProposalReview('revise')
                           }
                           onSendFeedback={
-                            activeRunSource === "local-planner"
+                            activeRunSource === 'local-planner'
                               ? undefined
                               : submitOperatorFeedback
                           }
                           onStop={() => {
                             stopRequestedRef.current = true;
-                            resolvePendingProposalReview("stop");
+                            resolvePendingProposalReview('stop');
                             controllerRef.current?.abort();
                           }}
                         />
@@ -8593,7 +8589,7 @@ export function AgentRunWorkspace({
                       data-shortfall-bp={entry.shortfallBp}
                       key={entry.metric}
                     >
-                      {humanizeAgentOutcomeMetric(entry.metric)} ·{" "}
+                      {humanizeAgentOutcomeMetric(entry.metric)} ·{' '}
                       {agentShortfallSummary(entry.shortfallBp)}
                     </li>
                   ))}
@@ -8611,9 +8607,9 @@ export function AgentRunWorkspace({
                         className="numeric text-[10px] leading-4 text-muted"
                         key={entry.metric}
                       >
-                        {entry.metric} · {entry.comparator} ·{" "}
+                        {entry.metric} · {entry.comparator} ·{' '}
                         {entry.observedBp ?? 0} bp against {entry.targetBp[0]}–
-                        {entry.targetBp[1]} bp ·{" "}
+                        {entry.targetBp[1]} bp ·{' '}
                         {entry.shortfallBp >= 0
                           ? `${entry.shortfallBp} bp short`
                           : `${-entry.shortfallBp} bp over`}
@@ -8654,20 +8650,20 @@ export function AgentRunWorkspace({
                     className="mt-1 text-secondary"
                     data-testid="agent-select-rect-suggestion"
                   >
-                    Suggested review outline: x{" "}
-                    {renderedSelectRectAdvisory.proposal.rect.x}, y{" "}
-                    {renderedSelectRectAdvisory.proposal.rect.y}, width{" "}
-                    {renderedSelectRectAdvisory.proposal.rect.width}, height{" "}
+                    Suggested review outline: x{' '}
+                    {renderedSelectRectAdvisory.proposal.rect.x}, y{' '}
+                    {renderedSelectRectAdvisory.proposal.rect.y}, width{' '}
+                    {renderedSelectRectAdvisory.proposal.rect.width}, height{' '}
                     {renderedSelectRectAdvisory.proposal.rect.height}. Redraw or
                     explicitly accept it in Local Region Review before any
                     selection or treatment.
                   </p>
                 ) : null}
-                {statusCode === "local-review-project-add-failed" ||
-                statusCode === "local-review-handoff-failed" ? (
+                {statusCode === 'local-review-project-add-failed' ||
+                statusCode === 'local-review-handoff-failed' ? (
                   <div
                     className="mt-2 rounded border border-danger bg-danger-surface p-2 text-primary"
-                    ref={focus.bind("localRegionRecovery")}
+                    ref={focus.bind('localRegionRecovery')}
                     role="alert"
                     tabIndex={-1}
                   >
@@ -8699,13 +8695,13 @@ export function AgentRunWorkspace({
                     </select>
                     <p className="mt-2 text-[10px] text-muted">
                       {selectedProjectUsesCloudBackup
-                        ? "Region processing stays local. Cloud backup is on for this project; after capture, backup will be attempted asynchronously."
-                        : "Region processing stays local. Cloud backup is off for this project; this explicit snapshot stays on this device."}
+                        ? 'Region processing stays local. Cloud backup is on for this project; after capture, backup will be attempted asynchronously.'
+                        : 'Region processing stays local. Cloud backup is off for this project; this explicit snapshot stays on this device.'}
                     </p>
                     <button
                       aria-describedby={
                         localReviewReason
-                          ? "agent-run-local-review-reason"
+                          ? 'agent-run-local-review-reason'
                           : undefined
                       }
                       className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
@@ -8716,8 +8712,8 @@ export function AgentRunWorkspace({
                       type="button"
                     >
                       {handoffBusy
-                        ? "Preparing Current Snapshot…"
-                        : "Capture & Open Local Review"}
+                        ? 'Preparing Current Snapshot…'
+                        : 'Capture & Open Local Review'}
                     </button>
                     {localReviewReason ? (
                       <p
@@ -8733,7 +8729,7 @@ export function AgentRunWorkspace({
                     <button
                       aria-describedby={
                         localReviewReason
-                          ? "agent-run-local-review-reason"
+                          ? 'agent-run-local-review-reason'
                           : undefined
                       }
                       className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
@@ -8742,8 +8738,8 @@ export function AgentRunWorkspace({
                       type="button"
                     >
                       {handoffBusy
-                        ? "Creating Local Review Project…"
-                        : "Create Project, Capture Current Snapshot & Open Local Review"}
+                        ? 'Creating Local Review Project…'
+                        : 'Create Project, Capture Current Snapshot & Open Local Review'}
                     </button>
                     {localReviewReason ? (
                       <p
@@ -8769,12 +8765,12 @@ export function AgentRunWorkspace({
             {hasRunReceipt || rollbackContext !== null ? (
               <>
                 <AgentRunDeferredSurface><RunRollbackControl
-                  key={rollbackContext?.firstMutationActionId ?? "no-proven-run"}
+                  key={rollbackContext?.firstMutationActionId ?? 'no-proven-run'}
                   onRollback={executeRunRollback}
                   plan={rollbackPlan}
                 /></AgentRunDeferredSurface>
                 <AgentRunDeferredSurface><RunCheckpointList
-                  key={`${rollbackContext?.firstMutationActionId ?? "no-proven-run"}-checkpoints`}
+                  key={`${rollbackContext?.firstMutationActionId ?? 'no-proven-run'}-checkpoints`}
                   offers={rewindOffers}
                   onRewind={executeRunRewind}
                 /></AgentRunDeferredSurface>
@@ -8796,9 +8792,9 @@ export function AgentRunWorkspace({
             {/* IMP15 lane F */}
             {terminalStage && hasRunReceipt && deferredResults.length === 0 ? <AgentRunDeferredSurface><SaveRunAsProcedure
               allowLocalSkillSave={
-                stage === "finished" &&
-                (statusCode === "agent-completed" ||
-                  statusCode === "local-agent-completed") &&
+                stage === 'finished' &&
+                (statusCode === 'agent-completed' ||
+                  statusCode === 'local-agent-completed') &&
                 !rendererRecoveryRequired &&
                 planUnservedClausesRef.current === null
               }
@@ -8839,7 +8835,7 @@ export function AgentRunWorkspace({
           </AgentRunLedgerRegion>
         </div>
       ) : null}
-      <div className={presentation === "workspace" ? "border-t border-border p-4" : "contents"}>
+      <div className={presentation === 'workspace' ? 'border-t border-border p-4' : 'contents'}>
         {agentRunSettings}
       </div>
       <AgentRunLedgerRegion>
@@ -8849,11 +8845,11 @@ export function AgentRunWorkspace({
             // Drafting only: no run starts, no consent is granted, and a
             // live run's locked goal is never replaced from history.
             if (goalLocked) {
-              setCheckpointStatus(CHECKPOINT_STATUS_COPY["goal-locked-by-live-run"]);
+              setCheckpointStatus(CHECKPOINT_STATUS_COPY['goal-locked-by-live-run']);
               return;
             }
             updateGoal(goalText);
-            focus.afterFrame({ preventScroll: true, target: "goalInput" });
+            focus.afterFrame({ preventScroll: true, target: 'goalInput' });
           }}
           store={historyStore ?? defaultAgentRunHistoryStore()}
         />
@@ -8893,9 +8889,9 @@ export function AgentRunWorkspace({
         }
         continuation={
           availableContinuationSeed
-            ? availableContinuationSeed.outcomeCode === "budget-exhausted"
-              ? "budget-exhausted"
-              : "input-needed"
+            ? availableContinuationSeed.outcomeCode === 'budget-exhausted'
+              ? 'budget-exhausted'
+              : 'input-needed'
             : null
         }
         milestoneReviewPending={deferredResults.length > 0 && !controllerRef.current}

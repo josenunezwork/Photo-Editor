@@ -1,21 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
 
 import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
-} from "./AgentRunHistoryPanel";
+} from './AgentRunHistoryPanel';
 
 const download = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/export/encode", () => ({ downloadBlob: download }));
+vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));
 
 const copyText = vi.hoisted(() => vi.fn(async (_text: string) => undefined));
-vi.mock("@/lib/clipboardText", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/clipboardText")>();
+vi.mock('@/lib/clipboardText', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/clipboardText')>();
   return { ...actual, copyTextToClipboard: copyText };
 });
 
@@ -23,11 +23,11 @@ const NOW = 1_750_000_000_000;
 
 function makeReceipt(
   overrides: Partial<Record<string, unknown>> = {},
-): AgentRunHistoryEntryV1["receipt"] {
+): AgentRunHistoryEntryV1['receipt'] {
   return {
-    version: "agent-run-receipt-v1",
-    model: "gemini-3.6-flash",
-    profile: "agent-run-profile-v1",
+    version: 'agent-run-receipt-v1',
+    model: 'gemini-3.6-flash',
+    profile: 'agent-run-profile-v1',
     budget: { maxTurns: 12, maxMutations: 4, maxVisualObservations: 3 },
     counts: {
       turns: 4,
@@ -35,43 +35,43 @@ function makeReceipt(
       mutationAuthorityConsumed: 2,
       visualObservations: 1,
     },
-    terminal: { stage: "finished", status: "agent-completed" },
+    terminal: { stage: 'finished', status: 'agent-completed' },
     journal: [
       {
         turn: 1,
-        kind: "execution",
-        tool: "gimpshop.set_layer_properties",
-        outcome: "ok",
-        sideEffect: "mutation",
+        kind: 'execution',
+        tool: 'gimpshop.set_layer_properties',
+        outcome: 'ok',
+        sideEffect: 'mutation',
         revisionBefore: 3,
         revisionAfter: 4,
-        summaryCode: "executed",
+        summaryCode: 'executed',
         errorCode: null,
       },
     ],
     inspections: [
       {
         documentRevision: 4,
-        scope: "image",
+        scope: 'image',
         sampleCount: 4096,
         metrics: { meanLuma: 128 },
       },
     ],
     ...overrides,
-  } as unknown as AgentRunHistoryEntryV1["receipt"];
+  } as unknown as AgentRunHistoryEntryV1['receipt'];
 }
 
 function makeEntry(
   overrides: Partial<AgentRunHistoryEntryV1> &
-    Pick<AgentRunHistoryEntryV1, "id" | "endedAt">,
+    Pick<AgentRunHistoryEntryV1, 'id' | 'endedAt'>,
 ): AgentRunHistoryEntryV1 {
   return {
     schemaVersion: 1,
-    terminalStatus: "agent-completed",
+    terminalStatus: 'agent-completed',
     receipt: makeReceipt(),
-    goalText: "Brighten the sky",
+    goalText: 'Brighten the sky',
     telemetry: {
-      version: "agent-run-telemetry-summary-v1",
+      version: 'agent-run-telemetry-summary-v1',
       elapsedMs: 65_000,
       provider: {
         requestCount: 3,
@@ -84,7 +84,7 @@ function makeEntry(
       mutationAuthority: { used: 2, cap: 4 },
       provenMutations: 2,
       visualObservations: { used: 1, cap: 3 },
-    } as AgentRunHistoryEntryV1["telemetry"],
+    } as AgentRunHistoryEntryV1['telemetry'],
     ...overrides,
   };
 }
@@ -101,7 +101,7 @@ function fakeStore(
 ): FakeStore {
   const state = [...initial];
   const listMock = vi.fn(async () => ({
-    status: "listed" as const,
+    status: 'listed' as const,
     entries: Object.freeze(
       [...state].sort(
         (left, right) =>
@@ -112,14 +112,14 @@ function fakeStore(
   }));
   const deleteMock = vi.fn(async (id: string) => {
     const index = state.findIndex((entry) => entry.id === id);
-    if (index < 0) return { status: "missing" as const };
+    if (index < 0) return { status: 'missing' as const };
     state.splice(index, 1);
-    return { status: "deleted" as const };
+    return { status: 'deleted' as const };
   });
   const clearMock = vi.fn(async () => {
     const deleted = state.length;
     state.length = 0;
-    return { status: "cleared" as const, deleted };
+    return { status: 'cleared' as const, deleted };
   });
   return {
     list: listMock,
@@ -142,152 +142,152 @@ afterEach(() => {
  * separator — the exact text the `<dd>` for that `<dt>` renders.
  */
 function runMeasure(label: string): string {
-  const grid = screen.getByTestId("stored-run-measures");
-  const term = [...grid.querySelectorAll("dt")].find(
+  const grid = screen.getByTestId('stored-run-measures');
+  const term = [...grid.querySelectorAll('dt')].find(
     (node) => node.textContent === label,
   );
   if (!term) throw new Error(`No stored-run measure labelled ${label}`);
   const value = term.nextElementSibling;
   if (!value) throw new Error(`Measure ${label} has no value`);
-  return value.textContent ?? "";
+  return value.textContent ?? '';
 }
 
-describe("AgentRunHistoryPanel", () => {
-  it("lists stored runs newest-first with timeline-consistent tone, relative time, proven edits, and a bounded goal prefix", async () => {
-    const longGoal = "g".repeat(120);
+describe('AgentRunHistoryPanel', () => {
+  it('lists stored runs newest-first with timeline-consistent tone, relative time, proven edits, and a bounded goal prefix', async () => {
+    const longGoal = 'g'.repeat(120);
     const store = fakeStore([
       makeEntry({
-        id: "run-old",
+        id: 'run-old',
         endedAt: NOW - 3 * 3_600_000,
-        terminalStatus: "run-stopped",
+        terminalStatus: 'run-stopped',
         goalText: longGoal,
         telemetry: {
-          ...makeEntry({ id: "x", endedAt: 0 }).telemetry,
+          ...makeEntry({ id: 'x', endedAt: 0 }).telemetry,
           provenMutations: 1,
-        } as AgentRunHistoryEntryV1["telemetry"],
+        } as AgentRunHistoryEntryV1['telemetry'],
       }),
-      makeEntry({ id: "run-new", endedAt: NOW - 5 * 60_000 }),
+      makeEntry({ id: 'run-new', endedAt: NOW - 5 * 60_000 }),
     ]);
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
 
-    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
-    const rows = within(list).getAllByRole("listitem");
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(2);
 
     // Newest first with the completed tone and relative end time.
-    expect(rows[0]!.textContent).toContain("Completed");
-    expect(rows[0]!.textContent).toContain("5 minutes ago");
-    expect(rows[0]!.textContent).toContain("2 proven edits");
-    expect(rows[0]!.textContent).toContain("Brighten the sky");
+    expect(rows[0]!.textContent).toContain('Completed');
+    expect(rows[0]!.textContent).toContain('5 minutes ago');
+    expect(rows[0]!.textContent).toContain('2 proven edits');
+    expect(rows[0]!.textContent).toContain('Brighten the sky');
 
     // Stopped runs use the timeline's yellow "Stopped Safely" tone.
-    expect(rows[1]!.textContent).toContain("Stopped Safely");
-    expect(rows[1]!.textContent).toContain("3 hours ago");
-    expect(rows[1]!.textContent).toContain("1 proven edit");
-    const stoppedButton = within(rows[1]!).getByRole("button");
-    expect(stoppedButton.getAttribute("data-run-tone")).toBe("stopped");
+    expect(rows[1]!.textContent).toContain('Stopped Safely');
+    expect(rows[1]!.textContent).toContain('3 hours ago');
+    expect(rows[1]!.textContent).toContain('1 proven edit');
+    const stoppedButton = within(rows[1]!).getByRole('button');
+    expect(stoppedButton.getAttribute('data-run-tone')).toBe('stopped');
 
     // Goal prefix is bounded to 80 chars including the ellipsis.
-    expect(rows[1]!.textContent).toContain(`${"g".repeat(79)}…`);
-    expect(rows[1]!.textContent).not.toContain("g".repeat(80));
+    expect(rows[1]!.textContent).toContain(`${'g'.repeat(79)}…`);
+    expect(rows[1]!.textContent).not.toContain('g'.repeat(80));
 
     // No cost or price figures anywhere.
     expect(screen.queryByText(/\$|price|cost/i)).toBeNull();
   });
 
-  it("uses the danger tone for terminal statuses that need attention", async () => {
+  it('uses the danger tone for terminal statuses that need attention', async () => {
     const store = fakeStore([
       makeEntry({
-        id: "run-bad",
+        id: 'run-bad',
         endedAt: NOW - 60_000,
-        terminalStatus: "commit-state-uncertain",
+        terminalStatus: 'commit-state-uncertain',
       }),
     ]);
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
-    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
-    const button = within(list).getByRole("button");
-    expect(button.textContent).toContain("Needs Attention");
-    expect(button.getAttribute("data-run-tone")).toBe("attention");
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    const button = within(list).getByRole('button');
+    expect(button.textContent).toContain('Needs Attention');
+    expect(button.getAttribute('data-run-tone')).toBe('attention');
   });
 
-  it("opens a keyboard-focused detail view that renders the stored receipt and supports copy and download", async () => {
-    const store = fakeStore([makeEntry({ id: "run-new", endedAt: NOW - 60_000 })]);
+  it('opens a keyboard-focused detail view that renders the stored receipt and supports copy and download', async () => {
+    const store = fakeStore([makeEntry({ id: 'run-new', endedAt: NOW - 60_000 })]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
 
     await user.click(
       within(
-        await screen.findByRole("list", { name: "Stored Agent Runs" }),
-      ).getByRole("button"),
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
     );
 
-    const back = screen.getByRole("button", { name: "Back to Stored Runs" });
+    const back = screen.getByRole('button', { name: 'Back to Stored Runs' });
     await waitFor(() => expect(document.activeElement).toBe(back));
 
     // Receipt detail: every measure is a labelled fact rather than a run-on
     // line, and each still carries its cap.
-    expect(runMeasure("Turns")).toBe("4of 12 allowed");
-    expect(runMeasure("Proven edits")).toBe("2with revision evidence");
-    expect(runMeasure("Mutation authority")).toBe("2of 4 allowed");
-    expect(runMeasure("Visual observations")).toBe("1of 3 allowed");
-    expect(runMeasure("Elapsed")).toBe("1m 05s");
-    expect(runMeasure("Provider requests")).toBe("3last 800 ms · max 1s");
+    expect(runMeasure('Turns')).toBe('4of 12 allowed');
+    expect(runMeasure('Proven edits')).toBe('2with revision evidence');
+    expect(runMeasure('Mutation authority')).toBe('2of 4 allowed');
+    expect(runMeasure('Visual observations')).toBe('1of 3 allowed');
+    expect(runMeasure('Elapsed')).toBe('1m 05s');
+    expect(runMeasure('Provider requests')).toBe('3last 800 ms · max 1s');
 
     // The long evidence lists moved behind counted disclosures. Nothing was
     // dropped: opening them shows the same journal and inspection rows.
     expect(
-      screen.getByTestId("stored-run-journal-disclosure").textContent,
-    ).toContain("1 step");
-    await user.click(screen.getByText("Step journal"));
-    const journal = screen.getByRole("list", { name: "Stored run journal" });
+      screen.getByTestId('stored-run-journal-disclosure').textContent,
+    ).toContain('1 step');
+    await user.click(screen.getByText('Step journal'));
+    const journal = screen.getByRole('list', { name: 'Stored run journal' });
     expect(journal.textContent).toContain(
-      "Turn 1 · execution · gimpshop.set_layer_properties",
+      'Turn 1 · execution · gimpshop.set_layer_properties',
     );
-    expect(journal.textContent).toContain("revision 3 → 4 · executed");
+    expect(journal.textContent).toContain('revision 3 → 4 · executed');
     expect(
-      screen.getByTestId("stored-run-inspections-disclosure").textContent,
-    ).toContain("1 reading");
-    await user.click(screen.getByText("Numeric inspections"));
+      screen.getByTestId('stored-run-inspections-disclosure').textContent,
+    ).toContain('1 reading');
+    await user.click(screen.getByText('Numeric inspections'));
     expect(
-      screen.getByRole("list", { name: "Stored run numeric inspections" })
+      screen.getByRole('list', { name: 'Stored run numeric inspections' })
         .textContent,
-    ).toContain("Revision 4: image, 4096 samples");
-    expect(screen.getByText("Brighten the sky")).toBeTruthy();
+    ).toContain('Revision 4: image, 4096 samples');
+    expect(screen.getByText('Brighten the sky')).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "Copy Run Receipt" }));
+    await user.click(screen.getByRole('button', { name: 'Copy Run Receipt' }));
     await waitFor(() =>
-      expect(screen.getByRole("status").textContent).toMatch(
+      expect(screen.getByRole('status').textContent).toMatch(
         /Run receipt copied locally/,
       ),
     );
     expect(copyText).toHaveBeenCalledTimes(1);
     const copied = copyText.mock.calls[0]?.[0] as string;
     expect(copied).toContain('"version":"agent-run-receipt-v1"');
-    expect(copied).not.toContain("Brighten the sky");
+    expect(copied).not.toContain('Brighten the sky');
 
     await user.click(
-      screen.getByRole("button", { name: "Download Run Receipt" }),
+      screen.getByRole('button', { name: 'Download Run Receipt' }),
     );
     expect(download).toHaveBeenCalledTimes(1);
     expect(download.mock.calls[0]?.[1]).toBe(
-      "gimpshop-agent-run-receipt-run-new.json",
+      'gimpshop-agent-run-receipt-run-new.json',
     );
 
     // Back returns focus to the list heading.
     await user.click(back);
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("heading", { name: "Agent Run History" }),
+        screen.getByRole('heading', { name: 'Agent Run History' }),
       ),
     );
   });
 
-  it("returns only the stored goal text through the Use as New Goal callback", async () => {
+  it('returns only the stored goal text through the Use as New Goal callback', async () => {
     const store = fakeStore([
       makeEntry({
-        id: "run-new",
+        id: 'run-new',
         endedAt: NOW - 60_000,
-        goalText: "Add gentle warmth to the portrait",
+        goalText: 'Add gentle warmth to the portrait',
       }),
     ]);
     const onUseAsGoal = vi.fn();
@@ -302,101 +302,101 @@ describe("AgentRunHistoryPanel", () => {
 
     await user.click(
       within(
-        await screen.findByRole("list", { name: "Stored Agent Runs" }),
-      ).getByRole("button"),
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
     );
-    await user.click(screen.getByRole("button", { name: "Use as New Goal" }));
+    await user.click(screen.getByRole('button', { name: 'Use as New Goal' }));
 
     expect(onUseAsGoal).toHaveBeenCalledExactlyOnceWith(
-      "Add gentle warmth to the portrait",
+      'Add gentle warmth to the portrait',
     );
     expect(store.deleteMock).not.toHaveBeenCalled();
     expect(store.clearMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("status").textContent).toMatch(
+    expect(screen.getByRole('status').textContent).toMatch(
       /No run started and no consent was granted/,
     );
   });
 
-  it("hides the Use as New Goal action when no callback is provided", async () => {
-    const store = fakeStore([makeEntry({ id: "run-new", endedAt: NOW - 60_000 })]);
+  it('hides the Use as New Goal action when no callback is provided', async () => {
+    const store = fakeStore([makeEntry({ id: 'run-new', endedAt: NOW - 60_000 })]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await user.click(
       within(
-        await screen.findByRole("list", { name: "Stored Agent Runs" }),
-      ).getByRole("button"),
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
     );
-    expect(screen.queryByRole("button", { name: "Use as New Goal" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use as New Goal' })).toBeNull();
   });
 
-  it("deletes one stored run only after an explicit confirmation", async () => {
+  it('deletes one stored run only after an explicit confirmation', async () => {
     const store = fakeStore([
-      makeEntry({ id: "run-new", endedAt: NOW - 60_000 }),
-      makeEntry({ id: "run-old", endedAt: NOW - 3_600_000 }),
+      makeEntry({ id: 'run-new', endedAt: NOW - 60_000 }),
+      makeEntry({ id: 'run-old', endedAt: NOW - 3_600_000 }),
     ]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
 
-    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
-    await user.click(within(list).getAllByRole("button")[0]!);
-    await user.click(screen.getByRole("button", { name: "Delete Stored Run" }));
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    await user.click(within(list).getAllByRole('button')[0]!);
+    await user.click(screen.getByRole('button', { name: 'Delete Stored Run' }));
 
-    const dialog = screen.getByRole("alertdialog", {
-      name: "Delete Stored Run?",
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Delete Stored Run?',
     });
-    expect(dialog.textContent).toContain("goal text are removed permanently");
+    expect(dialog.textContent).toContain('goal text are removed permanently');
 
     // Cancelling deletes nothing.
-    await user.click(screen.getByRole("button", { name: "Keep Stored Run" }));
+    await user.click(screen.getByRole('button', { name: 'Keep Stored Run' }));
     expect(store.deleteMock).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Delete Stored Run" }));
-    await user.click(screen.getByRole("button", { name: "Delete Run" }));
+    await user.click(screen.getByRole('button', { name: 'Delete Stored Run' }));
+    await user.click(screen.getByRole('button', { name: 'Delete Run' }));
 
     await waitFor(() =>
-      expect(store.deleteMock).toHaveBeenCalledExactlyOnceWith("run-new"),
+      expect(store.deleteMock).toHaveBeenCalledExactlyOnceWith('run-new'),
     );
-    const refreshed = await screen.findByRole("list", {
-      name: "Stored Agent Runs",
+    const refreshed = await screen.findByRole('list', {
+      name: 'Stored Agent Runs',
     });
-    expect(within(refreshed).getAllByRole("listitem")).toHaveLength(1);
-    expect(screen.getByRole("status").textContent).toMatch(
+    expect(within(refreshed).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toMatch(
       /Deleted the stored run, including its goal text/,
     );
   });
 
-  it("clears all stored runs only after an explicit confirmation", async () => {
+  it('clears all stored runs only after an explicit confirmation', async () => {
     const store = fakeStore([
-      makeEntry({ id: "run-new", endedAt: NOW - 60_000 }),
-      makeEntry({ id: "run-old", endedAt: NOW - 3_600_000 }),
+      makeEntry({ id: 'run-new', endedAt: NOW - 60_000 }),
+      makeEntry({ id: 'run-old', endedAt: NOW - 3_600_000 }),
     ]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
 
-    await screen.findByRole("list", { name: "Stored Agent Runs" });
+    await screen.findByRole('list', { name: 'Stored Agent Runs' });
     await user.click(
-      screen.getByRole("button", { name: "Clear All Stored Runs" }),
+      screen.getByRole('button', { name: 'Clear All Stored Runs' }),
     );
     expect(store.clearMock).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Delete All Runs" }));
+    await user.click(screen.getByRole('button', { name: 'Delete All Runs' }));
 
     await waitFor(() => expect(store.clearMock).toHaveBeenCalledTimes(1));
     await screen.findByText(/No stored runs yet/);
-    expect(screen.getByRole("status").textContent).toMatch(
+    expect(screen.getByRole('status').textContent).toMatch(
       /Deleted all stored runs/,
     );
   });
 
-  it("shows a calm History unavailable state instead of an error and can retry", async () => {
-    const entries = [makeEntry({ id: "run-new", endedAt: NOW - 60_000 })];
+  it('shows a calm History unavailable state instead of an error and can retry', async () => {
+    const entries = [makeEntry({ id: 'run-new', endedAt: NOW - 60_000 })];
     const listMock = vi
       .fn()
       .mockResolvedValueOnce({
-        status: "unavailable" as const,
-        reason: "IndexedDB is unavailable",
+        status: 'unavailable' as const,
+        reason: 'IndexedDB is unavailable',
       })
       .mockResolvedValue({
-        status: "listed" as const,
+        status: 'listed' as const,
         entries,
         corruptCount: 0,
       });
@@ -409,16 +409,16 @@ describe("AgentRunHistoryPanel", () => {
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
 
     await screen.findByText(/History unavailable/);
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Retry" }));
-    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
   });
 
-  it("counts undecodable rows without rendering them", async () => {
+  it('counts undecodable rows without rendering them', async () => {
     const store = fakeStore(
-      [makeEntry({ id: "run-new", endedAt: NOW - 60_000 })],
+      [makeEntry({ id: 'run-new', endedAt: NOW - 60_000 })],
       { corruptCount: 2 },
     );
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
@@ -432,10 +432,10 @@ describe("AgentRunHistoryPanel", () => {
  * record. History is where that guarantee is easiest to lose, because a
  * refunded run's counts are numerically identical to a first-try success.
  */
-describe("AgentRunHistoryPanel repair accounting (ADR 0026)", () => {
+describe('AgentRunHistoryPanel repair accounting (ADR 0026)', () => {
   function repairedEntry(): AgentRunHistoryEntryV1 {
     return makeEntry({
-      id: "run-repaired",
+      id: 'run-repaired',
       endedAt: NOW - 60_000,
       receipt: makeReceipt({
         counts: {
@@ -449,24 +449,24 @@ describe("AgentRunHistoryPanel repair accounting (ADR 0026)", () => {
         journal: [
           {
             turn: 1,
-            kind: "execution",
-            tool: "gimpshop.add_adjustment",
-            outcome: "ok",
-            sideEffect: "mutation",
+            kind: 'execution',
+            tool: 'gimpshop.add_adjustment',
+            outcome: 'ok',
+            sideEffect: 'mutation',
             revisionBefore: 3,
             revisionAfter: 4,
-            summaryCode: "executed",
+            summaryCode: 'executed',
             errorCode: null,
           },
           {
             turn: 1,
-            kind: "execution",
-            tool: "gimpshop.revert_last_agent_change",
-            outcome: "ok",
-            sideEffect: "mutation",
+            kind: 'execution',
+            tool: 'gimpshop.revert_last_agent_change',
+            outcome: 'ok',
+            sideEffect: 'mutation',
             revisionBefore: 4,
             revisionAfter: 3,
-            summaryCode: "repair-attempt-reverted",
+            summaryCode: 'repair-attempt-reverted',
             errorCode: null,
           },
         ],
@@ -474,50 +474,50 @@ describe("AgentRunHistoryPanel repair accounting (ADR 0026)", () => {
     });
   }
 
-  it("marks a repaired run in the list so it never scans as a first-try success", async () => {
+  it('marks a repaired run in the list so it never scans as a first-try success', async () => {
     const store = fakeStore([repairedEntry()]);
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
-    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
-    expect(within(list).getByRole("button").textContent).toContain(
-      "Repaired · 2 reverted attempts",
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    expect(within(list).getByRole('button').textContent).toContain(
+      'Repaired · 2 reverted attempts',
     );
   });
 
   it("leaves an unrepaired run's row free of any repair marker", async () => {
-    const store = fakeStore([makeEntry({ id: "run-clean", endedAt: NOW })]);
+    const store = fakeStore([makeEntry({ id: 'run-clean', endedAt: NOW })]);
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
-    await screen.findByRole("list", { name: "Stored Agent Runs" });
-    expect(document.querySelector("[data-agent-run-repaired]")).toBeNull();
+    await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    expect(document.querySelector('[data-agent-run-repaired]')).toBeNull();
   });
 
-  it("states the reverted attempts in the detail view and keeps each one in the journal", async () => {
+  it('states the reverted attempts in the detail view and keeps each one in the journal', async () => {
     const store = fakeStore([repairedEntry()]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await user.click(
       within(
-        await screen.findByRole("list", { name: "Stored Agent Runs" }),
-      ).getByRole("button"),
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
     );
 
     expect(
-      document.querySelector("[data-agent-run-repaired]")?.textContent,
+      document.querySelector('[data-agent-run-repaired]')?.textContent,
     ).toContain(
-      "Repair: 2 reverted attempts, 2 edit allowances returned. Each was proven undone and left nothing to review.",
+      'Repair: 2 reverted attempts, 2 edit allowances returned. Each was proven undone and left nothing to review.',
     );
 
     // The refund is visible in the authority count, and the record it was
     // refunded against is still there in full.
-    expect(runMeasure("Mutation authority")).toBe("1of 4 allowed");
-    await user.click(screen.getByText("Step journal"));
+    expect(runMeasure('Mutation authority')).toBe('1of 4 allowed');
+    await user.click(screen.getByText('Step journal'));
     const rows = within(
-      screen.getByRole("list", { name: "Stored run journal" }),
-    ).getAllByRole("listitem");
+      screen.getByRole('list', { name: 'Stored run journal' }),
+    ).getAllByRole('listitem');
     expect(rows).toHaveLength(2);
-    expect(rows[1]!.textContent).toContain("repair-attempt-reverted");
-    expect(rows[1]!.textContent).toContain("revision 4 → 3");
-    expect(rows[1]!.getAttribute("data-journal-summary")).toBe(
-      "repair-attempt-reverted",
+    expect(rows[1]!.textContent).toContain('repair-attempt-reverted');
+    expect(rows[1]!.textContent).toContain('revision 4 → 3');
+    expect(rows[1]!.getAttribute('data-journal-summary')).toBe(
+      'repair-attempt-reverted',
     );
   });
 });
@@ -527,25 +527,25 @@ describe("AgentRunHistoryPanel repair accounting (ADR 0026)", () => {
  * receipt but had no reader in history: a run could report that it FINISHED
  * without ever reporting whether it ACHIEVED what it said it would.
  */
-describe("AgentRunHistoryPanel stored outcome verdict", () => {
+describe('AgentRunHistoryPanel stored outcome verdict', () => {
   function outcomeEntry(
-    verdict: "pass" | "fail" | "unverifiable",
+    verdict: 'pass' | 'fail' | 'unverifiable',
     assertions: readonly unknown[],
   ): AgentRunHistoryEntryV1 {
     return makeEntry({
       id: `run-${verdict}`,
       endedAt: NOW - 60_000,
       outcome: {
-        version: "agent-outcome-record-v1",
+        version: 'agent-outcome-record-v1',
         verdict,
         assertions,
-      } as unknown as AgentRunHistoryEntryV1["outcome"],
+      } as unknown as AgentRunHistoryEntryV1['outcome'],
     });
   }
 
   const missedAssertion = {
-    metric: "luminance-p50",
-    comparator: "increase",
+    metric: 'luminance-p50',
+    comparator: 'increase',
     rangeBp: [100, 500],
     beforeBp: 3_200,
     afterBp: 3_250,
@@ -554,33 +554,33 @@ describe("AgentRunHistoryPanel stored outcome verdict", () => {
     unverifiable: false,
   };
 
-  it("shows the verdict on the row without opening the run", async () => {
-    const store = fakeStore([outcomeEntry("fail", [missedAssertion])]);
+  it('shows the verdict on the row without opening the run', async () => {
+    const store = fakeStore([outcomeEntry('fail', [missedAssertion])]);
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
-    const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
-    expect(within(list).getByRole("button").textContent).toContain(
-      "Did not match expectation",
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    expect(within(list).getByRole('button').textContent).toContain(
+      'Did not match expectation',
     );
   });
 
-  it("renders every assertion with its range, readings, delta, and result", async () => {
-    const store = fakeStore([outcomeEntry("fail", [missedAssertion])]);
+  it('renders every assertion with its range, readings, delta, and result', async () => {
+    const store = fakeStore([outcomeEntry('fail', [missedAssertion])]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await user.click(
       within(
-        await screen.findByRole("list", { name: "Stored Agent Runs" }),
-      ).getByRole("button"),
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
     );
 
-    const card = screen.getByRole("region", { name: "Stored outcome check" });
-    expect(card.getAttribute("data-agent-outcome-verdict")).toBe("fail");
-    expect(card.textContent).toContain("Did not match expectation");
-    expect(card.textContent).toContain("0 met · 1 missed · 0 not measured");
+    const card = screen.getByRole('region', { name: 'Stored outcome check' });
+    expect(card.getAttribute('data-agent-outcome-verdict')).toBe('fail');
+    expect(card.textContent).toContain('Did not match expectation');
+    expect(card.textContent).toContain('0 met · 1 missed · 0 not measured');
     const row = within(
-      within(card).getByRole("list", { name: "Stored outcome assertions" }),
-    ).getByRole("listitem");
-    expect(row.getAttribute("data-outcome-assertion")).toBe("missed");
+      within(card).getByRole('list', { name: 'Stored outcome assertions' }),
+    ).getByRole('listitem');
+    expect(row.getAttribute('data-outcome-assertion')).toBe('missed');
     // J1 deliberate presentation change: the expectation line speaks percent
     // in the photographer's vocabulary. The observed bp trail beneath it is
     // the audit record and deliberately stays basis points.
@@ -588,20 +588,20 @@ describe("AgentRunHistoryPanel stored outcome verdict", () => {
     // — the prediction is the agent's; the "Met/Missed" beside it is measured
     // on this device.
     expect(row.textContent).toContain(
-      "Agent predicts median brightness +1% to +5%",
+      'Agent predicts median brightness +1% to +5%',
     );
-    expect(row.textContent).toContain("3200 bp → 3250 bp · +50 bp");
+    expect(row.textContent).toContain('3200 bp → 3250 bp · +50 bp');
     expect(card.textContent).toContain(
-      "This check is advisory. It never kept or reverted an edit by itself.",
+      'This check is advisory. It never kept or reverted an edit by itself.',
     );
   });
 
-  it("says a checkpoint-diff assertion was measured rather than inventing a before reading", async () => {
+  it('says a checkpoint-diff assertion was measured rather than inventing a before reading', async () => {
     const store = fakeStore([
-      outcomeEntry("pass", [
+      outcomeEntry('pass', [
         {
-          metric: "diff-changed-pixel-coverage",
-          comparator: "within",
+          metric: 'diff-changed-pixel-coverage',
+          comparator: 'within',
           rangeBp: [0, 4_000],
           beforeBp: null,
           afterBp: 1_500,
@@ -615,27 +615,27 @@ describe("AgentRunHistoryPanel stored outcome verdict", () => {
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await user.click(
       within(
-        await screen.findByRole("list", { name: "Stored Agent Runs" }),
-      ).getByRole("button"),
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
     );
     const row = within(
-      screen.getByRole("list", { name: "Stored outcome assertions" }),
-    ).getByRole("listitem");
-    expect(row.textContent).toContain("measured 1500 bp · not measured");
-    expect(row.getAttribute("data-outcome-assertion")).toBe("met");
+      screen.getByRole('list', { name: 'Stored outcome assertions' }),
+    ).getByRole('listitem');
+    expect(row.textContent).toContain('measured 1500 bp · not measured');
+    expect(row.getAttribute('data-outcome-assertion')).toBe('met');
   });
 
-  it("renders no outcome card at all for a run stored without one", async () => {
-    const store = fakeStore([makeEntry({ id: "run-old", endedAt: NOW })]);
+  it('renders no outcome card at all for a run stored without one', async () => {
+    const store = fakeStore([makeEntry({ id: 'run-old', endedAt: NOW })]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await user.click(
       within(
-        await screen.findByRole("list", { name: "Stored Agent Runs" }),
-      ).getByRole("button"),
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
     );
     expect(
-      screen.queryByRole("region", { name: "Stored outcome check" }),
+      screen.queryByRole('region', { name: 'Stored outcome check' }),
     ).toBeNull();
   });
 });

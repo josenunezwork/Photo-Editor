@@ -1,22 +1,22 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from 'vitest';
 
-import type { AutomationRecipe } from "@/lib/automation/recipe/recipes";
-import type { LibraryDocumentRef, LibraryProject } from "@/lib/library/types";
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   aiTreatmentPlanLookPresetSnapshots,
   buildAiTreatmentPlanFingerprint,
   createAiTreatmentPlanArtifact,
   parseAiTreatmentPlanArtifact,
   serializeAiTreatmentPlanArtifact,
-} from "@/lib/automation/project/aiTreatmentPlan";
-import { buildProjectBatchSubmission } from "@/lib/automation/project/jobs/projectBatchPlan";
-import { captureLookPresetSnapshotV1 } from "@/lib/automation/project/lookPresetSnapshots";
-import { OP_PRESETS } from "@/engine/ops/presets";
+} from '@/lib/automation/project/aiTreatmentPlan';
+import { buildProjectBatchSubmission } from '@/lib/automation/project/jobs/projectBatchPlan';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { OP_PRESETS } from '@/engine/ops/presets';
 import {
   PROJECT_BATCH_ACTION_POLICY_ERROR,
   PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS,
-} from "@/lib/automation/project/projectBatchActionPolicy";
-import { createProjectMissionScopeV1 } from "@/lib/automation/project/projectMissionScope";
+} from '@/lib/automation/project/projectBatchActionPolicy';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 
 import {
   countProjectAutomationSources,
@@ -35,37 +35,37 @@ import {
   summarizeProjectAutomationSources,
   validateProjectAutomationPlan,
   validateAiTreatmentPlanForProject,
-} from "./projectAutomationModel";
+} from './projectAutomationModel';
 
 const recipe: AutomationRecipe = {
-  description: "Prepare campaign exports.",
-  id: "campaign",
-  loop: "social-variants",
-  name: "Campaign",
+  description: 'Prepare campaign exports.',
+  id: 'campaign',
+  loop: 'social-variants',
+  name: 'Campaign',
   parameters: [
     {
-      defaultValue: "Launch",
-      id: "headline",
-      label: "Headline",
+      defaultValue: 'Launch',
+      id: 'headline',
+      label: 'Headline',
       required: true,
     },
-    { id: "accent", label: "Accent", required: true },
+    { id: 'accent', label: 'Accent', required: true },
   ],
   steps: [
-    { type: "add-text-layer", text: { content: "{{headline}}" } },
-    { type: "export", export: { fileSuffix: "social", format: "png" } },
-    { type: "operator-note", note: "Review before publishing." },
+    { type: 'add-text-layer', text: { content: '{{headline}}' } },
+    { type: 'export', export: { fileSuffix: 'social', format: 'png' } },
+    { type: 'operator-note', note: 'Review before publishing.' },
   ],
-  tags: ["campaign"],
+  tags: ['campaign'],
 };
 
 function ref(
   id: string,
-  source: LibraryDocumentRef["source"],
+  source: LibraryDocumentRef['source'],
 ): LibraryDocumentRef {
   return {
     id,
-    title: id + ".png",
+    title: id + '.png',
     width: 100,
     height: 100,
     layerCount: 1,
@@ -77,8 +77,8 @@ function ref(
 
 function project(documents: LibraryDocumentRef[]): LibraryProject {
   return {
-    id: "project-1",
-    name: "Launch",
+    id: 'project-1',
+    name: 'Launch',
     createdAt: 1,
     updatedAt: 42,
     documents,
@@ -88,42 +88,42 @@ function project(documents: LibraryDocumentRef[]): LibraryProject {
 function missionRef(label: string, rating: number): LibraryDocumentRef {
   return {
     ...ref(`library-doc-ref-${label}-test`, {
-      kind: "snapshot",
+      kind: 'snapshot',
       tileDocumentId: `tile-${label}`,
     }),
     id: `library-doc-ref-${label}-test`,
     rating,
-    thumbnail: "data:image/png;base64,AA==",
+    thumbnail: 'data:image/png;base64,AA==',
   };
 }
 
 function legacyTreatmentArtifact(
   sourceProject: LibraryProject,
-  steps: AutomationRecipe["steps"],
+  steps: AutomationRecipe['steps'],
   selectedProjectRefIds: string[],
 ) {
   const unsigned = {
-    artifactKind: "gimpshop-ai-treatment-plan" as const,
-    createdAt: "2026-07-27T12:00:00.000Z",
-    goal: "Add a title.",
-    modelLabel: "Gemini",
-    providerLabel: "Gemini",
+    artifactKind: 'gimpshop-ai-treatment-plan' as const,
+    createdAt: '2026-07-27T12:00:00.000Z',
+    goal: 'Add a title.',
+    modelLabel: 'Gemini',
+    providerLabel: 'Gemini',
     projectId: sourceProject.id,
     projectUpdatedAt: sourceProject.updatedAt,
     recipeSnapshot: {
-      id: "legacy-treatment",
-      name: "Legacy Treatment",
-      description: "Safe treatment.",
-      loop: "product-cleanup" as const,
-      tags: ["ai-treatment"],
+      id: 'legacy-treatment',
+      name: 'Legacy Treatment',
+      description: 'Safe treatment.',
+      loop: 'product-cleanup' as const,
+      tags: ['ai-treatment'],
       steps,
     },
     selectedProjectRefIds,
     toolCallSummaries: [
       {
-        command: "run-recipe-json" as const,
+        command: 'run-recipe-json' as const,
         stepCount: steps.length,
-        tool: "recipe",
+        tool: 'recipe',
       },
     ],
     version: 2 as const,
@@ -134,22 +134,22 @@ function legacyTreatmentArtifact(
       planFingerprint: buildAiTreatmentPlanFingerprint(unsigned),
     }),
   );
-  if (!parsed.artifact) throw new Error(parsed.errors.join(" "));
+  if (!parsed.artifact) throw new Error(parsed.errors.join(' '));
   return parsed.artifact;
 }
 
-describe("project automation model", () => {
-  it("classifies fidelity without materializing any source", () => {
+describe('project automation model', () => {
+  it('classifies fidelity without materializing any source', () => {
     const sources = summarizeProjectAutomationSources([
-      ref("original", { kind: "handle", handle: {} as FileSystemFileHandle }),
-      ref("saved", { kind: "snapshot", tileDocumentId: "tile-1" }),
-      ref("remote", { kind: "placeholder", reason: "remote-pending" }),
+      ref('original', { kind: 'handle', handle: {} as FileSystemFileHandle }),
+      ref('saved', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
+      ref('remote', { kind: 'placeholder', reason: 'remote-pending' }),
     ]);
 
     expect(sources.map((source) => source.status)).toEqual([
-      "verification-needed",
-      "ready",
-      "skipped",
+      'verification-needed',
+      'ready',
+      'skipped',
     ]);
     expect(countProjectAutomationSources(sources)).toEqual({
       handle: 1,
@@ -161,25 +161,25 @@ describe("project automation model", () => {
     });
   });
 
-  it("uses declared defaults and validates required variables plus the resolved plan", () => {
+  it('uses declared defaults and validates required variables plus the resolved plan', () => {
     expect(projectAutomationDefaultVariables(recipe)).toEqual({
-      headline: "Launch",
+      headline: 'Launch',
     });
     expect(
       validateProjectAutomationPlan(
-        project([ref("saved", { kind: "snapshot", tileDocumentId: "tile-1" })]),
+        project([ref('saved', { kind: 'snapshot', tileDocumentId: 'tile-1' })]),
         recipe,
         {},
       ),
     ).toMatchObject({
       plan: null,
-      errors: ["Missing automation parameters: accent"],
+      errors: ['Missing automation parameters: accent'],
     });
 
     const validation = validateProjectAutomationPlan(
-      project([ref("saved", { kind: "snapshot", tileDocumentId: "tile-1" })]),
+      project([ref('saved', { kind: 'snapshot', tileDocumentId: 'tile-1' })]),
       recipe,
-      { accent: "#3b82f6" },
+      { accent: '#3b82f6' },
     );
 
     expect(validation.errors).toEqual([]);
@@ -189,49 +189,49 @@ describe("project automation model", () => {
       noteCount: 1,
     });
     expect(validation.plan?.recipe.steps[0]).toMatchObject({
-      type: "add-text-layer",
-      text: { content: "Launch" },
+      type: 'add-text-layer',
+      text: { content: 'Launch' },
     });
     expect(projectAutomationReviewedSteps(validation.plan!.recipe)).toEqual([
       {
         index: 1,
-        type: "add-text-layer",
-        label: "Add text layer: Launch",
+        type: 'add-text-layer',
+        label: 'Add text layer: Launch',
         detail: null,
       },
       {
         index: 2,
-        type: "export",
-        label: "Export social as PNG",
-        detail: "PNG",
+        type: 'export',
+        label: 'Export social as PNG',
+        detail: 'PNG',
       },
       {
         index: 3,
-        type: "operator-note",
-        label: "Note: Review before publishing.",
-        detail: "Review before publishing.",
+        type: 'operator-note',
+        label: 'Note: Review before publishing.',
+        detail: 'Review before publishing.',
       },
     ]);
   });
 
   it.each(PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS)(
-    "rejects %s at project-plan validation and detached submission parsing",
+    'rejects %s at project-plan validation and detached submission parsing',
     (action) => {
       const sourceProject = project([
-        ref("saved", { kind: "snapshot", tileDocumentId: "tile-1" }),
+        ref('saved', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
       ]);
       const unsafeRecipe: AutomationRecipe = {
         ...recipe,
-        steps: [{ type: "apply-photo-action", action }],
+        steps: [{ type: 'apply-photo-action', action }],
       };
       expect(
         validateProjectAutomationPlan(sourceProject, unsafeRecipe, {
-          accent: "#111111",
+          accent: '#111111',
         }),
       ).toEqual({ errors: [PROJECT_BATCH_ACTION_POLICY_ERROR], plan: null });
 
       const safePlan = validateProjectAutomationPlan(sourceProject, recipe, {
-        accent: "#111111",
+        accent: '#111111',
       }).plan!;
       const safeSubmission = projectAutomationSubmission(
         safePlan,
@@ -239,7 +239,7 @@ describe("project automation model", () => {
       );
       const forgedRecipe: AutomationRecipe = {
         ...safeSubmission.recipe,
-        steps: [{ type: "apply-photo-action", action }],
+        steps: [{ type: 'apply-photo-action', action }],
       };
       const forgedInput = { ...safeSubmission, recipe: forgedRecipe };
       const fingerprint = projectAutomationPlanFingerprint(forgedInput);
@@ -255,58 +255,58 @@ describe("project automation model", () => {
     },
   );
 
-  it("captures the project order and updated marker into an isolated submission payload", () => {
+  it('captures the project order and updated marker into an isolated submission payload', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
-      ref("second", { kind: "placeholder", reason: "remote-handle" }),
-      ref("third", { kind: "snapshot", tileDocumentId: "tile-3" }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
+      ref('second', { kind: 'placeholder', reason: 'remote-handle' }),
+      ref('third', { kind: 'snapshot', tileDocumentId: 'tile-3' }),
     ]);
     expect(projectAutomationDocumentRefIds(sourceProject)).toEqual([
-      "first",
-      "second",
-      "third",
+      'first',
+      'second',
+      'third',
     ]);
 
     const plan = validateProjectAutomationPlan(sourceProject, recipe, {
-      accent: "#111111",
+      accent: '#111111',
     }).plan!;
-    const submission = projectAutomationSubmission(plan, "retry-identity-123");
-    const repeated = projectAutomationSubmission(plan, "retry-identity-123");
+    const submission = projectAutomationSubmission(plan, 'retry-identity-123');
+    const repeated = projectAutomationSubmission(plan, 'retry-identity-123');
     const revisedPlan = {
       ...plan,
       recipe: {
         ...plan.recipe,
-        description: "Prepare a revised campaign export.",
+        description: 'Prepare a revised campaign export.',
       },
     };
     const revised = projectAutomationSubmission(
       revisedPlan,
-      "retry-identity-123",
+      'retry-identity-123',
     );
     const snapshotCanary = projectAutomationSubmission(
       plan,
-      "retry-identity-123",
-      { documentRefId: "first" },
+      'retry-identity-123',
+      { documentRefId: 'first' },
     );
     plan.documentRefIds.pop();
 
-    expect(submission.documentRefIds).toEqual(["first", "second", "third"]);
+    expect(submission.documentRefIds).toEqual(['first', 'second', 'third']);
     expect(submission).toMatchObject({
-      projectId: "project-1",
+      projectId: 'project-1',
       projectUpdatedAt: 42,
-      variables: { accent: "#111111", headline: "Launch" },
+      variables: { accent: '#111111', headline: 'Launch' },
     });
     expect(submission.dedupeKey).toBe(submission.idempotencyKey);
     expect(submission.recipe).not.toBe(plan.recipe);
     expect(repeated.dedupeKey).toBe(submission.dedupeKey);
     expect(
-      projectAutomationSubmission(plan, "new-run-identity-456").dedupeKey,
+      projectAutomationSubmission(plan, 'new-run-identity-456').dedupeKey,
     ).not.toBe(submission.dedupeKey);
-    expect(() => projectAutomationSubmission(plan, "short")).toThrow(
+    expect(() => projectAutomationSubmission(plan, 'short')).toThrow(
       /idempotency keys must use 8–96/,
     );
     expect(() =>
-      projectAutomationSubmission(plan, "retry identity 123"),
+      projectAutomationSubmission(plan, 'retry identity 123'),
     ).toThrow(/idempotency keys must use 8–96/);
     expect(submission.dedupeKey.length).toBeLessThanOrEqual(512);
     expect(submission.planFingerprint).toMatch(/^project-plan-[0-9a-f]{8}$/);
@@ -315,59 +315,59 @@ describe("project automation model", () => {
     );
     expect(revised.planFingerprint).not.toBe(submission.planFingerprint);
     expect(revised.dedupeKey).not.toBe(submission.dedupeKey);
-    expect(snapshotCanary.canarySource).toEqual({ documentRefId: "first" });
+    expect(snapshotCanary.canarySource).toEqual({ documentRefId: 'first' });
     expect(snapshotCanary.planFingerprint).not.toBe(submission.planFingerprint);
   });
 
-  it("deep-detaches ordinary enqueue submissions and rejects malformed payloads before provider work", () => {
+  it('deep-detaches ordinary enqueue submissions and rejects malformed payloads before provider work', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
     ]);
     const plan = validateProjectAutomationPlan(sourceProject, recipe, {
-      accent: "#111111",
+      accent: '#111111',
     }).plan!;
     const submission = projectAutomationSubmission(
       plan,
-      "detach-submission-123",
-      { documentRefId: "first" },
+      'detach-submission-123',
+      { documentRefId: 'first' },
     );
     const detached = detachProjectAutomationSubmission(submission);
-    (submission.documentRefIds as string[])[0] = "mutated-ref";
-    submission.variables.accent = "#ffffff";
+    (submission.documentRefIds as string[])[0] = 'mutated-ref';
+    submission.variables.accent = '#ffffff';
     submission.recipe.steps[0] = {
-      type: "operator-note",
-      note: "Mutated after click.",
+      type: 'operator-note',
+      note: 'Mutated after click.',
     };
-    submission.canarySource!.documentRefId = "mutated-canary";
-    expect(detached.documentRefIds).toEqual(["first"]);
-    expect(detached.variables.accent).toBe("#111111");
-    expect(detached.recipe.steps[0]).toMatchObject({ type: "add-text-layer" });
-    expect(detached.canarySource?.documentRefId).toBe("first");
+    submission.canarySource!.documentRefId = 'mutated-canary';
+    expect(detached.documentRefIds).toEqual(['first']);
+    expect(detached.variables.accent).toBe('#111111');
+    expect(detached.recipe.steps[0]).toMatchObject({ type: 'add-text-layer' });
+    expect(detached.canarySource?.documentRefId).toBe('first');
     expect(() =>
       detachProjectAutomationSubmission({ ...detached, documentRefIds: [] }),
     ).toThrow(/malformed/i);
     expect(() =>
       detachProjectAutomationSubmission({
         ...detached,
-        variables: { ...detached.variables, accent: "#000000" },
+        variables: { ...detached.variables, accent: '#000000' },
       }),
     ).toThrow(/fingerprint does not match/i);
     expect(() =>
       detachProjectAutomationSubmission({
         ...detached,
-        documentRefIds: ["mutated-ref"],
+        documentRefIds: ['mutated-ref'],
       }),
     ).toThrow(/fingerprint does not match/i);
     expect(() =>
       detachProjectAutomationSubmission({
         ...detached,
-        canarySource: { documentRefId: "mutated-canary" },
+        canarySource: { documentRefId: 'mutated-canary' },
       }),
     ).toThrow(/fingerprint does not match/i);
 
     const forgedRecipe = {
       ...detached.recipe,
-      description: "Externally recomputed generic submission.",
+      description: 'Externally recomputed generic submission.',
     };
     const forgedInput = { ...detached, recipe: forgedRecipe };
     const forgedFingerprint = projectAutomationPlanFingerprint(forgedInput);
@@ -379,43 +379,43 @@ describe("project automation model", () => {
     };
     expect(detachProjectAutomationSubmission(forged)).toMatchObject({
       planFingerprint: forgedFingerprint,
-      recipe: { description: "Externally recomputed generic submission." },
+      recipe: { description: 'Externally recomputed generic submission.' },
     });
   });
 
-  it("keeps AI treatment targets eligible, ordered, and tied to the reviewed project version", () => {
+  it('keeps AI treatment targets eligible, ordered, and tied to the reviewed project version', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
-      ref("blocked", { kind: "placeholder", reason: "remote-handle" }),
-      ref("third", { kind: "handle", handle: {} as FileSystemFileHandle }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
+      ref('blocked', { kind: 'placeholder', reason: 'remote-handle' }),
+      ref('third', { kind: 'handle', handle: {} as FileSystemFileHandle }),
     ]);
     expect(projectAutomationEligibleDocumentRefIds(sourceProject)).toEqual([
-      "first",
-      "third",
+      'first',
+      'third',
     ]);
     const artifact = createAiTreatmentPlanArtifact({
-      goal: "Make the product brighter.",
-      modelLabel: "Gemini",
+      goal: 'Make the product brighter.',
+      modelLabel: 'Gemini',
       projectId: sourceProject.id,
       projectUpdatedAt: sourceProject.updatedAt,
-      providerLabel: "Local companion",
+      providerLabel: 'Local companion',
       recipeSnapshot: {
-        id: "ai-treatment",
-        name: "AI Treatment",
-        description: "Apply a reviewed AI treatment and export a PNG copy.",
-        loop: "product-cleanup",
-        tags: ["ai-treatment"],
+        id: 'ai-treatment',
+        name: 'AI Treatment',
+        description: 'Apply a reviewed AI treatment and export a PNG copy.',
+        loop: 'product-cleanup',
+        tags: ['ai-treatment'],
         steps: [
-          { type: "apply-photo-action", action: "denoise" },
+          { type: 'apply-photo-action', action: 'denoise' },
           {
-            type: "export",
-            export: { fileSuffix: "ai-treatment", format: "png" },
+            type: 'export',
+            export: { fileSuffix: 'ai-treatment', format: 'png' },
           },
         ],
       },
-      selectedProjectRefIds: ["first", "third"],
+      selectedProjectRefIds: ['first', 'third'],
       toolCallSummaries: [
-        { command: "run-recipe-json", stepCount: 2, tool: "recipe" },
+        { command: 'run-recipe-json', stepCount: 2, tool: 'recipe' },
       ],
     });
     expect(validateAiTreatmentPlanForProject(sourceProject, artifact)).toEqual(
@@ -424,10 +424,10 @@ describe("project automation model", () => {
     expect(
       validateAiTreatmentPlanForProject(sourceProject, {
         ...artifact,
-        selectedProjectRefIds: ["third", "first"],
+        selectedProjectRefIds: ['third', 'first'],
       }),
     ).toContain(
-      "This Gemini plan target order does not match the current project.",
+      'This Gemini plan target order does not match the current project.',
     );
     expect(
       validateAiTreatmentPlanForProject(
@@ -435,58 +435,58 @@ describe("project automation model", () => {
         artifact,
       ),
     ).toContain(
-      "This project changed after the Gemini plan was created. Generate or import a fresh plan.",
+      'This project changed after the Gemini plan was created. Generate or import a fresh plan.',
     );
   });
 
-  it("requires a shared canvas before fixed-position AI text across heterogeneous selected targets", () => {
+  it('requires a shared canvas before fixed-position AI text across heterogeneous selected targets', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
       {
-        ...ref("second", { kind: "snapshot", tileDocumentId: "tile-2" }),
+        ...ref('second', { kind: 'snapshot', tileDocumentId: 'tile-2' }),
         width: 200,
         height: 100,
       },
     ]);
     const treatment = (
-      steps: AutomationRecipe["steps"],
-      selectedProjectRefIds = ["first", "second"],
+      steps: AutomationRecipe['steps'],
+      selectedProjectRefIds = ['first', 'second'],
     ) =>
       createAiTreatmentPlanArtifact({
-        goal: "Add a title.",
-        modelLabel: "Gemini",
-        providerLabel: "Gemini",
+        goal: 'Add a title.',
+        modelLabel: 'Gemini',
+        providerLabel: 'Gemini',
         projectId: sourceProject.id,
         projectUpdatedAt: sourceProject.updatedAt,
         recipeSnapshot: {
-          id: "ai-treatment",
-          name: "AI Treatment",
-          description: "Safe treatment.",
-          loop: "product-cleanup",
-          tags: ["ai-treatment"],
+          id: 'ai-treatment',
+          name: 'AI Treatment',
+          description: 'Safe treatment.',
+          loop: 'product-cleanup',
+          tags: ['ai-treatment'],
           steps,
         },
         selectedProjectRefIds,
         toolCallSummaries: [
           {
-            command: "run-recipe-json",
+            command: 'run-recipe-json',
             stepCount: steps.length,
-            tool: "recipe",
+            tool: 'recipe',
           },
         ],
       });
-    const textThenExport: AutomationRecipe["steps"] = [
-      { type: "add-text-layer", text: { content: "Title" } },
-      { type: "export", export: { fileSuffix: "ai-treatment", format: "png" } },
+    const textThenExport: AutomationRecipe['steps'] = [
+      { type: 'add-text-layer', text: { content: 'Title' } },
+      { type: 'export', export: { fileSuffix: 'ai-treatment', format: 'png' } },
     ];
-    const resizeThenText: AutomationRecipe["steps"] = [
-      { type: "resize-canvas", width: 1200, height: 1200 },
+    const resizeThenText: AutomationRecipe['steps'] = [
+      { type: 'resize-canvas', width: 1200, height: 1200 },
       ...textThenExport,
     ];
-    const textThenResize: AutomationRecipe["steps"] = [
-      { type: "add-text-layer", text: { content: "Title" } },
-      { type: "resize-canvas", width: 1200, height: 1200 },
-      { type: "export", export: { fileSuffix: "ai-treatment", format: "png" } },
+    const textThenResize: AutomationRecipe['steps'] = [
+      { type: 'add-text-layer', text: { content: 'Title' } },
+      { type: 'resize-canvas', width: 1200, height: 1200 },
+      { type: 'export', export: { fileSuffix: 'ai-treatment', format: 'png' } },
     ];
 
     expect(() => treatment(textThenExport)).toThrow(
@@ -503,8 +503,8 @@ describe("project automation model", () => {
       validateAiTreatmentPlanForProject(
         sharedSnapshots,
         legacyTreatmentArtifact(sharedSnapshots, textThenExport, [
-          "first",
-          "second",
+          'first',
+          'second',
         ]),
       ),
     ).toEqual([]);
@@ -512,12 +512,12 @@ describe("project automation model", () => {
       validateAiTreatmentPlanForProject(
         sourceProject,
         legacyTreatmentArtifact(sourceProject, textThenExport, [
-          "first",
-          "second",
+          'first',
+          'second',
         ]),
       ),
     ).toContain(
-      "Resize selected targets to one canvas size before adding fixed-position text.",
+      'Resize selected targets to one canvas size before adding fixed-position text.',
     );
     expect(
       validateAiTreatmentPlanForProject(
@@ -531,142 +531,142 @@ describe("project automation model", () => {
     expect(
       validateAiTreatmentPlanForProject(
         sourceProject,
-        legacyTreatmentArtifact(sourceProject, textThenExport, ["first"]),
+        legacyTreatmentArtifact(sourceProject, textThenExport, ['first']),
       ),
     ).toEqual([]);
     const handleProject = project([
-      ref("first", { kind: "handle", handle: {} as FileSystemFileHandle }),
+      ref('first', { kind: 'handle', handle: {} as FileSystemFileHandle }),
     ]);
     expect(
       validateAiTreatmentPlanForProject(
         handleProject,
-        legacyTreatmentArtifact(handleProject, textThenExport, ["first"]),
+        legacyTreatmentArtifact(handleProject, textThenExport, ['first']),
       ),
     ).toContain(
-      "Resize selected targets before adding fixed-position text because original-file dimensions can be stale.",
+      'Resize selected targets before adding fixed-position text because original-file dimensions can be stale.',
     );
     const positioned = [
       {
-        type: "add-text-layer",
-        text: { content: "Title", position: { x: 100, y: 0 } },
+        type: 'add-text-layer',
+        text: { content: 'Title', position: { x: 100, y: 0 } },
       },
       textThenExport[1]!,
-    ] as AutomationRecipe["steps"];
+    ] as AutomationRecipe['steps'];
     expect(
       validateAiTreatmentPlanForProject(
         sharedSnapshots,
         legacyTreatmentArtifact(sharedSnapshots, positioned, [
-          "first",
-          "second",
+          'first',
+          'second',
         ]),
       ),
     ).toContain(
-      "Fixed text position must fit the shared saved-snapshot canvas.",
+      'Fixed text position must fit the shared saved-snapshot canvas.',
     );
   });
 
-  it("includes and clones approval provenance only when an AI treatment supplies it", () => {
+  it('includes and clones approval provenance only when an AI treatment supplies it', () => {
     const plan = validateProjectAutomationPlan(
-      project([ref("first", { kind: "snapshot", tileDocumentId: "tile-1" })]),
+      project([ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' })]),
       recipe,
-      { accent: "#111111" },
+      { accent: '#111111' },
     ).plan!;
     const artifact = createAiTreatmentPlanArtifact({
-      goal: "Never persist this goal.",
-      modelLabel: "gemini-fast",
+      goal: 'Never persist this goal.',
+      modelLabel: 'gemini-fast',
       projectId: plan.projectId,
       projectUpdatedAt: plan.projectUpdatedAt,
-      providerLabel: "Gemini",
+      providerLabel: 'Gemini',
       recipeSnapshot: {
-        id: "ai-treatment",
-        name: "AI Treatment",
-        description: "Apply a reviewed AI treatment and export a PNG copy.",
-        loop: "product-cleanup",
-        tags: ["ai-treatment"],
+        id: 'ai-treatment',
+        name: 'AI Treatment',
+        description: 'Apply a reviewed AI treatment and export a PNG copy.',
+        loop: 'product-cleanup',
+        tags: ['ai-treatment'],
         steps: [
-          { type: "apply-photo-action", action: "denoise" },
+          { type: 'apply-photo-action', action: 'denoise' },
           {
-            type: "export",
-            export: { fileSuffix: "ai-treatment", format: "png" },
+            type: 'export',
+            export: { fileSuffix: 'ai-treatment', format: 'png' },
           },
         ],
       },
-      selectedProjectRefIds: ["first"],
+      selectedProjectRefIds: ['first'],
       toolCallSummaries: [
-        { command: "run-recipe-json", stepCount: 2, tool: "recipe" },
+        { command: 'run-recipe-json', stepCount: 2, tool: 'recipe' },
       ],
     });
-    const generic = projectAutomationSubmission(plan, "generic-run-123");
+    const generic = projectAutomationSubmission(plan, 'generic-run-123');
     const projected = projectAutomationAiTreatmentRecipe(artifact);
     const approvedPlan = validateProjectAutomationPlan(
-      project([ref("first", { kind: "snapshot", tileDocumentId: "tile-1" })]),
+      project([ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' })]),
       projected,
       {},
       artifact.selectedProjectRefIds,
     ).plan!;
-    const planningActivity = aiTreatmentPlanningActivityProvenance("fast", {
+    const planningActivity = aiTreatmentPlanningActivityProvenance('fast', {
       maxRounds: 3,
       round: 1,
-      stage: "plan-validated",
+      stage: 'plan-validated',
     });
     const approved = projectAutomationAiTreatmentSubmission(
       approvedPlan,
-      "treatment-run-123",
-      { documentRefId: "first" },
+      'treatment-run-123',
+      { documentRefId: 'first' },
       artifact,
       {
-        planSource: "local-companion",
-        intentMode: "describe-goal",
-        plannerRole: "fast",
+        planSource: 'local-companion',
+        intentMode: 'describe-goal',
+        plannerRole: 'fast',
         ...(planningActivity ? { planningActivity } : {}),
       },
     );
     expect(generic.plannerProvenance).toBeUndefined();
     expect(approved.plannerProvenance).toMatchObject({
-      providerLabel: "Gemini",
+      providerLabel: 'Gemini',
       planFingerprint: artifact.planFingerprint,
     });
     expect(approved.plannerProvenance?.planningActivity).toEqual({
-      kind: "planning-activity-v1",
+      kind: 'planning-activity-v1',
       maxRounds: 3,
       maxOutputTokens: 2048,
       observedRound: 1,
-      finalStage: "plan-validated",
-      thinkingLevel: "minimal",
+      finalStage: 'plan-validated',
+      thinkingLevel: 'minimal',
     });
     expect(approved.planFingerprint).not.toBe(
-      projectAutomationSubmission(approvedPlan, "treatment-run-123")
+      projectAutomationSubmission(approvedPlan, 'treatment-run-123')
         .planFingerprint,
     );
     expect(JSON.stringify(approved)).not.toContain(artifact.goal);
   });
 
-  it("seals local Mission scope into only matching local-companion AI approvals and fingerprints it", () => {
-    const first = missionRef("first", 5);
+  it('seals local Mission scope into only matching local-companion AI approvals and fingerprints it', () => {
+    const first = missionRef('first', 5);
     const sourceProject = project([first]);
     const artifact = createAiTreatmentPlanArtifact({
-      goal: "Never persist this goal.",
-      modelLabel: "gemini-fast",
+      goal: 'Never persist this goal.',
+      modelLabel: 'gemini-fast',
       projectId: sourceProject.id,
       projectUpdatedAt: sourceProject.updatedAt,
-      providerLabel: "Gemini",
+      providerLabel: 'Gemini',
       recipeSnapshot: {
-        id: "ai-treatment",
-        name: "AI Treatment",
-        description: "Apply a reviewed AI treatment and export a PNG copy.",
-        loop: "product-cleanup",
-        tags: ["ai-treatment"],
+        id: 'ai-treatment',
+        name: 'AI Treatment',
+        description: 'Apply a reviewed AI treatment and export a PNG copy.',
+        loop: 'product-cleanup',
+        tags: ['ai-treatment'],
         steps: [
-          { type: "apply-photo-action", action: "denoise" },
+          { type: 'apply-photo-action', action: 'denoise' },
           {
-            type: "export",
-            export: { fileSuffix: "ai-treatment", format: "png" },
+            type: 'export',
+            export: { fileSuffix: 'ai-treatment', format: 'png' },
           },
         ],
       },
       selectedProjectRefIds: [first.id],
       toolCallSummaries: [
-        { command: "run-recipe-json", stepCount: 2, tool: "recipe" },
+        { command: 'run-recipe-json', stepCount: 2, tool: 'recipe' },
       ],
     });
     const approvedPlan = validateProjectAutomationPlan(
@@ -676,52 +676,52 @@ describe("project automation model", () => {
       artifact.selectedProjectRefIds,
     ).plan!;
     const scope = createProjectMissionScopeV1(
-      { match: "all", predicates: [], order: "project-order", take: null },
+      { match: 'all', predicates: [], order: 'project-order', take: null },
       first.id,
       sourceProject.documents,
     );
     const approved = projectAutomationAiTreatmentSubmission(
       approvedPlan,
-      "mission-scope-approval-123",
+      'mission-scope-approval-123',
       { documentRefId: first.id },
       artifact,
       {
-        planSource: "local-companion",
-        intentMode: "describe-goal",
-        plannerRole: "fast",
+        planSource: 'local-companion',
+        intentMode: 'describe-goal',
+        plannerRole: 'fast',
       },
       scope,
     );
     expect(
       detachProjectAutomationSubmission(approved).projectMissionScope,
     ).toEqual(scope);
-    expect(approved.recipe.name).toBe("AI Treatment · Denoise");
+    expect(approved.recipe.name).toBe('AI Treatment · Denoise');
     expect(approved.recipe.name).not.toContain(
       artifact.planFingerprint.slice(-8),
     );
     expect(approved.planFingerprint).not.toBe(
       projectAutomationAiTreatmentSubmission(
         approvedPlan,
-        "mission-scope-approval-123",
+        'mission-scope-approval-123',
         { documentRefId: first.id },
         artifact,
         {
-          planSource: "local-companion",
-          intentMode: "describe-goal",
-          plannerRole: "fast",
+          planSource: 'local-companion',
+          intentMode: 'describe-goal',
+          plannerRole: 'fast',
         },
       ).planFingerprint,
     );
     expect(() =>
       projectAutomationAiTreatmentSubmission(
         approvedPlan,
-        "mission-scope-imported-123",
+        'mission-scope-imported-123',
         { documentRefId: first.id },
         artifact,
         {
-          planSource: "imported-plan",
-          intentMode: "unknown",
-          plannerRole: "unknown",
+          planSource: 'imported-plan',
+          intentMode: 'unknown',
+          plannerRole: 'unknown',
         },
         scope,
       ),
@@ -729,68 +729,68 @@ describe("project automation model", () => {
     expect(() =>
       projectAutomationAiTreatmentSubmission(
         approvedPlan,
-        "mission-scope-canary-123",
-        { documentRefId: "other" },
+        'mission-scope-canary-123',
+        { documentRefId: 'other' },
         artifact,
         {
-          planSource: "local-companion",
-          intentMode: "describe-goal",
-          plannerRole: "fast",
+          planSource: 'local-companion',
+          intentMode: 'describe-goal',
+          plannerRole: 'fast',
         },
         scope,
       ),
     ).toThrow();
   });
 
-  it("persists only a final local planning receipt and fingerprints it with the approval", () => {
+  it('persists only a final local planning receipt and fingerprints it with the approval', () => {
     expect(
-      aiTreatmentPlanningActivityProvenance("fast", {
+      aiTreatmentPlanningActivityProvenance('fast', {
         maxRounds: 3,
         round: 2,
-        stage: "plan-validated",
+        stage: 'plan-validated',
       }),
     ).toEqual({
-      kind: "planning-activity-v1",
+      kind: 'planning-activity-v1',
       maxRounds: 3,
       maxOutputTokens: 2048,
       observedRound: 2,
-      finalStage: "plan-validated",
-      thinkingLevel: "minimal",
+      finalStage: 'plan-validated',
+      thinkingLevel: 'minimal',
     });
     expect(
-      aiTreatmentPlanningActivityProvenance("reasoning", {
+      aiTreatmentPlanningActivityProvenance('reasoning', {
         maxRounds: 2,
         round: 2,
-        stage: "plan-validated",
+        stage: 'plan-validated',
       }),
     ).toBeUndefined();
     expect(
-      aiTreatmentPlanningActivityProvenance("fast", {
+      aiTreatmentPlanningActivityProvenance('fast', {
         maxRounds: 3,
         round: 2,
-        stage: "provider-response",
+        stage: 'provider-response',
       }),
     ).toBeUndefined();
 
     const plan = validateProjectAutomationPlan(
-      project([ref("first", { kind: "snapshot", tileDocumentId: "tile-1" })]),
+      project([ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' })]),
       recipe,
-      { accent: "#111111" },
+      { accent: '#111111' },
     ).plan!;
     const base = {
-      kind: "ai-treatment-plan-v1" as const,
-      providerLabel: "Gemini",
-      modelLabel: "gemini-3.5-flash-lite",
-      planFingerprint: "fnv1a64:0123456789abcdef",
-      plannedAt: "2026-07-27T12:00:00.000Z",
-      planSource: "local-companion" as const,
-      intentMode: "describe-goal" as const,
-      plannerRole: "fast" as const,
+      kind: 'ai-treatment-plan-v1' as const,
+      providerLabel: 'Gemini',
+      modelLabel: 'gemini-3.5-flash-lite',
+      planFingerprint: 'fnv1a64:0123456789abcdef',
+      plannedAt: '2026-07-27T12:00:00.000Z',
+      planSource: 'local-companion' as const,
+      intentMode: 'describe-goal' as const,
+      plannerRole: 'fast' as const,
     };
-    const receipt = aiTreatmentPlanningActivityProvenance("fast", {
+    const receipt = aiTreatmentPlanningActivityProvenance('fast', {
       maxRounds: 3,
       round: 1,
-      stage: "plan-validated",
+      stage: 'plan-validated',
     })!;
     const withoutReceipt = projectAutomationPlanFingerprint({
       ...plan,
@@ -804,51 +804,51 @@ describe("project automation model", () => {
 
     const imported = aiTreatmentApprovalProvenance(
       {
-        providerLabel: "Imported",
-        modelLabel: "Imported",
-        planFingerprint: "fnv1a64:0123456789abcdef",
-        createdAt: "2026-07-27T12:00:00.000Z",
+        providerLabel: 'Imported',
+        modelLabel: 'Imported',
+        planFingerprint: 'fnv1a64:0123456789abcdef',
+        createdAt: '2026-07-27T12:00:00.000Z',
       },
       {
-        planSource: "imported-plan",
-        intentMode: "unknown",
-        plannerRole: "unknown",
+        planSource: 'imported-plan',
+        intentMode: 'unknown',
+        plannerRole: 'unknown',
         planningActivity: receipt,
       },
     );
     expect(imported.planningActivity).toBeUndefined();
   });
 
-  it("directly accepts detached standard and audited Vivid AI submissions, but rejects malformed provenance fingerprints", () => {
+  it('directly accepts detached standard and audited Vivid AI submissions, but rejects malformed provenance fingerprints', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
     ]);
     const standardArtifact = createAiTreatmentPlanArtifact({
-      goal: "Improve clarity.",
-      modelLabel: "gemini-3.5-flash-lite",
-      providerLabel: "Gemini",
+      goal: 'Improve clarity.',
+      modelLabel: 'gemini-3.5-flash-lite',
+      providerLabel: 'Gemini',
       projectId: sourceProject.id,
       projectUpdatedAt: sourceProject.updatedAt,
       recipeSnapshot: {
-        id: "ai-standard",
-        name: "AI Standard",
-        description: "Approved AI treatment recipe.",
-        loop: "product-cleanup",
-        tags: ["ai-treatment"],
+        id: 'ai-standard',
+        name: 'AI Standard',
+        description: 'Approved AI treatment recipe.',
+        loop: 'product-cleanup',
+        tags: ['ai-treatment'],
         steps: [
-          { type: "apply-photo-action", action: "denoise" },
+          { type: 'apply-photo-action', action: 'denoise' },
           {
-            type: "export",
-            export: { fileSuffix: "ai-treatment", format: "png" },
+            type: 'export',
+            export: { fileSuffix: 'ai-treatment', format: 'png' },
           },
         ],
       },
-      selectedProjectRefIds: ["first"],
+      selectedProjectRefIds: ['first'],
       toolCallSummaries: [
         {
-          command: "run-recipe-json",
+          command: 'run-recipe-json',
           stepCount: 2,
-          tool: "gimpshop.apply_recipe",
+          tool: 'gimpshop.apply_recipe',
         },
       ],
     });
@@ -856,17 +856,17 @@ describe("project automation model", () => {
       sourceProject,
       projectAutomationAiTreatmentRecipe(standardArtifact),
       {},
-      ["first"],
+      ['first'],
     ).plan!;
     const standardSubmission = projectAutomationAiTreatmentSubmission(
       standardPlan,
-      "detach-ai-standard-123",
-      { documentRefId: "first" },
+      'detach-ai-standard-123',
+      { documentRefId: 'first' },
       standardArtifact,
       {
-        planSource: "local-companion",
-        intentMode: "describe-goal",
-        plannerRole: "fast",
+        planSource: 'local-companion',
+        intentMode: 'describe-goal',
+        plannerRole: 'fast',
       },
     );
     expect(
@@ -874,35 +874,35 @@ describe("project automation model", () => {
         .reviewedLookPresetSnapshots,
     ).toEqual([]);
 
-    const vivid = OP_PRESETS.find((preset) => preset.id === "vivid");
-    if (!vivid) throw new Error("Missing audited Vivid fixture.");
+    const vivid = OP_PRESETS.find((preset) => preset.id === 'vivid');
+    if (!vivid) throw new Error('Missing audited Vivid fixture.');
     const vividArtifact = createAiTreatmentPlanArtifact({
-      goal: "Use vivid.",
-      modelLabel: "gemini-3.6-flash",
-      providerLabel: "Gemini",
+      goal: 'Use vivid.',
+      modelLabel: 'gemini-3.6-flash',
+      providerLabel: 'Gemini',
       projectId: sourceProject.id,
       projectUpdatedAt: sourceProject.updatedAt,
       recipeSnapshot: {
-        id: "ai-vivid",
-        name: "AI Vivid",
-        description: "Approved AI treatment recipe.",
-        loop: "product-cleanup",
-        tags: ["ai-treatment"],
+        id: 'ai-vivid',
+        name: 'AI Vivid',
+        description: 'Approved AI treatment recipe.',
+        loop: 'product-cleanup',
+        tags: ['ai-treatment'],
         steps: [
-          { type: "apply-look-preset", presetId: "vivid" },
+          { type: 'apply-look-preset', presetId: 'vivid' },
           {
-            type: "export",
-            export: { fileSuffix: "ai-treatment", format: "png" },
+            type: 'export',
+            export: { fileSuffix: 'ai-treatment', format: 'png' },
           },
         ],
       },
       lookPresetSnapshots: [captureLookPresetSnapshotV1(vivid)],
-      selectedProjectRefIds: ["first"],
+      selectedProjectRefIds: ['first'],
       toolCallSummaries: [
         {
-          command: "run-recipe-json",
+          command: 'run-recipe-json',
           stepCount: 2,
-          tool: "gimpshop.apply_recipe",
+          tool: 'gimpshop.apply_recipe',
         },
       ],
     });
@@ -910,25 +910,25 @@ describe("project automation model", () => {
       sourceProject,
       projectAutomationAiTreatmentRecipe(vividArtifact),
       {},
-      ["first"],
+      ['first'],
     ).plan!;
     const vividSubmission = projectAutomationAiTreatmentSubmission(
       vividPlan,
-      "detach-ai-vivid-123",
-      { documentRefId: "first" },
+      'detach-ai-vivid-123',
+      { documentRefId: 'first' },
       vividArtifact,
       {
-        planSource: "local-companion",
-        intentMode: "describe-goal",
-        plannerRole: "reasoning",
+        planSource: 'local-companion',
+        intentMode: 'describe-goal',
+        plannerRole: 'reasoning',
       },
     );
     expect(
       detachProjectAutomationSubmission(vividSubmission)
         .reviewedLookPresetSnapshots,
     ).toEqual([captureLookPresetSnapshotV1(vivid)]);
-    const sepia = OP_PRESETS.find((preset) => preset.id === "sepia");
-    if (!sepia) throw new Error("Missing audited Sepia fixture.");
+    const sepia = OP_PRESETS.find((preset) => preset.id === 'sepia');
+    if (!sepia) throw new Error('Missing audited Sepia fixture.');
     expect(() =>
       detachProjectAutomationSubmission({
         ...vividSubmission,
@@ -959,23 +959,23 @@ describe("project automation model", () => {
         ...standardSubmission,
         plannerProvenance: {
           ...standardSubmission.plannerProvenance!,
-          planFingerprint: "fnv1a64:not-a-fingerprint",
+          planFingerprint: 'fnv1a64:not-a-fingerprint',
         },
       }),
     ).toThrow(/provenance is malformed/i);
   });
 
-  it("binds exact reviewed AI look snapshots into the submission identity and keeps generic recipes registry-backed", () => {
+  it('binds exact reviewed AI look snapshots into the submission identity and keeps generic recipes registry-backed', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
     ]);
     const lookRecipe: AutomationRecipe = {
-      id: "portable-look",
-      name: "Portable Look",
-      description: "Apply reviewed look.",
-      loop: "product-cleanup",
-      tags: ["ai-treatment"],
-      steps: [{ type: "apply-look-preset", presetId: "vivid" }],
+      id: 'portable-look',
+      name: 'Portable Look',
+      description: 'Apply reviewed look.',
+      loop: 'product-cleanup',
+      tags: ['ai-treatment'],
+      steps: [{ type: 'apply-look-preset', presetId: 'vivid' }],
     };
     const plan = validateProjectAutomationPlan(
       sourceProject,
@@ -983,10 +983,10 @@ describe("project automation model", () => {
       {},
     ).plan!;
     const reviewed = captureLookPresetSnapshotV1({
-      id: "vivid",
-      label: "Vivid",
+      id: 'vivid',
+      label: 'Vivid',
       nodes: [
-        { type: "brightness-contrast" as const, params: { contrast: 0.2 } },
+        { type: 'brightness-contrast' as const, params: { contrast: 0.2 } },
       ],
     });
     const altered = {
@@ -999,20 +999,20 @@ describe("project automation model", () => {
       ],
     };
     const provenance = {
-      kind: "ai-treatment-plan-v1" as const,
-      providerLabel: "Gemini",
-      modelLabel: "gemini-3.6-flash",
-      planFingerprint: "fnv1a64:0123456789abcdef",
-      plannedAt: "2026-07-27T12:00:00.000Z",
-      planSource: "local-companion" as const,
-      intentMode: "describe-goal" as const,
-      plannerRole: "reasoning" as const,
+      kind: 'ai-treatment-plan-v1' as const,
+      providerLabel: 'Gemini',
+      modelLabel: 'gemini-3.6-flash',
+      planFingerprint: 'fnv1a64:0123456789abcdef',
+      plannedAt: '2026-07-27T12:00:00.000Z',
+      planSource: 'local-companion' as const,
+      intentMode: 'describe-goal' as const,
+      plannerRole: 'reasoning' as const,
     };
     expect(() =>
       projectAutomationSubmission(
         plan,
-        "reviewed-look-123",
-        { documentRefId: "first" },
+        'reviewed-look-123',
+        { documentRefId: 'first' },
         provenance,
         [reviewed],
       ),
@@ -1020,59 +1020,59 @@ describe("project automation model", () => {
     expect(() =>
       projectAutomationSubmission(
         plan,
-        "reviewed-look-123",
-        { documentRefId: "first" },
+        'reviewed-look-123',
+        { documentRefId: 'first' },
         provenance,
         [altered],
       ),
     ).toThrow(/sealed AI approval submission helper/i);
-    const generic = projectAutomationSubmission(plan, "generic-look-123");
+    const generic = projectAutomationSubmission(plan, 'generic-look-123');
     expect(generic.reviewedLookPresetSnapshots).toBeUndefined();
     expect(() =>
       projectAutomationSubmission(
         plan,
-        "rejected-look-123",
-        { documentRefId: "first" },
+        'rejected-look-123',
+        { documentRefId: 'first' },
         undefined,
         [reviewed],
       ),
     ).toThrow(/sealed AI approval submission helper/i);
   });
 
-  it("rejects re-fingerprinted imported portable-look tampering before approval can create a durable job", () => {
+  it('rejects re-fingerprinted imported portable-look tampering before approval can create a durable job', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
     ]);
-    const vivid = OP_PRESETS.find((preset) => preset.id === "vivid");
-    if (!vivid) throw new Error("Missing audited Vivid fixture.");
+    const vivid = OP_PRESETS.find((preset) => preset.id === 'vivid');
+    if (!vivid) throw new Error('Missing audited Vivid fixture.');
     const portableRecipe: AutomationRecipe = {
-      id: "imported-vivid",
-      name: "Imported Vivid",
-      description: "Apply the reviewed look.",
-      loop: "product-cleanup",
-      tags: ["ai-treatment"],
+      id: 'imported-vivid',
+      name: 'Imported Vivid',
+      description: 'Apply the reviewed look.',
+      loop: 'product-cleanup',
+      tags: ['ai-treatment'],
       steps: [
-        { type: "apply-look-preset", presetId: "vivid" },
+        { type: 'apply-look-preset', presetId: 'vivid' },
         {
-          type: "export",
-          export: { fileSuffix: "ai-treatment", format: "png" },
+          type: 'export',
+          export: { fileSuffix: 'ai-treatment', format: 'png' },
         },
       ],
     };
     const imported = createAiTreatmentPlanArtifact({
-      goal: "Make the product vivid.",
-      modelLabel: "Gemini",
-      providerLabel: "Gemini",
+      goal: 'Make the product vivid.',
+      modelLabel: 'Gemini',
+      providerLabel: 'Gemini',
       projectId: sourceProject.id,
       projectUpdatedAt: sourceProject.updatedAt,
       recipeSnapshot: portableRecipe,
       lookPresetSnapshots: [captureLookPresetSnapshotV1(vivid)],
-      selectedProjectRefIds: ["first"],
+      selectedProjectRefIds: ['first'],
       toolCallSummaries: [
         {
-          command: "run-recipe-json",
+          command: 'run-recipe-json',
           stepCount: 2,
-          tool: "gimpshop.apply_recipe",
+          tool: 'gimpshop.apply_recipe',
         },
       ],
     });
@@ -1080,7 +1080,7 @@ describe("project automation model", () => {
       serializeAiTreatmentPlanArtifact(imported),
     ).artifact;
     if (!parsed || parsed.version !== 3)
-      throw new Error("Expected a valid imported v3 artifact.");
+      throw new Error('Expected a valid imported v3 artifact.');
     const approvedRecipe = projectAutomationAiTreatmentRecipe(parsed);
     const approvedPlan = validateProjectAutomationPlan(
       sourceProject,
@@ -1088,16 +1088,16 @@ describe("project automation model", () => {
       {},
       parsed.selectedProjectRefIds,
     ).plan;
-    if (!approvedPlan) throw new Error("Expected imported plan approval.");
+    if (!approvedPlan) throw new Error('Expected imported plan approval.');
     const submission = projectAutomationAiTreatmentSubmission(
       approvedPlan,
-      "imported-vivid-approval",
-      { documentRefId: "first" },
+      'imported-vivid-approval',
+      { documentRefId: 'first' },
       parsed,
       {
-        planSource: "imported-plan",
-        intentMode: "unknown",
-        plannerRole: "unknown",
+        planSource: 'imported-plan',
+        intentMode: 'unknown',
+        plannerRole: 'unknown',
       },
     );
     const durable = buildProjectBatchSubmission(
@@ -1112,7 +1112,7 @@ describe("project automation model", () => {
         reviewedLookPresetSnapshots: submission.reviewedLookPresetSnapshots,
         resolveLookPreset: () => {
           throw new Error(
-            "Imported snapshots must never resolve the registry.",
+            'Imported snapshots must never resolve the registry.',
           );
         },
       },
@@ -1127,7 +1127,7 @@ describe("project automation model", () => {
       const planFingerprint = buildAiTreatmentPlanFingerprint(unsigned);
       return { ...unsigned, planFingerprint };
     };
-    const sentinel = "SENTINEL raw creative goal must not persist";
+    const sentinel = 'SENTINEL raw creative goal must not persist';
     const labelTamper = forge({
       ...parsed.lookPresetSnapshots[0]!,
       label: sentinel,
@@ -1139,8 +1139,8 @@ describe("project automation model", () => {
         ...parsed.lookPresetSnapshots[0]!.nodes.slice(1),
       ],
     });
-    const sepia = OP_PRESETS.find((preset) => preset.id === "sepia");
-    if (!sepia) throw new Error("Missing audited Sepia fixture.");
+    const sepia = OP_PRESETS.find((preset) => preset.id === 'sepia');
+    if (!sepia) throw new Error('Missing audited Sepia fixture.');
     const staleVividFingerprint = {
       ...parsed,
       lookPresetSnapshots: [captureLookPresetSnapshotV1(sepia)],
@@ -1158,35 +1158,35 @@ describe("project automation model", () => {
     expect(JSON.stringify(durable.plan)).not.toContain(sentinel);
   });
 
-  it("projects AI planner prose before durable submission while preserving reviewed executable steps", () => {
+  it('projects AI planner prose before durable submission while preserving reviewed executable steps', () => {
     const sourceProject = project([
-      ref("first", { kind: "snapshot", tileDocumentId: "tile-1" }),
+      ref('first', { kind: 'snapshot', tileDocumentId: 'tile-1' }),
     ]);
     const rawGoal =
-      "SENTINEL private creative goal that must not enter the durable ledger";
+      'SENTINEL private creative goal that must not enter the durable ledger';
     const artifact = createAiTreatmentPlanArtifact({
       goal: rawGoal,
-      modelLabel: "Gemini",
-      providerLabel: "Gemini",
+      modelLabel: 'Gemini',
+      providerLabel: 'Gemini',
       projectId: sourceProject.id,
       projectUpdatedAt: sourceProject.updatedAt,
       recipeSnapshot: {
-        id: "recipe-" + rawGoal,
-        name: rawGoal + " campaign",
-        description: "Plan: " + rawGoal,
-        loop: "product-cleanup",
-        tags: ["goal-" + rawGoal],
+        id: 'recipe-' + rawGoal,
+        name: rawGoal + ' campaign',
+        description: 'Plan: ' + rawGoal,
+        loop: 'product-cleanup',
+        tags: ['goal-' + rawGoal],
         steps: [
-          { type: "apply-photo-action", action: "denoise" },
+          { type: 'apply-photo-action', action: 'denoise' },
           {
-            type: "export",
-            export: { fileSuffix: "ai-treatment", format: "png" },
+            type: 'export',
+            export: { fileSuffix: 'ai-treatment', format: 'png' },
           },
         ],
       },
-      selectedProjectRefIds: ["first"],
+      selectedProjectRefIds: ['first'],
       toolCallSummaries: [
-        { command: "run-recipe-json", stepCount: 2, tool: "recipe" },
+        { command: 'run-recipe-json', stepCount: 2, tool: 'recipe' },
       ],
     });
     const projected = projectAutomationAiTreatmentRecipe(artifact);
@@ -1195,10 +1195,10 @@ describe("project automation model", () => {
     expect(projected).toMatchObject({
       id: `ai-treatment-${artifact.planFingerprint.slice(-16)}`,
       name: `AI Treatment · Denoise · ${artifact.planFingerprint.slice(-8)}`,
-      description: "Approved AI treatment recipe.",
-      tags: ["ai-treatment"],
+      description: 'Approved AI treatment recipe.',
+      tags: ['ai-treatment'],
     });
-    expect(projected.description).toBe("Approved AI treatment recipe.");
+    expect(projected.description).toBe('Approved AI treatment recipe.');
     expect(JSON.stringify(projected)).not.toContain(rawGoal);
     const reviewed = validateProjectAutomationPlan(
       sourceProject,
@@ -1208,13 +1208,13 @@ describe("project automation model", () => {
     ).plan!;
     const submission = projectAutomationAiTreatmentSubmission(
       reviewed,
-      "approval-goal-sentinel",
-      { documentRefId: "first" },
+      'approval-goal-sentinel',
+      { documentRefId: 'first' },
       artifact,
       {
-        planSource: "local-companion",
-        intentMode: "describe-goal",
-        plannerRole: "fast",
+        planSource: 'local-companion',
+        intentMode: 'describe-goal',
+        plannerRole: 'fast',
       },
     );
     const durable = buildProjectBatchSubmission(
@@ -1236,74 +1236,74 @@ describe("project automation model", () => {
     expect(JSON.stringify(durable)).not.toContain(rawGoal);
   });
 
-  it("derives a bounded AI treatment job name from closed mutation metadata in step order", () => {
-    const marker = "ab12cd34";
+  it('derives a bounded AI treatment job name from closed mutation metadata in step order', () => {
+    const marker = 'ab12cd34';
     expect(
       projectAutomationAiTreatmentJobName(
-        { steps: [{ type: "apply-photo-action", action: "denoise" }] },
+        { steps: [{ type: 'apply-photo-action', action: 'denoise' }] },
         `ai-plan-${marker}`,
       ),
-    ).toBe("AI Treatment · Denoise · ab12cd34");
+    ).toBe('AI Treatment · Denoise · ab12cd34');
     expect(
       projectAutomationAiTreatmentJobName(
-        { steps: [{ type: "apply-photo-action", action: "denoise" }] },
+        { steps: [{ type: 'apply-photo-action', action: 'denoise' }] },
         `ai-plan-${marker}`,
         true,
       ),
-    ).toBe("AI Treatment · Denoise");
+    ).toBe('AI Treatment · Denoise');
     expect(
       projectAutomationAiTreatmentJobName(
         {
           steps: [
             {
-              type: "add-text-layer",
-              text: { content: "SENTINEL text content" },
+              type: 'add-text-layer',
+              text: { content: 'SENTINEL text content' },
             },
-            { type: "apply-photo-action", action: "dehaze" },
-            { type: "resize-canvas", width: 1600, height: 900 },
-            { type: "apply-look-preset", presetId: "SENTINEL custom look" },
+            { type: 'apply-photo-action', action: 'dehaze' },
+            { type: 'resize-canvas', width: 1600, height: 900 },
+            { type: 'apply-look-preset', presetId: 'SENTINEL custom look' },
             {
-              type: "add-text-layer",
-              text: { content: "another private string" },
+              type: 'add-text-layer',
+              text: { content: 'another private string' },
             },
-            { type: "apply-photo-action", action: "dehaze" },
+            { type: 'apply-photo-action', action: 'dehaze' },
           ],
         },
         `ai-plan-${marker}`,
       ),
-    ).toBe("AI Treatment · Text, Dehaze, +2 · ab12cd34");
+    ).toBe('AI Treatment · Text, Dehaze, +2 · ab12cd34');
   });
 
-  it("keeps AI treatment job labels independent of planner narration and strictly bounded", () => {
-    const rawGoal = "SENTINEL raw goal and private recipe narration";
+  it('keeps AI treatment job labels independent of planner narration and strictly bounded', () => {
+    const rawGoal = 'SENTINEL raw goal and private recipe narration';
     const recipeWithPrivateNarration: AutomationRecipe = {
       id: rawGoal,
       name: rawGoal,
       description: rawGoal,
-      loop: "product-cleanup",
+      loop: 'product-cleanup',
       tags: [rawGoal],
       steps: [
-        { type: "add-text-layer", text: { content: rawGoal, name: rawGoal } },
+        { type: 'add-text-layer', text: { content: rawGoal, name: rawGoal } },
       ],
     };
     const name = projectAutomationAiTreatmentJobName(
       recipeWithPrivateNarration,
-      "untrusted-marker",
+      'untrusted-marker',
     );
 
-    expect(name).toBe("AI Treatment · Text · 00000000");
+    expect(name).toBe('AI Treatment · Text · 00000000');
     expect(name).not.toContain(rawGoal);
     expect(name).toMatch(/^AI Treatment · (?:[^·]+) · [0-9a-f]{8}$/);
     expect(
       projectAutomationAiTreatmentJobName(
         {
           steps: Array.from({ length: 64 }, (_, index) => ({
-            type: "apply-photo-action" as const,
-            action: index % 2 === 0 ? "denoise" : "dehaze",
+            type: 'apply-photo-action' as const,
+            action: index % 2 === 0 ? 'denoise' : 'dehaze',
           })),
         },
-        "plan-deadbeef",
+        'plan-deadbeef',
       ),
-    ).toBe("AI Treatment · Denoise, Dehaze · deadbeef");
+    ).toBe('AI Treatment · Denoise, Dehaze · deadbeef');
   });
 });

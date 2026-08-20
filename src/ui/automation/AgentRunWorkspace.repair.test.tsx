@@ -5,24 +5,24 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { detachWireArrays } from "@/test/agentWireFixture";
-import { useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { detachWireArrays } from '@/test/agentWireFixture';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   automationEditorStatus,
   type AutomationEditorStatus,
-} from "@/lib/automation/recipe/status";
-import { createBlankDocument, type Document } from "@/model/Document";
-import { useEditorStore } from "@/state/editorStore";
+} from '@/lib/automation/recipe/status';
+import { createBlankDocument, type Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   useCanvasActionsRegistry,
   type CanvasActions,
-} from "@/ui/canvas/CanvasActionsContext";
-import { TooltipProvider } from "@/ui/primitives/Tooltip";
+} from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 /**
  * ADR 0026 at the workspace level: the run loop is the only execution layer
@@ -51,9 +51,9 @@ const companion = vi.hoisted(() => ({
 }));
 const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
 
-vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
+vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@/lib/automation/provider/agentCompanion")
+    typeof import('@/lib/automation/provider/agentCompanion')
   >()),
   getAgentCompanionStatus: companion.getStatus,
   requestAgentCompanionTurn: companion.requestTurn,
@@ -61,20 +61,20 @@ vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock("@/lib/automation/agent/agentLocalToolExecution", () => ({
+vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
-vi.mock("@/lib/automation/core/index", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/automation/core/index")>()),
+vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/automation/core/index')>()),
   sha256Blob: vi
     .fn()
     .mockResolvedValue(
-      "8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6",
+      '8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6',
     ),
 }));
 
-import { AgentRunWorkspace } from "./AgentRunWorkspace";
+import { AgentRunWorkspace } from './AgentRunWorkspace';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();
@@ -108,46 +108,46 @@ function responseFor(
   extra: Record<string, unknown> = {},
 ) {
   return {
-    actionDigest: "a".repeat(64),
+    actionDigest: 'a'.repeat(64),
     actionId: `action-${request.turn}`,
     basedOnObservationDigest: request.observation.observationDigest,
-    model: "gemini-3.6-flash",
-    profile: "interactive-s",
+    model: 'gemini-3.6-flash',
+    profile: 'interactive-s',
     proposal: detachWireArrays(proposal),
     runId: request.runId,
     turn: request.turn,
-    version: "agent-run-v1",
+    version: 'agent-run-v1',
     ...extra,
   };
 }
 
 const LAYER_OPACITY_PROPOSAL = {
-  args: { layer: "layer-1", opacityBps: 5000 },
-  kind: "tool-call",
-  tool: "gimpshop.set_layer_properties",
+  args: { layer: 'layer-1', opacityBps: 5000 },
+  kind: 'tool-call',
+  tool: 'gimpshop.set_layer_properties',
 } as const;
 
 /** luminance p50 must rise 100–500 bp; the stub below overshoots to 1000 bp. */
 const EXPECTATION_LUMINANCE_INCREASE = JSON.stringify({
-  version: "agent-outcome-expectation-v1",
-  scope: "whole-image",
+  version: 'agent-outcome-expectation-v1',
+  scope: 'whole-image',
   assertions: [
-    { metric: "luminance-p50", comparator: "increase", rangeBp: [100, 500] },
+    { metric: 'luminance-p50', comparator: 'increase', rangeBp: [100, 500] },
   ],
 });
 
 const PNG_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
 const PNG_BYTES = Uint8Array.from(
-  atob(PNG_DATA_URL.slice("data:image/png;base64,".length)),
+  atob(PNG_DATA_URL.slice('data:image/png;base64,'.length)),
   (character) => character.charCodeAt(0),
 );
 
 function canvasActions(): CanvasActions {
   return {
-    renderPrecision: "uint8",
+    renderPrecision: 'uint8',
     snapshotComposite: vi.fn(async () => ({
-      blob: new Blob([PNG_BYTES], { type: "image/png" }),
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
       dataUrl: PNG_DATA_URL,
       height: 1,
       width: 1,
@@ -167,17 +167,17 @@ function inspectingCanvasActions(afterP50: number): CanvasActions {
   actions.inspectImage = vi.fn(async () => {
     reads += 1;
     return {
-      digest: "b".repeat(64),
+      digest: 'b'.repeat(64),
       metrics: {
-        "luminance-percentiles": {
+        'luminance-percentiles': {
           p01: 100,
           p50: reads === 1 ? 1000 : afterP50,
           p99: 9000,
         },
       },
       sampleCount: 4096,
-      scope: "document" as const,
-      version: "agent-image-inspection-v1" as const,
+      scope: 'document' as const,
+      version: 'agent-image-inspection-v1' as const,
     };
   });
   return actions;
@@ -200,7 +200,7 @@ function installCommittedExecution(options: { readonly provableUndo?: boolean } 
       const document = state.document as Document;
       const successor = { ...document, revision: document.revision + 1 };
       const command = {
-        label: "Agent edit",
+        label: 'Agent edit',
         do: () => {
           useEditorStore.setState({ document: successor });
         },
@@ -219,7 +219,7 @@ function installCommittedExecution(options: { readonly provableUndo?: boolean } 
       input.onCheckedDocumentSuccessor(successor);
       return {
         checkpoint: {},
-        kind: "committed",
+        kind: 'committed',
         priorCheckpointConsumed: false,
         rendererAvailable: true,
         revisionAfter: successor.revision,
@@ -245,7 +245,7 @@ function CanvasHarness({
 }
 
 function installDocument(): Document {
-  const document = createBlankDocument(32, 32, "Mounted Agent Run");
+  const document = createBlankDocument(32, 32, 'Mounted Agent Run');
   useEditorStore.getState().setDocument(document);
   return document;
 }
@@ -264,19 +264,19 @@ function renderWorkspace(actions = canvasActions()) {
 
 async function prepareAndApprove(
   user: ReturnType<typeof userEvent.setup>,
-  goal = "Set the active layer opacity to 50%.",
+  goal = 'Set the active layer opacity to 50%.',
 ) {
   await user.type(
-    screen.getByRole("textbox", { name: "Agent Run goal" }),
+    screen.getByRole('textbox', { name: 'Agent Run goal' }),
     goal,
   );
-  const prepare = screen.getByRole("button", {
-    name: "Prepare Exact Preview",
+  const prepare = screen.getByRole('button', {
+    name: 'Prepare Exact Preview',
   }) as HTMLButtonElement;
   await waitFor(() => expect(prepare.disabled).toBe(false));
   await user.click(prepare);
   await user.click(
-    await screen.findByTestId("agent-run-interactive-s-consent"),
+    await screen.findByTestId('agent-run-interactive-s-consent'),
   );
 }
 
@@ -286,27 +286,27 @@ async function runOneReviewedMutation(
 ) {
   await prepareAndApprove(user);
   await user.click(
-    screen.getByRole("button", { name: /Ask Gemini For A Proposal/i }),
+    screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
   );
-  await user.click(await screen.findByRole("button", { name: "Approve" }));
+  await user.click(await screen.findByRole('button', { name: 'Approve' }));
   await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
-  await screen.findByRole("heading", { name: "Applied — Review Result" });
+  await screen.findByRole('heading', { name: 'Applied — Review Result' });
 }
 
 /** Grants Layer Properties, then selects Review At Milestones. */
 async function grantLayerPropertiesAndSelectMilestones(
   user: ReturnType<typeof userEvent.setup>,
 ) {
-  await user.click(screen.getByText("Run Settings & Privacy"));
+  await user.click(screen.getByText('Run Settings & Privacy'));
   await user.click(
-    screen.getByRole("button", {
-      name: "Allow Layer Properties until milestone review",
+    screen.getByRole('button', {
+      name: 'Allow Layer Properties until milestone review',
     }),
   );
   await user.click(
-    screen.getByRole("button", { name: "Confirm allow Layer Properties" }),
+    screen.getByRole('button', { name: 'Confirm allow Layer Properties' }),
   );
-  const milestoneRadio = (await screen.findByRole("radio", {
+  const milestoneRadio = (await screen.findByRole('radio', {
     name: /Review At Milestones/,
   })) as HTMLInputElement;
   await waitFor(() => expect(milestoneRadio.disabled).toBe(false));
@@ -316,17 +316,17 @@ async function grantLayerPropertiesAndSelectMilestones(
 
 /** Re-consents the next segment and continues the paused run. */
 async function consentAndContinue(user: ReturnType<typeof userEvent.setup>) {
-  if (!screen.queryByTestId("agent-run-interactive-s-consent")) {
-    const prepare = screen.getByRole("button", {
+  if (!screen.queryByTestId('agent-run-interactive-s-consent')) {
+    const prepare = screen.getByRole('button', {
       name: /Prepare Exact Preview|Refresh Exact Preview/,
     }) as HTMLButtonElement;
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
   }
   await user.click(
-    await screen.findByTestId("agent-run-interactive-s-consent"),
+    await screen.findByTestId('agent-run-interactive-s-consent'),
   );
-  const run = screen.getByRole("button", {
+  const run = screen.getByRole('button', {
     name: /Review & Continue/,
   }) as HTMLButtonElement;
   await waitFor(() => expect(run.disabled).toBe(false));
@@ -335,32 +335,32 @@ async function consentAndContinue(user: ReturnType<typeof userEvent.setup>) {
 
 /** Every rendered raw-journal row, as its two visible text spans joined. */
 function journalRows(): readonly string[] {
-  const list = screen.queryByRole("list", {
-    name: "Full bounded Agent Run journal",
+  const list = screen.queryByRole('list', {
+    name: 'Full bounded Agent Run journal',
   });
   if (!list) return [];
   return within(list)
-    .getAllByRole("listitem")
-    .map((item) => item.textContent ?? "");
+    .getAllByRole('listitem')
+    .map((item) => item.textContent ?? '');
 }
 
 function editsCounterText(): string {
   return (
     screen
       .getAllByText(/^Edits \d+\/\d+$/)
-      .map((node) => node.textContent ?? "")[0] ?? ""
+      .map((node) => node.textContent ?? '')[0] ?? ''
   );
 }
 
 function runStage(): string | null {
   return (
     document
-      .querySelector("[data-agent-run-stage]")
-      ?.getAttribute("data-agent-run-stage") ?? null
+      .querySelector('[data-agent-run-stage]')
+      ?.getAttribute('data-agent-run-stage') ?? null
   );
 }
 
-describe("ADR 0026 repair loop — milestone-deferred posture", () => {
+describe('ADR 0026 repair loop — milestone-deferred posture', () => {
   afterEach(() => {
     cleanup();
   });
@@ -374,7 +374,7 @@ describe("ADR 0026 repair loop — milestone-deferred posture", () => {
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
   });
 
-  it("journals exactly one proven revert, refunds the edit allowance, and pauses with consent cleared", async () => {
+  it('journals exactly one proven revert, refunds the edit allowance, and pauses with consent cleared', async () => {
     const user = userEvent.setup();
     const original = installDocument();
     installCommittedExecution();
@@ -399,7 +399,7 @@ describe("ADR 0026 repair loop — milestone-deferred posture", () => {
     await grantLayerPropertiesAndSelectMilestones(user);
     // Two edits are committed and one is about to be measured against its
     // stated expectation; the settings disclosure is open from the grant above.
-    await waitFor(() => expect(editsCounterText()).toBe("Edits 1/4"));
+    await waitFor(() => expect(editsCounterText()).toBe('Edits 1/4'));
     await consentAndContinue(user);
 
     expect(
@@ -419,30 +419,30 @@ describe("ADR 0026 repair loop — milestone-deferred posture", () => {
     );
 
     const reverts = journalRows().filter((row) =>
-      row.includes("repair-attempt-reverted"),
+      row.includes('repair-attempt-reverted'),
     );
     expect(reverts).toHaveLength(1);
-    expect(reverts[0]).toContain("gimpshop.revert_last_agent_change");
-    expect(reverts[0]).toContain("ok · mutation");
+    expect(reverts[0]).toContain('gimpshop.revert_last_agent_change');
+    expect(reverts[0]).toContain('ok · mutation');
     // revisionAfter === revisionBefore - 1; the receipt parser admits the code
     // on no other shape.
-    expect(reverts[0]).toContain("revision 3 → 2");
+    expect(reverts[0]).toContain('revision 3 → 2');
 
     // The refunded unit is returned to the live counter: two edits committed,
     // one proven undone, one still standing.
-    await waitFor(() => expect(editsCounterText()).toBe("Edits 1/4"));
+    await waitFor(() => expect(editsCounterText()).toBe('Edits 1/4'));
 
     // A retry is not a standing authorization: the run stays open, but the
     // next attempt has to prepare and consent to its own preview.
-    expect(runStage()).toBe("paused");
-    expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
+    expect(runStage()).toBe('paused');
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+      screen.getByRole('button', { name: 'Prepare Exact Preview' }),
     ).toBeTruthy();
     expect(localExecution.execute).toHaveBeenCalledTimes(2);
   }, 25000);
 
-  it("reports repair-revert-failed, refunds nothing, and closes the run when the undo cannot be proven", async () => {
+  it('reports repair-revert-failed, refunds nothing, and closes the run when the undo cannot be proven', async () => {
     const user = userEvent.setup();
     const original = installDocument();
     installCommittedExecution({ provableUndo: false });
@@ -478,17 +478,17 @@ describe("ADR 0026 repair loop — milestone-deferred posture", () => {
     ).toBeGreaterThan(0);
     // No proof, so no refund and no revert receipt to rest one on.
     expect(
-      journalRows().filter((row) => row.includes("repair-attempt-reverted")),
+      journalRows().filter((row) => row.includes('repair-attempt-reverted')),
     ).toHaveLength(0);
-    await waitFor(() => expect(editsCounterText()).toBe("Edits 2/4"));
+    await waitFor(() => expect(editsCounterText()).toBe('Edits 2/4'));
     expect(useEditorStore.getState().document?.revision).toBe(
       original.revision + 2,
     );
-    expect(runStage()).toBe("stopped");
+    expect(runStage()).toBe('stopped');
   }, 25000);
 });
 
-describe("ADR 0026 repair loop — Review Every Change posture", () => {
+describe('ADR 0026 repair loop — Review Every Change posture', () => {
   afterEach(() => {
     cleanup();
   });
@@ -502,7 +502,7 @@ describe("ADR 0026 repair loop — Review Every Change posture", () => {
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
   });
 
-  it("reverts nothing without a click and states the per-metric shortfall in the offer", async () => {
+  it('reverts nothing without a click and states the per-metric shortfall in the offer', async () => {
     const user = userEvent.setup();
     const original = installDocument();
     installCommittedExecution();
@@ -518,38 +518,38 @@ describe("ADR 0026 repair loop — Review Every Change posture", () => {
 
     await runOneReviewedMutation(user);
 
-    const offer = await screen.findByTestId("agent-run-repair-offer");
+    const offer = await screen.findByTestId('agent-run-repair-offer');
     // The offer is an offer: no revert, no refund, no journal entry, and the
     // human's own Keep/Undo decision is still on screen beside it.
     expect(useEditorStore.getState().document?.revision).toBe(
       original.revision + 1,
     );
     expect(
-      journalRows().filter((row) => row.includes("repair-attempt-reverted")),
+      journalRows().filter((row) => row.includes('repair-attempt-reverted')),
     ).toHaveLength(0);
-    expect(screen.getByRole("button", { name: "Keep Result" })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keep Result' })).toBeTruthy();
     expect(
       within(offer).getByText(/Nothing is undone until you choose/),
     ).toBeTruthy();
     expect(
-      within(offer).getByTestId("agent-run-repair-offer-attempts").textContent,
-    ).toBe("Attempt 1 of 3 for this expectation.");
+      within(offer).getByTestId('agent-run-repair-offer-attempts').textContent,
+    ).toBe('Attempt 1 of 3 for this expectation.');
     // Signed shortfall: p50 rose 1000 bp against a 100–500 bp target, so the
     // correction is 500 bp downward, not merely "that failed". J1 deliberate
     // presentation change: the visible row speaks percent in the
     // photographer's vocabulary; the exact bp stays in the data attribute and
     // behind the Measurement details disclosure.
     const row = offer.querySelector('[data-metric="luminance-p50"]');
-    expect(row?.getAttribute("data-shortfall-bp")).toBe("-500");
-    expect(row?.textContent).toContain("median brightness");
-    expect(row?.textContent).toContain("5% past the expected change");
-    expect(within(offer).getByText("Measurement details")).toBeTruthy();
+    expect(row?.getAttribute('data-shortfall-bp')).toBe('-500');
+    expect(row?.textContent).toContain('median brightness');
+    expect(row?.textContent).toContain('5% past the expected change');
+    expect(within(offer).getByText('Measurement details')).toBeTruthy();
     expect(within(offer).getByText(/500 bp over/).textContent).toContain(
-      "luminance-p50",
+      'luminance-p50',
     );
   }, 20000);
 
-  it("keeps the edit and dismisses the offer when the person chooses Keep Reviewing", async () => {
+  it('keeps the edit and dismisses the offer when the person chooses Keep Reviewing', async () => {
     const user = userEvent.setup();
     const original = installDocument();
     installCommittedExecution();
@@ -564,21 +564,21 @@ describe("ADR 0026 repair loop — Review Every Change posture", () => {
     renderWorkspace(inspectingCanvasActions(2000));
 
     await runOneReviewedMutation(user);
-    const offer = await screen.findByTestId("agent-run-repair-offer");
+    const offer = await screen.findByTestId('agent-run-repair-offer');
     await user.click(
-      within(offer).getByRole("button", { name: "Keep Reviewing" }),
+      within(offer).getByRole('button', { name: 'Keep Reviewing' }),
     );
 
     await waitFor(() =>
-      expect(screen.queryByTestId("agent-run-repair-offer")).toBeNull(),
+      expect(screen.queryByTestId('agent-run-repair-offer')).toBeNull(),
     );
     expect(useEditorStore.getState().document?.revision).toBe(
       original.revision + 1,
     );
-    expect(screen.getByRole("button", { name: "Keep Result" })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Keep Result' })).toBeTruthy();
   }, 20000);
 
-  it("performs, proves, and refunds the revert only when the person clicks Undo & Try Again", async () => {
+  it('performs, proves, and refunds the revert only when the person clicks Undo & Try Again', async () => {
     const user = userEvent.setup();
     const original = installDocument();
     installCommittedExecution();
@@ -593,9 +593,9 @@ describe("ADR 0026 repair loop — Review Every Change posture", () => {
     renderWorkspace(inspectingCanvasActions(2000));
 
     await runOneReviewedMutation(user);
-    const offer = await screen.findByTestId("agent-run-repair-offer");
+    const offer = await screen.findByTestId('agent-run-repair-offer');
     await user.click(
-      within(offer).getByRole("button", { name: "Undo & Try Again" }),
+      within(offer).getByRole('button', { name: 'Undo & Try Again' }),
     );
 
     await waitFor(() =>
@@ -604,25 +604,25 @@ describe("ADR 0026 repair loop — Review Every Change posture", () => {
       ),
     );
     const reverts = journalRows().filter((row) =>
-      row.includes("repair-attempt-reverted"),
+      row.includes('repair-attempt-reverted'),
     );
     expect(reverts).toHaveLength(1);
-    expect(reverts[0]).toContain("gimpshop.revert_last_agent_change");
-    expect(reverts[0]).toContain("revision 2 → 1");
+    expect(reverts[0]).toContain('gimpshop.revert_last_agent_change');
+    expect(reverts[0]).toContain('revision 2 → 1');
 
-    await user.click(screen.getByText("Run Settings & Privacy"));
-    await waitFor(() => expect(editsCounterText()).toBe("Edits 0/4"));
+    await user.click(screen.getByText('Run Settings & Privacy'));
+    await waitFor(() => expect(editsCounterText()).toBe('Edits 0/4'));
 
-    expect(runStage()).toBe("paused");
-    expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
-    expect(screen.queryByTestId("agent-run-repair-offer")).toBeNull();
+    expect(runStage()).toBe('paused');
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect(screen.queryByTestId('agent-run-repair-offer')).toBeNull();
     // The shortfall stays on this device: the closed provider request schema
     // has no field for it, so it is rendered rather than sent.
     expect(
       screen
-        .getByTestId("agent-run-repair-shortfall")
+        .getByTestId('agent-run-repair-shortfall')
         .querySelector('[data-metric="luminance-p50"]')
-        ?.getAttribute("data-shortfall-bp"),
-    ).toBe("-500");
+        ?.getAttribute('data-shortfall-bp'),
+    ).toBe('-500');
   }, 20000);
 });

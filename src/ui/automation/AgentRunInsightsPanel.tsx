@@ -1,4 +1,4 @@
-import { useId, useMemo } from "react";
+import { useId, useMemo } from 'react';
 
 import {
   buildAgentRunInsightsV1,
@@ -7,11 +7,11 @@ import {
   type AgentRunInsightsToneCountV1,
   type AgentRunInsightsToolRowV1,
   type AgentRunInsightsTurnBucketV1,
-} from "@/lib/automation/agent/agentRunInsights";
-import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
+} from '@/lib/automation/agent/agentRunInsights';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
 // IMP30 R0-P4 — the tone → chart colour map moved to the shared tone module so
 // this panel and the history rows classify and colour outcomes from one file.
-import { TONE_CHART_TEXT_CLASSES } from "./runWorkspace/runHistoryTone";
+import { TONE_CHART_TEXT_CLASSES } from './runWorkspace/runHistoryTone';
 
 /**
  * Agent Run insights — a picture of the local history ledger.
@@ -153,7 +153,7 @@ function Sparkline({
       const y = peak === 0 ? 100 : 100 - Math.round((value * 100) / peak);
       return `${x.toString()},${y.toString()}`;
     })
-    .join(" ");
+    .join(' ');
   return (
     <svg
       aria-describedby={describedBy}
@@ -229,7 +229,7 @@ function ToolTable({ rows }: { readonly rows: readonly AgentRunInsightsToolRowV1
             <th className="py-1 pr-1 font-normal text-primary" scope="row">
               <span className="block break-all">{row.tool}</span>
               <span className="block text-muted">
-                {row.calls} {row.calls === 1 ? "call" : "calls"} ·{" "}
+                {row.calls} {row.calls === 1 ? 'call' : 'calls'} ·{' '}
                 {percentText(row.okShareBp)} ok
               </span>
               <RowBar shareBp={row.okShareBp} />
@@ -258,8 +258,8 @@ function StopReasonList({
           <span className="flex items-baseline justify-between gap-2">
             <span className="text-secondary">{row.label}</span>
             <span className="shrink-0 text-muted">
-              {row.occurrences} in {row.runs}{" "}
-              {row.runs === 1 ? "run" : "runs"} · {percentText(row.shareBp)}
+              {row.occurrences} in {row.runs}{' '}
+              {row.runs === 1 ? 'run' : 'runs'} · {percentText(row.shareBp)}
             </span>
           </span>
           <RowBar shareBp={row.shareBp} />
@@ -292,17 +292,17 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
 
       {insights.excludedEntries > 0 ? (
         <p className="mt-1 text-[11px] text-muted" role="status">
-          {insights.excludedEntries} stored{" "}
-          {insights.excludedEntries === 1 ? "run" : "runs"} could not be read
-          and {insights.excludedEntries === 1 ? "was" : "were"} left out of
+          {insights.excludedEntries} stored{' '}
+          {insights.excludedEntries === 1 ? 'run' : 'runs'} could not be read
+          and {insights.excludedEntries === 1 ? 'was' : 'were'} left out of
           these figures.
         </p>
       ) : null}
       {insights.ignoredBeyondCap > 0 ? (
         <p className="mt-1 text-[11px] text-muted">
-          {insights.ignoredBeyondCap} older{" "}
-          {insights.ignoredBeyondCap === 1 ? "run is" : "runs are"} beyond the
-          retention window and {insights.ignoredBeyondCap === 1 ? "is" : "are"}{" "}
+          {insights.ignoredBeyondCap} older{' '}
+          {insights.ignoredBeyondCap === 1 ? 'run is' : 'runs are'} beyond the
+          retention window and {insights.ignoredBeyondCap === 1 ? 'is' : 'are'}{' '}
           not counted.
         </p>
       ) : null}
@@ -315,8 +315,8 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
       ) : (
         <>
           <h4 className="mt-3 text-[13px] font-medium text-primary">
-            Outcomes ({insights.runsAnalyzed}{" "}
-            {insights.runsAnalyzed === 1 ? "run" : "runs"})
+            Outcomes ({insights.runsAnalyzed}{' '}
+            {insights.runsAnalyzed === 1 ? 'run' : 'runs'})
           </h4>
           <ToneBars
             describedBy={outcomesTableId}
@@ -381,9 +381,9 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
           <p className="mt-1 text-[11px] text-secondary">
             Mean {formatAgentRunInsightsScaled(effort.meanTurnsScaled)} turns ·
             median {formatAgentRunInsightsScaled(effort.medianTurnsScaled)} turns
-            · mean {formatAgentRunInsightsScaled(effort.meanProvenMutationsScaled)}{" "}
-            proven edits · mean{" "}
-            {formatAgentRunInsightsScaled(effort.meanVisualObservationsScaled)}{" "}
+            · mean {formatAgentRunInsightsScaled(effort.meanProvenMutationsScaled)}{' '}
+            proven edits · mean{' '}
+            {formatAgentRunInsightsScaled(effort.meanVisualObservationsScaled)}{' '}
             visual observations
           </p>
           <TurnHistogram
@@ -426,9 +426,9 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
           </table>
           {effort.runsWithoutTurns > 0 ? (
             <p className="mt-1 text-[11px] text-muted">
-              {effort.runsWithoutTurns}{" "}
-              {effort.runsWithoutTurns === 1 ? "run" : "runs"} recorded no turn
-              at all and {effort.runsWithoutTurns === 1 ? "is" : "are"} outside
+              {effort.runsWithoutTurns}{' '}
+              {effort.runsWithoutTurns === 1 ? 'run' : 'runs'} recorded no turn
+              at all and {effort.runsWithoutTurns === 1 ? 'is' : 'are'} outside
               this range.
             </p>
           ) : null}
@@ -444,18 +444,18 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             </p>
           ) : (
             <p className="mt-1 text-[11px] text-secondary">
-              Mean {formatMs(latency.meanOfRunMeanLatencyMs)} across{" "}
-              {latency.runsWithProviderRequests}{" "}
-              {latency.runsWithProviderRequests === 1 ? "run" : "runs"} · worst
+              Mean {formatMs(latency.meanOfRunMeanLatencyMs)} across{' '}
+              {latency.runsWithProviderRequests}{' '}
+              {latency.runsWithProviderRequests === 1 ? 'run' : 'runs'} · worst
               observed {formatMs(latency.worstMaxLatencyMs)}
             </p>
           )}
           {latency.runsWithoutProviderRequests > 0 ? (
             <p className="mt-1 text-[11px] text-muted">
-              {latency.runsWithoutProviderRequests}{" "}
-              {latency.runsWithoutProviderRequests === 1 ? "run" : "runs"} made
-              no provider request and{" "}
-              {latency.runsWithoutProviderRequests === 1 ? "is" : "are"}{" "}
+              {latency.runsWithoutProviderRequests}{' '}
+              {latency.runsWithoutProviderRequests === 1 ? 'run' : 'runs'} made
+              no provider request and{' '}
+              {latency.runsWithoutProviderRequests === 1 ? 'is' : 'are'}{' '}
               excluded from these figures.
             </p>
           ) : null}
@@ -469,7 +469,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
             values={trend.turnsPerRun}
           />
           <p className="text-[11px] text-muted" id={turnsTrendId}>
-            Turns per run: {trend.turnsPerRun.join(", ")}
+            Turns per run: {trend.turnsPerRun.join(', ')}
           </p>
           {trend.providerMeanLatencyMs.length > 0 ? (
             <>
@@ -479,8 +479,8 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
                 values={trend.providerMeanLatencyMs}
               />
               <p className="text-[11px] text-muted" id={latencyTrendId}>
-                Mean provider latency in milliseconds:{" "}
-                {trend.providerMeanLatencyMs.join(", ")}
+                Mean provider latency in milliseconds:{' '}
+                {trend.providerMeanLatencyMs.join(', ')}
               </p>
             </>
           ) : null}
@@ -498,7 +498,7 @@ export function AgentRunInsightsPanel({ entries }: AgentRunInsightsPanelProps) {
           <li
             className="rounded border border-border bg-input px-2 py-1"
             data-observation-code={entry.code}
-            key={`${entry.code}:${entry.tool ?? ""}`}
+            key={`${entry.code}:${entry.tool ?? ''}`}
           >
             {entry.text}
           </li>

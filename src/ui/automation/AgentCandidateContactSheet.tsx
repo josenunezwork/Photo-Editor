@@ -1,23 +1,23 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from 'react';
 
 import type {
   ActiveLayerOpacityCandidateSession,
   ParameterCandidateApplyResult,
-} from "@/app/parameterCandidateCoordinator";
+} from '@/app/parameterCandidateCoordinator';
 import {
   previewImageDataUrl,
   type ProposalStrengthVariantEntryV1,
-} from "@/app/proposalPreviewCoordinator";
-import type { ProposalPlanRelation } from "./runWorkspace/types";
+} from '@/app/proposalPreviewCoordinator';
+import type { ProposalPlanRelation } from './runWorkspace/types';
 
 export interface AgentCandidateContactSheetProps {
   readonly session: ActiveLayerOpacityCandidateSession;
-  readonly onApplied?: (result: Extract<ParameterCandidateApplyResult, { readonly code: "applied" }>) => void;
+  readonly onApplied?: (result: Extract<ParameterCandidateApplyResult, { readonly code: 'applied' }>) => void;
   readonly onDiscard?: () => void;
 }
 
 function opacityLabel(value: unknown): string {
-  return typeof value === "number" ? `${Math.round(value * 100)}% opacity` : String(value);
+  return typeof value === 'number' ? `${Math.round(value * 100)}% opacity` : String(value);
 }
 
 /**
@@ -49,13 +49,13 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
     setStatus(null);
     try {
       const result = await session.applySelected(selectedIndex);
-      if (result.code === "applied") {
+      if (result.code === 'applied') {
         setStatus(`Applied ${Math.round(result.opacity * 100)}% opacity as one reversible local edit.`);
         onApplied?.(result);
-      } else if (result.code === "selection-stale" || result.code === "document-changed") {
-        setStatus("The document changed while you reviewed these previews. Generate a new contact sheet.");
+      } else if (result.code === 'selection-stale' || result.code === 'document-changed') {
+        setStatus('The document changed while you reviewed these previews. Generate a new contact sheet.');
       } else {
-        setStatus("The selected preview could not be applied. No additional edit was made.");
+        setStatus('The selected preview could not be applied. No additional edit was made.');
       }
     } finally {
       setBusy(false);
@@ -69,7 +69,7 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
     if (onDiscard) onDiscard();
     else {
       session.discard();
-      setStatus("Candidate sheet discarded. Generate a new local comparison when ready.");
+      setStatus('Candidate sheet discarded. Generate a new local comparison when ready.');
     }
   };
 
@@ -94,7 +94,7 @@ export function AgentCandidateContactSheet({ session, onApplied, onDiscard }: Ag
       })}
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      <button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={selectedIndex === null || busy} onClick={() => void apply()} type="button">{busy ? "Applying Selected Candidate…" : "Apply Selected"}</button>
+      <button className="focus-ring min-h-11 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={selectedIndex === null || busy} onClick={() => void apply()} type="button">{busy ? 'Applying Selected Candidate…' : 'Apply Selected'}</button>
       <button className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50" disabled={busy} onClick={discard} type="button">Discard Candidate Sheet</button>
       <p className="text-[11px] text-muted">Applies one fresh, revision-checked, reversible local command.</p>
     </div>
@@ -120,14 +120,14 @@ export interface AgentProposalVariantContactSheetProps {
 }
 
 /** Local enum labels; never model-authored text. */
-function optionTier(scalePercent: number): "Subtle" | "Proposed" | "Strong" {
-  if (scalePercent === 50) return "Subtle";
-  if (scalePercent === 100) return "Proposed";
-  return "Strong";
+function optionTier(scalePercent: number): 'Subtle' | 'Proposed' | 'Strong' {
+  if (scalePercent === 50) return 'Subtle';
+  if (scalePercent === 100) return 'Proposed';
+  return 'Strong';
 }
 
-function exactValue(value: ProposalStrengthVariantEntryV1["exactValues"][number]): string {
-  return `${String(value.value)}${value.suffix ?? ""}`;
+function exactValue(value: ProposalStrengthVariantEntryV1['exactValues'][number]): string {
+  return `${String(value.value)}${value.suffix ?? ''}`;
 }
 
 function optionSummary(variant: ProposalStrengthVariantEntryV1): string {
@@ -135,7 +135,7 @@ function optionSummary(variant: ProposalStrengthVariantEntryV1): string {
     .slice(0, 2)
     .map((value) => `${value.label} ${exactValue(value)}`);
   const remaining = variant.exactValues.length - visible.length;
-  return `${visible.join(" · ")}${remaining > 0 ? ` · +${remaining} settings` : ""}`;
+  return `${visible.join(' · ')}${remaining > 0 ? ` · +${remaining} settings` : ''}`;
 }
 
 /**
@@ -148,7 +148,7 @@ export function AgentProposalVariantContactSheet({
   initialOptionRef,
   onDiscard,
   onSelectVariant,
-  planRelation = "none",
+  planRelation = 'none',
   target,
   variants,
 }: AgentProposalVariantContactSheetProps) {
@@ -243,22 +243,22 @@ export function AgentProposalVariantContactSheet({
                       setSelectedFingerprint(variant.fingerprint)
                     }
                     onKeyDown={(event) => {
-                      if (event.key === "Escape") {
+                      if (event.key === 'Escape') {
                         event.preventDefault();
                         event.stopPropagation();
                         onDiscard?.();
                         return;
                       }
                       if (
-                        event.key !== "ArrowRight" &&
-                        event.key !== "ArrowDown" &&
-                        event.key !== "ArrowLeft" &&
-                        event.key !== "ArrowUp"
+                        event.key !== 'ArrowRight' &&
+                        event.key !== 'ArrowDown' &&
+                        event.key !== 'ArrowLeft' &&
+                        event.key !== 'ArrowUp'
                       )
                         return;
                       event.preventDefault();
                       const delta =
-                        event.key === "ArrowRight" || event.key === "ArrowDown"
+                        event.key === 'ArrowRight' || event.key === 'ArrowDown'
                           ? 1
                           : -1;
                       const nextIndex =
@@ -267,7 +267,7 @@ export function AgentProposalVariantContactSheet({
                       if (!next) return;
                       setSelectedFingerprint(next.fingerprint);
                       event.currentTarget
-                        .closest("fieldset")
+                        .closest('fieldset')
                         ?.querySelector<HTMLInputElement>(
                           `[data-option-index="${nextIndex}"]`,
                         )
@@ -293,7 +293,7 @@ export function AgentProposalVariantContactSheet({
                 </span>
                 <span className="pl-6 text-[10px] leading-4 text-muted">
                   {variant.scalePercent === 100
-                    ? "Exact proposed values"
+                    ? 'Exact proposed values'
                     : `${variant.scalePercent}% of the proposed change`}
                 </span>
               </label>
@@ -322,13 +322,13 @@ export function AgentProposalVariantContactSheet({
               </div>
             ))}
           </dl>
-          {planRelation !== "none" ? (
+          {planRelation !== 'none' ? (
             <p className="mt-2 text-[11px] leading-4 text-secondary">
-              {planRelation === "departed"
-                ? "These values are outside the reviewed plan. Any approval ends that plan and uses ordinary one-at-a-time limits."
+              {planRelation === 'departed'
+                ? 'These values are outside the reviewed plan. Any approval ends that plan and uses ordinary one-at-a-time limits.'
                 : selectedVariant.scalePercent === 100
-                  ? "This keeps the reviewed plan unchanged."
-                  : "If you approve this different value, the reviewed plan will end and ordinary one-at-a-time limits will apply."}
+                  ? 'This keeps the reviewed plan unchanged.'
+                  : 'If you approve this different value, the reviewed plan will end and ordinary one-at-a-time limits will apply.'}
             </p>
           ) : null}
         </section>
@@ -342,7 +342,7 @@ export function AgentProposalVariantContactSheet({
         >
           {selectedVariant
             ? `Use ${optionTier(selectedVariant.scalePercent)} · ${optionSummary(selectedVariant)}`
-            : "Use This Option"}
+            : 'Use This Option'}
         </button>
         <button
           className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] text-primary hover:bg-hover"

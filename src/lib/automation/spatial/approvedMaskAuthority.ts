@@ -94,7 +94,7 @@ export interface ApprovedMaskCapabilityContextV2 {
   alpha8: Uint8Array; width: number; height: number; family: 'regional-gaussian-blur'; stdDev: 8; acceptedProvenanceDigest: string; hashMask: ApprovedMaskHashV1;
 }
 interface CapabilityV2 { readonly project: object; readonly document: object; readonly descriptor: ApprovedMaskAuthorityV2; readonly mask: Uint8Array; readonly width: number; readonly height: number; used: boolean; }
-interface ReviewRecordV2 extends CapabilityV2 {}
+type ReviewRecordV2 = CapabilityV2;
 const capabilitiesV2 = new WeakMap<object, CapabilityV2>();
 const reviewTokensV2 = new WeakMap<object, ReviewRecordV2>();
 const V2_KEYS = ['version', 'authorityDigest', 'storedSubjectMaskDigest', 'acceptedProvenanceDigest', 'targetDigest', 'sourceDigest', 'candidateSourceDigest', 'previewDigest', 'candidateDocumentId', 'candidateRevision', 'candidateGeneration', 'candidateWidth', 'candidateHeight', 'revision', 'generation', 'operation', 'remainingUses'] as const;

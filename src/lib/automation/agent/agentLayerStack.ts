@@ -3,7 +3,7 @@ import type { Document } from '@/model/Document';
 import { createGroupLayer, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle } from '@/model/Layer';
 import { canLayerClipToBelow, normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
-import { resolveAgentLayerHandleV1, type AgentLayerBindingV1, type AgentLayerHandleResolutionV1 } from './agentDocumentGraph';
+import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from './agentEffect';
 
 const OWN = Object.prototype.hasOwnProperty;

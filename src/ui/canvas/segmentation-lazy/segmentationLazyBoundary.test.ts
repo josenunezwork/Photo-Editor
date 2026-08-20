@@ -19,9 +19,9 @@ describe('local segmentation first-use source boundary', () => {
     expect(host).toContain("domain: 'gimpshop-web:local-selection-source:v1'");
     expect(host).toContain('runtime.initialize(controller.signal)');
     expect(runtime).toContain("import('@litertjs/core')");
-    expect(config).toContain("LocalSegmentationSelectionDialog.tsx");
-    expect(config).toContain("LocalSegmentationMaskPanel.tsx");
-    expect(config).toContain("automation/spatial/localSegmentation.ts");
+    expect(config).toContain('LocalSegmentationSelectionDialog.tsx');
+    expect(config).toContain('LocalSegmentationMaskPanel.tsx');
+    expect(config).toContain('automation/spatial/localSegmentation.ts');
   });
 
   it('records the honest cold-offline failure copy before the host can request a composite readback', async () => {

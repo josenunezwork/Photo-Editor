@@ -58,7 +58,7 @@ describe('OpenAI automation vision grid', () => {
       transferableCoordinates: false,
       width: 1200,
     });
-    expect(JSON.stringify(metadata)).not.toMatch(/\"cells\"|\"normalized\"|\"x\"|\"y\"|\"column\"|\"row\"/);
+    expect(JSON.stringify(metadata)).not.toMatch(/"cells"|"normalized"|"x"|"y"|"column"|"row"/);
   });
 
   it('removes 4,949 serialized characters from a full six-by-six grid', () => {

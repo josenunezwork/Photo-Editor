@@ -1,31 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
   type AgentRunHistoryEntryV1,
-} from "@/lib/automation/agent/agentRunHistoryStore";
-import { canonicalStableJson } from "@/lib/automation/core/index";
-import { humanizeAgentCode } from "./agentProposalHumanization";
+} from '@/lib/automation/agent/agentRunHistoryStore';
+import { canonicalStableJson } from '@/lib/automation/core/index';
+import { humanizeAgentCode } from './agentProposalHumanization';
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
-} from "@/lib/clipboardText";
-import { downloadBlob } from "@/lib/export/encode";
-import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
-import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
+} from '@/lib/clipboardText';
+import { downloadBlob } from '@/lib/export/encode';
+import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 // IMP15 lane J
 import {
   TONE_HEADINGS,
   TONE_ROW_CLASSES,
   terminalStatusTone,
   type TerminalStatusTone,
-} from "./runWorkspace/runHistoryTone";
+} from './runWorkspace/runHistoryTone';
 // IMP30 R0-P4 — one copy of the run-duration formatter, shared with the compare
 // dialog. The insights panel's `formatMs` is a different formatter on purpose;
 // see the note in `runDurationFormat.ts`.
-import { formatDurationMs } from "./runWorkspace/runDurationFormat";
+import { formatDurationMs } from './runWorkspace/runDurationFormat';
 // IMP30 lane E — shared LEDGER presentation: fact grids, counted disclosures,
 // and the ADR 0026 repair notice, all also used by the run surface's receipt
 // tail so a stored receipt and a fresh one read the same way.
@@ -35,17 +35,17 @@ import {
   LedgerFacts,
   RepairAccountingNotice,
   UnservedClausesNotice,
-} from "./runWorkspace/runLedgerPresentation";
+} from './runWorkspace/runLedgerPresentation';
 import {
   agentOutcomeMetCountV1,
   type AgentOutcomeRecordV1,
-} from "@/lib/automation/agent/agentOutcomeRecord";
-import type { AgentOutcomeVerdictV1 } from "@/lib/automation/agent/agentOutcomeAssertion";
-import { expectationAssertionLine } from "./runWorkspace/OutcomeVerdictBadge";
-import { AgentRunInsightsDisclosure } from "./AgentRunInsightsDisclosure";
+} from '@/lib/automation/agent/agentOutcomeRecord';
+import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { expectationAssertionLine } from './runWorkspace/OutcomeVerdictBadge';
+import { AgentRunInsightsDisclosure } from './AgentRunInsightsDisclosure';
 
 // IMP15 lane B
-import { Suspense, lazy } from "react";
+import { Suspense, lazy } from 'react';
 
 /**
  * The replay dialog is only ever needed once a stored run's Replay action is
@@ -53,23 +53,23 @@ import { Suspense, lazy } from "react";
  * the rest of the app applies to heavy surfaces.
  */
 const AgentRunReplayDialog = lazy(async () => ({
-  default: (await import("./AgentRunReplayDialog")).AgentRunReplayDialog,
+  default: (await import('./AgentRunReplayDialog')).AgentRunReplayDialog,
 }));
 
 // IMP15 lane C — Run Compare (A/B two stored runs). `Suspense`/`lazy` are
 // already imported above for lane B's replay dialog.
-import { compareAgentRuns } from "@/lib/automation/agent/agentRunComparison";
+import { compareAgentRuns } from '@/lib/automation/agent/agentRunComparison';
 
 /** The compare dialog is only ever needed once Compare mode is used. */
 const AgentRunCompareDialog = lazy(async () => ({
-  default: (await import("./AgentRunCompareDialog")).AgentRunCompareDialog,
+  default: (await import('./AgentRunCompareDialog')).AgentRunCompareDialog,
 }));
 
 /** Exactly two runs compare at a time; a third choice replaces the oldest. */
 const MAX_COMPARE_SELECTION = 2;
 
-const COMPARE_LEFT_TITLE = "Earlier run";
-const COMPARE_RIGHT_TITLE = "Later run";
+const COMPARE_LEFT_TITLE = 'Earlier run';
+const COMPARE_RIGHT_TITLE = 'Later run';
 
 /**
  * The read/delete surface this panel needs. `AgentRunHistoryStore` satisfies it;
@@ -77,7 +77,7 @@ const COMPARE_RIGHT_TITLE = "Later run";
  */
 export type AgentRunHistoryPanelStore = Pick<
   AgentRunHistoryStore,
-  "list" | "deleteEntry" | "clearAll"
+  'list' | 'deleteEntry' | 'clearAll'
 >;
 
 export interface AgentRunHistoryPanelProps {
@@ -115,22 +115,22 @@ export { terminalStatusTone, TONE_HEADINGS, TONE_ROW_CLASSES };
 /** One closed copy record per destructive confirmation flow. */
 const CONFIRM_COPY = Object.freeze({
   delete: Object.freeze({
-    title: "Delete Stored Run?",
-    body: "Delete this stored Agent Run? Its receipt and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone.",
-    cancelLabel: "Keep Stored Run",
-    confirmLabel: "Delete Run",
+    title: 'Delete Stored Run?',
+    body: 'Delete this stored Agent Run? Its receipt and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone.',
+    cancelLabel: 'Keep Stored Run',
+    confirmLabel: 'Delete Run',
     unavailable:
-      "History is unavailable right now. The stored run was not deleted.",
-    done: "Deleted the stored run, including its goal text.",
+      'History is unavailable right now. The stored run was not deleted.',
+    done: 'Deleted the stored run, including its goal text.',
   }),
   clear: Object.freeze({
-    title: "Delete All Stored Runs?",
-    body: "Delete every stored Agent Run on this device? Their receipts and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone.",
-    cancelLabel: "Keep Stored Runs",
-    confirmLabel: "Delete All Runs",
+    title: 'Delete All Stored Runs?',
+    body: 'Delete every stored Agent Run on this device? Their receipts and stored goal text are removed permanently. Applied edits in your documents are not affected. This cannot be undone.',
+    cancelLabel: 'Keep Stored Runs',
+    confirmLabel: 'Delete All Runs',
     unavailable:
-      "History is unavailable right now. No stored runs were deleted.",
-    done: "Deleted all stored runs, including their goal text.",
+      'History is unavailable right now. No stored runs were deleted.',
+    done: 'Deleted all stored runs, including their goal text.',
   }),
 });
 
@@ -144,7 +144,7 @@ function goalPrefix(goalText: string): string | null {
 }
 
 function receiptFileName(entryId: string): string {
-  return `gimpshop-agent-run-receipt-${entryId.replace(/[^A-Za-z0-9._-]/g, "-")}.json`;
+  return `gimpshop-agent-run-receipt-${entryId.replace(/[^A-Za-z0-9._-]/g, '-')}.json`;
 }
 
 /**
@@ -160,17 +160,17 @@ function safeCanonicalJson(value: unknown): string | null {
 }
 
 type HistoryViewState =
-  | { readonly kind: "loading" }
-  | { readonly kind: "unavailable" }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'unavailable' }
   | {
-      readonly kind: "ready";
+      readonly kind: 'ready';
       readonly entries: readonly AgentRunHistoryEntryV1[];
       readonly corruptCount: number;
     };
 
 type PendingConfirm =
-  | { readonly kind: "delete"; readonly entry: AgentRunHistoryEntryV1 }
-  | { readonly kind: "clear" };
+  | { readonly kind: 'delete'; readonly entry: AgentRunHistoryEntryV1 }
+  | { readonly kind: 'clear' };
 
 /**
  * IMP30 lane E — the stored outcome verdict (`agentOutcomeRecord.ts`, written
@@ -183,30 +183,30 @@ type PendingConfirm =
  */
 const OUTCOME_VERDICT_LABEL: Readonly<Record<AgentOutcomeVerdictV1, string>> =
   Object.freeze({
-    pass: "Matched expectation",
-    fail: "Did not match expectation",
-    unverifiable: "Not verifiable",
+    pass: 'Matched expectation',
+    fail: 'Did not match expectation',
+    unverifiable: 'Not verifiable',
   });
 
 const OUTCOME_VERDICT_CLASSES: Readonly<Record<AgentOutcomeVerdictV1, string>> =
   Object.freeze({
-    pass: "border-success-border bg-success-surface text-primary",
-    fail: "border-warn-border bg-warn-surface text-primary",
-    unverifiable: "border-border bg-panel text-secondary",
+    pass: 'border-success-border bg-success-surface text-primary',
+    fail: 'border-warn-border bg-warn-surface text-primary',
+    unverifiable: 'border-border bg-panel text-secondary',
   });
 
 /** Basis points, signed, with an explicit "no change" rather than a bare 0. */
 function deltaBpText(deltaBp: number | null): string {
-  if (deltaBp === null) return "not measured";
-  if (deltaBp === 0) return "no change";
-  return `${deltaBp > 0 ? "+" : "−"}${Math.abs(deltaBp)} bp`;
+  if (deltaBp === null) return 'not measured';
+  if (deltaBp === 0) return 'no change';
+  return `${deltaBp > 0 ? '+' : '−'}${Math.abs(deltaBp)} bp`;
 }
 
 function observationText(
   beforeBp: number | null,
   afterBp: number | null,
 ): string {
-  if (beforeBp === null && afterBp === null) return "no reading";
+  if (beforeBp === null && afterBp === null) return 'no reading';
   if (beforeBp === null) return `measured ${afterBp} bp`;
   if (afterBp === null) return `started at ${beforeBp} bp`;
   return `${beforeBp} bp → ${afterBp} bp`;
@@ -228,7 +228,7 @@ function StoredOutcomeCard({
     <section
       aria-label="Stored outcome check"
       className={
-        "mt-2 rounded border p-3 " + OUTCOME_VERDICT_CLASSES[record.verdict]
+        'mt-2 rounded border p-3 ' + OUTCOME_VERDICT_CLASSES[record.verdict]
       }
       data-agent-outcome-verdict={record.verdict}
     >
@@ -254,10 +254,10 @@ function StoredOutcomeCard({
               className="rounded border border-border bg-panel px-2 py-2 text-secondary"
               data-outcome-assertion={
                 assertion.unverifiable
-                  ? "unmeasured"
+                  ? 'unmeasured'
                   : assertion.ok
-                    ? "met"
-                    : "missed"
+                    ? 'met'
+                    : 'missed'
               }
               key={`${assertion.metric}-${index}`}
             >
@@ -267,14 +267,14 @@ function StoredOutcomeCard({
                 </span>
                 <span className="shrink-0 text-muted">
                   {assertion.unverifiable
-                    ? "Not measured"
+                    ? 'Not measured'
                     : assertion.ok
-                      ? "Met"
-                      : "Missed"}
+                      ? 'Met'
+                      : 'Missed'}
                 </span>
               </span>
               <span className="numeric mt-1 block text-muted">
-                {observationText(assertion.beforeBp, assertion.afterBp)} ·{" "}
+                {observationText(assertion.beforeBp, assertion.afterBp)} ·{' '}
                 {deltaBpText(assertion.deltaBp)}
               </span>
             </li>
@@ -300,7 +300,7 @@ export function AgentRunHistoryPanel({
   onUseAsGoal,
   now = Date.now,
 }: AgentRunHistoryPanelProps) {
-  const [view, setView] = useState<HistoryViewState>({ kind: "loading" });
+  const [view, setView] = useState<HistoryViewState>({ kind: 'loading' });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [copyBusy, setCopyBusy] = useState(false);
@@ -328,15 +328,15 @@ export function AgentRunHistoryPanel({
   }, []);
 
   const load = useCallback(async () => {
-    setView({ kind: "loading" });
+    setView({ kind: 'loading' });
     const result = await store.list();
     if (!mountedRef.current) return;
-    if (result.status !== "listed") {
-      setView({ kind: "unavailable" });
+    if (result.status !== 'listed') {
+      setView({ kind: 'unavailable' });
       return;
     }
     setView({
-      kind: "ready",
+      kind: 'ready',
       entries: result.entries,
       corruptCount: result.corruptCount,
     });
@@ -369,20 +369,20 @@ export function AgentRunHistoryPanel({
     if (copyBusy) return;
     const json = safeCanonicalJson(entry.receipt);
     if (json === null) {
-      setFeedback("This stored receipt could not be prepared for copying.");
+      setFeedback('This stored receipt could not be prepared for copying.');
       return;
     }
     setCopyBusy(true);
     setFeedback(null);
     try {
       await copyTextToClipboard(json);
-      if (mountedRef.current) setFeedback("Run receipt copied locally.");
+      if (mountedRef.current) setFeedback('Run receipt copied locally.');
     } catch (error) {
       if (mountedRef.current)
         setFeedback(
           clipboardErrorMessage(
             error,
-            "Could not copy the run receipt. You can download it instead.",
+            'Could not copy the run receipt. You can download it instead.',
           ),
         );
     } finally {
@@ -393,25 +393,25 @@ export function AgentRunHistoryPanel({
   const downloadReceipt = (entry: AgentRunHistoryEntryV1) => {
     const json = safeCanonicalJson(entry.receipt);
     if (json === null) {
-      setFeedback("This stored receipt could not be prepared for download.");
+      setFeedback('This stored receipt could not be prepared for download.');
       return;
     }
     try {
       downloadBlob(
-        new Blob([json], { type: "application/json" }),
+        new Blob([json], { type: 'application/json' }),
         receiptFileName(entry.id),
       );
-      setFeedback("Run receipt download requested. Confirm it saved.");
+      setFeedback('Run receipt download requested. Confirm it saved.');
     } catch {
-      setFeedback("Could not download the run receipt.");
+      setFeedback('Could not download the run receipt.');
     }
   };
 
-  const useAsGoal = (entry: AgentRunHistoryEntryV1) => {
+  const applyAsGoal = (entry: AgentRunHistoryEntryV1) => {
     if (!onUseAsGoal) return;
     onUseAsGoal(entry.goalText);
     setFeedback(
-      "Goal text returned for a new draft. No run started and no consent was granted.",
+      'Goal text returned for a new draft. No run started and no consent was granted.',
     );
   };
 
@@ -419,10 +419,10 @@ export function AgentRunHistoryPanel({
     if (!pendingConfirm) return;
     const copy = CONFIRM_COPY[pendingConfirm.kind];
     const result =
-      pendingConfirm.kind === "delete"
+      pendingConfirm.kind === 'delete'
         ? await store.deleteEntry(pendingConfirm.entry.id)
         : await store.clearAll();
-    if (result.status === "unavailable") throw new Error(copy.unavailable);
+    if (result.status === 'unavailable') throw new Error(copy.unavailable);
     if (!mountedRef.current) return;
     setSelectedId(null);
     setFeedback(copy.done);
@@ -430,16 +430,16 @@ export function AgentRunHistoryPanel({
     // place. A full reload stays behind the explicit Refresh/Retry actions.
     const confirmed = pendingConfirm;
     setView((current) =>
-      current.kind === "ready"
+      current.kind === 'ready'
         ? {
-            kind: "ready",
+            kind: 'ready',
             entries:
-              confirmed.kind === "delete"
+              confirmed.kind === 'delete'
                 ? current.entries.filter(
                     (entry) => entry.id !== confirmed.entry.id,
                   )
                 : [],
-            corruptCount: confirmed.kind === "delete" ? current.corruptCount : 0,
+            corruptCount: confirmed.kind === 'delete' ? current.corruptCount : 0,
           }
         : current,
     );
@@ -448,7 +448,7 @@ export function AgentRunHistoryPanel({
   };
 
   const selectedEntry =
-    view.kind === "ready" && selectedId !== null
+    view.kind === 'ready' && selectedId !== null
       ? (view.entries.find((entry) => entry.id === selectedId) ?? null)
       : null;
 
@@ -457,14 +457,14 @@ export function AgentRunHistoryPanel({
     () =>
       (selectedEntry?.receipt.inspections ?? []).map(
         (inspection) =>
-          safeCanonicalJson(inspection.metrics) ?? "metrics unavailable",
+          safeCanonicalJson(inspection.metrics) ?? 'metrics unavailable',
       ),
     [selectedEntry],
   );
 
   // IMP15 lane C — the two chosen runs, oldest first, and their comparison.
   const compareEntries = useMemo(() => {
-    if (view.kind !== "ready") return null;
+    if (view.kind !== 'ready') return null;
     const chosen: AgentRunHistoryEntryV1[] = [];
     for (const id of compareSelection) {
       const found = view.entries.find((candidate) => candidate.id === id);
@@ -504,7 +504,7 @@ export function AgentRunHistoryPanel({
     });
   };
 
-  const confirmCopy = CONFIRM_COPY[pendingConfirm?.kind ?? "delete"];
+  const confirmCopy = CONFIRM_COPY[pendingConfirm?.kind ?? 'delete'];
   /** One clock read per render; every relative time label shares it. */
   const renderedAt = now();
 
@@ -536,7 +536,7 @@ export function AgentRunHistoryPanel({
             onClick={toggleCompareMode}
             type="button"
           >
-            {compareMode ? "Exit Compare" : "Compare Runs"}
+            {compareMode ? 'Exit Compare' : 'Compare Runs'}
           </button>
           <button
             className="focus-ring min-h-11 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
@@ -573,13 +573,13 @@ export function AgentRunHistoryPanel({
         </div>
       ) : null}
 
-      {view.kind === "loading" ? (
+      {view.kind === 'loading' ? (
         <p className="mt-2 text-[11px] text-secondary" role="status">
           Loading stored runs…
         </p>
       ) : null}
 
-      {view.kind === "unavailable" ? (
+      {view.kind === 'unavailable' ? (
         <div
           className="mt-2 rounded border border-border bg-input p-3"
           role="status"
@@ -598,13 +598,13 @@ export function AgentRunHistoryPanel({
         </div>
       ) : null}
 
-      {view.kind === "ready" && selectedEntry === null ? (
+      {view.kind === 'ready' && selectedEntry === null ? (
         <>
           {view.corruptCount > 0 ? (
             <p className="mt-2 text-[11px] text-muted" role="status">
-              {view.corruptCount} stored{" "}
-              {view.corruptCount === 1 ? "run" : "runs"} could not be read and{" "}
-              {view.corruptCount === 1 ? "was" : "were"} skipped.
+              {view.corruptCount} stored{' '}
+              {view.corruptCount === 1 ? 'run' : 'runs'} could not be read and{' '}
+              {view.corruptCount === 1 ? 'was' : 'were'} skipped.
             </p>
           ) : null}
           {view.entries.length === 0 ? (
@@ -626,7 +626,7 @@ export function AgentRunHistoryPanel({
                   const repaired = entry.receipt.counts.attemptsReverted;
                   return (
                     <li
-                      className={compareMode ? "flex items-stretch gap-2" : undefined}
+                      className={compareMode ? 'flex items-stretch gap-2' : undefined}
                       key={entry.id}
                     >
                       {/* IMP15 lane C — per-row selection affordance. */}
@@ -643,7 +643,7 @@ export function AgentRunHistoryPanel({
                       ) : null}
                       <button
                         className={
-                          "focus-ring min-h-11 w-full rounded border px-2 py-2 text-left " +
+                          'focus-ring min-h-11 w-full rounded border px-2 py-2 text-left ' +
                           TONE_ROW_CLASSES[tone]
                         }
                         data-run-tone={tone}
@@ -659,11 +659,11 @@ export function AgentRunHistoryPanel({
                           </span>
                         </span>
                         <span className="numeric mt-1 block text-[11px]">
-                          {humanizeAgentCode(entry.terminalStatus)} ·{" "}
-                          {entry.telemetry.provenMutations} proven{" "}
+                          {humanizeAgentCode(entry.terminalStatus)} ·{' '}
+                          {entry.telemetry.provenMutations} proven{' '}
                           {entry.telemetry.provenMutations === 1
-                            ? "edit"
-                            : "edits"}
+                            ? 'edit'
+                            : 'edits'}
                         </span>
                         {/* Two facts a person scanning history must not have to
                             open a run to learn: whether it hit what it aimed
@@ -673,7 +673,7 @@ export function AgentRunHistoryPanel({
                             {entry.outcome ? (
                               <span
                                 className={
-                                  "rounded border px-1.5 py-0.5 text-[11px] " +
+                                  'rounded border px-1.5 py-0.5 text-[11px] ' +
                                   OUTCOME_VERDICT_CLASSES[entry.outcome.verdict]
                                 }
                                 data-agent-outcome-verdict={
@@ -688,8 +688,8 @@ export function AgentRunHistoryPanel({
                                 className="numeric rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] text-primary"
                                 data-agent-run-repaired="true"
                               >
-                                Repaired · {repaired} reverted{" "}
-                                {repaired === 1 ? "attempt" : "attempts"}
+                                Repaired · {repaired} reverted{' '}
+                                {repaired === 1 ? 'attempt' : 'attempts'}
                               </span>
                             ) : null}
                           </span>
@@ -706,7 +706,7 @@ export function AgentRunHistoryPanel({
               </ul>
               <button
                 className="focus-ring mt-3 min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
-                onClick={() => setPendingConfirm({ kind: "clear" })}
+                onClick={() => setPendingConfirm({ kind: 'clear' })}
                 type="button"
               >
                 Clear All Stored Runs
@@ -733,7 +733,7 @@ export function AgentRunHistoryPanel({
           </div>
           <div
             className={
-              "mt-2 rounded border px-2 py-2 text-[12px] " +
+              'mt-2 rounded border px-2 py-2 text-[12px] ' +
               TONE_ROW_CLASSES[terminalStatusTone(selectedEntry.terminalStatus)]
             }
             data-run-tone={terminalStatusTone(selectedEntry.terminalStatus)}
@@ -778,8 +778,8 @@ export function AgentRunHistoryPanel({
               hint="with revision evidence"
               label={
                 selectedEntry.receipt.counts.provenMutations === 1
-                  ? "Proven edit"
-                  : "Proven edits"
+                  ? 'Proven edit'
+                  : 'Proven edits'
               }
               value={selectedEntry.receipt.counts.provenMutations}
             />
@@ -813,7 +813,7 @@ export function AgentRunHistoryPanel({
             </p>
           ) : (
             <LedgerDisclosure
-              count={`${selectedEntry.receipt.journal.length} ${selectedEntry.receipt.journal.length === 1 ? "step" : "steps"}`}
+              count={`${selectedEntry.receipt.journal.length} ${selectedEntry.receipt.journal.length === 1 ? 'step' : 'steps'}`}
               summary="Step journal"
               testId="stored-run-journal-disclosure"
             >
@@ -824,10 +824,10 @@ export function AgentRunHistoryPanel({
                 {selectedEntry.receipt.journal.map((entry, index) => (
                   <li
                     className={
-                      "rounded border bg-panel px-2 py-2 text-secondary " +
-                      (entry.summaryCode === "repair-attempt-reverted"
-                        ? "border-warn-border bg-warn-surface"
-                        : "border-border")
+                      'rounded border bg-panel px-2 py-2 text-secondary ' +
+                      (entry.summaryCode === 'repair-attempt-reverted'
+                        ? 'border-warn-border bg-warn-surface'
+                        : 'border-border')
                     }
                     data-journal-summary={entry.summaryCode}
                     key={`${entry.turn}-${entry.kind}-${index}`}
@@ -836,10 +836,10 @@ export function AgentRunHistoryPanel({
                       Turn {entry.turn} · {entry.kind} · {entry.tool}
                     </span>
                     <span className="numeric mt-1 block">
-                      {entry.outcome} · {entry.sideEffect} · revision{" "}
-                      {entry.revisionBefore} → {entry.revisionAfter} ·{" "}
+                      {entry.outcome} · {entry.sideEffect} · revision{' '}
+                      {entry.revisionBefore} → {entry.revisionAfter} ·{' '}
                       {entry.summaryCode}
-                      {entry.errorCode ? ` · ${entry.errorCode}` : ""}
+                      {entry.errorCode ? ` · ${entry.errorCode}` : ''}
                     </span>
                   </li>
                 ))}
@@ -848,7 +848,7 @@ export function AgentRunHistoryPanel({
           )}
           {selectedEntry.receipt.inspections.length > 0 ? (
             <LedgerDisclosure
-              count={`${selectedEntry.receipt.inspections.length} ${selectedEntry.receipt.inspections.length === 1 ? "reading" : "readings"}`}
+              count={`${selectedEntry.receipt.inspections.length} ${selectedEntry.receipt.inspections.length === 1 ? 'reading' : 'readings'}`}
               summary="Numeric inspections"
               testId="stored-run-inspections-disclosure"
             >
@@ -862,7 +862,7 @@ export function AgentRunHistoryPanel({
                     key={`${inspection.documentRevision}-${index}`}
                   >
                     <span className="font-medium text-primary">
-                      Revision {inspection.documentRevision}: {inspection.scope},{" "}
+                      Revision {inspection.documentRevision}: {inspection.scope},{' '}
                       {inspection.sampleCount} samples
                     </span>
                     <code className="numeric mt-1 block break-all">
@@ -880,7 +880,7 @@ export function AgentRunHistoryPanel({
               onClick={() => void copyReceipt(selectedEntry)}
               type="button"
             >
-              {copyBusy ? "Copying Run Receipt…" : "Copy Run Receipt"}
+              {copyBusy ? 'Copying Run Receipt…' : 'Copy Run Receipt'}
             </button>
             <button
               className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
@@ -892,7 +892,7 @@ export function AgentRunHistoryPanel({
             {onUseAsGoal && selectedEntry.goalText.trim().length > 0 ? (
               <button
                 className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover"
-                onClick={() => useAsGoal(selectedEntry)}
+                onClick={() => applyAsGoal(selectedEntry)}
                 type="button"
               >
                 Use as New Goal
@@ -909,7 +909,7 @@ export function AgentRunHistoryPanel({
             <button
               className="focus-ring min-h-11 rounded border border-danger px-2 text-[12px] text-primary hover:bg-hover"
               onClick={() =>
-                setPendingConfirm({ kind: "delete", entry: selectedEntry })
+                setPendingConfirm({ kind: 'delete', entry: selectedEntry })
               }
               type="button"
             >

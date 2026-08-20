@@ -11,32 +11,32 @@
  * `CreativeStudioRoot.test.tsx` clicks the same button with the module NOT
  * mocked, so a broken import cannot hide behind these doubles.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { useEffect, type ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CreativeStudioRoot } from "./CreativeStudioRoot";
-import type { CreativeStudioReviewPresentationV1 } from "@/app/creativeStudioArtifactController";
-import { offerCreativeStudioSelectionToAgentRunV1 } from "@/app/creativeStudioAgentRunHandoff";
-import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from "@/ui/canvas/CanvasActionsContext";
-import { TooltipProvider } from "@/ui/primitives";
+import { CreativeStudioRoot } from './CreativeStudioRoot';
+import type { CreativeStudioReviewPresentationV1 } from '@/app/creativeStudioArtifactController';
+import { offerCreativeStudioSelectionToAgentRunV1 } from '@/app/creativeStudioAgentRunHandoff';
+import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
 
-vi.mock("@/app/creativeStudioAgentRunHandoff", () => ({
-  offerCreativeStudioSelectionToAgentRunV1: vi.fn(async () => ({ code: "draft-published", text: "Objective: ..." })),
+vi.mock('@/app/creativeStudioAgentRunHandoff', () => ({
+  offerCreativeStudioSelectionToAgentRunV1: vi.fn(async () => ({ code: 'draft-published', text: 'Objective: ...' })),
 }));
 
 const offer = vi.mocked(offerCreativeStudioSelectionToAgentRunV1);
 
 type StudioActions = Pick<
   CanvasActions,
-  | "createCreativeStudioReview"
-  | "markCreativeStudioPreviewPresented"
-  | "markCreativeStudioEvidencePresented"
-  | "approveCreativeStudioReview"
-  | "publishCreativeStudioSelection"
-  | "releaseCreativeStudioReview"
-  | "showToast"
+  | 'createCreativeStudioReview'
+  | 'markCreativeStudioPreviewPresented'
+  | 'markCreativeStudioEvidencePresented'
+  | 'approveCreativeStudioReview'
+  | 'publishCreativeStudioSelection'
+  | 'releaseCreativeStudioReview'
+  | 'showToast'
 >;
 
 function InstallActions({ actions }: { actions: StudioActions }) {
@@ -68,55 +68,55 @@ function makeStudioActions() {
     handle: {},
     session: {},
     synthesis: {},
-    candidates: ["digest-a", "digest-b", "digest-c"].map((digest, index) => ({
+    candidates: ['digest-a', 'digest-b', 'digest-c'].map((digest, index) => ({
       candidateDigest: digest,
-      label: ["Editorial Clarity", "Cinematic Atmosphere", "Graphic Impact"][index],
+      label: ['Editorial Clarity', 'Cinematic Atmosphere', 'Graphic Impact'][index],
       direction: digest,
       rationale: `Rationale ${index + 1}`,
       artifact: {},
       evidence: {
         digest: `evidence-${digest}`,
-        sourceRevision: "revision-7",
-        images: dense([{ role: "current", width: 512, height: 512, byteLength: 4096 }]),
-        qa: { classes: dense([{ id: "contrast", status: "pass" }]) },
+        sourceRevision: 'revision-7',
+        images: dense([{ role: 'current', width: 512, height: 512, byteLength: 4096 }]),
+        qa: { classes: dense([{ id: 'contrast', status: 'pass' }]) },
       },
       preview: { objectUrl: `blob:candidate-${digest}` },
     })),
   } as unknown as CreativeStudioReviewPresentationV1;
   return {
-    createCreativeStudioReview: vi.fn(async () => ({ code: "review-ready", review })),
+    createCreativeStudioReview: vi.fn(async () => ({ code: 'review-ready', review })),
     markCreativeStudioPreviewPresented: vi.fn(async () => true),
     markCreativeStudioEvidencePresented: vi.fn(async () => true),
-    approveCreativeStudioReview: vi.fn(async () => ({ code: "selected", session: {}, decision: {}, intent: selectedIntent })),
-    publishCreativeStudioSelection: vi.fn(async () => ({ code: "published", tabId: "t", receipt: {}, session: {}, persistence: "not-attempted", intentRetained: false })),
+    approveCreativeStudioReview: vi.fn(async () => ({ code: 'selected', session: {}, decision: {}, intent: selectedIntent })),
+    publishCreativeStudioSelection: vi.fn(async () => ({ code: 'published', tabId: 't', receipt: {}, session: {}, persistence: 'not-attempted', intentRetained: false })),
     releaseCreativeStudioReview: vi.fn(async () => true),
     showToast: vi.fn(),
   } as unknown as StudioActions;
 }
 
 async function reachApprovedDelivery(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.type(screen.getByPlaceholderText("Describe the audience, feeling, and non-negotiables"), "A clear campaign image");
-  await user.type(screen.getByPlaceholderText("Who should this reach?"), "Returning customers");
-  await user.type(screen.getByPlaceholderText("What should be created?"), "Launch poster");
-  await user.type(screen.getByPlaceholderText("Exact supporting copy for the design"), "Now shipping");
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Generate Three Local Previews" }));
-  fireEvent.load(await screen.findByRole("img", { name: "Local candidate preview: Editorial Clarity" }));
-  await user.click(screen.getByRole("radio", { name: /Editorial Clarity/ }));
-  await user.click(screen.getByRole("button", { name: "Continue" }));
-  await user.click(screen.getByRole("button", { name: "Show Verification Details" }));
-  await user.click(screen.getByRole("button", { name: "Approve Exact Direction" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Exact Direction Approved" })).toBeTruthy());
-  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.type(screen.getByPlaceholderText('Describe the audience, feeling, and non-negotiables'), 'A clear campaign image');
+  await user.type(screen.getByPlaceholderText('Who should this reach?'), 'Returning customers');
+  await user.type(screen.getByPlaceholderText('What should be created?'), 'Launch poster');
+  await user.type(screen.getByPlaceholderText('Exact supporting copy for the design'), 'Now shipping');
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Generate Three Local Previews' }));
+  fireEvent.load(await screen.findByRole('img', { name: 'Local candidate preview: Editorial Clarity' }));
+  await user.click(screen.getByRole('radio', { name: /Editorial Clarity/ }));
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
+  await user.click(screen.getByRole('button', { name: 'Show Verification Details' }));
+  await user.click(screen.getByRole('button', { name: 'Approve Exact Direction' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Exact Direction Approved' })).toBeTruthy());
+  await user.click(screen.getByRole('button', { name: 'Continue' }));
 }
 
-const draftButton = () => screen.getByRole("button", { name: "Draft This Direction as an Agent Run Goal" });
+const draftButton = () => screen.getByRole('button', { name: 'Draft This Direction as an Agent Run Goal' });
 
-describe("CreativeStudioRoot Agent Run goal draft", () => {
-  afterEach(() => { cleanup(); offer.mockReset(); offer.mockResolvedValue({ code: "draft-published", text: "Objective: ..." }); });
+describe('CreativeStudioRoot Agent Run goal draft', () => {
+  afterEach(() => { cleanup(); offer.mockReset(); offer.mockResolvedValue({ code: 'draft-published', text: 'Objective: ...' }); });
 
-  it("hands the approved intent to the draft offer and yields the shell so the goal is readable", async () => {
+  it('hands the approved intent to the draft offer and yields the shell so the goal is readable', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     const onPause = vi.fn();
@@ -137,28 +137,28 @@ describe("CreativeStudioRoot Agent Run goal draft", () => {
     expect(actions.releaseCreativeStudioReview).not.toHaveBeenCalled();
   });
 
-  it("keeps the workspace open and says so when the draft lands but Agent Run will not open", async () => {
+  it('keeps the workspace open and says so when the draft lands but Agent Run will not open', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     const onPause = vi.fn();
-    offer.mockResolvedValue({ code: "draft-published-open-failed", text: "Objective: ..." });
+    offer.mockResolvedValue({ code: 'draft-published-open-failed', text: 'Objective: ...' });
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={onPause} /></Harness>);
     await reachApprovedDelivery(user);
 
     await user.click(draftButton());
 
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("waiting in the Agent Run goal box"));
-    expect(screen.getByRole("status").textContent).toContain("Nothing has started");
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('waiting in the Agent Run goal box'));
+    expect(screen.getByRole('status').textContent).toContain('Nothing has started');
     expect(onPause).not.toHaveBeenCalled();
     expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["resume-required", "Agent Run already holds an unsent goal or a live run"],
-    ["source-stale", "Generate and approve fresh local previews"],
-    ["evidence-missing", "could no longer be verified"],
-    ["invalid-input", "will not forward this brief as a goal"],
-  ] as const)("reports %s honestly and never publishes", async (code, copy) => {
+    ['resume-required', 'Agent Run already holds an unsent goal or a live run'],
+    ['source-stale', 'Generate and approve fresh local previews'],
+    ['evidence-missing', 'could no longer be verified'],
+    ['invalid-input', 'will not forward this brief as a goal'],
+  ] as const)('reports %s honestly and never publishes', async (code, copy) => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
     offer.mockResolvedValue({ code });
@@ -168,29 +168,29 @@ describe("CreativeStudioRoot Agent Run goal draft", () => {
 
     await user.click(draftButton());
 
-    await waitFor(() => expect(screen.getByRole("status").textContent).toContain(copy));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain(copy));
     expect(onPause).not.toHaveBeenCalled();
     expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
     // The approval survives a refusal, so Create Editable Document stays live.
-    expect(screen.getByRole("button", { name: "Create Editable Document" }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole('button', { name: 'Create Editable Document' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it("admits one draft gesture at a time and never a second concurrent offer", async () => {
+  it('admits one draft gesture at a time and never a second concurrent offer', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const actions = makeStudioActions();
-    const pending: { finish: ((value: { code: "resume-required" }) => void) | null } = { finish: null };
-    offer.mockImplementation(() => new Promise((resolve) => { pending.finish = resolve as (value: { code: "resume-required" }) => void; }));
+    const pending: { finish: ((value: { code: 'resume-required' }) => void) | null } = { finish: null };
+    offer.mockImplementation(() => new Promise((resolve) => { pending.finish = resolve as (value: { code: 'resume-required' }) => void; }));
     render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={vi.fn()} /></Harness>);
     await reachApprovedDelivery(user);
 
     const button = draftButton();
     fireEvent.click(button);
     fireEvent.click(button);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Drafting Agent Run Goal…" }).hasAttribute("disabled")).toBe(true));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Drafting Agent Run Goal…' }).hasAttribute('disabled')).toBe(true));
     expect(offer).toHaveBeenCalledOnce();
 
-    pending.finish?.({ code: "resume-required" });
-    await waitFor(() => expect(draftButton().hasAttribute("disabled")).toBe(false));
+    pending.finish?.({ code: 'resume-required' });
+    await waitFor(() => expect(draftButton().hasAttribute('disabled')).toBe(false));
     expect(offer).toHaveBeenCalledOnce();
   });
 });

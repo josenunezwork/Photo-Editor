@@ -153,7 +153,7 @@ describe('encodeBoundedCompositeSnapshot', () => {
     });
 
     expect(result).toMatchObject({ sourceWidth: 768, sourceHeight: 768, width: 768, height: 768 });
-    expect(result?.sourceWidth! * result?.sourceHeight!).toBeLessThanOrEqual(768 * 768);
+    expect(result!.sourceWidth * result!.sourceHeight).toBeLessThanOrEqual(768 * 768);
     expect(readPixels).toHaveBeenCalledTimes(1);
     expect(prepareSource).toHaveBeenCalledOnce();
   });

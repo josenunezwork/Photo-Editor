@@ -72,7 +72,7 @@ describe('Creative Council V1', () => {
   });
 
   it('makes exactly three independent preset directions and recomputes their digest provenance', async () => {
-    const { directions, candidateDigests, candidates } = await fixture();
+    const { directions, candidates } = await fixture();
     expect(directions?.map((direction) => direction.presetId)).toEqual(['editorial-hero', 'asymmetric-poster', 'minimal-quote']);
     expect(new Set(directions?.map((direction) => direction.direction.direction)).size).toBe(3);
     const plan = await createCreativeCouncilTaskPlanV1({ directions: directions!, candidates, brief, brandPolicy: brand, references });
@@ -113,7 +113,7 @@ describe('Creative Council V1', () => {
   });
 
   it('ledger prevents repeat rounds and passes a cancellation signal to each port call', async () => {
-    const value = await fixture(); const { directions, candidates, artifacts } = value; const ledger = await ledgerFor(value);
+    const value = await fixture(); const ledger = await ledgerFor(value);
     let observedSignal: AbortSignal | null = null;
     const port = { async critique(input: Parameters<typeof critique>[0] & { signal: AbortSignal }) { observedSignal = input.signal; return critique(input); } };
     const first = await runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, port) });
@@ -233,7 +233,7 @@ describe('Creative Council V1', () => {
   });
 
   it('keeps only actually supplied recognised evidence and cancels a hung port', async () => {
-    const value = await fixture(); const { directions, candidates } = value; const controller = new AbortController(); const ledger = await ledgerFor(value);
+    const value = await fixture(); const controller = new AbortController(); const ledger = await ledgerFor(value);
     const hung = runCreativeCouncilCritiqueRoundV1({ round: 1, ...reviewArgs(value, ledger, { async critique(input) { setTimeout(() => controller.abort(), 0); return new Promise((resolve) => input.signal.addEventListener('abort', () => resolve(null), { once: true })); } }), signal: controller.signal });
     await expect(hung).resolves.toMatchObject({ code: 'cancelled' });
     const evidenceLedger = await ledgerFor(value);

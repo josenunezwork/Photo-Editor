@@ -198,7 +198,6 @@ function serializeRegionSuggestionCompanionRequest(request: RegionSuggestionComp
   return JSON.stringify(regionSuggestionCompanionWire(request));
 }
 
-function own(value: Plain, key: string): boolean { return Object.prototype.hasOwnProperty.call(value, key); }
 function plain(value: unknown, keys: readonly string[]): Plain | null {
   try {
     const prototype = value && typeof value === 'object' && !Array.isArray(value) ? Object.getPrototypeOf(value) : undefined;

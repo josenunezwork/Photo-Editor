@@ -1,23 +1,23 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import {
   decodePngDataUrl,
   liveAgentFixtureDataUrl,
   rgbaDelta,
   horizontallyMirroredRgba,
   type RgbaPng,
-} from "./agent-run-live-fixtures";
-import { scoreLiveAgentReceipt } from "./agent-run-live-score";
-import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from "../../src/lib/automation/agent/agentRunBudget";
+} from './agent-run-live-fixtures';
+import { scoreLiveAgentReceipt } from './agent-run-live-score';
+import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from '../../src/lib/automation/agent/agentRunBudget';
 
-const TURN_PATH = "/__gimpshop/local-ai/agent/turn";
-const STATUS_PATH = "/__gimpshop/local-ai/agent/status";
-const LOCAL_AI_PREFIX = "/__gimpshop/local-ai/";
+const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
+const STATUS_PATH = '/__gimpshop/local-ai/agent/status';
+const LOCAL_AI_PREFIX = '/__gimpshop/local-ai/';
 const CONSENT =
-  "I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns and 4 edits. Review is required after every edit.";
+  'I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns and 4 edits. Review is required after every edit.';
 const EDIT_ACKNOWLEDGEMENT =
-  "I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.";
+  'I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.';
 
-type LiveScenario = "opacity-42" | "flip-horizontal" | "gaussian-blur-2" | "plan-composite";
+type LiveScenario = 'opacity-42' | 'flip-horizontal' | 'gaussian-blur-2' | 'plan-composite';
 type ExactPreviewCapture = RgbaPng &
   Readonly<{ naturalHeight: number; naturalWidth: number }>;
 type LiveRequestFuse = Readonly<{
@@ -27,8 +27,8 @@ type LiveRequestFuse = Readonly<{
   lastCompanionTurnPostAt: () => number | null;
 }>;
 
-const LIVE_EVALUATION_ORIGIN = "http://127.0.0.1:4197";
-const LIVE_EVALUATION_WEBSOCKET_ORIGIN = "ws://127.0.0.1:4197";
+const LIVE_EVALUATION_ORIGIN = 'http://127.0.0.1:4197';
+const LIVE_EVALUATION_WEBSOCKET_ORIGIN = 'ws://127.0.0.1:4197';
 
 /**
  * Billed scenarios have a browser-side, body-blind network fuse. It is armed
@@ -42,34 +42,34 @@ async function installLiveRequestFuse(
   let blockedRemoteRequests = 0;
   let lastCompanionTurnPostAt: number | null = null;
   await context.setExtraHTTPHeaders({
-    "x-gimpshop-agent-eval-scenario": scenario,
+    'x-gimpshop-agent-eval-scenario': scenario,
   });
-  await context.route("**/*", async (route) => {
+  await context.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (
-      (url.protocol === "http:" || url.protocol === "https:") &&
+      (url.protocol === 'http:' || url.protocol === 'https:') &&
       url.origin !== LIVE_EVALUATION_ORIGIN
     ) {
       blockedRemoteRequests += 1;
-      await route.abort("blockedbyclient");
+      await route.abort('blockedbyclient');
       return;
     }
-    if (url.pathname === TURN_PATH && request.method() === "POST") {
+    if (url.pathname === TURN_PATH && request.method() === 'POST') {
       companionTurnPosts += 1;
       lastCompanionTurnPostAt = Date.now();
       if (companionTurnPosts === 1) await route.continue();
-      else await route.abort("blockedbyclient");
+      else await route.abort('blockedbyclient');
       return;
     }
     if (
       url.pathname.startsWith(LOCAL_AI_PREFIX) &&
-      request.method() === "POST"
+      request.method() === 'POST'
     ) {
-      await route.abort("blockedbyclient");
+      await route.abort('blockedbyclient');
       return;
     }
-    if (url.pathname === STATUS_PATH && request.method() === "GET") {
+    if (url.pathname === STATUS_PATH && request.method() === 'GET') {
       await route.continue();
       return;
     }
@@ -112,8 +112,8 @@ async function awaitAgentRunDispatchSlot(
   if (remaining > 0) await page.waitForTimeout(remaining);
 }
 
-function primary(workspace: ReturnType<Page["getByRole"]>) {
-  return workspace.locator("[data-agent-run-primary-action]");
+function primary(workspace: ReturnType<Page['getByRole']>) {
+  return workspace.locator('[data-agent-run-primary-action]');
 }
 
 async function openLiveAgentRun(
@@ -121,12 +121,12 @@ async function openLiveAgentRun(
   scenario: LiveScenario,
 ): Promise<{
   fuse: LiveRequestFuse;
-  workspace: ReturnType<Page["getByRole"]>;
+  workspace: ReturnType<Page['getByRole']>;
 }> {
   const fuse = await installLiveRequestFuse(page.context(), scenario);
   await page.addInitScript(() => window.localStorage.clear());
-  await page.goto("/");
-  await expect(page.locator("#canvas-workspace")).toBeVisible();
+  await page.goto('/');
+  await expect(page.locator('#canvas-workspace')).toBeVisible();
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -138,7 +138,7 @@ async function openLiveAgentRun(
     )
     .toBe(true);
   await page.evaluate(async (dataUrl) => {
-    const editor = await import("/src/state/editorStore.ts");
+    const editor = await import('/src/state/editorStore.ts');
     const api = (
       window as Window & {
         gimpshopAutomation?: {
@@ -149,22 +149,22 @@ async function openLiveAgentRun(
         };
       }
     ).gimpshopAutomation;
-    if (!api) throw new Error("Automation bridge unavailable.");
-    await api.openImageDataUrl({ dataUrl, name: "live-agent-fixture.png" });
-    editor.useEditorStore.getState().setExperienceMode("pro");
+    if (!api) throw new Error('Automation bridge unavailable.');
+    await api.openImageDataUrl({ dataUrl, name: 'live-agent-fixture.png' });
+    editor.useEditorStore.getState().setExperienceMode('pro');
   }, liveAgentFixtureDataUrl());
-  await page.getByRole("button", { name: /Automation panel/u }).click();
-  const workspace = page.getByRole("region", { exact: true, name: "Interactive Agent Run" });
+  await page.getByRole('button', { name: /Automation panel/u }).click();
+  const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();
   await expect.poll(() => fuse.blockedRemoteRequests()).toBe(0);
   return { fuse, workspace };
 }
 
 async function captureExactReviewedPreview(
-  workspace: ReturnType<Page["getByRole"]>,
+  workspace: ReturnType<Page['getByRole']>,
 ): Promise<ExactPreviewCapture> {
-  const preview = workspace.getByRole("img", {
-    name: "Exact reviewed Agent Run preview",
+  const preview = workspace.getByRole('img', {
+    name: 'Exact reviewed Agent Run preview',
   });
   const source = await preview.evaluate((image) => ({
     dataUrl: image.currentSrc,
@@ -179,7 +179,7 @@ async function captureExactReviewedPreview(
 
 async function runOneLiveTurn(
   page: Page,
-  workspace: ReturnType<Page["getByRole"]>,
+  workspace: ReturnType<Page['getByRole']>,
   fuse: LiveRequestFuse,
   goal: string,
 ): Promise<{
@@ -190,24 +190,24 @@ async function runOneLiveTurn(
 }> {
   const statuses: number[] = [];
   let upstreamGeminiDispatches: 1 | 2 | null = null;
-  page.on("response", (response) => {
+  page.on('response', (response) => {
     if (new URL(response.url()).pathname !== TURN_PATH) return;
     statuses.push(response.status());
-    const dispatches = response.headers()["x-gimpshop-eval-gemini-dispatches"];
-    const transport = response.headers()["x-gimpshop-eval-transport"];
-    if (transport === "gemini" && (dispatches === "1" || dispatches === "2"))
+    const dispatches = response.headers()['x-gimpshop-eval-gemini-dispatches'];
+    const transport = response.headers()['x-gimpshop-eval-transport'];
+    if (transport === 'gemini' && (dispatches === '1' || dispatches === '2'))
       upstreamGeminiDispatches = Number(dispatches) as 1 | 2;
   });
-  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(goal);
+  await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(goal);
   await workspace
-    .getByRole("button", { name: "Prepare Exact Preview" })
+    .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await expect(
-    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+    workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
   ).toBeVisible();
   const preparedPreview = await captureExactReviewedPreview(workspace);
-  await workspace.getByRole("checkbox", { name: CONSENT }).check();
-  const acknowledgement = workspace.getByRole("checkbox", {
+  await workspace.getByRole('checkbox', { name: CONSENT }).check();
+  const acknowledgement = workspace.getByRole('checkbox', {
     name: EDIT_ACKNOWLEDGEMENT,
   });
   if (await acknowledgement.isVisible()) await acknowledgement.check();
@@ -215,11 +215,11 @@ async function runOneLiveTurn(
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
-  const proposalReview = workspace.getByRole("region", {
-    name: "Agent Run Conversation",
+  const proposalReview = workspace.getByRole('region', {
+    name: 'Agent Run Conversation',
   });
-  await expect(proposalReview).toContainText("Proposal Ready for Review");
-  const approve = proposalReview.getByRole("button", { name: "Approve" });
+  await expect(proposalReview).toContainText('Proposal Ready for Review');
+  const approve = proposalReview.getByRole('button', { name: 'Approve' });
   await expect(approve).toBeVisible();
   await approve.click();
   await expect(approve).toHaveCount(0);
@@ -238,45 +238,45 @@ async function runOneLiveTurn(
 
 async function compactReceiptScore(
   page: Page,
-  workspace: ReturnType<Page["getByRole"]>,
+  workspace: ReturnType<Page['getByRole']>,
 ) {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await workspace.getByRole("button", { name: "Copy Run Receipt" }).click();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await workspace.getByRole('button', { name: 'Copy Run Receipt' }).click();
   const value = await page.evaluate(() => navigator.clipboard.readText());
   const parsed = JSON.parse(value) as unknown;
   const terminalStatus =
     parsed &&
-    typeof parsed === "object" &&
+    typeof parsed === 'object' &&
     !Array.isArray(parsed) &&
-    "terminal" in parsed &&
+    'terminal' in parsed &&
     parsed.terminal &&
-    typeof parsed.terminal === "object" &&
+    typeof parsed.terminal === 'object' &&
     !Array.isArray(parsed.terminal) &&
-    "status" in parsed.terminal &&
-    typeof parsed.terminal.status === "string"
+    'status' in parsed.terminal &&
+    typeof parsed.terminal.status === 'string'
       ? parsed.terminal.status
       : null;
   expect(terminalStatus).toBe(
     await workspace
-      .locator("[data-agent-run-status-code]")
-      .getAttribute("data-agent-run-status-code"),
+      .locator('[data-agent-run-status-code]')
+      .getAttribute('data-agent-run-status-code'),
   );
   return scoreLiveAgentReceipt(parsed);
 }
 
-test.describe.configure({ mode: "serial" });
+test.describe.configure({ mode: 'serial' });
 test.skip(
-  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== "1",
-  "Run only through the explicit live evaluation wrapper.",
+  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== '1',
+  'Run only through the explicit live evaluation wrapper.',
 );
 
-test("live Gemini applies the exact active-layer opacity request with a reviewed local mutation", async ({
+test('live Gemini applies the exact active-layer opacity request with a reviewed local mutation', async ({
   page,
 }, testInfo) => {
-  const { fuse, workspace } = await openLiveAgentRun(page, "opacity-42");
+  const { fuse, workspace } = await openLiveAgentRun(page, 'opacity-42');
   const before = await page.evaluate(async () => {
     const state = (
-      await import("/src/state/editorStore.ts")
+      await import('/src/state/editorStore.ts')
     ).useEditorStore.getState();
     return {
       history: state.history.undoStack.length,
@@ -288,13 +288,13 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
     page,
     workspace,
     fuse,
-    "Set the active layer opacity to 42 percent.",
+    'Set the active layer opacity to 42 percent.',
   );
   expect(transport.companionTurnPosts).toBe(1);
   expect(transport.statuses).toEqual([200]);
   const after = await page.evaluate(async () => {
     const state = (
-      await import("/src/state/editorStore.ts")
+      await import('/src/state/editorStore.ts')
     ).useEditorStore.getState();
     const layer = state.document?.layers.find(
       (candidate) => candidate.id === state.document?.activeLayerId,
@@ -307,10 +307,10 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
   });
   expect(after).toEqual({ history: 1, opacity: 0.42, revision: 2 });
   await expect(
-    workspace.getByRole("checkbox", { name: CONSENT }),
+    workspace.getByRole('checkbox', { name: CONSENT }),
   ).not.toBeChecked();
   await expect(
-    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+    workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
   ).toBeVisible();
   const score = await compactReceiptScore(page, workspace);
   expect(score).toEqual({
@@ -319,13 +319,13 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
     mutationCount: 1,
     visualCount: 2,
   });
-  await testInfo.attach("live-opacity-eval.json", {
+  await testInfo.attach('live-opacity-eval.json', {
     body: JSON.stringify({
       passed: true,
       companionTurnPosts: 1,
       observedUpstreamGeminiDispatches: transport.upstreamGeminiDispatches,
       upstreamGeminiRequestsMax: 2,
-      latencyBucket: "under-test-timeout",
+      latencyBucket: 'under-test-timeout',
       stateWitness: {
         revisionDelta: after.revision! - before.revision!,
         historyDelta: after.history - before.history,
@@ -333,18 +333,18 @@ test("live Gemini applies the exact active-layer opacity request with a reviewed
       },
       receipt: score,
     }),
-    contentType: "application/json",
+    contentType: 'application/json',
   });
   await awaitAgentRunDispatchSlot(page, fuse);
 });
 
-test("live Gemini flips the active raster layer horizontally with one checked revision", async ({
+test('live Gemini flips the active raster layer horizontally with one checked revision', async ({
   page,
 }, testInfo) => {
-  const { fuse, workspace } = await openLiveAgentRun(page, "flip-horizontal");
+  const { fuse, workspace } = await openLiveAgentRun(page, 'flip-horizontal');
   const beforeState = await page.evaluate(async () => {
     const current = (
-      await import("/src/state/editorStore.ts")
+      await import('/src/state/editorStore.ts')
     ).useEditorStore.getState();
     return {
       history: current.history.undoStack.length,
@@ -355,7 +355,7 @@ test("live Gemini flips the active raster layer horizontally with one checked re
     page,
     workspace,
     fuse,
-    "Flip the active raster layer horizontally.",
+    'Flip the active raster layer horizontally.',
   );
   expect(transport.companionTurnPosts).toBe(1);
   expect(transport.statuses).toEqual([200]);
@@ -368,7 +368,7 @@ test("live Gemini flips the active raster layer horizontally with one checked re
   });
   const state = await page.evaluate(async () => {
     const current = (
-      await import("/src/state/editorStore.ts")
+      await import('/src/state/editorStore.ts')
     ).useEditorStore.getState();
     return {
       history: current.history.undoStack.length,
@@ -378,7 +378,7 @@ test("live Gemini flips the active raster layer horizontally with one checked re
   });
   expect(state.history).toBe(1);
   expect(state.revision).toBe(2);
-  expect(state.labels).toContain("Agent Flip Horizontal");
+  expect(state.labels).toContain('Agent Flip Horizontal');
   const delta = rgbaDelta(
     afterPixels.data,
     horizontallyMirroredRgba(
@@ -396,7 +396,7 @@ test("live Gemini flips the active raster layer horizontally with one checked re
     mutationCount: 1,
     visualCount: 2,
   });
-  await testInfo.attach("live-flip-eval.json", {
+  await testInfo.attach('live-flip-eval.json', {
     body: JSON.stringify({
       maxDelta: delta.maxDelta,
       mismatchRatio: delta.mismatchRatio,
@@ -406,27 +406,27 @@ test("live Gemini flips the active raster layer horizontally with one checked re
       stateWitness: {
         revisionDelta: state.revision! - beforeState.revision!,
         historyDelta: state.history - beforeState.history,
-        historyLabelMatched: state.labels.includes("Agent Flip Horizontal"),
+        historyLabelMatched: state.labels.includes('Agent Flip Horizontal'),
       },
       receipt: score,
     }),
-    contentType: "application/json",
+    contentType: 'application/json',
   });
 });
 
-test("live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation", async ({
+test('live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation', async ({
   page,
 }, testInfo) => {
   const pageErrors: string[] = [];
   const consoleErrors: string[] = [];
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
   });
-  const { fuse, workspace } = await openLiveAgentRun(page, "gaussian-blur-2");
+  const { fuse, workspace } = await openLiveAgentRun(page, 'gaussian-blur-2');
   const before = await page.evaluate(async () => {
     const state = (
-      await import("/src/state/editorStore.ts")
+      await import('/src/state/editorStore.ts')
     ).useEditorStore.getState();
     const layer = state.document?.layers.find(
       (candidate) => candidate.id === state.document?.activeLayerId,
@@ -446,20 +446,20 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
   expect(before).toEqual({
     effects: [],
     history: 0,
-    layerType: "raster",
+    layerType: 'raster',
     revision: 1,
   });
   const transport = await runOneLiveTurn(
     page,
     workspace,
     fuse,
-    "Add Gaussian Blur to the active layer with radius 2 pixels.",
+    'Add Gaussian Blur to the active layer with radius 2 pixels.',
   );
   expect(transport.companionTurnPosts).toBe(1);
   expect(transport.statuses).toEqual([200]);
   const after = await page.evaluate(async () => {
     const state = (
-      await import("/src/state/editorStore.ts")
+      await import('/src/state/editorStore.ts')
     ).useEditorStore.getState();
     const layer = state.document?.layers.find(
       (candidate) => candidate.id === state.document?.activeLayerId,
@@ -482,18 +482,18 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
         enabled: true,
         opacity: 1,
         params: { stdDevX: 2, stdDevY: 2 },
-        type: "gaussian-blur",
+        type: 'gaussian-blur',
       },
     ],
     history: 1,
-    labels: ["Manage Agent Effect"],
+    labels: ['Manage Agent Effect'],
     revision: 2,
   });
   await expect(
-    workspace.getByRole("checkbox", { name: CONSENT }),
+    workspace.getByRole('checkbox', { name: CONSENT }),
   ).not.toBeChecked();
   await expect(
-    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+    workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
   ).toBeVisible();
   const score = await compactReceiptScore(page, workspace);
   expect(score).toEqual({
@@ -503,7 +503,7 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
     visualCount: 2,
   });
   const undoRedo = await page.evaluate(async () => {
-    const store = (await import("/src/state/editorStore.ts")).useEditorStore;
+    const store = (await import('/src/state/editorStore.ts')).useEditorStore;
     const snapshot = () => {
       const state = store.getState();
       const layer = state.document?.layers.find(
@@ -532,7 +532,7 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
         enabled: true,
         opacity: 1,
         params: { stdDevX: 2, stdDevY: 2 },
-        type: "gaussian-blur",
+        type: 'gaussian-blur',
       },
     ],
     redo: 0,
@@ -540,7 +540,7 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
   });
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);
-  await testInfo.attach("live-gaussian-blur-eval.json", {
+  await testInfo.attach('live-gaussian-blur-eval.json', {
     body: JSON.stringify({
       passed: true,
       companionTurnPosts: 1,
@@ -549,12 +549,12 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
       stateWitness: {
         revisionDelta: after.revision! - before.revision!,
         historyDelta: after.history - before.history,
-        historyLabelMatched: after.labels.includes("Manage Agent Effect"),
+        historyLabelMatched: after.labels.includes('Manage Agent Effect'),
         localUndoRedoRestoredExactEffect: true,
       },
       receipt: score,
     }),
-    contentType: "application/json",
+    contentType: 'application/json',
   });
 });
 
@@ -595,34 +595,34 @@ test("live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
  * timeout, so `test.fail()` classifies it.
  */
 
-test("live Gemini proposes a well-formed operation-named plan for a composite goal", async ({
+test('live Gemini proposes a well-formed operation-named plan for a composite goal', async ({
   page,
 }, testInfo) => {
   test.fail();
-  const { fuse, workspace } = await openLiveAgentRun(page, "plan-composite");
+  const { fuse, workspace } = await openLiveAgentRun(page, 'plan-composite');
 
-  const planMode = workspace.getByTestId("agent-run-plan-mode-toggle");
+  const planMode = workspace.getByTestId('agent-run-plan-mode-toggle');
   await expect(planMode).toBeEnabled();
   await planMode.check();
   await expect(planMode).toBeChecked();
 
   const statuses: number[] = [];
-  page.on("response", (response) => {
+  page.on('response', (response) => {
     if (new URL(response.url()).pathname === TURN_PATH) statuses.push(response.status());
   });
 
   await workspace
-    .getByRole("textbox", { name: "Agent Run goal" })
-    .fill("Soften this photo and then lift its exposure a little.");
-  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Soften this photo and then lift its exposure a little.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await expect(
-    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+    workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
   ).toBeVisible();
   // THE DEFECT: with Gemini + Plan Mode this never becomes visible, so the
   // assertion (not a timeout) records the failure.
-  await expect(workspace.getByRole("checkbox", { name: CONSENT })).toBeVisible({ timeout: 20_000 });
-  await workspace.getByRole("checkbox", { name: CONSENT }).check();
-  const acknowledgement = workspace.getByRole("checkbox", { name: EDIT_ACKNOWLEDGEMENT });
+  await expect(workspace.getByRole('checkbox', { name: CONSENT })).toBeVisible({ timeout: 20_000 });
+  await workspace.getByRole('checkbox', { name: CONSENT }).check();
+  const acknowledgement = workspace.getByRole('checkbox', { name: EDIT_ACKNOWLEDGEMENT });
   if (await acknowledgement.isVisible()) await acknowledgement.check();
   await primary(workspace).click();
 
@@ -631,49 +631,49 @@ test("live Gemini proposes a well-formed operation-named plan for a composite go
   // offers propose_plan alongside every tool, so a real model may still answer
   // a composite goal with a single tool-call, a capability-gap, or a finish.
   // That choice has never been observed, and it is the point of this probe.
-  const card = workspace.getByTestId("agent-run-plan-review");
-  const proposalReview = workspace.getByRole("region", { name: "Agent Run Conversation" });
+  const card = workspace.getByTestId('agent-run-plan-review');
+  const proposalReview = workspace.getByRole('region', { name: 'Agent Run Conversation' });
   // Capture diagnostics unconditionally: a refused plan surfaces as a coded
   // notice and ends the run, showing NEITHER card, so a bare poll would abort
   // before recording why.
-  let settled = "pending";
+  let settled = 'pending';
   try {
     await expect
       .poll(
         async () =>
           (await card.count()) > 0
-            ? "plan"
+            ? 'plan'
             : (await proposalReview.count()) > 0
-              ? "proposal"
+              ? 'proposal'
               : (await workspace.locator('[data-agent-run-stage="finished"]').count()) > 0
-                ? "finished"
-                : "pending",
+                ? 'finished'
+                : 'pending',
         { timeout: 30_000 },
       )
-      .not.toBe("pending");
+      .not.toBe('pending');
   } catch {
-    settled = "pending";
+    settled = 'pending';
   }
   const tookPlanPath = (await card.count()) > 0;
-  const workspaceText = (await workspace.textContent()) ?? "";
-  if (settled === "pending" && !tookPlanPath) {
-    settled = (await proposalReview.count()) > 0 ? "proposal" : "pending";
-  } else if (tookPlanPath) settled = "plan";
+  const workspaceText = (await workspace.textContent()) ?? '';
+  if (settled === 'pending' && !tookPlanPath) {
+    settled = (await proposalReview.count()) > 0 ? 'proposal' : 'pending';
+  } else if (tookPlanPath) settled = 'plan';
   const journal = await workspace
-    .getByRole("list", { name: "Full bounded Agent Run journal" })
+    .getByRole('list', { name: 'Full bounded Agent Run journal' })
     .textContent()
     .catch(() => null);
-  await testInfo.attach("live-plan-diagnostics.json", {
+  await testInfo.attach('live-plan-diagnostics.json', {
     body: JSON.stringify({ settled, tookPlanPath, journal, workspaceExcerpt: workspaceText.slice(0, 2500) }, null, 2),
-    contentType: "application/json",
+    contentType: 'application/json',
   });
   // eslint-disable-next-line no-console -- surfaces the live model's actual choice
-  console.log("LIVE_PLAN_PROBE " + JSON.stringify({ settled, tookPlanPath, journal: journal?.slice(0, 600) }));
+  console.log('LIVE_PLAN_PROBE ' + JSON.stringify({ settled, tookPlanPath, journal: journal?.slice(0, 600) }));
 
   // No mutation may precede review on EITHER path — that invariant holds
   // regardless of which one the model chose.
   const state = await page.evaluate(async () => {
-    const editor = await import("/src/state/editorStore.ts");
+    const editor = await import('/src/state/editorStore.ts');
     const store = editor.useEditorStore.getState();
     return { history: store.history.undoStack.length, revision: store.document?.revision };
   });
@@ -684,26 +684,26 @@ test("live Gemini proposes a well-formed operation-named plan for a composite go
   let stepCount = 0;
   let tools: (string | null)[] = [];
   if (tookPlanPath) {
-    const steps = card.locator("[data-agent-plan-step-tool]");
+    const steps = card.locator('[data-agent-plan-step-tool]');
     stepCount = await steps.count();
     tools = await steps.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("data-agent-plan-step-tool")),
+      nodes.map((node) => node.getAttribute('data-agent-plan-step-tool')),
     );
     expect(stepCount).toBeGreaterThanOrEqual(2);
-    expect(tools.every((tool) => typeof tool === "string" && tool.startsWith("gimpshop."))).toBe(true);
+    expect(tools.every((tool) => typeof tool === 'string' && tool.startsWith('gimpshop.'))).toBe(true);
   }
 
-  await testInfo.attach("live-plan-composite-eval.json", {
+  await testInfo.attach('live-plan-composite-eval.json', {
     body: JSON.stringify({
       passed: true,
       companionTurnPosts: fuse.companionTurnPosts(),
-      path: tookPlanPath ? "plan-proposal" : "single-proposal-or-terminal",
+      path: tookPlanPath ? 'plan-proposal' : 'single-proposal-or-terminal',
       planStepCount: stepCount,
       planStepTools: tools,
       mutatedBeforeApproval: false,
       workspaceExcerpt: workspaceText.slice(0, 1200),
     }),
-    contentType: "application/json",
+    contentType: 'application/json',
   });
   await awaitAgentRunDispatchSlot(page, fuse);
 });

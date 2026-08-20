@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock("@/ui/automation/AgentRunWorkspace", () => ({
+vi.mock('@/ui/automation/AgentRunWorkspace', () => ({
   AgentRunWorkspace: () => (
     <>
       <textarea
@@ -18,12 +18,12 @@ vi.mock("@/ui/automation/AgentRunWorkspace", () => ({
   ),
 }));
 
-import { useAgentWorkspaceStore } from "@/lib/agentWorkspaceLayout";
-import { TooltipProvider } from "@/ui/primitives";
-import { AgentWorkspaceShell } from "./AgentWorkspaceShell";
+import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import { TooltipProvider } from '@/ui/primitives';
+import { AgentWorkspaceShell } from './AgentWorkspaceShell';
 
 vi.stubGlobal(
-  "ResizeObserver",
+  'ResizeObserver',
   class {
     disconnect() {}
     observe() {}
@@ -68,16 +68,16 @@ function ModalHarness() {
   );
 }
 
-describe("AgentWorkspaceShell close guard", () => {
-  it("preserves the same live run subtree across column and sheet presentations", async () => {
+describe('AgentWorkspaceShell close guard', () => {
+  it('preserves the same live run subtree across column and sheet presentations', async () => {
     const user = userEvent.setup();
     const view = render(
       <TooltipProvider>
         <AgentWorkspaceShell onClose={() => undefined} presentation="column" />
       </TooltipProvider>,
     );
-    const goal = screen.getByRole("textbox", { name: "Mock Agent Run goal" });
-    await user.type(goal, "Keep this pending review");
+    const goal = screen.getByRole('textbox', { name: 'Mock Agent Run goal' });
+    await user.type(goal, 'Keep this pending review');
 
     view.rerender(
       <TooltipProvider>
@@ -85,15 +85,15 @@ describe("AgentWorkspaceShell close guard", () => {
       </TooltipProvider>,
     );
 
-    expect(screen.getByRole("dialog", { name: "Agent Run" })).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "Mock Agent Run goal" })).toBe(
+    expect(screen.getByRole('dialog', { name: 'Agent Run' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Mock Agent Run goal' })).toBe(
       goal,
     );
     expect((goal as HTMLTextAreaElement).value).toBe(
-      "Keep this pending review",
+      'Keep this pending review',
     );
 
-    const ledger = screen.getByRole("button", { name: "Ledger" });
+    const ledger = screen.getByRole('button', { name: 'Ledger' });
     ledger.focus();
     expect(document.activeElement).toBe(ledger);
 
@@ -102,74 +102,74 @@ describe("AgentWorkspaceShell close guard", () => {
         <AgentWorkspaceShell onClose={() => undefined} presentation="column" />
       </TooltipProvider>,
     );
-    expect(screen.queryByRole("dialog", { name: "Agent Run" })).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Mock Agent Run goal" })).toBe(
+    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Mock Agent Run goal' })).toBe(
       goal,
     );
     await waitFor(() => expect(document.activeElement).toBe(ledger));
   });
 
-  it("states the loss, preserves the run on cancel, and closes only after confirmation", async () => {
+  it('states the loss, preserves the run on cancel, and closes only after confirmation', async () => {
     useAgentWorkspaceStore.setState({ liveRunGuard: true });
     const onClose = renderShell();
     const user = userEvent.setup();
 
     await user.click(
-      screen.getByRole("button", { name: "Close the Agent workspace" }),
+      screen.getByRole('button', { name: 'Close the Agent workspace' }),
     );
-    const confirm = await screen.findByRole("alertdialog", {
-      name: "Close the Agent Workspace?",
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Close the Agent Workspace?',
     });
     expect(confirm.textContent).toContain(
-      "discards this run, its receipts, and its journal",
+      'discards this run, its receipts, and its journal',
     );
-    expect(confirm.textContent).toContain("stay undoable in History");
+    expect(confirm.textContent).toContain('stay undoable in History');
 
-    await user.click(screen.getByRole("button", { name: "Keep Working" }));
+    await user.click(screen.getByRole('button', { name: 'Keep Working' }));
     expect(onClose).not.toHaveBeenCalled();
     expect(
-      screen.queryByRole("alertdialog", {
-        name: "Close the Agent Workspace?",
+      screen.queryByRole('alertdialog', {
+        name: 'Close the Agent Workspace?',
       }),
     ).toBeNull();
 
     await user.click(
-      screen.getByRole("button", { name: "Close the Agent workspace" }),
+      screen.getByRole('button', { name: 'Close the Agent workspace' }),
     );
     await user.click(
-      await screen.findByRole("button", { name: "Close & Discard Run" }),
+      await screen.findByRole('button', { name: 'Close & Discard Run' }),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps an idle workspace a one-click close", async () => {
+  it('keeps an idle workspace a one-click close', async () => {
     const onClose = renderShell();
     const user = userEvent.setup();
 
     await user.click(
-      screen.getByRole("button", { name: "Close the Agent workspace" }),
+      screen.getByRole('button', { name: 'Close the Agent workspace' }),
     );
 
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it("claims focus from its opener, contains focus, and restores the opener on close", async () => {
+  it('claims focus from its opener, contains focus, and restores the opener on close', async () => {
     const user = userEvent.setup();
     render(
       <TooltipProvider>
         <ModalHarness />
       </TooltipProvider>,
     );
-    const opener = screen.getByRole("button", { name: "Open Agent Run" });
+    const opener = screen.getByRole('button', { name: 'Open Agent Run' });
     await user.click(opener);
 
-    const dialog = await screen.findByRole("dialog", { name: "Agent Run" });
-    const goal = screen.getByRole("textbox", { name: "Mock Agent Run goal" });
+    const dialog = await screen.findByRole('dialog', { name: 'Agent Run' });
+    const goal = screen.getByRole('textbox', { name: 'Mock Agent Run goal' });
     await waitFor(() => expect(document.activeElement).toBe(goal));
 
-    const background = document.createElement("button");
-    background.textContent = "Background control";
+    const background = document.createElement('button');
+    background.textContent = 'Background control';
     document.body.append(background);
     background.focus();
     await waitFor(() =>
@@ -178,22 +178,22 @@ describe("AgentWorkspaceShell close guard", () => {
     expect(document.activeElement).not.toBe(background);
     background.remove();
 
-    const first = screen.getByRole("button", { name: "Ledger" });
-    const last = screen.getByRole("button", { name: "Mock primary action" });
+    const first = screen.getByRole('button', { name: 'Ledger' });
+    const last = screen.getByRole('button', { name: 'Mock primary action' });
     last.focus();
     await user.tab();
     expect(document.activeElement).toBe(first);
     await user.tab({ shift: true });
     expect(document.activeElement).toBe(last);
 
-    await user.keyboard("{Escape}");
+    await user.keyboard('{Escape}');
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Agent Run" })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
-  it("lets its marked nested alertdialog own focus", async () => {
+  it('lets its marked nested alertdialog own focus', async () => {
     useAgentWorkspaceStore.setState({ liveRunGuard: true });
     const user = userEvent.setup();
     render(
@@ -202,20 +202,20 @@ describe("AgentWorkspaceShell close guard", () => {
       </TooltipProvider>,
     );
 
-    const goal = screen.getByRole("textbox", { name: "Mock Agent Run goal" });
+    const goal = screen.getByRole('textbox', { name: 'Mock Agent Run goal' });
     await waitFor(() => expect(document.activeElement).toBe(goal));
     await user.click(
-      screen.getByRole("button", { name: "Close the Agent workspace" }),
+      screen.getByRole('button', { name: 'Close the Agent workspace' }),
     );
-    const alert = await screen.findByRole("alertdialog", {
-      name: "Close the Agent Workspace?",
+    const alert = await screen.findByRole('alertdialog', {
+      name: 'Close the Agent Workspace?',
     });
-    const cancel = screen.getByRole("button", { name: "Keep Working" });
+    const cancel = screen.getByRole('button', { name: 'Keep Working' });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
     expect(alert.contains(document.activeElement)).toBe(true);
   });
 
-  it("contains a key event from DOM-portalled ledger content", async () => {
+  it('contains a key event from DOM-portalled ledger content', async () => {
     useAgentWorkspaceStore.setState({ ledgerOpen: true });
     const user = userEvent.setup();
     render(
@@ -224,23 +224,23 @@ describe("AgentWorkspaceShell close guard", () => {
       </TooltipProvider>,
     );
     const ledgerHost = document.querySelector<HTMLElement>(
-      "#agent-workspace-ledger > div",
+      '#agent-workspace-ledger > div',
     );
-    if (!ledgerHost) throw new Error("Ledger host unavailable.");
-    const portalledAction = document.createElement("button");
-    portalledAction.textContent = "Portalled receipt action";
+    if (!ledgerHost) throw new Error('Ledger host unavailable.');
+    const portalledAction = document.createElement('button');
+    portalledAction.textContent = 'Portalled receipt action';
     ledgerHost.append(portalledAction);
 
     portalledAction.focus();
     await user.tab();
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Ledger" }),
+      screen.getByRole('button', { name: 'Ledger' }),
     );
   });
 
-  it("disables modal ownership while a preserved sheet is inactive", async () => {
-    const outside = document.createElement("button");
-    outside.textContent = "Hub control";
+  it('disables modal ownership while a preserved sheet is inactive', async () => {
+    const outside = document.createElement('button');
+    outside.textContent = 'Hub control';
     document.body.append(outside);
     render(
       <TooltipProvider>
@@ -254,7 +254,7 @@ describe("AgentWorkspaceShell close guard", () => {
 
     outside.focus();
     expect(document.activeElement).toBe(outside);
-    expect(screen.queryByRole("dialog", { name: "Agent Run" })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Agent Run' })).toBeNull();
     outside.remove();
   });
 });

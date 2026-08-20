@@ -1,12 +1,12 @@
 import {
   AGENT_TURN_STREAM_STAGES,
   type AgentTurnStreamStageV1,
-} from "@/lib/automation/agent/agentRunProtocol";
-import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
+} from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
-import { AgentSaysLiveStream } from "./AgentSaysLiveStream";
-import { STREAM_STAGE_COPY, statusMessage } from "./copy";
-import type { AgentRunStage, TimelineOutcome } from "./types";
+import { AgentSaysLiveStream } from './AgentSaysLiveStream';
+import { STREAM_STAGE_COPY, statusMessage } from './copy';
+import type { AgentRunStage, TimelineOutcome } from './types';
 
 /**
  * What the run is doing, as a person reads it. This is a presentation grouping
@@ -20,22 +20,22 @@ import type { AgentRunStage, TimelineOutcome } from "./types";
  * the operator's attention, not in the agent.
  */
 export type AgentRunActivityV1 =
-  | "idle"
-  | "working"
-  | "waiting"
-  | "settled"
-  | "failed";
+  | 'idle'
+  | 'working'
+  | 'waiting'
+  | 'settled'
+  | 'failed';
 
 const STAGE_ACTIVITY: Readonly<Record<AgentRunStage, AgentRunActivityV1>> =
   Object.freeze({
-    idle: "idle",
-    "preparing-preview": "working",
-    "awaiting-consent": "waiting",
-    requesting: "working",
-    executing: "working",
-    paused: "waiting",
-    finished: "settled",
-    stopped: "settled",
+    idle: 'idle',
+    'preparing-preview': 'working',
+    'awaiting-consent': 'waiting',
+    requesting: 'working',
+    executing: 'working',
+    paused: 'waiting',
+    finished: 'settled',
+    stopped: 'settled',
   });
 
 /**
@@ -44,17 +44,17 @@ const STAGE_ACTIVITY: Readonly<Record<AgentRunStage, AgentRunActivityV1>> =
  * `prefers-reduced-motion`, forced colours, and a monochrome display.
  */
 const STAGE_LABEL: Readonly<Record<AgentRunStage, string>> = Object.freeze({
-  idle: "Idle",
-  "preparing-preview": "Working",
-  "awaiting-consent": "Waiting for you",
-  requesting: "Working",
-  executing: "Working",
-  paused: "Waiting for you",
-  finished: "Finished",
-  stopped: "Stopped",
+  idle: 'Idle',
+  'preparing-preview': 'Working',
+  'awaiting-consent': 'Waiting for you',
+  requesting: 'Working',
+  executing: 'Working',
+  paused: 'Waiting for you',
+  finished: 'Finished',
+  stopped: 'Stopped',
 });
 
-const FAILED_LABEL = "Failed";
+const FAILED_LABEL = 'Failed';
 
 /**
  * One treatment per activity, from the shared token set.
@@ -65,22 +65,22 @@ const FAILED_LABEL = "Failed";
  */
 const ACTIVITY_FRAME: Readonly<Record<AgentRunActivityV1, string>> =
   Object.freeze({
-    idle: "border-border bg-panel",
-    working: "border-border bg-panel",
-    waiting: "border-accent bg-accent-surface",
-    settled: "border-border bg-panel",
-    failed: "border-border border-l-2 border-l-danger bg-panel",
+    idle: 'border-border bg-panel',
+    working: 'border-border bg-panel',
+    waiting: 'border-accent bg-accent-surface',
+    settled: 'border-border bg-panel',
+    failed: 'border-border border-l-2 border-l-danger bg-panel',
   });
 
 const ACTIVITY_LABEL_CLASS: Readonly<Record<AgentRunActivityV1, string>> =
   Object.freeze({
-    idle: "text-muted",
-    working: "text-secondary",
-    waiting: "text-accent-hover",
-    settled: "text-secondary",
+    idle: 'text-muted',
+    working: 'text-secondary',
+    waiting: 'text-accent-hover',
+    settled: 'text-secondary',
     // The frame already carries the danger left border and the dot is
     // `bg-danger`; --danger is under the 4.5:1 text floor, so the word is not.
-    failed: "text-primary",
+    failed: 'text-primary',
   });
 
 /**
@@ -99,7 +99,7 @@ function ActivityIndicator({
 }: {
   readonly activity: AgentRunActivityV1;
 }) {
-  if (activity === "working")
+  if (activity === 'working')
     return (
       <span
         aria-hidden="true"
@@ -108,15 +108,15 @@ function ActivityIndicator({
       />
     );
   const fill =
-    activity === "failed"
-      ? "bg-danger"
-      : activity === "waiting"
-        ? "bg-accent"
-        : "bg-border";
+    activity === 'failed'
+      ? 'bg-danger'
+      : activity === 'waiting'
+        ? 'bg-accent'
+        : 'bg-border';
   return (
     <span
       aria-hidden="true"
-      className={"mt-1 h-2 w-2 shrink-0 rounded-full " + fill}
+      className={'mt-1 h-2 w-2 shrink-0 rounded-full ' + fill}
     />
   );
 }
@@ -140,12 +140,12 @@ function StreamStageTicks({
       {AGENT_TURN_STREAM_STAGES.map((stage, index) => (
         <span
           className={
-            "h-1 flex-1 rounded-full " +
+            'h-1 flex-1 rounded-full ' +
             (index < reached
-              ? "bg-accent-muted"
+              ? 'bg-accent-muted'
               : index === reached
-                ? "bg-accent"
-                : "bg-border")
+                ? 'bg-accent'
+                : 'bg-border')
           }
           key={stage}
         />
@@ -176,30 +176,30 @@ export function AgentRunStatusPanel({
 }: AgentRunStatusPanelProps) {
   if (
     spatialGoal ||
-    (stage === "idle" &&
-      (statusCode === "checking-companion" ||
-        statusCode === "companion-incompatible" ||
-        statusCode === "companion-unavailable" ||
-        statusCode === "companion-ready"))
+    (stage === 'idle' &&
+      (statusCode === 'checking-companion' ||
+        statusCode === 'companion-incompatible' ||
+        statusCode === 'companion-unavailable' ||
+        statusCode === 'companion-ready'))
   )
     return null;
 
-  const streaming = streamStage !== null && stage === "requesting";
+  const streaming = streamStage !== null && stage === 'requesting';
   const stageActivity = STAGE_ACTIVITY[stage];
   // A stage that is in flight is the most current truth about the run, so it
   // outranks the last step's verdict. Otherwise a failed step owns the frame.
-  const failed = latestOutcome === "failed" && stageActivity !== "working";
-  const activity: AgentRunActivityV1 = failed ? "failed" : stageActivity;
+  const failed = latestOutcome === 'failed' && stageActivity !== 'working';
+  const activity: AgentRunActivityV1 = failed ? 'failed' : stageActivity;
   const label = failed ? FAILED_LABEL : STAGE_LABEL[stage];
 
   return (
     <>
       <div
-        {...(latestOutcome === "failed"
-          ? { role: "alert" as const }
-          : { "aria-live": "polite", role: "status" as const })}
+        {...(latestOutcome === 'failed'
+          ? { role: 'alert' as const }
+          : { 'aria-live': 'polite', role: 'status' as const })}
         className={
-          "mt-3 flex items-start gap-2 rounded border p-3 text-secondary " +
+          'mt-3 flex items-start gap-2 rounded border p-3 text-secondary ' +
           ACTIVITY_FRAME[activity]
         }
         data-agent-run-activity={activity}
@@ -211,7 +211,7 @@ export function AgentRunStatusPanel({
         <div className="min-w-0 flex-1">
           <span
             className={
-              "block text-[11px] font-medium uppercase tracking-wide " +
+              'block text-[11px] font-medium uppercase tracking-wide ' +
               ACTIVITY_LABEL_CLASS[activity]
             }
           >
@@ -227,7 +227,7 @@ export function AgentRunStatusPanel({
           ) : null}
         </div>
       </div>
-      {stage === "requesting" ? (
+      {stage === 'requesting' ? (
         <AgentSaysLiveStream subscribe={subscribeAgentSaysLive} />
       ) : null}
     </>

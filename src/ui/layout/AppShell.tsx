@@ -1,4 +1,4 @@
-import { Minimize2, PanelsLeftRight, RefreshCw, X } from "lucide-react";
+import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -10,21 +10,21 @@ import {
   type MutableRefObject,
   type PointerEvent,
   type RefObject,
-} from "react";
+} from 'react';
 
-import { LazyBoundary } from "@/ui/LazyBoundary";
-import { CanvasView } from "@/ui/canvas/CanvasView";
-import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from "@/ui/canvas/ContextualActionBar";
-import { CanvasActionsProvider } from "@/ui/canvas/CanvasActionsContext";
-import { EditorCommandRegistryProvider } from "@/ui/automation/EditorCommandRegistry";
-import { MenuBar } from "@/ui/layout/MenuBar";
+import { LazyBoundary } from '@/ui/LazyBoundary';
+import { CanvasView } from '@/ui/canvas/CanvasView';
+import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
+import { MenuBar } from '@/ui/layout/MenuBar';
 import {
   ConfirmDialog,
   Dialog,
   IconButton,
   Tooltip,
   TooltipProvider,
-} from "@/ui/primitives";
+} from '@/ui/primitives';
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
   PANEL_DOCK_KEYBOARD_LARGE_STEP,
@@ -39,7 +39,7 @@ import {
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
   type AutomationPanelCommand,
-} from "@/lib/panelDock";
+} from '@/lib/panelDock';
 import {
   AGENT_WORKSPACE_KEYBOARD_LARGE_STEP,
   AGENT_WORKSPACE_KEYBOARD_STEP,
@@ -49,22 +49,22 @@ import {
   clampAgentWorkspaceWidth,
   isNarrowAgentWorkspace,
   useAgentWorkspaceStore,
-} from "@/lib/agentWorkspaceLayout";
+} from '@/lib/agentWorkspaceLayout';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
-} from "@/lib/swUpdate";
-import { isAutomationWorkspaceTarget } from "@/lib/keymap";
-import { useAutomationJobCoordinatorPublished } from "@/app/automationJobCoordinatorStore";
-import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from "@/lib/creativeStudioLayout";
+} from '@/lib/swUpdate';
+import { isAutomationWorkspaceTarget } from '@/lib/keymap';
+import { useAutomationJobCoordinatorPublished } from '@/app/automationJobCoordinatorStore';
+import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/creativeStudioLayout';
 import {
   useEditorStore,
   type AutomationIsolationQuarantine,
   type StudioPublicationTransitionQuarantine,
-} from "@/state/editorStore";
+} from '@/state/editorStore';
 
 const AutomationWorkspaceHost = lazy(async () => ({
-  default: (await import("@/app/AutomationWorkspaceHost"))
+  default: (await import('@/app/AutomationWorkspaceHost'))
     .AutomationWorkspaceHost,
 }));
 
@@ -78,7 +78,7 @@ const AutomationWorkspaceHost = lazy(async () => ({
 // a behaviour change. Every e2e path already polls for the global before using
 // it (see `openFreshEditor` in tests/e2e/helpers.ts).
 const AutomationRoot = lazy(async () => ({
-  default: (await import("@/app/AutomationRoot")).AutomationRoot,
+  default: (await import('@/app/AutomationRoot')).AutomationRoot,
 }));
 
 // IMP13 Lane B — the editor chrome renders only when the editor is active
@@ -95,10 +95,10 @@ const AutomationRoot = lazy(async () => ({
 // unregisters any worker and deletes the `gimpshop-*` caches — so a hosted user
 // on a dead network genuinely cannot reach an unfetched chunk. That is what
 // `LazyBoundary` below is for.
-const importEditorChrome = () => import("@/ui/layout/EditorChrome");
+const importEditorChrome = () => import('@/ui/layout/EditorChrome');
 const prefetchEditorChrome = (): void => {
   const warm = () => void importEditorChrome().catch(() => undefined);
-  if (typeof window.requestIdleCallback === "function") {
+  if (typeof window.requestIdleCallback === 'function') {
     window.requestIdleCallback(warm, { timeout: 2000 });
   } else {
     window.setTimeout(warm, 300);
@@ -134,16 +134,16 @@ const PanelDock = lazy(async () => ({
 const AgentWorkspaceShell = __AGENT_RUNS__
   ? lazy(async () => ({
       default: (
-        await import("@/ui/automation/runWorkspace/AgentWorkspaceShell")
+        await import('@/ui/automation/runWorkspace/AgentWorkspaceShell')
       ).AgentWorkspaceShell,
     }))
   : null;
 const CreativeStudioRoot = lazy(async () => ({
-  default: (await import("@/ui/creativeStudio/CreativeStudioRoot")).CreativeStudioRoot,
+  default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
 }));
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS =
-  "pointer-events-none fixed inset-0 z-[45] flex items-end justify-center bg-black/20 p-4";
+  'pointer-events-none fixed inset-0 z-[45] flex items-end justify-center bg-black/20 p-4';
 export const reloadRecoveryPage = (): void => window.location.reload();
 
 export function recoveryDialogSurfaceStyle(
@@ -159,15 +159,15 @@ export function recoveryDialogSurfaceStyle(
   };
 }
 export function shouldBlockAutomationIsolationKey(
-  event: Pick<globalThis.KeyboardEvent, "key" | "target">,
+  event: Pick<globalThis.KeyboardEvent, 'key' | 'target'>,
 ): boolean {
-  return event.key !== "Tab" && !isAutomationWorkspaceTarget(event.target);
+  return event.key !== 'Tab' && !isAutomationWorkspaceTarget(event.target);
 }
 
 const AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE =
-  "data-agent-workspace-inert-owned";
+  'data-agent-workspace-inert-owned';
 const AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE =
-  "data-agent-workspace-modal-layer";
+  'data-agent-workspace-modal-layer';
 
 /**
  * Isolate every sibling branch around the active Agent sheet without ever
@@ -194,12 +194,12 @@ export function isolateAgentWorkspaceModalBackground(
           sibling === level.branch ||
           !(sibling instanceof HTMLElement) ||
           sibling.hasAttribute(AGENT_WORKSPACE_MODAL_LAYER_ATTRIBUTE) ||
-          sibling.hasAttribute("inert")
+          sibling.hasAttribute('inert')
         ) {
           continue;
         }
-        sibling.setAttribute("inert", "");
-        sibling.setAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE, "true");
+        sibling.setAttribute('inert', '');
+        sibling.setAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE, 'true');
         owned.add(sibling);
       }
     }
@@ -207,7 +207,7 @@ export function isolateAgentWorkspaceModalBackground(
 
   isolate();
   const observers =
-    typeof MutationObserver === "undefined"
+    typeof MutationObserver === 'undefined'
       ? []
       : levels.map(({ parent }) => {
           const observer = new MutationObserver(isolate);
@@ -218,10 +218,10 @@ export function isolateAgentWorkspaceModalBackground(
   return () => {
     for (const observer of observers) observer.disconnect();
     for (const element of owned) {
-      if (element.getAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE) !== "true")
+      if (element.getAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE) !== 'true')
         continue;
       element.removeAttribute(AGENT_WORKSPACE_INERT_OWNER_ATTRIBUTE);
-      element.removeAttribute("inert");
+      element.removeAttribute('inert');
     }
   };
 }
@@ -229,7 +229,7 @@ export function isolateAgentWorkspaceModalBackground(
 interface AgentWorkspaceLoadingSurfaceProps {
   readonly active: boolean;
   readonly onClose: () => void;
-  readonly presentation: "column" | "sheet";
+  readonly presentation: 'column' | 'sheet';
   readonly returnFocusRef: MutableRefObject<HTMLElement | null>;
 }
 
@@ -246,7 +246,7 @@ export function AgentWorkspaceLoadingSurface({
 }: AgentWorkspaceLoadingSurfaceProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const modalActive = active && presentation === "sheet";
+  const modalActive = active && presentation === 'sheet';
   const modalActiveRef = useRef(modalActive);
   modalActiveRef.current = modalActive;
 
@@ -264,22 +264,22 @@ export function AgentWorkspaceLoadingSurface({
     }
 
     const frame = window.requestAnimationFrame(() => {
-      if (!root.closest("[inert]")) root.focus({ preventScroll: true });
+      if (!root.closest('[inert]')) root.focus({ preventScroll: true });
     });
     const containFocus = (event: globalThis.FocusEvent) => {
       const target = event.target;
       if (
         target instanceof Node &&
         !root.contains(target) &&
-        !root.closest("[inert]")
+        !root.closest('[inert]')
       ) {
         root.focus({ preventScroll: true });
       }
     };
-    document.addEventListener("focusin", containFocus);
+    document.addEventListener('focusin', containFocus);
     return () => {
       window.cancelAnimationFrame(frame);
-      document.removeEventListener("focusin", containFocus);
+      document.removeEventListener('focusin', containFocus);
     };
   }, [modalActive, returnFocusRef]);
 
@@ -296,7 +296,7 @@ export function AgentWorkspaceLoadingSurface({
       const opener = returnFocusRef.current;
       returnFocusRef.current = null;
       window.requestAnimationFrame(() => {
-        if (opener?.isConnected && !opener.closest("[inert]")) {
+        if (opener?.isConnected && !opener.closest('[inert]')) {
           opener.focus({ preventScroll: true });
           return;
         }
@@ -311,29 +311,29 @@ export function AgentWorkspaceLoadingSurface({
   return (
     <div
       aria-busy="true"
-      aria-label={modalActive ? "Agent Run" : "Agent workspace loading"}
+      aria-label={modalActive ? 'Agent Run' : 'Agent workspace loading'}
       aria-modal={modalActive ? true : undefined}
       className={
-        presentation === "sheet"
-          ? "focus-ring fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none"
-          : "flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel"
+        presentation === 'sheet'
+          ? 'focus-ring fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
+          : 'flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel'
       }
       data-agent-workspace-loading="true"
       data-automation-workspace-host="true"
       onKeyDown={(event) => {
         if (!modalActive) return;
-        if (event.key === "Escape") {
+        if (event.key === 'Escape') {
           event.preventDefault();
           onClose();
           return;
         }
-        if (event.key === "Tab") {
+        if (event.key === 'Tab') {
           event.preventDefault();
           closeRef.current?.focus({ preventScroll: true });
         }
       }}
       ref={rootRef}
-      role={modalActive ? "dialog" : "region"}
+      role={modalActive ? 'dialog' : 'region'}
       tabIndex={modalActive ? -1 : undefined}
     >
       <header className="flex min-h-11 shrink-0 items-center justify-between border-b border-strong bg-app pl-4">
@@ -411,9 +411,9 @@ export function AppShell() {
   const closeAgentWorkspace = useAgentWorkspaceStore((state) => state.closeWorkspace);
   const effectiveStudioPublicationQuarantine: StudioPublicationTransitionQuarantine | null = studioPublicationTransitionQuarantine
     ?? (studioPublicationRecoveryRequired ? Object.freeze({
-      kind: "studio-publication" as const,
-      phase: "restoring" as const,
-      reason: "publication-integrity-failed" as const,
+      kind: 'studio-publication' as const,
+      phase: 'restoring' as const,
+      reason: 'publication-integrity-failed' as const,
       documentId: null,
       documentReplacementEpoch: useEditorStore.getState().documentReplacementEpoch,
     }) : null);
@@ -424,19 +424,19 @@ export function AppShell() {
     agentWorkspaceMounted && !zenMode && !hubOpen;
   // Below ~900 px there is no canvas left to stage beside a 380 px column, so
   // the workspace presents as a full-height sheet over the canvas instead.
-  const agentWorkspacePresentation: "column" | "sheet" = narrowAgentViewport
-    ? "sheet"
-    : "column";
+  const agentWorkspacePresentation: 'column' | 'sheet' = narrowAgentViewport
+    ? 'sheet'
+    : 'column';
   const agentWorkspaceModalActive =
-    agentWorkspaceActive && agentWorkspacePresentation === "sheet";
+    agentWorkspaceActive && agentWorkspacePresentation === 'sheet';
   const agentWorkspaceInColumn =
-    agentWorkspaceActive && agentWorkspacePresentation === "column";
+    agentWorkspaceActive && agentWorkspacePresentation === 'column';
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
-    "automation" | "inspector"
-  >("inspector");
+    'automation' | 'inspector'
+  >('inspector');
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
-    useState<Extract<AutomationPanelCommand, "focus" | "show"> | null>(null);
+    useState<Extract<AutomationPanelCommand, 'focus' | 'show'> | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
   const externalAutomationHostRef = useRef<HTMLDivElement | null>(null);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
@@ -458,7 +458,7 @@ export function AppShell() {
   useEffect(() => {
     if (!narrowWorkspace) {
       setNarrowPanelSheetOpen(false);
-      setNarrowPanelSheetContext("inspector");
+      setNarrowPanelSheetContext('inspector');
     }
   }, [narrowWorkspace]);
 
@@ -472,12 +472,12 @@ export function AppShell() {
 
     if (!showPanels) {
       setNarrowPanelSheetOpen(false);
-      setNarrowPanelSheetContext("inspector");
+      setNarrowPanelSheetContext('inspector');
     } else if (!previous) {
       // Store-driven panel visibility is a generic inspector action. Do not
       // reopen a previously closed automation context just because the dock
       // became visible again.
-      setNarrowPanelSheetContext("inspector");
+      setNarrowPanelSheetContext('inspector');
       setNarrowPanelSheetOpen(true);
     }
   }, [narrowWorkspace, showPanels]);
@@ -517,18 +517,18 @@ export function AppShell() {
       const detail = event instanceof CustomEvent ? event.detail : null;
       if (
         !isAutomationPanelCommandEventDetail(detail) ||
-        (detail.command !== "focus" && detail.command !== "show") ||
+        (detail.command !== 'focus' && detail.command !== 'show') ||
         // In agent builds "focus" opens the dedicated Agent workspace (its
         // narrow presentation is a sheet of its own), so the Inspector drawer
         // must not race it; the drawer only serves "focus" where there is no
         // workspace to open.
-        (detail.command === "focus" && __AGENT_RUNS__)
+        (detail.command === 'focus' && __AGENT_RUNS__)
       ) {
         return;
       }
 
       setPendingNarrowAutomationCommand(detail.command);
-      setNarrowPanelSheetContext("automation");
+      setNarrowPanelSheetContext('automation');
       setNarrowPanelSheetOpen(true);
     };
 
@@ -575,26 +575,26 @@ export function AppShell() {
 
     if (
       automationDocumentIsolationActive || creativeStudioOpen ||
-      chrome.dataset.documentTabsBusy === "true"
+      chrome.dataset.documentTabsBusy === 'true'
     ) {
-      chrome.setAttribute("inert", "");
+      chrome.setAttribute('inert', '');
     } else {
-      chrome.removeAttribute("inert");
+      chrome.removeAttribute('inert');
     }
   }, [automationDocumentIsolationActive, creativeStudioOpen]);
 
   useEffect(() => {
     const stage = canvasStageRef.current;
     if (!stage) return;
-    if (creativeStudioOpen) stage.setAttribute("inert", "");
-    else stage.removeAttribute("inert");
+    if (creativeStudioOpen) stage.setAttribute('inert', '');
+    else stage.removeAttribute('inert');
   }, [creativeStudioOpen]);
 
   useEffect(() => {
     const host = externalAutomationHostRef.current;
     if (!host) return;
-    if (creativeStudioOpen) host.setAttribute("inert", "");
-    else host.removeAttribute("inert");
+    if (creativeStudioOpen) host.setAttribute('inert', '');
+    else host.removeAttribute('inert');
   }, [automationCoordinatorPublished, creativeStudioOpen]);
 
   useEffect(() => {
@@ -607,7 +607,7 @@ export function AppShell() {
   };
   const closeCreativeStudioToPublishedCanvas = (): void => {
     closeCreativeStudio();
-    window.requestAnimationFrame(() => document.getElementById("canvas-workspace")?.focus({ preventScroll: true }));
+    window.requestAnimationFrame(() => document.getElementById('canvas-workspace')?.focus({ preventScroll: true }));
   };
 
   useEffect(() => {
@@ -618,7 +618,7 @@ export function AppShell() {
   const closeNarrowPanelSheet = () => {
     setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
-    setNarrowPanelSheetContext("inspector");
+    setNarrowPanelSheetContext('inspector');
   };
 
   return (
@@ -632,19 +632,19 @@ export function AppShell() {
             <div
               aria-hidden={creativeStudioOpen || undefined}
               className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
-              data-hub-open={hubOpen ? "true" : "false"}
+              data-hub-open={hubOpen ? 'true' : 'false'}
               data-automation-isolated={
-                automationDocumentIsolationActive ? "true" : "false"
+                automationDocumentIsolationActive ? 'true' : 'false'
               }
               ref={appChromeRef}
               style={{
                 // Hub takes precedence over zen: MenuBar stays as the one global header
                 // (topbar row), everything else collapses to the full-bleed workspace.
                 gridTemplateRows: hubOpen
-                  ? "var(--topbar-h) minmax(0, 1fr)"
+                  ? 'var(--topbar-h) minmax(0, 1fr)'
                   : zenMode
-                    ? "minmax(0, 1fr)"
-                    : "var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)",
+                    ? 'minmax(0, 1fr)'
+                    : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
               }}
             >
               <a
@@ -654,7 +654,7 @@ export function AppShell() {
                 Skip to canvas
               </a>
               {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
-              <div className={zenMode && !hubOpen ? "hidden" : "contents"}>
+              <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
                 <MenuBar />
               </div>
               {zenMode || hubOpen ? null : (
@@ -665,31 +665,31 @@ export function AppShell() {
               <main
                 className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
                 data-agent-workspace={
-                  agentWorkspaceActive ? agentWorkspacePresentation : "closed"
+                  agentWorkspaceActive ? agentWorkspacePresentation : 'closed'
                 }
                 style={{
                   gridTemplateColumns:
                     zenMode || hubOpen
-                      ? "minmax(0, 1fr)"
+                      ? 'minmax(0, 1fr)'
                       : agentWorkspaceInColumn
-                        ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
+                        ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' +
                           agentWorkspaceWidth.toString() +
-                          "px"
+                          'px'
                         : // The agent's narrow sheet floats over the canvas, so
                           // the right column collapses away entirely rather
                           // than leaving a dock-shaped hole behind it.
                           narrowWorkspace || agentWorkspaceActive
-                          ? "var(--toolbar-w) minmax(0, 1fr)"
+                          ? 'var(--toolbar-w) minmax(0, 1fr)'
                           : showPanels
-                            ? "var(--toolbar-w) minmax(0, 1fr) 4px " +
+                            ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' +
                               panelWidth.toString() +
-                              "px"
-                            : "var(--toolbar-w) minmax(0, 1fr) 0px",
+                              'px'
+                            : 'var(--toolbar-w) minmax(0, 1fr) 0px',
                   // The LEDGER drawer is a second row spanning the stage and the
                   // agent column. Auto-placement keeps the toolbar, canvas,
                   // handle, and column in row 1; the drawer places itself.
                   ...(agentWorkspaceInColumn
-                    ? { gridTemplateRows: "minmax(0, 1fr) auto" }
+                    ? { gridTemplateRows: 'minmax(0, 1fr) auto' }
                     : {}),
                 }}
               >
@@ -698,7 +698,7 @@ export function AppShell() {
                     <Toolbar />
                   </Suspense>
                 )}
-                <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? "hidden" : "flex min-h-0 min-w-0 flex-col overflow-hidden"} ref={canvasStageRef}>
+                <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : 'flex min-h-0 min-w-0 flex-col overflow-hidden'} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
                     <Suspense fallback={null}>
                       <DocumentTabStrip />
@@ -724,9 +724,9 @@ export function AppShell() {
                   // guarded Close action. `hidden` preserves state while making
                   // the inactive workspace absent from layout and accessibility.
                   <div
-                    className={agentWorkspaceActive ? "contents" : "hidden"}
+                    className={agentWorkspaceActive ? 'contents' : 'hidden'}
                     data-agent-workspace-preserved={
-                      agentWorkspaceActive ? "visible" : "hidden"
+                      agentWorkspaceActive ? 'visible' : 'hidden'
                     }
                     ref={agentWorkspaceHostRef}
                   >
@@ -763,7 +763,7 @@ export function AppShell() {
                       <NarrowPanelDockOpenButton
                         buttonRef={narrowPanelTriggerRef}
                         onClick={() => {
-                          setNarrowPanelSheetContext("inspector");
+                          setNarrowPanelSheetContext('inspector');
                           setNarrowPanelSheetOpen(true);
                         }}
                         open={narrowPanelSheetOpen}
@@ -848,9 +848,9 @@ export function AppShell() {
 
 function AutomationRecoveryGuard({
   quarantine,
-  title = "Automation Recovery Required",
-  description = "GIMPshop Web could not verify that the automation restored safely. Editing remains blocked to protect this session.",
-  confirmBody = "Reloading may discard unsaved work in this browser session. If you stay, this browser session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not recover the automation.",
+  title = 'Automation Recovery Required',
+  description = 'GIMPshop Web could not verify that the automation restored safely. Editing remains blocked to protect this session.',
+  confirmBody = 'Reloading may discard unsaved work in this browser session. If you stay, this browser session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not recover the automation.',
 }: {
   quarantine: AutomationIsolationQuarantine | StudioPublicationTransitionQuarantine | null;
   title?: string;
@@ -889,16 +889,16 @@ function AutomationRecoveryGuard({
   useEffect(() => {
     if (!quarantine) return;
     const update = () => setSurfaceStyle(recoverySurfaceStyleFromWindow());
-    window.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("resize", update);
+    window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
     const observer = new MutationObserver(update);
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["class", "style"],
+      attributeFilter: ['class', 'style'],
     });
     return () => {
-      window.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("resize", update);
+      window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
       observer.disconnect();
     };
   }, [quarantine]);
@@ -948,7 +948,7 @@ function AutomationRecoveryGuard({
 }
 
 function recoverySurfaceStyleFromWindow(): CSSProperties {
-  if (typeof window === "undefined") return {};
+  if (typeof window === 'undefined') return {};
   const viewport = window.visualViewport;
   const width = viewport?.width ?? window.innerWidth;
   const height = viewport?.height ?? window.innerHeight;
@@ -973,9 +973,9 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       event.stopImmediatePropagation();
     };
 
-    window.addEventListener("keydown", blockInteractiveShortcut, true);
+    window.addEventListener('keydown', blockInteractiveShortcut, true);
     return () =>
-      window.removeEventListener("keydown", blockInteractiveShortcut, true);
+      window.removeEventListener('keydown', blockInteractiveShortcut, true);
   }, [active]);
 
   if (!active) {
@@ -1038,14 +1038,14 @@ function ServiceWorkerUpdateBanner() {
 function useNarrowAgentViewport(): boolean {
   const [narrow, setNarrow] = useState(
     () =>
-      typeof window !== "undefined" && isNarrowAgentWorkspace(window.innerWidth),
+      typeof window !== 'undefined' && isNarrowAgentWorkspace(window.innerWidth),
   );
 
   useEffect(() => {
     const update = () => setNarrow(isNarrowAgentWorkspace(window.innerWidth));
     update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   }, []);
 
   return narrow;
@@ -1069,7 +1069,7 @@ function AgentWorkspaceResizeHandle({
     startWidth: number;
     startX: number;
   } | null>(null);
-  const widthLabel = width.toString() + " px";
+  const widthLabel = width.toString() + ' px';
 
   const updateWidth = (next: number) => {
     onWidthChange(clampAgentWorkspaceWidth(next));
@@ -1108,22 +1108,22 @@ function AgentWorkspaceResizeHandle({
       ? AGENT_WORKSPACE_KEYBOARD_LARGE_STEP
       : AGENT_WORKSPACE_KEYBOARD_STEP;
 
-    if (event.key === "ArrowLeft") {
+    if (event.key === 'ArrowLeft') {
       updateWidth(width + step);
       event.preventDefault();
     }
 
-    if (event.key === "ArrowRight") {
+    if (event.key === 'ArrowRight') {
       updateWidth(width - step);
       event.preventDefault();
     }
 
-    if (event.key === "Home") {
+    if (event.key === 'Home') {
       updateWidth(AGENT_WORKSPACE_MIN_WIDTH);
       event.preventDefault();
     }
 
-    if (event.key === "End") {
+    if (event.key === 'End') {
       updateWidth(AGENT_WORKSPACE_MAX_WIDTH);
       event.preventDefault();
     }
@@ -1135,7 +1135,7 @@ function AgentWorkspaceResizeHandle({
       side="left"
     >
       <div
-        aria-label={"Resize the Agent workspace, " + widthLabel + " wide"}
+        aria-label={'Resize the Agent workspace, ' + widthLabel + ' wide'}
         aria-orientation="vertical"
         aria-valuemax={AGENT_WORKSPACE_MAX_WIDTH}
         aria-valuemin={AGENT_WORKSPACE_MIN_WIDTH}
@@ -1169,7 +1169,7 @@ function AgentWorkspaceResizeHandle({
 function useNarrowPanelDockWorkspace(): boolean {
   const [narrow, setNarrow] = useState(
     () =>
-      typeof window !== "undefined" &&
+      typeof window !== 'undefined' &&
       isNarrowPanelDockWorkspace(window.innerWidth),
   );
 
@@ -1177,8 +1177,8 @@ function useNarrowPanelDockWorkspace(): boolean {
     const update = () =>
       setNarrow(isNarrowPanelDockWorkspace(window.innerWidth));
     update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
   }, []);
 
   return narrow;
@@ -1190,24 +1190,24 @@ function NarrowPanelDockSheet({
   open,
   triggerRef,
 }: {
-  context: "automation" | "inspector";
+  context: 'automation' | 'inspector';
   onClose: () => void;
   open: boolean;
   triggerRef: RefObject<HTMLButtonElement>;
 }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(open);
-  const title = context === "automation" ? "Automation" : "Inspector";
+  const title = context === 'automation' ? 'Automation' : 'Inspector';
   const detail =
-    context === "automation"
-      ? "Local workflows, recipes, and handoffs"
-      : "Canvas-first drawer \u00b7 changes stay live";
+    context === 'automation'
+      ? 'Local workflows, recipes, and handoffs'
+      : 'Canvas-first drawer \u00b7 changes stay live';
 
   useEffect(() => {
     const content = contentRef.current;
     if (!content) return;
-    if (open) content.removeAttribute("inert");
-    else content.setAttribute("inert", "");
+    if (open) content.removeAttribute('inert');
+    else content.setAttribute('inert', '');
   }, [open]);
 
   useEffect(() => {
@@ -1281,8 +1281,8 @@ function NarrowPanelDockSheet({
       if (nestedFocusLayer && nestedFocusLayer !== content) return;
       content.focus({ preventScroll: true });
     };
-    document.addEventListener("focusin", containFocus);
-    return () => document.removeEventListener("focusin", containFocus);
+    document.addEventListener('focusin', containFocus);
+    return () => document.removeEventListener('focusin', containFocus);
   }, [open]);
 
   const focusableElements = (): HTMLElement[] => {
@@ -1301,7 +1301,7 @@ function NarrowPanelDockSheet({
   };
 
   const containTabFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!open || event.key !== "Tab") return;
+    if (!open || event.key !== 'Tab') return;
     const content = contentRef.current;
     if (!(event.target instanceof Node) || !content?.contains(event.target)) {
       // React events from portaled nested dialogs bubble through their React
@@ -1333,25 +1333,25 @@ function NarrowPanelDockSheet({
       <div
         aria-hidden={!open}
         className={
-          "fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] " +
-          (open ? "animate-fade-in" : "pointer-events-none invisible")
+          'fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] ' +
+          (open ? 'animate-fade-in' : 'pointer-events-none invisible')
         }
-        data-narrow-panel-sheet-overlay={open ? "open" : "closed"}
+        data-narrow-panel-sheet-overlay={open ? 'open' : 'closed'}
       />
       <div
         aria-describedby="narrow-panel-dock-detail"
         aria-hidden={!open}
         aria-labelledby="narrow-panel-dock-title"
-        aria-modal={open ? "true" : undefined}
+        aria-modal={open ? 'true' : undefined}
         className={
-          "fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none " +
-          (open ? "animate-slide-up-fade" : "pointer-events-none invisible")
+          'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none ' +
+          (open ? 'animate-slide-up-fade' : 'pointer-events-none invisible')
         }
-        data-narrow-panel-sheet={open ? "open" : "closed"}
+        data-narrow-panel-sheet={open ? 'open' : 'closed'}
         onKeyDown={(event) => {
           if (
             open &&
-            event.key === "Escape" &&
+            event.key === 'Escape' &&
             event.target instanceof Node &&
             contentRef.current?.contains(event.target)
           ) {
@@ -1360,7 +1360,7 @@ function NarrowPanelDockSheet({
           containTabFocus(event);
         }}
         ref={contentRef}
-        role={open ? "dialog" : undefined}
+        role={open ? 'dialog' : undefined}
         tabIndex={-1}
       >
         <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-strong bg-app px-3">
@@ -1409,8 +1409,8 @@ function NarrowPanelDockOpenButton({
     <div
       className={
         open
-          ? "pointer-events-none invisible absolute right-2 top-3 z-30"
-          : "absolute right-2 top-3 z-30"
+          ? 'pointer-events-none invisible absolute right-2 top-3 z-30'
+          : 'absolute right-2 top-3 z-30'
       }
     >
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
@@ -1445,7 +1445,7 @@ function PanelDockResizeHandle({
     startWidth: number;
     startX: number;
   } | null>(null);
-  const widthLabel = panelWidth.toString() + " px";
+  const widthLabel = panelWidth.toString() + ' px';
 
   const updateWidth = (width: number) => {
     onWidthChange(clampPanelDockWidth(width));
@@ -1484,22 +1484,22 @@ function PanelDockResizeHandle({
       ? PANEL_DOCK_KEYBOARD_LARGE_STEP
       : PANEL_DOCK_KEYBOARD_STEP;
 
-    if (event.key === "ArrowLeft") {
+    if (event.key === 'ArrowLeft') {
       updateWidth(panelWidth + step);
       event.preventDefault();
     }
 
-    if (event.key === "ArrowRight") {
+    if (event.key === 'ArrowRight') {
       updateWidth(panelWidth - step);
       event.preventDefault();
     }
 
-    if (event.key === "Home") {
+    if (event.key === 'Home') {
       updateWidth(PANEL_DOCK_MIN_WIDTH);
       event.preventDefault();
     }
 
-    if (event.key === "End") {
+    if (event.key === 'End') {
       updateWidth(PANEL_DOCK_MAX_WIDTH);
       event.preventDefault();
     }
@@ -1511,7 +1511,7 @@ function PanelDockResizeHandle({
       side="left"
     >
       <div
-        aria-label={"Resize panel dock, " + widthLabel + " wide"}
+        aria-label={'Resize panel dock, ' + widthLabel + ' wide'}
         aria-orientation="vertical"
         aria-valuemax={PANEL_DOCK_MAX_WIDTH}
         aria-valuemin={PANEL_DOCK_MIN_WIDTH}

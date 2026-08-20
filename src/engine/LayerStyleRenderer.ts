@@ -485,8 +485,6 @@ export class LayerStyleRenderer {
       const result = aligned;
       aligned = null;
       return result;
-    } catch (error) {
-      throw error;
     } finally {
       if (aligned) this.pool.release(aligned);
       if (transparent) this.pool.release(transparent);

@@ -2,14 +2,14 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { renderTextToPixels } from '@/lib/text';
 import { layerSourceSize } from '@/model/Layer';
-import type { Command, HistoryState } from '@/state/history';
+import type { HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocumentGraph';
 import { automationExecutionGate, AutomationExecutionGate, AutomationExecutionUnavailableError } from '../recipe/executionGate';
 import { digestLookPresetSnapshotV1, materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
-import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentAddTextLayerV1, type AgentApplyPortableLookV1, type AgentResizeCanvasV1 } from './agentRecipeActions';
+import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentApplyPortableLookV1 } from './agentRecipeActions';
 import { isExactAgentCommitWitnessV1 } from './agentCommitWitness';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';

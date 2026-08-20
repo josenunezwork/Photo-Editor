@@ -1,5 +1,5 @@
 import { LEVELS_CHANNELS, OP_DEFINITIONS, getOpDefinition, opUsesSeed, type ParamSpec } from '@/engine/ops/registry';
-import type { AdjustmentOpType, AdjustmentParamValue, LevelsChannel, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
+import type { AdjustmentOpType, AdjustmentParamValue, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
 
 export type AgentEffectActionV1 = 'add' | 'update' | 'remove' | 'toggle';
 export type AgentEffectTargetV1 = 'document' | 'layer';

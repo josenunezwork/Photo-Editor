@@ -8,10 +8,10 @@
 import {
   inspectPlanningGoalSafety,
   PLANNING_GOAL_MAX_LENGTH,
-} from "../core/planningGoalSafety";
+} from '../core/planningGoalSafety';
 
 export const PROJECT_VISUAL_ANALYSIS_TOOL_NAME =
-  "gimpshop_submit_project_visual_analysis" as const;
+  'gimpshop_submit_project_visual_analysis' as const;
 export const PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_TOKENS = 6;
 export const PROJECT_VISUAL_ANALYSIS_MAX_VISIBLE_SAMPLES = 72;
 /** Matches the established Project Intent textarea and route-parser limit. */
@@ -19,7 +19,7 @@ export const PROJECT_VISUAL_ANALYSIS_MAX_GOAL_LENGTH = PLANNING_GOAL_MAX_LENGTH;
 export const PROJECT_VISUAL_ANALYSIS_MAX_SAMPLE_LENGTH = 160;
 
 export type ProjectVisualAnalysisOutcome =
-  "overview-sufficient" | "request-details";
+  'overview-sufficient' | 'request-details';
 export type ProjectVisualAnalysisResult = Readonly<{
   outcome: ProjectVisualAnalysisOutcome;
   detailTokens: readonly string[];
@@ -33,7 +33,7 @@ export type ProjectVisualAnalysisInput = Readonly<{
 }>;
 
 export type ProjectVisualAnalysisFunctionTool = Readonly<{
-  type: "function";
+  type: 'function';
   name: typeof PROJECT_VISUAL_ANALYSIS_TOOL_NAME;
   description: string;
   parameters: Readonly<Record<string, unknown>>;
@@ -43,7 +43,7 @@ const DETAIL_TOKEN_PATTERN = /^S[12]-[A-F][1-6]$/;
 const OWN = Object.prototype.hasOwnProperty;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
     return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
@@ -58,7 +58,7 @@ function hasOnlyKeys(
 
 function isSafeBoundedText(value: unknown, maxLength: number): value is string {
   return (
-    typeof value === "string" &&
+    typeof value === 'string' &&
     value.length > 0 &&
     value.length <= maxLength &&
     !/[\u0000-\u001f\u007f]/.test(value)
@@ -68,7 +68,7 @@ function isSafeBoundedText(value: unknown, maxLength: number): value is string {
 /** Uses the same multiline-safe security policy as Full Project Request. */
 function isSafePlanningGoal(value: unknown): value is string {
   return (
-    typeof value === "string" &&
+    typeof value === 'string' &&
     value.length > 0 &&
     value.length <= PROJECT_VISUAL_ANALYSIS_MAX_GOAL_LENGTH &&
     inspectPlanningGoalSafety(value).safe
@@ -81,7 +81,7 @@ function isOpaqueProviderValue(
   maxLength = 4_096,
 ): value is string {
   return (
-    typeof value === "string" &&
+    typeof value === 'string' &&
     value.length > 0 &&
     value.length <= maxLength &&
     value.trim() === value &&
@@ -94,9 +94,9 @@ function normalizedAllowedTokens(
 ): ReadonlySet<string> {
   const tokens = new Set<string>();
   for (const token of allowedDetailTokens) {
-    if (typeof token !== "string" || !DETAIL_TOKEN_PATTERN.test(token)) {
+    if (typeof token !== 'string' || !DETAIL_TOKEN_PATTERN.test(token)) {
       throw new Error(
-        "Project visual analysis allowed detail tokens are invalid.",
+        'Project visual analysis allowed detail tokens are invalid.',
       );
     }
     tokens.add(token);
@@ -109,26 +109,26 @@ export function projectVisualAnalysisToolDefinition(
 ): ProjectVisualAnalysisFunctionTool {
   const allowed = [...normalizedAllowedTokens(allowedDetailTokens)].sort();
   return {
-    type: "function",
+    type: 'function',
     name: PROJECT_VISUAL_ANALYSIS_TOOL_NAME,
     description:
-      "Submit only whether the supplied visual overview is sufficient, or request up to six opaque visual-detail tokens.",
+      'Submit only whether the supplied visual overview is sufficient, or request up to six opaque visual-detail tokens.',
     parameters: {
-      type: "object",
+      type: 'object',
       additionalProperties: false,
-      required: ["outcome", "detailTokens"],
+      required: ['outcome', 'detailTokens'],
       properties: {
         outcome: {
-          type: "string",
-          enum: ["overview-sufficient", "request-details"],
+          type: 'string',
+          enum: ['overview-sufficient', 'request-details'],
         },
         detailTokens: {
-          type: "array",
+          type: 'array',
           minItems: 0,
           maxItems: PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_TOKENS,
           // The provider gets only the reviewed roster for this overview.
           // The pattern remains a local validation boundary, not broad model authority.
-          items: { type: "string", enum: allowed },
+          items: { type: 'string', enum: allowed },
         },
       },
     },
@@ -137,13 +137,13 @@ export function projectVisualAnalysisToolDefinition(
 
 export function projectVisualAnalysisSystemInstruction(): string {
   return [
-    "You are in read-only Project Analysis mode for GIMPshop Web.",
-    "Inspect the supplied stitched visual overview only to decide if it is sufficient for broad analysis.",
-    "Call gimpshop_submit_project_visual_analysis exactly once. Return no prose.",
-    "Use overview-sufficient with an empty detailTokens list when no individual detail tiles are needed.",
-    "Use request-details with one to six unique supplied opaque detail tokens when closer inspection is needed.",
-    "Do not request, infer, or output filenames, paths, IDs, image bytes, target selection, edits, approval, canaries, execution, or reasoning.",
-  ].join("\n");
+    'You are in read-only Project Analysis mode for GIMPshop Web.',
+    'Inspect the supplied stitched visual overview only to decide if it is sufficient for broad analysis.',
+    'Call gimpshop_submit_project_visual_analysis exactly once. Return no prose.',
+    'Use overview-sufficient with an empty detailTokens list when no individual detail tiles are needed.',
+    'Use request-details with one to six unique supplied opaque detail tokens when closer inspection is needed.',
+    'Do not request, infer, or output filenames, paths, IDs, image bytes, target selection, edits, approval, canaries, execution, or reasoning.',
+  ].join('\n');
 }
 
 /**
@@ -154,14 +154,14 @@ export function projectVisualAnalysisInstruction(
   input: ProjectVisualAnalysisInput,
 ): string {
   if (!isSafePlanningGoal(input.goal)) {
-    throw new Error("Project visual analysis goal is invalid.");
+    throw new Error('Project visual analysis goal is invalid.');
   }
   if (
     !Number.isSafeInteger(input.visibleSampleCount) ||
     input.visibleSampleCount < 1 ||
     input.visibleSampleCount > PROJECT_VISUAL_ANALYSIS_MAX_VISIBLE_SAMPLES
   ) {
-    throw new Error("Project visual analysis visible sample count is invalid.");
+    throw new Error('Project visual analysis visible sample count is invalid.');
   }
   const samples = input.visibleSamples ?? [];
   if (
@@ -174,15 +174,15 @@ export function projectVisualAnalysisInstruction(
         !isSafeBoundedText(sample, PROJECT_VISUAL_ANALYSIS_MAX_SAMPLE_LENGTH),
     )
   ) {
-    throw new Error("Project visual analysis visible samples are invalid.");
+    throw new Error('Project visual analysis visible samples are invalid.');
   }
   return [
-    "Goal: " + input.goal,
-    "Visible overview sample count: " + input.visibleSampleCount.toString(),
+    'Goal: ' + input.goal,
+    'Visible overview sample count: ' + input.visibleSampleCount.toString(),
     ...(samples.length === 0
       ? []
-      : ["Visible overview positions: " + samples.join(", ")]),
-  ].join("\n");
+      : ['Visible overview positions: ' + samples.join(', ')]),
+  ].join('\n');
 }
 
 export function normalizeProjectVisualAnalysisResult(
@@ -192,50 +192,50 @@ export function normalizeProjectVisualAnalysisResult(
   const allowed = normalizedAllowedTokens(allowedDetailTokens);
   if (
     !isRecord(value) ||
-    !hasOnlyKeys(value, ["outcome", "detailTokens"]) ||
-    !OWN.call(value, "outcome") ||
-    !OWN.call(value, "detailTokens") ||
-    (value.outcome !== "overview-sufficient" &&
-      value.outcome !== "request-details") ||
+    !hasOnlyKeys(value, ['outcome', 'detailTokens']) ||
+    !OWN.call(value, 'outcome') ||
+    !OWN.call(value, 'detailTokens') ||
+    (value.outcome !== 'overview-sufficient' &&
+      value.outcome !== 'request-details') ||
     !Array.isArray(value.detailTokens) ||
     value.detailTokens.length > PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_TOKENS ||
     Object.keys(value.detailTokens).length !== value.detailTokens.length ||
     value.detailTokens.some(
       (token) =>
-        typeof token !== "string" ||
+        typeof token !== 'string' ||
         !DETAIL_TOKEN_PATTERN.test(token) ||
         !allowed.has(token),
     )
   ) {
-    throw new Error("Project visual analysis result is invalid.");
+    throw new Error('Project visual analysis result is invalid.');
   }
   const detailTokens = value.detailTokens as string[];
   if (
     new Set(detailTokens).size !== detailTokens.length ||
-    (value.outcome === "overview-sufficient" && detailTokens.length !== 0) ||
-    (value.outcome === "request-details" && detailTokens.length === 0)
+    (value.outcome === 'overview-sufficient' && detailTokens.length !== 0) ||
+    (value.outcome === 'request-details' && detailTokens.length === 0)
   ) {
-    throw new Error("Project visual analysis result is inconsistent.");
+    throw new Error('Project visual analysis result is inconsistent.');
   }
   return { outcome: value.outcome, detailTokens: [...detailTokens] };
 }
 
 function parseCallArguments(value: unknown): unknown {
-  if (typeof value !== "string") return value;
+  if (typeof value !== 'string') return value;
   if (value.length === 0 || value.length > 4_096)
-    throw new Error("Project visual analysis tool arguments are invalid.");
+    throw new Error('Project visual analysis tool arguments are invalid.');
   try {
     return JSON.parse(value) as unknown;
   } catch {
-    throw new Error("Project visual analysis tool arguments are invalid.");
+    throw new Error('Project visual analysis tool arguments are invalid.');
   }
 }
 
 function opaqueThoughtItem(value: unknown): boolean {
   if (
     !isRecord(value) ||
-    (value.type !== "reasoning" && value.type !== "thought") ||
-    !hasOnlyKeys(value, ["type", "thoughtSignature", "partMetadata"])
+    (value.type !== 'reasoning' && value.type !== 'thought') ||
+    !hasOnlyKeys(value, ['type', 'thoughtSignature', 'partMetadata'])
   )
     return false;
   if (
@@ -249,21 +249,21 @@ function opaqueThoughtItem(value: unknown): boolean {
 function extractFunctionCall(value: unknown): unknown | null {
   if (
     !isRecord(value) ||
-    value.type !== "function_call" ||
+    value.type !== 'function_call' ||
     !hasOnlyKeys(value, [
-      "type",
-      "name",
-      "arguments",
-      "call_id",
-      "thoughtSignature",
-      "gemini_replay_token",
-      "gemini_provider_call_id",
+      'type',
+      'name',
+      'arguments',
+      'call_id',
+      'thoughtSignature',
+      'gemini_replay_token',
+      'gemini_provider_call_id',
     ])
   )
     return null;
   if (
     value.name !== PROJECT_VISUAL_ANALYSIS_TOOL_NAME ||
-    !OWN.call(value, "arguments")
+    !OWN.call(value, 'arguments')
   )
     return null;
   if (value.call_id !== undefined && !isOpaqueProviderValue(value.call_id))
@@ -297,29 +297,29 @@ export function extractProjectVisualAnalysisTerminalResponse(
 ): ProjectVisualAnalysisResult {
   if (
     !isRecord(response) ||
-    !hasOnlyKeys(response, ["id", "output", "output_text"]) ||
-    !OWN.call(response, "id") ||
-    !OWN.call(response, "output") ||
-    !OWN.call(response, "output_text") ||
+    !hasOnlyKeys(response, ['id', 'output', 'output_text']) ||
+    !OWN.call(response, 'id') ||
+    !OWN.call(response, 'output') ||
+    !OWN.call(response, 'output_text') ||
     !Array.isArray(response.output) ||
     response.output.length === 0 ||
     response.output.length > 8 ||
-    response.output_text !== "" ||
+    response.output_text !== '' ||
     (response.id !== null && !isOpaqueProviderValue(response.id))
   ) {
-    throw new Error("Project visual analysis terminal response is invalid.");
+    throw new Error('Project visual analysis terminal response is invalid.');
   }
   const calls: unknown[] = [];
   for (const item of response.output) {
     if (opaqueThoughtItem(item)) continue;
     const call = extractFunctionCall(item);
     if (call === null)
-      throw new Error("Project visual analysis terminal response is invalid.");
+      throw new Error('Project visual analysis terminal response is invalid.');
     calls.push(call);
   }
   if (calls.length !== 1)
     throw new Error(
-      "Project visual analysis terminal response requires exactly one tool call.",
+      'Project visual analysis terminal response requires exactly one tool call.',
     );
   return normalizeProjectVisualAnalysisResult(calls[0], allowedDetailTokens);
 }

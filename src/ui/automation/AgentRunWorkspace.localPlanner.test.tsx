@@ -5,23 +5,23 @@
  * pipeline, honest consent copy, provenance separation from "Agent says",
  * zero provider traffic, and the local model id on receipts/history.
  */
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   automationEditorStatus,
   type AutomationEditorStatus,
-} from "@/lib/automation/recipe/status";
-import { createBlankDocument, type Document } from "@/model/Document";
-import { useEditorStore } from "@/state/editorStore";
+} from '@/lib/automation/recipe/status';
+import { createBlankDocument, type Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   useCanvasActionsRegistry,
   type CanvasActions,
-} from "@/ui/canvas/CanvasActionsContext";
-import { TooltipProvider } from "@/ui/primitives/Tooltip";
+} from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 const companion = vi.hoisted(() => ({
   getStatus: vi.fn(),
@@ -30,9 +30,9 @@ const companion = vi.hoisted(() => ({
 const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
 const previewCoordinator = vi.hoisted(() => ({ create: vi.fn() }));
 
-vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
+vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@/lib/automation/provider/agentCompanion")
+    typeof import('@/lib/automation/provider/agentCompanion')
   >()),
   getAgentCompanionStatus: companion.getStatus,
   requestAgentCompanionTurn: companion.requestTurn,
@@ -40,27 +40,27 @@ vi.mock("@/lib/automation/provider/agentCompanion", async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock("@/lib/automation/agent/agentLocalToolExecution", () => ({
+vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
-vi.mock("@/app/proposalPreviewCoordinator", async (importOriginal) => ({
+vi.mock('@/app/proposalPreviewCoordinator', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import("@/app/proposalPreviewCoordinator")
+    typeof import('@/app/proposalPreviewCoordinator')
   >()),
   createProposalPreviewCoordinator: previewCoordinator.create,
 }));
 
-vi.mock("@/lib/automation/core/index", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/automation/core/index")>()),
+vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/automation/core/index')>()),
   sha256Blob: vi
     .fn()
     .mockResolvedValue(
-      "8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6",
+      '8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6',
     ),
 }));
 
-import { AgentRunWorkspace } from "./AgentRunWorkspace";
+import { AgentRunWorkspace } from './AgentRunWorkspace';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();
@@ -85,17 +85,17 @@ function currentStatus(): AutomationEditorStatus {
 }
 
 const PNG_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==";
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
 const PNG_BYTES = Uint8Array.from(
-  atob(PNG_DATA_URL.slice("data:image/png;base64,".length)),
+  atob(PNG_DATA_URL.slice('data:image/png;base64,'.length)),
   (character) => character.charCodeAt(0),
 );
 
 function canvasActions(): CanvasActions {
   return {
-    renderPrecision: "uint8",
+    renderPrecision: 'uint8',
     snapshotComposite: vi.fn(async () => ({
-      blob: new Blob([PNG_BYTES], { type: "image/png" }),
+      blob: new Blob([PNG_BYTES], { type: 'image/png' }),
       dataUrl: PNG_DATA_URL,
       height: 1,
       width: 1,
@@ -122,7 +122,7 @@ function CanvasHarness({
 }
 
 function installDocument(): Document {
-  const document = createBlankDocument(32, 32, "Local Planner Run");
+  const document = createBlankDocument(32, 32, 'Local Planner Run');
   useEditorStore.getState().setDocument(document);
   return document;
 }
@@ -131,7 +131,7 @@ function renderWorkspace(
   props: {
     readonly historyStore?: Parameters<
       typeof AgentRunWorkspace
-    >[0]["historyStore"];
+    >[0]['historyStore'];
   } = {},
 ) {
   return render(
@@ -158,24 +158,24 @@ function installLocalToolExecution() {
     }) => {
       const state = useEditorStore.getState();
       const document = state.document as Document;
-      if (input.tool === "gimpshop.inspect_image") {
+      if (input.tool === 'gimpshop.inspect_image') {
         return {
-          kind: "read",
+          kind: 'read',
           revision: document.revision,
           inspection: {
-            version: "agent-image-inspection-v1" as const,
-            scope: "document" as const,
+            version: 'agent-image-inspection-v1' as const,
+            scope: 'document' as const,
             sampleCount: 4096,
             metrics: {
-              "alpha-coverage": { meanOpacity: 9000, nonTransparent: 9800 },
+              'alpha-coverage': { meanOpacity: 9000, nonTransparent: 9800 },
             },
-            digest: "b".repeat(64),
+            digest: 'b'.repeat(64),
           },
         };
       }
       const successor = { ...document, revision: document.revision + 1 };
       const command = {
-        label: "Agent edit",
+        label: 'Agent edit',
         do: () => {
           useEditorStore.setState({ document: successor });
         },
@@ -194,7 +194,7 @@ function installLocalToolExecution() {
       input.onCheckedDocumentSuccessor(successor);
       return {
         checkpoint: {},
-        kind: "committed",
+        kind: 'committed',
         priorCheckpointConsumed: false,
         rendererAvailable: true,
         revisionAfter: successor.revision,
@@ -209,20 +209,20 @@ async function typeGoalAndPrepare(
   goal: string,
 ) {
   await user.type(
-    screen.getByRole("textbox", { name: "Agent Run goal" }),
+    screen.getByRole('textbox', { name: 'Agent Run goal' }),
     goal,
   );
-  const prepare = screen.getByRole("button", {
-    name: "Prepare Exact Preview",
+  const prepare = screen.getByRole('button', {
+    name: 'Prepare Exact Preview',
   }) as HTMLButtonElement;
   await waitFor(() => expect(prepare.disabled).toBe(false));
   await user.click(prepare);
   await user.click(
-    await screen.findByTestId("agent-run-interactive-s-consent"),
+    await screen.findByTestId('agent-run-interactive-s-consent'),
   );
 }
 
-describe("Agent Run local planner wiring", () => {
+describe('Agent Run local planner wiring', () => {
   afterEach(() => {
     cleanup();
   });
@@ -237,53 +237,53 @@ describe("Agent Run local planner wiring", () => {
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
   });
 
-  it("defaults to the local planner when the companion is unavailable", async () => {
+  it('defaults to the local planner when the companion is unavailable', async () => {
     installDocument();
     renderWorkspace();
     const local = (await screen.findByTestId(
-      "agent-run-source-local-planner",
+      'agent-run-source-local-planner',
     )) as HTMLInputElement;
     await waitFor(() => expect(local.checked).toBe(true));
     // The run affordances work with no companion connected.
     expect(
-      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+      screen.getByRole('button', { name: 'Prepare Exact Preview' }),
     ).toBeTruthy();
     const planMode = screen.getByTestId(
-      "agent-run-plan-mode-toggle",
+      'agent-run-plan-mode-toggle',
     ) as HTMLInputElement;
     expect(planMode.disabled).toBe(false);
   });
 
-  it("selects a reviewed-plan starter as a focused draft without preparing or granting authority", async () => {
+  it('selects a reviewed-plan starter as a focused draft without preparing or granting authority', async () => {
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
     const local = (await screen.findByTestId(
-      "agent-run-source-local-planner",
+      'agent-run-source-local-planner',
     )) as HTMLInputElement;
     await waitFor(() => expect(local.checked).toBe(true));
 
-    const helpers = screen.getByTestId("agent-run-goal-help");
-    if (!helpers.hasAttribute("open")) {
+    const helpers = screen.getByTestId('agent-run-goal-help');
+    if (!helpers.hasAttribute('open')) {
       await user.click(
-        screen.getByLabelText("Goal starters and recent goals"),
+        screen.getByLabelText('Goal starters and recent goals'),
       );
     }
     const planMode = screen.getByTestId(
-      "agent-run-plan-mode-toggle",
+      'agent-run-plan-mode-toggle',
     ) as HTMLInputElement;
     expect(planMode.checked).toBe(false);
 
     await user.click(
-      await screen.findByRole("button", { name: /Warm Vintage Look/ }),
+      await screen.findByRole('button', { name: /Warm Vintage Look/ }),
     );
 
-    const goal = screen.getByRole("textbox", {
-      name: "Agent Run goal",
+    const goal = screen.getByRole('textbox', {
+      name: 'Agent Run goal',
     }) as HTMLTextAreaElement;
-    expect(goal.value).toBe("Give this a warm vintage look.");
+    expect(goal.value).toBe('Give this a warm vintage look.');
     await waitFor(() => expect(document.activeElement).toBe(goal));
-    expect(helpers.hasAttribute("open")).toBe(false);
+    expect(helpers.hasAttribute('open')).toBe(false);
     expect(planMode.checked).toBe(false);
     expect(
       await screen.findByText(/fixed reviewed multi-step plan on this device/i),
@@ -291,53 +291,53 @@ describe("Agent Run local planner wiring", () => {
 
     // Selection is presentation-only: it neither captures a preview nor
     // spends provider, local-execution, consent, or plan-approval authority.
-    expect(screen.queryByTestId("agent-run-interactive-s-consent")).toBeNull();
-    expect(screen.queryByTestId("agent-run-plan-review")).toBeNull();
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect(screen.queryByTestId('agent-run-plan-review')).toBeNull();
     expect(previewCoordinator.create).not.toHaveBeenCalled();
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
     expect(
-      screen.queryByRole("button", { name: "Save to Skill Library" }),
+      screen.queryByRole('button', { name: 'Save to Skill Library' }),
     ).toBeNull();
   });
 
-  it("keeps the local starter target mounted through a spatial handoff", async () => {
+  it('keeps the local starter target mounted through a spatial handoff', async () => {
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
     const local = (await screen.findByTestId(
-      "agent-run-source-local-planner",
+      'agent-run-source-local-planner',
     )) as HTMLInputElement;
     await waitFor(() => expect(local.checked).toBe(true));
 
-    const goal = screen.getByRole("textbox", {
-      name: "Agent Run goal",
+    const goal = screen.getByRole('textbox', {
+      name: 'Agent Run goal',
     }) as HTMLTextAreaElement;
     await user.type(
       goal,
-      "Remove every red logo from the background and preserve the subject.",
+      'Remove every red logo from the background and preserve the subject.',
     );
     expect(
-      await screen.findByRole("heading", {
-        name: "Continue in Local Region Review",
+      await screen.findByRole('heading', {
+        name: 'Continue in Local Region Review',
       }),
     ).toBeTruthy();
 
-    const helpers = screen.getByTestId("agent-run-goal-help");
-    expect(helpers.id).toBe("agent-run-goal-help-disclosure");
-    if (!helpers.hasAttribute("open")) {
+    const helpers = screen.getByTestId('agent-run-goal-help');
+    expect(helpers.id).toBe('agent-run-goal-help-disclosure');
+    if (!helpers.hasAttribute('open')) {
       await user.click(
-        screen.getByLabelText("Goal starters and recent goals"),
+        screen.getByLabelText('Goal starters and recent goals'),
       );
     }
     await user.click(
-      within(helpers).getByRole("button", { name: /Warm Vintage Look/u }),
+      within(helpers).getByRole('button', { name: /Warm Vintage Look/u }),
     );
-    expect(goal.value).toBe("Give this a warm vintage look.");
+    expect(goal.value).toBe('Give this a warm vintage look.');
     await waitFor(() => expect(document.activeElement).toBe(goal));
     expect(
-      screen.queryByRole("heading", {
-        name: "Continue in Local Region Review",
+      screen.queryByRole('heading', {
+        name: 'Continue in Local Region Review',
       }),
     ).toBeNull();
     expect(previewCoordinator.create).not.toHaveBeenCalled();
@@ -345,25 +345,25 @@ describe("Agent Run local planner wiring", () => {
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
-  it("keeps the local starter target mounted after profile recapture invalidates a preview", async () => {
+  it('keeps the local starter target mounted after profile recapture invalidates a preview', async () => {
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
     const local = (await screen.findByTestId(
-      "agent-run-source-local-planner",
+      'agent-run-source-local-planner',
     )) as HTMLInputElement;
     await waitFor(() => expect(local.checked).toBe(true));
 
     await user.type(
-      screen.getByRole("textbox", { name: "Agent Run goal" }),
-      "Set the active layer opacity to 50%.",
+      screen.getByRole('textbox', { name: 'Agent Run goal' }),
+      'Set the active layer opacity to 50%.',
     );
     await user.click(
-      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+      screen.getByRole('button', { name: 'Prepare Exact Preview' }),
     );
-    await screen.findByTestId("agent-run-interactive-s-consent");
-    await user.click(screen.getByRole("tab", { name: "Reviewed Procedure" }));
-    await user.click(screen.getByRole("tab", { name: "Interactive Run" }));
+    await screen.findByTestId('agent-run-interactive-s-consent');
+    await user.click(screen.getByRole('tab', { name: 'Reviewed Procedure' }));
+    await user.click(screen.getByRole('tab', { name: 'Interactive Run' }));
     await waitFor(() =>
       expect(
         screen.getAllByText(
@@ -372,21 +372,21 @@ describe("Agent Run local planner wiring", () => {
       ).toBeGreaterThan(0),
     );
 
-    const helpers = screen.getByTestId("agent-run-goal-help");
-    expect(helpers.id).toBe("agent-run-goal-help-disclosure");
-    if (!helpers.hasAttribute("open")) {
+    const helpers = screen.getByTestId('agent-run-goal-help');
+    expect(helpers.id).toBe('agent-run-goal-help-disclosure');
+    if (!helpers.hasAttribute('open')) {
       await user.click(
-        screen.getByLabelText("Goal starters and recent goals"),
+        screen.getByLabelText('Goal starters and recent goals'),
       );
     }
     expect(
-      within(helpers).getByRole("button", { name: /Warm Vintage Look/u }),
+      within(helpers).getByRole('button', { name: /Warm Vintage Look/u }),
     ).toBeTruthy();
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
-  it("runs observe → act → review → complete entirely locally with honest consent, provenance, and receipts", async () => {
+  it('runs observe → act → review → complete entirely locally with honest consent, provenance, and receipts', async () => {
     installDocument();
     installLocalToolExecution();
     const appended: unknown[] = [];
@@ -401,14 +401,14 @@ describe("Agent Run local planner wiring", () => {
       } as never,
     });
     const user = userEvent.setup();
-    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     // Local consent copy: nothing leaves the browser, no remote-content claim.
     expect(
       screen.getByText(/No network request is made and nothing is sent/),
     ).toBeTruthy();
     expect(screen.queryByText(/sends Google Gemini/)).toBeNull();
     await user.click(
-      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
     );
     expect(
       await screen.findByText(
@@ -419,26 +419,26 @@ describe("Agent Run local planner wiring", () => {
     // Exact layer properties come from the bound document graph, so the first
     // turn proposes the one reversible edit without inventing a pixel read.
     const approveAct = await screen.findByRole(
-      "button",
-      { name: "Approve" },
+      'button',
+      { name: 'Approve' },
       { timeout: 4000 },
     );
     expect(
-      screen.queryByRole("textbox", { name: "Reject with feedback" }),
+      screen.queryByRole('textbox', { name: 'Reject with feedback' }),
     ).toBeNull();
     // Provenance: the local planner block is present and clearly labeled;
     // the ADR 0009 "Agent says" model block never renders for a local turn.
-    const localBlock = screen.getByTestId("agent-run-local-planner-intent");
+    const localBlock = screen.getByTestId('agent-run-local-planner-intent');
     expect(localBlock.textContent).toContain(
-      "Local planner · generated on this device",
+      'Local planner · generated on this device',
     );
-    expect(localBlock.textContent).toContain("Nothing leaves the browser.");
-    expect(localBlock.textContent).toContain("proposing the one bounded edit");
-    expect(screen.queryByText("Agent says")).toBeNull();
+    expect(localBlock.textContent).toContain('Nothing leaves the browser.');
+    expect(localBlock.textContent).toContain('proposing the one bounded edit');
+    expect(screen.queryByText('Agent says')).toBeNull();
     expect(
       localExecution.execute.mock.calls.some(
         (call) =>
-          (call[0] as { tool: string }).tool === "gimpshop.inspect_image",
+          (call[0] as { tool: string }).tool === 'gimpshop.inspect_image',
       ),
     ).toBe(false);
     await user.click(approveAct);
@@ -447,31 +447,31 @@ describe("Agent Run local planner wiring", () => {
         localExecution.execute.mock.calls.some(
           (call) =>
             (call[0] as { tool: string }).tool ===
-            "gimpshop.set_layer_properties",
+            'gimpshop.set_layer_properties',
         ),
       ).toBe(true),
     );
-    await screen.findByRole("heading", { name: "Applied — Review Result" });
+    await screen.findByRole('heading', { name: 'Applied — Review Result' });
     // Continue the paused run: fresh preview, fresh local review, then the
     // planner verifies and completes.
-    if (!screen.queryByTestId("agent-run-interactive-s-consent")) {
-      const refresh = screen.getByRole("button", {
+    if (!screen.queryByTestId('agent-run-interactive-s-consent')) {
+      const refresh = screen.getByRole('button', {
         name: /Prepare Exact Preview|Refresh Exact Preview/,
       }) as HTMLButtonElement;
       await waitFor(() => expect(refresh.disabled).toBe(false));
       await user.click(refresh);
     }
     await user.click(
-      await screen.findByTestId("agent-run-interactive-s-consent"),
+      await screen.findByTestId('agent-run-interactive-s-consent'),
     );
-    const continueRun = screen.getByRole("button", {
+    const continueRun = screen.getByRole('button', {
       name: /Review & Continue/,
     }) as HTMLButtonElement;
     await waitFor(() => expect(continueRun.disabled).toBe(false));
     await user.click(continueRun);
     // The planner's terminal `finish` proposal is reviewed like any other.
     await user.click(
-      await screen.findByRole("button", { name: "Approve" }, { timeout: 4000 }),
+      await screen.findByRole('button', { name: 'Approve' }, { timeout: 4000 }),
     );
     // The run finishes with local completion copy and appends one history
     // entry whose receipt names the local planner model and whose telemetry
@@ -487,8 +487,8 @@ describe("Agent Run local planner wiring", () => {
         };
       };
     };
-    expect(entry.terminalStatus).toBe("local-agent-completed");
-    expect(entry.receipt.model).toBe("agent-local-planner-v1");
+    expect(entry.terminalStatus).toBe('local-agent-completed');
+    expect(entry.receipt.model).toBe('agent-local-planner-v1');
     expect(entry.telemetry.provider.requestCount).toBe(0);
     expect(entry.telemetry.provider.recentLatenciesMs).toEqual([]);
     // No provider dispatch of any kind happened.
@@ -499,43 +499,43 @@ describe("Agent Run local planner wiring", () => {
     // may ever appear in its stored record.
     const serializedEntry = JSON.stringify(entry);
     for (const field of [
-      "outcomeFeedback",
-      "policyFeedback",
-      "baselineReadResults",
-      "previewParts",
-      "previewManifest",
+      'outcomeFeedback',
+      'policyFeedback',
+      'baselineReadResults',
+      'previewParts',
+      'previewManifest',
     ]) {
       expect(serializedEntry).not.toContain(field);
     }
     expect(
-      await screen.findByRole("heading", { name: "Reuse This Run" }),
+      await screen.findByRole('heading', { name: 'Reuse This Run' }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Save to Skill Library" }),
+      screen.getByRole('button', { name: 'Save to Skill Library' }),
     ).toBeTruthy();
     expect(
-      screen.queryByTestId("agent-run-local-skill-ineligible"),
+      screen.queryByTestId('agent-run-local-skill-ineligible'),
     ).toBeNull();
   });
 
-  it("stops after one unavailable local image inspection with actionable provider-free copy", async () => {
+  it('stops after one unavailable local image inspection with actionable provider-free copy', async () => {
     const document = installDocument();
     localExecution.execute.mockResolvedValue({
-      kind: "rejected",
-      code: "image-inspection-unavailable",
+      kind: 'rejected',
+      code: 'image-inspection-unavailable',
       revision: document.revision,
     });
     renderWorkspace();
     const user = userEvent.setup();
     await typeGoalAndPrepare(
       user,
-      "Add an exposure adjustment to the whole image with exposure 0.5.",
+      'Add an exposure adjustment to the whole image with exposure 0.5.',
     );
     await user.click(
-      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
     );
     await user.click(
-      await screen.findByRole("button", { name: "Approve" }, { timeout: 4000 }),
+      await screen.findByRole('button', { name: 'Approve' }, { timeout: 4000 }),
     );
 
     expect(
@@ -548,96 +548,96 @@ describe("Agent Run local planner wiring", () => {
     expect(screen.queryByText(/error details from the provider/u)).toBeNull();
     expect(
       screen.queryByText(
-        "The document changed while the action was running, so the run stopped.",
+        'The document changed while the action was running, so the run stopped.',
       ),
     ).toBeNull();
     expect(localExecution.execute).toHaveBeenCalledTimes(1);
     expect(
       localExecution.execute.mock.calls[0]?.[0],
-    ).toMatchObject({ tool: "gimpshop.inspect_image" });
+    ).toMatchObject({ tool: 'gimpshop.inspect_image' });
     expect(companion.requestTurn).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(document);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
   });
 
-  it("finishes safely with coded local copy when the planner refuses a goal", async () => {
+  it('finishes safely with coded local copy when the planner refuses a goal', async () => {
     installDocument();
     installLocalToolExecution();
     renderWorkspace();
     const user = userEvent.setup();
-    await typeGoalAndPrepare(user, "Make it pop somehow.");
+    await typeGoalAndPrepare(user, 'Make it pop somehow.');
     await user.click(
-      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
     );
     const notice = await screen.findByTestId(
-      "agent-run-local-planner-notice",
+      'agent-run-local-planner-notice',
       undefined,
       { timeout: 4000 },
     );
     expect(notice.textContent).toContain(
-      "closed set of explicit non-destructive commands",
+      'closed set of explicit non-destructive commands',
     );
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
     expect(
-      screen.queryByRole("button", { name: "Save to Skill Library" }),
+      screen.queryByRole('button', { name: 'Save to Skill Library' }),
     ).toBeNull();
   });
 
   // IMP35 (ux lens #3): a refusal is a redirect, not a wall — the closed
   // refusal copy is untouched, and one secondary button beneath it expands
   // the starters disclosure and hands focus to its summary.
-  it("offers Show What It Can Do beneath a refusal, expanding and focusing the starters", async () => {
+  it('offers Show What It Can Do beneath a refusal, expanding and focusing the starters', async () => {
     installDocument();
     installLocalToolExecution();
     renderWorkspace();
     const user = userEvent.setup();
-    await typeGoalAndPrepare(user, "Make it pop somehow.");
+    await typeGoalAndPrepare(user, 'Make it pop somehow.');
     await user.click(
-      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
     );
-    await screen.findByTestId("agent-run-local-planner-notice", undefined, {
+    await screen.findByTestId('agent-run-local-planner-notice', undefined, {
       timeout: 4000,
     });
-    const starters = screen.getByTestId("agent-run-goal-help");
-    expect(starters.hasAttribute("open")).toBe(false);
+    const starters = screen.getByTestId('agent-run-goal-help');
+    expect(starters.hasAttribute('open')).toBe(false);
     await user.click(
-      screen.getByRole("button", { name: "Show What It Can Do" }),
+      screen.getByRole('button', { name: 'Show What It Can Do' }),
     );
-    await waitFor(() => expect(starters.hasAttribute("open")).toBe(true));
-    const summary = screen.getByLabelText("Goal starters and recent goals");
+    await waitFor(() => expect(starters.hasAttribute('open')).toBe(true));
+    const summary = screen.getByLabelText('Goal starters and recent goals');
     await waitFor(() => expect(document.activeElement).toBe(summary));
     // Redirect chrome only: the run stayed settled and nothing executed.
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 
-  it("invalidates the prepared preview and consent when the run source changes", async () => {
+  it('invalidates the prepared preview and consent when the run source changes', async () => {
     companion.getStatus.mockResolvedValue({ ready: true });
     installDocument();
     renderWorkspace();
     const user = userEvent.setup();
     const gemini = (await screen.findByTestId(
-      "agent-run-source-gemini",
+      'agent-run-source-gemini',
     )) as HTMLInputElement;
     await waitFor(() => expect(gemini.checked).toBe(true));
-    await typeGoalAndPrepare(user, "Set the active layer opacity to 50%.");
+    await typeGoalAndPrepare(user, 'Set the active layer opacity to 50%.');
     // Remote copy is shown for the Gemini source.
     expect(screen.getByText(/sends Google Gemini/)).toBeTruthy();
-    await user.click(screen.getByTestId("agent-run-source-local-planner"));
+    await user.click(screen.getByTestId('agent-run-source-local-planner'));
     // The preview and consent from the Gemini segment are revoked; a fresh
     // exact preview must be prepared under the local source's copy.
     await waitFor(() =>
       expect(
-        screen.queryByTestId("agent-run-interactive-s-consent"),
+        screen.queryByTestId('agent-run-interactive-s-consent'),
       ).toBeNull(),
     );
     expect(
-      screen.queryByAltText("Exact reviewed Agent Run preview"),
+      screen.queryByAltText('Exact reviewed Agent Run preview'),
     ).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Prepare Exact Preview" }),
+      screen.getByRole('button', { name: 'Prepare Exact Preview' }),
     ).toBeTruthy();
     expect(
       await screen.findByText(
@@ -647,17 +647,17 @@ describe("Agent Run local planner wiring", () => {
     const narration = document.querySelector<HTMLElement>(
       "p[aria-live='polite'][data-agent-run-narration]",
     );
-    expect(narration?.textContent ?? "").not.toContain("anything is sent");
-    const settings = screen.getByTestId("agent-run-settings");
-    await user.click(within(settings).getByText("Run Settings & Privacy"));
-    expect(settings.textContent).toContain("Interactive S · On-device");
-    expect(settings.textContent).toContain("makes no network request");
+    expect(narration?.textContent ?? '').not.toContain('anything is sent');
+    const settings = screen.getByTestId('agent-run-settings');
+    await user.click(within(settings).getByText('Run Settings & Privacy'));
+    expect(settings.textContent).toContain('Interactive S · On-device');
+    expect(settings.textContent).toContain('makes no network request');
     expect(
-      within(settings).queryByText("Google Gemini Transfer Details"),
+      within(settings).queryByText('Google Gemini Transfer Details'),
     ).toBeNull();
   });
 
-  it("shows the plan review card for a matched composite goal with Plan Mode unarmed", async () => {
+  it('shows the plan review card for a matched composite goal with Plan Mode unarmed', async () => {
     // Before the amendment this was the product's most expensive dead end: the planner matched a
     // composite starter goal, the workspace admission refused it `plan-not-armed`, the refusal was
     // journalled as a rejected proposal the operator never saw, and the next turn misread that as
@@ -669,102 +669,102 @@ describe("Agent Run local planner wiring", () => {
     renderWorkspace();
     const user = userEvent.setup();
     // A composite starter from the shipped lexicon; deliberately NOT toggling Plan Mode.
-    await typeGoalAndPrepare(user, "Give this a warm vintage look.");
+    await typeGoalAndPrepare(user, 'Give this a warm vintage look.');
     await user.click(
-      screen.getByRole("button", { name: /Ask Local Planner For A Proposal/ }),
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
     );
     // The plan card appears for review — not a refusal, and not a silent journalled rejection.
-    const planReview = await screen.findByTestId("agent-run-plan-review");
+    const planReview = await screen.findByTestId('agent-run-plan-review');
     expect(planReview).toBeTruthy();
-    const decisionRegion = screen.getByRole("region", { name: "Decide" });
-    expect(within(decisionRegion).getByTestId("agent-run-plan-review")).toBe(
+    const decisionRegion = screen.getByRole('region', { name: 'Decide' });
+    expect(within(decisionRegion).getByTestId('agent-run-plan-review')).toBe(
       planReview,
     );
     expect(
-      within(screen.getByRole("region", { name: "Ask" })).queryByTestId(
-        "agent-run-plan-review",
+      within(screen.getByRole('region', { name: 'Ask' })).queryByTestId(
+        'agent-run-plan-review',
       ),
     ).toBeNull();
-    const reviewHeading = within(planReview).getByRole("heading", {
-      name: "Review This Plan",
+    const reviewHeading = within(planReview).getByRole('heading', {
+      name: 'Review This Plan',
     });
     await waitFor(() => expect(document.activeElement).toBe(reviewHeading));
-    const wayfinder = screen.getByRole("button", {
-      name: "Go to Plan Review ↓",
+    const wayfinder = screen.getByRole('button', {
+      name: 'Go to Plan Review ↓',
     }) as HTMLButtonElement;
     expect(wayfinder.disabled).toBe(false);
     reviewHeading.blur();
     await user.click(wayfinder);
     expect(document.activeElement).toBe(reviewHeading);
     const planRows = planReview.querySelectorAll(
-      "li[data-agent-plan-step-tool]",
+      'li[data-agent-plan-step-tool]',
     );
     expect(planRows).toHaveLength(3);
-    expect(planRows[0]?.getAttribute("data-agent-plan-step-prediction")).toBe(
-      "read-only",
+    expect(planRows[0]?.getAttribute('data-agent-plan-step-prediction')).toBe(
+      'read-only',
     );
-    expect(planRows[0]?.textContent).toContain("read only · no document change");
+    expect(planRows[0]?.textContent).toContain('read only · no document change');
     expect(
       planRows[1]?.querySelector("[data-testid='agent-run-plan-step-prediction']")
         ?.textContent,
     ).toBe(
-      "Agent predicts: average red level increases · average blue level decreases",
+      'Agent predicts: average red level increases · average blue level decreases',
     );
     expect(
       planRows[2]?.querySelector("[data-testid='agent-run-plan-step-prediction']")
         ?.textContent,
-    ).toBe("Agent predicts: median brightness decreases");
-    expect(planReview.textContent).not.toContain("channel-mean-red");
+    ).toBe('Agent predicts: median brightness decreases');
+    expect(planReview.textContent).not.toContain('channel-mean-red');
     // Storyboard metadata is advisory only: reaching it has not executed the
     // baseline read or either image edit, and approval remains the sole plan
     // decision gesture.
     expect(localExecution.execute).not.toHaveBeenCalled();
-    const allowance = screen.getByTestId("agent-run-plan-allowance");
-    expect(allowance.textContent).toContain("authorizes 2 listed edits");
+    const allowance = screen.getByTestId('agent-run-plan-allowance');
+    expect(allowance.textContent).toContain('authorizes 2 listed edits');
     expect(allowance.textContent).toContain(
-      "up to 8 turns and 2 visual checks remaining",
+      'up to 8 turns and 2 visual checks remaining',
     );
     const previewConsent = screen.getByTestId(
-      "agent-run-plan-preview-consent",
+      'agent-run-plan-preview-consent',
     ) as HTMLInputElement;
     expect(previewConsent.parentElement?.textContent).toContain(
-      "Keep using reviewed previews on this device while this plan runs",
+      'Keep using reviewed previews on this device while this plan runs',
     );
     expect(previewConsent.parentElement?.textContent).toContain(
-      "nothing leaves this browser",
+      'nothing leaves this browser',
     );
     expect(previewConsent.parentElement?.textContent).not.toContain(
-      "Keep sharing bounded previews",
+      'Keep sharing bounded previews',
     );
     await user.click(previewConsent);
     // Card-local consent updates the existing review. It must not replay the
     // mount handoff, steal keyboard focus, or jump a short workspace back to
     // the plan heading.
     expect(document.activeElement).toBe(previewConsent);
-    await user.click(screen.getByRole("button", { name: "Approve Plan" }));
+    await user.click(screen.getByRole('button', { name: 'Approve Plan' }));
     const consentChip = await screen.findByTestId(
-      "agent-run-plan-preview-consent-chip",
+      'agent-run-plan-preview-consent-chip',
     );
-    expect(consentChip.getAttribute("aria-label")).toBe(
-      "Using reviewed previews on this device while this plan runs",
+    expect(consentChip.getAttribute('aria-label')).toBe(
+      'Using reviewed previews on this device while this plan runs',
     );
     expect(consentChip.textContent).toContain(
-      "Using previews on this device · Stop",
+      'Using previews on this device · Stop',
     );
     expect(
-      within(consentChip).getByRole("button", {
-        name: "Stop using reviewed previews",
+      within(consentChip).getByRole('button', {
+        name: 'Stop using reviewed previews',
       }),
     ).toBeTruthy();
-    const settings = screen.getByTestId("agent-run-settings");
+    const settings = screen.getByTestId('agent-run-settings');
     await waitFor(() =>
-      expect(settings.textContent).toContain("approved plan allowance"),
+      expect(settings.textContent).toContain('approved plan allowance'),
     );
-    await user.click(screen.getByText("Run Settings & Privacy"));
+    await user.click(screen.getByText('Run Settings & Privacy'));
     expect(settings.textContent).toContain(
-      "Current approved plan · 8 turns, 2 edits, 3 views · listed steps only",
+      'Current approved plan · 8 turns, 2 edits, 3 views · listed steps only',
     );
-    expect(settings.textContent).toContain("Edits 0/2");
+    expect(settings.textContent).toContain('Edits 0/2');
     expect(screen.queryByText(/You declined this plan/)).toBeNull();
     expect(screen.queryByText(/outside the local planner/i)).toBeNull();
   });

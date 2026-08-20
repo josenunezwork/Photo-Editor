@@ -1,5 +1,5 @@
-import type { AgentSelectRectProposalV2 } from "@/lib/automation/agent/agentObservationContractV2";
-import type { Document as EditorDocument } from "@/model/Document";
+import type { AgentSelectRectProposalV2 } from '@/lib/automation/agent/agentObservationContractV2';
+import type { Document as EditorDocument } from '@/model/Document';
 
 /**
  * A display-only V2 rectangle is useful only while it still describes the

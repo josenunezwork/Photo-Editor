@@ -109,7 +109,6 @@ describe('SVG deliverable handoff', () => {
   });
 
   it('escapes copy rather than letting it close a tag', async () => {
-    const plan = await planFixture();
     const spec = fixtureDesignSpecV2(400, 500);
     const result = await compileDesignCandidateV2({
       spec,

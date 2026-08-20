@@ -25,7 +25,7 @@
  * reaches is routed to the `agent-lazy/` segment by vite.config.ts, so opening
  * the agent is still the only thing that downloads the agent (ADR 0024).
  */
-import { PanelBottomClose, PanelBottomOpen, X } from "lucide-react";
+import { PanelBottomClose, PanelBottomOpen, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -33,17 +33,17 @@ import {
   useState,
   type MutableRefObject,
   type RefObject,
-} from "react";
+} from 'react';
 
-import { automationExecutionGate } from "@/lib/automation/recipe/executionGate";
-import { useAgentWorkspaceStore } from "@/lib/agentWorkspaceLayout";
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
 import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,
-} from "@/lib/focusLayer";
-import { AgentRunWorkspace } from "@/ui/automation/AgentRunWorkspace";
-import { useAgentRunLedgerHost } from "@/ui/automation/runWorkspace/AgentRunRegion";
-import { ConfirmDialog, IconButton, Tooltip } from "@/ui/primitives";
+} from '@/lib/focusLayer';
+import { AgentRunWorkspace } from '@/ui/automation/AgentRunWorkspace';
+import { useAgentRunLedgerHost } from '@/ui/automation/runWorkspace/AgentRunRegion';
+import { ConfirmDialog, IconButton, Tooltip } from '@/ui/primitives';
 
 /**
  * The first thing a person should be able to touch when the workspace opens is
@@ -52,24 +52,24 @@ import { ConfirmDialog, IconButton, Tooltip } from "@/ui/primitives";
  * one place now that there is one agent home.
  */
 const AGENT_RUN_FOCUS_SELECTOR =
-  "#agent-run-goal:not([readonly]), " +
-  "[data-agent-run-primary-action]:not(:disabled), " +
-  "#agent-run-goal";
+  '#agent-run-goal:not([readonly]), ' +
+  '[data-agent-run-primary-action]:not(:disabled), ' +
+  '#agent-run-goal';
 
 /** Review headings win when a live column becomes a sheet mid-decision. */
 const AGENT_RUN_SHEET_FOCUS_SELECTOR =
   '[data-agent-run-sheet-focus-target="true"], ' + AGENT_RUN_FOCUS_SELECTOR;
 
 const AGENT_WORKSPACE_FOCUSABLE_SELECTOR = [
-  "a[href]",
-  "button:not(:disabled)",
-  "input:not(:disabled):not([type=\"hidden\"])",
-  "select:not(:disabled)",
-  "summary",
-  "textarea:not(:disabled)",
-  "[contenteditable=\"true\"]",
+  'a[href]',
+  'button:not(:disabled)',
+  'input:not(:disabled):not([type="hidden"])',
+  'select:not(:disabled)',
+  'summary',
+  'textarea:not(:disabled)',
+  '[contenteditable="true"]',
   '[tabindex]:not([tabindex="-1"])',
-].join(", ");
+].join(', ');
 
 /**
  * Focus retries across a few frames: `AgentRunWorkspace` mounts several of its
@@ -91,13 +91,13 @@ function useAgentWorkspaceOpeningFocus(
     let frame = 0;
     let attempt = 0;
     const openingActive =
-      typeof document === "undefined" ? null : document.activeElement;
+      typeof document === 'undefined' ? null : document.activeElement;
 
     const claimFocus = () => {
       const body = bodyRef.current;
       const root = rootRef.current;
       const target = body?.querySelector<HTMLElement>(AGENT_RUN_FOCUS_SELECTOR);
-      const active = typeof document === "undefined" ? null : document.activeElement;
+      const active = typeof document === 'undefined' ? null : document.activeElement;
 
       // Crossing sheet -> column, leaving Zen/Hub, or resolving a nested
       // decision must preserve the exact internal control the person already
@@ -136,7 +136,7 @@ function useAgentWorkspaceOpeningFocus(
       }
 
       attempt += 1;
-      if (attempt < FOCUS_MAX_FRAMES && typeof window !== "undefined") {
+      if (attempt < FOCUS_MAX_FRAMES && typeof window !== 'undefined') {
         frame = window.requestAnimationFrame(claimFocus);
       }
     };
@@ -166,10 +166,10 @@ function agentWorkspaceModalFocusTarget(root: HTMLElement): HTMLElement {
 }
 
 function focusAgentWorkspaceModalTarget(root: HTMLElement): void {
-  if (root.closest("[inert]")) return;
+  if (root.closest('[inert]')) return;
   const target = agentWorkspaceModalFocusTarget(root);
   target.focus({ preventScroll: true });
-  target.scrollIntoView?.({ block: "nearest" });
+  target.scrollIntoView?.({ block: 'nearest' });
 }
 
 function useAgentWorkspaceModalFocus({
@@ -219,7 +219,7 @@ function useAgentWorkspaceModalFocus({
 
     const claimFocus = () => {
       const root = rootRef.current;
-      if (!root || root.closest("[inert]")) return;
+      if (!root || root.closest('[inert]')) return;
       const active = document.activeElement;
 
       // Preserve the exact focused control when a live column merely crosses
@@ -253,7 +253,7 @@ function useAgentWorkspaceModalFocus({
       const active = document.activeElement;
       if (
         !root ||
-        root.closest("[inert]") ||
+        root.closest('[inert]') ||
         (active instanceof Node && root.contains(active)) ||
         (active instanceof Element &&
           (isInsideOpenGimpshopFocusLayer(active) ||
@@ -264,7 +264,7 @@ function useAgentWorkspaceModalFocus({
       const previous = lastInternalFocusRef.current;
       if (previous?.isConnected && root.contains(previous)) {
         previous.focus({ preventScroll: true });
-        previous.scrollIntoView?.({ block: "nearest" });
+        previous.scrollIntoView?.({ block: 'nearest' });
         return;
       }
       focusAgentWorkspaceModalTarget(root);
@@ -272,7 +272,7 @@ function useAgentWorkspaceModalFocus({
     const containFocus = (event: globalThis.FocusEvent) => {
       const root = rootRef.current;
       const target = event.target;
-      if (!root || root.closest("[inert]") || !(target instanceof Element))
+      if (!root || root.closest('[inert]') || !(target instanceof Element))
         return;
       if (root.contains(target)) {
         if (target instanceof HTMLElement) lastInternalFocusRef.current = target;
@@ -294,12 +294,12 @@ function useAgentWorkspaceModalFocus({
       recoveryFrame = window.requestAnimationFrame(reclaimFocus);
     };
 
-    document.addEventListener("focusin", containFocus);
-    document.addEventListener("focusout", recoverAfterFocusOut);
+    document.addEventListener('focusin', containFocus);
+    document.addEventListener('focusout', recoverAfterFocusOut);
     return () => {
       window.cancelAnimationFrame(recoveryFrame);
-      document.removeEventListener("focusin", containFocus);
-      document.removeEventListener("focusout", recoverAfterFocusOut);
+      document.removeEventListener('focusin', containFocus);
+      document.removeEventListener('focusout', recoverAfterFocusOut);
     };
   }, [modalActive, rootRef]);
 
@@ -314,7 +314,7 @@ function useAgentWorkspaceModalFocus({
       window.requestAnimationFrame(() => {
         if (
           opener?.isConnected &&
-          !opener.closest("[inert]")
+          !opener.closest('[inert]')
         ) {
           opener.focus({ preventScroll: true });
           return;
@@ -322,7 +322,7 @@ function useAgentWorkspaceModalFocus({
         const fallback =
           document.querySelector<HTMLElement>(
             'button[aria-label="Open Agent Run"]',
-          ) ?? document.querySelector<HTMLElement>("#canvas-workspace");
+          ) ?? document.querySelector<HTMLElement>('#canvas-workspace');
         fallback?.focus({ preventScroll: true });
       });
     },
@@ -340,7 +340,7 @@ function containAgentWorkspaceModalKeyDown(
   const target = event.target;
   if (!(target instanceof Node) || !root.contains(target)) return;
 
-  if (event.key === "Tab") {
+  if (event.key === 'Tab') {
     const focusable = visibleAgentWorkspaceFocusables(root);
     if (focusable.length === 0) {
       event.preventDefault();
@@ -367,11 +367,11 @@ function containAgentWorkspaceModalKeyDown(
   // Escape in the run or ledger belongs to its own stop/dismiss path. Only
   // shell chrome asks to close the whole workspace. Portalled child layers
   // are outside `root`, so their key events never enter this native scope.
-  if (event.key !== "Escape") return;
+  if (event.key !== 'Escape') return;
   if (
     body?.contains(target) ||
     (target instanceof Element &&
-      target.closest("[data-agent-workspace-ledger]") !== null)
+      target.closest('[data-agent-workspace-ledger]') !== null)
   )
     return;
   event.preventDefault();
@@ -386,7 +386,7 @@ export interface AgentWorkspaceShellProps {
    * narrow-viewport presentation: a full-height dialog over the canvas, since
    * below ~900 px there is no canvas left to stage beside a 380 px column.
    */
-  readonly presentation: "column" | "sheet";
+  readonly presentation: 'column' | 'sheet';
   /** Restores whatever dock was on screen before the agent opened. */
   readonly onClose: () => void;
   /** Exact launcher carried across a cold lazy-loading fallback. */
@@ -408,12 +408,12 @@ export function AgentWorkspaceShell({
   const rootRef = useRef<HTMLDivElement>(null);
   const bindLedgerHost = useAgentRunLedgerHost();
   const executionAvailable = automationExecutionGate.getCapability().available;
-  const modalActive = active && presentation === "sheet";
+  const modalActive = active && presentation === 'sheet';
 
   useAgentWorkspaceOpeningFocus(
     bodyRef,
     rootRef,
-    active && presentation === "column",
+    active && presentation === 'column',
     focusRequest,
   );
   useAgentWorkspaceModalFocus({
@@ -450,14 +450,14 @@ export function AgentWorkspaceShell({
       );
     // Native capture follows the real DOM, including the ledger's React
     // portal, and runs before a descendant can strand Tab at the boundary.
-    root.addEventListener("keydown", contain, true);
-    return () => root.removeEventListener("keydown", contain, true);
+    root.addEventListener('keydown', contain, true);
+    return () => root.removeEventListener('keydown', contain, true);
   }, [modalActive, requestClose]);
 
   useEffect(() => {
     if (!modalActive) return;
     const closeOnUnhandledEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== "Escape") return;
+      if (event.defaultPrevented || event.key !== 'Escape') return;
       const root = rootRef.current;
       const target = event.target;
       if (!root || !(target instanceof Node) || !root.contains(target)) return;
@@ -467,13 +467,13 @@ export function AgentWorkspaceShell({
     // React's delegated run-surface handler gets the first chance to consume
     // Escape (Stop, dismiss comparison, and similar). The document bubble
     // fallback closes only an otherwise-unhandled idle modal Escape.
-    document.addEventListener("keydown", closeOnUnhandledEscape);
-    return () => document.removeEventListener("keydown", closeOnUnhandledEscape);
+    document.addEventListener('keydown', closeOnUnhandledEscape);
+    return () => document.removeEventListener('keydown', closeOnUnhandledEscape);
   }, [modalActive, requestClose]);
 
   const ledgerToggle = (
     <Tooltip
-      content={ledgerOpen ? "Hide the run ledger" : "Show past runs and receipts"}
+      content={ledgerOpen ? 'Hide the run ledger' : 'Show past runs and receipts'}
       side="bottom"
     >
       <button
@@ -498,9 +498,9 @@ export function AgentWorkspaceShell({
     <div
       aria-label="Agent workspace"
       className={
-        presentation === "sheet"
-          ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-          : "flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel"
+        presentation === 'sheet'
+          ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'
+          : 'flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-strong bg-panel'
       }
       data-agent-workspace-column={presentation}
       // The editor's global keymap yields inside
@@ -562,11 +562,11 @@ export function AgentWorkspaceShell({
     <section
       aria-label="Run ledger"
       className={
-        presentation === "sheet"
-          ? "shrink-0 border-t border-strong bg-panel"
-          : "min-w-0 border-t border-strong bg-panel"
+        presentation === 'sheet'
+          ? 'shrink-0 border-t border-strong bg-panel'
+          : 'min-w-0 border-t border-strong bg-panel'
       }
-      data-agent-workspace-ledger={ledgerOpen ? "open" : "closed"}
+      data-agent-workspace-ledger={ledgerOpen ? 'open' : 'closed'}
       // Required, not decorative. The receipt tail and the run history are
       // rendered from inside `AgentRunWorkspace` — under its own boundary —
       // but this drawer *portals* them here, and a React portal moves the DOM
@@ -576,7 +576,7 @@ export function AgentWorkspaceShell({
       // the boundary they were written under.
       data-automation-workspace-host="true"
       id="agent-workspace-ledger"
-      style={presentation === "column" ? { gridColumn: "2 / -1", gridRow: 2 } : undefined}
+      style={presentation === 'column' ? { gridColumn: '2 / -1', gridRow: 2 } : undefined}
     >
       {/*
         The host is mounted whether or not the drawer is expanded, and hidden
@@ -588,8 +588,8 @@ export function AgentWorkspaceShell({
       <div
         className={
           ledgerOpen
-            ? "max-h-[38vh] min-w-0 overflow-y-auto overflow-x-hidden p-4"
-            : "hidden"
+            ? 'max-h-[38vh] min-w-0 overflow-y-auto overflow-x-hidden p-4'
+            : 'hidden'
         }
         ref={bindLedgerHost}
       />
@@ -598,18 +598,18 @@ export function AgentWorkspaceShell({
 
   return (
     <div
-      aria-label={modalActive ? "Agent Run" : undefined}
+      aria-label={modalActive ? 'Agent Run' : undefined}
       aria-modal={modalActive ? true : undefined}
       className={
-        presentation === "sheet"
-          ? "fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none"
-          : "contents"
+        presentation === 'sheet'
+          ? 'fixed inset-y-0 right-0 z-50 flex w-[min(520px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none'
+          : 'contents'
       }
       data-agent-workspace-sheet={
-        modalActive ? "open" : undefined
+        modalActive ? 'open' : undefined
       }
       ref={rootRef}
-      role={modalActive ? "dialog" : undefined}
+      role={modalActive ? 'dialog' : undefined}
       tabIndex={modalActive ? -1 : undefined}
     >
       {/*

@@ -1,13 +1,13 @@
-import { CheckCircle2, CircleAlert, CircleHelp } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleHelp } from 'lucide-react';
 
 import type {
   AgentOutcomeEvaluationV1,
   AgentOutcomeExpectationV1,
-} from "@/lib/automation/agent/agentOutcomeAssertion";
+} from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   agentBpAsPercent,
   humanizeAgentOutcomeMetric,
-} from "../agentProposalHumanization";
+} from '../agentProposalHumanization';
 
 /**
  * Compact closed-copy rendering of one parsed outcome assertion.
@@ -25,21 +25,21 @@ import {
 
 /** The bare metric-and-range clause, voice-free; callers supply the voice. */
 function predictedRangeClause(
-  assertion: AgentOutcomeExpectationV1["assertions"][number],
+  assertion: AgentOutcomeExpectationV1['assertions'][number],
 ): string {
   const metric = humanizeAgentOutcomeMetric(assertion.metric);
   const lo = agentBpAsPercent(assertion.rangeBp[0]);
   const hi = agentBpAsPercent(assertion.rangeBp[1]);
-  if (assertion.comparator === "increase") return `${metric} +${lo} to +${hi}`;
-  if (assertion.comparator === "decrease") return `${metric} −${lo} to −${hi}`;
-  if (assertion.comparator === "within")
+  if (assertion.comparator === 'increase') return `${metric} +${lo} to +${hi}`;
+  if (assertion.comparator === 'decrease') return `${metric} −${lo} to −${hi}`;
+  if (assertion.comparator === 'within')
     return `${metric} between ${lo} and ${hi}`;
   return `${metric} staying within ${hi}`;
 }
 
 /** One assertion, spoken in the agent's voice, never the system's. */
 export function expectationAssertionLine(
-  assertion: AgentOutcomeExpectationV1["assertions"][number],
+  assertion: AgentOutcomeExpectationV1['assertions'][number],
 ): string {
   return `Agent predicts ${predictedRangeClause(assertion)}`;
 }
@@ -51,7 +51,7 @@ export function expectationAssertionLine(
 export function expectationSummaryLine(
   expectation: AgentOutcomeExpectationV1,
 ): string {
-  return expectation.assertions.map(predictedRangeClause).join("; ");
+  return expectation.assertions.map(predictedRangeClause).join('; ');
 }
 
 /**
@@ -77,7 +77,7 @@ export function expectationSummaryLine(
  */
 const VERDICT_PRESENTATION: Readonly<
   Record<
-    AgentOutcomeEvaluationV1["verdict"],
+    AgentOutcomeEvaluationV1['verdict'],
     Readonly<{
       Icon: typeof CheckCircle2;
       frame: string;
@@ -88,21 +88,21 @@ const VERDICT_PRESENTATION: Readonly<
 > = {
   pass: {
     Icon: CheckCircle2,
-    frame: "border-border bg-panel",
-    label: "text-primary",
-    icon: "text-success",
+    frame: 'border-border bg-panel',
+    label: 'text-primary',
+    icon: 'text-success',
   },
   fail: {
     Icon: CircleAlert,
-    frame: "border-border border-l-2 border-l-danger bg-panel",
-    label: "text-primary",
-    icon: "text-danger",
+    frame: 'border-border border-l-2 border-l-danger bg-panel',
+    label: 'text-primary',
+    icon: 'text-danger',
   },
   unverifiable: {
     Icon: CircleHelp,
-    frame: "border-border bg-panel",
-    label: "text-secondary",
-    icon: "text-muted",
+    frame: 'border-border bg-panel',
+    label: 'text-secondary',
+    icon: 'text-muted',
   },
 };
 
@@ -117,11 +117,11 @@ export function OutcomeVerdictBadge({
 }) {
   const verdict = evaluation.verdict;
   const label =
-    verdict === "pass"
-      ? "Matched expectation"
-      : verdict === "fail"
-        ? "Did not match expectation — undo recommended"
-        : "Not verifiable";
+    verdict === 'pass'
+      ? 'Matched expectation'
+      : verdict === 'fail'
+        ? 'Did not match expectation — undo recommended'
+        : 'Not verifiable';
   const tone = VERDICT_PRESENTATION[verdict];
   const { Icon } = tone;
   return (

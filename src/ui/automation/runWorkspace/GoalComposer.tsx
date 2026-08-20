@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 
 import {
   CheckCircle2,
@@ -6,30 +6,30 @@ import {
   CircleHelp,
   Hand,
   ShieldAlert,
-} from "lucide-react";
+} from 'lucide-react';
 
 import {
   AGENT_CAPABILITY_STARTERS_V1,
   selectAgentCapabilityStarterV1,
   type AgentCapabilityStarterV1,
-} from "@/lib/automation/agent/agentCapabilityStarters";
-import { KEYLESS_LOCAL_PLANNER_STARTERS_V1 } from "./keylessLocalPlannerPresentation";
+} from '@/lib/automation/agent/agentCapabilityStarters';
+import { KEYLESS_LOCAL_PLANNER_STARTERS_V1 } from './keylessLocalPlannerPresentation';
 import {
   AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP,
   inspectAgentGoalPreflightV1,
   type AgentGoalPreflightV1,
-} from "@/lib/automation/agent/agentGoalPreflight";
-import type { AgentRunSourceV1 } from "@/lib/automation/agent/agentLocalPlanner";
-import type { AgentRunHistoryStore } from "@/lib/automation/agent/agentRunHistoryStore";
-import type { AgentRunContinuationSeedV1 } from "@/lib/automation/agent/agentRunContinuation";
-import { formatRecentRelativeTime } from "@/lib/library/recentAssetView";
+} from '@/lib/automation/agent/agentGoalPreflight';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import {
   TONE_HEADINGS,
   TONE_ROW_CLASSES,
   terminalStatusTone,
-} from "./runHistoryTone";
-import { RunContinuationSummary } from "./RunContinuationCard";
-import { IntakeDisclosure } from "./intakeDisclosure";
+} from './runHistoryTone';
+import { RunContinuationSummary } from './RunContinuationCard';
+import { IntakeDisclosure } from './intakeDisclosure';
 
 /**
  * The Agent Run goal input, plus the local help that keeps a person from
@@ -57,7 +57,7 @@ import { IntakeDisclosure } from "./intakeDisclosure";
  */
 
 /** The read surface the recent-goal list needs; tests inject a fake. */
-export type GoalComposerHistoryStore = Pick<AgentRunHistoryStore, "list">;
+export type GoalComposerHistoryStore = Pick<AgentRunHistoryStore, 'list'>;
 
 export interface GoalComposerProps {
   readonly value: string;
@@ -99,10 +99,10 @@ export interface GoalComposerProps {
  * the same string the markup does — a describedby that resolves to nothing is
  * silent, and silence is exactly what this fix is removing.
  */
-export const GOAL_COUNTER_ID = "agent-run-goal-counter";
-export const GOAL_CAP_NOTICE_ID = "agent-run-goal-cap-notice";
-export const GOAL_VERDICT_ID = "agent-run-goal-verdict";
-export const GOAL_HELP_DISCLOSURE_ID = "agent-run-goal-help-disclosure";
+export const GOAL_COUNTER_ID = 'agent-run-goal-counter';
+export const GOAL_CAP_NOTICE_ID = 'agent-run-goal-cap-notice';
+export const GOAL_VERDICT_ID = 'agent-run-goal-verdict';
+export const GOAL_HELP_DISCLOSURE_ID = 'agent-run-goal-help-disclosure';
 
 /** Recent goals shown; enough to recognize one, few enough to scan. */
 const MAX_RECENT_GOALS = 4;
@@ -130,14 +130,14 @@ const MAX_RECENT_GOAL_CHARS = 80;
  * surfaces (see the table in `src/theme/tokens.css`).
  */
 const VERDICT_CLASSES: Readonly<
-  Record<AgentGoalPreflightV1["admissibility"], string>
+  Record<AgentGoalPreflightV1['admissibility'], string>
 > = Object.freeze({
-  "likely-supported": "border-border bg-panel text-secondary",
-  "needs-human-step":
-    "border-warn-border border-l-4 border-l-warn bg-warn-surface text-primary",
-  "outside-agent-run":
-    "border-warn-border border-l-4 border-l-warn bg-warn-surface text-primary",
-  "too-vague": "border-border bg-panel text-muted",
+  'likely-supported': 'border-border bg-panel text-secondary',
+  'needs-human-step':
+    'border-warn-border border-l-4 border-l-warn bg-warn-surface text-primary',
+  'outside-agent-run':
+    'border-warn-border border-l-4 border-l-warn bg-warn-surface text-primary',
+  'too-vague': 'border-border bg-panel text-muted',
   // An opacity modifier on `border-danger` / `bg-danger` emitted no CSS at
   // all: Tailwind 3 cannot apply one to a bare `var(--token)` colour, so this
   // verdict has been rendering as an ordinary grey box.
@@ -147,8 +147,8 @@ const VERDICT_CLASSES: Readonly<
   // 3:1 a border or an icon must clear, under the 4.5:1 body text must, so
   // colouring the sentence itself would have made the one verdict that matters
   // most the hardest one to read.
-  "unsafe-shape":
-    "border-border border-l-4 border-l-danger bg-panel text-secondary",
+  'unsafe-shape':
+    'border-border border-l-4 border-l-danger bg-panel text-secondary',
 });
 
 /**
@@ -156,33 +156,33 @@ const VERDICT_CLASSES: Readonly<
  * refusal, the only place `danger` is spent, because an icon is judged at 3:1.
  */
 const VERDICT_ICONS: Readonly<
-  Record<AgentGoalPreflightV1["admissibility"], typeof CheckCircle2>
+  Record<AgentGoalPreflightV1['admissibility'], typeof CheckCircle2>
 > = Object.freeze({
-  "likely-supported": CheckCircle2,
-  "needs-human-step": Hand,
-  "outside-agent-run": CircleAlert,
-  "too-vague": CircleHelp,
-  "unsafe-shape": ShieldAlert,
+  'likely-supported': CheckCircle2,
+  'needs-human-step': Hand,
+  'outside-agent-run': CircleAlert,
+  'too-vague': CircleHelp,
+  'unsafe-shape': ShieldAlert,
 });
 
 const VERDICT_ICON_CLASSES: Readonly<
-  Record<AgentGoalPreflightV1["admissibility"], string>
+  Record<AgentGoalPreflightV1['admissibility'], string>
 > = Object.freeze({
-  "likely-supported": "",
-  "needs-human-step": "",
-  "outside-agent-run": "",
-  "too-vague": "",
-  "unsafe-shape": "text-danger",
+  'likely-supported': '',
+  'needs-human-step': '',
+  'outside-agent-run': '',
+  'too-vague': '',
+  'unsafe-shape': 'text-danger',
 });
 
 
 /** Availability wording for a matched capability row. */
 const AVAILABILITY_LABELS: Readonly<
-  Record<AgentGoalPreflightV1["matches"][number]["availability"], string>
+  Record<AgentGoalPreflightV1['matches'][number]['availability'], string>
 > = Object.freeze({
-  "agent-run": "Agent Run",
-  "reviewed-local": "Local review",
-  "manual-only": "Manual",
+  'agent-run': 'Agent Run',
+  'reviewed-local': 'Local review',
+  'manual-only': 'Manual',
 });
 
 /** Starters whose fixed draft text can fill the composer in one click. */
@@ -261,7 +261,7 @@ export function GoalComposer({
       value.length > 0 ? GOAL_COUNTER_ID : null,
     ]
       .filter((id): id is string => id !== null)
-      .join(" ") || undefined;
+      .join(' ') || undefined;
 
   return (
     <div className="grid gap-2" data-testid="agent-run-goal-composer">
@@ -329,7 +329,7 @@ export function GoalComposer({
           maxLength={AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}
           onChange={(event) => onChange(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey))
+            if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey))
               return;
             // Performs the workspace's *current* primary action (IMP35, ux
             // lens #2): Prepare Exact Preview before a preview exists, then
@@ -364,7 +364,7 @@ export function GoalComposer({
         {showPreflight ? (
           <div
             className={
-              "flex gap-2 rounded border px-2 py-2 text-[12px] leading-4 " +
+              'flex gap-2 rounded border px-2 py-2 text-[12px] leading-4 ' +
               VERDICT_CLASSES[preflight.admissibility]
             }
             data-preflight-verdict={preflight.admissibility}
@@ -373,7 +373,7 @@ export function GoalComposer({
             <VerdictIcon
               aria-hidden="true"
               className={
-                "mt-1 h-4 w-4 shrink-0 " +
+                'mt-1 h-4 w-4 shrink-0 ' +
                 VERDICT_ICON_CLASSES[preflight.admissibility]
               }
             />
@@ -387,10 +387,10 @@ export function GoalComposer({
                   {preflight.matches.map((match) => (
                     <li
                       className={
-                        "rounded border border-border px-2 py-1 text-[11px] leading-4 " +
+                        'rounded border border-border px-2 py-1 text-[11px] leading-4 ' +
                         (match.capabilityId === preflight.decidingCapabilityId
-                          ? "text-primary"
-                          : "text-muted")
+                          ? 'text-primary'
+                          : 'text-muted')
                       }
                       key={match.capabilityId}
                     >
@@ -503,7 +503,7 @@ export function GoalComposerHelpers({
       .then((result) => {
         // History being unavailable is never an error here: the helpers just
         // show no recent goals (and claim nothing about a first run).
-        if (cancelled || result.status !== "listed") return;
+        if (cancelled || result.status !== 'listed') return;
         if (
           result.entries.length === 0 &&
           goalIsBlankRef.current &&
@@ -536,10 +536,10 @@ export function GoalComposerHelpers({
   }, [historyStore]);
 
   const keylessPlanStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
-    (starter) => starter.kind === "reviewed-plan",
+    (starter) => starter.kind === 'reviewed-plan',
   );
   const keylessSingleEditStarters = KEYLESS_LOCAL_PLANNER_STARTERS_V1.filter(
-    (starter) => starter.kind === "single-edit",
+    (starter) => starter.kind === 'single-edit',
   );
   const starterCount = showKeylessStarters
     ? KEYLESS_LOCAL_PLANNER_STARTERS_V1.length
@@ -556,7 +556,7 @@ export function GoalComposerHelpers({
       supporting={
         <>
           {starterCount} starters
-          {recentGoals.length > 0 ? ` · ${recentGoals.length} recent` : ""} ·
+          {recentGoals.length > 0 ? ` · ${recentGoals.length} recent` : ''} ·
           drafting only
         </>
       }
@@ -588,8 +588,8 @@ export function GoalComposerHelpers({
                   >
                     <span className="block font-medium">{starter.title}</span>
                     <span className="mt-0.5 block text-[11px] text-secondary">
-                      Reviewed plan · {starter.stepCount}{" "}
-                      {starter.stepCount === 1 ? "edit" : "edits"}
+                      Reviewed plan · {starter.stepCount}{' '}
+                      {starter.stepCount === 1 ? 'edit' : 'edits'}
                     </span>
                   </button>
                 </li>
@@ -668,7 +668,7 @@ export function GoalComposerHelpers({
                   <li key={recent.id}>
                     <button
                       className={
-                        "focus-ring block min-h-11 w-full rounded border px-2 py-2 text-left text-[12px] leading-4 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 " +
+                        'focus-ring block min-h-11 w-full rounded border px-2 py-2 text-left text-[12px] leading-4 hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 ' +
                         TONE_ROW_CLASSES[tone]
                       }
                       data-run-tone={tone}
@@ -693,7 +693,7 @@ export function GoalComposerHelpers({
                         measures 3.91:1 against the 4.5:1 body text needs.
                       */}
                       <span className="mt-1 block text-[11px] leading-4 text-secondary">
-                        {TONE_HEADINGS[tone]} ·{" "}
+                        {TONE_HEADINGS[tone]} ·{' '}
                         {formatRecentRelativeTime(recent.endedAt, now())}
                       </span>
                     </button>

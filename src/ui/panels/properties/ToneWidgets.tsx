@@ -1,6 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 
-import { CHANNEL_LABELS, CURVE_CHANNELS } from '@/engine/ops/registry';
+import { CHANNEL_LABELS } from '@/engine/ops/registry';
 import { normalizedPoints } from '@/engine/ops/curveMath';
 import type {
   CurveChannel,
@@ -88,7 +88,10 @@ interface CurvesWidgetProps {
 
 export function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSet, onCancel }: CurvesWidgetProps) {
   const [channel, setChannel] = useState<CurveChannel>('value');
-  const [dragPointId, setDragPointId] = useState<string | null>(null);
+  // The value half is deliberately unbound: the drag id is read from the ref
+  // below (a drag needs the current value inside pointer handlers), while the
+  // setter exists to re-render the graph when a drag starts or ends.
+  const [, setDragPointId] = useState<string | null>(null);
   const dragPointIdRef = useRef<string | null>(null);
   // A curve is sorted after every edit. Keep the selected logical point by its
   // durable id rather than its transient position in that sorted array.

@@ -1,22 +1,22 @@
 /** Human-facing, non-executing discovery starters for the automation composer. */
 
 export type AgentCapabilityStarterGroupV1 =
-  "available-now" | "needs-your-input" | "not-yet-automated";
+  'available-now' | 'needs-your-input' | 'not-yet-automated';
 
 export type AgentCapabilityStarterContextV1 =
-  | "open-document"
-  | "active-layer"
-  | "human-mask"
-  | "human-source-document"
-  | "export-grant";
+  | 'open-document'
+  | 'active-layer'
+  | 'human-mask'
+  | 'human-source-document'
+  | 'export-grant';
 
 export type AgentCapabilityStarterRouteV1 =
-  | "local-region-review"
-  | "candidate-comparison"
-  | "output-export"
-  | "cross-document-copy"
-  | "procedure-skill-library"
-  | "jobs";
+  | 'local-region-review'
+  | 'candidate-comparison'
+  | 'output-export'
+  | 'cross-document-copy'
+  | 'procedure-skill-library'
+  | 'jobs';
 
 export interface AgentCapabilityStarterV1 {
   readonly id: string;
@@ -66,145 +66,145 @@ function starter(value: AgentCapabilityStarterV1): AgentCapabilityStarterV1 {
 export const AGENT_CAPABILITY_STARTERS_V1: readonly AgentCapabilityStarterV1[] =
   Object.freeze([
     starter({
-      id: "improve-tone-and-color",
-      group: "available-now",
-      title: "Improve Tone and Color",
+      id: 'improve-tone-and-color',
+      group: 'available-now',
+      title: 'Improve Tone and Color',
       description:
-        "Ask for a small reviewed set of non-destructive tone and color adjustments.",
-      capabilityId: "non-destructive-effects",
-      goal: "Improve tone and color while keeping the edit non-destructive.",
+        'Ask for a small reviewed set of non-destructive tone and color adjustments.',
+      capabilityId: 'non-destructive-effects',
+      goal: 'Improve tone and color while keeping the edit non-destructive.',
       authorityDisclosure:
-        "The agent proposes typed edits. You review every change before it continues.",
-      requiredContext: ["open-document", "active-layer"],
-      keywords: ["tone", "color", "exposure", "contrast", "adjust"],
+        'The agent proposes typed edits. You review every change before it continues.',
+      requiredContext: ['open-document', 'active-layer'],
+      keywords: ['tone', 'color', 'exposure', 'contrast', 'adjust'],
     }),
     starter({
-      id: "organize-layer-stack",
-      group: "available-now",
-      title: "Organize Layer Stack",
+      id: 'organize-layer-stack',
+      group: 'available-now',
+      title: 'Organize Layer Stack',
       description:
-        "Ask for a reviewed cleanup of compatible layer names, groups, and properties.",
-      capabilityId: "layer-stack",
-      goal: "Organize the compatible layer stack and explain each proposed change.",
+        'Ask for a reviewed cleanup of compatible layer names, groups, and properties.',
+      capabilityId: 'layer-stack',
+      goal: 'Organize the compatible layer stack and explain each proposed change.',
       authorityDisclosure:
-        "The agent only proposes compatible typed layer changes for review.",
-      requiredContext: ["open-document"],
-      keywords: ["layers", "groups", "rename", "organize"],
+        'The agent only proposes compatible typed layer changes for review.',
+      requiredContext: ['open-document'],
+      keywords: ['layers', 'groups', 'rename', 'organize'],
     }),
     starter({
-      id: "compare-active-layer-opacity",
-      group: "available-now",
-      title: "Compare Active-Layer Opacity",
+      id: 'compare-active-layer-opacity',
+      group: 'available-now',
+      title: 'Compare Active-Layer Opacity',
       description:
-        "Open a local contact sheet with bounded opacity candidates for the active layer.",
-      route: "candidate-comparison",
+        'Open a local contact sheet with bounded opacity candidates for the active layer.',
+      route: 'candidate-comparison',
       authorityDisclosure:
-        "Choosing a candidate opens its separate local review; it does not create or run a job.",
-      requiredContext: ["open-document", "active-layer"],
+        'Choosing a candidate opens its separate local review; it does not create or run a job.',
+      requiredContext: ['open-document', 'active-layer'],
       keywords: [
-        "opacity",
-        "active layer",
-        "compare",
-        "contact sheet",
-        "70",
-        "80",
-        "90",
-        "100",
+        'opacity',
+        'active layer',
+        'compare',
+        'contact sheet',
+        '70',
+        '80',
+        '90',
+        '100',
       ],
     }),
     starter({
-      id: "blur-approved-background",
-      group: "needs-your-input",
-      title: "Blur An Approved Background",
+      id: 'blur-approved-background',
+      group: 'needs-your-input',
+      title: 'Blur An Approved Background',
       description:
-        "Open Local Region Review to create and approve the exact background mask.",
-      capabilityId: "liquify-and-content-aware",
-      route: "local-region-review",
+        'Open Local Region Review to create and approve the exact background mask.',
+      capabilityId: 'liquify-and-content-aware',
+      route: 'local-region-review',
       authorityDisclosure:
-        "A person chooses and approves the mask before any local treatment can run.",
-      requiredContext: ["open-document", "human-mask"],
-      keywords: ["background", "blur", "mask", "region"],
+        'A person chooses and approves the mask before any local treatment can run.',
+      requiredContext: ['open-document', 'human-mask'],
+      keywords: ['background', 'blur', 'mask', 'region'],
     }),
     starter({
-      id: "place-embedded-document-copy",
-      group: "needs-your-input",
-      title: "Place An Embedded Document Copy",
+      id: 'place-embedded-document-copy',
+      group: 'needs-your-input',
+      title: 'Place An Embedded Document Copy',
       description:
-        "Choose a source document and review its embedded pixel copy before composing it into the current document.",
-      route: "cross-document-copy",
+        'Choose a source document and review its embedded pixel copy before composing it into the current document.',
+      route: 'cross-document-copy',
       authorityDisclosure:
-        "A person chooses the source document and reviews an embedded copy; no live link or position target is retained.",
-      requiredContext: ["open-document", "human-source-document"],
+        'A person chooses the source document and reviews an embedded copy; no live link or position target is retained.',
+      requiredContext: ['open-document', 'human-source-document'],
       keywords: [
-        "place",
-        "embedded",
-        "copy",
-        "document",
-        "mockup",
-        "watermark",
+        'place',
+        'embedded',
+        'copy',
+        'document',
+        'mockup',
+        'watermark',
       ],
     }),
     starter({
-      id: "export-reviewed-run",
-      group: "needs-your-input",
-      title: "Export A Reviewed Run",
+      id: 'export-reviewed-run',
+      group: 'needs-your-input',
+      title: 'Export A Reviewed Run',
       description:
-        "Set an approved filename pattern, format, and count before browser download requests are made.",
-      route: "output-export",
+        'Set an approved filename pattern, format, and count before browser download requests are made.',
+      route: 'output-export',
       authorityDisclosure:
-        "A person grants the bounded export settings and the browser still controls the download.",
-      requiredContext: ["open-document", "export-grant"],
-      keywords: ["export", "download", "filename", "format"],
+        'A person grants the bounded export settings and the browser still controls the download.',
+      requiredContext: ['open-document', 'export-grant'],
+      keywords: ['export', 'download', 'filename', 'format'],
     }),
     starter({
-      id: "procedure-skill-library",
-      group: "needs-your-input",
-      title: "Browse Procedure Skills",
+      id: 'procedure-skill-library',
+      group: 'needs-your-input',
+      title: 'Browse Procedure Skills',
       description:
-        "Open the local skill library and choose a saved procedure to review.",
-      route: "procedure-skill-library",
+        'Open the local skill library and choose a saved procedure to review.',
+      route: 'procedure-skill-library',
       authorityDisclosure:
-        "Loading a local skill only prepares it for review; it does not approve or run it.",
-      requiredContext: ["open-document"],
-      keywords: ["procedure", "skill", "library", "saved"],
+        'Loading a local skill only prepares it for review; it does not approve or run it.',
+      requiredContext: ['open-document'],
+      keywords: ['procedure', 'skill', 'library', 'saved'],
     }),
     starter({
-      id: "review-agent-jobs",
-      group: "needs-your-input",
-      title: "Review Agent Jobs",
+      id: 'review-agent-jobs',
+      group: 'needs-your-input',
+      title: 'Review Agent Jobs',
       description:
-        "Open local jobs to inspect a paused or completed reviewed run and choose whether to resume it.",
-      route: "jobs",
+        'Open local jobs to inspect a paused or completed reviewed run and choose whether to resume it.',
+      route: 'jobs',
       authorityDisclosure:
-        "Opening Jobs never resumes work or grants an execution checkpoint.",
+        'Opening Jobs never resumes work or grants an execution checkpoint.',
       requiredContext: [],
-      keywords: ["jobs", "resume", "pause", "run"],
+      keywords: ['jobs', 'resume', 'pause', 'run'],
     }),
     starter({
-      id: "heal-and-clone-retouch",
-      group: "not-yet-automated",
-      title: "Heal And Clone Retouching",
+      id: 'heal-and-clone-retouch',
+      group: 'not-yet-automated',
+      title: 'Heal And Clone Retouching',
       description:
-        "Use the local tools after choosing a source and target area.",
-      capabilityId: "healing-and-clone",
+        'Use the local tools after choosing a source and target area.',
+      capabilityId: 'healing-and-clone',
       authorityDisclosure:
-        "The agent cannot choose a retouch source or target.",
-      requiredContext: ["open-document", "human-mask"],
+        'The agent cannot choose a retouch source or target.',
+      requiredContext: ['open-document', 'human-mask'],
       notYetReason:
-        "Automated source-and-target retouch selection is not available yet.",
-      keywords: ["heal", "clone", "retouch", "blemish"],
+        'Automated source-and-target retouch selection is not available yet.',
+      keywords: ['heal', 'clone', 'retouch', 'blemish'],
     }),
     starter({
-      id: "destructive-only-run",
-      group: "not-yet-automated",
-      title: "Run Destructive Changes Without Reviews",
-      description: "Destructive changes remain behind exact local review.",
+      id: 'destructive-only-run',
+      group: 'not-yet-automated',
+      title: 'Run Destructive Changes Without Reviews',
+      description: 'Destructive changes remain behind exact local review.',
       authorityDisclosure:
-        "The trust dial never grants destructive-only automation.",
-      requiredContext: ["open-document"],
+        'The trust dial never grants destructive-only automation.',
+      requiredContext: ['open-document'],
       notYetReason:
-        "The destructive-only trust tier is intentionally unavailable.",
-      keywords: ["destructive", "automatic", "no review", "trust"],
+        'The destructive-only trust tier is intentionally unavailable.',
+      keywords: ['destructive', 'automatic', 'no review', 'trust'],
     }),
   ]);
 
@@ -218,7 +218,7 @@ export function searchAgentCapabilityStartersV1(
   const limit = Number.isSafeInteger(options.limit)
     ? Math.max(1, Math.min(MAX_SEARCH_RESULTS, options.limit!))
     : MAX_SEARCH_RESULTS;
-  const queryTerms = terms(options.query ?? "");
+  const queryTerms = terms(options.query ?? '');
   return AGENT_CAPABILITY_STARTERS_V1.filter((item) => {
     if (options.group && item.group !== options.group) return false;
     if (queryTerms.length === 0) return true;
@@ -228,7 +228,7 @@ export function searchAgentCapabilityStartersV1(
         item.description,
         item.authorityDisclosure,
         ...item.keywords,
-      ].join(" "),
+      ].join(' '),
     );
     return queryTerms.every((term) =>
       words.some((word) => word.includes(term)),

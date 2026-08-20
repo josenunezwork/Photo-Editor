@@ -18,6 +18,9 @@ installGlobalErrorHandlers();
 
 // Announce the running build once so a bug report screenshot of the console
 // pins the exact bundle — the PWA can serve a stale shell long after a deploy.
+// Routing it through the error log instead would hide it from the very console
+// screenshot it exists to appear in.
+// eslint-disable-next-line no-console -- deliberate: the one intended console line in the bundle.
 console.info('GIMPshop Web', __APP_VERSION__, __BUILD_SHA__);
 
 // Apply the persisted theme/accent before the first paint so there is no flash

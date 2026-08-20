@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from "@/lib/automation/agent/agentRunHistoryStore";
-import { TooltipProvider } from "@/ui/primitives";
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+import { TooltipProvider } from '@/ui/primitives';
 
 import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
-} from "./AgentRunHistoryPanel";
+} from './AgentRunHistoryPanel';
 
 // Radix's dialog chrome measures its trigger; jsdom has no ResizeObserver.
 vi.stubGlobal(
-  "ResizeObserver",
+  'ResizeObserver',
   class {
     disconnect() {}
     observe() {}
@@ -27,18 +27,18 @@ function entry(
   id: string,
   endedAt: number,
   turns: number,
-  goalText = "Brighten the sky",
+  goalText = 'Brighten the sky',
 ): AgentRunHistoryEntryV1 {
   return {
     schemaVersion: 1,
     id,
     endedAt,
-    terminalStatus: "agent-completed",
+    terminalStatus: 'agent-completed',
     goalText,
     receipt: {
-      version: "agent-run-receipt-v1",
-      model: "gemini-3.6-flash",
-      profile: "agentic-reasoning-v1",
+      version: 'agent-run-receipt-v1',
+      model: 'gemini-3.6-flash',
+      profile: 'agentic-reasoning-v1',
       budget: { maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 },
       counts: {
         turns,
@@ -46,31 +46,31 @@ function entry(
         mutationAuthorityConsumed: 2,
         visualObservations: 1,
       },
-      terminal: { stage: "finished", status: "agent-completed" },
+      terminal: { stage: 'finished', status: 'agent-completed' },
       journal: [
         {
           turn: 1,
-          kind: "execution",
-          tool: "gimpshop.set_layer_properties",
-          outcome: "ok",
-          sideEffect: "mutation",
+          kind: 'execution',
+          tool: 'gimpshop.set_layer_properties',
+          outcome: 'ok',
+          sideEffect: 'mutation',
           revisionBefore: 3,
           revisionAfter: 4,
-          summaryCode: "executed",
+          summaryCode: 'executed',
           errorCode: null,
         },
       ],
       inspections: [
         {
           documentRevision: 4,
-          scope: "document",
+          scope: 'document',
           sampleCount: 4_096,
           metrics: { meanLuma: 4_000 },
         },
       ],
     },
     telemetry: {
-      version: "agent-run-telemetry-summary-v1",
+      version: 'agent-run-telemetry-summary-v1',
       elapsedMs: 65_000,
       provider: {
         requestCount: 3,
@@ -93,11 +93,11 @@ type FakeStore = AgentRunHistoryPanelStore & {
 };
 
 function fakeStore(entries: readonly AgentRunHistoryEntryV1[]): FakeStore {
-  const deleteMock = vi.fn(async () => ({ status: "missing" as const }));
-  const clearMock = vi.fn(async () => ({ status: "cleared" as const, deleted: 0 }));
+  const deleteMock = vi.fn(async () => ({ status: 'missing' as const }));
+  const clearMock = vi.fn(async () => ({ status: 'cleared' as const, deleted: 0 }));
   return {
     list: vi.fn(async () => ({
-      status: "listed" as const,
+      status: 'listed' as const,
       entries: [...entries].sort(
         (left, right) =>
           right.endedAt - left.endedAt || left.id.localeCompare(right.id),
@@ -114,9 +114,9 @@ function fakeStore(entries: readonly AgentRunHistoryEntryV1[]): FakeStore {
 /** Newest-first order: run-new, run-mid, run-old. */
 function threeRuns(): readonly AgentRunHistoryEntryV1[] {
   return [
-    entry("run-old", NOW - 3 * 3_600_000, 3),
-    entry("run-mid", NOW - 3_600_000, 4),
-    entry("run-new", NOW - 5 * 60_000, 6),
+    entry('run-old', NOW - 3 * 3_600_000, 3),
+    entry('run-mid', NOW - 3_600_000, 4),
+    entry('run-new', NOW - 5 * 60_000, 6),
   ];
 }
 
@@ -131,64 +131,64 @@ function renderPanel(entries: readonly AgentRunHistoryEntryV1[]) {
 }
 
 async function compareCheckboxes(): Promise<HTMLInputElement[]> {
-  const list = await screen.findByRole("list", { name: "Stored Agent Runs" });
-  return within(list).getAllByRole("checkbox") as HTMLInputElement[];
+  const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+  return within(list).getAllByRole('checkbox') as HTMLInputElement[];
 }
 
 afterEach(cleanup);
 
-describe("AgentRunHistoryPanel — Compare mode", () => {
-  it("hides every compare affordance until Compare mode is entered", async () => {
+describe('AgentRunHistoryPanel — Compare mode', () => {
+  it('hides every compare affordance until Compare mode is entered', async () => {
     renderPanel(threeRuns());
-    await screen.findByRole("list", { name: "Stored Agent Runs" });
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Compare Selected Runs" })).toBeNull();
+    await screen.findByRole('list', { name: 'Stored Agent Runs' });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Compare Selected Runs' })).toBeNull();
 
-    const toggle = screen.getByRole("button", { name: "Compare Runs" });
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    const toggle = screen.getByRole('button', { name: 'Compare Runs' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
     await userEvent.setup().click(toggle);
     expect(
-      screen.getByRole("button", { name: "Exit Compare" }).getAttribute("aria-pressed"),
-    ).toBe("true");
+      screen.getByRole('button', { name: 'Exit Compare' }).getAttribute('aria-pressed'),
+    ).toBe('true');
     expect(await compareCheckboxes()).toHaveLength(3);
   });
 
-  it("names each row checkbox by when its run ended", async () => {
+  it('names each row checkbox by when its run ended', async () => {
     renderPanel(threeRuns());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Compare Runs" }));
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
     const checkboxes = await compareCheckboxes();
-    expect(checkboxes[0]?.getAttribute("aria-label")).toBe(
-      "Compare the run that ended 5 minutes ago",
+    expect(checkboxes[0]?.getAttribute('aria-label')).toBe(
+      'Compare the run that ended 5 minutes ago',
     );
-    expect(checkboxes[2]?.getAttribute("aria-label")).toBe(
-      "Compare the run that ended 3 hours ago",
+    expect(checkboxes[2]?.getAttribute('aria-label')).toBe(
+      'Compare the run that ended 3 hours ago',
     );
   });
 
-  it("keeps the compare action disabled until exactly two runs are selected", async () => {
+  it('keeps the compare action disabled until exactly two runs are selected', async () => {
     renderPanel(threeRuns());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Compare Runs" }));
-    const action = screen.getByRole("button", {
-      name: "Compare Selected Runs",
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
+    const action = screen.getByRole('button', {
+      name: 'Compare Selected Runs',
     }) as HTMLButtonElement;
     expect(action.disabled).toBe(true);
 
     const checkboxes = await compareCheckboxes();
     await user.click(checkboxes[0] as HTMLInputElement);
     expect(action.disabled).toBe(true);
-    expect(screen.getByText("1 of 2 selected")).toBeTruthy();
+    expect(screen.getByText('1 of 2 selected')).toBeTruthy();
 
     await user.click(checkboxes[1] as HTMLInputElement);
     expect(action.disabled).toBe(false);
-    expect(screen.getByText("2 of 2 selected")).toBeTruthy();
+    expect(screen.getByText('2 of 2 selected')).toBeTruthy();
   });
 
-  it("replaces the oldest selection when a third run is chosen", async () => {
+  it('replaces the oldest selection when a third run is chosen', async () => {
     renderPanel(threeRuns());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Compare Runs" }));
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
     const checkboxes = await compareCheckboxes();
 
     await user.click(checkboxes[0] as HTMLInputElement);
@@ -198,83 +198,83 @@ describe("AgentRunHistoryPanel — Compare mode", () => {
     expect((checkboxes[0] as HTMLInputElement).checked).toBe(false);
     expect((checkboxes[1] as HTMLInputElement).checked).toBe(true);
     expect((checkboxes[2] as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText("2 of 2 selected")).toBeTruthy();
+    expect(screen.getByText('2 of 2 selected')).toBeTruthy();
   });
 
-  it("deselects a run when its checkbox is unticked", async () => {
+  it('deselects a run when its checkbox is unticked', async () => {
     renderPanel(threeRuns());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Compare Runs" }));
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
     const checkboxes = await compareCheckboxes();
     await user.click(checkboxes[0] as HTMLInputElement);
     await user.click(checkboxes[0] as HTMLInputElement);
     expect((checkboxes[0] as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByText("0 of 2 selected")).toBeTruthy();
+    expect(screen.getByText('0 of 2 selected')).toBeTruthy();
   });
 
-  it("clears the selection when Compare mode is left, so nothing is retained", async () => {
+  it('clears the selection when Compare mode is left, so nothing is retained', async () => {
     renderPanel(threeRuns());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Compare Runs" }));
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
     const checkboxes = await compareCheckboxes();
     await user.click(checkboxes[0] as HTMLInputElement);
     await user.click(checkboxes[1] as HTMLInputElement);
 
-    await user.click(screen.getByRole("button", { name: "Exit Compare" }));
-    await user.click(screen.getByRole("button", { name: "Compare Runs" }));
-    expect(screen.getByText("0 of 2 selected")).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Exit Compare' }));
+    await user.click(screen.getByRole('button', { name: 'Compare Runs' }));
+    expect(screen.getByText('0 of 2 selected')).toBeTruthy();
     for (const checkbox of await compareCheckboxes()) {
       expect(checkbox.checked).toBe(false);
     }
   });
 
-  it("opens the lazily loaded dialog with the older run on the left", async () => {
+  it('opens the lazily loaded dialog with the older run on the left', async () => {
     const store = renderPanel(threeRuns());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Compare Runs" }));
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
     const checkboxes = await compareCheckboxes();
     // Tick the newest run first; the dialog must still put the older one left.
     await user.click(checkboxes[0] as HTMLInputElement);
     await user.click(checkboxes[2] as HTMLInputElement);
-    await user.click(screen.getByRole("button", { name: "Compare Selected Runs" }));
+    await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
 
-    await screen.findByRole("dialog", { name: "Compare Two Agent Runs" });
+    await screen.findByRole('dialog', { name: 'Compare Two Agent Runs' });
     const turnsRow = await waitFor(() => {
       const row = document.querySelector('[data-axis="turns-used"]');
-      if (!row) throw new Error("turns row not rendered yet");
+      if (!row) throw new Error('turns row not rendered yet');
       return row;
     });
-    const cells = turnsRow.querySelectorAll("td");
+    const cells = turnsRow.querySelectorAll('td');
     // run-old used 3 turns and ended earlier; run-new used 6.
-    expect(cells[0]?.textContent).toBe("3");
-    expect(cells[1]?.textContent).toBe("6");
+    expect(cells[0]?.textContent).toBe('3');
+    expect(cells[1]?.textContent).toBe('6');
 
     // Comparing is read-only: nothing is deleted, cleared, or persisted.
     expect(store.deleteMock).not.toHaveBeenCalled();
     expect(store.clearMock).not.toHaveBeenCalled();
   });
 
-  it("closes the dialog and leaves the panel and its selection intact", async () => {
+  it('closes the dialog and leaves the panel and its selection intact', async () => {
     renderPanel(threeRuns());
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Compare Runs" }));
+    await user.click(await screen.findByRole('button', { name: 'Compare Runs' }));
     const checkboxes = await compareCheckboxes();
     await user.click(checkboxes[0] as HTMLInputElement);
     await user.click(checkboxes[1] as HTMLInputElement);
-    await user.click(screen.getByRole("button", { name: "Compare Selected Runs" }));
-    await screen.findByRole("dialog", { name: "Compare Two Agent Runs" });
+    await user.click(screen.getByRole('button', { name: 'Compare Selected Runs' }));
+    await screen.findByRole('dialog', { name: 'Compare Two Agent Runs' });
 
     await user.click(
-      screen.getByRole("button", { name: "Close Compare Two Agent Runs dialog" }),
+      screen.getByRole('button', { name: 'Close Compare Two Agent Runs dialog' }),
     );
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Compare Two Agent Runs" })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Compare Two Agent Runs' })).toBeNull(),
     );
-    expect(screen.getByText("2 of 2 selected")).toBeTruthy();
+    expect(screen.getByText('2 of 2 selected')).toBeTruthy();
     expect(
       (
-        screen.getByRole("button", {
-          name: "Compare Selected Runs",
+        screen.getByRole('button', {
+          name: 'Compare Selected Runs',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);

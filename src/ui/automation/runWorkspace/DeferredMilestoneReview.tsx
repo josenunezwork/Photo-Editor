@@ -1,8 +1,8 @@
-import { Check, Undo2 } from "lucide-react";
+import { Check, Undo2 } from 'lucide-react';
 
-import { AgentDiffViewer } from "../AgentDiffViewer";
-import { OutcomeVerdictBadge } from "./OutcomeVerdictBadge";
-import type { DeferredMilestoneResult } from "./types";
+import { AgentDiffViewer } from '../AgentDiffViewer';
+import { OutcomeVerdictBadge } from './OutcomeVerdictBadge';
+import type { DeferredMilestoneResult } from './types';
 
 /**
  * ADR 0010 milestone gate: the already-committed, allowlisted reversible edits
@@ -66,8 +66,8 @@ export function DeferredMilestoneReview({
                   beforeDataUrl={card.beforeDataUrl}
                   heatmapDataUrl={card.diff.heatmapDataUrl}
                   parameterDeltas={card.diff.parameterDeltas}
-                  {...(typeof card.diff.width === "number" &&
-                  typeof card.diff.height === "number"
+                  {...(typeof card.diff.width === 'number' &&
+                  typeof card.diff.height === 'number'
                     ? {
                         height: card.diff.height,
                         width: card.diff.width,
@@ -96,7 +96,7 @@ export function DeferredMilestoneReview({
             {card.verdict ? (
               <OutcomeVerdictBadge evaluation={card.verdict} />
             ) : null}
-            {card.verdict?.verdict === "fail" ? (
+            {card.verdict?.verdict === 'fail' ? (
               /*
                * IMP35 (slate 3.2, copy-only form). Words only, deliberately:
                * the salience flip — making Undo visually primary on a fail
