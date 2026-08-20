@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTOMATION_MINTED_RECIPE_TAG } from './recipes';
+import { AUTOMATION_MINTED_RECIPE_TAG } from './recipeValidation';
 import { HISTORY_RECIPE_MINT_TAG, mintHistoryRecipeV1 } from './historyRecipeRecorder';
 import { bindHistoryRecipeMintWitnessPlanV1, consumeHistoryRecipeMintWitnessV1, createExactHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
 import { createBlankDocument } from '@/model/Document';
@@ -9,7 +9,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { executeAgentAddAdjustmentV1 } from '../agent/agentAdjustmentExecution';
 import { AutomationExecutionGate } from './executionGate';
-import { loadCustomAutomationRecipes, persistCustomAutomationRecipesChecked } from './recipes';
+import { loadCustomAutomationRecipes, persistCustomAutomationRecipesChecked } from './recipeStorage';
 import { runAutomationRecipe } from './runtime';
 import type { Command } from '@/state/history';
 

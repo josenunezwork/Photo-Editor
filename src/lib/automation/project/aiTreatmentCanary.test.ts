@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationRecipe } from '../recipe/recipes';
+import type { AutomationRecipe } from '../recipe/recipeTypes';
 import type { AutomationRuntime, AutomationRuntimeSession } from '../recipe/runtime';
 import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
 import type { LibraryDocumentRef } from '@/lib/library/types';

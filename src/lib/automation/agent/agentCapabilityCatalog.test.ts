@@ -20,7 +20,7 @@ import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from './agentLayerStack';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
-import { AUTOMATION_PHOTO_ACTIONS } from '../recipe/recipes';
+import { AUTOMATION_PHOTO_ACTIONS } from '../recipe/recipeTypes';
 import { classifyAgentExecutionCall } from './agentExecutionPolicy';
 import type { AutomationEditorStatus } from '../recipe/status';
 

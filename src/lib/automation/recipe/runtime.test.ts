@@ -19,7 +19,7 @@ import {
   type AutomationRuntimeSession,
 } from './runtime';
 import { automationExecutionGate } from './executionGate';
-import type { AutomationRecipe } from './recipes';
+import type { AutomationRecipe } from './recipeTypes';
 import { captureLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 import type { CanvasActionOutcome } from '../agent/canvasPort';
 import type { AutomationDocumentMutationAuthority } from '../agent/canvasPort';

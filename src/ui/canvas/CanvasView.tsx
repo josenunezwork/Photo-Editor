@@ -2,7 +2,7 @@ import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, use
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { Compositor, type ReadbackPixels, type ReadbackPixels16 } from '@/engine/Compositor';
+import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
 import type { PixelProvenanceResult } from '@/lib/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
@@ -11,7 +11,6 @@ import {
   transformAgentLayerResourceSnapshot,
 } from '@/engine/agentResourceSnapshot';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
-import type { Guide } from '@/model/Guide';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   createSelectionFromMask,
@@ -61,15 +60,13 @@ import { admitDocumentByteGrowth } from '@/lib/documentByteAdmission';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
-  layerDocumentBounds,
   sourceToDocumentPoint,
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
-import { penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
+import { penDraftToVectorPath } from '@/lib/penDraft';
 import { flattenVectorPath } from '@/lib/vector';
-import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vectorPathEdit';
-import { shapePathFromRect, type VectorContent } from '@/model/VectorContent';
+import { shapePathFromRect } from '@/model/VectorContent';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/open';
 import {
@@ -110,14 +107,13 @@ import { commandPublishedForDocument, normalizeLayerOperationIds, useEditorStore
 import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
-import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
-import { buildRulerTicks, type RulerTick } from '@/lib/rulers';
+import { buildRulerTicks } from '@/lib/rulers';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
@@ -134,10 +130,7 @@ import {
 import { recordDiagnostic } from '@/lib/errorLog';
 import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
-import {
-  coverageToTextureBytes,
-  strokeDirtyRect,
-} from '@/tools/paint/brush';
+import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './quickMaskOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
@@ -163,11 +156,7 @@ import type { EditorCommandParameters } from '@/lib/automation/recipe/editorComm
 import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
-import type {
-  GuideDragSession,
-  InlineTextEditState,
-  PenDraftAnchor,
-} from './hooks/interactionTypes';
+import type { InlineTextEditState } from './hooks/interactionTypes';
 import { useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import {
   createLayerBlendPreview,
@@ -220,7 +209,7 @@ import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult 
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
 // routed to the on-demand agent segment — the same install-precache eviction
 // `agentSelectionCoverageCompute` and `agentColorDifference` already use.
-import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type HistoryScrubPreview, type InteractiveExportRequest, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type PlaceDocumentCompositeCopyRequest, type PlaceDocumentCompositeCopyResult, type PreparedReviewedExport, type ReviewedExportDownloadResult, type ReviewedExportPreparationRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
 import {
   commitSpatialContentAwareFillResourceTransaction,
@@ -269,9 +258,7 @@ import {
 } from './geometry/rectTransform';
 import {
   fillSelectionRegion,
-  intersectRects,
   selectionValue,
-  type DrawableTarget,
   type RegionFillConfig,
   type RegionFillFn,
 } from './pixelOps/coverage';
@@ -286,6 +273,35 @@ import {
   type RegionTileHistoryPlan,
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
+import { scopedExportPixels, scopedExportPixels16, selectedLayerPixelsToClipboardBuffer } from './exportRegions';
+import {
+  assertSnapshotResourcePixels,
+  blobToDataUrl,
+  CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
+  encodeAgentCheckpointDiffRaster,
+  encodePreparedBoundedPng,
+  prepareBoundedPngSource,
+  recoveryRgbaToMask,
+  resourceCheckpointSignature,
+  snapshotRgbaToMask,
+} from './snapshotEncode';
+import {
+  CANVAS_GUIDE_DRAFT_ID,
+  drawMarchingAnts,
+  drawPenAnchors,
+  drawVectorEditAnchors,
+  eraseCoverageForTarget,
+  guideAccessibleLabel,
+  guidesWithDraft,
+  pickerSampleSizeShortLabel,
+  pickerSourceShortLabel,
+  pickerTargetShortLabel,
+  RulerOverlay,
+  selectionBoundary,
+  strokeDocumentPolylines,
+  vectorAnchorsInDocumentSpace,
+  vectorPolylinesInDocumentSpace,
+} from './overlay/overlayPainters';
 
 // The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
 // `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
@@ -372,9 +388,6 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
 };
 
 type FilePickerMode = 'open' | 'place';
-
-const RULER_TOP_HEIGHT = 24;
-const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
 
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
@@ -666,188 +679,6 @@ function remapImportedProjectIds(document: EditorDocument): {
   };
 }
 
-const CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES = 384 * 1024 * 1024;
-const checkpointObjectIds = new WeakMap<object, number>();
-let nextCheckpointObjectId = 1;
-
-function checkpointObjectId(value: object | null): number {
-  if (!value) {
-    return 0;
-  }
-
-  const existing = checkpointObjectIds.get(value);
-
-  if (existing) {
-    return existing;
-  }
-
-  const id = nextCheckpointObjectId;
-  nextCheckpointObjectId += 1;
-  checkpointObjectIds.set(value, id);
-  return id;
-}
-
-function resourceCheckpointSignature(tabs: readonly DocumentTabSession[]): string {
-  return tabs.map((tab) => {
-    const session = tab.session;
-
-    if (!session?.document) {
-      return `${tab.id}:empty`;
-    }
-
-    return [
-      tab.id,
-      checkpointObjectId(session.document),
-      session.document.revision,
-      checkpointObjectId(session.history),
-      session.history.undoStack.length,
-      session.history.redoStack.length,
-      session.history.estimatedMemoryBytes,
-    ].join(':');
-  }).join('|');
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.addEventListener('error', () => reject(new Error('The browser could not read the snapshot image.')));
-    reader.addEventListener('load', () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-        return;
-      }
-
-      reject(new Error('The browser returned an invalid snapshot image.'));
-    });
-    reader.readAsDataURL(blob);
-  });
-}
-
-type SnapshotEncodeCanvas = HTMLCanvasElement | OffscreenCanvas;
-
-interface PreparedBoundedPngSource {
-  canvas: SnapshotEncodeCanvas;
-  height: number;
-  width: number;
-}
-
-function createSnapshotEncodeCanvas(width: number, height: number): SnapshotEncodeCanvas {
-  if (typeof OffscreenCanvas !== 'undefined') {
-    return new OffscreenCanvas(width, height);
-  }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  return canvas;
-}
-
-function snapshotCanvas2dContext(
-  canvas: SnapshotEncodeCanvas,
-  options: CanvasRenderingContext2DSettings,
-): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null {
-  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
-    return canvas.getContext('2d', options);
-  }
-  return (canvas as HTMLCanvasElement).getContext('2d', options);
-}
-
-function snapshotCanvasToPngBlob(canvas: SnapshotEncodeCanvas): Promise<Blob> {
-  if (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
-    return canvas.convertToBlob({ type: 'image/png' });
-  }
-
-  return new Promise((resolve, reject) => {
-    (canvas as HTMLCanvasElement).toBlob((blob) => {
-      if (blob) {
-        resolve(blob);
-        return;
-      }
-      reject(new Error('The browser could not encode the snapshot image.'));
-    }, 'image/png');
-  });
-}
-
-/** Prepares the full-resolution ImageData and source canvas once for bounded preview retries. */
-function prepareBoundedPngSource(pixels: ReadbackPixels): PreparedBoundedPngSource {
-  const canvas = createSnapshotEncodeCanvas(pixels.width, pixels.height);
-  const context = snapshotCanvas2dContext(canvas, { alpha: true });
-
-  if (!context) {
-    throw new Error('Unable to encode snapshot: 2D canvas context is unavailable.');
-  }
-
-  // Keep the compositor readback buffer as the ImageData backing store. Unlike
-  // encodePixelsToBlob, bounded retries never recreate a full-size ImageData.
-  const data = new Uint8ClampedArray(pixels.data.buffer as ArrayBuffer, pixels.data.byteOffset, pixels.data.byteLength);
-  context.putImageData(new ImageData(data, pixels.width, pixels.height), 0, 0);
-  return { canvas, height: pixels.height, width: pixels.width };
-}
-
-function encodePreparedBoundedPng(
-  source: PreparedBoundedPngSource,
-  scale: number,
-  matte: readonly [number, number, number],
-  flattenAlpha: boolean,
-): Promise<Blob> {
-  const width = Math.max(1, Math.round(source.width * scale));
-  const height = Math.max(1, Math.round(source.height * scale));
-
-  if (!flattenAlpha && width === source.width && height === source.height) {
-    return snapshotCanvasToPngBlob(source.canvas);
-  }
-
-  const canvas = createSnapshotEncodeCanvas(width, height);
-  const context = snapshotCanvas2dContext(canvas, { alpha: !flattenAlpha });
-
-  if (!context) {
-    return Promise.reject(new Error('Unable to encode snapshot: 2D canvas context is unavailable.'));
-  }
-
-  if (flattenAlpha) {
-    context.fillStyle = `rgb(${matte[0].toString()} ${matte[1].toString()} ${matte[2].toString()})`;
-    context.fillRect(0, 0, width, height);
-  }
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = 'high';
-  context.drawImage(source.canvas, 0, 0, width, height);
-  return snapshotCanvasToPngBlob(canvas);
-}
-
-/**
- * Encodes one already-computed checkpoint-diff raster (mask or heatmap) into a
- * bounded PNG data URL. This produces a standalone diagnostic image from CPU
- * bytes — it is not document compositing — and reuses the bounded snapshot
- * encoder so the output honors the same byte budget as preview captures.
- */
-async function encodeAgentCheckpointDiffRaster(
-  width: number,
-  height: number,
-  data: Uint8ClampedArray,
-  isCurrent: () => boolean,
-  maxBytes: number,
-): Promise<{ dataUrl: string; byteLength: number } | null> {
-  const pixels: ReadbackPixels = {
-    width,
-    height,
-    data: new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength),
-  };
-  const snapshot = await encodeBoundedCompositeSnapshot({
-    includeDataUrl: true,
-    isCurrent,
-    maxBytes,
-    maxEdge: Math.max(width, height),
-    minEdge: Math.min(64, Math.max(width, height)),
-    readPixels: () => pixels,
-    prepareSource: prepareBoundedPngSource,
-    // Never flatten: transparency is the "unchanged" signal in both rasters.
-    encode: (source, candidateScale) => encodePreparedBoundedPng(source, candidateScale, [255, 255, 255], false),
-    toDataUrl: blobToDataUrl,
-  });
-  return snapshot ? { dataUrl: snapshot.dataUrl, byteLength: snapshot.blob.size } : null;
-}
-
 async function readImageFileFromClipboard(): Promise<File | null> {
   if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
     throw new Error('Reading images from the clipboard is not supported in this browser.');
@@ -871,36 +702,6 @@ async function readImageFileFromClipboard(): Promise<File | null> {
 function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
   for (const layer of layers) {
     layer.bitmap?.close();
-  }
-}
-
-function recoveryRgbaToMask(pixels: Uint8Array, width: number, height: number): Float32Array {
-  if (pixels.byteLength !== width * height * 4) {
-    throw new Error('A recovery mask tile set has an invalid byte length.');
-  }
-
-  const mask = new Float32Array(width * height);
-
-  for (let index = 0; index < mask.length; index += 1) {
-    mask[index] = (pixels[index * 4] ?? 0) / 255;
-  }
-
-  return mask;
-}
-
-/** Snapshot mask resources are RGBA8 for tile-store uniformity; only red is coverage. */
-function snapshotRgbaToMask(pixels: Uint8Array, width: number, height: number): Float32Array {
-  return recoveryRgbaToMask(pixels, width, height);
-}
-
-function assertSnapshotResourcePixels(
-  pixels: ReadbackPixels,
-  width: number,
-  height: number,
-  label: string,
-): void {
-  if (pixels.width !== width || pixels.height !== height || pixels.data.byteLength !== width * height * 4) {
-    throw new Error(`Library snapshot ${label} dimensions do not match its document metadata.`);
   }
 }
 
@@ -947,722 +748,6 @@ function redEyeSelectionRegion(
 function activeVectorLayer(document: EditorDocument | null): Layer | null {
   const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
   return layer?.vector ? layer : null;
-}
-
-interface OverlayPolyline {
-  points: readonly LocalPoint[];
-  closed: boolean;
-}
-
-function strokeDocumentPolylines(
-  context: CanvasRenderingContext2D,
-  toScreen: (point: LocalPoint) => LocalPoint,
-  polylines: readonly OverlayPolyline[],
-): void {
-  for (const polyline of polylines) {
-    if (polyline.points.length < 2) {
-      continue;
-    }
-
-    context.beginPath();
-    polyline.points.forEach((point, index) => {
-      const screen = toScreen(point);
-
-      if (index === 0) {
-        context.moveTo(screen.x, screen.y);
-      } else {
-        context.lineTo(screen.x, screen.y);
-      }
-    });
-
-    if (polyline.closed) {
-      context.closePath();
-    }
-
-    context.stroke();
-  }
-}
-
-/**
- * Anchor squares plus handle arms. `cursor` is the live pointer position; when it
- * is within the close radius of the first anchor that anchor lights up as the
- * closing target, the magnetic-lasso affordance.
- */
-function drawPenAnchors(
-  context: CanvasRenderingContext2D,
-  toScreen: (point: LocalPoint) => LocalPoint,
-  anchors: readonly PenDraftAnchor[],
-  cursor: LocalPoint | null,
-): void {
-  const first = anchors[0];
-  const canClose = anchors.length >= 2 && Boolean(first) && cursor !== null && penAnchorsClose(first as PenDraftAnchor, cursor);
-
-  for (const anchor of anchors) {
-    const screen = toScreen(anchor);
-
-    for (const handle of [anchor.hIn, anchor.hOut]) {
-      if (!handle) {
-        continue;
-      }
-
-      const handleScreen = toScreen(handle);
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = 'rgba(122,168,255,0.8)';
-      context.beginPath();
-      context.moveTo(screen.x, screen.y);
-      context.lineTo(handleScreen.x, handleScreen.y);
-      context.stroke();
-      context.fillStyle = '#7aa8ff';
-      context.beginPath();
-      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
-
-  anchors.forEach((anchor, index) => {
-    const screen = toScreen(anchor);
-    const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
-    context.strokeStyle = '#5a98ff';
-    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
-  });
-}
-
-/** One committed anchor in document space with its addressing triple preserved (IMP33). */
-interface VectorEditAnchor {
-  ref: VectorAnchorRef;
-  point: LocalPoint;
-  hIn: LocalPoint | null;
-  hOut: LocalPoint | null;
-}
-
-/**
- * Maps committed vector anchors from layer-local source pixels into document
- * space through the quad-aware layer transform (ADR 0012), so a warped shape
- * layer shows its anchors on the warped outline.
- *
- * `content` is explicit rather than read off the layer so the same function
- * maps committed geometry and a drag's `previewContent`, and the
- * (shape, subpath, anchor) triple survives the mapping — flattening it away is
- * what made "highlight *this* anchor" unreachable downstream.
- */
-function vectorAnchorsInDocumentSpace(layer: Layer, content: VectorContent): VectorEditAnchor[] {
-  const mapHandle = (handle: LocalPoint | null | undefined): LocalPoint | null => (
-    handle ? sourceToDocumentPoint(layer, handle) : null
-  );
-
-  return content.shapes.flatMap((shape, shapeIndex) => shape.path.subpaths.flatMap((subpath, subpathIndex) => subpath.anchors.map((anchor, anchorIndex) => ({
-    ref: { shapeIndex, subpathIndex, anchorIndex },
-    point: sourceToDocumentPoint(layer, anchor),
-    hIn: mapHandle(anchor.hIn),
-    hOut: mapHandle(anchor.hOut),
-  }))));
-}
-
-function vectorPolylinesInDocumentSpace(layer: Layer, content: VectorContent): OverlayPolyline[] {
-  return content.shapes.flatMap((shape) => flattenVectorPath(shape.path).map((subpath) => ({
-    closed: subpath.closed,
-    points: subpath.points.map((point) => sourceToDocumentPoint(layer, point)),
-  })));
-}
-
-/**
- * Anchor squares plus handle arms for COMMITTED geometry, with the Direct
- * Selection highlight. Deliberately separate from {@link drawPenAnchors}: that
- * function draws the in-progress Pen draft, takes a flat anchor list, and is
- * not what this milestone is changing.
- */
-function drawVectorEditAnchors(
-  context: CanvasRenderingContext2D,
-  toScreen: (point: LocalPoint) => LocalPoint,
-  anchors: readonly VectorEditAnchor[],
-  selected: VectorAnchorRef | null,
-): void {
-  for (const anchor of anchors) {
-    const screen = toScreen(anchor.point);
-
-    for (const handle of [anchor.hIn, anchor.hOut]) {
-      if (!handle) {
-        continue;
-      }
-
-      const handleScreen = toScreen(handle);
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = 'rgba(122,168,255,0.8)';
-      context.beginPath();
-      context.moveTo(screen.x, screen.y);
-      context.lineTo(handleScreen.x, handleScreen.y);
-      context.stroke();
-      context.fillStyle = '#7aa8ff';
-      context.beginPath();
-      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
-
-  for (const anchor of anchors) {
-    const screen = toScreen(anchor.point);
-    const isSelected = sameAnchorRef(anchor.ref, selected);
-    context.fillStyle = isSelected ? '#3b82f6' : '#1f1f22';
-    context.strokeStyle = isSelected ? '#93bbff' : '#5a98ff';
-    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
-  }
-}
-
-function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
-  return target === 'foreground' ? 'FG' : 'BG';
-}
-
-function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'Merged' : 'Layer';
-}
-
-function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
-  return sampleSize === 1 ? 'Point' : sampleSize.toString() + 'x' + sampleSize.toString();
-}
-
-function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelBuffer, documentSelection: Selection | null): ExportPixelBuffer | null {
-  if (documentSelection?.bounds === null) {
-    return null;
-  }
-
-  const displayedBounds = layerDocumentBounds(layer);
-  const layerDocBounds = {
-    x: Math.floor(displayedBounds.x),
-    y: Math.floor(displayedBounds.y),
-    w: Math.max(1, Math.ceil(displayedBounds.x + displayedBounds.w) - Math.floor(displayedBounds.x)),
-    h: Math.max(1, Math.ceil(displayedBounds.y + displayedBounds.h) - Math.floor(displayedBounds.y)),
-  };
-  const region = documentSelection?.bounds
-    ? intersectRects(layerDocBounds, documentSelection.bounds)
-    : layerDocBounds;
-
-  if (!region || region.w < 1 || region.h < 1) {
-    return null;
-  }
-
-  const data = new Uint8Array(region.w * region.h * 4);
-
-  for (let y = 0; y < region.h; y += 1) {
-    for (let x = 0; x < region.w; x += 1) {
-      const docX = region.x + x;
-      const docY = region.y + y;
-      const localPoint = documentToSourcePoint(layer, { x: docX + 0.5, y: docY + 0.5 });
-      const localX = Math.floor(localPoint.x);
-      const localY = Math.floor(localPoint.y);
-      const coverage = selectionValue(documentSelection, docX, docY);
-
-      if (coverage <= 0 || localX < 0 || localY < 0 || localX >= source.width || localY >= source.height) {
-        continue;
-      }
-
-      const sourceOffset = (localY * source.width + localX) * 4;
-      const targetOffset = (y * region.w + x) * 4;
-      data[targetOffset] = source.data[sourceOffset] ?? 0;
-      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
-      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
-      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
-    }
-  }
-
-  return { width: region.w, height: region.h, data };
-}
-
-function scopedExportPixels(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
-  if (scope === 'document') {
-    return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
-  }
-
-  if (scope === 'selection') {
-    const selection = document.selection;
-
-    if (!selection?.bounds) {
-      throw new Error('Make a selection before exporting the selection.');
-    }
-
-    const composite = readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
-    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
-    const data = new Uint8Array(bounds.w * bounds.h * 4);
-
-    for (let y = 0; y < bounds.h; y += 1) {
-      for (let x = 0; x < bounds.w; x += 1) {
-        const documentX = bounds.x + x;
-        const documentY = bounds.y + y;
-        const sourceOffset = (documentY * composite.width + documentX) * 4;
-        const targetOffset = (y * bounds.w + x) * 4;
-        const coverage = selectionValue(selection, documentX, documentY);
-        data[targetOffset] = composite.data[sourceOffset] ?? 0;
-        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
-        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
-        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
-      }
-    }
-
-    return { width: bounds.w, height: bounds.h, data };
-  }
-
-  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
-  const pixels = readPixelOnlyDocumentOutput('export', isolated, (target) => compositor.readCompositePixelsSrgb(target));
-  const alphaBounds = opaquePixelBounds(pixels);
-  const geometryBounds = layerBoundsForExport(document, includedIds);
-  return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
-}
-
-/**
- * Build the single-layer (or single-group) document used by active-layer
- * export: the target is unclipped and reparented to the root so it composites
- * alone, and the selection is dropped. Shared by the 8-bit and deep (16-bit)
- * scoped-export paths.
- */
-function isolatedActiveLayerDocument(document: EditorDocument): { isolated: EditorDocument; includedIds: ReadonlySet<string> } {
-  const active = document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
-
-  if (!active) {
-    throw new Error('Select a layer before exporting the active layer.');
-  }
-
-  if (active.type === 'adjustment') {
-    throw new Error('Adjustment layers need a backdrop and cannot be exported as standalone pixels.');
-  }
-
-  const includedIds = active.type === 'group'
-    ? getLayerAndDescendantIds(document, active.id)
-    : new Set([active.id]);
-  const layers = document.layers
-    .filter((layer) => includedIds.has(layer.id))
-    .map((layer) => layer.id === active.id
-      ? { ...layer, clipToBelow: false, parentId: null }
-      : layer);
-  const isolated: EditorDocument = {
-    ...document,
-    activeLayerId: active.id,
-    layers,
-    revision: document.revision + 1_000_013,
-    selection: null,
-  };
-  return { isolated, includedIds };
-}
-
-/**
- * Deep-color sibling of {@link scopedExportPixels} (ADR 0017): identical scope
- * semantics over the 16-bit sRGB readback. Selection coverage multiplies into
- * the u16 alpha; active-layer isolation reuses the same isolated document.
- */
-function scopedExportPixels16(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
-  if (scope === 'document') {
-    return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
-  }
-
-  if (scope === 'selection') {
-    const selection = document.selection;
-
-    if (!selection?.bounds) {
-      throw new Error('Make a selection before exporting the selection.');
-    }
-
-    const composite = readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
-    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
-    const data = new Uint16Array(bounds.w * bounds.h * 4);
-
-    for (let y = 0; y < bounds.h; y += 1) {
-      for (let x = 0; x < bounds.w; x += 1) {
-        const documentX = bounds.x + x;
-        const documentY = bounds.y + y;
-        const sourceOffset = (documentY * composite.width + documentX) * 4;
-        const targetOffset = (y * bounds.w + x) * 4;
-        const coverage = selectionValue(selection, documentX, documentY);
-        data[targetOffset] = composite.data[sourceOffset] ?? 0;
-        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
-        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
-        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
-      }
-    }
-
-    return { width: bounds.w, height: bounds.h, data };
-  }
-
-  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
-  const pixels = readPixelOnlyDocumentOutput('export', isolated, (target) => compositor.readCompositePixelsSrgb16(target));
-  const alphaBounds = opaquePixelBounds(pixels);
-  const geometryBounds = layerBoundsForExport(document, includedIds);
-  return cropReadbackPixels16(pixels, alphaBounds ?? geometryBounds);
-}
-
-function clippedIntegerBounds(rect: RectShape, width: number, height: number): { x: number; y: number; w: number; h: number } {
-  const x = Math.max(0, Math.min(width - 1, Math.floor(rect.x)));
-  const y = Math.max(0, Math.min(height - 1, Math.floor(rect.y)));
-  const right = Math.max(x + 1, Math.min(width, Math.ceil(rect.x + rect.w)));
-  const bottom = Math.max(y + 1, Math.min(height, Math.ceil(rect.y + rect.h)));
-  return { x, y, w: right - x, h: bottom - y };
-}
-
-function opaquePixelBounds(pixels: { width: number; height: number; data: Uint8Array | Uint16Array }): RectShape | null {
-  let minX = pixels.width;
-  let minY = pixels.height;
-  let maxX = -1;
-  let maxY = -1;
-
-  for (let y = 0; y < pixels.height; y += 1) {
-    for (let x = 0; x < pixels.width; x += 1) {
-      if ((pixels.data[(y * pixels.width + x) * 4 + 3] ?? 0) === 0) {
-        continue;
-      }
-
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
-  }
-
-  return maxX >= minX && maxY >= minY
-    ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
-    : null;
-}
-
-function layerBoundsForExport(document: EditorDocument, includedIds: ReadonlySet<string>): RectShape {
-  const bounds = document.layers
-    .filter((layer) => includedIds.has(layer.id) && layer.type === 'raster')
-    .map(layerDocumentBounds);
-
-  if (bounds.length === 0) {
-    return { x: 0, y: 0, w: 1, h: 1 };
-  }
-
-  const left = Math.min(...bounds.map((rect) => rect.x));
-  const top = Math.min(...bounds.map((rect) => rect.y));
-  const right = Math.max(...bounds.map((rect) => rect.x + rect.w));
-  const bottom = Math.max(...bounds.map((rect) => rect.y + rect.h));
-  return {
-    x: Math.max(0, Math.floor(left)),
-    y: Math.max(0, Math.floor(top)),
-    w: Math.max(1, Math.min(document.width, Math.ceil(right)) - Math.max(0, Math.floor(left))),
-    h: Math.max(1, Math.min(document.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top))),
-  };
-}
-
-function cropReadbackPixels(pixels: ReadbackPixels, rect: RectShape): ReadbackPixels {
-  const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
-  const data = new Uint8Array(bounds.w * bounds.h * 4);
-
-  for (let y = 0; y < bounds.h; y += 1) {
-    const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
-    data.set(pixels.data.subarray(start, start + bounds.w * 4), y * bounds.w * 4);
-  }
-
-  return { width: bounds.w, height: bounds.h, data };
-}
-
-/** Deep-color sibling of {@link cropReadbackPixels} over u16 samples. */
-function cropReadbackPixels16(pixels: ReadbackPixels16, rect: RectShape): ReadbackPixels16 {
-  const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
-  const data = new Uint16Array(bounds.w * bounds.h * 4);
-
-  for (let y = 0; y < bounds.h; y += 1) {
-    const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
-    data.set(pixels.data.subarray(start, start + bounds.w * 4), y * bounds.w * 4);
-  }
-
-  return { width: bounds.w, height: bounds.h, data };
-}
-
-function eraseCoverageForTarget(target: DrawableTarget, documentSelection: Selection | null): Uint8Array {
-  const data = new Float32Array(target.width * target.height);
-
-  for (let y = 0; y < target.height; y += 1) {
-    for (let x = 0; x < target.width; x += 1) {
-      const documentPoint = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
-      data[y * target.width + x] = selectionValue(documentSelection, documentPoint.x, documentPoint.y);
-    }
-  }
-
-  return coverageToTextureBytes(data);
-}
-
-function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {
-  const displayed = guides.map((guide) => (
-    draft?.guideId === guide.id ? { ...guide, position: draft.position } : guide
-  ));
-
-  if (draft?.guideId === null) {
-    displayed.push({
-      id: CANVAS_GUIDE_DRAFT_ID,
-      orientation: draft.orientation,
-      position: draft.position,
-    });
-  }
-
-  return displayed;
-}
-
-function guideAccessibleLabel(guide: Guide): string {
-  const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
-  const arrows = guide.orientation === 'vertical' ? 'Left and Right' : 'Up and Down';
-
-  return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels. Use the Move tool to drag it, ' + arrows + ' arrows to nudge, Shift for 10 pixels, or Delete to remove.';
-}
-
-function RulerOverlay({
-  horizontalTicks,
-  verticalTicks,
-}: {
-  horizontalTicks: RulerTick[];
-  verticalTicks: RulerTick[];
-}) {
-  return (
-    <>
-      <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm">
-        <div className="absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised" />
-        {horizontalTicks.map((tick) => (
-          <div
-            className="absolute bottom-0 w-px bg-border"
-            key={'x-' + tick.value.toString()}
-            style={{ height: tick.major ? 12 : 6, left: tick.position }}
-          />
-        ))}
-        {horizontalTicks.map((tick) => (
-          tick.label ? (
-            <span
-              className="numeric absolute top-1 -translate-x-1/2 text-[10px] text-muted"
-              key={'x-label-' + tick.value.toString()}
-              style={{ left: tick.position }}
-            >
-              {tick.label}
-            </span>
-          ) : null
-        ))}
-      </div>
-      <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
-        {verticalTicks.map((tick) => (
-          <div
-            className="absolute right-0 h-px bg-border"
-            key={'y-' + tick.value.toString()}
-            style={{ top: tick.position - RULER_TOP_HEIGHT, width: tick.major ? 12 : 6 }}
-          />
-        ))}
-        {verticalTicks.map((tick) => (
-          tick.label ? (
-            <span
-              className="numeric absolute right-3 origin-center -translate-y-1/2 -rotate-90 text-[10px] text-muted"
-              key={'y-label-' + tick.value.toString()}
-              style={{ top: tick.position - RULER_TOP_HEIGHT }}
-            >
-              {tick.label}
-            </span>
-          ) : null
-        ))}
-      </div>
-    </>
-  );
-}
-
-const MAX_SELECTION_BOUNDARY_SEGMENTS = 200_000;
-const MAX_SELECTION_BOUNDARY_RASTER_PIXELS = 4_000_000;
-
-type SelectionBoundary =
-  | { readonly kind: 'path'; readonly path: Path2D }
-  | {
-    readonly canvas: HTMLCanvasElement;
-    readonly drawHeight: number;
-    readonly drawWidth: number;
-    readonly kind: 'raster';
-  };
-
-function rasterSelectionBoundary(
-  selection: Selection,
-  viewport: { zoom: number; panX: number; panY: number },
-  canvasSize: { width: number; height: number },
-  appearance: 'committed' | 'preview',
-): SelectionBoundary {
-  const drawWidth = Math.max(1, Math.ceil(canvasSize.width));
-  const drawHeight = Math.max(1, Math.ceil(canvasSize.height));
-  const rasterScale = Math.min(
-    1,
-    Math.sqrt(MAX_SELECTION_BOUNDARY_RASTER_PIXELS / (drawWidth * drawHeight)),
-  );
-  const width = Math.max(1, Math.ceil(drawWidth * rasterScale));
-  const height = Math.max(1, Math.ceil(drawHeight * rasterScale));
-  const coverage = new Uint8Array(width * height);
-
-  // Collapse the exact mask only to the visible overlay resolution. At zooms
-  // below 100%, a raster pixel represents a document-pixel range and stays on
-  // when any selected source pixel contributes, so sparse/non-contiguous masks
-  // are not replaced by a misleading bounding rectangle.
-  for (let y = 0; y < height; y += 1) {
-    const screenTop = y / rasterScale;
-    const screenBottom = (y + 1) / rasterScale;
-    const minY = Math.max(0, Math.floor((screenTop - viewport.panY) / viewport.zoom));
-    const maxY = Math.min(selection.height - 1, Math.ceil((screenBottom - viewport.panY) / viewport.zoom) - 1);
-    if (maxY < minY) continue;
-
-    for (let x = 0; x < width; x += 1) {
-      const screenLeft = x / rasterScale;
-      const screenRight = (x + 1) / rasterScale;
-      const minX = Math.max(0, Math.floor((screenLeft - viewport.panX) / viewport.zoom));
-      const maxX = Math.min(selection.width - 1, Math.ceil((screenRight - viewport.panX) / viewport.zoom) - 1);
-      if (maxX < minX) continue;
-
-      let selected = false;
-      for (let sourceY = minY; sourceY <= maxY && !selected; sourceY += 1) {
-        const row = sourceY * selection.width;
-        for (let sourceX = minX; sourceX <= maxX; sourceX += 1) {
-          if ((selection.data[row + sourceX] ?? 0) >= 0.5) {
-            selected = true;
-            break;
-          }
-        }
-      }
-      coverage[y * width + x] = selected ? 1 : 0;
-    }
-  }
-
-  const raster = globalThis.document.createElement('canvas');
-  raster.width = width;
-  raster.height = height;
-  const rasterContext = raster.getContext('2d');
-  if (!rasterContext) {
-    return { kind: 'path', path: new Path2D() };
-  }
-
-  const image = rasterContext.createImageData(width, height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const index = y * width + x;
-      if (!coverage[index]) continue;
-
-      const boundary = x === 0
-        || y === 0
-        || x === width - 1
-        || y === height - 1
-        || !coverage[index - 1]
-        || !coverage[index + 1]
-        || !coverage[index - width]
-        || !coverage[index + width];
-      if (!boundary) continue;
-
-      const pixel = index * 4;
-      if (appearance === 'preview') {
-        image.data[pixel] = 122;
-        image.data[pixel + 1] = 168;
-        image.data[pixel + 2] = 255;
-        image.data[pixel + 3] = 174;
-      } else {
-        const light = (x + y) % 8 < 4;
-        image.data[pixel] = light ? 255 : 0;
-        image.data[pixel + 1] = light ? 255 : 0;
-        image.data[pixel + 2] = light ? 255 : 0;
-        image.data[pixel + 3] = light ? 242 : 230;
-      }
-    }
-  }
-  rasterContext.putImageData(image, 0, 0);
-
-  return { canvas: raster, drawHeight, drawWidth, kind: 'raster' };
-}
-
-/**
- * Extracts the selection edge once per mask/viewport change. The animation loop
- * then only strokes this cached result instead of rescanning every mask pixel
- * on every frame. Pathological pixel-noise masks switch after a fixed segment
- * budget to a faithful, visible-resolution raster boundary so a hover preview
- * cannot create an unbounded Path2D or misrepresent the mask as its bounds.
- */
-function selectionBoundary(
-  selection: Selection,
-  viewport: { zoom: number; panX: number; panY: number },
-  canvasSize: { width: number; height: number },
-  appearance: 'committed' | 'preview',
-): SelectionBoundary {
-  const path = new Path2D();
-  const bounds = selection.bounds;
-  if (!bounds) {
-    return { kind: 'path', path };
-  }
-
-  const minX = Math.max(0, bounds.x - 1);
-  const minY = Math.max(0, bounds.y - 1);
-  const maxX = Math.min(selection.width - 1, bounds.x + bounds.w - 1);
-  const maxY = Math.min(selection.height - 1, bounds.y + bounds.h - 1);
-  let segments = 0;
-
-  for (let y = minY; y <= maxY; y += 1) {
-    for (let x = minX; x <= maxX; x += 1) {
-      const value = (selection.data[y * selection.width + x] ?? 0) >= 0.5;
-      const right = x + 1 < selection.width ? (selection.data[y * selection.width + x + 1] ?? 0) >= 0.5 : false;
-      const down = y + 1 < selection.height ? (selection.data[(y + 1) * selection.width + x] ?? 0) >= 0.5 : false;
-      const sx = viewport.panX + x * viewport.zoom;
-      const sy = viewport.panY + y * viewport.zoom;
-
-      if (value && x === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx, sy + viewport.zoom);
-        segments += 1;
-      }
-
-      if (value && y === 0) {
-        path.moveTo(sx, sy);
-        path.lineTo(sx + viewport.zoom, sy);
-        segments += 1;
-      }
-
-      if (value !== right) {
-        const px = sx + viewport.zoom;
-        path.moveTo(px, sy);
-        path.lineTo(px, sy + viewport.zoom);
-        segments += 1;
-      }
-
-      if (value !== down) {
-        const py = sy + viewport.zoom;
-        path.moveTo(sx, py);
-        path.lineTo(sx + viewport.zoom, py);
-        segments += 1;
-      }
-
-      if (segments > MAX_SELECTION_BOUNDARY_SEGMENTS) {
-        return rasterSelectionBoundary(selection, viewport, canvasSize, appearance);
-      }
-    }
-  }
-
-  return { kind: 'path', path };
-}
-
-function drawMarchingAnts(
-  context: CanvasRenderingContext2D,
-  boundary: SelectionBoundary,
-  phase: number,
-  appearance: 'committed' | 'preview' = 'committed',
-): void {
-  if (boundary.kind === 'raster') {
-    context.save();
-    context.imageSmoothingEnabled = false;
-    context.drawImage(boundary.canvas, 0, 0, boundary.drawWidth, boundary.drawHeight);
-    context.restore();
-    return;
-  }
-
-  const drawSegments = (strokeStyle: string, offset: number, dash: readonly [number, number]) => {
-    context.save();
-    context.strokeStyle = strokeStyle;
-    context.lineWidth = 1;
-    context.setLineDash([...dash]);
-    context.lineDashOffset = -phase + offset;
-    context.stroke(boundary.path);
-    context.restore();
-  };
-
-  if (appearance === 'preview') {
-    drawSegments('rgba(14,14,16,0.35)', 0, [3, 5]);
-    drawSegments('rgba(122,168,255,0.68)', 4, [3, 5]);
-  } else {
-    drawSegments('rgba(0,0,0,0.9)', 0, [4, 4]);
-    drawSegments('rgba(255,255,255,0.95)', 4, [4, 4]);
-  }
 }
 
 function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {

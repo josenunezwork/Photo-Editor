@@ -6,14 +6,9 @@ import {
   AUTOMATION_CONTINUATION_ROUTER_TOOL_NAME,
   AUTOMATION_CONTINUATION_SCHEMA_TOOL_NAME,
 } from './toolCatalog';
-import {
-  AUTOMATION_AGENT_CAPABILITIES,
-  AUTOMATION_LLM_TOOL_MANIFEST,
-  AUTOMATION_PHOTO_ACTIONS,
-  automationApiSafeToolName,
-  automationCanonicalToolName,
-  type AutomationRecipe,
-} from './recipes';
+import { AUTOMATION_AGENT_CAPABILITIES } from './agentCapabilities';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiSafeToolName, automationCanonicalToolName } from './llmToolManifest';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from './recipeTypes';
 import { validateAutomationCommandText, type AutomationValidationReport } from './validation';
 
 export interface AutomationToolCall {

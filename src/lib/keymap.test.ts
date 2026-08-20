@@ -21,37 +21,10 @@ import {
   type HubKeymapEvent,
 } from './keymap';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
+// Not restated here: a hand-copied ToolId list is exactly the kind of second registry
+// IMP53 removed, and it would go stale the next time a tool is added.
+import { TOOL_IDS, toolDefinition } from '@/model/toolRegistry';
 
-// The full ToolId union, per src/state/editorStore.ts. TOOL_SHORTCUTS is typed as
-// Record<ToolId, string>, so every one of these must have an entry.
-const TOOL_IDS = [
-  'move',
-  'transform',
-  'marquee',
-  'lasso',
-  'magneticLasso',
-  'wand',
-  'crop',
-  'brush',
-  'pencil',
-  'eraser',
-  'bucket',
-  'gradient',
-  'clone',
-  'heal',
-  'dodgeBurn',
-  'sponge',
-  'blurSharpen',
-  'smudge',
-  'liquify',
-  'text',
-  'pen',
-  'directSelect',
-  'shape',
-  'picker',
-  'zoom',
-  'hand',
-] as const;
 
 describe('SHORTCUTS', () => {
   it('exposes the documented command bindings', () => {
@@ -148,6 +121,42 @@ describe('TOOL_SHORTCUTS', () => {
       expect(toolForKey(key, shift, 'move')).toBe(tool);
     }
     // Free Transform is command-modifier-owned and is verified above via Cmd+T.
+  });
+
+  it('reaches every bare-key tool the registry declares', () => {
+    // The assertion whose absence let Direct Selection ship an `A` row in the help dialog with no
+    // dispatch branch behind it, for the whole life of the tool. Driven off the registry, so a
+    // tool added with a key shortcut is covered the moment it is declared.
+    // Read through `toolDefinition`, whose return type is the widened `ToolDefinition`: the
+    // `as const satisfies` array narrows each entry to its own literal type, so optional fields
+    // like `shift` are absent from the entries that do not set them.
+    const keyBound = TOOL_IDS.filter((id) => toolDefinition(id).shortcut?.kind === 'key');
+
+    expect(keyBound.length).toBeGreaterThan(20);
+
+    for (const id of keyBound) {
+      const shortcut = toolDefinition(id).shortcut;
+
+      if (shortcut?.kind !== 'key') {
+        continue;
+      }
+
+      // `activeTool` is deliberately a tool that cycles nothing, so the marquee re-press path
+      // cannot mask a missing binding.
+      expect(toolForKey(shortcut.key, shortcut.shift ?? false, 'hand'), id).toBe(id);
+    }
+  });
+
+  it('reaches Direct Selection on A, the binding the help dialog has always published', () => {
+    expect(TOOL_SHORTCUTS.directSelect).toBe('A');
+    expect(toolForKey('a', false, 'hand')).toBe('directSelect');
+  });
+
+  it('leaves Shift+S unbound, as the hand-written dispatch did', () => {
+    // `key === 's' && !shiftKey` was the one branch that examined the modifier on a key with no
+    // Shift sibling. `exactShift` carries that across; without it Shift+S would start selecting Clone.
+    expect(toolDefinition('clone').shortcut).toMatchObject({ exactShift: true, key: 's' });
+    expect(toolForKey('s', true, 'hand')).toBeNull();
   });
 });
 

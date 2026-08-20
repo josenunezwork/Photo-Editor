@@ -1,10 +1,10 @@
 import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
-import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
+import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './agentCommandSchema';
 import { automationCommandDescriptor } from './commandManifest';
 import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from '../project/aiTreatmentPlan';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
-import type { AutomationRecipeVariables, AutomationVariantJob } from './recipes';
+import type { AutomationRecipeVariables, AutomationVariantJob } from './recipeTypes';
 import type {
   AutomationEditorCommandListRequest,
   AutomationEditorCommandRequest,

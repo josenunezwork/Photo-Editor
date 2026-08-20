@@ -14,6 +14,7 @@ import {
   statusBarToolMeta,
   statusBarZoomMeta,
 } from './statusBar';
+import { TOOL_LABELS } from '@/model/toolRegistry';
 
 const pickerOptions: Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'> = {
   pickerSampleMerged: true,
@@ -40,6 +41,14 @@ describe('statusBarToolMeta', () => {
       label: 'Color Picker (I)',
       tooltip: 'Color Picker tool - shortcut I',
     });
+  });
+
+  // The status bar deliberately reads the shorter 'Bucket' where menus and the command palette say
+  // 'Bucket Fill'. Before IMP53 that divergence was an undeclared drift between two TOOL_LABELS
+  // copies that nothing asserted; it is a registry field now, and this is what keeps it one.
+  it('uses the registry status label where it is shorter than the canonical name', () => {
+    expect(statusBarToolMeta('bucket').label).toBe('Bucket (Shift+G)');
+    expect(TOOL_LABELS.bucket).toBe('Bucket Fill');
   });
 });
 

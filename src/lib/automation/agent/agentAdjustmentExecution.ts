@@ -13,7 +13,7 @@ import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from './agentDocu
 import { AutomationExecutionGate } from '../recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
-import type { AutomationMintedStepParams } from '../recipe/recipes';
+import type { AutomationMintedStepParams } from '../recipe/recipeTypes';
 
 export const AGENT_ADJUSTMENT_EXECUTION_CODES = [
   'committed',

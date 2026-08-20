@@ -15,7 +15,7 @@ import { buildAiTreatmentPlanFingerprint, createAiTreatmentPlanArtifact } from '
 import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import type { AiTreatmentPlanArtifactV2 } from './aiTreatmentPlan';
-import type { AutomationRecipe, AutomationRecipeStep } from '../recipe/recipes';
+import type { AutomationRecipe, AutomationRecipeStep } from '../recipe/recipeTypes';
 
 const exportStep: AutomationRecipeStep = { type: 'export', export: { fileSuffix: 'ai-treatment', format: 'png' } };
 

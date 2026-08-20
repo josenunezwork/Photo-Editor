@@ -1,4 +1,5 @@
-import { parseStoredAutomationRecipeJson, type AutomationRecipe, type AutomationRecipeStep } from '../../recipe/recipes';
+import { type AutomationRecipe, type AutomationRecipeStep } from '../../recipe/recipeTypes';
+import { parseStoredAutomationRecipeJson } from '../../recipe/recipeValidation';
 import { inspectPortableStringSafety } from '../../core/planningGoalSafety';
 import {
   assertLookPresetSnapshotCoverage,

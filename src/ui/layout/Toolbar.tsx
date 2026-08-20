@@ -32,6 +32,7 @@ import {
 
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
 import type { ToolId } from '@/model/EditorValueTypes';
+import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
 import { toolTooltipMeta } from '@/lib/toolHints';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/toolbarNav';
@@ -46,11 +47,16 @@ import {
 } from '@/lib/toolbarColors';
 import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 
-interface ToolDefinition {
+interface ToolbarEntry {
   id: ToolId;
   icon: LucideIcon;
 }
 
+/**
+ * The one per-tool record that stays out of `@/model/toolRegistry`: icons are React components, and
+ * the model layer must not import lucide — every layer imports the registry, so an icon map there
+ * would drag lucide into cold chunks. Exhaustive by type; the registry owns every other tool fact.
+ */
 const toolIcons: Record<ToolId, LucideIcon> = {
   move: Move,
   transform: Frame,
@@ -80,58 +86,13 @@ const toolIcons: Record<ToolId, LucideIcon> = {
   hand: Hand,
 };
 
-const toolOrder: ToolId[] = [
-  'move',
-  'transform',
-  'marquee',
-  'lasso',
-  'magneticLasso',
-  'wand',
-  'crop',
-  'brush',
-  'pencil',
-  'eraser',
-  'bucket',
-  'gradient',
-  'clone',
-  'heal',
-  'dodgeBurn',
-  'sponge',
-  'blurSharpen',
-  'smudge',
-  'liquify',
-  'text',
-  'pen',
-  'directSelect',
-  'shape',
-  'picker',
-  'zoom',
-  'hand',
-];
+const toolbarEntry = (id: ToolId): ToolbarEntry => ({ id, icon: toolIcons[id] });
 
-const tools: ToolDefinition[] = toolOrder.map((id) => ({
-  id,
-  icon: toolIcons[id],
-}));
-
-const essentialsToolIds: ToolId[] = [
-  'move',
-  'transform',
-  'marquee',
-  'crop',
-  'brush',
-  'eraser',
-  'bucket',
-  'gradient',
-  'text',
-  'picker',
-  'zoom',
-  'hand',
-];
-
-const moreToolIds: ToolId[] = ['lasso', 'magneticLasso', 'wand', 'pencil', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify', 'pen', 'directSelect', 'shape'];
-const essentialsTools = essentialsToolIds.map((id) => ({ id, icon: toolIcons[id] }));
-const moreTools = moreToolIds.map((id) => ({ id, icon: toolIcons[id] }));
+// Order and the Essentials/More split come from the registry, so a new tool appears here by
+// declaring `toolbarGroup` there rather than by editing three parallel lists.
+const tools: ToolbarEntry[] = TOOL_IDS.map(toolbarEntry);
+const essentialsTools: ToolbarEntry[] = ESSENTIAL_TOOL_IDS.map(toolbarEntry);
+const moreTools: ToolbarEntry[] = MORE_TOOL_IDS.map(toolbarEntry);
 
 export function Toolbar() {
   const activeTool = useEditorStore((state) => state.activeTool);

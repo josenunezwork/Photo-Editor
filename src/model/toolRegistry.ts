@@ -1,0 +1,431 @@
+/**
+ * The single source of truth for every per-tool *fact* in the editor.
+ *
+ * Before IMP53 these facts lived in eleven places — two `TOOL_LABELS` records that had already
+ * drifted apart (`bucket` was 'Bucket Fill' in one and 'Bucket' in the other), a shortcut table
+ * whose `directSelect: 'A'` entry no dispatch branch honoured, three overlapping `Set<ToolId>`
+ * literals, a toolbar order plus two placement arrays, and a hand-copied id list in a test. Adding
+ * one tool meant editing all of them and hoping.
+ *
+ * Behaviour (pointer handling, cursor branches, Tool Options controls) deliberately stays with the
+ * interaction layer: that is real per-tool code, not duplication. What lives here is everything the
+ * app was previously restating — identity, copy, shortcut, toolbar placement, and behavioural
+ * family membership.
+ *
+ * This module is pure data. It must not import React, lucide, or anything from `@/lib`, `@/state`,
+ * or `@/ui`: every one of those layers imports *this*, and `Toolbar.tsx` owns the id→icon map
+ * precisely because icons are React components the model layer cannot hold.
+ */
+
+/**
+ * Behavioural memberships that consumers previously each re-declared. They overlap but are **not**
+ * interchangeable — `brush-cursor` is `paint-dab` plus Liquify, and `basic-paint` is the three
+ * plain pixel brushes without the effect brushes — so collapsing any pair would change behaviour.
+ */
+export type ToolFamily =
+  /** Applies GIMP dab coverage; drives the paint status chip. */
+  | 'paint-dab'
+  /** Draws the on-canvas brush ring. `paint-dab` plus Liquify, which has its own size. */
+  | 'brush-cursor'
+  /** The three plain pixel brushes, for hint copy that talks about painting pixels. */
+  | 'basic-paint'
+  /** Brushes that modulate existing pixels rather than laying down colour. */
+  | 'effect-brush'
+  /** Drag-to-define selection tools, for hint copy about selection modes. */
+  | 'selection'
+  /** Tools whose gesture is an on-canvas manipulation with a commit/cancel bar. */
+  | 'direct-manipulation';
+
+export type ToolShortcut =
+  | {
+      kind: 'key';
+      /** Lowercase bare key. */
+      key: string;
+      /** Whether Shift must be held. */
+      shift?: boolean;
+      /**
+       * When set, the key matches *only* at this exact shift state. Without it a shift-less binding
+       * also fires with Shift held, which is what `toolForKey`'s `if (key === 'v') return 'move'`
+       * has always done. Clone is the sole tool written `key === 's' && !shiftKey`, so Shift+S must
+       * stay unbound.
+       */
+      exactShift?: boolean;
+      /** Re-pressing the key while this tool is already active cycles a tool option instead. */
+      cyclesOption?: 'marqueeShape';
+    }
+  | {
+      kind: 'chord';
+      /** Raw chord; `keymap.displayShortcut` formats it per platform. */
+      chord: string;
+    };
+
+export interface ToolDefinition {
+  readonly id: string;
+  /** Canonical display name: menus, command palette, tooltips, status bar, shortcut help. */
+  readonly label: string;
+  /**
+   * Status-bar readout when the canonical label is too long for it. Only Bucket Fill differs today
+   * — that difference used to be an undeclared drift between two label records rather than a
+   * decision, and it is a decision now.
+   */
+  readonly statusLabel?: string;
+  /** Compact paint status-chip label, when the canonical one is too long for the chip. */
+  readonly paintChipLabel?: string;
+  /** Shortcut-help row copy, which uses sentence case where the canonical label uses title case. */
+  readonly shortcutHelpLabel?: string;
+  readonly shortcut: ToolShortcut | null;
+  readonly toolbarGroup: 'essentials' | 'more';
+  readonly families: readonly ToolFamily[];
+}
+
+/** Declared in toolbar order; the toolbar, the shortcut-help Tools section, and `TOOL_IDS` all follow it. */
+export const TOOL_DEFINITIONS = [
+  {
+    id: 'move',
+    label: 'Move',
+    shortcut: { kind: 'key', key: 'v' },
+    toolbarGroup: 'essentials',
+    families: [],
+  },
+  {
+    id: 'transform',
+    label: 'Free Transform',
+    shortcutHelpLabel: 'Free transform',
+    shortcut: { kind: 'chord', chord: 'Cmd+T' },
+    toolbarGroup: 'essentials',
+    families: ['direct-manipulation'],
+  },
+  {
+    id: 'marquee',
+    label: 'Marquee',
+    // Re-pressing M with Marquee active swaps rectangle/ellipse rather than re-selecting the tool.
+    shortcut: { kind: 'key', key: 'm', cyclesOption: 'marqueeShape' },
+    toolbarGroup: 'essentials',
+    families: ['selection'],
+  },
+  {
+    id: 'lasso',
+    label: 'Lasso',
+    shortcut: { kind: 'key', key: 'l' },
+    toolbarGroup: 'more',
+    families: ['selection'],
+  },
+  {
+    id: 'magneticLasso',
+    label: 'Magnetic Lasso',
+    shortcutHelpLabel: 'Magnetic lasso',
+    shortcut: { kind: 'key', key: 'w', shift: true },
+    toolbarGroup: 'more',
+    families: [],
+  },
+  {
+    id: 'wand',
+    label: 'Magic Wand',
+    shortcutHelpLabel: 'Magic wand',
+    shortcut: { kind: 'key', key: 'w' },
+    toolbarGroup: 'more',
+    families: ['selection'],
+  },
+  {
+    id: 'crop',
+    label: 'Crop',
+    shortcut: { kind: 'key', key: 'c' },
+    toolbarGroup: 'essentials',
+    families: ['direct-manipulation'],
+  },
+  {
+    id: 'brush',
+    label: 'Brush',
+    shortcut: { kind: 'key', key: 'b' },
+    toolbarGroup: 'essentials',
+    families: ['paint-dab', 'brush-cursor', 'basic-paint'],
+  },
+  {
+    id: 'pencil',
+    label: 'Pencil',
+    shortcut: { kind: 'key', key: 'n' },
+    toolbarGroup: 'more',
+    families: ['paint-dab', 'brush-cursor', 'basic-paint'],
+  },
+  {
+    id: 'eraser',
+    label: 'Eraser',
+    shortcut: { kind: 'key', key: 'e' },
+    toolbarGroup: 'essentials',
+    families: ['paint-dab', 'brush-cursor', 'basic-paint'],
+  },
+  {
+    id: 'bucket',
+    label: 'Bucket Fill',
+    statusLabel: 'Bucket',
+    shortcutHelpLabel: 'Bucket fill',
+    shortcut: { kind: 'key', key: 'g', shift: true },
+    toolbarGroup: 'essentials',
+    families: [],
+  },
+  {
+    id: 'gradient',
+    label: 'Gradient',
+    shortcut: { kind: 'key', key: 'g' },
+    toolbarGroup: 'essentials',
+    families: [],
+  },
+  {
+    id: 'clone',
+    label: 'Clone',
+    shortcutHelpLabel: 'Clone stamp',
+    // Written `key === 's' && !shiftKey` since M4: Shift+S is deliberately unbound.
+    shortcut: { kind: 'key', key: 's', exactShift: true },
+    toolbarGroup: 'more',
+    families: ['paint-dab', 'brush-cursor'],
+  },
+  {
+    id: 'heal',
+    label: 'Healing Brush',
+    paintChipLabel: 'Heal',
+    shortcutHelpLabel: 'Healing brush',
+    shortcut: { kind: 'key', key: 'j' },
+    toolbarGroup: 'more',
+    families: ['paint-dab', 'brush-cursor'],
+  },
+  {
+    id: 'dodgeBurn',
+    label: 'Dodge / Burn',
+    shortcut: { kind: 'key', key: 'o' },
+    toolbarGroup: 'more',
+    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+  },
+  {
+    id: 'sponge',
+    label: 'Sponge',
+    shortcut: { kind: 'key', key: 'o', shift: true },
+    toolbarGroup: 'more',
+    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+  },
+  {
+    id: 'blurSharpen',
+    label: 'Blur / Sharpen',
+    shortcut: { kind: 'key', key: 'u', shift: true },
+    toolbarGroup: 'more',
+    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+  },
+  {
+    id: 'smudge',
+    label: 'Smudge',
+    shortcut: { kind: 'key', key: 'u' },
+    toolbarGroup: 'more',
+    families: ['paint-dab', 'brush-cursor', 'effect-brush'],
+  },
+  {
+    id: 'liquify',
+    label: 'Liquify',
+    shortcut: { kind: 'key', key: 'l', shift: true },
+    toolbarGroup: 'more',
+    // Draws a brush ring but does not lay down dabs: its own size, no hardness falloff.
+    families: ['brush-cursor'],
+  },
+  {
+    id: 'text',
+    label: 'Text',
+    shortcut: { kind: 'key', key: 't' },
+    toolbarGroup: 'essentials',
+    families: [],
+  },
+  {
+    id: 'pen',
+    label: 'Pen',
+    // Cmd/Ctrl+Shift+P (Project Hub) is claimed by the command branch, so the bare and Shift
+    // chords stay free for the vector pair.
+    shortcut: { kind: 'key', key: 'p' },
+    toolbarGroup: 'more',
+    families: [],
+  },
+  {
+    id: 'directSelect',
+    label: 'Direct Selection',
+    shortcutHelpLabel: 'Direct Selection (edit path anchors)',
+    // Bare A is unclaimed — the `key === 'a'` branch in the keymap sits behind Cmd/Ctrl (Select All).
+    shortcut: { kind: 'key', key: 'a' },
+    toolbarGroup: 'more',
+    families: [],
+  },
+  {
+    id: 'shape',
+    label: 'Shape',
+    shortcut: { kind: 'key', key: 'p', shift: true },
+    toolbarGroup: 'more',
+    families: [],
+  },
+  {
+    id: 'picker',
+    label: 'Color Picker',
+    shortcutHelpLabel: 'Color picker',
+    shortcut: { kind: 'key', key: 'i' },
+    toolbarGroup: 'essentials',
+    families: [],
+  },
+  {
+    id: 'zoom',
+    label: 'Zoom',
+    shortcut: { kind: 'key', key: 'z' },
+    toolbarGroup: 'essentials',
+    families: [],
+  },
+  {
+    id: 'hand',
+    label: 'Hand',
+    shortcut: { kind: 'key', key: 'h' },
+    toolbarGroup: 'essentials',
+    families: [],
+  },
+] as const satisfies readonly ToolDefinition[];
+
+export type ToolId = (typeof TOOL_DEFINITIONS)[number]['id'];
+
+/**
+ * `TOOL_DEFINITIONS` is `as const` so `ToolId` can be derived from it, which makes its element type
+ * a union of 26 narrow literal shapes where an omitted optional field does not exist at all. Every
+ * read of an optional field goes through this widened view instead.
+ */
+type RegisteredTool = ToolDefinition & { readonly id: ToolId };
+const DEFINITIONS: readonly RegisteredTool[] = TOOL_DEFINITIONS;
+
+/*
+ * Every derived table is built in one pass over the definitions. Boot pays for this module the
+ * moment the global keymap loads, so it materialises the tables once rather than running a helper
+ * and an intermediate array per table.
+ */
+const ids: ToolId[] = [];
+const byId = new Map<ToolId, ToolDefinition>();
+const labels = {} as Record<ToolId, string>;
+const essentials: ToolId[] = [];
+const more: ToolId[] = [];
+const families = new Map<ToolFamily, Set<ToolId>>();
+
+for (const tool of DEFINITIONS) {
+  ids.push(tool.id);
+  byId.set(tool.id, tool);
+  labels[tool.id] = tool.label;
+  (tool.toolbarGroup === 'essentials' ? essentials : more).push(tool.id);
+
+  for (const family of tool.families) {
+    const members = families.get(family) ?? new Set<ToolId>();
+
+    members.add(tool.id);
+    families.set(family, members);
+  }
+}
+
+/** Every tool id, in toolbar order. */
+export const TOOL_IDS: readonly ToolId[] = ids;
+
+/** Canonical display names: menus, command palette, tooltips, shortcut help. */
+export const TOOL_LABELS: Record<ToolId, string> = labels;
+
+export const ESSENTIAL_TOOL_IDS: readonly ToolId[] = essentials;
+export const MORE_TOOL_IDS: readonly ToolId[] = more;
+
+export function toolDefinition(id: ToolId): ToolDefinition {
+  const tool = byId.get(id);
+
+  if (!tool) {
+    throw new Error(`Unknown tool id: ${id}`);
+  }
+
+  return tool;
+}
+
+/*
+ * The three labels below have one consumer each, so they are accessors rather than materialised
+ * tables: this module is boot-critical (the global keymap needs it at startup) and a 26-entry record
+ * costs boot bytes for every surface that never reads it.
+ */
+
+/** Status-bar readout: the canonical label unless the tool declares a shorter form for the bar. */
+export function toolStatusLabel(id: ToolId): string {
+  const tool = toolDefinition(id);
+
+  return tool.statusLabel ?? tool.label;
+}
+
+/** Shortcut-help row copy: the canonical label unless the help dialog uses different case. */
+export function toolShortcutHelpLabel(id: ToolId): string {
+  const tool = toolDefinition(id);
+
+  return tool.shortcutHelpLabel ?? tool.label;
+}
+
+/**
+ * Compact paint status-chip label, or null for a tool that paints no dabs. Membership comes from the
+ * family, not from a field: all but Healing Brush use their canonical label unchanged, so only a
+ * tool whose name does not fit the chip declares `paintChipLabel`.
+ */
+export function toolPaintChipLabel(id: ToolId): string | null {
+  if (!toolHasFamily(id, 'paint-dab')) {
+    return null;
+  }
+
+  const tool = toolDefinition(id);
+
+  return tool.paintChipLabel ?? tool.label;
+}
+
+/** The tools in a behavioural family, in toolbar order. */
+export function toolsInFamily(family: ToolFamily): readonly ToolId[] {
+  const members = families.get(family);
+
+  return members ? ids.filter((id) => members.has(id)) : [];
+}
+
+export function toolHasFamily(id: ToolId, family: ToolFamily): boolean {
+  return families.get(family)?.has(id) ?? false;
+}
+
+/**
+ * The display string the shortcut help and tooltips show. Chords come back raw for
+ * `keymap.displayShortcut` to format per platform; bare keys are already platform-neutral.
+ */
+export function toolShortcutDisplay(id: ToolId): { kind: 'key'; display: string } | { kind: 'chord'; chord: string } | null {
+  const { shortcut } = toolDefinition(id);
+
+  if (!shortcut) {
+    return null;
+  }
+
+  if (shortcut.kind === 'chord') {
+    return { kind: 'chord', chord: shortcut.chord };
+  }
+
+  return { kind: 'key', display: (shortcut.shift ? 'Shift+' : '') + shortcut.key.toUpperCase() };
+}
+
+/**
+ * Bare-key tool dispatch. Returns the tool a key selects, or null when the key selects none.
+ *
+ * A key with both a plain and a Shift binding matches exactly. A key with only a plain binding also
+ * fires with Shift held — long-standing behaviour, since `if (key === 'v') return 'move'` never
+ * examined the modifier — unless the tool declares `exactShift`.
+ *
+ * The stateful case (re-pressing M to cycle the marquee shape) is not decided here; callers read
+ * `toolDefinition(id).shortcut.cyclesOption` and act on it, keeping this function pure.
+ */
+export function toolIdForKey(key: string, shiftKey: boolean): ToolId | null {
+  const lower = key.toLowerCase();
+  let looseMatch: ToolId | null = null;
+
+  for (const tool of DEFINITIONS) {
+    if (tool.shortcut?.kind !== 'key' || tool.shortcut.key !== lower) {
+      continue;
+    }
+
+    if ((tool.shortcut.shift ?? false) === shiftKey) {
+      return tool.id;
+    }
+
+    if (shiftKey && !tool.shortcut.shift && !tool.shortcut.exactShift) {
+      looseMatch = tool.id;
+    }
+  }
+
+  return looseMatch;
+}

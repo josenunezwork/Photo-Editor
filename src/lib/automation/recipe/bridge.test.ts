@@ -15,7 +15,7 @@ import {
   automationSurfaceMismatch,
 } from './bridge';
 import { AUTOMATION_COMMAND_MANIFEST } from './commandManifest';
-import { validateAutomationRecipe } from './recipes';
+import { validateAutomationRecipe } from './recipeValidation';
 
 /** Health input whose transport surfaces match the manifest exactly. */
 function healthyInput(overrides: Partial<Parameters<typeof automationBridgeHealth>[0]> = {}) {

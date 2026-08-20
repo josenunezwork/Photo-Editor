@@ -7,7 +7,7 @@
  * ordinary recipe pull recorder presentation or storage code into the graph.
  */
 import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
-import type { AutomationRecipe } from './recipes';
+import type { AutomationRecipe } from './recipeTypes';
 
 export type HistoryRecipeDigestInputV1 = Pick<
   AutomationRecipe,

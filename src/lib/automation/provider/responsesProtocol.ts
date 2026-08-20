@@ -1,11 +1,9 @@
 import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from '../recipe/bridge';
-import {
-  automationRecipeStepLabel,
-  automationCanonicalToolName,
-  parseAutomationRecipeJson,
-} from '../recipe/recipes';
+import { automationCanonicalToolName } from '../recipe/llmToolManifest';
+import { automationRecipeStepLabel } from '../recipe/recipeStats';
+import { parseAutomationRecipeJson } from '../recipe/recipeValidation';
 import {
   automationFullToolDefinitions,
   automationToolDefinitionsForRound,

@@ -5,7 +5,7 @@ import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
 import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from './agentLayerStack';
 import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '../recipe/recipes';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '../recipe/recipeTypes';
 import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './agentAuthorityProfile';
 import {
   AGENT_RESIZE_CANVAS_CHECKED_LOCAL_STATUS_V1,

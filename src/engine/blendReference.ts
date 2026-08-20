@@ -13,10 +13,18 @@
  * (`src/engine/shaders/blend.parity.test.ts`) drive *the same* reference the unit tests assert
  * against, so one CPU implementation is the single expectation for both.
  *
- * Scope is deliberately partial. `blendF` implements the six modes with a proven CPU reference
- * today (Multiply / Screen / Darken / Lighten / Luma darken / Luma lighten) plus the structural
- * and Color-erase modes below; every other `f` throws rather than silently returning a wrong
- * number. Growing that set is a per-mode job with its own proof, not a sweep — see §B6.
+ * Scope is deliberately partial, and the admission test is explicit: an `f` belongs here when it
+ * is a closed form with no `safe_div` and no discontinuity a sample could land on. That covers
+ * Normal, the min/max pair, the whole-pixel Luma pair, and the arithmetic family (Multiply,
+ * Screen, Overlay, Difference, Exclusion, Addition, Subtract, Hard light, Soft light, Grain
+ * extract, Grain merge, Linear burn, Linear light, Pin light), plus the structural and
+ * Color-erase modes below.
+ *
+ * Everything else throws rather than silently returning a wrong number: Divide / Dodge / Burn /
+ * Vivid light are built on `safe_div`, whose behaviour near zero needs its own tolerance story;
+ * Hard mix is a step function with a real cliff; the HSV/HSL/LCh component family needs a hue
+ * crossover budget; and Dissolve's coverage comes from a per-fragment hash. Growing that set is a
+ * per-mode job with its own proof, not a sweep — see §B6.
  *
  * Conventions (GIMP_ALGORITHMS.md §0): channels are 0..1, alpha is **straight** (not
  * premultiplied), `base` is the backdrop, `layer` the upper pixel, `comp` the blend output, and
@@ -79,6 +87,37 @@ export function lumY(rgb: Rgb): number {
   return 0.2225 * rgb[0] + 0.7169 * rgb[1] + 0.0606 * rgb[2];
 }
 
+/** Mirrors `channel_overlay(float, float)` in `blendModeGLSL`. */
+export function channelOverlay(base: number, layer: number): number {
+  return base < 0.5 ? 2 * base * layer : 1 - 2 * (1 - layer) * (1 - base);
+}
+
+/** Mirrors `channel_hard_light(float, float)` — note the in-`f` clamps, which are part of the formula. */
+export function channelHardLight(base: number, layer: number): number {
+  return layer > 0.5
+    ? Math.min(1 - (1 - base) * (1 - (layer - 0.5) * 2), 1)
+    : Math.min(base * (layer * 2), 1);
+}
+
+/** Mirrors `channel_linear_light(float, float)`. */
+export function channelLinearLight(base: number, layer: number): number {
+  return layer <= 0.5 ? base + 2 * layer - 1 : base + 2 * (layer - 0.5);
+}
+
+/** Mirrors `channel_pin_light(float, float)`. */
+export function channelPinLight(base: number, layer: number): number {
+  return layer > 0.5 ? Math.max(base, 2 * (layer - 0.5)) : Math.min(base, 2 * layer);
+}
+
+/** Mirrors the `fIndex == 15` branch — GIMP's soft light, a blend of the multiply and screen results. */
+export function channelSoftLight(base: number, layer: number): number {
+  return (1 - base) * (base * layer) + base * (1 - (1 - base) * (1 - layer));
+}
+
+function perChannel(base: Rgb, layer: Rgb, f: (base: number, layer: number) => number): Rgb {
+  return [f(base[0], layer[0]), f(base[1], layer[1]), f(base[2], layer[2])];
+}
+
 /**
  * Per-channel / whole-pixel blend function `f`, mirroring `apply_f()` for the modes with a CPU
  * reference. Inputs are already in the mode's blend space (§1.4): callers convert first.
@@ -107,6 +146,37 @@ export function blendF(fIndex: number, base: Rgb, layer: Rgb): Rgb {
         Math.max(base[1], layer[1]),
         Math.max(base[2], layer[2]),
       ];
+    // The arithmetic family (§1.1): closed forms, no `safe_div`, and continuous across every
+    // branch point — Overlay, Hard light, Linear light and Pin light all agree with themselves
+    // where their two pieces meet, so no sample can land on a cliff.
+    case BLEND_F.OVERLAY:
+      return perChannel(base, layer, channelOverlay);
+    case BLEND_F.DIFFERENCE:
+      return [Math.abs(base[0] - layer[0]), Math.abs(base[1] - layer[1]), Math.abs(base[2] - layer[2])];
+    case BLEND_F.EXCLUSION:
+      return [
+        0.5 - 2 * (base[0] - 0.5) * (layer[0] - 0.5),
+        0.5 - 2 * (base[1] - 0.5) * (layer[1] - 0.5),
+        0.5 - 2 * (base[2] - 0.5) * (layer[2] - 0.5),
+      ];
+    case BLEND_F.ADDITION:
+      return [base[0] + layer[0], base[1] + layer[1], base[2] + layer[2]];
+    case BLEND_F.SUBTRACT:
+      return [base[0] - layer[0], base[1] - layer[1], base[2] - layer[2]];
+    case BLEND_F.HARD_LIGHT:
+      return perChannel(base, layer, channelHardLight);
+    case BLEND_F.SOFT_LIGHT:
+      return perChannel(base, layer, channelSoftLight);
+    case BLEND_F.GRAIN_EXTRACT:
+      return [base[0] - layer[0] + 0.5, base[1] - layer[1] + 0.5, base[2] - layer[2] + 0.5];
+    case BLEND_F.GRAIN_MERGE:
+      return [base[0] + layer[0] - 0.5, base[1] + layer[1] - 0.5, base[2] + layer[2] - 0.5];
+    case BLEND_F.LINEAR_BURN:
+      return [base[0] + layer[0] - 1, base[1] + layer[1] - 1, base[2] + layer[2] - 1];
+    case BLEND_F.LINEAR_LIGHT:
+      return perChannel(base, layer, channelLinearLight);
+    case BLEND_F.PIN_LIGHT:
+      return perChannel(base, layer, channelPinLight);
     // Whole-pixel luma selection (§1.2): compare the luma of the two *triples* and emit the
     // darker / lighter pixel intact — not a per-channel min/max.
     case BLEND_F.LUMA_DARKEN:

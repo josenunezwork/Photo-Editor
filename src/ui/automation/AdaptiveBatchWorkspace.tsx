@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
-import { automationRecipeStats, type AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import { automationRecipeStats } from '@/lib/automation/recipe/recipeStats';
+import { type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import {
   createAdaptiveOpacityEnvelope,
   inspectAdaptiveCanary,

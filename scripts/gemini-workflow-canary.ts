@@ -47,7 +47,7 @@ import {
 import { localAiTreatmentCompilerInstructions, localAiTreatmentPlanningInstruction } from './local-ai-companion-plugin';
 import { createProjectIntentPlannerHarnessOptions } from './local-planning-harness-contract';
 import { parseAiTreatmentPlanningDto } from '../src/lib/automation/project/aiTreatmentPlanningContract';
-import { parseAutomationRecipeJson } from '../src/lib/automation/recipe/recipes';
+import { parseAutomationRecipeJson } from '../src/lib/automation/recipe/recipeValidation';
 import {
   aiTreatmentPlanningToolDefinitionsForRound,
   projectIntentPlanningToolDefinitionsForRound,

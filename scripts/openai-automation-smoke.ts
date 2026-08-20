@@ -10,7 +10,7 @@ import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } 
 import { openAiNodeResponder } from '../src/lib/automation/provider/openaiNodeTransport';
 import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/provider/providerDefaults';
 import { assertProviderModelMatch } from '../src/lib/automation/provider/providerModelSelection';
-import type { AutomationPhotoActionId } from '../src/lib/automation/recipe/recipes';
+import type { AutomationPhotoActionId } from '../src/lib/automation/recipe/recipeTypes';
 import { createProviderImageDecoder } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
 

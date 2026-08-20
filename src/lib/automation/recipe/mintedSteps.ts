@@ -28,12 +28,8 @@ import { agentEffectParamsForNodeV1, parseAgentManageEffectV1 } from '../agent/a
 import { executeExactAgentDocumentCommand } from '../agent/agentExactStoreCommand';
 import type { AutomationDocumentMutationAuthority, CanvasActionOutcome } from '../agent/canvasPort';
 import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from './executionGate';
-import {
-  AUTOMATION_MINTED_RECIPE_TAG,
-  isAutomationMintedRecipeStep,
-  type AutomationMintedRecipeStep,
-  type AutomationRecipe,
-} from './recipes';
+import { type AutomationMintedRecipeStep, type AutomationRecipe } from './recipeTypes';
+import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedRecipeStep } from './recipeValidation';
 import { createExactHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
 
 export interface ExecuteMintedRecipeStepOptions {

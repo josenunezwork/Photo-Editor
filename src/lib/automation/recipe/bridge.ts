@@ -6,7 +6,7 @@ import {
   type AutomationBrowserApiMethod,
   type AutomationEventCommand,
 } from './commandManifest';
-import type { AutomationRecipe } from './recipes';
+import type { AutomationRecipe } from './recipeTypes';
 
 export const AUTOMATION_BROWSER_GLOBAL = 'window.gimpshopAutomation';
 export const AUTOMATION_COMMAND_EVENT = 'gimpshop:automation-command';

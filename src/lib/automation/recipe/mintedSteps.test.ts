@@ -8,10 +8,8 @@ import {
   assertMintedStepReplayAuthority,
   executeMintedRecipeStep,
 } from './mintedSteps';
-import {
-  AUTOMATION_MINTED_RECIPE_TAG,
-  type AutomationMintedRecipeStep,
-} from './recipes';
+import { type AutomationMintedRecipeStep } from './recipeTypes';
+import { AUTOMATION_MINTED_RECIPE_TAG } from './recipeValidation';
 import { mintHistoryRecipeV1 } from './historyRecipeRecorder';
 import { readHistoryRecipeMintWitnessV1 } from './historyRecipeMintWitness';
 

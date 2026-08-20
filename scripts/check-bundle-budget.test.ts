@@ -378,10 +378,13 @@ describe('evaluateBundleBudget', () => {
     expect(BOOT_GZIP_BUDGET_BYTES).toBeGreaterThan(456 * KB);
     // ADR 0024 integration repriced 1050 -> 1080 against 1065.21 kB. The
     // shipped offline repair then corrected a mislabeled boot dependency and
-    // repriced 1080 -> 1115 against 1102.04 kB. Changing this literal must
-    // stay a deliberate edit with a measurement behind it, which is the whole
-    // point of pinning it here.
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1115 * KB);
+    // repriced 1080 -> 1115 against 1102.04 kB. IMP55 repriced 1115 -> 1118
+    // against 1117.10 kB: +1.02 kB for the exact PNG writer that stopped
+    // `.gimpshop`/`.ora` saves quantizing straight alpha, and +2.06 kB for the
+    // `recipes.ts` decomposition. Changing this literal must stay a deliberate
+    // edit with a measurement behind it, which is the whole point of pinning it
+    // here — and this test doing its job is how the IMP55 reprice got caught.
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1118 * KB);
     expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(300 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.

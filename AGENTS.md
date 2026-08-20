@@ -42,6 +42,11 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
   display. Provide `srgb_to_linear`/`linear_to_srgb` GLSL helpers used everywhere.
 - Alpha is **non-premultiplied** in the layer model; premultiply inside blend math where the
   GIMP formula requires it, then un-premultiply. Follow `GIMP_ALGORITHMS.md`.
+- Do NOT round-trip straight-alpha pixels through a 2D canvas. Its backing store is premultiplied
+  8-bit, so `putImageData` → `convertToBlob` quantizes RGB by alpha and destroys colour outright
+  below about alpha 4. Use `src/lib/export/pngWriter.ts` wherever the exact bytes matter (project
+  archives, unscaled transparent PNG export); the canvas is only acceptable where it is also doing
+  the resampling.
 - Internal working precision: **float (RGBA16F textures)** for layers/intermediates to avoid
   banding; display target is 8-bit. Fall back to RGBA8 only if FLOAT color-renderable is
   unsupported (feature-detect `EXT_color_buffer_float`).
@@ -351,7 +356,8 @@ future agent at once.
   inherently destructive (paint strokes, crop, flatten) — those go through history snapshots.
 - Do NOT commit secrets; there are none needed.
 - Do NOT re-pin a split subsystem into the entry chunk (IMP13 boundaries). The entry chunk must
-  not reach `src/lib/automation/{provider,procedure,project}`, the `recipe/recipes.ts` catalog, or
+  not reach `src/lib/automation/{provider,procedure,project}`, any module of the `recipe/` catalog
+  (thirteen modules since IMP55 split `recipes.ts`; each is fenced by name), or
   `src/ui/panels/**` — the automation library loads with the lazy `AutomationRoot`, the editor
   chrome and panel graph with the lazy `src/ui/layout/EditorChrome.tsx` barrel (idle-prefetched;
   free offline via the SW precache). `scripts/check-bundle-budget.ts` enforces this shape plus

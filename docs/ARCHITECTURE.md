@@ -164,6 +164,31 @@ src/state/editorStore.ts is the central Zustand store. It owns:
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
 
+#### What the undo budget can see
+
+`history.ts` trims the undo stack against a 512 MiB budget by summing each command's optional
+`memoryBytes`. A command that omits it is counted as **free**, so anything retained only by its
+closures is invisible to the budget.
+
+Selection masks used to be exactly that. A `Selection` holds a full-resolution `Float32Array`
+(4 bytes per pixel — 96 MB on a 6000 × 4000 document), and every selection op captures a
+before/after document pair, so a stack of them could hold gigabytes against a budget that believed
+it had spent nothing.
+
+The accounting lives at the store's **two history push points** (`executeCommand` and
+`pushCompletedCommand`), not at the individual call sites, so a new selection op is billed by
+construction rather than by remembering to opt in;
+`src/state/selectionMemoryBilling.contract.test.ts` fails closed if a third push point appears or if
+either stops billing. The rule is *bill the mask a command introduces* — `after.selection` when it
+differs from `before.selection`. Commands chain (`after_i` is `before_{i+1}`), so billing `before`,
+or billing both, would charge the same mask twice on every ordinary paint command. See
+`documentPairSelectionBytes` in `src/model/Selection.ts` for the full argument, including the one
+mask the rule deliberately leaves unbilled.
+
+Note that `MASK_BYTES_PER_PIXEL = 1` in `documentStats.ts` is still right for a *layer* mask, whose
+only full-resolution storage is its R8 GPU texture. The selection is the one mask the CPU owns
+outright, and it is counted from `data.byteLength`.
+
 ### Live document sessions and tabs
 
 `EditorDocumentSession` captures the exact store-owned state for one open tab: `Document`, dirty/saved-name state,
@@ -407,6 +432,35 @@ at their boundary; they do not import UI components to obtain authority.
 implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
 capabilities declared by that port.
+
+### How big automation actually is, and what that costs
+
+Measured 2026-08-19 (IMP55), non-test and test files together:
+
+| directory | files | lines |
+|---|---:|---:|
+| `src/ui/**` | 475 | 163,881 |
+| `src/ui/automation/**` | 228 | 84,900 |
+| `src/ui/canvas/**` | 91 | 31,065 |
+| `src/lib/automation/**` | 556 | 168,223 |
+
+Automation is **51.8% of `src/ui` and 2.7× the canvas directory**. Treat it as its
+own application with its own contract, not as a feature panel — that is what the
+UI-neutrality rule above, the manifest single-source rule, and the ADR-first
+authority rule are all defending.
+
+Two things follow, and both are enforced rather than advisory:
+
+- **It costs no install-time bytes it has not paid for.** Agent Run ships as an
+  on-demand segment under its own fence in `scripts/check-bundle-budget.ts`, and
+  the entry chunk is forbidden by name from reaching `lib/automation/provider/`,
+  `procedure/`, `project/`, and every module of the recipe catalog. Size alone is
+  not a defect; an eager import would be.
+- **It must not dilute the editor's own test floor.** `src/ui/**` was gated as a
+  single aggregate, and more than half of that glob is automation — so automation
+  coverage could rise while canvas and panel coverage fell and the gate stayed
+  green. `vitest.config.ts` now gates `src/ui/automation/**` separately from the
+  rest of `src/ui/**`, each at its own measured floor.
 
 ### Execution and authority flow
 
@@ -662,6 +716,28 @@ There are 54 operations across eight categories (registry.ts is the authoritativ
 
 Each node also carries an optional `opacity` (Fade) that mixes its output with its input in linear light.
 
+### Proving the blend math on a real GPU
+
+`blendModeGLSL` ships 39 `f` branches. `src/engine/blendReference.ts` is the CPU transliteration of
+the ones with a proven reference, and the parity canary drives both implementations from one table:
+
+- **The harness is shipped code, not test code** — `src/engine/shaders/blendParityHarness.ts` and
+  `blendIfParityHarness.ts`. Nothing in the app imports them, so they cost no bundle bytes, but two
+  runners can drive them.
+- **The Node half** (`blend.parity.test.ts`, `blendIf.parity.test.ts`) checks what does not need a
+  GPU: the epsilon sits inside its designed window, the samples are exactly representable in
+  binary16, the shipped GLSL still matches the formula the CPU reference mirrors, and every branch
+  point in the table is continuous so no sample can land on a cliff.
+- **The GPU half** (`tests/e2e/blend.parity.browser.spec.ts`) runs the pixels in real Chromium
+  WebGL2. It must not be skipped: a missing float-renderable context fails the spec rather than
+  passing silently. That is the whole point — the pixel assertions previously lived behind
+  `describe.skipIf(no WebGL)` inside a Node-only suite and had **never executed**.
+
+A mode is admitted to the table when its CPU reference is a closed form with no `safe_div` and no
+discontinuity a sample could land on: 18 modes today. Divide / Dodge / Burn / Vivid light (division
+near zero), Hard mix (a step), the HSV/HSL/LCh component family (hue crossover) and Dissolve (a
+per-fragment hash) each need their own tolerance story and are pinned as excluded.
+
 Adding an operation usually means:
 
 1. Add the AdjustmentOpType union member in src/model/AdjustmentNode.ts.
@@ -676,6 +752,14 @@ File and project IO lives under src/lib/.
 
 - image/open.ts: decode browser images and produce source pixels.
 - export/encode.ts: WebGL readback and PNG/JPEG/WebP encoding.
+- export/pngWriter.ts: an exact 8-bit RGBA PNG writer, used wherever straight alpha has to survive.
+  A 2D canvas backing store is premultiplied 8-bit, so `putImageData` -> `convertToBlob` quantizes
+  RGB by alpha — bounded by roughly `255 / (2a)`, which is one code value at alpha 128 and total
+  colour destruction below alpha 4 (measured in Chromium on the produced PNG's IDAT: `(200, 100, 37, 1)`
+  came back as `(255, 0, 0, 1)`). Both project writers and the unscaled transparent PNG export path
+  use this writer instead; scaled exports still go through the canvas, where the premultiplied step
+  is intrinsic to the resample. `src/lib/project/projectPixelFidelity.test.ts` runs the production
+  encoder with no test seam and compares bytes.
 - export/workspace.ts: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
   locally persisted presets. Canvas scoped capture supports the exact document, feathered-selection bounds, and
   active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
@@ -842,6 +926,46 @@ only (`experienceMode === 'pro'`), adds zero hosted/paywall/entitlement code, an
 lazy-loaded behind a fixed-size placeholder so its IndexedDB-backed library code stays out of the eager main chunk
 without a canary-disturbing layout shift.
 
+### Render hygiene and component size
+
+`CanvasView.tsx`, `MenuBar.tsx`, and `AgentRunWorkspace.tsx` are the three largest UI files and the
+three most-churned. IMP54 measured the cost before reducing it, and the results decide what is worth
+doing here.
+
+**Where re-render cost actually lands.** `withTransientRevision` (`state/editorStore.ts`) replaces
+the whole `Document` object on every pointermove tick of an effect or opacity drag. Any component
+subscribing to whole `state.document` therefore re-renders per frame during a slider drag — this,
+not discrete commands, is the hot path. A discrete command is cheap: rebuilding MenuBar's entire
+menu tree measures ~0.3 ms. Prefer subscribing to the scalars a component actually reads; a selector
+that returns a fresh object or array each call defeats Zustand's `Object.is` check and is worse than
+the whole-object subscription it replaced.
+
+**`React.memo` is not a default.** The first two uses in the repo are `ColorPanel` and
+`ChannelsPanel`, and they qualify for one reason: they are rendered with **zero props**, so memo
+makes their re-render depend only on their own subscriptions. Do not extend it by analogy. `LayerRow`
+receives sixteen inline arrow functions from its call site and `EffectRow` eleven — memo there
+compares a fresh function identity every time and never bails out, so it is pure cost until every
+callback is stabilised first. Note also that a bailed-out child contributes no effects to that
+commit, which changes sibling effect ordering across the commit even though it cannot reorder effects
+within a component.
+
+**Which seams are safe to extract.** Module-scope, zero-closure code is the only category where a
+mistake surfaces as a compile error rather than a silent behaviour change; that is what
+`canvas/overlay/overlayPainters.tsx`, `canvas/exportRegions.ts`, `canvas/snapshotEncode.ts`, and
+`layout/menuBar/paletteDisabledReason.ts` are. Extracting from a component *body* is a different
+risk class: commit `8e03623` did it to CanvasView and shipped a regression where a lifetime-scoped
+Proxy froze `DocumentTabStrip`, because React context propagates by identity. What remains inside
+CanvasView is bound to the WebGL2 lifecycle, four rAF-owning effects whose registration order is
+load-bearing, and the `dirtyRef`/`compositorRef`/`latestRef` triad. Treat further body extraction as
+a program with a known failure mode, not a cleanup.
+
+**Menu changes are pinned twice.** `MenuBar.commandCatalogPin` covers command ids and side-effect
+class — the automation fingerprint — and is blind to what an operator sees.
+`MenuBar.menuTreePin.test.tsx` covers the rest: labels, separators, nesting, shortcut hints, checked
+state, and every `disabled` flag and reason, across four surfaces. A menu refactor should leave the
+second pin byte-identical; regenerating it to make a diff go away discards the only evidence that the
+refactor was behaviour-neutral.
+
 ### Overlay z-layer scale and canvas-corner ownership
 
 Overlays inside the always-mounted `#canvas-workspace` section (and the Radix portals above it) follow a small,
@@ -929,7 +1053,9 @@ the registry, not new commands, so command count, semantic ids, automation expos
 
 Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer handling. Algorithmic helpers live under src/tools/.
 
-Global shortcuts are defined in src/lib/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element.
+Every per-tool fact — id, label, status-bar readout, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, status bar, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
+
+Global shortcuts are defined in src/lib/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
 
 ### Direct manipulation and touch ownership
 
@@ -993,14 +1119,28 @@ All pure cores are deterministic and unit-tested (`*.test.ts` next to them).
 
 When adding a tool:
 
-1. Extend `ToolId`, both typed default-option objects, both tool-label records, and the icon record.
-2. Add toolbar order plus Essentials/More placement, `TOOL_SHORTCUTS`, the real `toolForKey()` dispatch,
-   shortcut-help rows/tests, tool hints/status copy, brush-cursor membership, and Tool Options controls.
-3. Implement pointer down/move/up/cancel behavior and the canvas `cursorClass` branch.
-4. Route destructive pixel writes through bridge methods and history commands; regenerate the editor-command
+1. Add one entry to `TOOL_DEFINITIONS` in `src/model/toolRegistry.ts`: `id`, `label`, optional
+   `statusLabel`/`paintChipLabel`/`shortcutHelpLabel`, `shortcut`, `toolbarGroup`, and behavioral `families`.
+   That entry alone produces the `ToolId` union member, the menu/palette/tooltip label, the status-bar
+   readout, the shortcut and its bare-key dispatch, the shortcut-help row, the toolbar slot and its
+   Essentials/More placement, and every family lookup (brush cursor, paint status chip, hint copy,
+   contextual action bar). No consumer needs a parallel edit.
+2. Add the icon to `toolIcons` in `src/ui/layout/Toolbar.tsx` — the one per-tool record that legitimately
+   stays outside the registry, because icons are React components the model layer must not import.
+3. Add the tool's defaults to `DEFAULT_TOOL_OPTIONS` in `src/state/slices/workspaceSlice.ts` if it has
+   options, plus its `ToolOptionsBar.tsx` controls.
+4. Implement pointer down/move/up/cancel behavior and the canvas `cursorClass` branch.
+5. Route destructive pixel writes through bridge methods and history commands; regenerate the editor-command
    catalog pin when auto-derived `tool:*` commands change.
-5. Respect active layer lock state, masks, selections, active edit target, smoothing, and the tool's declared
+6. Respect active layer lock state, masks, selections, active edit target, smoothing, and the tool's declared
    symmetry policy. Add a real-input browser canary because synthetic dispatch cannot prove canvas gestures.
+
+Step 1 replaces the metadata shotgun this checklist used to describe; steps 2-6 are the irreducible per-tool
+code. `src/model/toolRegistry.contract.test.ts` fails closed if a second per-tool record appears: any
+`Record<ToolId, …>` object literal or `new Set<ToolId>([…])` outside the registry is rejected unless it is on
+the one-entry allowlist (`toolIcons`, with its reason recorded inline), and the failure names the registry
+field to use instead. Metadata cannot drift per consumer again the way the two `TOOL_LABELS` copies did when
+they disagreed on Bucket Fill's name and nothing noticed.
 
 ## Verification Checklist
 

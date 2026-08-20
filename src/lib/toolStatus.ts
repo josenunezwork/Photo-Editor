@@ -1,4 +1,5 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
@@ -130,18 +131,6 @@ export interface TextStyleToggleMeta {
 }
 
 const RAD_TO_DEG = 180 / Math.PI;
-const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge']);
-const PAINT_TOOL_STATUS_LABELS: Partial<Record<ToolId, string>> = {
-  brush: 'Brush',
-  pencil: 'Pencil',
-  eraser: 'Eraser',
-  clone: 'Clone',
-  heal: 'Heal',
-  dodgeBurn: 'Dodge / Burn',
-  sponge: 'Sponge',
-  blurSharpen: 'Blur / Sharpen',
-  smudge: 'Smudge',
-};
 const CRITERION_STATUS_LABELS: Record<SelectCriterion, string> = {
   alpha: 'Alpha',
   blue: 'Blue',
@@ -884,7 +873,7 @@ function blendModeLabel(mode: PaintToolOptions['paintBlendMode']): string {
 }
 
 export function paintToolStatusText(activeTool: ToolId, options: PaintToolOptions): string | null {
-  if (!PAINT_TOOLS.has(activeTool)) {
+  if (!toolHasFamily(activeTool, 'paint-dab')) {
     return null;
   }
 
@@ -914,7 +903,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
 }
 
 export function paintToolStatusLabel(activeTool: ToolId): string | null {
-  return PAINT_TOOL_STATUS_LABELS[activeTool] ?? null;
+  return toolPaintChipLabel(activeTool);
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { AutomationRecipeStep } from './recipes';
+import type { AutomationRecipeStep } from './recipeTypes';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 

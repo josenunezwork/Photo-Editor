@@ -144,6 +144,7 @@ import {
   featherSelection,
   growSelection,
   invertSelection as invertSelectionMask,
+  documentPairSelectionBytes,
   rasterizePolygon,
   rasterizeRectangle,
   shrinkSelection,
@@ -514,87 +515,26 @@ function persistPanelLayout(
   persistPanelDockLayoutPrefs({ activeEssentialPanel, collapsedPanels, showPanels });
 }
 
-const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
-  moveAutoSelect: 'layer',
-  selectionMode: 'replace',
-  marqueeShape: 'rectangle',
-  marqueeAspectRatio: 'free',
-  marqueeStyle: 'normal',
-  marqueeFixedWidth: 200,
-  marqueeFixedHeight: 200,
-  lassoMode: 'freehand',
-  magneticContrast: 50,
-  magneticSampleMerged: true,
-  featherRadius: 0,
-  wandThreshold: 15,
-  wandCriterion: 'composite',
-  wandContiguous: true,
-  wandDiagonal: false,
-  wandSampleMerged: false,
-  wandAntialias: true,
-  wandFeather: 0,
-  wandPreview: true,
-  brushSize: 48,
-  brushHardness: 80,
-  brushOpacity: 100,
-  brushFlow: 35,
-  brushSpacing: 10,
-  brushSmoothing: 0,
-  brushTipId: null,
-  brushTipAngle: 0,
-  brushTipFollowDirection: false,
-  eraserTipId: null,
-  eraserTipAngle: 0,
-  eraserTipFollowDirection: false,
-  symmetryMode: 'off',
-  symmetrySegments: 6,
-  symmetryMirror: false,
-  cloneAligned: false,
-  cloneSampleMerged: false,
-  dodgeBurnMode: 'dodge',
-  dodgeBurnRange: 'midtones',
-  dodgeBurnExposure: 50,
-  spongeMode: 'saturate',
-  spongeRate: 50,
-  blurSharpenMode: 'blur',
-  blurSharpenRate: 50,
-  smudgeRate: 50,
-  liquifyMode: 'push',
-  liquifySize: 120,
-  liquifyStrength: 50,
-  paintBlendMode: 'normal',
-  bucketThreshold: 15,
-  bucketCriterion: 'composite',
-  bucketContiguous: true,
-  bucketDiagonal: false,
-  bucketSampleMerged: false,
-  bucketAntialias: true,
-  fillOpacity: 100,
-  gradientShape: 'linear',
-  gradientColorMode: 'fg-bg',
-  gradientBlendSpace: 'perceptual',
-  gradientDither: true,
-  gradientReverse: false,
-  gradientStops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })),
-  pickerTarget: 'foreground',
-  pickerSampleMerged: true,
-  pickerSampleSize: 1,
-  textAlign: 'left',
-  textBold: true,
-  textContent: 'New text',
-  textFontFamily: DEFAULT_TEXT_FONT_FAMILY,
-  textFontSize: 48,
-  textItalic: false,
-  textLetterSpacing: 0,
-  textLineHeight: 1.25,
-  shapeKind: 'rect',
-  shapeSides: 5,
-  shapeCornerRadius: 0,
-  vectorFillEnabled: true,
-  vectorStrokeEnabled: false,
-  vectorStrokeWidth: 4,
-  cropAspectRatio: 'free',
-};
+
+/**
+ * Bills a document-pair command for the selection mask it introduces, so the
+ * history memory budget can see masks that until now were invisible to it (a
+ * selection is a full-resolution `Float32Array` — 96 MB on a 6000 x 4000
+ * document, against a 512 MB budget that counted it as zero).
+ *
+ * The command object is mutated rather than replaced on purpose: by the time
+ * the published document is known, this exact object is already the active
+ * history transaction and the key `publishedCommandsByDocument` will associate
+ * with the published document. Replacing it here would break that identity.
+ * `memoryBytes` is read only by the history estimator, which runs after this.
+ */
+function billRetainedSelectionMask(command: Command, before: Document | null, after: Document | null): void {
+  const bytes = documentPairSelectionBytes(before, after);
+
+  if (bytes > 0) {
+    command.memoryBytes = (command.memoryBytes ?? 0) + bytes;
+  }
+}
 
 function activeLayer(document: Document): Layer | null {
   return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
@@ -2664,6 +2604,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
         publicationAttempt.phase = 'recovering-from-notification';
       }
+      billRetainedSelectionMask(contextualCommand, publicationAttempt.sourceDocument, publicationAttempt.publishedDocument);
       const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
       const planRef: { value: HistoryPushPlan | null } = { value: null };
       try {
@@ -2728,6 +2669,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
     if (completedDocumentWitness) completedDocumentCommandWitnesses.set(contextual.command, completedDocumentWitness);
     const completedResourceWitness = completedResourceCommandWitnesses.get(command);
     if (completedResourceWitness) completedResourceCommandWitnesses.set(contextual.command, completedResourceWitness);
+    // `bumpRevision` below only replaces the wrapper object, so the selection
+    // identity the estimator compares is already decided here — and computing
+    // it outside the updater keeps that updater free of side effects.
+    billRetainedSelectionMask(contextual.command, get().document, completedDocument ?? get().document);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
     const planRef: { value: HistoryPushPlan | null } = { value: null };

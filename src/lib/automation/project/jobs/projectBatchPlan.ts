@@ -1,9 +1,6 @@
-import {
-  bindAutomationRecipeParameters,
-  validateAutomationRecipe,
-  type AutomationRecipe,
-  type AutomationRecipeVariables,
-} from '../../recipe/recipes';
+import { type AutomationRecipe, type AutomationRecipeVariables } from '../../recipe/recipeTypes';
+import { validateAutomationRecipe } from '../../recipe/recipeValidation';
+import { bindAutomationRecipeParameters } from '../../recipe/recipeVariables';
 import type { LibraryProject } from '@/lib/library/types';
 import { getPreset, type OpPreset } from '@/engine/ops/presets';
 import {

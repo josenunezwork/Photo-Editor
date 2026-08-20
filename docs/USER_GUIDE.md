@@ -1829,6 +1829,7 @@ Tools:
 - Shift+L: Liquify.
 - T: Text.
 - P: Pen.
+- A: Direct Selection, to edit path anchors.
 - Shift+P: Shape.
 - I: Color picker.
 - Z: Zoom.

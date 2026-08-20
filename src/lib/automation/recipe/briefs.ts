@@ -1,6 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import type { AutomationJobSheet, AutomationJobSheetJob } from './jobSheets';
-import type { AutomationRecipeVariables } from './recipes';
+import type { AutomationRecipeVariables } from './recipeTypes';
 
 export type AutomationCreativeBriefDeliverable = 'client-proof' | 'social' | 'thumbnail' | 'watermark';
 

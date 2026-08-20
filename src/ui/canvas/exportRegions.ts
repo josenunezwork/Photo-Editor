@@ -1,0 +1,264 @@
+/**
+ * Export/readback pixel-region math lifted out of CanvasView.
+ *
+ * These functions already took the Compositor, the document, and the export
+ * scope as arguments — they never read component state or the editor store — so
+ * module scope is their natural home. Keeping them here means the readback
+ * geometry can be reasoned about (and reused by the 8-bit and 16-bit paths)
+ * without opening the component.
+ */
+
+import type { Compositor, ReadbackPixels, ReadbackPixels16 } from '@/engine/Compositor';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { documentToSourcePoint, layerDocumentBounds } from '@/lib/layerTransform';
+import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
+import { getLayerAndDescendantIds, type Document as EditorDocument } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
+import type { RectShape, Selection } from '@/model/Selection';
+import type { ExportScope } from './CanvasActionsContext';
+import { intersectRects, selectionValue } from './pixelOps/coverage';
+
+export function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelBuffer, documentSelection: Selection | null): ExportPixelBuffer | null {
+  if (documentSelection?.bounds === null) {
+    return null;
+  }
+
+  const displayedBounds = layerDocumentBounds(layer);
+  const layerDocBounds = {
+    x: Math.floor(displayedBounds.x),
+    y: Math.floor(displayedBounds.y),
+    w: Math.max(1, Math.ceil(displayedBounds.x + displayedBounds.w) - Math.floor(displayedBounds.x)),
+    h: Math.max(1, Math.ceil(displayedBounds.y + displayedBounds.h) - Math.floor(displayedBounds.y)),
+  };
+  const region = documentSelection?.bounds
+    ? intersectRects(layerDocBounds, documentSelection.bounds)
+    : layerDocBounds;
+
+  if (!region || region.w < 1 || region.h < 1) {
+    return null;
+  }
+
+  const data = new Uint8Array(region.w * region.h * 4);
+
+  for (let y = 0; y < region.h; y += 1) {
+    for (let x = 0; x < region.w; x += 1) {
+      const docX = region.x + x;
+      const docY = region.y + y;
+      const localPoint = documentToSourcePoint(layer, { x: docX + 0.5, y: docY + 0.5 });
+      const localX = Math.floor(localPoint.x);
+      const localY = Math.floor(localPoint.y);
+      const coverage = selectionValue(documentSelection, docX, docY);
+
+      if (coverage <= 0 || localX < 0 || localY < 0 || localX >= source.width || localY >= source.height) {
+        continue;
+      }
+
+      const sourceOffset = (localY * source.width + localX) * 4;
+      const targetOffset = (y * region.w + x) * 4;
+      data[targetOffset] = source.data[sourceOffset] ?? 0;
+      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
+      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
+      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
+    }
+  }
+
+  return { width: region.w, height: region.h, data };
+}
+
+export function scopedExportPixels(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
+  if (scope === 'document') {
+    return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
+  }
+
+  if (scope === 'selection') {
+    const selection = document.selection;
+
+    if (!selection?.bounds) {
+      throw new Error('Make a selection before exporting the selection.');
+    }
+
+    const composite = readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb(target));
+    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
+    const data = new Uint8Array(bounds.w * bounds.h * 4);
+
+    for (let y = 0; y < bounds.h; y += 1) {
+      for (let x = 0; x < bounds.w; x += 1) {
+        const documentX = bounds.x + x;
+        const documentY = bounds.y + y;
+        const sourceOffset = (documentY * composite.width + documentX) * 4;
+        const targetOffset = (y * bounds.w + x) * 4;
+        const coverage = selectionValue(selection, documentX, documentY);
+        data[targetOffset] = composite.data[sourceOffset] ?? 0;
+        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
+        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
+        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
+      }
+    }
+
+    return { width: bounds.w, height: bounds.h, data };
+  }
+
+  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
+  const pixels = readPixelOnlyDocumentOutput('export', isolated, (target) => compositor.readCompositePixelsSrgb(target));
+  const alphaBounds = opaquePixelBounds(pixels);
+  const geometryBounds = layerBoundsForExport(document, includedIds);
+  return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+}
+
+/**
+ * Build the single-layer (or single-group) document used by active-layer
+ * export: the target is unclipped and reparented to the root so it composites
+ * alone, and the selection is dropped. Shared by the 8-bit and deep (16-bit)
+ * scoped-export paths.
+ */
+function isolatedActiveLayerDocument(document: EditorDocument): { isolated: EditorDocument; includedIds: ReadonlySet<string> } {
+  const active = document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+
+  if (!active) {
+    throw new Error('Select a layer before exporting the active layer.');
+  }
+
+  if (active.type === 'adjustment') {
+    throw new Error('Adjustment layers need a backdrop and cannot be exported as standalone pixels.');
+  }
+
+  const includedIds = active.type === 'group'
+    ? getLayerAndDescendantIds(document, active.id)
+    : new Set([active.id]);
+  const layers = document.layers
+    .filter((layer) => includedIds.has(layer.id))
+    .map((layer) => layer.id === active.id
+      ? { ...layer, clipToBelow: false, parentId: null }
+      : layer);
+  const isolated: EditorDocument = {
+    ...document,
+    activeLayerId: active.id,
+    layers,
+    revision: document.revision + 1_000_013,
+    selection: null,
+  };
+  return { isolated, includedIds };
+}
+
+/**
+ * Deep-color sibling of {@link scopedExportPixels} (ADR 0017): identical scope
+ * semantics over the 16-bit sRGB readback. Selection coverage multiplies into
+ * the u16 alpha; active-layer isolation reuses the same isolated document.
+ */
+export function scopedExportPixels16(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels16 {
+  if (scope === 'document') {
+    return readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
+  }
+
+  if (scope === 'selection') {
+    const selection = document.selection;
+
+    if (!selection?.bounds) {
+      throw new Error('Make a selection before exporting the selection.');
+    }
+
+    const composite = readPixelOnlyDocumentOutput('export', document, (target) => compositor.readCompositePixelsSrgb16(target));
+    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
+    const data = new Uint16Array(bounds.w * bounds.h * 4);
+
+    for (let y = 0; y < bounds.h; y += 1) {
+      for (let x = 0; x < bounds.w; x += 1) {
+        const documentX = bounds.x + x;
+        const documentY = bounds.y + y;
+        const sourceOffset = (documentY * composite.width + documentX) * 4;
+        const targetOffset = (y * bounds.w + x) * 4;
+        const coverage = selectionValue(selection, documentX, documentY);
+        data[targetOffset] = composite.data[sourceOffset] ?? 0;
+        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
+        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
+        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
+      }
+    }
+
+    return { width: bounds.w, height: bounds.h, data };
+  }
+
+  const { isolated, includedIds } = isolatedActiveLayerDocument(document);
+  const pixels = readPixelOnlyDocumentOutput('export', isolated, (target) => compositor.readCompositePixelsSrgb16(target));
+  const alphaBounds = opaquePixelBounds(pixels);
+  const geometryBounds = layerBoundsForExport(document, includedIds);
+  return cropReadbackPixels16(pixels, alphaBounds ?? geometryBounds);
+}
+
+function clippedIntegerBounds(rect: RectShape, width: number, height: number): { x: number; y: number; w: number; h: number } {
+  const x = Math.max(0, Math.min(width - 1, Math.floor(rect.x)));
+  const y = Math.max(0, Math.min(height - 1, Math.floor(rect.y)));
+  const right = Math.max(x + 1, Math.min(width, Math.ceil(rect.x + rect.w)));
+  const bottom = Math.max(y + 1, Math.min(height, Math.ceil(rect.y + rect.h)));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+function opaquePixelBounds(pixels: { width: number; height: number; data: Uint8Array | Uint16Array }): RectShape | null {
+  let minX = pixels.width;
+  let minY = pixels.height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < pixels.height; y += 1) {
+    for (let x = 0; x < pixels.width; x += 1) {
+      if ((pixels.data[(y * pixels.width + x) * 4 + 3] ?? 0) === 0) {
+        continue;
+      }
+
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+
+  return maxX >= minX && maxY >= minY
+    ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
+    : null;
+}
+
+function layerBoundsForExport(document: EditorDocument, includedIds: ReadonlySet<string>): RectShape {
+  const bounds = document.layers
+    .filter((layer) => includedIds.has(layer.id) && layer.type === 'raster')
+    .map(layerDocumentBounds);
+
+  if (bounds.length === 0) {
+    return { x: 0, y: 0, w: 1, h: 1 };
+  }
+
+  const left = Math.min(...bounds.map((rect) => rect.x));
+  const top = Math.min(...bounds.map((rect) => rect.y));
+  const right = Math.max(...bounds.map((rect) => rect.x + rect.w));
+  const bottom = Math.max(...bounds.map((rect) => rect.y + rect.h));
+  return {
+    x: Math.max(0, Math.floor(left)),
+    y: Math.max(0, Math.floor(top)),
+    w: Math.max(1, Math.min(document.width, Math.ceil(right)) - Math.max(0, Math.floor(left))),
+    h: Math.max(1, Math.min(document.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top))),
+  };
+}
+
+function cropReadbackPixels(pixels: ReadbackPixels, rect: RectShape): ReadbackPixels {
+  const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
+  const data = new Uint8Array(bounds.w * bounds.h * 4);
+
+  for (let y = 0; y < bounds.h; y += 1) {
+    const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
+    data.set(pixels.data.subarray(start, start + bounds.w * 4), y * bounds.w * 4);
+  }
+
+  return { width: bounds.w, height: bounds.h, data };
+}
+
+/** Deep-color sibling of {@link cropReadbackPixels} over u16 samples. */
+function cropReadbackPixels16(pixels: ReadbackPixels16, rect: RectShape): ReadbackPixels16 {
+  const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
+  const data = new Uint16Array(bounds.w * bounds.h * 4);
+
+  for (let y = 0; y < bounds.h; y += 1) {
+    const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
+    data.set(pixels.data.subarray(start, start + bounds.w * 4), y * bounds.w * 4);
+  }
+
+  return { width: bounds.w, height: bounds.h, data };
+}

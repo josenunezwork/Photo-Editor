@@ -13,7 +13,8 @@ import {
 } from './commandManifest';
 import { AUTOMATION_BROWSER_API_METHODS, AUTOMATION_EVENT_COMMANDS } from './bridge';
 import { parseAutomationCommand, type AutomationPanelCommand } from './commands';
-import { AUTOMATION_AGENT_CAPABILITIES, AUTOMATION_LLM_TOOL_MANIFEST } from './recipes';
+import { AUTOMATION_AGENT_CAPABILITIES } from './agentCapabilities';
+import { AUTOMATION_LLM_TOOL_MANIFEST } from './llmToolManifest';
 
 const entries: readonly AutomationCommandDescriptorShape[] = AUTOMATION_COMMAND_MANIFEST;
 

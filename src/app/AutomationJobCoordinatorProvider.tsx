@@ -27,7 +27,7 @@ import {
   type AiTreatmentCanaryResult,
   type RunAiTreatmentCanaryRequest,
 } from '@/lib/automation/project/aiTreatmentCanary';
-import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import {
   createDetachedProjectMissionScopeV1,

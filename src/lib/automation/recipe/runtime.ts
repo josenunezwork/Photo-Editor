@@ -7,22 +7,13 @@ import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';
 
-import {
-  bindAutomationRecipeParameters,
-  automationRecipeStepLabel,
-  AUTOMATION_PHOTO_ACTIONS,
-  type AutomationRecipe,
-  type AutomationRecipeStep,
-  type AutomationRecipeVariables,
-  type AutomationVariantJob,
-  type AutomationTextLayerStep,
-  type AutomationPhotoActionId,
-  type AutomationPhotoActionMethod,
-} from './recipes';
+import { automationRecipeStepLabel } from './recipeStats';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId, type AutomationPhotoActionMethod, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariables, type AutomationTextLayerStep, type AutomationVariantJob } from './recipeTypes';
+import { bindAutomationRecipeParameters } from './recipeVariables';
 import { automationExecutionGate } from './executionGate';
 import { assertMintedStepReplayAuthority, executeMintedRecipeStep } from './mintedSteps';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
-import { isAutomationMintedRecipeStep } from './recipes';
+import { isAutomationMintedRecipeStep } from './recipeValidation';
 import {
   isSourceFileContentWitness,
   sourceFileContentWitnessMatches,

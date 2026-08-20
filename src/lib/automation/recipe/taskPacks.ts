@@ -1,15 +1,7 @@
 import { isRecord } from '@/lib/guards';
-import {
-  AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
-  bindAutomationRecipeParameters,
-} from './recipes';
-import type {
-  AutomationDesignerLoopTaskPack,
-  AutomationRecipeParameter,
-  AutomationRecipeVariables,
-  AutomationTaskPackCommand,
-  AutomationTaskPackDocument,
-} from './recipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
+import { bindAutomationRecipeParameters } from './recipeVariables';
+import type { AutomationDesignerLoopTaskPack, AutomationRecipeParameter, AutomationRecipeVariables, AutomationTaskPackCommand, AutomationTaskPackDocument } from './recipeTypes';
 
 export type AutomationTaskPackOutputFormat = 'command' | 'json' | 'markdown';
 

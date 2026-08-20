@@ -3,21 +3,12 @@ import {
   automationCreativeBriefExample,
   automationCreativeBriefIndex,
 } from '../recipe/briefs';
-import {
-  AUTOMATION_AGENT_CAPABILITIES,
-  AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_SCHEMA,
-  AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_VARIANTS_SCHEMA,
-  AUTOMATION_CREATE_BLANK_DOCUMENT_SCHEMA,
-  AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
-  AUTOMATION_LLM_TOOL_MANIFEST,
-  AUTOMATION_RECIPE_SCHEMA,
-  AUTOMATION_VARIANT_QUEUE_SCHEMA,
-  AUTOMATION_VARIABLES_SCHEMA,
-  BUILT_IN_AUTOMATION_RECIPES,
-  automationAgentPlaybookMarkdown,
-  automationApiToolDefinitions,
-  automationLlmPrompt,
-} from '../recipe/recipes';
+import { AUTOMATION_AGENT_CAPABILITIES } from '../recipe/agentCapabilities';
+import { automationAgentPlaybookMarkdown } from '../recipe/agentPlaybook';
+import { BUILT_IN_AUTOMATION_RECIPES } from '../recipe/builtInRecipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from '../recipe/designerLoopTaskPacks';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiToolDefinitions, automationLlmPrompt } from '../recipe/llmToolManifest';
+import { AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_SCHEMA, AUTOMATION_CREATE_AND_RUN_RECIPE_JSON_VARIANTS_SCHEMA, AUTOMATION_CREATE_BLANK_DOCUMENT_SCHEMA, AUTOMATION_RECIPE_SCHEMA, AUTOMATION_VARIABLES_SCHEMA, AUTOMATION_VARIANT_QUEUE_SCHEMA } from '../recipe/recipeSchemas';
 import { automationJobSheetExample, automationJobSheetIndex } from '../recipe/jobSheets';
 import { automationTaskPackAgentHandoff, automationTaskPackIndex } from '../recipe/taskPacks';
 import {

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { historyRecipeDigestV1 as legacyHistoryRecipeDigestV1 } from './historyRecipeRecorder';
-import type { AutomationRecipe } from './recipes';
+import type { AutomationRecipe } from './recipeTypes';
 
 const recipe: Pick<AutomationRecipe, 'description' | 'id' | 'loop' | 'name' | 'parameters' | 'steps' | 'tags'> = {
   id: 'operator-history-minted-recipe',

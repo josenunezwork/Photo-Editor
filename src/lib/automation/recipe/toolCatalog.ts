@@ -1,10 +1,5 @@
-import {
-  automationApiToolDefinitions,
-  automationApiSafeToolName,
-  automationCanonicalToolName,
-  AUTOMATION_PHOTO_ACTIONS,
-  AUTOMATION_LLM_TOOL_MANIFEST,
-} from './recipes';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiSafeToolName, automationApiToolDefinitions, automationCanonicalToolName } from './llmToolManifest';
+import { AUTOMATION_PHOTO_ACTIONS } from './recipeTypes';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS, AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '../project/aiTreatmentPlan';
 import { AI_TREATMENT_PROVIDER_DTO_SCHEMA } from '../project/aiTreatmentPlanningContract';
 import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '../project/projectIntentPlanningSchema';

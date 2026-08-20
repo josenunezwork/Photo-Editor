@@ -8,7 +8,7 @@ import { agentEffectParamsForNodeV1, parseAgentManageEffectV1, type AgentEffectD
 import { type AutomationExecutionGate } from '../recipe/executionGate';
 import { executeExactAgentDocumentCommand, type ExactAgentPublication } from './agentExactStoreCommand';
 import { createExactHistoryRecipeMintWitnessV1 } from '../recipe/historyRecipeMintWitness';
-import type { AutomationMintedStepParams } from '../recipe/recipes';
+import type { AutomationMintedStepParams } from '../recipe/recipeTypes';
 
 export const AGENT_EFFECT_EXECUTION_CODES = ['committed', 'document-missing', 'document-changed', 'revision-changed', 'handle-invalid', 'invalid-effect', 'target-locked', 'target-incompatible', 'selection-active', 'no-op', 'cancelled', 'lock-unavailable', 'commit-failed', 'commit-state-uncertain'] as const;
 export type AgentEffectExecutionCodeV1 = typeof AGENT_EFFECT_EXECUTION_CODES[number];

@@ -7,6 +7,7 @@ import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effectSoloPreview';
 import { openProjectHub } from '@/lib/projectHub';
 import { CULL_SHORTCUT_HINTS } from '@/lib/cullKeys';
+import { TOOL_IDS, toolDefinition, toolIdForKey, toolShortcutDisplay, toolShortcutHelpLabel } from '@/model/toolRegistry';
 
 export type ShortcutPlatform = 'mac' | 'other';
 
@@ -106,34 +107,18 @@ export const SHORTCUTS = {
   projectHub: displayShortcut('Cmd+Shift+P'),
 } as const;
 
-export const TOOL_SHORTCUTS: Record<ToolId, string> = {
-  move: 'V',
-  transform: displayShortcut('Cmd+T'),
-  marquee: 'M',
-  lasso: 'L',
-  magneticLasso: 'Shift+W',
-  directSelect: 'A',
-  wand: 'W',
-  crop: 'C',
-  brush: 'B',
-  pencil: 'N',
-  eraser: 'E',
-  bucket: 'Shift+G',
-  gradient: 'G',
-  clone: 'S',
-  heal: 'J',
-  dodgeBurn: 'O',
-  sponge: 'Shift+O',
-  blurSharpen: 'Shift+U',
-  smudge: 'U',
-  liquify: 'Shift+L',
-  text: 'T',
-  pen: 'P',
-  shape: 'Shift+P',
-  picker: 'I',
-  zoom: 'Z',
-  hand: 'H',
-};
+/**
+ * Display strings for every tool shortcut, derived from the registry rather than restated.
+ * `toolShortcutDisplay` returns bare keys already formatted and chords raw, so only the chord
+ * arm needs this module's platform formatting.
+ */
+export const TOOL_SHORTCUTS: Record<ToolId, string> = Object.fromEntries(
+  TOOL_IDS.map((id) => {
+    const shortcut = toolShortcutDisplay(id);
+
+    return [id, shortcut === null ? '' : shortcut.kind === 'chord' ? displayShortcut(shortcut.chord) : shortcut.display];
+  }),
+) as Record<ToolId, string>;
 
 const PRIMARY_SHORTCUT_KEYS = [
   'commandPalette',
@@ -168,35 +153,11 @@ const PRIMARY_SHORTCUT_VALUES = new Set<string>([
   displayShortcut('Cmd+V'),
 ]);
 
-/** Canonical, user-facing tool names shared by the toolbar and command palette. */
-export const TOOL_LABELS: Record<ToolId, string> = {
-  move: 'Move',
-  transform: 'Free Transform',
-  marquee: 'Marquee',
-  lasso: 'Lasso',
-  magneticLasso: 'Magnetic Lasso',
-  directSelect: 'Direct Selection',
-  wand: 'Magic Wand',
-  crop: 'Crop',
-  brush: 'Brush',
-  pencil: 'Pencil',
-  eraser: 'Eraser',
-  bucket: 'Bucket Fill',
-  gradient: 'Gradient',
-  clone: 'Clone',
-  heal: 'Healing Brush',
-  dodgeBurn: 'Dodge / Burn',
-  sponge: 'Sponge',
-  blurSharpen: 'Blur / Sharpen',
-  smudge: 'Smudge',
-  liquify: 'Liquify',
-  text: 'Text',
-  pen: 'Pen',
-  shape: 'Shape',
-  picker: 'Color Picker',
-  zoom: 'Zoom',
-  hand: 'Hand',
-};
+/**
+ * Canonical, user-facing tool names shared by the toolbar and command palette. The registry owns
+ * them; this re-export exists only so the long-standing `@/lib/keymap` import path keeps working.
+ */
+export { TOOL_LABELS } from '@/model/toolRegistry';
 
 export interface ShortcutHelpRow {
   action: string;
@@ -304,34 +265,9 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   },
   {
     title: 'Tools',
-    rows: [
-      { action: 'Move', shortcut: TOOL_SHORTCUTS.move },
-      { action: 'Free transform', shortcut: TOOL_SHORTCUTS.transform },
-      { action: 'Marquee', shortcut: TOOL_SHORTCUTS.marquee },
-      { action: 'Lasso', shortcut: TOOL_SHORTCUTS.lasso },
-      { action: 'Magnetic lasso', shortcut: TOOL_SHORTCUTS.magneticLasso },
-      { action: 'Magic wand', shortcut: TOOL_SHORTCUTS.wand },
-      { action: 'Crop', shortcut: TOOL_SHORTCUTS.crop },
-      { action: 'Brush', shortcut: TOOL_SHORTCUTS.brush },
-      { action: 'Pencil', shortcut: TOOL_SHORTCUTS.pencil },
-      { action: 'Eraser', shortcut: TOOL_SHORTCUTS.eraser },
-      { action: 'Gradient', shortcut: TOOL_SHORTCUTS.gradient },
-      { action: 'Bucket fill', shortcut: TOOL_SHORTCUTS.bucket },
-      { action: 'Clone stamp', shortcut: TOOL_SHORTCUTS.clone },
-      { action: 'Healing brush', shortcut: TOOL_SHORTCUTS.heal },
-      { action: 'Dodge / Burn', shortcut: TOOL_SHORTCUTS.dodgeBurn },
-      { action: 'Sponge', shortcut: TOOL_SHORTCUTS.sponge },
-      { action: 'Blur / Sharpen', shortcut: TOOL_SHORTCUTS.blurSharpen },
-      { action: 'Smudge', shortcut: TOOL_SHORTCUTS.smudge },
-      { action: 'Liquify', shortcut: TOOL_SHORTCUTS.liquify },
-      { action: 'Text', shortcut: TOOL_SHORTCUTS.text },
-      { action: 'Pen', shortcut: TOOL_SHORTCUTS.pen },
-      { action: 'Direct Selection (edit path anchors)', shortcut: TOOL_SHORTCUTS.directSelect },
-      { action: 'Shape', shortcut: TOOL_SHORTCUTS.shape },
-      { action: 'Color picker', shortcut: TOOL_SHORTCUTS.picker },
-      { action: 'Zoom', shortcut: TOOL_SHORTCUTS.zoom },
-      { action: 'Hand', shortcut: TOOL_SHORTCUTS.hand },
-    ],
+    // Derived in toolbar order, so a tool documents itself the moment it joins the registry — the
+    // hand-written list is what let Direct Selection publish an `A` row no dispatch branch honoured.
+    rows: TOOL_IDS.map((id) => ({ action: toolShortcutHelpLabel(id), shortcut: TOOL_SHORTCUTS[id] })),
   },
   {
     title: 'Brush and Color',
@@ -938,28 +874,25 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
   }, [actions, dialogs]);
 }
 
+/**
+ * The tool a bare key selects. Dispatch itself lives in the registry, which owns every tool's
+ * shortcut; this wrapper only adds the one stateful case the registry deliberately keeps out of a
+ * pure function — re-pressing M cycles the marquee shape rather than reselecting the tool.
+ */
 export function toolForKey(key: string, shiftKey: boolean, activeTool: ToolId): ToolId | null {
-  if (key === 'v') return 'move';
-  if (key === 'm') return activeTool === 'marquee' ? cycleMarqueeShape() : 'marquee';
-  if (key === 'l') return shiftKey ? 'liquify' : 'lasso';
-  if (key === 'w') return shiftKey ? 'magneticLasso' : 'wand';
-  if (key === 'c') return 'crop';
-  if (key === 'b') return 'brush';
-  if (key === 'n') return 'pencil';
-  if (key === 'e') return 'eraser';
-  if (key === 'g') return shiftKey ? 'bucket' : 'gradient';
-  if (key === 's' && !shiftKey) return 'clone';
-  if (key === 'j') return 'heal';
-  if (key === 'o') return shiftKey ? 'sponge' : 'dodgeBurn';
-  if (key === 'u') return shiftKey ? 'blurSharpen' : 'smudge';
-  // Cmd/Ctrl+Shift+P (Project Hub) is claimed by the command branch above, so
-  // the bare and Shift chords are free for the vector pair.
-  if (key === 'p') return shiftKey ? 'shape' : 'pen';
-  if (key === 'i') return 'picker';
-  if (key === 'z') return 'zoom';
-  if (key === 'h') return 'hand';
-  if (key === 't') return 'text';
-  return null;
+  const tool = toolIdForKey(key, shiftKey);
+
+  if (!tool) {
+    return null;
+  }
+
+  const { shortcut } = toolDefinition(tool);
+
+  if (shortcut?.kind === 'key' && shortcut.cyclesOption === 'marqueeShape' && activeTool === tool) {
+    return cycleMarqueeShape();
+  }
+
+  return tool;
 }
 
 function cycleMarqueeShape(): ToolId {

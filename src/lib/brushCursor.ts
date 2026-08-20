@@ -1,10 +1,7 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import { toolHasFamily } from '@/model/toolRegistry';
 
 type BrushCursorOptions = Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'>;
-
-const BRUSH_CURSOR_TOOLS = new Set<ToolId>([
-  'brush', 'pencil', 'eraser', 'clone', 'heal', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'liquify',
-]);
 
 export interface BrushCursorMetrics {
   innerRadius: number | null;
@@ -12,7 +9,7 @@ export interface BrushCursorMetrics {
 }
 
 export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptions, zoom: number): BrushCursorMetrics | null {
-  if (!BRUSH_CURSOR_TOOLS.has(activeTool)) {
+  if (!toolHasFamily(activeTool, 'brush-cursor')) {
     return null;
   }
 

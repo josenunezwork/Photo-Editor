@@ -1,22 +1,11 @@
 import { useEffect, useRef } from 'react';
 
-import {
-  AUTOMATION_LLM_TOOL_MANIFEST,
-  AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
-  BUILT_IN_AUTOMATION_RECIPES,
-  automationDesignerLoopTaskPackCommandJson,
-  automationLlmPrompt,
-  automationRecipeWithUniqueId,
-  loadCustomAutomationRecipes,
-  parseAutomationRecipeJson,
-  persistCustomAutomationRecipes,
-  validateAutomationRecipe,
-  type AutomationRecipe,
-  type AutomationRecipeVariables,
-  type AutomationDesignerLoopTaskPack,
-  type AutomationVariantJob,
-  type AutomationValidationResult,
-} from '@/lib/automation/recipe/recipes';
+import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
+import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackCommandJson } from '@/lib/automation/recipe/designerLoopTaskPacks';
+import { AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
+import { loadCustomAutomationRecipes, persistCustomAutomationRecipes } from '@/lib/automation/recipe/recipeStorage';
+import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables, type AutomationValidationResult, type AutomationVariantJob } from '@/lib/automation/recipe/recipeTypes';
+import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import {
   automationCommandDescriptor,
   type AutomationBridgeHandlerCommand,

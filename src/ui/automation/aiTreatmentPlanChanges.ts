@@ -1,5 +1,5 @@
 import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipeStep } from '@/lib/automation/recipe/recipes';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 
 /** Local comparison only: these handles never approve, queue, or execute a treatment. */
 export type AiTreatmentPlanComparisonChange = 'unchanged' | 'reordered' | 'replaced' | 'added' | 'removed';

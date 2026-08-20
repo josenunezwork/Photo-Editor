@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LibraryProject } from '@/lib/library/types';
 import type { AiTreatmentCanaryResult } from '@/lib/automation/project/aiTreatmentCanary';
-import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import type { AutomationJobSubmission, AutomationJobSubmitResult } from '@/lib/automation/project/jobs/index';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';

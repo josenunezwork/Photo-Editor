@@ -22,7 +22,7 @@ import {
 } from '@/model/SavedSelection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
-import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
 import { validateProjectDimension } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/guides';
@@ -398,8 +398,20 @@ export async function createGimpshopArchive({
   return zipSync(files, { level: 6 });
 }
 
+/**
+ * Project pixels are written with the exact PNG writer, not the canvas encoder.
+ * A 2D canvas stores premultiplied 8-bit, so encoding through one quantizes
+ * straight-alpha RGB by alpha — up to sixteen code values at alpha 8, and total
+ * colour destruction below that. A project file has to hand back the exact
+ * layer the editor had, and soft brush edges, feathered masks and anti-aliased
+ * text all live in that band. See `pngWriter.ts`.
+ */
 async function encodeProjectPixels(pixels: ReadbackPixels): Promise<Uint8Array> {
-  return blobToUint8Array(await encodePixelsToBlob(pixels, { format: 'png' }));
+  // Loaded on demand: the writer is only needed when a project is actually saved, and a
+  // static import here would put it (and fflate's deflate) in the boot chunk for every visitor.
+  const { encodeRgba8Png } = await import('@/lib/export/pngWriter');
+
+  return encodeRgba8Png(pixels);
 }
 
 export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopProject> {
