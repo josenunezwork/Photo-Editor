@@ -118,13 +118,24 @@ describe('overlay painter command contracts', () => {
       context,
       (point) => point,
       [
-        { x: 10, y: 20, hOut: { x: 15, y: 25 } },
+        { x: 10, y: 20, hIn: { x: 5, y: 15 }, hOut: { x: 15, y: 25 } },
         { x: 30, y: 40 },
       ],
       { x: 12, y: 21 },
     );
 
     expect(calls).toEqual([
+      ['setLineDash', []],
+      ['lineWidth', 1],
+      ['strokeStyle', 'rgba(122,168,255,0.8)'],
+      ['beginPath'],
+      ['moveTo', 10, 20],
+      ['lineTo', 5, 15],
+      ['stroke'],
+      ['fillStyle', '#7aa8ff'],
+      ['beginPath'],
+      ['arc', 5, 15, 2.5, 0, Math.PI * 2],
+      ['fill'],
       ['setLineDash', []],
       ['lineWidth', 1],
       ['strokeStyle', 'rgba(122,168,255,0.8)'],
@@ -147,16 +158,35 @@ describe('overlay painter command contracts', () => {
     ]);
   });
 
-  it('does not offer closure for a one-anchor pen draft', () => {
-    const { calls, context } = recordingContext();
+  it('requires both enough anchors and a nearby cursor before offering closure', () => {
+    const single = recordingContext();
 
-    drawPenAnchors(context, (point) => point, [{ x: 10, y: 20 }], { x: 10, y: 20 });
+    drawPenAnchors(single.context, (point) => point, [{ x: 10, y: 20 }], { x: 10, y: 20 });
 
-    expect(calls).toEqual([
+    expect(single.calls).toEqual([
       ['fillStyle', '#1f1f22'],
       ['strokeStyle', '#5a98ff'],
       ['fillRect', 7, 17, 6, 6],
       ['strokeRect', 7, 17, 6, 6],
+    ]);
+
+    const far = recordingContext();
+    drawPenAnchors(
+      far.context,
+      (point) => point,
+      [{ x: 10, y: 20 }, { x: 30, y: 40 }],
+      { x: 100, y: 100 },
+    );
+
+    expect(far.calls).toEqual([
+      ['fillStyle', '#1f1f22'],
+      ['strokeStyle', '#5a98ff'],
+      ['fillRect', 7, 17, 6, 6],
+      ['strokeRect', 7, 17, 6, 6],
+      ['fillStyle', '#1f1f22'],
+      ['strokeStyle', '#5a98ff'],
+      ['fillRect', 27, 37, 6, 6],
+      ['strokeRect', 27, 37, 6, 6],
     ]);
   });
 
@@ -167,10 +197,10 @@ describe('overlay painter command contracts', () => {
         ref: { shapeIndex: 0, subpathIndex: 1, anchorIndex: 2 },
         point: { x: 10, y: 20 },
         hIn: { x: 5, y: 15 },
-        hOut: null,
+        hOut: { x: 15, y: 25 },
       },
       {
-        ref: { shapeIndex: 0, subpathIndex: 1, anchorIndex: 3 },
+        ref: { shapeIndex: 1, subpathIndex: 0, anchorIndex: 2 },
         point: { x: 30, y: 40 },
         hIn: null,
         hOut: null,
@@ -195,6 +225,17 @@ describe('overlay painter command contracts', () => {
       ['fillStyle', '#7aa8ff'],
       ['beginPath'],
       ['arc', 5, 15, 2.5, 0, Math.PI * 2],
+      ['fill'],
+      ['setLineDash', []],
+      ['lineWidth', 1],
+      ['strokeStyle', 'rgba(122,168,255,0.8)'],
+      ['beginPath'],
+      ['moveTo', 10, 20],
+      ['lineTo', 15, 25],
+      ['stroke'],
+      ['fillStyle', '#7aa8ff'],
+      ['beginPath'],
+      ['arc', 15, 25, 2.5, 0, Math.PI * 2],
       ['fill'],
       ['fillStyle', '#3b82f6'],
       ['strokeStyle', '#93bbff'],
@@ -390,7 +431,7 @@ describe('overlay labels and coverage', () => {
       name: 'Eraser target',
       width: 2,
       height: 2,
-      offset: { x: 1, y: 1 },
+      offset: { x: 0.75, y: 0.75 },
     });
     const data = new Float32Array(4 * 4);
     data[1 * 4 + 2] = 0.5;
@@ -402,7 +443,7 @@ describe('overlay labels and coverage', () => {
       kind: 'layer' as const,
       width: 2,
       height: 2,
-      offset: { x: 1, y: 1 },
+      offset: { x: 0.75, y: 0.75 },
     };
 
     expect(eraseCoverageForTarget(target, selection)).toEqual(new Uint8Array([
