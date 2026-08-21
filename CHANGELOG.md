@@ -862,6 +862,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Honest failure states for library actions.** Fire-and-forget library mutations now surface a toast if they
   fail, the cloud-sync badge title carries the real last error, and an ingest run's skip toast names up to two
   skip reasons instead of a bare count.
+- **BYO-key browser provider turns no longer hang indefinitely.** In the agentic artifact, each turn now has one
+  45-second whole-turn deadline; pressing Stop settles immediately, and late provider or local validation work
+  cannot start another request. Expiry uses the existing timeout state, makes no automatic retry, and leaves the
+  run's consent rules unchanged.
 
 ## [0.0.0] — Initial shipped state
 

@@ -390,6 +390,56 @@ describe('agent browser provider turn', () => {
     }
   });
 
+  it('normalizes a non-DOMException caller abort to timeout', async () => {
+    const controller = new AbortController();
+    const result = await runAgentBrowserProviderTurnV1({
+      apiKey: API_KEY,
+      fetcher: ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => { reject(init.signal?.reason as unknown); }, { once: true });
+        controller.abort(new Error('Caller stopped the run.'));
+      })) as typeof fetch,
+      provider: 'openai',
+      request: turnRequest(),
+      signal: controller.signal,
+    });
+    expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+  });
+
+  it('settles immediately when the caller signal is already aborted', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      const settled: AgentBrowserProviderTurnResultV1[] = [];
+      void runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: (() => new Promise<Response>(() => undefined)) as typeof fetch,
+        provider: 'openai',
+        request: turnRequest(),
+        signal: controller.signal,
+      }).then((result) => { settled.push(result); });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled.map((result) => result.ok ? 'ok' : result.code)).toEqual(['timeout']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts and dispatches once when the caller signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetcher = vi.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    const result = await runAgentBrowserProviderTurnV1({
+      apiKey: API_KEY,
+      fetcher,
+      provider: 'openai',
+      request: turnRequest(),
+      signal: controller.signal,
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+  });
+
   it('bounds a stalled provider at its 45-second dispatch deadline', async () => {
     vi.useFakeTimers();
     try {
