@@ -272,10 +272,10 @@ describe('active-layer export scope', () => {
         [51, 52, 53, 9],
       ]),
     };
-    let isolated: EditorDocument | null = null;
+    const isolatedDocuments: EditorDocument[] = [];
     const compositor = compositorPort({
       read8: (target) => {
-        isolated = target;
+        isolatedDocuments.push(target);
         return readback;
       },
     });
@@ -292,7 +292,8 @@ describe('active-layer export scope', () => {
       ]),
     });
 
-    expect(isolated).not.toBeNull();
+    const isolated = isolatedDocuments[0];
+    expect(isolated).toBeDefined();
     if (!isolated) return;
     expect(isolated.layers.map((layer) => layer.id)).toEqual([active.id]);
     expect(isolated.layers[0]).toMatchObject({ id: active.id, clipToBelow: false, parentId: null });
@@ -343,10 +344,10 @@ describe('active-layer export scope', () => {
     });
     const document = { ...base, selection: selectionWith(5, 4, { 0: 1 }) };
     const readback = { width: 5, height: 4, data: transparentGrid16(5, 4) };
-    let isolated: EditorDocument | null = null;
+    const isolatedDocuments: EditorDocument[] = [];
     const compositor = compositorPort({
       read16: (target) => {
-        isolated = target;
+        isolatedDocuments.push(target);
         return readback;
       },
     });
@@ -372,7 +373,8 @@ describe('active-layer export scope', () => {
       ]),
     });
 
-    expect(isolated).not.toBeNull();
+    const isolated = isolatedDocuments[0];
+    expect(isolated).toBeDefined();
     if (!isolated) return;
     expect(isolated.layers.map((layer) => layer.id)).toEqual([
       activeGroup.id,
