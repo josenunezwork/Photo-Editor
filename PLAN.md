@@ -9610,14 +9610,18 @@ Coverage moved **71.53 → 75.43 statements**, 84.44 → 84.47 branches, 82.17 �
 **No bundle budget raised:** entry 297.81/340 · boot 520.82/522 · install-precached 1116.50/1118 ·
 on-demand Agent Run 275.02/300 · non-Agent on-demand 214.28/220; shape guard clean.
 
-**Reported, deliberately not fixed** — found by lane A while writing LayersPanel tests, both real,
-both outside the five and both carrying a test blast radius that makes them a copy decision rather
-than a bug fix:
+**Reported, deliberately not fixed here** — found by lane A while writing LayersPanel tests, both
+real, both outside the five and both carrying a test blast radius that makes them a copy decision
+rather than a bug fix. **Both were resolved in IMP59 below, and the first one only after the rule
+itself was corrected:**
 - `layerMeta.ts` uses **"Create or open a document to …"** in five places while the same file uses
-  **"Open or create a document to …"** in others; AGENTS.md's binding precondition form is
-  "Open or create a document before …". Pinned by `layerMeta.test.ts` and `LayersPanel.test.tsx`.
+  **"Open or create a document to …"** in others. This entry originally called AGENTS.md's binding
+  form "Open or create a document before …" — which turned out to be the wrong rule for this
+  surface, not the wrong copy. IMP59 re-scoped the convention (`before …` for toasts and errors,
+  `to <do X>` for labels, tooltips and empty states) and fixed only the word order.
 - `layerDelete.ts:47` and `layerMerge.ts:46` build quoted layer names with **straight ASCII quotes**;
-  AGENTS.md requires curly quotes for every quoted name. Pinned by `layerDelete.test.ts`.
+  AGENTS.md requires curly quotes for every quoted name. Three sites in `layerDelete.ts`, not the one
+  named here. Fixed in IMP59.
 
 **Not claimed.** No claim that `AgentRunWorkspace.tsx` is now a reasonable size — it is 8,744 lines.
 No claim that the editor's UI coverage is good; 49% is merely no longer 34%, and `ui/canvas`
