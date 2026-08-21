@@ -3,7 +3,7 @@ import { isRecord } from '@/lib/guards';
 // Derived, not hand-copied: see the comment on `photoActionCommandParameters`. The module it comes
 // from holds descriptors only — no filter algorithms — so this does not pull the pixel-op graph in.
 // eslint-disable-next-line no-restricted-imports -- documented layering exception: the imported module is descriptors only (no pixel-op graph), so this lib→ui edge costs no engine weight; see the note above.
-import { photoActionCommandParameters } from '@/ui/canvas/pixelOps/wholeLayerFilterParams';
+import { photoActionCommandParameters } from '@/lib/wholeLayerFilterParams';
 
 export type EditorCommandSideEffect = 'destructive' | 'external' | 'read' | 'reversible-edit' | 'view';
 
