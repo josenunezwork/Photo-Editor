@@ -44,7 +44,7 @@ export function layerDeleteSummary(document: Document | null, layerId: string | 
   const descendantIds = getLayerAndDescendantIds(document, layerId);
   const totalLayerCount = document.layers.filter((candidate) => descendantIds.has(candidate.id)).length;
   const nestedCount = Math.max(0, totalLayerCount - 1);
-  const quotedName = '"' + layer.name + '"';
+  const quotedName = '“' + layer.name + '”';
 
   if (nestedCount > 0) {
     return {
@@ -85,7 +85,7 @@ export function layerMaskDeleteSummary(document: Document | null, layerId: strin
     return null;
   }
 
-  const quotedName = '"' + layer.name + '"';
+  const quotedName = '“' + layer.name + '”';
 
   return {
     body: 'Delete the layer mask on ' + quotedName + '? Mask pixels can be restored with Undo from History.',
@@ -107,7 +107,7 @@ export function layerMaskApplySummary(document: Document | null, layerId: string
     return null;
   }
 
-  const quotedName = '"' + layer.name + '"';
+  const quotedName = '“' + layer.name + '”';
 
   return {
     body: 'Apply the layer mask on ' + quotedName + ' to the layer pixels? This removes the editable mask, but can be undone from History.',

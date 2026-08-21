@@ -19,7 +19,7 @@ describe('layerDeleteSummary', () => {
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [layer] });
 
     expect(layerDeleteSummary(doc, layer.id)).toEqual({
-      body: 'Delete "Retouch Base"? This can be undone from History.',
+      body: 'Delete “Retouch Base”? This can be undone from History.',
       confirmLabel: 'Delete Layer',
       layerId: layer.id,
       layerName: layer.name,
@@ -35,7 +35,7 @@ describe('layerDeleteSummary', () => {
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [group, child, grandchild] });
 
     expect(layerDeleteSummary(doc, group.id)).toEqual({
-      body: 'Delete "Retouch Group" and its 2 nested layers? This can be undone from History.',
+      body: 'Delete “Retouch Group” and its 2 nested layers? This can be undone from History.',
       confirmLabel: 'Delete Layers',
       layerId: group.id,
       layerName: group.name,
@@ -61,7 +61,7 @@ describe('layerMaskDeleteSummary', () => {
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [layer] });
 
     expect(layerMaskDeleteSummary(doc, layer.id)).toEqual({
-      body: 'Delete the layer mask on "Retouch Base"? Mask pixels can be restored with Undo from History.',
+      body: 'Delete the layer mask on “Retouch Base”? Mask pixels can be restored with Undo from History.',
       confirmLabel: 'Delete Mask',
       layerId: layer.id,
       layerName: layer.name,
@@ -88,7 +88,7 @@ describe('layerMaskApplySummary', () => {
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [layer] });
 
     expect(layerMaskApplySummary(doc, layer.id)).toEqual({
-      body: 'Apply the layer mask on "Retouch Base" to the layer pixels? This removes the editable mask, but can be undone from History.',
+      body: 'Apply the layer mask on “Retouch Base” to the layer pixels? This removes the editable mask, but can be undone from History.',
       confirmLabel: 'Apply Mask',
       layerId: layer.id,
       layerName: layer.name,
