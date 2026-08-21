@@ -1,0 +1,492 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+
+import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
+import {
+  createVectorFill,
+  createVectorStroke,
+  type VectorContent,
+  type VectorPath,
+} from '@/model/VectorContent';
+
+import {
+  CANVAS_GUIDE_DRAFT_ID,
+  RulerOverlay,
+  drawMarchingAnts,
+  drawPenAnchors,
+  drawVectorEditAnchors,
+  eraseCoverageForTarget,
+  guideAccessibleLabel,
+  guidesWithDraft,
+  pickerSampleSizeShortLabel,
+  pickerSourceShortLabel,
+  pickerTargetShortLabel,
+  strokeDocumentPolylines,
+  vectorAnchorsInDocumentSpace,
+  vectorPolylinesInDocumentSpace,
+  type SelectionBoundary,
+  type VectorEditAnchor,
+} from './overlayPainters';
+
+type DrawCommand = readonly [name: string, ...values: unknown[]];
+
+function recordingContext(): {
+  calls: DrawCommand[];
+  context: CanvasRenderingContext2D;
+} {
+  const calls: DrawCommand[] = [];
+  const record = (name: string, ...values: unknown[]) => {
+    calls.push([name, ...values]);
+  };
+
+  const context = {
+    arc: (...values: unknown[]) => record('arc', ...values),
+    beginPath: () => record('beginPath'),
+    closePath: () => record('closePath'),
+    drawImage: (...values: unknown[]) => record('drawImage', ...values),
+    fill: () => record('fill'),
+    fillRect: (...values: unknown[]) => record('fillRect', ...values),
+    lineTo: (...values: unknown[]) => record('lineTo', ...values),
+    moveTo: (...values: unknown[]) => record('moveTo', ...values),
+    restore: () => record('restore'),
+    save: () => record('save'),
+    setLineDash: (values: number[]) => record('setLineDash', [...values]),
+    stroke: (...values: unknown[]) => record('stroke', ...values),
+    strokeRect: (...values: unknown[]) => record('strokeRect', ...values),
+    set fillStyle(value: unknown) {
+      record('fillStyle', value);
+    },
+    set imageSmoothingEnabled(value: unknown) {
+      record('imageSmoothingEnabled', value);
+    },
+    set lineDashOffset(value: unknown) {
+      record('lineDashOffset', value);
+    },
+    set lineWidth(value: unknown) {
+      record('lineWidth', value);
+    },
+    set strokeStyle(value: unknown) {
+      record('strokeStyle', value);
+    },
+  } as unknown as CanvasRenderingContext2D;
+
+  return { calls, context };
+}
+
+function contentFromPaths(paths: readonly VectorPath[]): VectorContent {
+  return {
+    shapes: paths.map((path, index) => ({
+      id: 'shape-' + index.toString(),
+      path,
+      fill: createVectorFill(),
+      stroke: createVectorStroke(),
+    })),
+  };
+}
+
+describe('overlay painter command contracts', () => {
+  it('strokes only drawable polylines, preserving transformed point order and closure', () => {
+    const { calls, context } = recordingContext();
+
+    strokeDocumentPolylines(
+      context,
+      (point) => ({ x: point.x * 2, y: point.y + 10 }),
+      [
+        { closed: true, points: [{ x: 99, y: 99 }] },
+        { closed: false, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] },
+        { closed: true, points: [{ x: 5, y: 6 }, { x: 7, y: 8 }, { x: 9, y: 10 }] },
+      ],
+    );
+
+    expect(calls).toEqual([
+      ['beginPath'],
+      ['moveTo', 2, 12],
+      ['lineTo', 6, 14],
+      ['stroke'],
+      ['beginPath'],
+      ['moveTo', 10, 16],
+      ['lineTo', 14, 18],
+      ['lineTo', 18, 20],
+      ['closePath'],
+      ['stroke'],
+    ]);
+  });
+
+  it('draws pen handles before anchors and highlights a valid closing target', () => {
+    const { calls, context } = recordingContext();
+
+    drawPenAnchors(
+      context,
+      (point) => point,
+      [
+        { x: 10, y: 20, hOut: { x: 15, y: 25 } },
+        { x: 30, y: 40 },
+      ],
+      { x: 12, y: 21 },
+    );
+
+    expect(calls).toEqual([
+      ['setLineDash', []],
+      ['lineWidth', 1],
+      ['strokeStyle', 'rgba(122,168,255,0.8)'],
+      ['beginPath'],
+      ['moveTo', 10, 20],
+      ['lineTo', 15, 25],
+      ['stroke'],
+      ['fillStyle', '#7aa8ff'],
+      ['beginPath'],
+      ['arc', 15, 25, 2.5, 0, Math.PI * 2],
+      ['fill'],
+      ['fillStyle', '#3b82f6'],
+      ['strokeStyle', '#5a98ff'],
+      ['fillRect', 7, 17, 6, 6],
+      ['strokeRect', 7, 17, 6, 6],
+      ['fillStyle', '#1f1f22'],
+      ['strokeStyle', '#5a98ff'],
+      ['fillRect', 27, 37, 6, 6],
+      ['strokeRect', 27, 37, 6, 6],
+    ]);
+  });
+
+  it('does not offer closure for a one-anchor pen draft', () => {
+    const { calls, context } = recordingContext();
+
+    drawPenAnchors(context, (point) => point, [{ x: 10, y: 20 }], { x: 10, y: 20 });
+
+    expect(calls).toEqual([
+      ['fillStyle', '#1f1f22'],
+      ['strokeStyle', '#5a98ff'],
+      ['fillRect', 7, 17, 6, 6],
+      ['strokeRect', 7, 17, 6, 6],
+    ]);
+  });
+
+  it('draws committed vector handles and gives only the addressed anchor selected chrome', () => {
+    const { calls, context } = recordingContext();
+    const anchors: VectorEditAnchor[] = [
+      {
+        ref: { shapeIndex: 0, subpathIndex: 1, anchorIndex: 2 },
+        point: { x: 10, y: 20 },
+        hIn: { x: 5, y: 15 },
+        hOut: null,
+      },
+      {
+        ref: { shapeIndex: 0, subpathIndex: 1, anchorIndex: 3 },
+        point: { x: 30, y: 40 },
+        hIn: null,
+        hOut: null,
+      },
+    ];
+
+    drawVectorEditAnchors(
+      context,
+      (point) => point,
+      anchors,
+      { shapeIndex: 0, subpathIndex: 1, anchorIndex: 2 },
+    );
+
+    expect(calls).toEqual([
+      ['setLineDash', []],
+      ['lineWidth', 1],
+      ['strokeStyle', 'rgba(122,168,255,0.8)'],
+      ['beginPath'],
+      ['moveTo', 10, 20],
+      ['lineTo', 5, 15],
+      ['stroke'],
+      ['fillStyle', '#7aa8ff'],
+      ['beginPath'],
+      ['arc', 5, 15, 2.5, 0, Math.PI * 2],
+      ['fill'],
+      ['fillStyle', '#3b82f6'],
+      ['strokeStyle', '#93bbff'],
+      ['fillRect', 7, 17, 6, 6],
+      ['strokeRect', 7, 17, 6, 6],
+      ['fillStyle', '#1f1f22'],
+      ['strokeStyle', '#5a98ff'],
+      ['fillRect', 27, 37, 6, 6],
+      ['strokeRect', 27, 37, 6, 6],
+    ]);
+  });
+});
+
+describe('marching ants', () => {
+  it('draws complementary committed path strokes with phase-shifted dashes', () => {
+    const { calls, context } = recordingContext();
+    const path = { name: 'injected-path' } as unknown as Path2D;
+    const boundary: SelectionBoundary = { kind: 'path', path };
+
+    drawMarchingAnts(context, boundary, 3);
+
+    expect(calls).toEqual([
+      ['save'],
+      ['strokeStyle', 'rgba(0,0,0,0.9)'],
+      ['lineWidth', 1],
+      ['setLineDash', [4, 4]],
+      ['lineDashOffset', -3],
+      ['stroke', path],
+      ['restore'],
+      ['save'],
+      ['strokeStyle', 'rgba(255,255,255,0.95)'],
+      ['lineWidth', 1],
+      ['setLineDash', [4, 4]],
+      ['lineDashOffset', 1],
+      ['stroke', path],
+      ['restore'],
+    ]);
+  });
+
+  it('uses the preview palette and dash rhythm without changing the supplied path', () => {
+    const { calls, context } = recordingContext();
+    const path = { name: 'preview-path' } as unknown as Path2D;
+
+    drawMarchingAnts(context, { kind: 'path', path }, 2, 'preview');
+
+    expect(calls).toEqual([
+      ['save'],
+      ['strokeStyle', 'rgba(14,14,16,0.35)'],
+      ['lineWidth', 1],
+      ['setLineDash', [3, 5]],
+      ['lineDashOffset', -2],
+      ['stroke', path],
+      ['restore'],
+      ['save'],
+      ['strokeStyle', 'rgba(122,168,255,0.68)'],
+      ['lineWidth', 1],
+      ['setLineDash', [3, 5]],
+      ['lineDashOffset', 2],
+      ['stroke', path],
+      ['restore'],
+    ]);
+  });
+
+  it('blits a raster boundary at its full display size with smoothing disabled', () => {
+    const { calls, context } = recordingContext();
+    const canvas = { name: 'injected-raster-canvas' } as unknown as HTMLCanvasElement;
+
+    drawMarchingAnts(context, {
+      kind: 'raster',
+      canvas,
+      drawWidth: 320,
+      drawHeight: 180,
+    }, 99);
+
+    expect(calls).toEqual([
+      ['save'],
+      ['imageSmoothingEnabled', false],
+      ['drawImage', canvas, 0, 0, 320, 180],
+      ['restore'],
+    ]);
+  });
+});
+
+describe('vector overlay geometry', () => {
+  const layer = createRasterLayer({
+    id: 'scaled-vector-layer',
+    name: 'Scaled vector layer',
+    width: 20,
+    height: 30,
+    sourceSize: { w: 10, h: 10 },
+    offset: { x: 5, y: 7 },
+  });
+
+  it('maps every anchor and handle to document space while preserving its address', () => {
+    const content: VectorContent = {
+      shapes: [
+        {
+          id: 'first-shape',
+          path: {
+            subpaths: [
+              {
+                closed: false,
+                anchors: [
+                  { x: 1, y: 2, hIn: { x: 0, y: 2 }, hOut: { x: 2, y: 2 } },
+                  { x: 3, y: 4 },
+                ],
+              },
+              { closed: false, anchors: [{ x: 5, y: 6 }] },
+            ],
+          },
+          fill: createVectorFill(),
+          stroke: createVectorStroke(),
+        },
+        {
+          id: 'second-shape',
+          path: { subpaths: [{ closed: false, anchors: [{ x: 7, y: 8 }] }] },
+          fill: createVectorFill(),
+          stroke: createVectorStroke(),
+        },
+      ],
+    };
+
+    expect(vectorAnchorsInDocumentSpace(layer, content)).toEqual([
+      {
+        ref: { shapeIndex: 0, subpathIndex: 0, anchorIndex: 0 },
+        point: { x: 7, y: 13 },
+        hIn: { x: 5, y: 13 },
+        hOut: { x: 9, y: 13 },
+      },
+      {
+        ref: { shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 },
+        point: { x: 11, y: 19 },
+        hIn: null,
+        hOut: null,
+      },
+      {
+        ref: { shapeIndex: 0, subpathIndex: 1, anchorIndex: 0 },
+        point: { x: 15, y: 25 },
+        hIn: null,
+        hOut: null,
+      },
+      {
+        ref: { shapeIndex: 1, subpathIndex: 0, anchorIndex: 0 },
+        point: { x: 19, y: 31 },
+        hIn: null,
+        hOut: null,
+      },
+    ]);
+  });
+
+  it('flattens straight vector subpaths and maps their open/closed polylines', () => {
+    const content = contentFromPaths([
+      {
+        subpaths: [{
+          closed: false,
+          anchors: [{ x: 1, y: 1 }, { x: 2, y: 3 }],
+        }],
+      },
+      {
+        subpaths: [{
+          closed: true,
+          anchors: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }],
+        }],
+      },
+    ]);
+
+    expect(vectorPolylinesInDocumentSpace(layer, content)).toEqual([
+      {
+        closed: false,
+        points: [{ x: 7, y: 10 }, { x: 9, y: 16 }],
+      },
+      {
+        closed: true,
+        points: [{ x: 5, y: 7 }, { x: 9, y: 7 }, { x: 9, y: 13 }],
+      },
+    ]);
+  });
+});
+
+describe('overlay labels and coverage', () => {
+  it('uses compact picker labels for both targets, sources, and sample sizes', () => {
+    expect(pickerTargetShortLabel('foreground')).toBe('FG');
+    expect(pickerTargetShortLabel('background')).toBe('BG');
+    expect(pickerSourceShortLabel('merged')).toBe('Merged');
+    expect(pickerSourceShortLabel('active-layer')).toBe('Layer');
+    expect(pickerSampleSizeShortLabel(1)).toBe('Point');
+    expect(pickerSampleSizeShortLabel(5)).toBe('5x5');
+  });
+
+  it('maps document selection coverage back onto target source pixels as grayscale RGBA', () => {
+    const layer = createRasterLayer({
+      id: 'eraser-target',
+      name: 'Eraser target',
+      width: 2,
+      height: 2,
+      offset: { x: 1, y: 1 },
+    });
+    const data = new Float32Array(4 * 4);
+    data[1 * 4 + 2] = 0.5;
+    data[2 * 4 + 1] = 1;
+    data[2 * 4 + 2] = 0.25;
+    const selection = createSelectionFromMask(4, 4, data);
+    const target = {
+      layer,
+      kind: 'layer' as const,
+      width: 2,
+      height: 2,
+      offset: { x: 1, y: 1 },
+    };
+
+    expect(eraseCoverageForTarget(target, selection)).toEqual(new Uint8Array([
+      0, 0, 0, 255,
+      128, 128, 128, 255,
+      255, 255, 255, 255,
+      64, 64, 64, 255,
+    ]));
+    expect(eraseCoverageForTarget(target, null)).toEqual(new Uint8Array(16).fill(255));
+  });
+});
+
+describe('guide overlays', () => {
+  const guides = [
+    { id: 'vertical-guide', orientation: 'vertical' as const, position: 12 },
+    { id: 'horizontal-guide', orientation: 'horizontal' as const, position: 24 },
+  ];
+
+  it('moves only the matching guide without mutating the stored guide list', () => {
+    const displayed = guidesWithDraft(guides, {
+      guideId: 'vertical-guide',
+      orientation: 'vertical',
+      pointerId: 7,
+      point: { x: 42, y: 0 },
+      position: 42,
+    });
+
+    expect(displayed).toEqual([
+      { id: 'vertical-guide', orientation: 'vertical', position: 42 },
+      guides[1],
+    ]);
+    expect(displayed[0]).not.toBe(guides[0]);
+    expect(displayed[1]).toBe(guides[1]);
+    expect(guides[0]?.position).toBe(12);
+  });
+
+  it('appends a stable temporary id for a newly dragged guide', () => {
+    const displayed = guidesWithDraft(guides, {
+      guideId: null,
+      orientation: 'horizontal',
+      pointerId: 8,
+      point: { x: 0, y: 36 },
+      position: 36,
+    });
+
+    expect(displayed).toEqual([
+      ...guides,
+      { id: CANVAS_GUIDE_DRAFT_ID, orientation: 'horizontal', position: 36 },
+    ]);
+    expect(guidesWithDraft(guides, null)).toEqual(guides);
+  });
+
+  it('announces rounded position, orientation, and the correct nudge keys', () => {
+    expect(guideAccessibleLabel({ id: 'v', orientation: 'vertical', position: 12.4 })).toBe(
+      'Vertical guide at 12 pixels. Use the Move tool to drag it, Left and Right arrows to nudge, Shift for 10 pixels, or Delete to remove.',
+    );
+    expect(guideAccessibleLabel({ id: 'h', orientation: 'horizontal', position: 12.6 })).toBe(
+      'Horizontal guide at 13 pixels. Use the Move tool to drag it, Up and Down arrows to nudge, Shift for 10 pixels, or Delete to remove.',
+    );
+  });
+});
+
+describe('RulerOverlay', () => {
+  it('renders major/minor tick lengths, labels, and the 24-pixel vertical offset in Node', () => {
+    const html = renderToStaticMarkup(createElement(RulerOverlay, {
+      horizontalTicks: [
+        { value: 10, position: 10, major: true, label: '10' },
+        { value: 15, position: 15, major: false },
+      ],
+      verticalTicks: [
+        { value: 20, position: 34, major: true, label: '20' },
+        { value: 25, position: 44, major: false },
+      ],
+    }));
+
+    expect(html).toContain('style="height:12px;left:10px"');
+    expect(html).toContain('style="height:6px;left:15px"');
+    expect(html).toContain('style="top:10px;width:12px"');
+    expect(html).toContain('style="top:20px;width:6px"');
+    expect(html).toContain('style="left:10px">10</span>');
+    expect(html).toContain('style="top:10px">20</span>');
+    expect(html.match(/<span/g)).toHaveLength(2);
+  });
+});
