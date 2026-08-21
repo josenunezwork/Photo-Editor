@@ -22,6 +22,7 @@ import {
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
   RAW_WASM_GZIP_BUDGET_BYTES,
   RAW_WASM_RAW_BUDGET_BYTES,
+  SOURCE_PATH_PINS,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
   evaluateBundleBudget,
@@ -29,14 +30,69 @@ import {
   evaluateLiteRtRuntimeArtifacts,
   evaluatePrecacheManifest,
   evaluatePrecacheStaticImportBoundary,
+  evaluateSourcePathPinExistence,
   parseStaticImportSpecifiers,
   evaluateWasmBudget,
   findUnmeasuredJavaScriptOutputs,
   isRawDecoderWasmPath,
   type PrecachePolicy,
+  type SourcePathPin,
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
+
+describe('evaluateSourcePathPinExistence', () => {
+  it('fails loudly when an exact source pin names a file that does not exist', () => {
+    const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-source-pin-'));
+    try {
+      mkdirSync(resolve(repo, 'src', 'lib'), { recursive: true });
+      const pins: readonly SourcePathPin[] = [{
+        configuredAt: 'vite.config.ts',
+        label: 'manualChunks “missing-chunk”',
+        match: 'exact',
+        path: 'src/lib/missing.ts',
+      }];
+      expect(evaluateSourcePathPinExistence(repo, pins)).toEqual([
+        'manualChunks “missing-chunk” has a dead exact source pin: src/lib/missing.ts matches nothing. '
+          + 'Restore the source or update/remove the pin in vite.config.ts.',
+      ]);
+      mkdirSync(resolve(repo, 'src', 'lib', 'missing.ts'));
+      expect(evaluateSourcePathPinExistence(repo, pins)).toEqual([
+        expect.stringContaining('src/lib/missing.ts matches nothing'),
+      ]);
+    } finally {
+      rmSync(repo, { force: true, recursive: true });
+    }
+  });
+
+  it('accepts a prefix only while at least one source file matches it', () => {
+    const repo = mkdtempSync(resolve(tmpdir(), 'gimpshop-source-prefix-'));
+    try {
+      mkdirSync(resolve(repo, 'src', 'ui', 'dialogs'), { recursive: true });
+      const pin: SourcePathPin = {
+        configuredAt: 'scripts/check-bundle-budget.ts',
+        label: 'BOOT_FORBIDDEN_SOURCE_PREFIXES',
+        match: 'prefix',
+        path: 'src/ui/dialogs/ExportDialog.',
+      };
+      expect(evaluateSourcePathPinExistence(repo, [pin])).toEqual([
+        expect.stringContaining('src/ui/dialogs/ExportDialog. matches nothing'),
+      ]);
+      writeFileSync(resolve(repo, 'src', 'ui', 'dialogs', 'ExportDialog.test.tsx'), 'export {};');
+      expect(evaluateSourcePathPinExistence(repo, [pin])).toEqual([
+        expect.stringContaining('src/ui/dialogs/ExportDialog. matches nothing'),
+      ]);
+      writeFileSync(resolve(repo, 'src', 'ui', 'dialogs', 'ExportDialog.tsx'), 'export {};');
+      expect(evaluateSourcePathPinExistence(repo, [pin])).toEqual([]);
+    } finally {
+      rmSync(repo, { force: true, recursive: true });
+    }
+  });
+
+  it('keeps every configured forbidden-list and manualChunks pin live in the real repo', () => {
+    expect(evaluateSourcePathPinExistence(resolve(import.meta.dirname, '..'), SOURCE_PATH_PINS)).toEqual([]);
+  });
+});
 
 describe('evaluateAgentCompanionArtifactAbsence', () => {
   it('accepts a keyless production artifact', () => {
@@ -730,4 +786,3 @@ describe('evaluatePrecacheStaticImportBoundary', () => {
     expect(parseStaticImportSpecifiers('const p=import("./lazy.js");')).toEqual([]);
   });
 });
-

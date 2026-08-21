@@ -192,6 +192,118 @@ function cspMetaInjection() {
   };
 }
 
+export interface ManualChunkSourcePin {
+  readonly chunk: string;
+  readonly match: 'exact' | 'prefix';
+  readonly path: `src/${string}`;
+}
+
+// Single source of truth for every production-source path that manualChunks
+// binds. The bundle-budget check imports this registry and proves each pin is
+// still live, so a move cannot silently void a chunk assignment.
+export const MANUAL_CHUNK_SOURCE_PINS = [
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/HistoryRecipeRecorderDialog.tsx' },
+  { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/lib/automation/recipe/historyRecipeRecorder.ts' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeTypes.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeValidation.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeStats.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeMarkdown.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeVariables.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeStorage.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipeSchemas.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/builtInRecipes.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/agentCommandSchema.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/agentCapabilities.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/agentPlaybook.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/designerLoopTaskPacks.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/llmToolManifest.' },
+  { chunk: 'recipe-catalog', match: 'prefix', path: 'src/lib/automation/recipe/recipes.ts' },
+  { chunk: 'lut-picker', match: 'exact', path: 'src/ui/panels/properties/lutImport.ts' },
+  { chunk: 'lut-picker', match: 'exact', path: 'src/lib/lutCube.ts' },
+  { chunk: 'performance-hud', match: 'exact', path: 'src/ui/canvas/PerfHud.tsx' },
+  { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/srgbProfile.ts' },
+  { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff.ts' },
+  { chunk: 'flat-export-writers', match: 'exact', path: 'src/lib/export/tiff16.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/clahe.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/dehaze.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/bilateral.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/pixelSort.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/floydSteinberg.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/slic.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/lowPoly.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/xdog.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/nlm.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/retinex.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/anisotropic.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/stipple.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/kuwahara.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/halftoneCmyk.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/canny.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/normalMap.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/totalVariation.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/crosshatch.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/median.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/pixelArt.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/equalize.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/exposureFusion.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/focusStack.ts' },
+  { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/imagePyramid.ts' },
+  { chunk: 'cull-mode', match: 'exact', path: 'src/ui/projects/CullMode.tsx' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/index.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliverableCatalogue.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowSpecV2.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/reflowV2.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPlan.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/productionManifest.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryPublication.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/deliveryExport.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/svgHandoff.ts' },
+  { chunk: 'design-delivery', match: 'exact', path: 'src/lib/automation/studio/delivery/tokensHandoff.ts' },
+  { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/CreativeStudioRoot.tsx' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasArtifacts.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasArtifactHost.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasExactWitness.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/ui/canvas/creativeStudioCanvasPublication.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/app/creativeStudioArtifactController.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/app/creativeStudioAgentRunHandoff.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/contracts.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/evidence.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/presets.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/coverCrop.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/frameMapping.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/materializationMapping.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/prepareCandidate.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/candidates/compiler.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/candidates/render.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/council/creativeCouncil.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/layoutProjection.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/preparationLimits.ts' },
+  { chunk: 'creative-studio-artifacts', match: 'exact', path: 'src/lib/automation/studio/candidates/distinctness.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/LocalSegmentationMaskPanel.tsx' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
+  { chunk: 'pixel-provenance', match: 'exact', path: 'src/lib/pixelProvenance.ts' },
+  { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/PixelProvenanceInspector.tsx' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/Agent' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/runWorkspace/' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agentSelectionCoverageCompute' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agentImageInspectionSample' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/keymap.ts' },
+] as const satisfies readonly ManualChunkSourcePin[];
+
+export function manualChunkForPinnedSource(id: string): string | undefined {
+  for (const pin of MANUAL_CHUNK_SOURCE_PINS) {
+    const sourceId = `/${pin.path}`;
+    if (pin.match === 'exact' ? id.endsWith(sourceId) : id.includes(sourceId)) return pin.chunk;
+  }
+  return undefined;
+}
+
 // Relative base so the same build runs from any static host: a GitHub Pages
 // project site (https://user.github.io/gimpshop-web/), a root domain, or a
 // local `vite preview`. The app is a single client-side page, so relative
@@ -285,10 +397,7 @@ export default defineConfig(({ command }) => {
           // The History recorder is optional editor tooling; retaining its
           // stable root keeps it out of install precache without coupling it
           // to the Agent Run capability surface.
-          if (
-            id.endsWith('/src/ui/panels/HistoryRecipeRecorderDialog.tsx')
-            || id.endsWith('/src/lib/automation/recipe/historyRecipeRecorder.ts')
-          ) return 'history-recipe-recorder';
+          if (manualChunkForPinnedSource(id) === 'history-recipe-recorder') return 'history-recipe-recorder';
           // ONE chunk for the recipe catalog.
           //
           // IMP55 split the 3,123-line `recipes.ts` into modules named for what
@@ -300,38 +409,19 @@ export default defineConfig(({ command }) => {
           // the catalog really is one first-use unit: a menu action that touches
           // any of it pulls most of it. The source split is for people; the chunk
           // boundary is for the network, and they do not have to agree.
-          if (
-            id.includes('/src/lib/automation/recipe/recipeTypes.')
-            || id.includes('/src/lib/automation/recipe/recipeValidation.')
-            || id.includes('/src/lib/automation/recipe/recipeStats.')
-            || id.includes('/src/lib/automation/recipe/recipeMarkdown.')
-            || id.includes('/src/lib/automation/recipe/recipeVariables.')
-            || id.includes('/src/lib/automation/recipe/recipeStorage.')
-            || id.includes('/src/lib/automation/recipe/recipeSchemas.')
-            || id.includes('/src/lib/automation/recipe/builtInRecipes.')
-            || id.includes('/src/lib/automation/recipe/agentCommandSchema.')
-            || id.includes('/src/lib/automation/recipe/agentCapabilities.')
-            || id.includes('/src/lib/automation/recipe/agentPlaybook.')
-            || id.includes('/src/lib/automation/recipe/designerLoopTaskPacks.')
-            || id.includes('/src/lib/automation/recipe/llmToolManifest.')
-            || id.includes('/src/lib/automation/recipe/recipes.ts')
-          ) return 'recipe-catalog';
+          if (manualChunkForPinnedSource(id) === 'recipe-catalog') return 'recipe-catalog';
           // A LUT asset can be restored and rendered entirely by the regular
           // offline engine. Only parsing a newly person-selected `.cube` file
           // is optional, so this exact module gets a stable first-use root.
-          if (id.endsWith('/src/ui/panels/properties/lutImport.ts') || id.endsWith('/src/lib/lutCube.ts')) return 'lut-picker';
-          if (id.endsWith('/src/ui/canvas/PerfHud.tsx')) return 'performance-hud';
+          if (manualChunkForPinnedSource(id) === 'lut-picker') return 'lut-picker';
+          if (manualChunkForPinnedSource(id) === 'performance-hud') return 'performance-hud';
           // The ICC-tagged flat-export writers are one first-use unit.
           // `srgbProfile.ts` exists only to tag these writers' output (its own
           // header names TIFF tag 34675 and PDF `/ICCBased`), `tiff16.ts`
           // statically imports `tiff.ts`, and `encode.ts` awaits the writer and
           // then the profile back to back for a single export. Rollup was
           // emitting four install-precached chunks for that one action.
-          if (
-            id.endsWith('/src/lib/export/srgbProfile.ts')
-            || id.endsWith('/src/lib/export/tiff.ts')
-            || id.endsWith('/src/lib/export/tiff16.ts')
-          ) return 'flat-export-writers';
+          if (manualChunkForPinnedSource(id) === 'flat-export-writers') return 'flat-export-writers';
           // ONE first-use chunk for the heavy CPU pixel algorithms.
           //
           // Every module below is a pure pixel function reachable only after a
@@ -353,34 +443,8 @@ export default defineConfig(({ command }) => {
           // The chunk stays under `dist/assets/`, so it is install-precached and
           // every one of these commands still works offline on a cold first
           // open. What changed is only WHEN the bytes are parsed.
-          if (
-            id.endsWith('/src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts')
-            || id.endsWith('/src/lib/clahe.ts')
-            || id.endsWith('/src/lib/dehaze.ts')
-            || id.endsWith('/src/lib/bilateral.ts')
-            || id.endsWith('/src/lib/pixelSort.ts')
-            || id.endsWith('/src/lib/floydSteinberg.ts')
-            || id.endsWith('/src/lib/slic.ts')
-            || id.endsWith('/src/lib/lowPoly.ts')
-            || id.endsWith('/src/lib/xdog.ts')
-            || id.endsWith('/src/lib/nlm.ts')
-            || id.endsWith('/src/lib/retinex.ts')
-            || id.endsWith('/src/lib/anisotropic.ts')
-            || id.endsWith('/src/lib/stipple.ts')
-            || id.endsWith('/src/lib/kuwahara.ts')
-            || id.endsWith('/src/lib/halftoneCmyk.ts')
-            || id.endsWith('/src/lib/canny.ts')
-            || id.endsWith('/src/lib/normalMap.ts')
-            || id.endsWith('/src/lib/totalVariation.ts')
-            || id.endsWith('/src/lib/crosshatch.ts')
-            || id.endsWith('/src/lib/median.ts')
-            || id.endsWith('/src/lib/pixelArt.ts')
-            || id.endsWith('/src/lib/equalize.ts')
-            || id.endsWith('/src/lib/exposureFusion.ts')
-            || id.endsWith('/src/lib/focusStack.ts')
-            || id.endsWith('/src/lib/imagePyramid.ts')
-          ) return 'whole-layer-pixel-ops';
-          if (id.endsWith('/src/ui/projects/CullMode.tsx')) return 'cull-mode';
+          if (manualChunkForPinnedSource(id) === 'whole-layer-pixel-ops') return 'whole-layer-pixel-ops';
+          if (manualChunkForPinnedSource(id) === 'cull-mode') return 'cull-mode';
           // Designer Team DT7. The delivery matrix is explicit first-use work
           // reached only after a person has chosen a direction, and it pulls the
           // V2 compiler and the evaluator registry behind it. DT0 reserved
@@ -388,18 +452,7 @@ export default defineConfig(({ command }) => {
           // (the same discipline as the Creative Studio roots above) means the
           // day a UI surface imports them the bytes land in the reserved root
           // instead of silently minting an install-precached `assets/` chunk.
-          if (
-            id.endsWith('/src/lib/automation/studio/delivery/index.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/deliverableCatalogue.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/reflowSpecV2.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/reflowV2.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/deliveryPlan.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/productionManifest.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/deliveryPublication.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/deliveryExport.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/svgHandoff.ts')
-            || id.endsWith('/src/lib/automation/studio/delivery/tokensHandoff.ts')
-          ) return 'design-delivery';
+          if (manualChunkForPinnedSource(id) === 'design-delivery') return 'design-delivery';
           // `src/lib/export/pdfProduction.ts` deliberately stays OUT of that
           // list: `pdf.ts` imports it statically, so naming it here would make
           // the ordinary PDF export path reach into a boot-forbidden on-demand
@@ -407,52 +460,18 @@ export default defineConfig(({ command }) => {
           // Creative Studio is explicit first-use work. Keep both reviewed
           // roots exact: future similarly named modules remain install-cached
           // until their source and authority boundary is reviewed.
-          if (id.endsWith('/src/ui/creativeStudio/CreativeStudioRoot.tsx')) return 'creative-studio-root';
-          if (
-            id.endsWith('/src/ui/canvas/creativeStudioCanvasArtifacts.ts')
-            || id.endsWith('/src/ui/canvas/creativeStudioCanvasArtifactHost.ts')
-            || id.endsWith('/src/ui/canvas/creativeStudioCanvasExactWitness.ts')
-            || id.endsWith('/src/ui/canvas/creativeStudioCanvasPublication.ts')
-            || id.endsWith('/src/app/creativeStudioArtifactController.ts')
-            || id.endsWith('/src/app/creativeStudioAgentRunHandoff.ts')
-            || id.endsWith('/src/lib/automation/studio/contracts.ts')
-            || id.endsWith('/src/lib/automation/studio/evidence.ts')
-            || id.endsWith('/src/lib/automation/studio/presets.ts')
-            || id.endsWith('/src/lib/automation/studio/coverCrop.ts')
-            || id.endsWith('/src/lib/automation/studio/frameMapping.ts')
-            || id.endsWith('/src/lib/automation/studio/materializationMapping.ts')
-            || id.endsWith('/src/lib/automation/studio/prepareCandidate.ts')
-            || id.endsWith('/src/lib/automation/studio/candidates/compiler.ts')
-            || id.endsWith('/src/lib/automation/studio/candidates/render.ts')
-            || id.endsWith('/src/lib/automation/studio/council/creativeCouncil.ts')
-            // These three were reachable ONLY from the four modules above
-            // (compiler.ts, prepareCandidate.ts, creativeCouncil.ts) and from
-            // nothing else in the tree — but because the list is exact-path and
-            // they were never named, Rollup gave them their own chunk under
-            // `dist/assets/`, i.e. INSTALL-PRECACHED. Every visitor downloaded
-            // 2.56 kB gzip of Creative Studio layout projection, preparation
-            // limits, and set-distinctness scoring at install, for a surface
-            // that is explicit first-use work by design. This is precisely the
-            // "newly-deferred sibling silently minting a precached chunk"
-            // failure the comment above warns about, so name them.
-            || id.endsWith('/src/lib/automation/studio/layoutProjection.ts')
-            || id.endsWith('/src/lib/automation/studio/preparationLimits.ts')
-            || id.endsWith('/src/lib/automation/studio/candidates/distinctness.ts')
-          ) return 'creative-studio-artifacts';
+          if (manualChunkForPinnedSource(id) === 'creative-studio-root') return 'creative-studio-root';
+          // The last three registry entries were reachable ONLY from the main
+          // artifact modules and previously escaped into install precache.
+          if (manualChunkForPinnedSource(id) === 'creative-studio-artifacts') return 'creative-studio-artifacts';
           // Exact reviewed entry modules only: a filename/path substring would
           // let a future canvas graph escape install caching without review.
-          if (
-            id.endsWith('/src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx')
-            || id.endsWith('/src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx')
-            || id.endsWith('/src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts')
-            || id.endsWith('/src/ui/automation/LocalSegmentationMaskPanel.tsx')
-            || id.endsWith('/src/lib/automation/spatial/localSegmentation.ts')
-          ) return 'local-segmentation';
+          if (manualChunkForPinnedSource(id) === 'local-segmentation') return 'local-segmentation';
           // Pixel provenance is a rare explicit View inspector. Its readback
           // placement already uses dynamic imports; stable roots keep the
           // inspector and evaluator out of every install until first use.
-          if (id.endsWith('/src/lib/pixelProvenance.ts')) return 'pixel-provenance';
-          if (id.endsWith('/src/ui/canvas/PixelProvenanceInspector.tsx')) return 'pixel-provenance-inspector';
+          if (manualChunkForPinnedSource(id) === 'pixel-provenance') return 'pixel-provenance';
+          if (manualChunkForPinnedSource(id) === 'pixel-provenance-inspector') return 'pixel-provenance-inspector';
           // Keep Agent Run's UI entrypoints in an on-demand segment. Their
           // transitive implementation graph remains owned by Rollup so shared
           // editor/runtime modules retain their existing cache chunks.
@@ -471,38 +490,13 @@ export default defineConfig(({ command }) => {
           // (found by the shipped-artifact suite at IMP24 integration). Only
           // modules that are genuinely reachable solely from the workspace
           // belong here.
-          if (
-            id.includes('/src/ui/automation/Agent')
-            || id.includes('/src/ui/automation/runWorkspace/')
-            // ADR 0031: the CIEDE2000 module is reachable ONLY through
-            // CanvasView's dynamic sampler import, and that import is awaited
-            // only on checkpoint-diff traffic — which exists solely while an
-            // Agent Run drives the canvas, when this on-demand segment is
-            // already resident. Routing it here keeps the perceptual math out
-            // of the install-precached set instead of minting a new precached
-            // micro-chunk.
-            || id.includes('/src/lib/automation/agent/agentColorDifference')
-            // Same reasoning: selection-coverage grid sampling is reached only
-            // through dynamic imports on agent-run traffic.
-            || id.includes('/src/ui/canvas/agentSelectionCoverageCompute')
-            // Same reasoning again (IMP43-47 integration): the inspection
-            // sampling bounds and selection-mask loops are awaited only inside
-            // CanvasView's agent inspection/checkpoint-diff callbacks, which
-            // run solely on agent traffic. Routing the module here (instead of
-            // letting it mint a precached micro-chunk) is what keeps the
-            // B1+B2 union under the install-precache budget.
-            || id.includes('/src/ui/canvas/agentImageInspectionSample')
-            // And the checkpoint-diff store + heatmap encoder (this prefix
-            // matches agentCheckpointDiff.ts AND agentCheckpointDiffImage.ts):
-            // both are reached only through the same memoized dynamic import
-            // as the sampler above, on checkpoint-diff traffic that exists
-            // solely while an Agent Run drives the canvas.
-            || id.includes('/src/lib/automation/agent/agentCheckpointDiff')
-          ) return 'agent-run';
+          // The additional agent-run prefixes cover checkpoint-only math,
+          // sampling, and heatmap modules reached solely on Agent Run traffic.
+          if (manualChunkForPinnedSource(id) === 'agent-run') return 'agent-run';
           // The shared keymap is the entry point for stable editor state and
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.
-          if (id.endsWith('/src/lib/keymap.ts')) return 'editor-core';
+          if (manualChunkForPinnedSource(id) === 'editor-core') return 'editor-core';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.
