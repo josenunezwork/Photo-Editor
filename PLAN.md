@@ -9627,7 +9627,7 @@ itself was corrected:**
 No claim that the editor's UI coverage is good; 49% is merely no longer 34%, and `ui/canvas`
 (26.1%) was out of scope for this milestone and remains the weakest module in the repository.
 
-## IMP59 — The remainder: ui/canvas, the copy violations, and the god files that are left ⬜
+## IMP59 — The remainder: ui/canvas, the copy violations, and the god files that are left 🔵
 
 Spec: `.codex/imp59-the-remainder.md`. **Draft plan, not started. Four owner decisions gate R0.**
 
@@ -9674,3 +9674,55 @@ groups is net +40 lines each and "split it to reduce the merge-conflict tax" is 
 `src/lib` flatness is worth one prerequisite — making the 30 source-path pins in `vite.config.ts` and
 `check-bundle-budget.ts` fail closed — and probably nothing else. And `src/ui/canvas` will still be
 the worst module afterwards: its three monsters are **97.7% of the gap**.
+
+### IMP59 R0 + R1 + the copy ruling — delivered 2026-08-21 ✅
+
+Five lanes, implemented by Codex (gpt-5.6-sol, `ultra`) in five isolated worktrees, each audited by
+source mutation before merge. **R2, R3, R4 and R5–R7 remain ⬜.**
+
+**R0 did what it existed to do, and the number that proves it is not a percentage.**
+`src/ui/!(automation)/**` functions went **49.13% → 56.11%** and `src/ui/**` **58.07% → 62.21%**.
+In absolute terms, which is what the constraint is actually about, headroom went from **5 and 4
+net-uncovered functions to 140 and 139**. Seven pure modules whose functions were *already* in the
+denominator (`overlayPainters`, `exportRegions`, `pixelOps/coverage`, `rectTransform`,
+`snapshotEncode`'s Node half, `quickMaskOverlay`'s wrappers, `useDrawableTarget`) plus ColorPanel's
+89 dark handlers — 2,511 test lines, **+79 tests**, no component newly mounted.
+
+**The floors are ratcheted by a rule that now differs per axis, and that is the milestone's real
+finding.** Statements, lines and branches are floored at measured-rounded-down as always, because
+their denominators are fixed by the source. **The function denominator is not** — under v8 it grows
+with execution, so flooring functions at measured would have put the glob back to *two* functions of
+headroom and re-blocked R4 the moment it landed. IMP58 set that trap by following the normal
+convention; IMP59 names it and sets the function floor deliberately **below** measured (53 against
+56.11), leaving a stated ~62-function budget for the next round to spend on mounting something worth
+mounting. It still ratchets, 49 → 53; it must never be lowered.
+
+**R1 — two real user-visible defects the lint backlog was hiding, both fixed.** The Liquify brush
+ring drew from a stale `toolOptions` (the effect passes the whole object to `brushCursorMetrics`,
+which reads `liquifySize`, while the dep array enumerated twelve individual fields and omitted it —
+so the string `liquifySize` appears **nowhere in `CanvasView.tsx`**, which is why no review would
+find it). And Enter committed a pen path with pre-change vector colours, because the keydown effect
+omitted `commitPenPath` from its dep array. Both one line; both in `CHANGELOG.md`.
+
+**Recorded correction:** the milestone's own acceptance criterion said both lint warnings must
+disappear. Only one did (134 → 133). The CanvasView warning stays because the rule sees the whole
+`toolOptions` argument and wants the object, and broadening the dependency that far would restart a
+**load-bearing rAF loop** on unrelated option changes. The behaviour is fixed; the warning belongs
+to R2. `brushCursorMetrics` is a pure exported function, so the Liquify contract the dep array must
+honour *is* pinned by a test — the dep-array edit itself is proven by review, and this entry says so
+rather than implying otherwise.
+
+**The copy ruling — the rule was wrong, not the copy.** A recon round argued the `layerMeta`
+strings were "a different surface"; the critic refuted it at the render site
+(`LayersPanel.tsx:1922-1923` renders them as the label and tooltip of a disabled `PanelButton`) and
+found `Toolbar.tsx` using the same form in a field literally named `disabledReason`. The owner ruled
+**re-scope**: `before …` for toast and error text, `to <do X>` for aria labels, tooltips and
+empty-state bodies, "Open or create" in both. AGENTS.md amended, word order and curly quotes fixed
+(three `layerDelete` sites, not the one previously recorded), and a **`check-ui-contract` rule** now
+bans `Create or open a document` repo-wide — verified fail-closed by reintroducing the phrase. No
+repo-wide straight-quote rule: ~120 candidates with false positives that are parsers, not copy.
+
+**Measured.** `typecheck` clean · `lint` **133 warnings / 0 errors** · `docs:check`,
+`ui:contract:check`, `automation:check` clean · `test:coverage` **860 files / 11,023 passed / 1
+skipped** (baseline 10,944; **+79**), statements **75.43 → 75.93**, functions **82.00 → 83.25**.
+Every lane's tests proven to fail closed by mutation.

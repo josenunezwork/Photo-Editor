@@ -89,11 +89,15 @@ export default defineConfig({
         // ToolOptionsBar (2,039), ExportDialog (1,215), the whole of
         // `src/ui/hosted`, and six others, every one at literally 0% — now sit
         // between 82% and 100%. The conservative start has been earned out.
+        //
+        // IMP59 ratchets this AGAIN, and splits the rule by axis — see the block
+        // above `src/ui/!(automation)/**` for why the function axis cannot be
+        // ratcheted the same way as the others.
         'src/ui/**': {
-          statements: 54,
-          branches: 78,
-          functions: 58,
-          lines: 54,
+          statements: 55,
+          branches: 79,
+          functions: 60,
+          lines: 55,
         },
         // The aggregate above was hiding a real gap, because more than half of
         // `src/ui` is one subsystem. Measured 2026-08-19 (IMP55):
@@ -119,14 +123,47 @@ export default defineConfig({
         // `!(automation)` rather than a hand-listed directory set: a new
         // `src/ui/<thing>/` must be gated the day it appears, not the day
         // someone remembers to add it here.
-        // IMP58: 34.24 -> 49.45 statements, 42.60 -> 49.13 functions. The gap
+        // IMP58: 34.24 -> 49.45 statements, 42.60 -> 49.13 functions.
+        // IMP59: 49.45 -> 51.59 statements, 49.13 -> 56.11 functions. The gap
         // this split was created to expose — automation nearly twice as well
-        // covered as the editor's own UI — has narrowed from 26 points to 12.
+        // covered as the editor's own UI — has narrowed from 26 points to 9.
+        //
+        // ── WHY THE FUNCTION FLOOR IS NOT SET TO THE MEASURED VALUE ──────────
+        //
+        // Every other axis here is floored at measured-rounded-down, because a
+        // statement/line/branch denominator is fixed by the source: a new test
+        // can only move the numerator. The FUNCTION denominator is not. Under
+        // the v8 provider it GROWS WITH EXECUTION — a component no test has
+        // ever rendered contributes a placeholder `fn 0/1`, and the moment a
+        // test mounts it, its real closure count enters the denominator. So a
+        // render-only test can LOWER this percentage while covering more code.
+        //
+        // IMP58 floored functions at measured (49.13 -> 49) and that left FIVE
+        // net-uncovered functions of headroom across the whole glob. The
+        // consequence was not theoretical: it made the next round's obvious
+        // work illegal. Mounting `CanvasView` (91 `useCallback` sites),
+        // `LayerStylesSection` (~68 closures) or `LayerPositionSection` (~45)
+        // would each have reddened the build on arrival, however good the test.
+        // IMP59's first round existed largely to dig out of that hole, by
+        // covering seven pure modules whose functions were ALREADY in the
+        // denominator.
+        //
+        // Setting this floor to the new measured 56 would put us straight back
+        // in the hole — two functions of headroom, and R4 blocked again. So the
+        // function floor is deliberately set BELOW measured, leaving a stated
+        // budget: 1106/1971 covered, floor 53 => ~62 net-uncovered functions
+        // for the next round to spend on mounting something worth mounting.
+        //
+        // This is not a softer gate. It is the same gate applied to an axis
+        // that behaves differently, and it still ratchets: 49 -> 53. If a later
+        // round covers what it mounts, raise it again — and if a round wants to
+        // spend the budget, that is what the budget is for. What must never
+        // happen is lowering it.
         'src/ui/!(automation)/**': {
-          statements: 49,
-          branches: 79,
-          functions: 49,
-          lines: 49,
+          statements: 51,
+          branches: 80,
+          functions: 53,
+          lines: 51,
         },
         // IMP58 closed the TODO that stood here. These three globs were
         // instrumented but ungated because no coverage run had ever measured
