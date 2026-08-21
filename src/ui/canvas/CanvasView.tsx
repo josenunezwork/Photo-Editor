@@ -358,6 +358,7 @@ interface LocalSegmentationFirstUseProps {
 
 function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): ReactNode {
   const [attempt, setAttempt] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `attempt` must create a fresh lazy payload so Try Again can retry a rejected dynamic import.
   const Host = useMemo(() => lazy(() => import('./segmentation-lazy/LocalSegmentationSelectionHost').then((module) => ({ default: module.LocalSegmentationSelectionHost }))), [attempt]);
   return (
     <LocalSegmentationFirstUseBoundary onDismiss={props.onClose} onRetry={() => setAttempt((value) => value + 1)} resetKey={attempt}>
@@ -1240,6 +1241,7 @@ export function CanvasView() {
         );
       }
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Mount this capture fence once; the per-render facade reads live busy state but would churn every global capture listener if added.
   }, []);
   const [recoverySessions, setRecoverySessions] = useState<StoredSession[]>([]);
   const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
@@ -1290,7 +1292,7 @@ export function CanvasView() {
       opacityDraft: state.opacityDraft !== null,
       effectDraft: state.effectDraft !== null,
     });
-  }, []);
+  }, [interactionRef, moveRef]);
   const sourceDocumentEditIsActive = useCallback((): boolean => (
     sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
     || convolveRef.current !== null
@@ -1304,13 +1306,14 @@ export function CanvasView() {
     || interactionRef.current !== null
     || moveRef.current !== null
     || sourceDocumentDraftIsActive()
-  ), [sourceDocumentDraftIsActive]);
+  ), [cloneRef, convolveRef, guideDragRef, interactionRef, liquifyRef, moveRef, quickMaskStrokeRef, smudgeRef, sourceDocumentDraftIsActive, strokeRef]);
   const recoveryCheckedRef = useRef(false);
   const currentZoomPercent = formatZoomPercent(viewport.zoom);
   const zoomInputValue = zoomDraft ?? currentZoomPercent;
 
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
     useDocumentTabsStore.getState().publish(tabs, activeTabId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Keep the publisher stable; the per-render facade reads the live active tab but would otherwise churn every dependent tab callback.
   }, []);
 
   useEffect(() => {
@@ -1385,6 +1388,7 @@ export function CanvasView() {
       documentTabsRef.current.map((tab) => tab.id === activeTabId ? nextTab : tab),
       activeTabId,
     );
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render tab facades read live Zustand state but would make session capture and publication run after every CanvasView render if added.
   }, [commitDocumentTabState, dirty, document, history, savedProjectName]);
 
   useEffect(() => {
@@ -1397,7 +1401,7 @@ export function CanvasView() {
     if (!layer?.text || layer.locked) {
       setInlineTextEdit(null);
     }
-  }, [document, inlineTextEdit]);
+  }, [document, inlineTextEdit, setInlineTextEdit]);
 
   useEffect(() => {
     if (compareEffectsPeek) {
@@ -1734,13 +1738,14 @@ export function CanvasView() {
     setPixelProvenancePlacementActive(false);
     setPixelProvenanceResult(null);
     disposeAbandonedStrokeBackups();
-  }, [document?.id]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not turn document-identity cleanup into every-render cleanup that abandons in-flight stroke backups.
+  }, [cloneAlignedOffsetRef, cloneSourceRef, document?.id, guideDragRef, setGuideDraft, setSelectedGuideId]);
 
   useEffect(() => {
     if (selectedGuideId && !document?.guides.some((guide) => guide.id === selectedGuideId)) {
       setSelectedGuideId(null);
     }
-  }, [document?.guides, selectedGuideId]);
+  }, [document?.guides, selectedGuideId, setSelectedGuideId]);
 
   useEffect(() => {
     if (openAnnotationId && !document?.annotations.some((annotation) => annotation.id === openAnnotationId)) {
@@ -1766,12 +1771,14 @@ export function CanvasView() {
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
     disposeAbandonedStrokeBackups();
-  }, [document?.activeLayerId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun active-layer cleanup on every render and abandon an in-flight clone or liquify backup.
+  }, [cloneAlignedOffsetRef, document?.activeLayerId]);
 
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
     disposeCloneBackup();
-  }, [toolOptions.cloneSampleMerged]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The render-local disposer must not rerun clone-mode cleanup on every render and dispose the active clone backup.
+  }, [cloneAlignedOffsetRef, toolOptions.cloneSampleMerged]);
 
   useEffect(() => {
     const titleName = document?.name ?? 'GIMPshop Web';
@@ -1790,6 +1797,7 @@ export function CanvasView() {
 
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Mount beforeunload once; the per-render facade reads live tabs but would churn the global listener if added.
   }, []);
 
   useEffect(() => {
@@ -1935,7 +1943,8 @@ export function CanvasView() {
       compositorRef.current = null;
       setRenderPrecision(null);
     };
-  }, [canvasGeneration, setResourceBridge]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render tab facade reads live Zustand state but would dispose and recreate the WebGL compositor after every CanvasView render if added.
+  }, [canvasGeneration, cloneRef, liquifyRef, moveRef, pinchRef, setInteraction, setResourceBridge, strokeRef, touchGesturePointerIdsRef, touchPointersRef]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -3086,7 +3095,8 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, viewport, wandPreviewSelection]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
+  }, [activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneSourceRef, document, guideDraft, interaction, lastPickedColor, overlayPreviewSelection, quickMaskActive, quickMaskStrokeRef, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, viewport, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -3349,12 +3359,12 @@ export function CanvasView() {
       inlineTextAreaRef.current?.select();
     });
     return true;
-  }, []);
+  }, [setInlineTextEdit, setLayerPicker]);
 
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
     setInlineTextEdit(null);
-  }, []);
+  }, [setInlineTextEdit]);
 
   const commitInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
@@ -3374,7 +3384,7 @@ export function CanvasView() {
 
     useEditorStore.getState().setTextContent(edit.layerId, { content: edit.draft });
     showToast('Updated ' + layer.name, 'success');
-  }, [inlineTextEdit, showToast]);
+  }, [inlineTextEdit, setInlineTextEdit, showToast]);
 
   const confirmDiscardIfNeeded = useCallback(async (): Promise<boolean> => {
     if (tabTransitionRef.current) {
@@ -3388,6 +3398,7 @@ export function CanvasView() {
     return new Promise<boolean>((resolve) => {
       setConfirmDiscard({ resolve });
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Keep the discard guard stable; the per-render facade reads live transition state but would churn document-lifecycle callbacks if added.
   }, []);
 
   const deferHeavyWorkRef = useRef(new Set<{
@@ -3538,6 +3549,7 @@ export function CanvasView() {
         /* best-effort per tab; one failure must not block the other dirty tabs */
       }
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render facades read live tab state but would change autosaveRecovery every render and continually rearm its 2.5-second debounce if added.
   }, [syncLiveDocumentTab]);
 
   const restoreTiledSession = useCallback(async (session: StoredTiledSession, transitionToken?: DocumentTransitionToken) => {
@@ -4029,6 +4041,7 @@ export function CanvasView() {
       try { installedBridgeRef.current?.disposeLayer(layer.id); } catch { /* no publication witness: clean provisional resource */ }
       return Object.freeze({ status: 'failed' as const });
     }).catch(() => Object.freeze({ status: 'unavailable' as const }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render facade performs live source-residency checks but would churn this registered canvas action without making those checks fresher if added.
   }, []);
 
   const snapshotComposite = useCallback(
@@ -4111,6 +4124,7 @@ export function CanvasView() {
         return documentIsCurrent() ? attachSourceRawDigest(createExactCompositeSnapshot(blob, dataUrl, height, pixels.height, pixels.width, width), sourceRawDigest) : null;
       } catch { return null; }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render facade performs live currentness checks but would churn snapshotComposite and its dependent history-thumbnail rAF if added.
     [],
   );
 
@@ -5136,7 +5150,8 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Content-Aware Fill revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Content-aware fill', revisionBefore, commitWitness.revision);
-  }, [commitCompletedResourceCommand, deferHeavyWork]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render authority facades read live lease/isolation state at each fence but would churn this registered canvas action without fresher checks if added.
+  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const opaqueCoverReviewedMask = useCallback(async (
     request: SpatialOpaqueCoverRequest,
@@ -5280,7 +5295,8 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Opaque Cover revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Opaque cover', revisionBefore, commitWitness.revision);
-  }, [commitCompletedResourceCommand, deferHeavyWork]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render authority facades read live lease/isolation state at each fence but would churn this registered canvas action without fresher checks if added.
+  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurReviewedMask = useCallback(async (
     request: SpatialRegionalGaussianBlurRequest,
@@ -5409,7 +5425,8 @@ export function CanvasView() {
       return canvasActionNoOp('Could not confirm the Regional Blur revision.', revisionBefore);
     }
     return canvasActionAppliedAtRevision('Regional Blur', revisionBefore, commitWitness.revision);
-  }, [commitCompletedResourceCommand, deferHeavyWork]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- The per-render authority facades read live lease/isolation state at each fence but would churn this registered canvas action without fresher checks if added.
+  }, [cloneRef, commitCompletedResourceCommand, deferHeavyWork, liquifyRef, strokeRef]);
 
   const regionalGaussianBlurApprovedMask = useCallback(async (
     request: import('./spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
@@ -6107,7 +6124,7 @@ export function CanvasView() {
 
     commitCropRef.current?.({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
     showToast('Cropped to selection', 'success');
-  }, [showToast]);
+  }, [commitCropRef, showToast]);
 
   const flattenImage = useCallback(() => {
     const compositor = compositorRef.current;
