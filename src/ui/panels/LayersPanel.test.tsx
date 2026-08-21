@@ -237,11 +237,11 @@ describe('LayersPanel document and row presentation', () => {
     renderPanel();
 
     expect(screen.getByText('No document')).toBeTruthy();
-    expect(screen.getByText('Create or open a document to build a layer stack.')).toBeTruthy();
+    expect(screen.getByText('Open or create a document to build a layer stack.')).toBeTruthy();
     expect(screen.getByRole('searchbox', { name: 'Open or create a document to search layers' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Open or create a document to copy layer stack summary' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Create or open a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Create or open a document to add a group' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Open or create a document to add a layer' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Open or create a document to add a group' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Select a layer to lock or unlock' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
   });

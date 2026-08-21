@@ -152,7 +152,7 @@ describe('the shipping tree', () => {
 });
 
 describe('semantic action fills (rule 7)', () => {
-  const ACTION_FILL_RULE = buildRules(CONFIG_SOURCE).at(-1)!;
+  const ACTION_FILL_RULE = buildRules(CONFIG_SOURCE).at(-2)!;
 
   it('rejects raw personalized/state fills paired with white labels in either order and variants', () => {
     expect(fires('<button className="bg-accent text-white" />', ACTION_FILL_RULE)).toBe(true);
@@ -211,6 +211,26 @@ describe('semantic action fills (rule 7)', () => {
     expect(fires('<button className="bg-action text-white" />', ACTION_FILL_RULE)).toBe(false);
     expect(fires('<button className="bg-danger-action text-white" />', ACTION_FILL_RULE)).toBe(false);
     expect(fires('<span className="bg-accent-surface text-primary" />', ACTION_FILL_RULE)).toBe(false);
+  });
+});
+
+describe('document precondition word order (rule 8)', () => {
+  const WORD_ORDER_RULE = buildRules(CONFIG_SOURCE).at(-1)!;
+
+  it('rejects the reversed word order in TypeScript product copy', () => {
+    expect(WORD_ORDER_RULE.extensions).toEqual(['.ts', '.tsx']);
+    expect(fires("const tooltip = 'Create or open a document to add a layer';", WORD_ORDER_RULE)).toBe(true);
+    expect(
+      collectViolations(
+        [WORD_ORDER_RULE],
+        [{ file: 'fixture.ts', source: "const body = 'Create or open a document to build a layer stack.';" }],
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('allows both re-scoped forms when they use the binding word order', () => {
+    expect(fires("const tooltip = 'Open or create a document to add a layer';", WORD_ORDER_RULE)).toBe(false);
+    expect(fires("const error = 'Open or create a document before adding a layer.';", WORD_ORDER_RULE)).toBe(false);
   });
 });
 

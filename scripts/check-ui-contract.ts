@@ -23,6 +23,8 @@
  *     element silently falls back to Preflight's `#e5e7eb` — losing whatever
  *     state it was signalling. See `tokenAlphaModifierRule` for why the token
  *     list is read out of `tailwind.config.js` instead of being written here.
+ *  8. Document preconditions never use "Create or open a document"; the
+ *     binding product voice puts "Open or create" in that order.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -268,6 +270,12 @@ export function buildRules(configSource: string): Rule[] {
       pattern: /^(?=.*(?:^|\s|["'])((?:[\w-]+:)*bg-(?:accent|danger))(?=\s|["']|$))(?=.*(?:^|\s|["'])((?:[\w-]+:)*text-(?:white|primary|secondary|muted))(?=\s|["']|$)).*$/,
       extensions: TSX_ONLY,
       skipComments: true,
+    },
+    // 8 — binding document-precondition word order.
+    {
+      rule: 'document preconditions must say "Open or create", never "Create or open"',
+      pattern: /Create or open a document/,
+      extensions: TSX_ONLY,
     },
   ];
 }
