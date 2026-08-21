@@ -81,6 +81,8 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 src/
   main.tsx, App.tsx
   app/               # composition and long-lived UI coordinators
+  assets/            # bundled static assets
+    models/          # prebuilt local-segmentation model and license
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
     gl/              # low-level GL helpers (program, texture, framebuffer, quad)
     shaders/         # .glsl or .ts template strings: blendmodes, adjustments, filters
@@ -88,12 +90,22 @@ src/
     ops/             # adjustment/filter node definitions + their shader wiring
   model/             # Document, Layer, Mask, Selection, types
   state/             # zustand stores, history/command system
+    slices/          # focused editor-store state and action slices
   tools/             # brush, eraser, bucket, gradient, marquee, lasso, wand, crop, transform
+    paint/           # reusable paint-path algorithms and helpers
+    select/          # selection-tool algorithms and geometry
   ui/                # React components
     layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock
     panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
     canvas/          # CanvasView (WebGL canvas + pointer handling + overlays/rulers)
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
+    automation/      # review, consent, previews, recovery, and operator controls
+    creativeStudio/  # lazy zero-authority creative planning surface
+    dialogs/         # shared editor dialogs
+    hooks/           # shared React UI hooks
+    hosted/          # optional hosted-access and Cloud-backup UI
+    hub/             # eager Project Hub shell and sections
+    projects/        # project detail, culling, sync, and archive UI
   lib/               # file IO, image decode, color utils, math, keymap, persistence
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent observations, checked local commands, canvas port
@@ -105,7 +117,16 @@ src/
       recipe/         # closed recipes, command catalog, runtime, execution gate
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
+    export/          # raster encoding and Export-for-Web helpers
+    generatedReferences/ # generated-reference records and local database
+    hosted/          # optional hosted control-plane and Cloud-backup clients
+    image/           # browser image decoding and color-profile inspection
+    library/         # local Project Hub and Library persistence
+    project/         # native and interchange project codecs
+    security/        # browser security and credential-boundary policy
+  test/              # shared test setup, factories, and wire fixtures
   theme/             # design tokens (CSS vars), tailwind config glue
+  types/             # browser API declaration shims
 ```
 
 The detailed contributor map and runtime flows live in
