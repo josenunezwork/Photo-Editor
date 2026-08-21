@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
+import { MANUAL_CHUNK_SOURCE_PINS } from '../vite.config';
+
 // This script is also directly runnable. Mark the imported evaluator so it
 // does not execute its own CLI report while the central gate is composing it.
 process.env.COMMAND_PALETTE_BOUNDARY_IMPORTED = '1';
@@ -337,6 +339,74 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   // boot while staying well under the byte fences.
   'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.',
 ] as const;
+
+export interface SourcePathPin {
+  readonly configuredAt: 'scripts/check-bundle-budget.ts' | 'vite.config.ts';
+  readonly label: string;
+  readonly match: 'exact' | 'prefix';
+  readonly path: `src/${string}`;
+}
+
+export const SOURCE_PATH_PINS = [
+  ...ENTRY_FORBIDDEN_SOURCE_PREFIXES.map((path) => ({
+    configuredAt: 'scripts/check-bundle-budget.ts' as const,
+    label: 'ENTRY_FORBIDDEN_SOURCE_PREFIXES',
+    match: 'prefix' as const,
+    path,
+  })),
+  ...BOOT_FORBIDDEN_SOURCE_PREFIXES.map((path) => ({
+    configuredAt: 'scripts/check-bundle-budget.ts' as const,
+    label: 'BOOT_FORBIDDEN_SOURCE_PREFIXES',
+    match: 'prefix' as const,
+    path,
+  })),
+  ...MANUAL_CHUNK_SOURCE_PINS.map((pin) => ({
+    configuredAt: 'vite.config.ts' as const,
+    label: `manualChunks “${pin.chunk}”`,
+    match: pin.match,
+    path: pin.path,
+  })),
+] satisfies readonly SourcePathPin[];
+
+function sourceFilesUnder(repoRoot: string): string[] {
+  const srcRoot = resolve(repoRoot, 'src');
+  const files: string[] = [];
+  const visit = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const absolute = resolve(directory, entry.name);
+      if (entry.isDirectory()) visit(absolute);
+      else if (entry.isFile()) {
+        const sourcePath = relative(repoRoot, absolute).replace(/\\/g, '/');
+        const isJavaScriptSource = /\.[cm]?[jt]sx?$/.test(sourcePath);
+        const isTestSource = sourcePath.includes('.test.') || sourcePath.includes('.spec.');
+        if (isJavaScriptSource && !isTestSource) files.push(sourcePath);
+      }
+    }
+  };
+  if (existsSync(srcRoot)) visit(srcRoot);
+  return files;
+}
+
+export function evaluateSourcePathPinExistence(
+  repoRoot: string,
+  pins: readonly SourcePathPin[],
+): string[] {
+  const sourceFiles = sourceFilesUnder(repoRoot);
+  const sourceFileSet = new Set(sourceFiles);
+  const errors: string[] = [];
+  for (const pin of pins) {
+    const found = pin.match === 'exact'
+      ? sourceFileSet.has(pin.path)
+      : sourceFiles.some((sourcePath) => sourcePath.startsWith(pin.path));
+    if (!found) {
+      errors.push(
+        `${pin.label} has a dead ${pin.match} source pin: ${pin.path} matches nothing. `
+        + `Restore the source or update/remove the pin in ${pin.configuredAt}.`,
+      );
+    }
+  }
+  return errors;
+}
 
 // IMP19 Lane F (F4) — the mechanical form of the reachability policy's
 // promise: the `-lazy` cache chunks exist precisely because nothing on the
@@ -1087,7 +1157,16 @@ function readLiteRtRuntimeArtifacts(dist: string): HashedArtifactReport {
 }
 
 function run(): void {
-  const dist = resolve(import.meta.dirname, '..', 'dist');
+  const repoRoot = resolve(import.meta.dirname, '..');
+  const sourcePinErrors = evaluateSourcePathPinExistence(repoRoot, SOURCE_PATH_PINS);
+  if (sourcePinErrors.length > 0) {
+    console.error('Bundle source-path pin check failed:');
+    for (const error of sourcePinErrors) console.error(`- ${error}`);
+    process.exitCode = 1;
+    return;
+  }
+
+  const dist = resolve(repoRoot, 'dist');
   if (!existsSync(dist)) {
     console.error('dist/ not found — run `npm run build` before checking the bundle budget.');
     process.exitCode = 1;
