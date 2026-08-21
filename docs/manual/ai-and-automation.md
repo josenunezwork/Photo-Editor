@@ -440,10 +440,12 @@ Cover, `…-blurred.png` for Regional Blur.
 | Opaque Cover | **Opaque Cover — paint solid black** | *"Selected output pixels become exact black at full opacity … This covers pixels only; it does not delete the original."* |
 | Regional Blur | **Regional Blur — cosmetic only, not redaction** | A fixed sigma-8 normalized separable Gaussian in linear premultiplied space with clamped edges. **Not secure redaction.** |
 
-Regional Blur is bounded by a hard source-size limit of **8,388,608 pixels**
-(`SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS`), checked before any GPU allocation. Above that
-the lane refuses rather than degrading: **This device cannot prepare the reviewed Regional Blur at
-this full resolution.**
+Regional Blur is bounded by a hard source-size limit of **12,582,912 pixels**
+(`SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS`), checked before Regional Blur source readback
+or blur-specific GPU allocation. Sources above that fixed contract limit show this actionable notice
+before Preview; pressing Preview is refused before transient preparation or mask staging:
+**Regional Blur is limited to Sources of 12,582,912 pixels. Content-Aware Fill and Opaque Cover use
+a larger shared mask limit; try one of those, or use a smaller copy of this photo.**
 
 Approving a result also produces a downloadable **Review Receipt** — Content-Aware Fill a V1 receipt,
 Opaque Cover a V2, Regional Blur the fixed-name `regional-blur.spatial-treatment-receipt.json` (and

@@ -862,6 +862,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Honest failure states for library actions.** Fire-and-forget library mutations now surface a toast if they
   fail, the cloud-sync badge title carries the real last error, and an ingest run's skip toast names up to two
   skip reasons instead of a bare count.
+- **Regional Blur now accepts standard 12 MP phone photos.** Its fixed source limit rises to 12,582,912 pixels, including 4032 × 3024, 4000 × 3000, and 4096 × 3072 sources. An over-limit Source now sees a fixed-contract notice before Preview, and a Preview request stops before transient preparation or mask staging; it can try the larger shared mask limit used by Content-Aware Fill and Opaque Cover, or a smaller copy.
 
 ## [0.0.0] — Initial shipped state
 

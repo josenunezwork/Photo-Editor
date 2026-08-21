@@ -95,6 +95,10 @@ import {
   verifyRegionalBlurFullResolutionPngIntegrity,
   type RegionalBlurFullResolutionIntegrityEvidence,
 } from '@/lib/automation/spatial/regionalBlurFullResolutionIntegrity';
+import {
+  SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS,
+  regionalGaussianBlurSourceFitsBound,
+} from '@/lib/automation/spatial/regionalBlurSourceBound';
 import type { LocalSpatialTreatment } from '@/lib/automation/spatial/localSpatialGoalPreflight';
 import type { LibraryProject } from '@/lib/library/types';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -116,8 +120,129 @@ const SOURCE_PREVIEW_PENDING_ERROR =
   'The Source preview is still loading. Wait for it to finish before preparing a local result.';
 const REGIONAL_BLUR_CAPACITY_ERROR =
   'This device cannot prepare the reviewed Regional Blur at this full resolution.';
+const REGIONAL_BLUR_SOURCE_LIMIT_ERROR =
+  `Regional Blur is limited to Sources of ${SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS.toLocaleString('en-US')} pixels. Content-Aware Fill and Opaque Cover use a larger shared mask limit; try one of those, or use a smaller copy of this photo.`;
 const LAST_APPROVED_DRAFT_ERROR =
   'Last approved regions could not be reused for this Source. Start fresh and mark regions locally.';
+
+/**
+ * Pure, render-safe restatement of the fixed Regional Blur source bound. Null
+ * while the Source preview has not reported its natural size, and null when the
+ * Source fits — so a pending preview never shows a refusal it cannot justify.
+ */
+export function regionalBlurSourceLimitNotice(
+  sourceWidth: number,
+  sourceHeight: number,
+): string | null {
+  if (
+    !Number.isSafeInteger(sourceWidth) ||
+    !Number.isSafeInteger(sourceHeight) ||
+    sourceWidth <= 0 ||
+    sourceHeight <= 0
+  )
+    return null;
+  return regionalGaussianBlurSourceFitsBound(sourceWidth, sourceHeight)
+    ? null
+    : REGIONAL_BLUR_SOURCE_LIMIT_ERROR;
+}
+
+export interface LocalRegionCleanupPreviewFailure {
+  readonly clearAcceptedSegmentationMask: boolean;
+  readonly message: string;
+  readonly restoreAcceptedSegmentationMask: boolean;
+}
+
+/** Pure error routing keeps the fixed source fence ahead of Background-mask recovery. */
+export function localRegionCleanupPreviewFailure(
+  error: unknown,
+  hasAcceptedBackgroundMask: boolean,
+): LocalRegionCleanupPreviewFailure {
+  if (
+    error instanceof Error &&
+    error.message === REGIONAL_BLUR_SOURCE_LIMIT_ERROR
+  ) {
+    return {
+      clearAcceptedSegmentationMask: false,
+      message: error.message,
+      restoreAcceptedSegmentationMask: hasAcceptedBackgroundMask,
+    };
+  }
+  if (hasAcceptedBackgroundMask) {
+    return {
+      clearAcceptedSegmentationMask: true,
+      message:
+        'The accepted Background mask could not complete its reviewed preview. Generate and accept a fresh local mask before retrying.',
+      restoreAcceptedSegmentationMask: false,
+    };
+  }
+  return {
+    clearAcceptedSegmentationMask: false,
+    message:
+      error instanceof Error &&
+      (error.message === RESOLUTION_ERROR ||
+        error.message === SOURCE_PREVIEW_PENDING_ERROR ||
+        error.message === REGIONAL_BLUR_CAPACITY_ERROR)
+        ? error.message
+        : FIXED_ERROR,
+    restoreAcceptedSegmentationMask: false,
+  };
+}
+
+export interface RegionalBlurTreatmentOptionProps {
+  readonly advisoryTreatment?: LocalSpatialTreatment | null;
+  readonly busy: boolean;
+  readonly checked: boolean;
+  readonly onChange: () => void;
+  readonly sourceHeight: number;
+  readonly sourceWidth: number;
+}
+
+/** The bounded option stays mounted as one grid cell so its notice remains visually associated. */
+export function RegionalBlurTreatmentOption({
+  advisoryTreatment,
+  busy,
+  checked,
+  onChange,
+  sourceHeight,
+  sourceWidth,
+}: RegionalBlurTreatmentOptionProps): ReactNode {
+  const sourceLimitMessage = regionalBlurSourceLimitNotice(
+    sourceWidth,
+    sourceHeight,
+  );
+  return (
+    <div>
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+        <input
+          aria-describedby={sourceLimitMessage
+            ? 'regional-blur-warning regional-blur-source-limit'
+            : 'regional-blur-warning'}
+          checked={checked}
+          className="focus-ring"
+          disabled={busy}
+          name="local-region-treatment"
+          onChange={onChange}
+          type="radio"
+          value="regional-gaussian-blur"
+        />
+        <span>Regional Blur — cosmetic only, not redaction</span>
+        {String(advisoryTreatment) === 'regional-gaussian-blur' ? (
+          <span className="rounded border border-accent px-2 py-0.5 text-[10px] text-primary">
+            Suggested From Your Local Goal
+          </span>
+        ) : null}
+      </label>
+      {sourceLimitMessage ? (
+        <p
+          className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
+          id="regional-blur-source-limit"
+        >
+          {sourceLimitMessage}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 export class LocalSegmentationPanelLoadBoundary extends Component<{
   readonly children: ReactNode;
@@ -831,6 +956,16 @@ export function LocalRegionCleanupWorkspace({
       return;
     const selectedTreatment = treatment;
     const selectedSegmentationMask = segmentationMask;
+    const sourceLimitMessage = selectedTreatment === 'regional-gaussian-blur'
+      ? regionalBlurSourceLimitNotice(
+          maskImageRef.current?.naturalWidth ?? 0,
+          maskImageRef.current?.naturalHeight ?? 0,
+        )
+      : null;
+    if (sourceLimitMessage) {
+      setMessage(sourceLimitMessage);
+      return;
+    }
     invalidate();
     const generation = generationRef.current;
     const operationToken = ++operationRef.current;
@@ -865,6 +1000,11 @@ export function LocalRegionCleanupWorkspace({
             sourceHeight = maskImageRef.current?.naturalHeight ?? 0;
           if (!sourceWidth || !sourceHeight)
             throw new Error(SOURCE_PREVIEW_PENDING_ERROR);
+          if (
+            selectedTreatment === 'regional-gaussian-blur' &&
+            !regionalGaussianBlurSourceFitsBound(sourceWidth, sourceHeight)
+          )
+            throw new Error(REGIONAL_BLUR_SOURCE_LIMIT_ERROR);
           if (
             document.width !== sourceWidth ||
             document.height !== sourceHeight
@@ -1200,17 +1340,16 @@ export function LocalRegionCleanupWorkspace({
         operationToken === operationRef.current &&
         mountedRef.current
       ) {
-        if (selectedSegmentationMask?.descriptor.invertStoredSubject) {
-          setSegmentationMask(null);
-          setMessage('The accepted Background mask could not complete its reviewed preview. Generate and accept a fresh local mask before retrying.');
-        } else setMessage(
-          error instanceof Error &&
-            (error.message === RESOLUTION_ERROR ||
-              error.message === SOURCE_PREVIEW_PENDING_ERROR ||
-              error.message === REGIONAL_BLUR_CAPACITY_ERROR)
-            ? error.message
-            : FIXED_ERROR,
+        const failure = localRegionCleanupPreviewFailure(
+          error,
+          selectedSegmentationMask?.descriptor.invertStoredSubject === true,
         );
+        if (failure.restoreAcceptedSegmentationMask && selectedSegmentationMask) {
+          setSegmentationMask(selectedSegmentationMask);
+        } else if (failure.clearAcceptedSegmentationMask) {
+          setSegmentationMask(null);
+        }
+        setMessage(failure.message);
       }
     } finally {
       if (operationToken === operationRef.current && mountedRef.current)
@@ -1962,24 +2101,14 @@ export function LocalRegionCleanupWorkspace({
                   </span>
                 ) : null}
               </label>
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-surface has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
-                <input
-                  aria-describedby="regional-blur-warning"
-                  checked={treatment === 'regional-gaussian-blur'}
-                  className="focus-ring"
-                  disabled={busy}
-                  name="local-region-treatment"
-                  onChange={() => changeTreatment('regional-gaussian-blur')}
-                  type="radio"
-                  value="regional-gaussian-blur"
-                />
-                <span>Regional Blur — cosmetic only, not redaction</span>
-                {String(advisoryTreatment) === 'regional-gaussian-blur' ? (
-                  <span className="rounded border border-accent px-2 py-0.5 text-[10px] text-primary">
-                    Suggested From Your Local Goal
-                  </span>
-                ) : null}
-              </label>
+              <RegionalBlurTreatmentOption
+                advisoryTreatment={advisoryTreatment}
+                busy={busy}
+                checked={treatment === 'regional-gaussian-blur'}
+                onChange={() => changeTreatment('regional-gaussian-blur')}
+                sourceHeight={currentSourceHeight}
+                sourceWidth={currentSourceWidth}
+              />
             </div>
             <p className="mt-2 text-[11px] leading-4 text-muted">
               {treatment === 'opaque-cover'

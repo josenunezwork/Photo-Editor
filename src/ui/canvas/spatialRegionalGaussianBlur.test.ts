@@ -59,12 +59,16 @@ describe('reviewed Regional Blur canvas safety', () => {
       if (!regionalGaussianBlurSourceFitsBound(width, height)) return null;
       return readLayerPixelsSrgb();
     };
-    expect(run(8_388_609, 1)).toBeNull();
-    expect(run(1, 8_388_609)).toBeNull();
+    expect(run(12_582_913, 1)).toBeNull();
+    expect(run(1, 12_582_913)).toBeNull();
     expect(run(Number.MAX_SAFE_INTEGER, 2)).toBeNull();
     expect(readbacks).toBe(0);
+    expect(run(4032, 3024)).not.toBeNull();
+    expect(run(4096, 3072)).not.toBeNull();
+    expect(run(4608, 3456)).toBeNull();
+    expect(readbacks).toBe(2);
     expect(run(2, 2)).not.toBeNull();
-    expect(readbacks).toBe(1);
+    expect(readbacks).toBe(3);
   });
 
   it('cannot assimilate a polluted inherited then for every reviewed async outcome boundary', async () => {
