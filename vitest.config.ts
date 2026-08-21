@@ -67,8 +67,9 @@ export default defineConfig({
       // newly-instrumented surface. A global threshold would average the two,
       // letting UI coverage dilute the core contract (or making the initial UI
       // rollout impossible to land). Each gated glob below is an aggregate over
-      // its own surface; the newly included engine/tools/app globs are
-      // deliberately ungated this round (see the TODO block).
+      // its own surface. As of IMP58 every instrumented glob is also gated —
+      // engine, tools and app included — so "measured" and "guarded" finally
+      // mean the same thing here.
       processingConcurrency: 1,
       thresholds: {
         '{src/lib/**,src/state/**,src/model/**,src/engine/ops/{registry,presets}.ts}': {
@@ -77,17 +78,22 @@ export default defineConfig({
           functions: 80,
           lines: 78,
         },
-        // Initial measured UI coverage is 17.41 statements/lines, 73.78
-        // branches, and 43.38 functions. The conservative floor starts a
-        // ratchet without pretending the pre-existing UI suite is core-level.
+        // The aggregate backstop, kept, but no longer the only UI gate — see the
+        // two globs below for why.
         //
-        // Kept as the aggregate backstop, but it is no longer the only UI gate.
-        // See the two globs below for why.
+        // First measured at 17.41 statements/lines, 73.78 branches, 43.38
+        // functions, and floored deliberately low so the ratchet could start
+        // without pretending the pre-existing UI suite was core-level.
+        // Ratcheted by IMP58 from 15/70/40/15 to the numbers below: eleven
+        // components no unit test had ever loaded — LayersPanel (2,460 lines),
+        // ToolOptionsBar (2,039), ExportDialog (1,215), the whole of
+        // `src/ui/hosted`, and six others, every one at literally 0% — now sit
+        // between 82% and 100%. The conservative start has been earned out.
         'src/ui/**': {
-          statements: 15,
-          branches: 70,
-          functions: 40,
-          lines: 15,
+          statements: 54,
+          branches: 78,
+          functions: 58,
+          lines: 54,
         },
         // The aggregate above was hiding a real gap, because more than half of
         // `src/ui` is one subsystem. Measured 2026-08-19 (IMP55):
@@ -105,47 +111,59 @@ export default defineConfig({
         //
         // Neither floor is lower than the aggregate it splits.
         'src/ui/automation/**': {
-          statements: 60,
+          statements: 61,
           branches: 78,
-          functions: 70,
-          lines: 60,
+          functions: 71,
+          lines: 61,
         },
         // `!(automation)` rather than a hand-listed directory set: a new
         // `src/ui/<thing>/` must be gated the day it appears, not the day
         // someone remembers to add it here.
+        // IMP58: 34.24 -> 49.45 statements, 42.60 -> 49.13 functions. The gap
+        // this split was created to expose — automation nearly twice as well
+        // covered as the editor's own UI — has narrowed from 26 points to 12.
         'src/ui/!(automation)/**': {
-          statements: 34,
-          branches: 78,
-          functions: 42,
-          lines: 34,
+          statements: 49,
+          branches: 79,
+          functions: 49,
+          lines: 49,
         },
-        // TODO(owner): set measured floors after the next coverage run.
-        // These three globs are reported but ungated on purpose: no coverage
-        // run has ever measured them, and inventing a floor would either be a
-        // rubber stamp (too low to ratchet) or an instant red build (too high).
-        // Run `npm run test:coverage`, read the per-glob numbers, then
-        // uncomment each block with the measured value rounded DOWN — the same
-        // way the `src/ui/**` floor above was established. Nothing here lowers
-        // an existing threshold.
+        // IMP58 closed the TODO that stood here. These three globs were
+        // instrumented but ungated because no coverage run had ever measured
+        // them, and inventing a floor would either rubber-stamp (too low to
+        // ratchet) or redden the build (too high). Measured 2026-08-21 over the
+        // full suite, then rounded DOWN, exactly as the `src/ui/**` floor above
+        // was established:
         //
-        // 'src/engine/**': {
-        //   statements: 0, // TODO(owner): measured floor
-        //   branches: 0,   // TODO(owner): measured floor
-        //   functions: 0,  // TODO(owner): measured floor
-        //   lines: 0,      // TODO(owner): measured floor
-        // },
-        // 'src/tools/**': {
-        //   statements: 0, // TODO(owner): measured floor
-        //   branches: 0,   // TODO(owner): measured floor
-        //   functions: 0,  // TODO(owner): measured floor
-        //   lines: 0,      // TODO(owner): measured floor
-        // },
-        // 'src/app/**': {
-        //   statements: 0, // TODO(owner): measured floor
-        //   branches: 0,   // TODO(owner): measured floor
-        //   functions: 0,  // TODO(owner): measured floor
-        //   lines: 0,      // TODO(owner): measured floor
-        // },
+        //   src/engine/**   64.31 stmts  82.82 br  55.44 fn
+        //   src/tools/**    92.84        85.78     94.29
+        //   src/app/**      76.61        79.31     58.98
+        //
+        // `src/engine/**` reads low and is not: the uncovered half is the code
+        // that needs a real GL context — Compositor 43%, ops/executor 18.8%,
+        // LayerStyleRenderer 17.4% — which a Node runner cannot execute at all.
+        // What proves that half is `blend.parity.browser.spec.ts`,
+        // `lut3d.parity.browser.spec.ts`, and the editor canaries, on a real
+        // GPU. Do not chase this number with jsdom stubs; a stub that returns
+        // plausible pixels is worse than an honest 64.
+        'src/engine/**': {
+          statements: 64,
+          branches: 82,
+          functions: 55,
+          lines: 64,
+        },
+        'src/tools/**': {
+          statements: 92,
+          branches: 85,
+          functions: 94,
+          lines: 92,
+        },
+        'src/app/**': {
+          statements: 76,
+          branches: 79,
+          functions: 58,
+          lines: 76,
+        },
       },
     },
   },
