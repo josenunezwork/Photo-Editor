@@ -155,7 +155,7 @@ export function layerListEmptyState({
 }): LayerListEmptyState {
   if (!hasDocument) {
     return {
-      body: 'Create or open a document to build a layer stack.',
+      body: 'Open or create a document to build a layer stack.',
       kind: 'no-document',
       title: 'No document',
     };
@@ -632,18 +632,18 @@ export function layerPanelFooterActionMeta(
   if (action === 'add-layer') {
     return hasDocument
       ? { ariaLabel: 'Add raster layer', tooltip: 'Add a new raster layer to the document' }
-      : { ariaLabel: 'Create or open a document to add a layer', tooltip: 'Create or open a document to add a layer' };
+      : { ariaLabel: 'Open or create a document to add a layer', tooltip: 'Open or create a document to add a layer' };
   }
 
   if (action === 'add-group') {
     return hasDocument
       ? { ariaLabel: 'Add pass-through layer group', tooltip: 'Add a new pass-through group to organize layers' }
-      : { ariaLabel: 'Create or open a document to add a group', tooltip: 'Create or open a document to add a group' };
+      : { ariaLabel: 'Open or create a document to add a group', tooltip: 'Open or create a document to add a group' };
   }
 
   if (action === 'add-mask') {
     if (!hasDocument) {
-      return { ariaLabel: 'Create or open a document to add a layer mask', tooltip: 'Create or open a document to add a layer mask' };
+      return { ariaLabel: 'Open or create a document to add a layer mask', tooltip: 'Open or create a document to add a layer mask' };
     }
 
     if (!activeLayer) {

@@ -44,7 +44,7 @@ function formatList(items: string[]): string {
 }
 
 function quoted(value: string): string {
-  return '"' + value + '"';
+  return '“' + value + '”';
 }
 
 function lowerLayerForMerge(document: Document, activeLayer: Layer, activeIndex: number): Layer | null {
