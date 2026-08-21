@@ -90,11 +90,13 @@ export function useAgentCanvasGateway(ports: AgentCanvasGatewayPorts): void {
   // restores that notification without re-registering on command churn.
   const actions = useMemo(
     () => createGatewayAuthority(latestPortsRef),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Derived tab/render values intentionally publish a new authority identity so rendering consumers refresh without command-churn re-registration.
     [ports.activeDocumentTabId, ports.documentTabs, ports.documentTabsBusy, ports.renderPrecision],
   );
 
   useEffect(() => {
     ports.register(actions);
     return () => ports.register(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Register against the stable register port; adding the whole per-render ports object would unregister and re-register on command churn.
   }, [actions, ports.register]);
 }
