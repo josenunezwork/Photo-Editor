@@ -4,7 +4,7 @@ import type { CanvasMutationOptions } from '@/lib/automation/agent/canvasPort';
 import type { CarveImage } from '@/lib/seamCarving';
 
 import { applyWholeLayerFilter, createWholeLayerFilterActions } from './wholeLayerFilterActions';
-import { WHOLE_LAYER_FILTER_PARAMS } from './wholeLayerFilterParams';
+import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { WHOLE_LAYER_FILTERS, type WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
 
 function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number, number]): CarveImage {

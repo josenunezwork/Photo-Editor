@@ -5,7 +5,7 @@ import { AlertCircle, Box, Check, ClipboardList, FileDown, Search, SlidersHorizo
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { WHOLE_LAYER_FILTER_PARAMS } from '@/ui/canvas/pixelOps/wholeLayerFilterParams';
+import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { errorMessage } from '@/lib/errors';
 import { isModulePreloadError } from '@/lib/errorLog';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';

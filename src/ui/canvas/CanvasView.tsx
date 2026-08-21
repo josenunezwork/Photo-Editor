@@ -151,7 +151,7 @@ import { removeRedEyeRegion } from '@/tools/paint/redEye';
 import { matchColor } from '@/lib/matchColor';
 import { medianCut } from '@/lib/medianCut';
 import { applyWholeLayerFilter, createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
-import { photoActionHistoryLabel } from './pixelOps/wholeLayerFilterParams';
+import { photoActionHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterSpec } from './pixelOps/wholeLayerFilterRegistry';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
