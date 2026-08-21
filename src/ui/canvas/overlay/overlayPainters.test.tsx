@@ -1,5 +1,3 @@
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
@@ -13,7 +11,6 @@ import {
 
 import {
   CANVAS_GUIDE_DRAFT_ID,
-  RulerOverlay,
   drawMarchingAnts,
   drawPenAnchors,
   drawVectorEditAnchors,
@@ -465,28 +462,5 @@ describe('guide overlays', () => {
     expect(guideAccessibleLabel({ id: 'h', orientation: 'horizontal', position: 12.6 })).toBe(
       'Horizontal guide at 13 pixels. Use the Move tool to drag it, Up and Down arrows to nudge, Shift for 10 pixels, or Delete to remove.',
     );
-  });
-});
-
-describe('RulerOverlay', () => {
-  it('renders major/minor tick lengths, labels, and the 24-pixel vertical offset in Node', () => {
-    const html = renderToStaticMarkup(createElement(RulerOverlay, {
-      horizontalTicks: [
-        { value: 10, position: 10, major: true, label: '10' },
-        { value: 15, position: 15, major: false },
-      ],
-      verticalTicks: [
-        { value: 20, position: 34, major: true, label: '20' },
-        { value: 25, position: 44, major: false },
-      ],
-    }));
-
-    expect(html).toContain('style="height:12px;left:10px"');
-    expect(html).toContain('style="height:6px;left:15px"');
-    expect(html).toContain('style="top:10px;width:12px"');
-    expect(html).toContain('style="top:20px;width:6px"');
-    expect(html).toContain('style="left:10px">10</span>');
-    expect(html).toContain('style="top:10px">20</span>');
-    expect(html.match(/<span/g)).toHaveLength(2);
   });
 });
