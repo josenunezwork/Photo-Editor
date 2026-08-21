@@ -190,7 +190,8 @@ describe('NavigatorPanel', () => {
     expect(canvasContext.putImageData).toHaveBeenCalled();
     expect(canvasContext.drawImage).toHaveBeenCalled();
 
-    const stroke = canvasContext.strokeRect.mock.calls.at(-1);
+    const strokeCalls = canvasContext.strokeRect.mock.calls;
+    const stroke = strokeCalls[strokeCalls.length - 1];
     expect(stroke).toBeDefined();
     expect(stroke?.[0]).toBeCloseTo(15.75, 5);
     expect(stroke?.[1]).toBeCloseTo(8.25, 5);
