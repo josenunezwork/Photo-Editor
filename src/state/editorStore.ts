@@ -18,20 +18,76 @@ import { createAnnotationSlice, type AnnotationSlice } from './slices/annotation
 import { createViewportSlice, fitViewport, hasMeasuredCanvas, type ViewportSlice } from './slices/viewportSlice';
 import { createLayerThumbnailSlice, type LayerThumbnail, type LayerThumbnailSlice } from './slices/layerThumbnailSlice';
 import type { DocumentSaveDestination } from '@/lib/documentTabs';
+import { billRetainedSelectionMask } from './selectionMemoryBilling';
+import {
+  colorSamplerContext,
+  customPresetLabel,
+  documentWithActiveLayerInvariant,
+  layerName,
+  stringListsEqual,
+} from './editorStateHelpers';
+import {
+  DEG_TO_RAD,
+  LAYER_BOUNDS_SELECTION_LABELS,
+  cloneLayerForest,
+  expandedLayerTreeIds,
+  insertClonesAfterSourceAnchors,
+  insertLayer,
+  insertionIndexAboveActive,
+  isolateLayerVisibilityInDocument,
+  layerFillColor,
+  layerRotateCommandLabel,
+  moveLayerOneStep,
+  moveLayerToSiblingBoundary,
+  normalizeSelectedLayerIds,
+  operationLayerIdsForRequestedLayer,
+  parentForNewLayer,
+  removeLayerForest,
+  reorderLayerSet,
+  setDocumentForLayerMutation,
+  updateLayerSet,
+  type LayerFlipAxis,
+} from './layerStateHelpers';
+import {
+  MAX_TEXT_FONT_SIZE,
+  MAX_TEXT_LETTER_SPACING,
+  MAX_TEXT_LINE_HEIGHT,
+  MIN_TEXT_FONT_SIZE,
+  MIN_TEXT_LETTER_SPACING,
+  MIN_TEXT_LINE_HEIGHT,
+  TEXT_BOX_FIT_LABELS,
+  TEXT_CENTER_LABELS,
+  TEXT_FIT_LABELS,
+  TEXT_SELECTION_LABELS,
+  clampFiniteNumber,
+  normalizeTextUpdate,
+  textLayerRequest,
+  type TextFitTarget,
+} from './textStateHelpers';
+import {
+  committedRevisionAfterPreview,
+  duplicateEffectNode,
+  duplicateLayerStyleInActiveLayer,
+  findLayerEffect,
+  removeEffect,
+  reorderEffect,
+  reorderLayerStyle,
+  resetEffectParamsValue,
+  resetLayerStyleParamsValue,
+  setEffectOpacityValue,
+  setEffectParamValue,
+  setEffectStackEnabledValue,
+  setLayerStylesEnabledValue,
+  updateEffect,
+  withTransientRevision,
+} from './effectStateHelpers';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
-import { duplicateLayerNameDraft } from '@/lib/layerNames';
-import { effectComparisonSummary } from '@/lib/effectComparison';
-import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effectSoloPreview';
-import {
-  INITIAL_TRANSIENT_RENDER_REVISION,
-  isTransientRenderRevision,
-  nextTransientRenderRevision,
-} from '@/lib/layerBlendPreview';
+import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
 import { flipGuides, rotateGuides90 } from '@/lib/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/panelDock';
@@ -41,7 +97,6 @@ import {
   bumpRevision,
   createBlankDocument,
   getLayerAndDescendantIds,
-  pruneUnreferencedLutAssets,
   replaceLayers,
   setDocumentActiveLayer,
   setDocumentSelection,
@@ -50,8 +105,8 @@ import {
   type Document,
 } from '@/model/Document';
 import { lutAssetByteLength, lutAssetForDigest, type LutAsset } from '@/model/LutAsset';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, layerStyleDefaultParams, normalizeBlendIf, normalizeTextParagraphs, parseTextAlign, parseTextTypographyDefaults, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
-import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isDefaultBlendIf, layerSourceSize, normalizeBlendIf, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { srgbToLinearChannel } from '@/lib/color';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels } from '@/lib/vector';
@@ -89,7 +144,7 @@ import {
   type LayerFitTarget,
 } from '@/lib/layerAlign';
 import type { TextStylePreset } from '@/lib/textStylePresets';
-import { hexToRgba, normalizeHexColor, rgbaToLinearTuple } from '@/lib/color';
+import { normalizeHexColor } from '@/lib/color';
 import type { AppearanceState, ThemeMode } from '@/lib/appearance';
 import type { ExperienceMode } from '@/lib/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
@@ -104,7 +159,6 @@ import {
   featherSelection,
   growSelection,
   invertSelection as invertSelectionMask,
-  documentPairSelectionBytes,
   rasterizePolygon,
   shrinkSelection,
   type Selection,
@@ -133,7 +187,6 @@ import type {
   Viewport,
   CursorPosition,
   NewDocumentFill,
-  LayerFill,
   CanvasAnchor,
   MaskFill,
   LayerDropPosition,
@@ -148,6 +201,9 @@ import type {
 } from '@/model/EditorValueTypes';
 
 export type { LayerAlignKind, LayerAlignTarget, LayerAnchor, LayerFitTarget } from '@/lib/layerAlign';
+export { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from './editorStateHelpers';
+export { normalizeLayerOperationIds, normalizeSelectedLayerIds } from './layerStateHelpers';
+export type { LayerFlipAxis, LayerSelectionOperationKind } from './layerStateHelpers';
 
 export type PanelId = PanelDockPanelId;
 
@@ -353,1043 +409,6 @@ export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: 
     && left.compareEffectsPeek === right.compareEffectsPeek
     && left.effectSoloTarget === right.effectSoloTarget
     && left.documentStartContext === right.documentStartContext;
-}
-
-export const DEFAULT_FOREGROUND_COLOR = '#f2f2f4';
-export const DEFAULT_BACKGROUND_COLOR = '#17171a';
-const MIN_TEXT_FONT_SIZE = 6;
-const MAX_TEXT_FONT_SIZE = 400;
-const MIN_TEXT_LETTER_SPACING = -20;
-const MAX_TEXT_LETTER_SPACING = 80;
-const MIN_TEXT_LINE_HEIGHT = 0.5;
-const MAX_TEXT_LINE_HEIGHT = 3;
-const TEXT_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
-  add: 'Add text to selection',
-  intersect: 'Intersect text with selection',
-  replace: 'Text to selection',
-  subtract: 'Subtract text from selection',
-};
-
-
-const LAYER_BOUNDS_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
-  add: 'Add layer bounds to selection',
-  intersect: 'Intersect layer bounds with selection',
-  replace: 'Layer bounds to selection',
-  subtract: 'Subtract layer bounds from selection',
-};
-export type LayerFlipAxis = 'horizontal' | 'vertical';
-const DEG_TO_RAD = Math.PI / 180;
-
-function layerRotateCommandLabel(degrees: number): string {
-  if (Math.abs(degrees - 90) < 1e-6) {
-    return 'Rotate layer 90° CW';
-  }
-
-  if (Math.abs(degrees + 90) < 1e-6) {
-    return 'Rotate layer 90° CCW';
-  }
-
-  return 'Rotate layer';
-}
-const TEXT_CENTER_LABELS: Record<TextCenterAxis, string> = {
-  both: 'Center text in canvas',
-  horizontal: 'Center text horizontally',
-  vertical: 'Center text vertically',
-};
-type TextFitTarget = 'canvas' | 'selection';
-const TEXT_FIT_LABELS: Record<TextFitTarget, string> = {
-  canvas: 'Fit text to canvas width',
-  selection: 'Fit text to selection width',
-};
-const TEXT_BOX_FIT_LABELS: Record<TextFitTarget, string> = {
-  canvas: 'Fit text to canvas',
-  selection: 'Fit text to selection',
-};
-/**
- * Bills a document-pair command for the selection mask it introduces, so the
- * history memory budget can see masks that until now were invisible to it (a
- * selection is a full-resolution `Float32Array` — 96 MB on a 6000 x 4000
- * document, against a 512 MB budget that counted it as zero).
- *
- * The command object is mutated rather than replaced on purpose: by the time
- * the published document is known, this exact object is already the active
- * history transaction and the key `publishedCommandsByDocument` will associate
- * with the published document. Replacing it here would break that identity.
- * `memoryBytes` is read only by the history estimator, which runs after this.
- */
-function billRetainedSelectionMask(command: Command, before: Document | null, after: Document | null): void {
-  const bytes = documentPairSelectionBytes(before, after);
-
-  if (bytes > 0) {
-    command.memoryBytes = (command.memoryBytes ?? 0) + bytes;
-  }
-}
-
-function documentWithActiveLayerInvariant(document: Document | null): Document | null {
-  if (!document || activeLayerOf(document)) {
-    return document;
-  }
-
-  if (document.layers.length === 0) {
-    return document.activeLayerId === null ? document : { ...document, activeLayerId: null };
-  }
-
-  const fallbackLayerId = document.layers[document.layers.length - 1]?.id;
-  return fallbackLayerId ? setDocumentActiveLayer(document, fallbackLayerId) : document;
-}
-
-function colorSamplerContext(
-  document: Document | null,
-  readout: PickedColorReadout,
-): ColorSamplerDocumentContext {
-  const layer = readout.source === 'layer' ? activeLayerOf(document) : null;
-
-  return {
-    documentId: document?.id ?? null,
-    documentName: document?.name ?? null,
-    documentRevision: document?.revision ?? null,
-    layerId: layer?.id ?? null,
-    layerName: layer?.name ?? null,
-  };
-}
-
-function stringListsEqual(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
-
-function layerName(document: Document, base: string): string {
-  const names = new Set(document.layers.map((layer) => layer.name));
-  let index = document.layers.length + 1;
-  let name = `${base} ${index}`;
-
-  while (names.has(name)) {
-    index += 1;
-    name = `${base} ${index}`;
-  }
-
-  return name;
-}
-
-function customPresetLabel(requestedLabel: string | undefined, existingPresets: readonly { label: string }[]): string {
-  const fallback = 'Custom ' + String(existingPresets.length + 1);
-  const base = (requestedLabel?.trim() || fallback).replace(/\s+/g, ' ');
-  const existingLabels = new Set(existingPresets.map((preset) => preset.label));
-
-  if (!existingLabels.has(base)) {
-    return base;
-  }
-
-  let index = 2;
-  let label = base + ' ' + index.toString();
-
-  while (existingLabels.has(label)) {
-    index += 1;
-    label = base + ' ' + index.toString();
-  }
-
-  return label;
-}
-
-function textLayerRequest(request: Point | TextLayerOptions | undefined): TextLayerOptions {
-  if (!request) {
-    return {};
-  }
-
-  if ('x' in request && 'y' in request) {
-    return { position: request };
-  }
-
-  return request;
-}
-
-function clampFiniteNumber(value: number | undefined, fallback: number, min: number, max: number, precision = 1): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return fallback;
-  }
-
-  const clamped = Math.min(max, Math.max(min, value));
-  return Math.round(clamped * precision) / precision;
-}
-
-/**
- * Drops `paragraphs` and every DT6a typography default from a text record, so
- * the caller can re-admit them through the model's parsers instead of letting an
- * unvalidated value ride a spread into the store.
- */
-function omitTextTypographyKeys<T extends Partial<TextContent>>(value: T): Omit<T, 'paragraphs' | typeof TEXT_TYPOGRAPHY_DEFAULT_FIELDS[number]> {
-  const rest = { ...value };
-
-  delete rest.paragraphs;
-
-  for (const field of TEXT_TYPOGRAPHY_DEFAULT_FIELDS) {
-    delete rest[field];
-  }
-
-  return rest;
-}
-
-function normalizeTextUpdate(current: TextContent, partial: Partial<TextContent>, width: number, height: number): TextContent {
-  const maxX = Math.max(0, width - 1);
-  const maxY = Math.max(0, height - 1);
-  const content = partial.content ?? current.content;
-  // DT6a defaults go through the model's single admitter. A refused value keeps
-  // the CURRENT one rather than being clamped into range or dropped: this is an
-  // edit path, and an empty number input must not silently erase a stated
-  // indent. Every value is reachable — `caps: 'none'`, `underline: false`,
-  // `spaceBefore: 0` all survive admission — so nothing becomes unclearable.
-  //
-  // The raw keys are stripped from BOTH records below, so `typography` is the
-  // only way a DT6a default can reach the result. Spreading the patch first and
-  // letting this override it would leave a refused value in place whenever the
-  // current document did not already state that field — a cleared number input
-  // sends `NaN`, and `NaN` in the store makes the inspector's own input
-  // uncontrolled while every layout number still reads plausibly.
-  const typography = { ...parseTextTypographyDefaults(current), ...parseTextTypographyDefaults(partial) };
-  // Paragraph ordinals are content-relative, so a content edit that removes a
-  // line must drop the entries that no longer address a paragraph. Leaving them
-  // would silently move an author's spacing onto a paragraph they never touched.
-  const paragraphs = normalizeTextParagraphs(content, partial.paragraphs ?? current.paragraphs);
-  const base = omitTextTypographyKeys(current);
-  const patch = omitTextTypographyKeys(partial);
-
-  return {
-    ...base,
-    ...patch,
-    ...typography,
-    ...(paragraphs ? { paragraphs } : {}),
-    align: parseTextAlign(partial.align) ?? current.align,
-    color: partial.color === undefined ? current.color : normalizeHexColor(partial.color) ?? current.color,
-    fontFamily: partial.fontFamily === undefined ? current.fontFamily : partial.fontFamily.trim() || current.fontFamily,
-    fontSize: clampFiniteNumber(partial.fontSize, current.fontSize, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE),
-    fontWeight: clampFiniteNumber(
-      partial.fontWeight ?? (partial.bold === undefined ? undefined : partial.bold ? 700 : 400),
-      current.fontWeight ?? (current.bold ? 700 : 400),
-      1,
-      1000,
-    ),
-    fontStretch: clampFiniteNumber(partial.fontStretch, current.fontStretch ?? 100, 50, 200),
-    bold: partial.bold ?? (partial.fontWeight === undefined ? current.bold : partial.fontWeight >= 600),
-    letterSpacing: clampFiniteNumber(partial.letterSpacing, current.letterSpacing, MIN_TEXT_LETTER_SPACING, MAX_TEXT_LETTER_SPACING, 10),
-    lineHeight: clampFiniteNumber(partial.lineHeight, current.lineHeight, MIN_TEXT_LINE_HEIGHT, MAX_TEXT_LINE_HEIGHT, 100),
-    x: clampFiniteNumber(partial.x, current.x, 0, maxX),
-    y: clampFiniteNumber(partial.y, current.y, 0, maxY),
-    // `undefined` is a meaningful explicit request from the inspector: it
-    // returns a bounded box to legacy point text. Test property presence rather
-    // than value equality so ordinary partial edits retain the box.
-    ...Object.prototype.hasOwnProperty.call(partial, 'boxWidth')
-      ? (partial.boxWidth === undefined ? { boxWidth: undefined } : { boxWidth: clampFiniteNumber(partial.boxWidth, current.boxWidth ?? width, 1, width) })
-      : (current.boxWidth === undefined ? {} : { boxWidth: current.boxWidth }),
-    ...Object.prototype.hasOwnProperty.call(partial, 'boxHeight')
-      ? (partial.boxHeight === undefined ? { boxHeight: undefined } : { boxHeight: clampFiniteNumber(partial.boxHeight, current.boxHeight ?? height, 1, height) })
-      : (current.boxHeight === undefined ? {} : { boxHeight: current.boxHeight }),
-    overflow: partial.overflow === 'clip' || partial.overflow === 'auto-fit' || partial.overflow === 'visible'
-      ? partial.overflow
-      : current.overflow ?? 'visible',
-  };
-}
-
-function insertLayer(document: Document, layer: Layer, index: number): Document {
-  const layers = [...document.layers];
-  const boundedIndex = Math.min(Math.max(index, 0), layers.length);
-  layers.splice(boundedIndex, 0, layer);
-  return replaceLayers(document, layers, layer.id);
-}
-
-function layerFillColor(fill: LayerFill, foregroundColor: string, backgroundColor: string): readonly [number, number, number, number] {
-  if (fill === 'white') {
-    return [1, 1, 1, 1];
-  }
-
-  if (fill === 'foreground') {
-    return rgbaToLinearTuple(hexToRgba(foregroundColor));
-  }
-
-  if (fill === 'background') {
-    return rgbaToLinearTuple(hexToRgba(backgroundColor));
-  }
-
-  return [0, 0, 0, 0];
-}
-
-function setDocumentForLayerMutation(
-  document: Document,
-  state: Pick<
-    EditorState,
-    | 'activeEditTarget'
-    | 'activeLayerId'
-    | 'compareEffectsEnabled'
-    | 'compareEffectsPeek'
-    | 'effectSoloTarget'
-    | 'selectedLayerIds'
-    | 'selectedEffectId'
-  >,
-  selectedLayerIds: readonly string[] = state.selectedLayerIds,
-): Pick<
-  EditorState,
-  | 'document'
-  | 'activeLayerId'
-  | 'activeEditTarget'
-  | 'compareEffectsEnabled'
-  | 'compareEffectsPeek'
-  | 'effectSoloTarget'
-  | 'pendingInitialFit'
-  | 'selectedLayerIds'
-  | 'selectedEffectId'
-> {
-  const targetLayer = state.activeEditTarget
-    ? findLayerById(document.layers, state.activeEditTarget?.layerId) ?? null
-    : null;
-  const activeEditTarget = targetLayer && (state.activeEditTarget?.kind === 'layer' || targetLayer.hasMask)
-    ? state.activeEditTarget
-    : document.activeLayerId
-      ? { kind: 'layer' as const, layerId: document.activeLayerId }
-      : null;
-  const comparisonAvailable = effectComparisonSummary(document).available;
-  const activeLayerChanged = document.activeLayerId !== state.activeLayerId;
-  const selectedEffectId = !activeLayerChanged
-    && state.selectedEffectId
-    && activeLayerOf(document)?.effects.some((effect) => effect.id === state.selectedEffectId)
-    ? state.selectedEffectId
-    : null;
-  const effectSoloTarget = !activeLayerChanged
-    && selectedEffectId === state.effectSoloTarget?.nodeId
-    && effectSoloTargetAvailable(document, state.effectSoloTarget)
-    ? state.effectSoloTarget
-    : null;
-
-  return {
-    document,
-    activeLayerId: document.activeLayerId,
-    activeEditTarget,
-    compareEffectsEnabled: comparisonAvailable && state.compareEffectsEnabled,
-    compareEffectsPeek: comparisonAvailable && state.compareEffectsPeek,
-    effectSoloTarget,
-    pendingInitialFit: false,
-    selectedLayerIds: normalizeSelectedLayerIds(document, selectedLayerIds),
-    selectedEffectId,
-  };
-}
-
-function parentForNewLayer(document: Document): string | null {
-  const active = activeLayerOf(document);
-
-  if (!active) {
-    return null;
-  }
-
-  return active.type === 'group' ? active.id : active.parentId;
-}
-
-function insertionIndexAboveActive(document: Document): number {
-  const activeIndex = document.layers.findIndex((layer) => layer.id === document.activeLayerId);
-  return activeIndex >= 0 ? activeIndex + 1 : document.layers.length;
-}
-
-function cloneLayerForest(
-  document: Document,
-  rootIds: readonly string[],
-  renamedLayerId?: string,
-  requestedName?: string,
-): {
-  clones: Layer[];
-  idMap: Map<string, string>;
-  resourcePairs: Array<{ sourceId: string; target: Layer }>;
-} {
-  const rootIdSet = new Set(rootIds);
-  const sourceIds = expandedLayerTreeIds(document, rootIds);
-  const sourceLayers = document.layers.filter((layer) => sourceIds.has(layer.id));
-  const idMap = new Map<string, string>();
-  const rootNames = new Map<string, string>();
-  const nameLayers = [...document.layers];
-
-  for (const layer of sourceLayers) {
-    idMap.set(layer.id, createId(layer.type === 'group' ? 'group' : 'layer'));
-
-    if (rootIdSet.has(layer.id)) {
-      const duplicateName = layer.id === renamedLayerId && requestedName?.trim()
-        ? requestedName.trim()
-        : duplicateLayerNameDraft(nameLayers, layer);
-      rootNames.set(layer.id, duplicateName);
-      nameLayers.push({ ...layer, name: duplicateName });
-    }
-  }
-
-  const clones = sourceLayers.map((layer) => {
-    const clonedId = idMap.get(layer.id);
-
-    if (!clonedId) {
-      throw new Error('Missing cloned layer id.');
-    }
-
-    const parentId = layer.parentId && idMap.has(layer.parentId) ? idMap.get(layer.parentId) ?? null : layer.parentId;
-
-    return {
-      ...layer,
-      id: clonedId,
-      parentId,
-      name: layer.id === renamedLayerId && requestedName?.trim()
-        ? requestedName.trim()
-        : rootNames.get(layer.id) ?? layer.name,
-    };
-  });
-
-  return {
-    clones,
-    idMap,
-    resourcePairs: sourceLayers
-      .map((layer, index) => ({ source: layer, target: clones[index] }))
-      .filter((pair): pair is { source: Layer; target: Layer } => (
-        pair.target !== undefined
-        && (pair.source.type === 'raster' || pair.source.hasMask)
-      ))
-      .map((pair) => ({ sourceId: pair.source.id, target: pair.target })),
-  };
-}
-
-function insertClonesAfterSourceAnchors(
-  document: Document,
-  rootIds: readonly string[],
-  clones: readonly Layer[],
-  idMap: ReadonlyMap<string, string>,
-): Layer[] {
-  const cloneById = new Map(clones.map((clone) => [clone.id, clone]));
-  const insertionsByAnchor = new Map<number, Layer[]>();
-
-  for (const rootId of rootIds) {
-    const forestIds = expandedLayerTreeIds(document, [rootId]);
-    const anchorIds = new Set(forestIds);
-
-    for (const runId of clippingRunIdsForLayer(document, rootId)) {
-      anchorIds.add(runId);
-    }
-
-    const anchorIndex = document.layers.reduce(
-      (lastIndex, layer, index) => (anchorIds.has(layer.id) ? index : lastIndex),
-      -1,
-    );
-    if (anchorIndex < 0) {
-      continue;
-    }
-
-    const rootClones = document.layers.flatMap((layer) => {
-      if (!forestIds.has(layer.id)) {
-        return [];
-      }
-
-      const cloneId = idMap.get(layer.id);
-      const clone = cloneId ? cloneById.get(cloneId) : undefined;
-      return clone ? [clone] : [];
-    });
-    const existing = insertionsByAnchor.get(anchorIndex);
-
-    if (existing) {
-      existing.push(...rootClones);
-    } else {
-      insertionsByAnchor.set(anchorIndex, rootClones);
-    }
-  }
-
-  return document.layers.flatMap((layer, index) => [
-    layer,
-    ...(insertionsByAnchor.get(index) ?? []),
-  ]);
-}
-
-function getLayerAncestorIds(document: Document, layerId: string): Set<string> {
-  const ancestorIds = new Set<string>();
-  let parentId = findLayerById(document.layers, layerId)?.parentId ?? null;
-
-  while (parentId) {
-    ancestorIds.add(parentId);
-    parentId = findLayerById(document.layers, parentId)?.parentId ?? null;
-  }
-
-  return ancestorIds;
-}
-
-/**
- * Canonicalizes the editor's layer selection without changing its meaning.
- * IDs are stored in document order so session equality and history snapshots
- * remain deterministic. A non-empty document always retains one selected
- * layer, and the document's active layer is always part of that selection.
- */
-export function normalizeSelectedLayerIds(
-  document: Document,
-  selectedLayerIds: readonly string[],
-  activeLayerId: string | null = document.activeLayerId,
-): string[] {
-  if (document.layers.length === 0) {
-    return [];
-  }
-
-  const validIds = new Set(document.layers.map((layer) => layer.id));
-  const activeId = activeLayerId && validIds.has(activeLayerId)
-    ? activeLayerId
-    : document.activeLayerId && validIds.has(document.activeLayerId)
-      ? document.activeLayerId
-      : document.layers[document.layers.length - 1]?.id ?? null;
-  const requestedIds = new Set(selectedLayerIds.filter((layerId) => validIds.has(layerId)));
-
-  if (activeId) {
-    requestedIds.add(activeId);
-  }
-
-  return document.layers
-    .filter((layer) => requestedIds.has(layer.id))
-    .map((layer) => layer.id);
-}
-
-export type LayerSelectionOperationKind = 'property' | 'structural';
-
-function clippingRunIdsForLayer(document: Document, layerId: string): string[] {
-  const layer = findLayerById(document.layers, layerId);
-
-  if (!layer) {
-    return [];
-  }
-
-  const base = layer.clipToBelow ? clippingBaseForLayer(document.layers, layer.id) : layer;
-
-  if (!base) {
-    return [layer.id];
-  }
-
-  const siblings = document.layers.filter((candidate) => candidate.parentId === base.parentId);
-  const baseIndex = siblings.findIndex((candidate) => candidate.id === base.id);
-
-  if (baseIndex < 0) {
-    return [layer.id];
-  }
-
-  const runIds = [base.id];
-
-  for (let index = baseIndex + 1; siblings[index]?.clipToBelow; index += 1) {
-    const clipped = siblings[index];
-
-    if (clipped) {
-      runIds.push(clipped.id);
-    }
-  }
-
-  return runIds.includes(layer.id) ? runIds : [layer.id];
-}
-
-/**
- * Derives the non-overlapping targets for one set-aware command.
- *
- * - Property commands assign one absolute value to every explicitly selected
- *   layer. Each valid id appears once, so the active member can never be
- *   normalized out from underneath the Layers-panel control that describes it.
- * - For structural commands, a selected ancestor group owns its descendants,
- *   so descendants are removed from the operation set.
- * - Structural commands preserve the explicitly selected same-parent clipping
- *   members as one ordered block. Unselected dependents are never silently
- *   added to the operation.
- */
-export function normalizeLayerOperationIds(
-  document: Document,
-  selectedLayerIds: readonly string[],
-  kind: LayerSelectionOperationKind,
-): string[] {
-  const requestedIds = new Set(selectedLayerIds);
-  const selected = document.layers
-    .filter((layer) => requestedIds.has(layer.id))
-    .map((layer) => layer.id);
-
-  if (kind === 'property') {
-    return selected;
-  }
-
-  const selectedSet = new Set(selected);
-  const roots = selected.filter((layerId) => {
-    const ancestors = getLayerAncestorIds(document, layerId);
-    return ![...ancestors].some((ancestorId) => selectedSet.has(ancestorId));
-  });
-
-  return roots;
-}
-
-function operationLayerIdsForRequestedLayer(
-  document: Document,
-  selectedLayerIds: readonly string[],
-  requestedLayerId: string,
-  kind: LayerSelectionOperationKind,
-  includeSelection = true,
-): string[] {
-  return normalizeLayerOperationIds(
-    document,
-    includeSelection && selectedLayerIds.includes(requestedLayerId) ? selectedLayerIds : [requestedLayerId],
-    kind,
-  );
-}
-
-function updateLayerSet(
-  document: Document,
-  layerIds: readonly string[],
-  updater: (layer: Layer) => Layer,
-): Document {
-  const targetIds = new Set(layerIds);
-  let changed = false;
-  const layers = document.layers.map((layer) => {
-    if (!targetIds.has(layer.id)) {
-      return layer;
-    }
-
-    const updated = updater(layer);
-    changed ||= updated !== layer;
-    return updated;
-  });
-
-  return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
-}
-
-function expandedLayerTreeIds(document: Document, rootIds: readonly string[]): Set<string> {
-  const expanded = new Set<string>();
-
-  for (const rootId of rootIds) {
-    for (const layerId of getLayerAndDescendantIds(document, rootId)) {
-      expanded.add(layerId);
-    }
-  }
-
-  return expanded;
-}
-
-function isolateLayerVisibilityInDocument(document: Document, layerId: string): Document {
-  if (!document.layers.some((layer) => layer.id === layerId)) {
-    return document;
-  }
-
-  const targetTreeIds = getLayerAndDescendantIds(document, layerId);
-  const ancestorIds = getLayerAncestorIds(document, layerId);
-  let changed = false;
-  const layers = document.layers.map((layer) => {
-    if (targetTreeIds.has(layer.id)) {
-      changed ||= layer.id === layerId && !layer.visible;
-      return layer.id === layerId ? { ...layer, visible: true } : layer;
-    }
-
-    const visible = ancestorIds.has(layer.id);
-    changed ||= layer.visible !== visible;
-
-    return {
-      ...layer,
-      visible,
-    };
-  });
-
-  return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
-}
-
-function removeLayerForest(document: Document, rootIds: readonly string[]): Document {
-  const ids = expandedLayerTreeIds(document, rootIds);
-  const layers = document.layers.filter((layer) => !ids.has(layer.id));
-  const firstRemovedIndex = document.layers.findIndex((layer) => ids.has(layer.id));
-  const preferredIndex = Math.min(Math.max(0, firstRemovedIndex), layers.length - 1);
-  const activeLayerId = layers[preferredIndex]?.id ?? layers[layers.length - 1]?.id ?? null;
-  return replaceLayers(document, layers, activeLayerId);
-}
-
-function reorderLayerSet(
-  document: Document,
-  layerIds: readonly string[],
-  targetId: string,
-  position: LayerDropPosition,
-): Document {
-  const movingIds = normalizeLayerOperationIds(document, layerIds, 'structural');
-  const movingSet = new Set(movingIds);
-
-  if (movingSet.size === 0 || movingSet.has(targetId)) {
-    return document;
-  }
-
-  const target = findLayerById(document.layers, targetId);
-
-  if (!target || (position === 'inside' && target.type !== 'group')) {
-    return document;
-  }
-
-  for (const movingId of movingIds) {
-    if (getLayerAndDescendantIds(document, movingId).has(targetId)) {
-      return document;
-    }
-  }
-
-  const nextParentId = position === 'inside' && target.type === 'group' ? target.id : target.parentId;
-  const movingLayers = document.layers
-    .filter((layer) => movingSet.has(layer.id))
-    .map((layer) => (layer.parentId === nextParentId ? layer : { ...layer, parentId: nextParentId }));
-  const withoutMoving = document.layers.filter((layer) => !movingSet.has(layer.id));
-  const targetIndex = withoutMoving.findIndex((layer) => layer.id === targetId);
-
-  if (targetIndex < 0) {
-    return document;
-  }
-
-  const insertIndex = position === 'below' ? targetIndex : targetIndex + 1;
-  withoutMoving.splice(Math.max(0, insertIndex), 0, ...movingLayers);
-  const unchanged = withoutMoving.every((layer, index) => layer === document.layers[index]);
-  return unchanged ? document : replaceLayers(document, withoutMoving, document.activeLayerId);
-}
-
-function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1): Document {
-  const layer = findLayerById(document.layers, layerId);
-
-  if (!layer) {
-    return document;
-  }
-
-  const siblings = document.layers.filter((candidate) => candidate.parentId === layer.parentId);
-  const siblingIndex = siblings.findIndex((candidate) => candidate.id === layerId);
-  const targetSibling = siblings[siblingIndex + direction];
-
-  if (!targetSibling) {
-    return document;
-  }
-
-  const nextLayers = [...document.layers];
-  const fromIndex = nextLayers.findIndex((candidate) => candidate.id === layerId);
-  const toIndex = nextLayers.findIndex((candidate) => candidate.id === targetSibling.id);
-  const [removed] = nextLayers.splice(fromIndex, 1);
-
-  if (!removed) {
-    return document;
-  }
-
-  nextLayers.splice(toIndex, 0, removed);
-  return replaceLayers(document, nextLayers, layerId);
-}
-
-function moveLayerToSiblingBoundary(document: Document, layerId: string, direction: -1 | 1): Document {
-  const layer = findLayerById(document.layers, layerId);
-
-  if (!layer) {
-    return document;
-  }
-
-  const siblings = document.layers.filter((candidate) => candidate.parentId === layer.parentId);
-  const targetSibling = direction > 0 ? siblings[siblings.length - 1] : siblings[0];
-
-  if (!targetSibling || targetSibling.id === layerId) {
-    return document;
-  }
-
-  const nextLayers = document.layers.filter((candidate) => candidate.id !== layerId);
-  const targetIndex = nextLayers.findIndex((candidate) => candidate.id === targetSibling.id);
-
-  if (targetIndex < 0) {
-    return document;
-  }
-
-  nextLayers.splice(direction > 0 ? targetIndex + 1 : targetIndex, 0, layer);
-  return replaceLayers(document, nextLayers, layerId);
-}
-
-function updateEffect(
-  document: Document,
-  layerId: string,
-  nodeId: string,
-  updater: (node: Layer['effects'][number]) => Layer['effects'][number],
-): Document {
-  return updateLayer(document, layerId, (layer) => {
-    let changed = false;
-    const effects = layer.effects.map((effect) => {
-      if (effect.id !== nodeId) {
-        return effect;
-      }
-
-      changed = true;
-      return updater(effect);
-    });
-
-    return changed ? { ...layer, effects } : layer;
-  });
-}
-
-/**
- * Monotonically decreasing cursor of transient (negative) render revisions.
- * Live-preview ticks (slider/scrub drags) stamp one of these onto the document
- * so the compositor still re-renders each frame (unique revision) while UI that
- * only cares about committed state — e.g. the layer-thumbnail readback — can cheaply
- * detect the transient revision and skip its synchronous GPU work until commit.
- */
-let transientRevisionCursor = INITIAL_TRANSIENT_RENDER_REVISION;
-
-function withTransientRevision(document: Document): Document {
-  transientRevisionCursor = nextTransientRenderRevision(transientRevisionCursor);
-  return { ...document, revision: transientRevisionCursor };
-}
-
-/** Restore a real (positive, monotonic) revision after transient preview ticks. */
-function committedRevisionAfterPreview(after: Document, before: Document): Document {
-  return isTransientRenderRevision(after.revision)
-    ? { ...after, revision: before.revision + 1 }
-    : after;
-}
-
-function setEffectParamValue(
-  document: Document,
-  layerId: string,
-  nodeId: string,
-  paramName: string,
-  value: AdjustmentParamValue,
-): Document {
-  return pruneUnreferencedLutAssets(updateEffect(document, layerId, nodeId, (node) => ({
-    ...node,
-    params: {
-      ...node.params,
-      [paramName]: value,
-    },
-  })));
-}
-
-function setEffectOpacityValue(
-  document: Document,
-  layerId: string,
-  nodeId: string,
-  value: number,
-): Document {
-  const clamped = Math.min(1, Math.max(0, value));
-  return updateEffect(document, layerId, nodeId, (node) => ({
-    ...node,
-    opacity: clamped,
-  }));
-}
-
-function removeEffect(document: Document, layerId: string, nodeId: string): Document {
-  return pruneUnreferencedLutAssets(updateLayer(document, layerId, (layer) => ({ ...layer, effects: layer.effects.filter((effect) => effect.id !== nodeId) })));
-}
-
-function resetEffectParamsValue(document: Document, layerId: string, nodeId: string): Document {
-  const node = findLayerEffect(document, layerId, nodeId);
-
-  if (!node) {
-    return document;
-  }
-
-  const definition = getOpDefinition(node.type);
-  const params: AdjustmentNode['params'] = {};
-
-  for (const spec of definition.params) {
-    params[spec.name] = spec.defaultValue;
-  }
-
-  const opacityAtDefault = (node.opacity ?? 1) === 1;
-  const paramsAtDefault =
-    Object.keys(node.params).length === definition.params.length &&
-    definition.params.every((spec) => node.params[spec.name] === spec.defaultValue);
-
-  if (paramsAtDefault && opacityAtDefault) {
-    return document;
-  }
-
-  return pruneUnreferencedLutAssets(updateEffect(document, layerId, nodeId, (effect) => ({ ...effect, opacity: 1, params })));
-}
-
-function resetLayerStyleParamsValue(document: Document, layerId: string, styleId: string): Document {
-  const layer = findLayerById(document.layers, layerId);
-  const style = layer?.styles.find((candidate) => candidate.id === styleId);
-
-  if (!layer || !style) {
-    return document;
-  }
-
-  const defaults = layerStyleDefaultParams(style.type);
-  const defaultKeys = Object.keys(defaults);
-  const paramsAtDefault =
-    Object.keys(style.params).length === defaultKeys.length &&
-    defaultKeys.every((key) => style.params[key] === defaults[key]);
-
-  if (paramsAtDefault) {
-    return document;
-  }
-
-  return updateLayer(document, layerId, (current) => ({
-    ...current,
-    styles: current.styles.map((candidate) => (candidate.id === styleId ? { ...candidate, params: defaults } : candidate)),
-  }));
-}
-
-function cloneEffectNode(node: AdjustmentNode): AdjustmentNode {
-  return {
-    ...node,
-    id: createId('node'),
-    params: JSON.parse(JSON.stringify(node.params)) as AdjustmentNode['params'],
-  };
-}
-
-function duplicateEffectNode(document: Document, layerId: string, nodeId: string): { document: Document; node: AdjustmentNode } | null {
-  const layer = findLayerById(document.layers, layerId);
-  const nodeIndex = layer?.effects.findIndex((effect) => effect.id === nodeId) ?? -1;
-
-  if (!layer || nodeIndex < 0) {
-    return null;
-  }
-
-  const sourceNode = layer.effects[nodeIndex];
-
-  if (!sourceNode) {
-    return null;
-  }
-
-  const duplicate = cloneEffectNode(sourceNode);
-  const nextDocument = updateLayer(document, layerId, (current) => {
-    const effects = [...current.effects];
-    effects.splice(nodeIndex + 1, 0, duplicate);
-    return { ...current, effects };
-  });
-
-  return { document: nextDocument, node: duplicate };
-}
-
-function setEffectStackEnabledValue(document: Document, layerId: string, enabled: boolean): Document {
-  const layer = findLayerById(document.layers, layerId);
-
-  if (!layer || layer.effects.length === 0 || layer.effects.every((effect) => effect.enabled === enabled)) {
-    return document;
-  }
-  if (enabled && layer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled)) {
-    return document;
-  }
-
-  return updateLayer(document, layerId, (current) => ({
-    ...current,
-    effects: current.effects.map((effect) => (
-      effect.enabled === enabled || (enabled && effect.disabledReason === 'missing-lut-asset')
-        ? effect
-        : { ...effect, enabled }
-    )),
-  }));
-}
-
-function cloneLayerStyle(style: LayerStyle): LayerStyle {
-  return {
-    ...style,
-    id: createId('style'),
-    params: JSON.parse(JSON.stringify(style.params)) as LayerStyle['params'],
-  };
-}
-
-function duplicateLayerStyleInActiveLayer(document: Document, styleId: string): { document: Document; style: LayerStyle } | null {
-  const layer = activeLayerOf(document);
-  const styleIndex = layer?.styles.findIndex((style) => style.id === styleId) ?? -1;
-
-  if (!layer || layer.type === 'group' || styleIndex < 0) {
-    return null;
-  }
-
-  const sourceStyle = layer.styles[styleIndex];
-
-  if (!sourceStyle) {
-    return null;
-  }
-
-  const duplicate = cloneLayerStyle(sourceStyle);
-  const nextDocument = updateLayer(document, layer.id, (current) => {
-    const styles = [...current.styles];
-    styles.splice(styleIndex + 1, 0, duplicate);
-    return { ...current, styles };
-  });
-
-  return { document: nextDocument, style: duplicate };
-}
-
-function setLayerStylesEnabledValue(document: Document, layerId: string, enabled: boolean): Document {
-  const layer = findLayerById(document.layers, layerId);
-
-  if (!layer || layer.styles.length === 0 || layer.styles.every((style) => style.enabled === enabled)) {
-    return document;
-  }
-
-  return updateLayer(document, layerId, (current) => ({
-    ...current,
-    styles: current.styles.map((style) => style.enabled === enabled ? style : { ...style, enabled }),
-  }));
-}
-
-function reorderInsertIndex(fromIndex: number, toIndex: number, position: EffectDropPosition | undefined): number {
-  if (!position) {
-    return toIndex;
-  }
-
-  const insertIndex = position === 'below' ? toIndex + 1 : toIndex;
-  return fromIndex < insertIndex ? insertIndex - 1 : insertIndex;
-}
-
-function reorderLayerStyle(
-  document: Document,
-  layerId: string,
-  styleId: string,
-  targetStyleId: string,
-  position?: EffectDropPosition,
-): Document {
-  if (styleId === targetStyleId) {
-    return document;
-  }
-
-  const layer = findLayerById(document.layers, layerId);
-  const fromIndex = layer?.styles.findIndex((style) => style.id === styleId) ?? -1;
-  const toIndex = layer?.styles.findIndex((style) => style.id === targetStyleId) ?? -1;
-
-  if (!layer || fromIndex < 0 || toIndex < 0) {
-    return document;
-  }
-
-  const insertIndex = reorderInsertIndex(fromIndex, toIndex, position);
-
-  if (insertIndex === fromIndex) {
-    return document;
-  }
-
-  const styles = [...layer.styles];
-  const [style] = styles.splice(fromIndex, 1);
-
-  if (!style) {
-    return document;
-  }
-
-  styles.splice(insertIndex, 0, style);
-  return updateLayer(document, layerId, (current) => ({ ...current, styles }));
-}
-
-function reorderEffect(
-  document: Document,
-  layerId: string,
-  nodeId: string,
-  targetNodeId: string,
-  position?: EffectDropPosition,
-): Document {
-  if (nodeId === targetNodeId) {
-    return document;
-  }
-
-  const layer = findLayerById(document.layers, layerId);
-  const fromIndex = layer?.effects.findIndex((effect) => effect.id === nodeId) ?? -1;
-  const toIndex = layer?.effects.findIndex((effect) => effect.id === targetNodeId) ?? -1;
-
-  if (!layer || fromIndex < 0 || toIndex < 0) {
-    return document;
-  }
-
-  const insertIndex = reorderInsertIndex(fromIndex, toIndex, position);
-
-  if (insertIndex === fromIndex) {
-    return document;
-  }
-
-  const effects = [...layer.effects];
-  const [effect] = effects.splice(fromIndex, 1);
-
-  if (!effect) {
-    return document;
-  }
-
-  effects.splice(insertIndex, 0, effect);
-  return updateLayer(document, layerId, (current) => ({ ...current, effects }));
-}
-
-function findLayerEffect(document: Document, layerId: string, nodeId: string) {
-  return findLayerById(document.layers, layerId)?.effects.find((effect) => effect.id === nodeId) ?? null;
 }
 
 type DocumentStartContext = 'blank-canvas' | null;
@@ -6275,25 +5294,6 @@ export function commandPublishedForDocument(document: Document | null): Command 
   }
 
   return publishedCommandsByDocument.get(document) ?? null;
-}
-
-/**
- * True only when `successor` was published by the editor's command machinery
- * directly from this exact immutable predecessor. Same-id clones, store
- * replacements, and skipped lineage links do not pass.
- */
-export function documentPublishedFrom(predecessor: Document, successor: Document): boolean {
-  if (useEditorStore.getState().document !== successor) return false;
-  const command = publishedCommandsByDocument.get(successor);
-  if (!command) return false;
-  const documentWitness = completedDocumentCommandWitnesses.get(command);
-  // `pushCompletedCommand` performs the final normal revision bump while
-  // publishing, so `after` is the pre-bump planned object. The private map is
-  // keyed by the exact published successor; the predecessor witness supplies
-  // the other half of the edge.
-  if (documentWitness) return documentWitness.before === predecessor;
-  const resourceWitness = completedResourceCommandWitnesses.get(command);
-  return resourceWitness?.predecessor === predecessor && resourceWitness.redoDocument === successor;
 }
 
 /**
