@@ -75,7 +75,7 @@ describe('layerMergeDownSummary', () => {
     expect(layerMergeDownSummary(doc, dodge.id)).toEqual({
       activeLayerId: dodge.id,
       activeLayerName: dodge.name,
-      body: 'Merge "Dodge" down into "Retouch Base"? The current visible composite of the two layers will be rasterized into "Retouch Base merged". This can be undone from History.',
+      body: 'Merge “Dodge” down into “Retouch Base”? The current visible composite of the two layers will be rasterized into “Retouch Base merged”. This can be undone from History.',
       confirmLabel: 'Merge Down',
       effectCount: 0,
       hiddenSourceCount: 0,
@@ -111,7 +111,7 @@ describe('layerMergeDownSummary', () => {
     expect(layerMergeDownSummary(doc, adjustment.id)).toEqual({
       activeLayerId: adjustment.id,
       activeLayerName: adjustment.name,
-      body: 'Merge "Color Grade" down into "Hidden Notes"? The current visible composite of the two layers will be rasterized into "Hidden Notes merged". This bakes 1 live effect and 1 layer style into pixels. 1 hidden source layer will be discarded without contributing visible pixels. This can be undone from History.',
+      body: 'Merge “Color Grade” down into “Hidden Notes”? The current visible composite of the two layers will be rasterized into “Hidden Notes merged”. This bakes 1 live effect and 1 layer style into pixels. 1 hidden source layer will be discarded without contributing visible pixels. This can be undone from History.',
       confirmLabel: 'Merge Down',
       effectCount: 1,
       hiddenSourceCount: 1,
