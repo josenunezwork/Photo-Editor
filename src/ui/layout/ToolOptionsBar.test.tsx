@@ -1,0 +1,620 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ToolOptionsBar } from './ToolOptionsBar';
+import { TOOL_SHORTCUTS } from '@/lib/keymap';
+import { activeLayerOf } from '@/model/Layer';
+import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
+import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { getStarterBrushTips } from '@/tools/paint/brushTip';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+  configurable: true,
+  value: vi.fn(),
+});
+
+const baseline = useEditorStore.getState();
+const baselineToolOptions: ToolOptionsState = {
+  ...baseline.toolOptions,
+  gradientStops: baseline.toolOptions.gradientStops.map((stop) => ({ ...stop })),
+};
+const baselineViewport = { ...baseline.viewport };
+const baselineForeground = baseline.foregroundColor;
+const baselineBackground = baseline.backgroundColor;
+
+function freshToolOptions(): ToolOptionsState {
+  return {
+    ...baselineToolOptions,
+    gradientStops: baselineToolOptions.gradientStops.map((stop) => ({ ...stop })),
+  };
+}
+
+function renderBar(): ReturnType<typeof render> {
+  return render(
+    <CanvasActionsProvider>
+      <TooltipProvider>
+        <ToolOptionsBar />
+      </TooltipProvider>
+    </CanvasActionsProvider>,
+  );
+}
+
+function renderReadyBar(tool: ToolId): ReturnType<typeof render> {
+  useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Tool options test'));
+  useEditorStore.getState().setActiveTool(tool);
+  return renderBar();
+}
+
+function setTool(tool: ToolId): void {
+  act(() => useEditorStore.getState().setActiveTool(tool));
+}
+
+function setOptions(options: Partial<ToolOptionsState>): void {
+  act(() => useEditorStore.getState().updateToolOptions(options));
+}
+
+async function clickEnabled(user: ReturnType<typeof userEvent.setup>, name: string): Promise<HTMLElement> {
+  const control = screen.queryByRole('button', { name }) ?? screen.getByRole('radio', { name });
+  expect((control as HTMLButtonElement).disabled).toBe(false);
+  await user.click(control);
+  return control;
+}
+
+function stubCanvas2D(): () => void {
+  const original = HTMLCanvasElement.prototype.getContext;
+  const context = {
+    createImageData: (width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4),
+    }),
+    putImageData: () => {},
+  };
+
+  HTMLCanvasElement.prototype.getContext =
+    (() => context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+  return () => {
+    HTMLCanvasElement.prototype.getContext = original;
+  };
+}
+
+type BranchExpectation = {
+  absent: () => HTMLElement | null;
+  present: () => HTMLElement;
+};
+
+const branchExpectations = {
+  move: {
+    present: () => screen.getByLabelText('Move auto-select'),
+    absent: () => screen.queryByLabelText('Brush tip'),
+  },
+  transform: {
+    present: () => screen.getByRole('spinbutton', { name: /Set rotation angle for/i }),
+    absent: () => screen.queryByLabelText('Move auto-select'),
+  },
+  marquee: {
+    present: () => screen.getByLabelText('Marquee shape'),
+    absent: () => screen.queryByLabelText('Lasso mode'),
+  },
+  lasso: {
+    present: () => screen.getByLabelText('Lasso mode'),
+    absent: () => screen.queryByLabelText('Marquee shape'),
+  },
+  magneticLasso: {
+    present: () => screen.getByLabelText('Magnetic lasso edge source'),
+    absent: () => screen.queryByLabelText('Magic wand tolerance preview'),
+  },
+  wand: {
+    present: () => screen.getByLabelText('Magic wand tolerance preview'),
+    absent: () => screen.queryByLabelText('Magnetic lasso edge source'),
+  },
+  crop: {
+    present: () => screen.getByRole('combobox', { name: 'Crop aspect ratio' }),
+    absent: () => screen.queryByLabelText('Shape kind'),
+  },
+  brush: {
+    present: () => screen.getByRole('button', { name: 'Brush tip' }),
+    absent: () => screen.queryByLabelText('Clone source alignment'),
+  },
+  pencil: {
+    present: () => screen.getByText('Hard edge'),
+    absent: () => screen.queryByRole('button', { name: 'Brush tip' }),
+  },
+  eraser: {
+    present: () => screen.getByText('Erases alpha'),
+    absent: () => screen.queryByRole('combobox', { name: 'Tool blend mode' }),
+  },
+  bucket: {
+    present: () => screen.getByRole('combobox', { name: 'Fill by' }),
+    absent: () => screen.queryByRole('combobox', { name: 'Gradient shape' }),
+  },
+  gradient: {
+    present: () => screen.getByRole('combobox', { name: 'Gradient shape' }),
+    absent: () => screen.queryByRole('combobox', { name: 'Fill by' }),
+  },
+  clone: {
+    present: () => screen.getByLabelText('Clone source alignment'),
+    absent: () => screen.queryByLabelText('Heal sample source'),
+  },
+  heal: {
+    present: () => screen.getByLabelText('Heal sample source'),
+    absent: () => screen.queryByLabelText('Clone source alignment'),
+  },
+  dodgeBurn: {
+    present: () => screen.getByLabelText('Dodge or burn mode'),
+    absent: () => screen.queryByLabelText('Sponge mode'),
+  },
+  sponge: {
+    present: () => screen.getByLabelText('Sponge mode'),
+    absent: () => screen.queryByLabelText('Dodge or burn mode'),
+  },
+  blurSharpen: {
+    present: () => screen.getByLabelText('Blur or sharpen mode'),
+    absent: () => screen.queryByRole('slider', { name: 'Smudge rate' }),
+  },
+  smudge: {
+    present: () => screen.getByRole('slider', { name: 'Smudge rate' }),
+    absent: () => screen.queryByLabelText('Blur or sharpen mode'),
+  },
+  liquify: {
+    present: () => screen.getByLabelText('Liquify mode'),
+    absent: () => screen.queryByRole('slider', { name: 'Brush size' }),
+  },
+  text: {
+    present: () => screen.getByRole('combobox', { name: 'Type style preset' }),
+    absent: () => screen.queryByRole('button', { name: 'Brush tip' }),
+  },
+  pen: {
+    present: () => screen.getByLabelText('Vector fill'),
+    absent: () => screen.queryByLabelText('Shape kind'),
+  },
+  directSelect: {
+    present: () => screen.getByText('Ready'),
+    absent: () => screen.queryByLabelText('Vector fill'),
+  },
+  shape: {
+    present: () => screen.getByLabelText('Shape kind'),
+    absent: () => screen.queryByRole('combobox', { name: 'Type style preset' }),
+  },
+  picker: {
+    present: () => screen.getByLabelText('Color picker target'),
+    absent: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
+  },
+  zoom: {
+    present: () => screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }),
+    absent: () => screen.queryByLabelText('Move auto-select'),
+  },
+  hand: {
+    present: () => screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }),
+    absent: () => screen.queryByLabelText('Move auto-select'),
+  },
+} satisfies Record<ToolId, BranchExpectation>;
+
+beforeEach(() => {
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({
+    activeTool: 'move',
+    backgroundColor: baselineBackground,
+    customBrushTips: [],
+    customTextStylePresets: [],
+    decodedBrushTips: {},
+    foregroundColor: baselineForeground,
+    lastPickedColor: null,
+    savedColors: [],
+    toolOptions: freshToolOptions(),
+    viewport: { ...baselineViewport },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({
+    activeTool: 'move',
+    backgroundColor: baselineBackground,
+    customBrushTips: [],
+    customTextStylePresets: [],
+    decodedBrushTips: {},
+    foregroundColor: baselineForeground,
+    lastPickedColor: null,
+    savedColors: [],
+    toolOptions: freshToolOptions(),
+    viewport: { ...baselineViewport },
+  });
+  vi.clearAllMocks();
+});
+
+describe('ToolOptionsBar branch routing', () => {
+  it('explains why every tool option is unavailable until a document is open', () => {
+    useEditorStore.getState().setActiveTool('brush');
+    renderBar();
+
+    const region = screen.getByRole('region', { name: 'Tool options unavailable without a document' });
+    expect(region.getAttribute('aria-disabled')).toBe('true');
+    expect(region.getAttribute('data-document-state')).toBe('empty');
+    expect(screen.getByRole('status').textContent).toContain('Open, paste, or create a document to use tool options.');
+    expect(screen.getByLabelText(`Brush tool, shortcut ${TOOL_SHORTCUTS.brush}`)).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Brush tip' })).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Brush size' })).toBeNull();
+  });
+
+  it('routes every registered tool to its own controls without leaking a neighboring branch', () => {
+    renderReadyBar('move');
+
+    expect(Object.keys(branchExpectations)).toHaveLength(TOOL_IDS.length);
+    for (const tool of TOOL_IDS) {
+      setTool(tool);
+      expect(screen.getByLabelText(`${TOOL_LABELS[tool]} tool, shortcut ${TOOL_SHORTCUTS[tool]}`)).not.toBeNull();
+      expect(branchExpectations[tool].present()).not.toBeNull();
+      expect(branchExpectations[tool].absent()).toBeNull();
+    }
+  });
+});
+
+describe('selection and fill controls', () => {
+  it('switches marquee modes, clamps exact dimensions, and reflects store changes back into controls', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('marquee');
+
+    expect(screen.getByRole('combobox', { name: 'Marquee aspect ratio' })).not.toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Fixed size marquee width' })).toBeNull();
+
+    await clickEnabled(user, 'Fixed size marquee style');
+    expect(useEditorStore.getState().toolOptions.marqueeStyle).toBe('fixed-size');
+    expect(screen.queryByRole('combobox', { name: 'Marquee aspect ratio' })).toBeNull();
+
+    const width = screen.getByRole('spinbutton', { name: 'Fixed size marquee width' }) as HTMLInputElement;
+    const height = screen.getByRole('spinbutton', { name: 'Fixed size marquee height' }) as HTMLInputElement;
+    expect(width.value).toBe('200');
+    expect(height.value).toBe('200');
+
+    fireEvent.change(width, { target: { value: '0' } });
+    expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(1);
+    expect(width.value).toBe('1');
+    fireEvent.change(height, { target: { value: '20000' } });
+    expect(useEditorStore.getState().toolOptions.marqueeFixedHeight).toBe(16384);
+    expect(height.value).toBe('16384');
+
+    fireEvent.change(width, { target: { value: '' } });
+    expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(1);
+
+    setOptions({ marqueeFixedWidth: 640, selectionMode: 'add' });
+    expect(width.value).toBe('640');
+    expect(screen.getByRole('radio', { name: 'Add to the current selection' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('hides wand connectivity outside contiguous mode and keeps threshold and preview wiring separate', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('wand');
+
+    expect(screen.getByLabelText('Magic wand contiguous connectivity')).not.toBeNull();
+    await clickEnabled(user, 'Select all matching pixels');
+    expect(useEditorStore.getState().toolOptions.wandContiguous).toBe(false);
+    expect(screen.queryByLabelText('Magic wand contiguous connectivity')).toBeNull();
+
+    await clickEnabled(user, 'Select only contiguous matching pixels');
+    await clickEnabled(user, 'Use 8-way diagonal connectivity');
+    await clickEnabled(user, 'Hide magic wand tolerance preview');
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      wandContiguous: true,
+      wandDiagonal: true,
+      wandPreview: false,
+    });
+
+    const threshold = screen.getByRole('spinbutton', { name: 'Magic wand threshold' }) as HTMLInputElement;
+    fireEvent.change(threshold, { target: { value: '999' } });
+    expect(useEditorStore.getState().toolOptions.wandThreshold).toBe(255);
+    expect(threshold.value).toBe('255');
+
+    setOptions({ wandThreshold: 42, wandPreview: true });
+    expect(threshold.value).toBe('42');
+    expect(screen.getByRole('radio', { name: 'Show magic wand tolerance preview' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps bucket and gradient opacity shared while routing their branch-specific toggles independently', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('bucket');
+
+    await clickEnabled(user, 'Fill all similar pixels');
+    expect(useEditorStore.getState().toolOptions.bucketContiguous).toBe(false);
+    expect(screen.queryByLabelText('Bucket fill contiguous connectivity')).toBeNull();
+
+    const threshold = screen.getByRole('spinbutton', { name: 'Bucket fill threshold' }) as HTMLInputElement;
+    fireEvent.change(threshold, { target: { value: '-5' } });
+    expect(useEditorStore.getState().toolOptions.bucketThreshold).toBe(0);
+
+    const bucketOpacity = screen.getByRole('slider', { name: 'Fill opacity value' });
+    fireEvent.keyDown(bucketOpacity, { key: 'Home' });
+    expect(useEditorStore.getState().toolOptions.fillOpacity).toBe(0);
+
+    setTool('gradient');
+    expect(screen.getByRole('slider', { name: 'Fill opacity' }).getAttribute('aria-valuenow')).toBe('0');
+    await clickEnabled(user, 'Reverse gradient direction');
+    await clickEnabled(user, 'Use clean gradient ramp');
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      bucketContiguous: false,
+      gradientDither: false,
+      gradientReverse: true,
+    });
+
+    setOptions({ fillOpacity: 64 });
+    expect(screen.getByRole('slider', { name: 'Fill opacity' }).getAttribute('aria-valuenow')).toBe('64');
+  });
+});
+
+describe('paint controls', () => {
+  it('updates brush size from the keyboard, clamps at both ends, and resets through the scrub readout', () => {
+    renderReadyBar('brush');
+
+    const slider = screen.getByRole('slider', { name: 'Brush size' });
+    const readout = screen.getByRole('slider', { name: 'Brush size value' });
+    expect(slider.getAttribute('aria-valuenow')).toBe('48');
+    expect(readout.getAttribute('aria-valuenow')).toBe('48');
+
+    fireEvent.keyDown(readout, { key: 'End' });
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(256);
+    expect(slider.getAttribute('aria-valuenow')).toBe('256');
+
+    fireEvent.keyDown(readout, { key: 'ArrowLeft', shiftKey: true });
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(246);
+    fireEvent.keyDown(readout, { key: 'Home' });
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(1);
+
+    fireEvent.doubleClick(readout);
+    expect(useEditorStore.getState().toolOptions.brushSize).toBe(48);
+    setOptions({ brushSize: 73 });
+    expect(slider.getAttribute('aria-valuenow')).toBe('73');
+    expect(readout.getAttribute('aria-valuenow')).toBe('73');
+  });
+
+  it('keeps Brush and Eraser image-tip selections independent and replaces procedural hardness only when needed', async () => {
+    const restoreCanvas = stubCanvas2D();
+    const user = userEvent.setup();
+    const [firstTip, secondTip] = getStarterBrushTips();
+    expect(firstTip).toBeDefined();
+    expect(secondTip).toBeDefined();
+
+    try {
+      renderReadyBar('brush');
+      await clickEnabled(user, 'Brush tip');
+      await clickEnabled(user, firstTip?.name ?? 'Missing first starter tip');
+      expect(useEditorStore.getState().toolOptions).toMatchObject({
+        brushTipId: firstTip?.id,
+        eraserTipId: null,
+      });
+      expect(screen.queryByRole('slider', { name: 'Brush hardness' })).toBeNull();
+      expect(screen.getByText('Tip-defined edge')).not.toBeNull();
+      expect(screen.getByRole('slider', { name: 'Brush tip angle' })).not.toBeNull();
+
+      await user.keyboard('{Escape}');
+      setTool('eraser');
+      expect(screen.getByRole('button', { name: 'Brush tip' }).textContent).toContain('Round');
+      await clickEnabled(user, 'Brush tip');
+      await clickEnabled(user, secondTip?.name ?? 'Missing second starter tip');
+      expect(useEditorStore.getState().toolOptions).toMatchObject({
+        brushTipId: firstTip?.id,
+        eraserTipId: secondTip?.id,
+      });
+
+      await user.keyboard('{Escape}');
+      await clickEnabled(user, 'Follow');
+      expect(useEditorStore.getState().toolOptions.eraserTipFollowDirection).toBe(true);
+      expect(useEditorStore.getState().toolOptions.brushTipFollowDirection).toBe(false);
+    } finally {
+      restoreCanvas();
+    }
+  });
+
+  it.each([
+    { control: 'Use aligned clone source', field: 'cloneAligned', initialControl: 'Use fixed clone source', initialValue: false, nextValue: true, tool: 'clone' },
+    { control: 'Clone from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Clone from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
+    { control: 'Burn', field: 'dodgeBurnMode', initialControl: 'Dodge', initialValue: 'dodge', nextValue: 'burn', tool: 'dodgeBurn' },
+    { control: 'Desaturate', field: 'spongeMode', initialControl: 'Saturate', initialValue: 'saturate', nextValue: 'desaturate', tool: 'sponge' },
+    { control: 'Sharpen', field: 'blurSharpenMode', initialControl: 'Blur', initialValue: 'blur', nextValue: 'sharpen', tool: 'blurSharpen' },
+  ] as const)('round-trips the $tool-specific $field control', async ({ control, field, initialControl, initialValue, nextValue, tool }) => {
+    const user = userEvent.setup();
+    renderReadyBar(tool);
+
+    await clickEnabled(user, control);
+    expect(useEditorStore.getState().toolOptions[field]).toBe(nextValue);
+    expect(screen.getByRole('radio', { name: control }).getAttribute('aria-checked')).toBe('true');
+
+    setOptions({ [field]: initialValue });
+    expect(screen.getByRole('radio', { name: initialControl }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it.each([
+    { field: 'dodgeBurnExposure', label: 'Dodge and burn exposure', max: 100, min: 0, tool: 'dodgeBurn' },
+    { field: 'spongeRate', label: 'Sponge rate', max: 100, min: 0, tool: 'sponge' },
+    { field: 'blurSharpenRate', label: 'Blur and sharpen rate', max: 100, min: 0, tool: 'blurSharpen' },
+    { field: 'smudgeRate', label: 'Smudge rate', max: 100, min: 0, tool: 'smudge' },
+    { field: 'liquifyStrength', label: 'Liquify strength', max: 100, min: 1, tool: 'liquify' },
+  ] as const)('routes the $tool $label scrubber only to $field', ({ field, label, max, min, tool }) => {
+    renderReadyBar(tool);
+    const readout = screen.getByRole('slider', { name: `${label} value` });
+
+    fireEvent.keyDown(readout, { key: 'End' });
+    expect(useEditorStore.getState().toolOptions[field]).toBe(max);
+    fireEvent.keyDown(readout, { key: 'Home' });
+    expect(useEditorStore.getState().toolOptions[field]).toBe(min);
+  });
+});
+
+describe('preset and specialist controls', () => {
+  it('edits the custom gradient stop list without mutating non-gradient options', async () => {
+    const user = userEvent.setup();
+    setOptions({ gradientColorMode: 'custom' });
+    renderReadyBar('gradient');
+
+    const trigger = screen.getByRole('button', { name: 'Edit custom gradient with 3 color stops' });
+    expect((trigger as HTMLButtonElement).disabled).toBe(false);
+    await user.click(trigger);
+    expect(screen.getAllByRole('button', { name: 'Delete gradient stop' })).toHaveLength(3);
+
+    await clickEnabled(user, 'Add stop');
+    expect(useEditorStore.getState().toolOptions.gradientStops).toHaveLength(4);
+    expect(useEditorStore.getState().toolOptions.gradientStops.map((stop) => stop.offset)).toEqual([0, 0.26, 0.52, 1]);
+    expect(screen.getAllByRole('button', { name: 'Delete gradient stop' })).toHaveLength(4);
+
+    await clickEnabled(user, 'Reset custom gradient');
+    expect(useEditorStore.getState().toolOptions.gradientStops).toEqual(baselineToolOptions.gradientStops);
+    expect(useEditorStore.getState().toolOptions.gradientColorMode).toBe('custom');
+  });
+
+  it('writes transform geometry in document units and exposes a focusable reason when the raster layer locks', () => {
+    renderReadyBar('transform');
+    const layer = activeLayerOf(useEditorStore.getState().document);
+    expect(layer?.type).toBe('raster');
+    if (!layer) throw new Error('Expected a raster layer fixture.');
+
+    const x = screen.getByRole('spinbutton', { name: `Set X position for ${layer.name}` }) as HTMLInputElement;
+    const y = screen.getByRole('spinbutton', { name: `Set Y position for ${layer.name}` }) as HTMLInputElement;
+    const angle = screen.getByRole('spinbutton', { name: `Set rotation angle for ${layer.name}` }) as HTMLInputElement;
+
+    fireEvent.change(x, { target: { value: '23' } });
+    fireEvent.change(y, { target: { value: '-7' } });
+    fireEvent.change(angle, { target: { value: '90' } });
+    const updated = activeLayerOf(useEditorStore.getState().document);
+    expect(updated?.offset).toEqual({ x: 23, y: -7 });
+    expect(updated?.rotation).toBeCloseTo(Math.PI / 2);
+
+    act(() => useEditorStore.getState().setLayerOffset(layer.id, { x: -12, y: 8 }));
+    expect(x.value).toBe('-12');
+    expect(y.value).toBe('8');
+
+    act(() => useEditorStore.getState().setLayerLocked(layer.id, true));
+    const disabledX = screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit X position`) });
+    expect(disabledX.getAttribute('aria-disabled')).toBe('true');
+    expect(disabledX.getAttribute('tabindex')).toBe('0');
+    expect(screen.getByRole('spinbutton', { name: new RegExp(`Unlock ${layer.name} to edit rotation angle`) }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('round-trips text content, styling, alignment, and fractional numeric limits', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('text');
+
+    const content = screen.getByRole('textbox', { name: 'Text' }) as HTMLInputElement;
+    fireEvent.change(content, { target: { value: 'A precise title' } });
+    await clickEnabled(user, 'Turn bold text off');
+    await clickEnabled(user, 'Center text');
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      textAlign: 'center',
+      textBold: false,
+      textContent: 'A precise title',
+    });
+    expect(screen.getByRole('button', { name: 'Turn bold text on' }).getAttribute('aria-pressed')).toBe('false');
+
+    const lineHeight = screen.getByRole('spinbutton', { name: 'Text line height' }) as HTMLInputElement;
+    const tracking = screen.getByRole('spinbutton', { name: 'Text tracking' }) as HTMLInputElement;
+    fireEvent.change(lineHeight, { target: { value: '0.1' } });
+    fireEvent.change(tracking, { target: { value: '81' } });
+    expect(useEditorStore.getState().toolOptions).toMatchObject({ textLineHeight: 0.5, textLetterSpacing: 80 });
+    expect(lineHeight.value).toBe('0.5');
+    expect(tracking.value).toBe('80');
+
+    setOptions({ textContent: 'Store-authored copy', textLineHeight: 1.35 });
+    expect(content.value).toBe('Store-authored copy');
+    expect(lineHeight.value).toBe('1.35');
+  });
+
+  it('routes picker targeting and last-sample actions to the intended swatches and palette', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(128, 96, 'Picker options test'));
+    useEditorStore.getState().setActiveTool('picker');
+    useEditorStore.setState({
+      backgroundColor: '#445566',
+      foregroundColor: '#112233',
+      lastPickedColor: {
+        hex: '#A1B2C3',
+        sampleSize: 3,
+        source: 'merged',
+        target: 'foreground',
+        x: 10,
+        y: 20,
+      },
+    });
+    renderBar();
+
+    await clickEnabled(user, 'Send last picked color #A1B2C3 to the background swatch');
+    await clickEnabled(user, 'Save last picked color #A1B2C3 to the saved palette');
+    await clickEnabled(user, 'Sample into background swatch');
+    await clickEnabled(user, 'Sample active layer color');
+    await clickEnabled(user, '5 by 5 average color sample');
+
+    expect(useEditorStore.getState()).toMatchObject({
+      backgroundColor: '#a1b2c3',
+      savedColors: ['#a1b2c3'],
+      toolOptions: {
+        pickerSampleMerged: false,
+        pickerSampleSize: 5,
+        pickerTarget: 'background',
+      },
+    });
+
+    setOptions({ pickerSampleMerged: true, pickerSampleSize: 1, pickerTarget: 'foreground' });
+    expect(screen.getByRole('radio', { name: 'Sample into foreground swatch' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Point color sample' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows only shape-relevant geometry and reveals stroke width when vector stroke is enabled', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('shape');
+
+    expect(screen.getByRole('slider', { name: 'Rectangle corner radius' })).not.toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Polygon sides' })).toBeNull();
+    await clickEnabled(user, 'Draw regular polygon shapes');
+    expect(useEditorStore.getState().toolOptions.shapeKind).toBe('polygon');
+    expect(screen.queryByRole('slider', { name: 'Rectangle corner radius' })).toBeNull();
+
+    const sides = screen.getByRole('slider', { name: 'Polygon sides value' });
+    fireEvent.keyDown(sides, { key: 'End' });
+    expect(useEditorStore.getState().toolOptions.shapeSides).toBe(12);
+
+    await clickEnabled(user, 'Stroke new vector layers with the background color');
+    await clickEnabled(user, 'Leave new vector layers unfilled');
+    expect(useEditorStore.getState().toolOptions).toMatchObject({
+      vectorFillEnabled: false,
+      vectorStrokeEnabled: true,
+    });
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' })).not.toBeNull();
+    expect(screen.getByLabelText(/New vector layer colors: stroke .* \(background\)/i)).not.toBeNull();
+
+    setOptions({ shapeKind: 'star', shapeSides: 7, vectorStrokeWidth: 9 });
+    expect(screen.getByRole('slider', { name: 'Star points' }).getAttribute('aria-valuenow')).toBe('7');
+    expect(screen.getByRole('slider', { name: 'Vector stroke width' }).getAttribute('aria-valuenow')).toBe('9');
+  });
+
+  it('converts typed zoom percentages, rejects an empty edit, and reflects viewport clamps', () => {
+    useEditorStore.setState({ viewport: { ...baselineViewport, zoom: 0.5 } });
+    renderReadyBar('zoom');
+    const zoom = screen.getByRole('spinbutton', { name: 'Canvas zoom percentage' }) as HTMLInputElement;
+    expect(zoom.value).toBe('50');
+
+    fireEvent.change(zoom, { target: { value: '1' } });
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
+    expect(zoom.value).toBe('2');
+
+    fireEvent.change(zoom, { target: { value: '10000' } });
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+    expect(zoom.value).toBe('6400');
+
+    fireEvent.change(zoom, { target: { value: '' } });
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+    expect(zoom.value).toBe('6400');
+
+    act(() => useEditorStore.getState().zoomTo(1.25));
+    expect(zoom.value).toBe('125');
+  });
+});
