@@ -1,0 +1,89 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import {
+  AGENT_BROWSER_PROVIDER_SOURCES_V1,
+  type AgentRunSourceV1,
+} from '@/lib/automation/agent/agentLocalPlanner';
+import { agentRunProviderRecipientLabelV1 } from './copy';
+
+/**
+ * ADR 0046 regression pin.
+ *
+ * The consent card, its acknowledgement checkbox, and the "these bytes were
+ * sent" lines all name a company. Before the BYO-key sources existed there was
+ * only ever one, so the name was written inline in each place — and when a
+ * second recipient arrived, an `openai-browser` run asked the operator to
+ * approve sending their preview to *Google Gemini* while the bytes went to
+ * `api.openai.com`. A consent surface that names the wrong recipient is worse
+ * than no consent surface, because the person believes they decided.
+ *
+ * These tests pin both halves of the fix: the label is correct per source, and
+ * the workspace does not reintroduce an inline company name in that copy.
+ */
+describe('agentRunProviderRecipientLabelV1', () => {
+  it('names the company that actually receives each source’s bytes', () => {
+    expect(agentRunProviderRecipientLabelV1('openai-browser')).toBe('OpenAI');
+    expect(agentRunProviderRecipientLabelV1('gemini-browser')).toBe('Google Gemini');
+    expect(agentRunProviderRecipientLabelV1('gemini')).toBe('Google Gemini');
+  });
+
+  it('never labels two different recipients with the same name', () => {
+    // The bug this file exists for was exactly this collision going unnoticed.
+    expect(agentRunProviderRecipientLabelV1('openai-browser')).not.toBe(
+      agentRunProviderRecipientLabelV1('gemini-browser'),
+    );
+  });
+
+  it('gives every BYO-key source a non-empty recipient', () => {
+    for (const source of AGENT_BROWSER_PROVIDER_SOURCES_V1) {
+      expect(agentRunProviderRecipientLabelV1(source)).toMatch(/\S/);
+    }
+  });
+});
+
+describe('the workspace consent copy derives its recipient', () => {
+  const workspace = readFileSync(
+    resolve(import.meta.dirname, '..', 'AgentRunWorkspace.tsx'),
+    'utf8',
+  );
+
+  it('writes no company name inline in a consent or transfer sentence', () => {
+    // Scoped deliberately to the sentences that make a claim about where bytes
+    // went. Other Gemini mentions (the local companion's own status copy, the
+    // connection-help block) name a real, correct thing and are left alone.
+    const offenders = [
+      /sending this exact preview,[^;]*?to Google Gemini/,
+      /Interactive S sends Google Gemini this exact preview/,
+      /not sent to Google\./,
+      /nothing was sent to Google\./,
+      /before this Gemini turn can continue/,
+    ];
+    for (const pattern of offenders) {
+      expect(workspace).not.toMatch(pattern);
+    }
+  });
+
+  it('routes those sentences through the shared label instead', () => {
+    expect(workspace).toContain('agentRunProviderRecipientLabelV1(');
+    expect(workspace).toContain('providerRecipientLabel');
+  });
+});
+
+// A source added to the union without a considered recipient would silently
+// inherit 'Google Gemini', which is precisely the failure mode above.
+const EXHAUSTIVE_CHECK: readonly AgentRunSourceV1[] = [
+  'gemini',
+  'local-planner',
+  ...AGENT_BROWSER_PROVIDER_SOURCES_V1,
+];
+
+describe('run-source coverage', () => {
+  it('has a considered recipient for every non-local source', () => {
+    for (const source of EXHAUSTIVE_CHECK) {
+      if (source === 'local-planner') continue;
+      expect(agentRunProviderRecipientLabelV1(source)).toMatch(/\S/);
+    }
+  });
+});

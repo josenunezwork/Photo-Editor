@@ -57,10 +57,11 @@ function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
 
 /**
  * Inserts a raw (unvalidated) record straight into a store to exercise load
- * tolerance. Defaults to the current DB version (2); pass `version: 1` to
- * simulate a database created before the IMP7 v1 → v2 upgrade.
+ * tolerance. Defaults to the current DB version (3); pass an older `version` to
+ * simulate a database created before one of the additive upgrades — v1 predates
+ * the IMP7 optional fields, v2 predates the FA1 `providerKeys` store.
  */
-function putRaw(store: string, value: unknown, version = 2): Promise<void> {
+function putRaw(store: string, value: unknown, version = 3): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('gimpshop-library', version);
     // Create the stores when this is the first open (e.g. the v1-migration test
@@ -72,6 +73,9 @@ function putRaw(store: string, value: unknown, version = 2): Promise<void> {
       }
       if (!db.objectStoreNames.contains('recentAssets')) {
         db.createObjectStore('recentAssets', { keyPath: 'id' });
+      }
+      if (version >= 3 && !db.objectStoreNames.contains('providerKeys')) {
+        db.createObjectStore('providerKeys', { keyPath: 'id' });
       }
     };
     request.onsuccess = () => {
@@ -523,20 +527,22 @@ describe('libraryDb projects', () => {
     expect(await loadProject(raw.id)).toBeNull();
   });
 
-  it('opens a database created at version 1 and reads it back at version 2', async () => {
+  it('opens a database created at version 1 and reads it back at the current version', async () => {
     // Simulate a pre-IMP7 install: create the DB at version 1 and write a valid
-    // record before the module (which opens at version 2) ever touches it.
+    // record before the module (which opens at version 3) ever touches it.
     const legacy = makeProject({ id: 'v1-record' });
     await putRaw('projects', legacy, 1);
 
-    // The first module open triggers the v1 → v2 upgrade; the record survives.
+    // The first module open runs every additive upgrade at once; the record
+    // survives, and the store the newest upgrade adds exists afterwards.
     expect(await loadProject('v1-record')).toEqual(legacy);
     const request = indexedDB.open('gimpshop-library');
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    expect(db.version).toBe(2);
+    expect(db.version).toBe(3);
+    expect([...db.objectStoreNames].sort()).toEqual(['projects', 'providerKeys', 'recentAssets']);
     db.close();
   });
 });

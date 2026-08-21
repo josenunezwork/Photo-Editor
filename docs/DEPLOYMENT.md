@@ -7,9 +7,20 @@ they do not overlap and never share cloud configuration.
 | --- | --- | --- | --- |
 | **A. Static-only** | The default, 100% client-side offline PWA — the free primary product. `npm run build` produces `dist/` and that is the whole deliverable. | None required (an optional Cloudflare/Netlify account only to host static files). | This page. |
 | **B. Hosted control plane** | The optional commercial build with Supabase Auth, a 10-seat admission lease, and Stripe billing. | Supabase + Stripe + Cloudflare, a domain, and SMTP. | [HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md). |
+| **C. Agentic (BYO key)** | Track A plus the ADR 0046 browser provider transports: the operator supplies their own OpenAI or Gemini API key and Agent Run calls the provider straight from the page. `npm run agentic:build`. | **None** — no backend, no vendor account of yours. The key is the end user's. | This page, below. |
 
 If you only want the free editor online, you are on **Track A** — read on. If you
 are standing up the paid hosted experience, skip to **Track B** below.
+
+**Track C is Track A with a wider `connect-src`.** It is a distinct artifact
+because a Content-Security-Policy is baked in at build time, so no per-user
+setting can widen one: the choice has to be *which build you ship*. Tracks B and
+C are **mutually exclusive** — setting both env flags fails the build — and
+Track A remains what a plain `npm run build` produces, unchanged, with no
+provider endpoint anywhere in its output. Deploy Track C exactly like Track A
+(publish `dist/`), and read
+[ADR 0046](./adr/0046-byo-key-browser-provider-transport.md) first: in that
+artifact CSP stops being the privacy backstop for the two provider origins.
 
 ---
 

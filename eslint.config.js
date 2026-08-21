@@ -23,6 +23,9 @@ export default tseslint.config(
   {
     ignores: [
       'dist/**',
+      // The ADR 0046 agentic artifact builds here so a mode switch can never
+      // race the standalone `dist/` the shipped suite and privacy inspector read.
+      'dist-agentic/**',
       'coverage/**',
       'node_modules/**',
       'playwright-report/**',

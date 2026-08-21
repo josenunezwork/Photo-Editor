@@ -126,6 +126,11 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     'The local companion is running, but not with the Gemini 3.6 Flash Agent Run profile this needs. Restart it with that profile, then check again.',
   'source-changed-recapture-required':
     'The run source or provider route changed, so the earlier preview and review no longer apply. Prepare a new exact preview before continuing.',
+  // ADR 0046. Deliberately describes the SHAPE that was refused and never
+  // repeats the value: the pasted text is a credential, and a status line is
+  // exactly the kind of surface that ends up in a screenshot.
+  'provider-key-rejected':
+    'That key was not stored. A provider key must be a single unbroken value with no spaces or line breaks — check that the whole key was pasted and nothing was wrapped.',
   busy: 'The local Gemini companion is busy with another turn. Wait for it to finish, then prepare a new exact preview.',
   cancelled:
     'Cancelled. Nothing was changed and no edit was started. Prepare a new exact preview if you want to try again.',
@@ -215,7 +220,7 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   'turn-budget-exhausted':
     'This run has used all of its turns, so nothing more will start. Review the result, or prepare a new exact preview for a new run.',
   'final-preview-prepared-locally':
-    'A final preview of the result was made on this device and was not sent to Google. Review it, and undo the change if you do not want to keep it.',
+    'A final preview of the result was made on this device and was not sent to any provider. Review it, and undo the change if you do not want to keep it.',
   'local-review-project-add-failed':
     'The document could not be added to that project, so no local region review was opened. Nothing changed.',
   'local-review-handoff-failed':
@@ -608,4 +613,38 @@ export function receiptHeading(entry: TimelineEntry): string {
   if (entry.code === 'local-read-complete') return 'Local Check Complete';
   if (entry.code === 'local-region-review-opened') return 'Local Review Opened';
   return 'Run Update';
+}
+
+/**
+ * ADR 0046 — the company that actually receives this run's bytes.
+ *
+ * Every consent sentence, acknowledgement checkbox, and "nothing was sent"
+ * reassurance has to name the real recipient. Before the BYO-key sources
+ * existed there was only one, so the name was written inline in each place;
+ * with two, an inline name is a consent surface that can be wrong, which is
+ * strictly worse than one that is vague. This is the single source those sites
+ * read, so adding a vendor updates all of them at once.
+ *
+ * The local planner has no recipient at all and must never be passed here — its
+ * copy states that nothing leaves the device, which is a different claim than
+ * "sent to nobody in particular".
+ */
+export function agentRunProviderRecipientLabelV1(
+  runSource: AgentRunSourceV1,
+): string {
+  return runSource === 'openai-browser' ? 'OpenAI' : 'Google Gemini';
+}
+
+/**
+ * The same recipient, spelled for compact UI chrome rather than consent prose.
+ *
+ * A button reads `Ask Gemini For A Proposal`, while a consent sentence has to
+ * say `Google Gemini` — the legal recipient, not the product nickname. Two
+ * spellings on purpose: shortening the consent copy would weaken a disclosure,
+ * and lengthening the chrome would rewrite strings that were never wrong.
+ */
+export function agentRunProviderShortLabelV1(
+  runSource: AgentRunSourceV1,
+): string {
+  return runSource === 'openai-browser' ? 'OpenAI' : 'Gemini';
 }

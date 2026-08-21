@@ -1,9 +1,33 @@
 import type {
+  AgentBrowserProviderSourceV1,
   AgentRunSourceChoiceV1,
   AgentRunSourceV1,
 } from '@/lib/automation/agent/agentLocalPlanner';
 
 import { IntakeDisclosure } from './intakeDisclosure';
+
+/**
+ * ADR 0046 copy for the two BYO-key browser sources. Deliberately the most
+ * explicit sentence in this file: this is the only source that leaves the
+ * device with no service of ours in between, and the only one that spends the
+ * operator's own money. It names the destination company, says the key is the
+ * operator's own, and repeats that review is unchanged — an option this
+ * consequential should not read like the shortened keyless copy.
+ */
+const BROWSER_PROVIDER_OPTION_COPY_V1: Readonly<
+  Record<AgentBrowserProviderSourceV1, Readonly<{ label: string; detail: string }>>
+> = Object.freeze({
+  'openai-browser': Object.freeze({
+    label: 'OpenAI (your API key)',
+    detail:
+      'Sends your goal text and bounded observations directly to OpenAI, billed to the API key stored on this device. Every edit still needs your review here.',
+  }),
+  'gemini-browser': Object.freeze({
+    label: 'Gemini (your API key)',
+    detail:
+      'Sends your goal text and bounded observations directly to Google, billed to the API key stored on this device. Every edit still needs your review here.',
+  }),
+});
 
 /**
  * IMP15 lane E — the Agent Run turn-source selector: the deterministic local
@@ -20,6 +44,7 @@ import { IntakeDisclosure } from './intakeDisclosure';
  * fact that this source leaves the device.
  */
 export function AgentRunSourceSelector({
+  browserProviderSources = [],
   choice,
   companionReady,
   disabled,
@@ -28,6 +53,13 @@ export function AgentRunSourceSelector({
   providerVariant = 'companion',
   showCompanion,
 }: {
+  /**
+   * ADR 0046 sources to offer, already filtered by the caller to those that are
+   * both compiled into this artifact and backed by a key the operator stored.
+   * Empty in every non-agentic build, which is why this renderer needs no build
+   * flag of its own — an option the operator cannot use is never shown.
+   */
+  readonly browserProviderSources?: readonly AgentBrowserProviderSourceV1[];
   readonly choice: AgentRunSourceChoiceV1;
   readonly companionReady: boolean;
   /** Locked while a run is live: a source never changes mid-run. */
@@ -65,9 +97,18 @@ export function AgentRunSourceSelector({
             : 'Needs the local Gemini companion, which is not connected.',
         },
   ];
-  const visibleOptions = showCompanion ? options : options.slice(0, 1);
+  const browserOptions = browserProviderSources.map((value) => ({
+    value,
+    ...BROWSER_PROVIDER_OPTION_COPY_V1[value],
+  }));
+  // The companion/hosted option is gated on its transport being reachable; the
+  // BYO-key options are gated on the caller's list, so they survive `slice`.
+  const visibleOptions = [
+    ...(showCompanion ? options : options.slice(0, 1)),
+    ...browserOptions,
+  ];
   const effectiveLabel =
-    options.find((option) => option.value === effective)?.label ?? '';
+    visibleOptions.find((option) => option.value === effective)?.label ?? '';
   return (
     /*
       Collapsed by default so the primary action stays on the first screen at

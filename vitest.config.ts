@@ -12,6 +12,10 @@ export default defineConfig({
     __AGENT_RUNS__: JSON.stringify(true),
     __LOCAL_AI_COMPANION__: JSON.stringify(true),
     __LOCAL_MCP_INBOX__: JSON.stringify(true),
+    // True under test so the ADR 0046 browser-provider modules and their gated
+    // UI are reachable by unit tests at all; the artifact-level guarantee is
+    // proven by the dist inspector, not by this runner-side sentinel.
+    __AGENTIC_PROVIDERS__: JSON.stringify(true),
   },
   resolve: {
     alias: {

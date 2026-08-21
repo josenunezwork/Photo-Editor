@@ -43,7 +43,19 @@ const localAiCompanionEnabled = process.env.GIMPSHOP_LOCAL_AI === '1';
 // Same posture for the MCP external-command inbox: a Node-only switch that
 // gates the browser-side poll, so the inbox client tree-shakes out of builds.
 const localMcpInboxEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_MCP === '1';
-const cspBuildMode: CspBuildMode = hostedBuild ? 'hosted' : 'standalone';
+// ADR 0046. The agentic artifact is the only build whose CSP permits a direct
+// browser->provider request, using a key the user supplies. It is a distinct
+// artifact rather than a runtime setting because a CSP is baked in at build
+// time: no per-user consent gesture can widen one. Mutually exclusive with the
+// hosted control plane — those are different products with different trust
+// anchors, and silently picking one would ship the wrong network boundary.
+const agenticBuild = process.env.VITE_AGENTIC_BUILD?.trim().toLowerCase() === 'true';
+if (agenticBuild && hostedBuild) {
+  throw new Error(
+    'VITE_AGENTIC_BUILD and VITE_HOSTED_ACCESS_ENABLED are mutually exclusive artifacts (ADR 0046).',
+  );
+}
+const cspBuildMode: CspBuildMode = hostedBuild ? 'hosted' : agenticBuild ? 'agentic' : 'standalone';
 // Verification may direct a build to an isolated artifact directory. Keep all
 // post-build rewriting on that same directory instead of silently inspecting
 // or modifying the default dist output.
@@ -199,6 +211,10 @@ export default defineConfig(({ command }) => {
     __AGENT_RUNS__: JSON.stringify(agentRunFlags.__AGENT_RUNS__),
     __LOCAL_AI_COMPANION__: JSON.stringify(agentRunFlags.__LOCAL_AI_COMPANION__),
     __LOCAL_MCP_INBOX__: JSON.stringify(command === 'serve' && localMcpInboxEnabled),
+    // ADR 0046: false in standalone and hosted, so the BYO-key browser
+    // transports are dead-code-eliminated rather than merely unreachable — the
+    // dist inspector then proves no provider endpoint string survived.
+    __AGENTIC_PROVIDERS__: JSON.stringify(agentRunFlags.__AGENTIC_PROVIDERS__),
   },
   server: {
     ...(localAiCompanionEnabled ? { host: '127.0.0.1' } : {}),

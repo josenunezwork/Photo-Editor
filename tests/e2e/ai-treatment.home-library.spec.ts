@@ -1002,11 +1002,33 @@ test('AI Treatment labels a selected legacy ref without a thumbnail and lets a p
   const projectId = 'e2e-ai-treatment-legacy-preview';
   await page.evaluate(
     async ({ id, now }) => {
-      const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('gimpshop-library', 2);
+      // This helper SEEDS rows, so unlike the read-only counters it cannot just
+      // open version-less and hope the store exists: a version-less open on a
+      // fresh origin creates an empty v1 database with no stores at all. Open
+      // whatever version is current, and if `projects` is missing, step the
+      // version once and create it. That keeps the fixture correct across
+      // schema bumps without pinning a number (ADR 0046 added a third store and
+      // broke the pinned form).
+      const openLibrary = () => new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('gimpshop-library');
         request.onerror = () => reject(request.error);
         request.onsuccess = () => resolve(request.result);
       });
+      let database = await openLibrary();
+      if (!database.objectStoreNames.contains('projects')) {
+        const nextVersion = database.version + 1;
+        database.close();
+        database = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open('gimpshop-library', nextVersion);
+          request.onerror = () => reject(request.error);
+          request.onupgradeneeded = () => {
+            if (!request.result.objectStoreNames.contains('projects')) {
+              request.result.createObjectStore('projects', { keyPath: 'id' });
+            }
+          };
+          request.onsuccess = () => resolve(request.result);
+        });
+      }
       try {
         await new Promise<void>((resolve, reject) => {
           const transaction = database.transaction('projects', 'readwrite');

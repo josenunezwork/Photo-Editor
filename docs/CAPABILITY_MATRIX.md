@@ -18,6 +18,21 @@ The capability manifest reports availability and authority separately.
   surface is not. Where the companion is available it may propose a listed typed
   operation, but local validation, history witnesses, visual review, and fresh
   consent still govern it.
+- **Agent-run / BYO-key browser provider** — a **third artifact only** (ADR
+  0046). `npm run agentic:build` sets `VITE_AGENTIC_BUILD=true`, which selects
+  the `agentic` CSP mode (`connect-src` gains exactly `https://api.openai.com`
+  and `https://generativelanguage.googleapis.com`) and defines
+  `__AGENTIC_PROVIDERS__` true. In that build, and only there, an operator may
+  store their own OpenAI or Gemini API key and select a browser-provider run
+  source, which calls the provider directly from the page with no backend.
+  Availability requires all three of: the agentic artifact, a stored key for
+  that provider, and a per-run arming gesture. `auto` never resolves to one.
+  **Authority is unchanged** — a browser-provider proposal has exactly the
+  authority of a companion or hosted one, which is none: the same validation,
+  consent, exact preview, review, checkpoint, witness, and receipt path runs.
+  The default `npm run build` artifact is unaffected and contains no provider
+  endpoint string at all; a credential compiled into any artifact remains a
+  build failure in every mode.
 - **Agent-run / checked-local** — currently the narrow whole-raster flip only.
   It adds renderer and snapshot checks before its local transaction can run.
 - **Reviewed-local / human-target-and-review** — the editor can do the work
