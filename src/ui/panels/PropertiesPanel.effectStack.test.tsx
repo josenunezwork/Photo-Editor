@@ -166,6 +166,28 @@ describe('PropertiesPanel effect stack', () => {
     ]);
   });
 
+  // The bypass control's copy is derived from how many nodes are ENABLED, not how many exist, and
+  // `effectStackToggleMeta` returns three different labels across that range (all-enabled,
+  // some-enabled, none-enabled). `effectMeta.test.ts` pins the helper; nothing pinned the panel
+  // passing it a correctly filtered count — replacing the `.filter(effect => effect.enabled)` with
+  // a bare `.length` left every test green. This is the wiring, not the helper.
+  it('derives the bypass control from the enabled count rather than the node count', () => {
+    renderEffectStack();
+
+    expect(button('Bypass 2 effect nodes on Background')).toBeTruthy();
+
+    fireEvent.click(button('Disable Vibrance effect'));
+
+    // The mixed state names the DISABLED count, which a bare `.length` can never produce: with an
+    // unfiltered count the helper always takes the all-enabled branch and says "Bypass" instead.
+    expect(button('Enable 1 effect node on Background')).toBeTruthy();
+
+    fireEvent.click(button('Disable Brightness-Contrast effect'));
+
+    expect(button('Enable 2 effect nodes on Background')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Bypass / })).toBeNull();
+  });
+
   it('edits the selected node parameter through the numeric control', () => {
     const fixture = renderEffectStack();
 
