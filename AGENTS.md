@@ -109,6 +109,7 @@ src/
   lib/               # file IO, image decode, color utils, math, keymap, persistence
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent observations, checked local commands, canvas port
+      benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
       project/        # project planning, treatment handoff, and durable jobs/

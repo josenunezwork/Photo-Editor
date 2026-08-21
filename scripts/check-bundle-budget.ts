@@ -230,12 +230,20 @@ export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
 // recipe plumbing files (`executionGate`, `editorCommands`) in entry — that is
 // the shape Lane A shipped. The prefixes below are the graphs the lanes
 // actually evicted.
+export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES = [
+  // Frontier M7 stage A: the task-success benchmark is test-and-harness-only.
+  // Scan every emitted Rollup chunk so an accidental lazy import cannot ship
+  // the benchmark while still satisfying the narrower entry/boot guards.
+  'src/lib/automation/benchmark/',
+] as const;
+
 export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // IMP13 Lane A: LLM provider protocols load with the lazy AutomationRoot.
   'src/lib/automation/provider/',
   // IMP13 Lane A: procedure/project graphs live in the automation chunks.
   'src/lib/automation/procedure/',
   'src/lib/automation/project/',
+  ...SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   // IMP13 Lane B: the 105 kB recipe catalog is menu-action data, loaded on
   // demand inside MenuBar's callbacks. It was one `recipes.ts`, so a file-level
   // prefix fenced the whole catalog. IMP55 split that god module into modules
@@ -583,6 +591,8 @@ export interface BundleReport {
    * mirroring the entry behavior above (IMP19 Lane F).
    */
   bootChunkSources: Record<string, string[] | null>;
+  /** Repo-relative sources for every emitted Rollup chunk in every measured JS root. */
+  allChunkSources?: Record<string, string[] | null>;
 }
 
 export interface BundleBudget {
@@ -602,6 +612,8 @@ export interface BundleBudget {
   forbiddenBootSourcePrefixes: readonly string[];
   /** Chunk-name prefixes that must never appear in the modulepreload list. */
   forbiddenBootChunkNamePrefixes: readonly string[];
+  /** Test-and-harness-only source prefixes forbidden from every emitted chunk. */
+  forbiddenShippedSourcePrefixes?: readonly string[];
 }
 
 export interface WasmArtifactSize {
@@ -985,6 +997,34 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
     }
   }
 
+  if (budget.forbiddenShippedSourcePrefixes?.length) {
+    const chunksAndSources = Object.entries(report.allChunkSources ?? {});
+    if (chunksAndSources.length === 0) {
+      errors.push(
+        'No all-chunk sourcemap inventory was supplied — the shipped-source exclusion cannot run.',
+      );
+    }
+    for (const [name, sources] of chunksAndSources) {
+      const generatedCommonJsHelper = sources?.length === 0
+        && /^assets\/_commonjsHelpers-[A-Za-z0-9_-]+\.js$/u.test(name);
+      if (generatedCommonJsHelper) continue;
+      if (sources === null || sources.length === 0) {
+        errors.push(
+          `Emitted chunk ${name} has no sourcemap sources — the shipped-source exclusion cannot run. Is the .js.map missing?`,
+        );
+        continue;
+      }
+      for (const prefix of budget.forbiddenShippedSourcePrefixes) {
+        const offenders = sources.filter((source) => source.startsWith(prefix));
+        if (offenders.length > 0) {
+          errors.push(
+            `Emitted chunk ${name} reaches ${offenders.length.toString()} test-and-harness-only source file(s) under ${prefix}. First: ${offenders[0]}.`,
+          );
+        }
+      }
+    }
+  }
+
   // The -lazy cache chunks exist precisely because nothing eager imports
   // them; a preload for one means the reachability policy regressed.
   for (const name of report.bootChunks) {
@@ -1060,6 +1100,55 @@ function readBundleReport(dist: string): BundleReport {
   // install and optional budgets.
   const unknownOnDemandRoots = findUnmeasuredJavaScriptOutputs(dist);
 
+  const allChunkSources: Record<string, string[] | null> = {};
+  const readSources = (root: string, chunks: Record<string, number>): void => {
+    for (const name of Object.keys(chunks)) {
+      const mapPath = resolve(dist, root, name + '.map');
+      const outputPath = `${root}/${name}`;
+      if (!existsSync(mapPath)) {
+        allChunkSources[outputPath] = null;
+        continue;
+      }
+      const map = JSON.parse(readFileSync(mapPath, 'utf8')) as {
+        file?: unknown;
+        mappings?: unknown;
+        names?: unknown;
+        sources?: unknown;
+        version?: unknown;
+      };
+      const generatedCommonJsHelper = root === 'assets'
+        && /^_commonjsHelpers-[A-Za-z0-9_-]+\.js$/u.test(name)
+        && map.version === 3
+        && map.file === name
+        && map.mappings === ''
+        && Array.isArray(map.names)
+        && map.names.length === 0
+        && Array.isArray(map.sources)
+        && map.sources.length === 0;
+      if (generatedCommonJsHelper) {
+        // Rollup synthesizes this 116-byte interop helper without a source
+        // module. Its exact empty-map shape is the only source-less exception.
+        allChunkSources[outputPath] = [];
+        continue;
+      }
+      if (!Array.isArray(map.sources) || map.sources.length === 0
+        || map.sources.some((source) => typeof source !== 'string')) {
+        allChunkSources[outputPath] = null;
+        continue;
+      }
+      allChunkSources[outputPath] = map.sources
+        .map((source) => source.replace(/^(\.\.\/)+/, ''));
+    }
+  };
+  readSources('assets', chunkGzipBytes);
+  readSources('agent-lazy', onDemandChunkGzipBytes);
+  for (const root of NON_AGENT_ON_DEMAND_JS_ROOTS) {
+    // These roots contain reviewed prebuilt runtime/decoder scripts, not
+    // Rollup chunks; their exact artifacts are guarded by the WASM allowlists.
+    if (root === 'raw-wasm' || root === 'litert-wasm') continue;
+    readSources(root, nonAgentOnDemandChunkGzipBytes[root] ?? {});
+  }
+
   let entrySources: string[] = [];
   const entryMapPath = resolve(assetsDir, entryChunk + '.map');
   if (existsSync(entryMapPath)) {
@@ -1080,7 +1169,7 @@ function readBundleReport(dist: string): BundleReport {
     }
   }
 
-  return { entryChunk, chunkGzipBytes, onDemandChunkGzipBytes, nonAgentOnDemandChunkGzipBytes, unknownOnDemandRoots, bootChunks, entrySources, bootChunkSources };
+  return { entryChunk, chunkGzipBytes, onDemandChunkGzipBytes, nonAgentOnDemandChunkGzipBytes, unknownOnDemandRoots, bootChunks, entrySources, bootChunkSources, allChunkSources };
 }
 
 function readPrecacheReport(dist: string): PrecacheReport {
@@ -1181,6 +1270,7 @@ function run(): void {
       forbiddenEntrySourcePrefixes: ENTRY_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootSourcePrefixes: BOOT_FORBIDDEN_SOURCE_PREFIXES,
       forbiddenBootChunkNamePrefixes: BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
+      forbiddenShippedSourcePrefixes: SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
     };
     const wasmReport = readWasmReport(dist);
     const wasmBudget: WasmBudget = {
