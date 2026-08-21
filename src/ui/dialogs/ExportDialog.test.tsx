@@ -1,0 +1,514 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+type SelectStubProps = {
+  disabled?: boolean;
+  label: string;
+  onChange?: (value: string) => void;
+  options?: ReadonlyArray<{ disabled?: boolean; label: string; value: string }>;
+  value: string;
+};
+
+// The workspace owns the available formats/presets and their callback wiring.
+// Stand in for Radix Select's portal with the same value/options contract so
+// these tests exercise ExportDialog rather than floating-layer mechanics.
+vi.mock('@/ui/primitives', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/ui/primitives')>();
+
+  return {
+    ...original,
+    Select: ({ disabled, label, onChange, options = [], value }: SelectStubProps) => (
+      <select
+        aria-label={label}
+        disabled={disabled}
+        onChange={(event) => onChange?.(event.currentTarget.value)}
+        value={value}
+      >
+        {options.map((option) => (
+          <option disabled={option.disabled} key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    ),
+  };
+});
+
+const encodeMocks = vi.hoisted(() => ({
+  decodeBlobToImageData: vi.fn(),
+  encodePixelsToBlob: vi.fn(),
+  isAvifExportSupported: vi.fn(),
+}));
+
+// ExportDialog measures with the real encoder, but the actual encode/download
+// boundary belongs to the canvas host. Keep this suite deterministic at both
+// seams: mocked preview encoding plus an asserted onSubmit request.
+vi.mock('@/lib/export/encode', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/export/encode')>();
+
+  return {
+    ...original,
+    decodeBlobToImageData: encodeMocks.decodeBlobToImageData,
+    encodePixelsToBlob: encodeMocks.encodePixelsToBlob,
+    isAvifExportSupported: encodeMocks.isAvifExportSupported,
+  };
+});
+
+import { ExportDialog } from './ExportDialog';
+import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
+import type { ExportBackground } from '@/lib/export/summary';
+import {
+  CanvasActionsProvider,
+  type CanvasActions,
+  useCanvasActionsRegistry,
+} from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+
+type ExportDialogProps = ComponentProps<typeof ExportDialog>;
+
+function ActionsRegistrar({ actions, children }: { actions: CanvasActions; children: ReactNode }) {
+  const { setActions } = useCanvasActionsRegistry();
+
+  useEffect(() => {
+    setActions(actions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+
+  return <>{children}</>;
+}
+
+function createSnapshot() {
+  return {
+    blob: new Blob([new Uint8Array(1_536)], { type: 'image/png' }),
+    dataUrl: 'data:image/png;base64,cHJldmlldw==',
+    height: 800,
+    sourceHeight: 800,
+    sourceWidth: 1_200,
+    width: 1_200,
+  };
+}
+
+function createCanvasActions(deepColor = false): CanvasActions {
+  return {
+    deepColorExportAvailable: vi.fn(() => deepColor),
+    snapshotComposite: vi.fn(async () => createSnapshot()),
+  } as unknown as CanvasActions;
+}
+
+interface ExportHarnessProps {
+  actions: CanvasActions;
+  activeLayerExportable?: boolean;
+  activeLayerName?: string | null;
+  documentDpi?: number | null;
+  documentHeight?: number | null;
+  documentId?: string | null;
+  documentName?: string | null;
+  documentRevision?: number | null;
+  documentWidth?: number | null;
+  hasSelection?: boolean;
+  initialBackground?: ExportBackground;
+  initialFileName?: string;
+  initialFormat?: ExportDialogProps['exportFormat'];
+  initialQuality?: number;
+  onBackgroundChange?: ExportDialogProps['onBackgroundChange'];
+  onFileNameChange?: ExportDialogProps['onFileNameChange'];
+  onFormatChange?: ExportDialogProps['onFormatChange'];
+  onOpenChange: ExportDialogProps['onOpenChange'];
+  onQualityChange?: ExportDialogProps['onQualityChange'];
+  onSubmit: ExportDialogProps['onSubmit'];
+  open?: boolean;
+}
+
+function ExportHarness({
+  actions,
+  activeLayerExportable = false,
+  activeLayerName = null,
+  documentDpi = 300,
+  documentHeight = 800,
+  documentId = 'document-1',
+  documentName = 'Campaign',
+  documentRevision = 7,
+  documentWidth = 1_200,
+  hasSelection = false,
+  initialBackground = 'transparent',
+  initialFileName = 'campaign',
+  initialFormat = 'png',
+  initialQuality = 0.82,
+  onBackgroundChange,
+  onFileNameChange,
+  onFormatChange,
+  onOpenChange,
+  onQualityChange,
+  onSubmit,
+  open = true,
+}: ExportHarnessProps) {
+  const [background, setBackground] = useState<ExportBackground>(initialBackground);
+  const [fileName, setFileName] = useState(initialFileName);
+  const [format, setFormat] = useState<ExportDialogProps['exportFormat']>(initialFormat);
+  const [quality, setQuality] = useState(initialQuality);
+
+  return (
+    <CanvasActionsProvider>
+      <ActionsRegistrar actions={actions}>
+        <TooltipProvider>
+          <ExportDialog
+            activeLayerExportable={activeLayerExportable}
+            activeLayerName={activeLayerName}
+            documentDpi={documentDpi}
+            documentHeight={documentHeight}
+            documentId={documentId}
+            documentName={documentName}
+            documentRevision={documentRevision}
+            documentWidth={documentWidth}
+            exportBackground={background}
+            exportFileName={fileName}
+            exportFormat={format}
+            exportQuality={quality}
+            hasSelection={hasSelection}
+            onBackgroundChange={(next) => {
+              onBackgroundChange?.(next);
+              setBackground(next);
+            }}
+            onFileNameChange={(next) => {
+              onFileNameChange?.(next);
+              setFileName(next);
+            }}
+            onFormatChange={(next) => {
+              onFormatChange?.(next);
+              setFormat(next);
+            }}
+            onOpenChange={onOpenChange}
+            onQualityChange={(next) => {
+              onQualityChange?.(next);
+              setQuality(next);
+            }}
+            onSubmit={onSubmit}
+            open={open}
+          />
+        </TooltipProvider>
+      </ActionsRegistrar>
+    </CanvasActionsProvider>
+  );
+}
+
+type RenderExportOptions = Partial<ExportHarnessProps>;
+
+function renderExportDialog(options: RenderExportOptions = {}) {
+  const {
+    actions = createCanvasActions(),
+    onOpenChange = vi.fn(),
+    onSubmit = vi.fn(async () => undefined),
+    ...rest
+  } = options;
+
+  const view = render(
+    <ExportHarness
+      {...rest}
+      actions={actions}
+      onOpenChange={onOpenChange}
+      onSubmit={onSubmit}
+    />,
+  );
+
+  return { actions, onOpenChange, onSubmit, ...view };
+}
+
+async function selectValue(
+  user: ReturnType<typeof userEvent.setup>,
+  label: string,
+  value: string,
+) {
+  await user.selectOptions(screen.getByRole('combobox', { name: label }), value);
+}
+
+async function clickWhenEnabled(user: ReturnType<typeof userEvent.setup>, element: HTMLElement) {
+  await waitFor(() => expect((element as HTMLButtonElement).disabled).toBe(false));
+  await user.click(element);
+}
+
+beforeEach(() => {
+  encodeMocks.isAvifExportSupported.mockReset().mockResolvedValue(false);
+  encodeMocks.decodeBlobToImageData.mockReset().mockResolvedValue({
+    data: new Uint8ClampedArray(8),
+    height: 1,
+    width: 2,
+  } as ImageData);
+  encodeMocks.encodePixelsToBlob.mockReset().mockResolvedValue(
+    new Blob([new Uint8Array(2_048)], { type: 'image/jpeg' }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('ExportDialog', () => {
+  it('switches formats and exposes only the controls each encoder can honor', async () => {
+    const user = userEvent.setup();
+    const onQualityChange = vi.fn();
+    renderExportDialog({ onQualityChange });
+
+    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Alpha' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+
+    await selectValue(user, 'Export format', 'jpeg');
+
+    const quality = await screen.findByRole('slider', { name: 'Export quality' });
+    fireEvent.keyDown(quality, { key: 'ArrowLeft' });
+    expect(onQualityChange).toHaveBeenCalledWith(0.81);
+    expect(screen.getByRole('button', { name: /^Alpha\. Unavailable: JPEG requires an opaque matte/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'White output matte' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(
+      'Every format exports RGB, tagged or treated as sRGB. There is no CMYK separation and no output-profile conversion.',
+    )).toBeTruthy();
+
+    await selectValue(user, 'Export format', 'webp');
+    await user.click(screen.getByRole('button', { name: /Metadata.*Not included in WebP/u }));
+    expect((screen.getByRole('textbox', { name: 'Author' }).closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
+    expect(screen.getByText('GIMPshop Web does not embed metadata in WebP exports. Entries stay available if you switch formats.')).toBeTruthy();
+
+    await selectValue(user, 'Export format', 'tiff');
+    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
+    expect(screen.getByRole('radio', { name: '8-bit' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+
+    await selectValue(user, 'Export format', 'pdf');
+    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'White output matte' }));
+    expect(await screen.findByRole('slider', { name: 'Export quality' })).toBeTruthy();
+
+    await selectValue(user, 'Export format', 'bmp');
+    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Alpha\. Unavailable: BMP requires an opaque matte/u }).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('links width and height and remeasures the encoded-size estimate at the new scale', async () => {
+    encodeMocks.encodePixelsToBlob.mockImplementation(async (_pixels: PixelBuffer, options: EncodeOptions) => (
+      new Blob([new Uint8Array(options.scale === 0.5 ? 1_024 : 2_048)], { type: 'image/jpeg' })
+    ));
+    const actions = createCanvasActions();
+    renderExportDialog({ actions, initialFormat: 'jpeg' });
+
+    expect(await screen.findByText('2.0 KB')).toBeTruthy();
+    expect(actions.snapshotComposite).toHaveBeenCalledWith({
+      background: 'white',
+      maxEdge: 1_200,
+      scope: 'document',
+    });
+    expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.any(Uint8Array), height: 1, width: 2 }),
+      expect.objectContaining({
+        flattenAlpha: true,
+        format: 'jpeg',
+        matte: [255, 255, 255],
+        quality: 0.82,
+        resolution: 300,
+        scale: 1,
+      }),
+    );
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Width' }), { target: { value: '600' } });
+
+    await waitFor(() => expect(
+      (screen.getByRole('spinbutton', { name: 'Height' }) as HTMLInputElement).value,
+    ).toBe('400'));
+    expect(screen.getByRole('button', { name: 'Edit export size 1, 600 by 400' })).toBeTruthy();
+    expect(await screen.findByText('1.0 KB')).toBeTruthy();
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ scale: 0.5 }),
+    ));
+  });
+
+  it('submits the canonical target, scope, and bit depth, then closes on success', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ initialFileName: 'campaign.jpg', onOpenChange, onSubmit });
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'File name' }), {
+      target: { value: 'campaign-final.jpg' },
+    });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+      [{ fileName: 'campaign-final.png', height: 800, scale: 1, suffix: '', width: 1_200 }],
+      'document',
+      undefined,
+      8,
+    ));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('forwards entered authoring metadata on a supported format', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ onSubmit });
+
+    await user.click(screen.getByRole('button', { name: /Metadata.*Available for PNG/u }));
+    await user.type(screen.getByRole('textbox', { name: 'Author' }), 'Jane Smith');
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Portfolio hero');
+    expect(screen.getByText('2 fields set · Included in PNG')).toBeTruthy();
+    await waitFor(() => expect(encodeMocks.encodePixelsToBlob).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        format: 'png',
+        metadata: { author: 'Jane Smith', description: 'Portfolio hero' },
+      }),
+    ));
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.anything(),
+      'document',
+      { author: 'Jane Smith', description: 'Portfolio hero' },
+      8,
+    );
+  });
+
+  it('locks 16-bit TIFF to one native-size target and forwards the deep bit depth', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({
+      actions: createCanvasActions(true),
+      initialFormat: 'tiff',
+      onSubmit,
+    });
+
+    await user.click(screen.getByRole('radio', { name: '16-bit' }));
+
+    expect(screen.getByRole('spinbutton', { name: /^Scale %:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect((screen.getByRole('button', { name: '50%' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('16-bit TIFF locks the queue to one native-size file — the resampling path is 8-bit only.')).toBeTruthy();
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+      [{ fileName: 'campaign.tif', height: 800, scale: 1, suffix: '', width: 1_200 }],
+      'document',
+      undefined,
+      16,
+    ));
+  });
+
+  it('disables confirmation when there is no document size to export', () => {
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ documentHeight: null, documentWidth: null, onSubmit });
+
+    expect(screen.getByRole('alert').textContent).toBe('Open a document before configuring export dimensions.');
+    const exportButton = screen.getByRole('button', { name: 'Export file' }) as HTMLButtonElement;
+    expect(exportButton.disabled).toBe(true);
+    fireEvent.submit(exportButton.closest('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('rejects a duplicate responsive scale and keeps the invalid queue from submitting', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ onSubmit });
+
+    await user.click(screen.getByRole('button', { name: '50%' }));
+    expect(screen.getByRole('button', { name: 'Edit export size 2, 600 by 400' })).toBeTruthy();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Width' }), { target: { value: '1200' } });
+
+    expect(screen.getByRole('alert').textContent).toBe('Each queued export must use a different scale.');
+    const exportButton = screen.getByRole('button', { name: 'Export file' }) as HTMLButtonElement;
+    expect(exportButton.disabled).toBe(true);
+    fireEvent.submit(exportButton.closest('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('captures and submits the selected export scope rather than silently using the document', async () => {
+    const user = userEvent.setup();
+    const actions = createCanvasActions();
+    const onSubmit = vi.fn(async () => undefined);
+    renderExportDialog({ actions, hasSelection: true, onSubmit });
+
+    await user.click(screen.getByRole('radio', { name: 'Selection' }));
+    expect(screen.getByText('Output is cropped to the selection bounds; feathered selection coverage becomes alpha.')).toBeTruthy();
+    await waitFor(() => expect(actions.snapshotComposite).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: 'selection' }),
+    ));
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(
+      [{ fileName: 'campaign.png', height: 800, scale: 1, suffix: '', width: 1_200 }],
+      'selection',
+      undefined,
+      8,
+    ));
+  });
+
+  it('routes Cancel and the close affordance through the parent dismissal callback', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderExportDialog({ onOpenChange });
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+
+    onOpenChange.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Close Export for Web' }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('blocks duplicate submission and dismissal while an export is still encoding', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    let resolveSubmit: (() => void) | null = null;
+    const pendingSubmit = new Promise<void>((resolve) => {
+      resolveSubmit = resolve;
+    });
+    const onSubmit = vi.fn(() => pendingSubmit);
+    renderExportDialog({ onOpenChange, onSubmit });
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    const encoding = await screen.findByRole('button', { name: 'Encoding…' }) as HTMLButtonElement;
+    const cancel = screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    const close = screen.getByRole('button', { name: 'Close Export for Web' }) as HTMLButtonElement;
+    expect(encoding.disabled).toBe(true);
+    expect(cancel.disabled).toBe(true);
+    expect(close.disabled).toBe(true);
+
+    fireEvent.submit(encoding.closest('form')!);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSubmit?.();
+      await pendingSubmit;
+    });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('shows a rejected export and does not dismiss the workspace', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSubmit = vi.fn(async () => {
+      throw new Error('Disk access was denied.');
+    });
+    renderExportDialog({ onOpenChange, onSubmit });
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Disk access was denied.');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await waitFor(() => expect(
+      (screen.getByRole('button', { name: 'Export file' }) as HTMLButtonElement).disabled,
+    ).toBe(false));
+  });
+});
