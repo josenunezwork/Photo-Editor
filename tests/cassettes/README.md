@@ -39,6 +39,55 @@ not contain is a `cassette-miss`, never a fall-through to the network.
 the evidence ladder as an explicitly replayed-recorded evidence block — never
 live-provider proof.
 
+## Re-seeding
+
+The replay runner covers exactly three recorded canaries, with these closed
+arguments:
+
+- `agent-run-gemini-canary`: `--live --allow-remote-content --max-provider-dispatches=2`
+- `agent-invariant-gemini-canary`: `--live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity`
+- `agent-run-gemini-replay-canary`: `--live --allow-remote-content --max-provider-requests=3`
+
+That is narrower than the five canaries described in `docs/AUTOMATION.md` as
+accepting `--record`: the cassette replay runner replays only these three.
+A recording under any other canary ID is not seeded replay coverage and the
+repository honesty guard rejects it while the manifest covers zero cassettes.
+
+Record all three through the checked key wrapper. Each command bills a real
+provider request, and each canary flushes its cassette only after a pass:
+
+```bash
+~/.config/ai-keys/run.zsh npm run automation:agent-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=2 --record
+~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity --record
+~/.config/ai-keys/run.zsh npm run automation:agent-gemini-replay-canary -- --live --allow-remote-content --max-provider-requests=3 --record
+```
+
+Then verify both CI entry points:
+
+```bash
+npm run automation:cassette-replay
+npm run automation:agent-eval-ladder:cassettes
+```
+
+The first command must print `"classification":"replay-passed"`; the second
+must report `cassetteEvidence.classification` as `replay-passed`.
+
+In the same commit, retract all four empty-state claims or
+`scripts/provider-cassette-corpus-honesty.test.ts` will remain red:
+
+- the bold expected-empty sentence near the top of this file
+- the bold ships-empty sentence in `docs/AUTOMATION.md`
+- ` (0 recorded, wire-shape UNGATED)` and ` (0 recorded, tier empty)` from the
+  two cassette step names in `.github/workflows/ci.yml`
+
+`EMPTY_CORPUS_CLAIMS_V1` in
+`scripts/provider-cassette-corpus-claims.ts` is the authoritative checklist of
+those retired literals. Leave it unchanged so the seeded-corpus guard can prove
+all four are absent.
+
+When a recording becomes obsolete, remove it rather than rewriting it. Only a
+fresh passing live run may replace retired evidence.
+
 ## What is stored, and what is not
 
 Each file holds one exchange: the endpoint **path**, the method, a digest of
