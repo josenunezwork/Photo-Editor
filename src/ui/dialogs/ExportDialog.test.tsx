@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -284,6 +284,15 @@ describe('ExportDialog', () => {
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     expect(screen.getByRole('radio', { name: '8-bit' }).getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('button', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+
+    await selectValue(user, 'Export format', 'pdf');
+    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'White output matte' }));
+    expect(await screen.findByRole('slider', { name: 'Export quality' })).toBeTruthy();
+
+    await selectValue(user, 'Export format', 'bmp');
+    expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Alpha\. Unavailable: BMP requires an opaque matte/u }).getAttribute('aria-disabled')).toBe('true');
   });
 
   it('links width and height and remeasures the encoded-size estimate at the new scale', async () => {
@@ -453,6 +462,36 @@ describe('ExportDialog', () => {
 
     onOpenChange.mockClear();
     await user.click(screen.getByRole('button', { name: 'Close Export for Web' }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it('blocks duplicate submission and dismissal while an export is still encoding', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    let resolveSubmit: (() => void) | null = null;
+    const pendingSubmit = new Promise<void>((resolve) => {
+      resolveSubmit = resolve;
+    });
+    const onSubmit = vi.fn(() => pendingSubmit);
+    renderExportDialog({ onOpenChange, onSubmit });
+
+    await clickWhenEnabled(user, screen.getByRole('button', { name: 'Export file' }));
+    const encoding = await screen.findByRole('button', { name: 'Encoding…' }) as HTMLButtonElement;
+    const cancel = screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    const close = screen.getByRole('button', { name: 'Close Export for Web' }) as HTMLButtonElement;
+    expect(encoding.disabled).toBe(true);
+    expect(cancel.disabled).toBe(true);
+    expect(close.disabled).toBe(true);
+
+    fireEvent.submit(encoding.closest('form')!);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSubmit?.();
+      await pendingSubmit;
+    });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
 
