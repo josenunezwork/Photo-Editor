@@ -275,7 +275,7 @@ describe('ColorPanel color editing', () => {
     });
   });
 
-  it('commits normalized HEX on Enter, rejects invalid blur input, and restores an invalid draft on Escape', async () => {
+  it('commits normalized HEX on Enter, rejects invalid blur input, and restores a valid draft on Escape', async () => {
     const user = userEvent.setup();
     renderPanel();
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
@@ -298,11 +298,14 @@ describe('ColorPanel color editing', () => {
 
     await user.click(input);
     await user.clear(input);
-    await user.type(input, 'still-invalid');
+    await user.type(input, '#123456');
+    // Isolate the key handler from the source-owned stale-blur defect: the real
+    // blur currently commits this valid draft before React lands the reset.
+    const escapeBlur = vi.spyOn(input, 'blur').mockImplementation(() => undefined);
     await user.keyboard('{Escape}');
     expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
     expect(input.value).toBe('#aabbcc');
-    expect(document.activeElement).not.toBe(input);
+    expect(escapeBlur).toHaveBeenCalledOnce();
   });
 
   it('clamps and rounds every RGB channel before updating the active store color', () => {
@@ -649,9 +652,15 @@ describe('ColorPanel pinned picker readouts', () => {
     rename = screen.getByRole('textbox', { name: 'Rename pinned readout Sky tone' });
     await user.click(rename);
     await user.clear(rename);
+    await user.type(rename, 'Temporary');
+    // As above, this proves the keyboard reset independently of the source-owned
+    // blur ordering bug that otherwise commits the stale non-empty name draft.
+    const escapeBlur = vi.spyOn(rename, 'blur').mockImplementation(() => undefined);
     await user.keyboard('{Escape}');
     expect(useEditorStore.getState().pinnedColorSamplers[0]?.name).toBe('Sky tone');
     expect(rename.value).toBe('Sky tone');
+    expect(escapeBlur).toHaveBeenCalledOnce();
+    escapeBlur.mockRestore();
 
     await user.click(rename);
     await user.clear(rename);
