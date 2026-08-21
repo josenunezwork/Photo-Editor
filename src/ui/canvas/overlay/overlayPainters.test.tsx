@@ -382,7 +382,7 @@ describe('overlay labels and coverage', () => {
     expect(pickerTargetShortLabel('foreground')).toBe('FG');
     expect(pickerTargetShortLabel('background')).toBe('BG');
     expect(pickerSourceShortLabel('merged')).toBe('Merged');
-    expect(pickerSourceShortLabel('active-layer')).toBe('Layer');
+    expect(pickerSourceShortLabel('layer')).toBe('Layer');
     expect(pickerSampleSizeShortLabel(1)).toBe('Point');
     expect(pickerSampleSizeShortLabel(5)).toBe('5x5');
   });
