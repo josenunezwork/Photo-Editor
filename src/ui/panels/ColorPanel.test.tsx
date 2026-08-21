@@ -1,0 +1,700 @@
+// @vitest-environment jsdom
+import { useEffect, type ReactNode } from 'react';
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const external = vi.hoisted(() => ({
+  copyHex: vi.fn<(color: string) => Promise<string>>(),
+  copyPalette: vi.fn<(colors: readonly string[]) => Promise<number>>(),
+  copyText: vi.fn<(text: string) => Promise<void>>(),
+  eyeDropperSupported: vi.fn<() => boolean>(),
+  pickScreenColor: vi.fn<() => Promise<string | null>>(),
+  readHex: vi.fn<() => Promise<string>>(),
+  readPalette: vi.fn<() => Promise<string[]>>(),
+}));
+
+vi.mock('@/lib/clipboardText', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/clipboardText')>()),
+  copyHexColorToClipboard: external.copyHex,
+  copyPaletteToClipboard: external.copyPalette,
+  copyTextToClipboard: external.copyText,
+  readHexColorFromClipboard: external.readHex,
+  readPaletteFromClipboard: external.readPalette,
+}));
+
+vi.mock('@/lib/eyeDropper', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/eyeDropper')>()),
+  eyeDropperSupported: external.eyeDropperSupported,
+  pickScreenColor: external.pickScreenColor,
+}));
+
+import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color';
+import { colorHarmonySwatches } from '@/lib/colorHarmony';
+import { hueFromUnit, hueToUnit } from '@/lib/colorPickerControls';
+import { savedPaletteCssTokensText } from '@/lib/savedColors';
+import { colorToneSwatches } from '@/lib/colorTones';
+import { createBlankDocument } from '@/model/Document';
+import type { PickedColorReadout } from '@/model/EditorValueTypes';
+import {
+  DEFAULT_BACKGROUND_COLOR,
+  DEFAULT_FOREGROUND_COLOR,
+  useEditorStore,
+} from '@/state/editorStore';
+import {
+  CanvasActionsProvider,
+  type CanvasActions,
+  useCanvasActionsRegistry,
+} from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { ColorPanel } from './ColorPanel';
+
+interface TestCanvasActions {
+  extractImagePalette: ReturnType<typeof vi.fn>;
+  showToast: ReturnType<typeof vi.fn>;
+}
+
+interface PointerHarness {
+  hasPointerCapture: ReturnType<typeof vi.fn<(pointerId: number) => boolean>>;
+  releasePointerCapture: ReturnType<typeof vi.fn<(pointerId: number) => void>>;
+  setPointerCapture: ReturnType<typeof vi.fn<(pointerId: number) => void>>;
+}
+
+const DEFAULT_TEST_FOREGROUND = '#336699';
+const DEFAULT_TEST_BACKGROUND = '#abcdef';
+
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+function ActionsRegistrar({ actions, children }: { actions: CanvasActions; children: ReactNode }) {
+  const { setActions } = useCanvasActionsRegistry();
+
+  useEffect(() => {
+    setActions(actions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+
+  return <>{children}</>;
+}
+
+function renderPanel(): TestCanvasActions {
+  const actions: TestCanvasActions = {
+    extractImagePalette: vi.fn(),
+    showToast: vi.fn(),
+  };
+
+  render(
+    <CanvasActionsProvider>
+      <ActionsRegistrar actions={actions as unknown as CanvasActions}>
+        <TooltipProvider>
+          <ColorPanel />
+        </TooltipProvider>
+      </ActionsRegistrar>
+    </CanvasActionsProvider>,
+  );
+
+  return actions;
+}
+
+function resetColorState(): void {
+  useEditorStore.setState({
+    backgroundColor: DEFAULT_TEST_BACKGROUND,
+    document: null,
+    foregroundColor: DEFAULT_TEST_FOREGROUND,
+    lastPickedColor: null,
+    lastPickedColorContext: null,
+    pinnedColorSamplers: [],
+    recentColors: [],
+    savedColors: [],
+  });
+}
+
+function foregroundHsv(color = useEditorStore.getState().foregroundColor) {
+  const rgba = hexToRgba(color);
+  return rgbToHsv(rgba.r, rgba.g, rgba.b);
+}
+
+function expectedSaturationValueKeyColor(
+  color: string,
+  key: 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'End' | 'Home',
+  shiftKey = false,
+): string {
+  const hsv = foregroundHsv(color);
+  const step = shiftKey ? 0.1 : 0.01;
+  let saturation = hsv.s;
+  let value = hsv.v;
+
+  if (key === 'ArrowLeft') saturation -= step;
+  if (key === 'ArrowRight') saturation += step;
+  if (key === 'ArrowDown') value -= step;
+  if (key === 'ArrowUp') value += step;
+  if (key === 'Home') saturation = 0;
+  if (key === 'End') saturation = 1;
+
+  return rgbaToHex(hsvToRgb(
+    hsv.h,
+    Math.min(1, Math.max(0, saturation)),
+    Math.min(1, Math.max(0, value)),
+  ));
+}
+
+function expectedHueKeyColor(
+  color: string,
+  key: 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'End' | 'Home',
+  shiftKey = false,
+): string {
+  const hsv = foregroundHsv(color);
+  const step = shiftKey ? 10 : 1;
+  let hue = hsv.h;
+
+  if (key === 'ArrowLeft' || key === 'ArrowDown') hue -= step;
+  if (key === 'ArrowRight' || key === 'ArrowUp') hue += step;
+  if (key === 'Home') hue = 0;
+  if (key === 'End') hue = 359;
+
+  return rgbaToHex(hsvToRgb(hueFromUnit(hueToUnit(hue)), hsv.s, hsv.v));
+}
+
+function installPointerHarness(element: HTMLButtonElement, width = 100, height = 100): PointerHarness {
+  let capturedPointerId: number | null = null;
+  const harness: PointerHarness = {
+    hasPointerCapture: vi.fn((pointerId) => capturedPointerId === pointerId),
+    releasePointerCapture: vi.fn((pointerId) => {
+      if (capturedPointerId === pointerId) capturedPointerId = null;
+    }),
+    setPointerCapture: vi.fn((pointerId) => {
+      capturedPointerId = pointerId;
+    }),
+  };
+
+  Object.defineProperties(element, {
+    hasPointerCapture: { configurable: true, value: harness.hasPointerCapture },
+    releasePointerCapture: { configurable: true, value: harness.releasePointerCapture },
+    setPointerCapture: { configurable: true, value: harness.setPointerCapture },
+  });
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({
+    bottom: height,
+    height,
+    left: 0,
+    right: width,
+    toJSON: () => ({}),
+    top: 0,
+    width,
+    x: 0,
+    y: 0,
+  });
+
+  return harness;
+}
+
+function firePointer(
+  element: HTMLElement,
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  { clientX, clientY, pointerId }: { clientX: number; clientY: number; pointerId: number },
+): boolean {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+  });
+  Object.defineProperty(event, 'pointerId', { value: pointerId });
+  return fireEvent(element, event);
+}
+
+function recordPickedColor(readout: PickedColorReadout): void {
+  act(() => {
+    useEditorStore.getState().recordPickedColor(readout);
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+  external.copyHex.mockReset().mockImplementation(async (color) => color.toUpperCase());
+  external.copyPalette.mockReset().mockImplementation(async (colors) => colors.length);
+  external.copyText.mockReset().mockResolvedValue(undefined);
+  external.eyeDropperSupported.mockReset().mockReturnValue(true);
+  external.pickScreenColor.mockReset().mockResolvedValue(null);
+  external.readHex.mockReset().mockResolvedValue('#abcdef');
+  external.readPalette.mockReset().mockResolvedValue(['#abcdef']);
+  resetColorState();
+});
+
+afterEach(() => {
+  cleanup();
+  resetColorState();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('ColorPanel color editing', () => {
+  it('routes native inputs, target buttons, swatches, swap, and reset into the correct store colors', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    const foregroundInput = document.querySelector<HTMLInputElement>('input[type="color"][aria-label^="Foreground color"]');
+    const backgroundInput = document.querySelector<HTMLInputElement>('input[type="color"][aria-label^="Background color"]');
+
+    expect(foregroundInput).not.toBeNull();
+    expect(backgroundInput).not.toBeNull();
+
+    fireEvent.click(backgroundInput as HTMLInputElement);
+    expect(screen.getByRole('button', { name: /^Select background color target/ }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(backgroundInput as HTMLInputElement, { target: { value: '#123456' } });
+    expect(useEditorStore.getState().backgroundColor).toBe('#123456');
+
+    await user.click(screen.getByRole('button', { name: 'Use palette color #EF4444 for background' }));
+    expect(useEditorStore.getState().backgroundColor).toBe('#ef4444');
+
+    fireEvent.click(foregroundInput as HTMLInputElement);
+    fireEvent.change(foregroundInput as HTMLInputElement, { target: { value: '#fedcba' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#fedcba');
+
+    await user.click(screen.getByRole('button', { name: /^Select background color target/ }));
+    await user.click(screen.getByRole('button', { name: 'Use palette color #3B82F6 for background' }));
+    expect(useEditorStore.getState().backgroundColor).toBe('#3b82f6');
+
+    await user.click(screen.getByRole('button', { name: /^Select foreground color target/ }));
+    await user.click(screen.getByRole('button', { name: 'Use palette color #22C55E for foreground' }));
+    expect(useEditorStore.getState().foregroundColor).toBe('#22c55e');
+
+    await user.click(screen.getByRole('button', { name: /^Swap foreground and background colors/ }));
+    expect(useEditorStore.getState()).toMatchObject({
+      backgroundColor: '#22c55e',
+      foregroundColor: '#3b82f6',
+    });
+
+    await user.click(screen.getByRole('button', { name: /^Reset foreground and background colors/ }));
+    expect(useEditorStore.getState()).toMatchObject({
+      backgroundColor: DEFAULT_BACKGROUND_COLOR,
+      foregroundColor: DEFAULT_FOREGROUND_COLOR,
+    });
+  });
+
+  it('commits normalized HEX on Enter, rejects invalid blur input, and restores an invalid draft on Escape', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: /^Foreground HEX color/ });
+
+    await user.clear(input);
+    await user.type(input, '#AbC');
+    expect(useEditorStore.getState().foregroundColor).toBe(DEFAULT_TEST_FOREGROUND);
+    await user.keyboard('{Enter}');
+    expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
+    expect(input.value).toBe('#aabbcc');
+
+    await user.clear(input);
+    await user.type(input, 'not-a-color');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('Invalid foreground HEX. Use #RGB or #RRGGBB.')).toBeTruthy();
+    await user.tab();
+    expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
+    expect(input.value).toBe('#aabbcc');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, 'still-invalid');
+    await user.keyboard('{Escape}');
+    expect(useEditorStore.getState().foregroundColor).toBe('#aabbcc');
+    expect(input.value).toBe('#aabbcc');
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it('clamps and rounds every RGB channel before updating the active store color', () => {
+    useEditorStore.setState({ foregroundColor: '#112233', recentColors: [] });
+    renderPanel();
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground red channel' }), { target: { value: '999' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#ff2233');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground green channel' }), { target: { value: '-20' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#ff0033');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground blue channel' }), { target: { value: '127.6' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#ff0080');
+  });
+
+  it('updates and clamps every HSV channel before converting it back into the active store color', () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [] });
+    renderPanel();
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground hue angle' }), { target: { value: '120' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#00ff00');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground saturation' }), { target: { value: '50' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#80ff80');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground value' }), { target: { value: '25' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#204020');
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground hue angle' }), { target: { value: '999' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#402020');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground saturation' }), { target: { value: '-10' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#404040');
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Foreground value' }), { target: { value: '101' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#ffffff');
+  });
+});
+
+describe('ColorPanel spectrum interaction', () => {
+  it('maps saturation/value pointer capture, captured moves, and release into store colors', () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [] });
+    renderPanel();
+    const control = screen.getByRole<HTMLButtonElement>('button', { name: /^Set saturation and value\./ });
+    const pointer = installPointerHarness(control);
+
+    firePointer(control, 'pointermove', { clientX: 0, clientY: 0, pointerId: 7 });
+    expect(useEditorStore.getState().foregroundColor).toBe('#ff0000');
+
+    expect(firePointer(control, 'pointerdown', { clientX: 0, clientY: 0, pointerId: 7 })).toBe(false);
+    expect(pointer.setPointerCapture).toHaveBeenCalledWith(7);
+    expect(useEditorStore.getState().foregroundColor).toBe('#ffffff');
+
+    firePointer(control, 'pointermove', { clientX: 100, clientY: 100, pointerId: 7 });
+    expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+    firePointer(control, 'pointerup', { clientX: 100, clientY: 100, pointerId: 7 });
+    expect(pointer.releasePointerCapture).toHaveBeenCalledWith(7);
+  });
+
+  it('implements every saturation/value key path, both step sizes, and ignores unrelated keys', () => {
+    renderPanel();
+    const cases: Array<{
+      key: 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'End' | 'Home';
+      shiftKey?: boolean;
+    }> = [
+      { key: 'ArrowLeft' },
+      { key: 'ArrowRight', shiftKey: true },
+      { key: 'ArrowDown' },
+      { key: 'ArrowUp', shiftKey: true },
+      { key: 'Home' },
+      { key: 'End' },
+    ];
+
+    for (const { key, shiftKey = false } of cases) {
+      const before = '#804020';
+      act(() => useEditorStore.setState({ foregroundColor: before, recentColors: [] }));
+      const control = screen.getByRole('button', { name: /^Set saturation and value\./ });
+      expect(fireEvent.keyDown(control, { key, shiftKey })).toBe(false);
+      expect(useEditorStore.getState().foregroundColor).toBe(expectedSaturationValueKeyColor(before, key, shiftKey));
+    }
+
+    const beforeUnhandled = useEditorStore.getState().foregroundColor;
+    const control = screen.getByRole('button', { name: /^Set saturation and value\./ });
+    expect(fireEvent.keyDown(control, { key: 'PageUp' })).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe(beforeUnhandled);
+  });
+
+  it('maps hue pointer capture and captured movement into the store', () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [] });
+    renderPanel();
+    const slider = screen.getByRole<HTMLButtonElement>('slider', { name: /^Set hue\./ });
+    const pointer = installPointerHarness(slider);
+
+    firePointer(slider, 'pointermove', { clientX: 25, clientY: 0, pointerId: 11 });
+    expect(useEditorStore.getState().foregroundColor).toBe('#ff0000');
+
+    expect(firePointer(slider, 'pointerdown', { clientX: 50, clientY: 0, pointerId: 11 })).toBe(false);
+    expect(pointer.setPointerCapture).toHaveBeenCalledWith(11);
+    expect(useEditorStore.getState().foregroundColor).toBe(rgbaToHex(hsvToRgb(hueFromUnit(0.5), 1, 1)));
+
+    firePointer(slider, 'pointermove', { clientX: 75, clientY: 0, pointerId: 11 });
+    expect(useEditorStore.getState().foregroundColor).toBe(rgbaToHex(hsvToRgb(hueFromUnit(0.75), 1, 1)));
+    firePointer(slider, 'pointerup', { clientX: 75, clientY: 0, pointerId: 11 });
+    expect(pointer.releasePointerCapture).toHaveBeenCalledWith(11);
+  });
+
+  it('implements every hue key path, both step sizes, and ignores unrelated keys', () => {
+    renderPanel();
+    const cases: Array<{
+      key: 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'End' | 'Home';
+      shiftKey?: boolean;
+    }> = [
+      { key: 'ArrowLeft' },
+      { key: 'ArrowRight', shiftKey: true },
+      { key: 'ArrowDown' },
+      { key: 'ArrowUp' },
+      { key: 'Home' },
+      { key: 'End' },
+    ];
+
+    for (const { key, shiftKey = false } of cases) {
+      const before = '#20a0a0';
+      act(() => useEditorStore.setState({ foregroundColor: before, recentColors: [] }));
+      const slider = screen.getByRole('slider', { name: /^Set hue\./ });
+      expect(fireEvent.keyDown(slider, { key, shiftKey })).toBe(false);
+      expect(useEditorStore.getState().foregroundColor).toBe(expectedHueKeyColor(before, key, shiftKey));
+    }
+
+    const beforeUnhandled = useEditorStore.getState().foregroundColor;
+    const slider = screen.getByRole('slider', { name: /^Set hue\./ });
+    expect(fireEvent.keyDown(slider, { key: 'PageUp' })).toBe(true);
+    expect(useEditorStore.getState().foregroundColor).toBe(beforeUnhandled);
+  });
+});
+
+describe('ColorPanel contrast and external color actions', () => {
+  it('copies both contrast formats, saves the exact pair, and applies the readable foreground suggestion', async () => {
+    useEditorStore.setState({
+      backgroundColor: '#ffffff',
+      foregroundColor: '#777777',
+      recentColors: [],
+      savedColors: [],
+    });
+    const user = userEvent.setup();
+    const actions = renderPanel();
+
+    await user.click(screen.getByRole('button', { name: /^Copy contrast summary for foreground/ }));
+    await user.click(screen.getByRole('button', { name: /^Copy CSS color tokens for foreground/ }));
+    await waitFor(() => expect(external.copyText).toHaveBeenCalledTimes(2));
+    expect(external.copyText.mock.calls[0]?.[0]).toContain('FG #777777 on BG #FFFFFF');
+    expect(external.copyText.mock.calls[1]?.[0]).toContain('--gimpshop-fg: #777777;');
+
+    await user.click(screen.getByRole('button', { name: /^Save contrast pair foreground/ }));
+    expect(useEditorStore.getState().savedColors).toEqual(['#777777', '#ffffff']);
+    expect(actions.showToast).toHaveBeenCalledWith('Saved contrast pair to palette', 'success');
+
+    await user.click(screen.getByRole('button', { name: /^Set foreground to readable #000000/ }));
+    expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+  });
+
+  it('copies, pastes, and picks the active color through the external ports while preserving store wiring', async () => {
+    external.readHex.mockResolvedValue('#abcdef');
+    external.pickScreenColor.mockResolvedValue('#12AB34');
+    const user = userEvent.setup();
+    const actions = renderPanel();
+
+    await user.click(screen.getByRole('button', { name: /^Copy foreground HEX/ }));
+    await waitFor(() => expect(external.copyHex).toHaveBeenCalledWith(DEFAULT_TEST_FOREGROUND));
+    expect(actions.showToast).toHaveBeenCalledWith('Copied #336699', 'success');
+
+    await user.click(screen.getByRole('button', { name: /^Copy foreground CSS token/ }));
+    await waitFor(() => expect(external.copyText).toHaveBeenCalledWith('--gimpshop-foreground: #336699;'));
+
+    await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS color to foreground' }));
+    await waitFor(() => expect(useEditorStore.getState().foregroundColor).toBe('#abcdef'));
+    expect(actions.showToast).toHaveBeenCalledWith('Pasted #ABCDEF to foreground', 'success');
+
+    await user.click(screen.getByRole('button', { name: 'Pick foreground color from screen' }));
+    await waitFor(() => expect(useEditorStore.getState().foregroundColor).toBe('#12ab34'));
+    expect(actions.showToast).toHaveBeenCalledWith('Picked #12ab34', 'success');
+  });
+
+  it('keeps cancellation silent and reports real eyedropper or clipboard failures without mutating the color', async () => {
+    const abort = new Error('cancelled');
+    abort.name = 'AbortError';
+    external.copyHex.mockRejectedValueOnce(new Error('Clipboard denied'));
+    external.pickScreenColor
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(abort)
+      .mockRejectedValueOnce(new Error('Picker unavailable'));
+    const user = userEvent.setup();
+    const actions = renderPanel();
+
+    await user.click(screen.getByRole('button', { name: /^Copy foreground HEX/ }));
+    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith('Clipboard denied', 'error'));
+    const toastCount = actions.showToast.mock.calls.length;
+
+    const picker = screen.getByRole('button', { name: 'Pick foreground color from screen' });
+    await user.click(picker);
+    await waitFor(() => expect(external.pickScreenColor).toHaveBeenCalledTimes(1));
+    expect(useEditorStore.getState().foregroundColor).toBe(DEFAULT_TEST_FOREGROUND);
+    expect(actions.showToast).toHaveBeenCalledTimes(toastCount);
+
+    await user.click(picker);
+    await waitFor(() => expect(external.pickScreenColor).toHaveBeenCalledTimes(2));
+    expect(actions.showToast).toHaveBeenCalledTimes(toastCount);
+
+    await user.click(picker);
+    await waitFor(() => expect(actions.showToast).toHaveBeenCalledWith('Could not pick a screen color.', 'error'));
+    expect(useEditorStore.getState().foregroundColor).toBe(DEFAULT_TEST_FOREGROUND);
+  });
+});
+
+describe('ColorPanel saved, recent, and generated palettes', () => {
+  it('runs every saved-palette action and preserves the exact store results', async () => {
+    useEditorStore.setState({
+      document: createBlankDocument(8, 8, 'Palette source'),
+      recentColors: [],
+      savedColors: ['#0000ff', '#ff0000', '#00ff00'],
+    });
+    external.readPalette.mockResolvedValue(['#abcdef', '#fedcba']);
+    const user = userEvent.setup();
+    const actions = renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Extract palette from image' }));
+    expect(actions.extractImagePalette).toHaveBeenCalledOnce();
+
+    await user.click(screen.getByRole('button', { name: 'Copy 3 saved colors' }));
+    await user.click(screen.getByRole('button', { name: 'Copy 3 saved colors as CSS tokens' }));
+    await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(['#0000ff', '#ff0000', '#00ff00']));
+    expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(['#0000ff', '#ff0000', '#00ff00']));
+
+    await user.click(screen.getByRole('button', { name: 'Sort 3 saved colors by hue' }));
+    expect(useEditorStore.getState().savedColors).toEqual(['#ff0000', '#00ff00', '#0000ff']);
+
+    await user.click(screen.getByRole('button', { name: 'Save active color #336699' }));
+    expect(useEditorStore.getState().savedColors[0]).toBe(DEFAULT_TEST_FOREGROUND);
+
+    await user.click(screen.getByRole('button', { name: 'Use saved color #FF0000 for foreground' }));
+    expect(useEditorStore.getState().foregroundColor).toBe('#ff0000');
+    await user.click(screen.getByRole('button', { name: 'Remove saved color #0000FF' }));
+    expect(useEditorStore.getState().savedColors).not.toContain('#0000ff');
+
+    await user.click(screen.getByRole('button', { name: 'Paste HEX/CSS palette from clipboard' }));
+    await waitFor(() => expect(useEditorStore.getState().savedColors.slice(0, 2)).toEqual(['#abcdef', '#fedcba']));
+
+    await user.click(screen.getByRole('button', { name: /^Clear \d+ saved colors$/ }));
+    expect(screen.getByRole('alertdialog', { name: 'Clear Saved Palette' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear Palette' }));
+    await waitFor(() => expect(useEditorStore.getState().savedColors).toEqual([]));
+  });
+
+  it('selects, copies, saves, clears, and restores recent colors through the store', async () => {
+    useEditorStore.setState({
+      foregroundColor: '#abcdef',
+      recentColors: ['#112233', '#445566'],
+      savedColors: [],
+    });
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Copy 2 recent colors' }));
+    await user.click(screen.getByRole('button', { name: 'Copy 2 recent colors as CSS tokens' }));
+    await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(['#112233', '#445566']));
+    expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(['#112233', '#445566']));
+
+    await user.click(screen.getByRole('button', { name: 'Save 2 recent colors' }));
+    expect(useEditorStore.getState().savedColors).toEqual(['#112233', '#445566']);
+
+    await user.click(screen.getByRole('button', { name: 'Use most recent color #112233 for foreground' }));
+    expect(useEditorStore.getState().foregroundColor).toBe('#112233');
+    await user.click(screen.getByRole('button', { name: 'Clear 2 recent colors' }));
+    expect(useEditorStore.getState().recentColors).toEqual([]);
+
+    act(() => useEditorStore.getState().clearSavedColors());
+    await user.click(screen.getByRole('button', {
+      name: 'Save current foreground color #112233 to saved colors',
+    }));
+    expect(useEditorStore.getState().savedColors).toEqual(['#112233']);
+  });
+
+  it('copies, saves, and selects both generated palette families', async () => {
+    useEditorStore.setState({ foregroundColor: '#ff0000', recentColors: [], savedColors: [] });
+    const harmony = colorHarmonySwatches('#ff0000');
+    const tones = colorToneSwatches('#ff0000');
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Copy 5 colors from harmony' }));
+    await user.click(screen.getByRole('button', { name: 'Copy 5 colors from harmony as CSS tokens' }));
+    await user.click(screen.getByRole('button', { name: 'Save 5 colors from harmony' }));
+    await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(harmony.map((swatch) => swatch.color)));
+    expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(harmony.map((swatch) => swatch.color)));
+    expect(harmony.every((swatch) => useEditorStore.getState().savedColors.includes(swatch.color))).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Copy 6 colors from tints and shades' }));
+    await user.click(screen.getByRole('button', { name: 'Copy 6 colors from tints and shades as CSS tokens' }));
+    await user.click(screen.getByRole('button', { name: 'Save 6 colors from tints and shades' }));
+    await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(tones.map((swatch) => swatch.color)));
+    expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(tones.map((swatch) => swatch.color)));
+    expect(tones.every((swatch) => useEditorStore.getState().savedColors.includes(swatch.color))).toBe(true);
+
+    const complement = harmony[0];
+    expect(complement).toBeDefined();
+    await user.click(screen.getByRole('button', {
+      name: 'Use Complement color ' + complement!.color.toUpperCase() + ' for foreground',
+    }));
+    expect(useEditorStore.getState().foregroundColor).toBe(complement!.color);
+
+    const tint = colorToneSwatches(complement!.color)[0];
+    expect(tint).toBeDefined();
+    await user.click(screen.getByRole('button', {
+      name: 'Use Tint 75 color ' + tint!.color.toUpperCase() + ' for foreground',
+    }));
+    expect(useEditorStore.getState().foregroundColor).toBe(tint!.color);
+  });
+});
+
+describe('ColorPanel pinned picker readouts', () => {
+  const firstPick: PickedColorReadout = {
+    hex: '#123456',
+    sampleSize: 3,
+    source: 'merged',
+    target: 'foreground',
+    x: 12,
+    y: 34,
+  };
+
+  it('pins, renames by Enter, restores by Escape or blank blur, refreshes, and deletes a readout', async () => {
+    recordPickedColor(firstPick);
+    const user = userEvent.setup();
+    const actions = renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Pin last picker readout' }));
+    expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(1);
+    expect(useEditorStore.getState().pinnedColorSamplers[0]).toMatchObject({
+      hex: '#123456',
+      name: 'Pinned readout 1',
+      sampleSize: 3,
+      source: 'merged',
+    });
+
+    let rename = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename pinned readout Pinned readout 1' });
+    await user.clear(rename);
+    await user.type(rename, 'Sky tone');
+    await user.keyboard('{Enter}');
+    expect(useEditorStore.getState().pinnedColorSamplers[0]?.name).toBe('Sky tone');
+
+    rename = screen.getByRole('textbox', { name: 'Rename pinned readout Sky tone' });
+    await user.click(rename);
+    await user.clear(rename);
+    await user.keyboard('{Escape}');
+    expect(useEditorStore.getState().pinnedColorSamplers[0]?.name).toBe('Sky tone');
+    expect(rename.value).toBe('Sky tone');
+
+    await user.click(rename);
+    await user.clear(rename);
+    await user.tab();
+    expect(useEditorStore.getState().pinnedColorSamplers[0]?.name).toBe('Sky tone');
+    expect(rename.value).toBe('Sky tone');
+
+    recordPickedColor({
+      hex: '#fedcba',
+      sampleSize: 1,
+      source: 'layer',
+      target: 'background',
+      x: 56,
+      y: 78,
+    });
+    await user.click(screen.getByRole('button', { name: 'Update Sky tone from last picker readout' }));
+    expect(useEditorStore.getState().pinnedColorSamplers[0]).toMatchObject({
+      hex: '#fedcba',
+      sampleSize: 1,
+      source: 'layer',
+      target: 'background',
+      x: 56,
+      y: 78,
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Delete pinned readout Sky tone' }));
+    expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]);
+    expect(actions.showToast).toHaveBeenCalledWith('Removed pinned picker readout', 'success');
+  });
+
+  it('pins from both affordances and clears every snapshot only after confirmation', async () => {
+    recordPickedColor(firstPick);
+    const user = userEvent.setup();
+    renderPanel();
+
+    await user.click(screen.getByRole('button', { name: 'Pin' }));
+    recordPickedColor({ ...firstPick, hex: '#abcdef', x: 90 });
+    await user.click(screen.getByRole('button', { name: 'Pin last picker readout' }));
+    expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Clear pinned picker readouts' }));
+    expect(screen.getByRole('alertdialog', { name: 'Clear Pinned Picker Readouts' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear Readouts' }));
+    await waitFor(() => expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]));
+  });
+});
