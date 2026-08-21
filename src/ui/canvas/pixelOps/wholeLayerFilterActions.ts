@@ -4,7 +4,7 @@ import { resampleBilinear, type CarveImage } from '@/lib/seamCarving';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
 import type { WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
-import { WHOLE_LAYER_FILTER_PARAMS } from './wholeLayerFilterParams';
+import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 
 type RunWholeLayerPixelOp = (
   spec: WholeLayerFilterSpec,

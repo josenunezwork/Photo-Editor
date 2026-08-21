@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CarveImage } from '@/lib/seamCarving';
 
-import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
+import { WHOLE_LAYER_FILTERS } from '@/ui/canvas/pixelOps/wholeLayerFilterRegistry';
 import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommands';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 

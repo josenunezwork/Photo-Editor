@@ -2,7 +2,7 @@ import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/auto
 import {
   WHOLE_LAYER_FILTER_PARAMS,
   photoActionHistoryLabel,
-} from '@/ui/canvas/pixelOps/wholeLayerFilterParams';
+} from '@/lib/wholeLayerFilterParams';
 import { Dialog, DialogButtons, Select, Slider, ToggleGroup } from '@/ui/primitives';
 
 /**
