@@ -15,7 +15,9 @@ import { describe, expect, it } from 'vitest';
  * A type cannot express "and bill before pushing", so this is a source scan.
  */
 const STORE_PATH = resolve(process.cwd(), 'src/state/editorStore.ts');
+const BILLING_PATH = resolve(process.cwd(), 'src/state/selectionMemoryBilling.ts');
 const store = readFileSync(STORE_PATH, 'utf8');
+const billing = readFileSync(BILLING_PATH, 'utf8');
 
 /** Call sites, excluding the import statement and the declaration itself. */
 function callSites(source: string, name: string): number {
@@ -47,7 +49,7 @@ describe('every history push bills the selection mask it retains', () => {
   it('bills through the shared rule rather than an inline byte count', () => {
     // An inline `width * height * 4` would drift from `Selection.data` the
     // moment the mask's storage changes.
-    expect(store).toContain('documentPairSelectionBytes(before, after)');
-    expect(store).not.toMatch(/selection\.(data\.)?(width|length)\s*\*\s*\d/);
+    expect(billing).toContain('documentPairSelectionBytes(before, after)');
+    expect(store + '\n' + billing).not.toMatch(/selection\.(data\.)?(width|length)\s*\*\s*\d/);
   });
 });
