@@ -5,7 +5,7 @@
 **A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
 WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-[![Tests](https://img.shields.io/badge/tests-543_Vitest_files-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-854_Vitest_files-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-threshold_gated-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -686,7 +686,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **543 Vitest files** cover the pure-function core and integration contracts: color management
+- **854 Vitest files** cover the pure-function core and integration contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
   raw texture checkpoints, touch gestures, export sizing, custom gradients, font catalogs, history bookmarks, and

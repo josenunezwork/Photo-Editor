@@ -6984,7 +6984,13 @@ started.
 - 🔵 **R0 — foundation**: the receipt-audit fix below, the ADR 0026 repair loop (IMP29 above), and four
   library lanes (preflight, outcome record, budget library, vocabulary) that the later rounds build on.
 - ⬜ **R1 — workspace decomposition**: break `AgentRunWorkspace.tsx` apart so R2's lanes can edit it in
-  parallel without a merge slate.
+  parallel without a merge slate. **Partially done by IMP58** (9,203 → 8,744 lines, five
+  presentational regions extracted, behaviour-neutral and proven so). Still ⬜ because the remainder
+  is blocked on something R1 did not know about: `AgentRunWorkspace.regions.test.ts` reads the file
+  as **text** and lexically pins primary actions, plan/proposal review, rollback and ledger mounts
+  inside it, and `providerRecipientCopy.test.ts` scans the same file for consent copy. Moving those
+  regions out would silently weaken two safety guards, so R1 is now a milestone about **rewriting
+  those source-scanning tests to follow the code**, and only then moving the code. See IMP58.
 - ⬜ **R2 — six parallel UX lanes**.
 - ⬜ **R3 — navigation shell**.
 
@@ -9475,3 +9481,134 @@ the same test — the only thing that changes is the arming tick.
 
 **Not claimed.** No provider-quality claim. Whether a frontier model produces good photo edits is
 unmeasured; that is what the program's benchmark milestone is for.
+
+## IMP58 — The five findings the module report card ranked worth doing (2026-08-21) ✅
+
+Spec: `.codex/imp58-report-card-remediation.md`. A full grading pass over 32 modules scored the
+repository **B+**, with an inverted profile: the automation subsystem is the best-engineered code
+here and the photo editor's own React surface is the weakest. Five findings were ranked worth
+acting on; all five are done. Seven file-ownership lanes, implemented by Codex (gpt-5.6-sol,
+effort `ultra`) in seven isolated worktrees, each audited by mutation before merge.
+
+**1 — The 0%-coverage editor UI.** Eleven plain-React files had never been loaded by a unit test.
+Every one of them now sits between **82.76% and 100%** statements:
+
+| file | lines | before | after (stmts) |
+|---|---:|---:|---:|
+| `ui/panels/LayersPanel.tsx` | 2,460 | 0% | 86.18% |
+| `ui/layout/ToolOptionsBar.tsx` | 2,039 | 0% | 91.29% |
+| `ui/dialogs/ExportDialog.tsx` | 1,215 | 0% | 82.76% |
+| `ui/panels/ProjectPanel.tsx` | 665 | 0% | 85.24% |
+| `ui/panels/NavigatorPanel.tsx` | 481 | 0% | 93.26% |
+| `ui/layout/Toolbar.tsx` | 360 | 0% | 98.46% |
+| `ui/layout/StatusBar.tsx` | 241 | 0% | 93.93% |
+| `ui/dialogs/TextLayerDialog.tsx` | 240 | 0% | 100% |
+| `ui/panels/ScopesPanel.tsx` | 157 | 0% | 91.45% |
+| `ui/layout/DocumentTabStrip.tsx` | 143 | 0% | 98.40% |
+| `ui/layout/AutosaveProtectionIndicator.tsx` | 50 | 0% | 100% |
+
+**These are behaviour tests, and that was verified rather than asserted.** Each lane was audited by
+mutating the *source* — inverting the drop-indicator midpoint, collapsing a Shift-range to a single
+row, dropping the busy guard from the tab strip, inverting `DEG_TO_RAD`, sending 8-bit when deep
+colour is on — and requiring the new tests to go red, then restoring byte-identically. Every
+mutation was caught by a specifically named test.
+
+**The tests found a real shipping bug.** `ToolOptionsBar`'s fallback is the else-branch of a
+hand-maintained exclusion list, and `liquify` was never added to it: it is in neither
+`isSelectionTool` nor `isPaintTool`, so selecting Liquify rendered its mode/size/strength controls
+**and** a stray "Ready" underneath them. Fixed, and pinned by the general invariant — the fallback
+appears for exactly the tools whose branch family is `null` — because the drift that actually
+happens is the next tool, not this one.
+
+**2 — The three ungated coverage globs.** `vitest.config.ts` instrumented `src/engine`, `src/tools`
+and `src/app` and gated none of them, carrying `TODO(owner): set measured floors after the next
+coverage run`. Measured and set, rounded DOWN as the existing gates were: **engine 64/82/55/64**,
+**tools 92/85/94/92**, **app 76/79/58/76**. Every instrumented glob is now also gated.
+
+`src/engine/**` reads low and is not: the uncovered half is GL-bound (Compositor 43%, ops/executor
+18.8%, LayerStyleRenderer 17.4%) and is proven by the browser parity specs on a real GPU. The
+config now says so, so nobody chases the number with jsdom stubs.
+
+The UI floors were re-measured and ratcheted rather than left stale: `src/ui/**` **15 → 54**,
+`src/ui/!(automation)/**` **34 → 49**, `src/ui/automation/**` **60 → 61**. The gap IMP55 split
+these globs to expose — automation nearly twice as well covered as the editor's own UI — has
+narrowed from **26 points to 12**.
+
+**3 — `AgentRunWorkspace.tsx`.** **9,203 → 8,744 lines** (−459, −5.0%), five presentational
+regions extracted to `runWorkspace/`. IMP54 examined this file and declined to split it; that
+refusal was half right and this entry supersedes only the half that was wrong. Its finding holds —
+the file is a 446-line preamble plus **one 8,577-line component body**, so no module-scope code
+remained to lift — but the trailing JSX return is a different risk class from `run()`'s ref spine,
+and that is the only part touched.
+
+Behaviour-neutrality was verified structurally, not assumed: **135 hook calls in identical
+sequence** before and after, **zero** user-visible string literals lost across the extraction,
+**zero** `aria-*`/`role`/`data-testid` values lost, and no hook, state, effect or `React.memo` in
+any of the five new modules. `npx vitest run src/ui/automation` 116 files / 1,064 tests before and
+after; **`test:e2e:agent-run` 87/87**, matching its baseline exactly.
+
+**Why the reduction is 5% and not more, established rather than guessed.**
+`AgentRunWorkspace.regions.test.ts` reads the file as **text** and lexically pins primary actions,
+plan/proposal review, rollback and ledger mounts *inside it*; `providerRecipientCopy.test.ts` scans
+the same file for consent/transfer copy. Moving those regions would silently weaken two safety
+guards. **The file is pinned in place by its own source-scanning tests, so decomposing it further is
+a milestone about those tests first** — which is a different piece of work from this one, and IMP30
+R1 stays open below rather than being marked done on a technicality.
+
+**4 — The layering inversion.** `lib/automation/recipe/editorCommands.ts` imported
+`photoActionCommandParameters` from `@/ui/canvas/pixelOps/` — the only production file in the
+repository breaking AGENTS.md:121's UI-neutrality rule. The table moved to
+`src/lib/wholeLayerFilterParams.ts` as a pure rename (0 content changes) plus seven import lines.
+
+**Not `src/lib/automation/recipe/`, deliberately.** `MenuBar.tsx` imports
+`WHOLE_LAYER_FILTER_PARAMS` eagerly and `check-bundle-budget.ts` forbids the entry chunk from
+reaching every module of the recipe catalog; that destination would have traded a layering
+violation for a bundle-gate failure. `grep -rn "from '@/ui" src/lib` over production files now
+prints nothing, and the entry chunk is unchanged at 297.81 kB with the shape guard clean.
+
+**The rule now fails closed.** The move left an `eslint-disable-next-line no-restricted-imports`
+guarding an edge that no longer exists. Pruned deliberately, with the reason recorded, as
+`eslint.config.js` asks. **No `no-restricted-imports` suppression remains anywhere in the repo**, so
+the inversion cannot return the way it arrived.
+
+**5 — `ui/hosted` had no unit test at all.** Five files, 1,488 lines, 1.13% statements / 0%
+branches / 0% functions — the only module in the repository with no test of any kind, and its two
+Playwright journeys run only in `chromium-hosted`, which is not part of the default e2e run. Now
+**37 tests across all five files**: `HostedAccessGateImpl` 84.88%, `HostedAccountButton` 98.33%,
+`ProjectSyncController` 98.21%, the other two 100%.
+
+The two highest-value tests are the fail-closed ones: an unopted local snapshot is never fetched,
+serialized or uploaded (AGENTS.md's cloud-backup guardrail), and a stale claim that resolves after
+the signed-in identity changes never grants access. **The identity-guard audit is worth recording
+because it corrected itself:** neutralising any single one of the twelve
+`sessionIdentityMatches(currentIdentity(), expected)` checks leaves the tests green, which reads as
+an unprotected behaviour — but neutralising all twelve turns the stale-claim test red. The guards
+are layered defence-in-depth, so a single-guard mutant is *equivalent*, not surviving. Mutation
+testing over redundant guards always reads this way; the conclusion was checked before it was
+believed.
+
+**Measured evidence.** `npm run typecheck` clean · `npm run build` clean · `npm run lint` **134
+warnings / 0 errors**, byte-identical to the entry baseline — seven lanes added **zero** new
+warnings · `npm run test:coverage` **853 files / 10,944 passed / 1 skipped** (baseline 10,806;
+**+138**), every threshold green including the three added this milestone ·
+`npm run test:e2e:agent-run` **87/87**.
+
+Coverage moved **71.53 → 75.43 statements**, 84.44 → 84.47 branches, 82.17 → 82.00 functions
+(functions dips 0.17 because the newly instrumented components contribute many small handlers).
+`src/ui/!(automation)/**` moved **34.24 → 49.45 statements** and **42.60 → 49.13 functions**.
+
+**No bundle budget raised:** entry 297.81/340 · boot 520.82/522 · install-precached 1116.50/1118 ·
+on-demand Agent Run 275.02/300 · non-Agent on-demand 214.28/220; shape guard clean.
+
+**Reported, deliberately not fixed** — found by lane A while writing LayersPanel tests, both real,
+both outside the five and both carrying a test blast radius that makes them a copy decision rather
+than a bug fix:
+- `layerMeta.ts` uses **"Create or open a document to …"** in five places while the same file uses
+  **"Open or create a document to …"** in others; AGENTS.md's binding precondition form is
+  "Open or create a document before …". Pinned by `layerMeta.test.ts` and `LayersPanel.test.tsx`.
+- `layerDelete.ts:47` and `layerMerge.ts:46` build quoted layer names with **straight ASCII quotes**;
+  AGENTS.md requires curly quotes for every quoted name. Pinned by `layerDelete.test.ts`.
+
+**Not claimed.** No claim that `AgentRunWorkspace.tsx` is now a reasonable size — it is 8,744 lines.
+No claim that the editor's UI coverage is good; 49% is merely no longer 34%, and `ui/canvas`
+(26.1%) was out of scope for this milestone and remains the weakest module in the repository.
