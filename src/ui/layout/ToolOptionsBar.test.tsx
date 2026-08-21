@@ -315,6 +315,29 @@ describe('ToolOptionsBar branch routing', () => {
       }
     }
   });
+
+  // The "Ready" fallback is the else-branch of a hand-maintained exclusion list, so every tool
+  // added since it was written had to remember to opt out of it. `liquify` did not, and shipped
+  // its own controls with a stray "Ready" underneath them until this file existed (IMP58).
+  //
+  // Pinning the general invariant rather than the one tool: the fallback appears for exactly the
+  // tools that have no branch of their own, which `expectedBranchFamily` already declares as
+  // `null`. A tool added tomorrow with controls but no exclusion fails here, which is the drift
+  // that actually happens.
+  it('shows the Ready fallback for exactly the tools that have no controls of their own', () => {
+    renderReadyBar('move');
+
+    for (const tool of TOOL_IDS) {
+      setTool(tool);
+      const fallback = screen.queryByText('Ready');
+
+      if (expectedBranchFamily[tool] === null) {
+        expect(fallback, `${tool} has no controls, so it should show the Ready fallback`).not.toBeNull();
+      } else {
+        expect(fallback, `${tool} renders its own ${expectedBranchFamily[tool]} controls and must not also show Ready`).toBeNull();
+      }
+    }
+  });
 });
 
 describe('selection and fill controls', () => {
