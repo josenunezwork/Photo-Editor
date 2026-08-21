@@ -155,41 +155,62 @@ const LAYER_OPACITY_PROPOSAL = {
  * successor document and its undoable command, identify the successor to the
  * workspace, then return the typed committed receipt.
  */
+type MockedLocalExecutionInput = {
+  readonly onCheckedDocumentSuccessor: (successor: Document) => void;
+  readonly tool: string;
+};
+
+async function commitMockedMutation(
+  input: MockedLocalExecutionInput,
+  rendererAvailable: boolean,
+) {
+  const state = useEditorStore.getState();
+  const document = state.document as Document;
+  const successor = { ...document, revision: document.revision + 1 };
+  const command = {
+    label: 'Agent edit',
+    do: () => {
+      useEditorStore.setState({ document: successor });
+    },
+    undo: () => {
+      useEditorStore.setState({ document });
+    },
+  };
+  useEditorStore.setState({
+    document: successor,
+    history: {
+      ...state.history,
+      undoStack: [...state.history.undoStack, command],
+      redoStack: [],
+    },
+  });
+  input.onCheckedDocumentSuccessor(successor);
+  return {
+    checkpoint: {},
+    kind: 'committed' as const,
+    priorCheckpointConsumed: false,
+    rendererAvailable,
+    revisionAfter: successor.revision,
+    revisionBefore: document.revision,
+  };
+}
+
 function installCommittedExecution(rendererAvailable = true) {
   localExecution.execute.mockImplementation(
-    async (input: {
-      readonly onCheckedDocumentSuccessor: (successor: Document) => void;
-    }) => {
-      const state = useEditorStore.getState();
-      const document = state.document as Document;
-      const successor = { ...document, revision: document.revision + 1 };
-      const command = {
-        label: 'Agent edit',
-        do: () => {
-          useEditorStore.setState({ document: successor });
-        },
-        undo: () => {
-          useEditorStore.setState({ document });
-        },
-      };
-      useEditorStore.setState({
-        document: successor,
-        history: {
-          ...state.history,
-          undoStack: [...state.history.undoStack, command],
-          redoStack: [],
-        },
-      });
-      input.onCheckedDocumentSuccessor(successor);
-      return {
-        checkpoint: {},
-        kind: 'committed',
-        priorCheckpointConsumed: false,
-        rendererAvailable,
-        revisionAfter: successor.revision,
-        revisionBefore: document.revision,
-      };
-    },
+    (input: MockedLocalExecutionInput) =>
+      commitMockedMutation(input, rendererAvailable),
+  );
+}
+
+function installCommittedExecutionWithReads(rendererAvailable = true) {
+  localExecution.execute.mockImplementation(
+    (input: MockedLocalExecutionInput) =>
+      input.tool === 'gimpshop.inspect_image'
+        ? Promise.resolve({
+            kind: 'read' as const,
+            revision: useEditorStore.getState().document?.revision ?? 0,
+          })
+        : commitMockedMutation(input, rendererAvailable),
   );
 }
 
@@ -278,9 +299,10 @@ async function consentAndContinue(user: ReturnType<typeof userEvent.setup>) {
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
   }
-  await user.click(
-    await screen.findByTestId('agent-run-interactive-s-consent'),
-  );
+  const consent = (await screen.findByTestId(
+    'agent-run-interactive-s-consent',
+  )) as HTMLInputElement;
+  if (!consent.checked) await user.click(consent);
   const run = screen.getByRole('button', {
     name: /Review & Continue/,
   }) as HTMLButtonElement;
@@ -3118,4 +3140,303 @@ describe('ADR 0014 tighten-only operation policy seam', () => {
     expect(screen.queryByRole('region', { name: 'Milestone review' })).toBeNull();
     expect(localExecution.execute).toHaveBeenCalledTimes(1);
   }, 25000);
+});
+
+describe('turn-budget exhaustion disclosure', () => {
+  const plannedLayerStep = {
+    targetKind: 'active-layer',
+    tool: 'gimpshop.set_layer_properties',
+  } as const;
+  const inspectProposal = {
+    args: { metrics: ['contrast'], scope: 'document' },
+    kind: 'tool-call',
+    tool: 'gimpshop.inspect_image',
+  } as const;
+
+  beforeEach(() => {
+    companion.getStatus.mockReset();
+    companion.requestTurn.mockReset();
+    localExecution.execute.mockReset();
+    previewCoordinator.create.mockReset();
+    companion.getStatus.mockResolvedValue({ ready: true });
+    useEditorStore.getState().setDocument(null);
+    window.gimpshopAutomation = { getStatus: currentStatus } as never;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  async function approvePlan(
+    user: ReturnType<typeof userEvent.setup>,
+    goal: string,
+  ) {
+    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    await prepareAndApprove(user, goal);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    const plan = await screen.findByTestId('agent-run-plan-review');
+    await user.click(within(plan).getByTestId('agent-run-plan-preview-consent'));
+    await user.click(within(plan).getByRole('button', { name: 'Approve Plan' }));
+  }
+
+  async function approveProviderTurns(
+    user: ReturnType<typeof userEvent.setup>,
+    firstRequestCount: number,
+    lastRequestCount: number,
+  ) {
+    for (
+      let requestCount = firstRequestCount;
+      requestCount <= lastRequestCount;
+      requestCount += 1
+    ) {
+      await waitFor(() =>
+        expect(companion.requestTurn).toHaveBeenCalledTimes(requestCount),
+      );
+      await user.click(
+        await screen.findByRole('button', { name: 'Approve' }, { timeout: 8000 }),
+      );
+    }
+  }
+
+  async function reachNormalTurnCapAfterProvenRepair(
+    user: ReturnType<typeof userEvent.setup>,
+    options: { readonly failFinalPreview?: boolean } = {},
+  ) {
+    const original = installDocument();
+    installCommittedExecutionWithReads();
+    let providerRequest = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerRequest += 1;
+        const proposal =
+          providerRequest === 1
+            ? LAYER_OPACITY_PROPOSAL
+            : inspectProposal;
+        return Promise.resolve(
+          responseFor(request, proposal, {
+            actionDigest: providerRequest.toString(16).padStart(64, '0'),
+            actionId: `turn-budget-preview-${providerRequest}`,
+            ...(providerRequest === 1
+              ? { expectation: EXPECTATION_LUMINANCE_INCREASE }
+              : {}),
+          }),
+        );
+      },
+    );
+    const actions = inspectingCanvasActions(2000);
+    renderWorkspace(actions);
+
+    await prepareAndApprove(
+      user,
+      'Set the active layer opacity to 50%.',
+    );
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    const repairOffer = await screen.findByTestId('agent-run-repair-offer');
+    await user.click(
+      within(repairOffer).getByRole('button', { name: 'Undo & Try Again' }),
+    );
+
+    // The first mutation fails its measured expectation and is proven reverted.
+    // That revert is now the journal's last mutation, after the last visual row,
+    // which makes the normal cap exit's final-preview branch real.
+    await waitFor(() =>
+      expect(useEditorStore.getState().document?.revision).toBe(
+        original.revision,
+      ),
+    );
+
+    await consentAndContinue(user);
+    if (options.failFinalPreview) {
+      await waitFor(() =>
+        expect(companion.requestTurn).toHaveBeenCalledTimes(2),
+      );
+      vi.mocked(actions.snapshotComposite).mockRejectedValue(
+        new Error('final capture unavailable'),
+      );
+    }
+    await approveProviderTurns(user, 2, 20);
+    expect(companion.requestTurn).toHaveBeenCalledTimes(20);
+  }
+
+  it('names turn exhaustion even when it also prepares a final local preview', async () => {
+    const user = userEvent.setup();
+    await reachNormalTurnCapAfterProvenRepair(user);
+
+    const banner = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-agent-run-status-code="final-preview-prepared-locally"]',
+      );
+      const visibleCodes = Array.from(
+        document.querySelectorAll('[data-agent-run-status-code]'),
+      ).map((entry) => entry.getAttribute('data-agent-run-status-code'));
+      expect(
+        node,
+        `visible status codes: ${visibleCodes.join(', ')}`,
+      ).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(banner.textContent).toContain(
+      'A final preview of the result was made on this device',
+    );
+    expect(banner.textContent).not.toContain('used all of its turns');
+    const timeline = await screen.findByTestId(
+      'agent-run-timeline-disclosure',
+    );
+    expect(
+      within(timeline).getByText(/This run has used all of its turns/),
+    ).toBeTruthy();
+  }, 60000);
+
+  it('names turn exhaustion when its normal-exit final preview cannot be prepared', async () => {
+    const user = userEvent.setup();
+    await reachNormalTurnCapAfterProvenRepair(user, {
+      failFinalPreview: true,
+    });
+
+    const banner = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-agent-run-status-code="exact-preview-unavailable"]',
+      );
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(banner.textContent).toContain('exact preview could not be prepared');
+    expect(
+      document.querySelector(
+        '[data-agent-run-status-code="final-preview-prepared-locally"]',
+      ),
+    ).toBeNull();
+    const timeline = await screen.findByTestId(
+      'agent-run-timeline-disclosure',
+    );
+    expect(
+      within(timeline).getByText(/This run has used all of its turns/),
+    ).toBeTruthy();
+  }, 60000);
+
+  it('keeps a successful last-turn visual review as the live banner', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecutionWithReads();
+    let providerRequest = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerRequest += 1;
+        const proposal =
+          providerRequest < 20
+            ? inspectProposal
+            : { kind: 'visual-check', reasonCode: 'verify-result' } as const;
+        return Promise.resolve(
+          responseFor(request, proposal, {
+            actionDigest: providerRequest.toString(16).padStart(64, '0'),
+            actionId: `turn-budget-captured-review-${providerRequest}`,
+          }),
+        );
+      },
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user, 'Inspect the overall image contrast.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+    await approveProviderTurns(user, 1, 20);
+
+    const banner = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-agent-run-status-code="final-preview-prepared-locally"]',
+      );
+      const visibleCodes = Array.from(
+        document.querySelectorAll('[data-agent-run-status-code]'),
+      ).map((entry) => entry.getAttribute('data-agent-run-status-code'));
+      expect(
+        node,
+        `visible status codes: ${visibleCodes.join(', ')}`,
+      ).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(banner.textContent).toContain(
+      'A final preview of the result was made on this device',
+    );
+    expect(banner.textContent).not.toContain('used all of its turns');
+    const timeline = await screen.findByTestId(
+      'agent-run-timeline-disclosure',
+    );
+    expect(
+      within(timeline).getByText(/This run has used all of its turns/),
+    ).toBeTruthy();
+    expect(localExecution.execute).toHaveBeenCalledTimes(19);
+  }, 60000);
+
+  it('names turn exhaustion when the final visual review is required on the last turn', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    installCommittedExecutionWithReads();
+    let providerRequest = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        providerRequest += 1;
+        const segmentTurn = providerRequest - 1;
+        const proposal =
+          providerRequest === 1
+            ? {
+                kind: 'plan-proposal',
+                steps: [plannedLayerStep, plannedLayerStep],
+              }
+            : segmentTurn <= 2
+              ? LAYER_OPACITY_PROPOSAL
+              : segmentTurn < 6
+                ? inspectProposal
+                : { kind: 'visual-check', reasonCode: 'verify-result' };
+        return Promise.resolve(
+          responseFor(request, proposal, {
+            actionDigest: providerRequest.toString(16).padStart(64, '0'),
+            actionId: `turn-budget-review-${providerRequest}`,
+          }),
+        );
+      },
+    );
+    renderWorkspace();
+
+    // The two reviewed plan mutations consume the plan's remaining visual
+    // slots. The last-turn visual check therefore reaches local final review;
+    // `prepareExactPreview` first reports visual-budget exhaustion, and the
+    // terminal turn cause must then replace it.
+    await approvePlan(
+      user,
+      'Inspect the image, then adjust the active layer opacity.',
+    );
+    await approveProviderTurns(user, 4, 6);
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(7));
+
+    const banner = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-agent-run-status-code="turn-budget-exhausted"]',
+      );
+      const visibleCodes = Array.from(
+        document.querySelectorAll('[data-agent-run-status-code]'),
+      ).map((entry) => entry.getAttribute('data-agent-run-status-code'));
+      expect(
+        node,
+        `visible status codes: ${visibleCodes.join(', ')}`,
+      ).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(banner.textContent).toContain(
+      'This run has used all of its turns',
+    );
+    const timeline = await screen.findByTestId(
+      'agent-run-timeline-disclosure',
+    );
+    expect(
+      within(timeline).getByText(/This run has used all of its turns/),
+    ).toBeTruthy();
+    expect(localExecution.execute).toHaveBeenCalledTimes(5);
+    expect(companion.requestTurn).toHaveBeenCalledTimes(7);
+  }, 30000);
 });

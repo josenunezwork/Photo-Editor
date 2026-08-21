@@ -2070,6 +2070,7 @@ export function AgentRunWorkspace({
           prepared ? null : 'execution-failed',
         );
         if (localFinalReview) {
+          addTimeline('turn-budget-exhausted', 'ok', turn);
           if (prepared) {
             previewPendingRef.current = false;
             setPreviewTransferState('local-only');
@@ -4977,6 +4978,10 @@ export function AgentRunWorkspace({
         addTimeline('paused-after-bounded-action', 'ok', turn);
         setStage('paused');
       } else if (turn >= activeRunBudgetRef.current.maxTurns) {
+        // Name the cause before any final-preview consequence. `addTimeline`
+        // is last-writer-wins for the banner, so a prepared final preview still
+        // owns that surface while the receipt tail retains both facts.
+        addTimeline('turn-budget-exhausted', 'ok', turn);
         if (
           !agentJournalHasPostMutationVisualEvidenceV1(
             combinedRawJournal(
@@ -5006,7 +5011,7 @@ export function AgentRunWorkspace({
             setConsented(false);
             addTimeline('final-preview-prepared-locally', 'ok', turn);
           }
-        } else addTimeline('turn-budget-exhausted', 'ok', turn);
+        }
         setStage('finished');
       }
     } catch (error) {

@@ -334,6 +334,60 @@ describe('agent run plan — budget arithmetic', () => {
     expect(deriveAgentRunPlanBudgetV1(Array.from({ length: 8 }, () => effectStep))).toEqual({ maxTurns: 16, maxMutations: 8, maxVisualObservations: 9 });
   });
 
+  it('admits every legal step and mutation shape within the 16-turn plan cap', () => {
+    let legalShapes = 0;
+    for (
+      let stepCount = AGENT_PLAN_MIN_STEPS_V1;
+      stepCount <= AGENT_PLAN_MAX_STEPS_V1;
+      stepCount += 1
+    ) {
+      for (let mutationCount = 0; mutationCount <= stepCount; mutationCount += 1) {
+        legalShapes += 1;
+        const steps = Array.from({ length: stepCount }, (_, index) =>
+          index < mutationCount ? effectStep : readStep,
+        );
+        const budget = deriveAgentRunPlanBudgetV1(steps);
+        const fit = agentRunPlanBudgetFitV1(steps, {
+          ...budget,
+          planTurn: 0,
+          mutationsConsumed: 0,
+          visualsConsumed: 0,
+        });
+        expect(fit.fits).toBe(true);
+        expect(fit.requiredTurns).toBe(stepCount + mutationCount);
+      }
+    }
+    expect(legalShapes).toBe(42);
+  });
+
+  it('keeps plan visual observations at the ADR 0022 reachability minimum', () => {
+    for (let mutationCount = 1; mutationCount <= AGENT_PLAN_MAX_STEPS_V1; mutationCount += 1) {
+      const steps = Array.from({ length: AGENT_PLAN_MAX_STEPS_V1 }, (_, index) =>
+        index < mutationCount ? effectStep : readStep,
+      );
+      const budget = deriveAgentRunPlanBudgetV1(steps);
+      // The initial reviewed preview spends one observation, leaving exactly
+      // one per mutation and no spare slot for an ADR 0026 repair attempt.
+      expect(budget.maxVisualObservations - 1).toBe(mutationCount);
+      expect(
+        agentRunPlanBudgetFitV1(steps, {
+          ...budget,
+          planTurn: 0,
+          mutationsConsumed: 0,
+          visualsConsumed: 1,
+        }).fits,
+      ).toBe(true);
+      expect(
+        agentRunPlanBudgetFitV1(steps, {
+          ...budget,
+          planTurn: 0,
+          mutationsConsumed: 0,
+          visualsConsumed: 2,
+        }).fits,
+      ).toBe(false);
+    }
+  });
+
   it('refuses when mutations, visual observations, or turns are already spent', () => {
     expect(agentRunPlanBudgetFitV1([effectStep, propertiesStep], {
       ...freshBudget,

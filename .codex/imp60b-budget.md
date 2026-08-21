@@ -109,6 +109,13 @@ I ran the real exported functions over every legal shape (N = 2..8 steps, M = 0.
 
 Runtime is looser still. The fit's `requiredTurns` deliberately over-charges (comment at `agentRunPlan.ts:341-343`: "charges one verify turn per mutation step"), but the harness folds the post-mutation proof into the mutation's own turn: `AgentRunWorkspace.tsx:4462-4474` appends `'visual-review-' + turn` with `sideEffect: 'visual-observation'` immediately after `executeProposal`, in the same loop iteration. `planStepsProgress` (`agentLocalPlanner.ts:538-566`) then sees `hasVisualEvidenceAfterLastStep === true` on the next turn, so `agentLocalPlanner.ts:725-737` skips the separate verify turn. Real cost for an N-step approved plan is **N + 1 turns** (steps + the terminal `finish`), against a budget of `min(16, 2N+2)`. For N=8 that is 9 of 16 — 7 turns of slack. The existing test at `AgentRunWorkspace.test.tsx:2713` shows the card for exactly this case: *"up to 16 turns and 8 visual checks remaining"*.
 
+> **DEVIATION (implementation, 2026-08-21):** `N + 1` is the canonical provider-free local-planner
+> cost, not a universal run-loop invariant. `agentLocalPlanner.ts:725-737` emits that path, but an
+> approved provider plan may interleave `visual-check` proposals without advancing its cursor; the
+> terminal regression at `src/ui/automation/AgentRunWorkspace.test.tsx` deliberately does so. The
+> admission proof remains the conservative and provider-independent `N + M <= 16`; Stage B now
+> qualifies the runtime observation instead of using it as the safety proof.
+
 Turn accounting is also segment-scoped, not cumulative: on plan approval `AgentRunWorkspace.tsx:3821-3823` sets `turn = 0; setTurns(0);` with the comment "The pre-approval planning turn is not charged to the plan." The loop is `while (... turn < activeRunBudgetRef.current.maxTurns)` at `:3177-3181` with `turn += 1` at `:3294`, so exactly `maxTurns` planner turns are available.
 
 ## What IS tight: visual observations, not turns
@@ -131,6 +138,14 @@ Existing closed vocabulary (option (b) has plenty to extend, and mostly does not
 1. `AgentRunWorkspace.tsx:3944-3985` (mutation preflight) — **correct**: journals `'no-safe-action'`/`'budget-exhausted'`, calls `addTimeline('turn-budget-exhausted', 'rejected', turn)` at `:3950`, *then* may add `'final-preview-prepared-locally'` at `:3980`.
 2. `AgentRunWorkspace.tsx:4979-5010` (normal loop exit) — **defective**: `addTimeline('turn-budget-exhausted', 'ok', turn)` sits in the `else` at `:5009`. When there is no post-mutation visual evidence, the operator sees only `'final-preview-prepared-locally'` (`:5007`); if `prepared` is null, **nothing at all** is emitted before `setStage('finished')` at `:5010`.
 3. `AgentRunWorkspace.tsx:2052-2083` (`requireVisualReview`) — **defective**: `localFinalReview = turn >= activeRunBudgetRef.current.maxTurns` at `:2055`, then `:2077` emits only `'final-preview-prepared-locally'`; if `prepared` is null the last banner stays `'visual-check-required'`. Turn exhaustion is never named.
+
+> **DEVIATION (implementation, 2026-08-21):** An initial implementation audit mistook the syntactic
+> `turn-budget-exhausted` selector at `src/ui/automation/AgentRunWorkspace.tsx:4303-4312` for a
+> fourth reachable turn-cap exit. Reachability falsifies that: the enclosing strength-variant branch
+> requires a live approved plan at `:4266`, whose plan segment is capped at 16 turns, while `:4285`
+> compares against the ordinary 20-turn budget. The turn arm is unreachable under current constants.
+> The spec's three reachable exits therefore stand; implementation changed only the two defective
+> exits at `:2072-2081` and `:4980-5015`.
 
 `addTimeline` (`:1143-1153`) appends to a 12-entry timeline **and** `setStatusCode(code)` — last call wins the banner. `RunReceiptTail.tsx:163-183` renders every timeline row through `statusMessage(entry.code)`, so a row is real operator-visible evidence.
 
@@ -196,6 +211,14 @@ Five test files read repo source as **text**; the first three bind `AgentRunWork
 4. `src/ui/panels/AutomationPanel.test.ts:39-40` and `src/app/creativeStudioAgentRunHandoff.test.ts` — text scanners on other files, unaffected.
 5. `src/ui/automation/runWorkspace/copy.repair.policy.test.ts:43-56` — pins the `repair-`-prefixed `STATUS_COPY` key set exactly against `AGENT_REPAIR_TERMINAL_OUTCOMES`. Only breaks if you add a `repair-*` key. Don't.
 
+> **DEVIATION (implementation, 2026-08-21):** Five scanners, not four, bind the workspace, and this
+> inventory names the wrong later files. `providerRecipientCopy.test.ts:48-60` recursively reads
+> every production `.tsx`; `src/model/toolRegistry.contract.test.ts:213-238` recursively reads every
+> production `.ts`/`.tsx`. Both include `AgentRunWorkspace.tsx`. `AutomationPanel.test.ts:39-40` and
+> `creativeStudioAgentRunHandoff.test.ts:71` scan only their own sources. The mutation audit therefore
+> exercised `copy.checkpoint.policy`, `AgentRunWorkspace.regions`, `agentRunRollback`,
+> `providerRecipientCopy`, and `toolRegistry.contract` — the five scanners found to bind this file.
+
 ## Existing tests to run and possibly update
 
 - `src/ui/automation/AgentRunWorkspace.test.tsx` — `:3073` queries `[data-agent-run-status-code="mutation-budget-exhausted"]`; this is the harness idiom to copy. Check any test that asserts the *final* status code after a run that finished on the turn cap: the `prepared === null` sub-cases now report `turn-budget-exhausted` instead of the previous code. Also `:481-488` and `:2742` pin the budget constants — unchanged by this lane, so they must stay green untouched (they are your proof no constant moved).
@@ -211,6 +234,23 @@ Put them in **`src/ui/automation/AgentRunWorkspace.test.tsx`** (the file already
 2. *"names turn exhaustion when the final visual review is required on the last turn"* — exercise the `requireVisualReview` path (`:2052`) with `turn >= maxTurns`.
 3. A pure guard in **`src/lib/automation/agent/agentRunPlan.test.ts`**, beside the existing `:333-334` pins, recording the falsified claim so it cannot regress silently: assert that `agentRunPlanBudgetFitV1(steps, { ...deriveAgentRunPlanBudgetV1(steps), planTurn: 0, mutationsConsumed: 0, visualsConsumed: 0 }).fits === true` for every `N` in 2..`AGENT_PLAN_MAX_STEPS_V1` and every `M` in 0..N — i.e. `MAX_AGENT_PLAN_TURNS_V1` never refuses an admissible plan. Derive the loop bound from `AGENT_PLAN_MAX_STEPS_V1`, not a literal 8.
 
+> **DEVIATION (implementation, 2026-08-21):** Test 1's proposed two-step read-only fixture cannot
+> establish its stated precondition. With no mutation,
+> `agentJournalHasPostMutationVisualEvidenceV1` returns true
+> (`src/lib/automation/agent/agentRunProtocol.ts:891-900`), and an all-read plan derives only one
+> visual slot, already spent by the initial preview. The implemented regression uses the flat
+> 20-turn budget: a failed measured mutation is human-undone through the proven ADR 0026 repair
+> path, making the revert the last mutation after the last journaled visual; bounded read turns then
+> reach the normal cap and leave enough visual headroom for a final local preview. This exercises
+> the actual no-post-mutation-evidence branch and preserves the required banner/receipt ordering.
+
+> **DEVIATION (implementation, 2026-08-21):** Test 2's proposed prior banner is also inaccurate for
+> the zero-slack fixture. `prepareExactPreview` sees the spent visual allowance and emits
+> `visual-budget-exhausted` at `src/ui/automation/AgentRunWorkspace.tsx:1873-1878`; it does not leave
+> `visual-check-required` live. The regression asserts that the terminal turn cause replaces that
+> visual-budget consequence. Complementary success/failure cases also pin cause-before-consequence
+> ordering for both edited exits.
+
 ## Mutation audit (required by CLAUDE.md — a passing test is a claim, not evidence)
 
 - Delete the hoisted `addTimeline('turn-budget-exhausted', ...)` at step 1 → test 1 must go red. Restore byte-identically.
@@ -222,6 +262,15 @@ Put them in **`src/ui/automation/AgentRunWorkspace.test.tsx`** (the file already
   > `N=7, M=7` needs exactly 14 and still *fits* at a cap of 14. **15 is the sharp
   > minimum-sufficiency mutant** — the largest value that still fails — and failing at `N=8, M=8`
   > alone is what proves 16 is exactly sufficient rather than accidentally generous. Use 15.
+
+> **DEVIATION (implementation, 2026-08-21):** This mutation instruction requires editing
+> `src/lib/automation/agent/agentRunPlan.ts:477`, but that production file is absent from the
+> exhaustive File ownership list at this spec's lines 311-333, and rule 3 forbids touching it even
+> temporarily. I therefore exercised the equivalent sharp mutant entirely in the owned
+> `src/lib/automation/agent/agentRunPlan.test.ts`: cap each real derived budget at 15 and retain the
+> expectation that every legal shape fits. The test failed only at N=8, M=8, after which the owned
+> test file was restored byte-identically. The permanent exhaustive guard still goes red if the
+> unowned production constant is ever changed to 15.
 - Beware an equivalent mutant: test 1 must assert the *receipt-tail row*, not the banner. If it only asserts the banner it will pass with the code deleted, because the banner sentence is unchanged.
 
 ## Gates
