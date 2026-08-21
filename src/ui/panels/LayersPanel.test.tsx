@@ -6,8 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   type CanvasActions,
@@ -24,6 +24,8 @@ class ResizeObserverMock {
 }
 
 const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
+const originalHasPointerCaptureDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture');
+const originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
 
 function ActionsRegistrar({ actions, children }: { actions: CanvasActions; children: ReactNode }) {
   const { setActions } = useCanvasActionsRegistry();
@@ -126,8 +128,17 @@ function row(name: string): HTMLElement {
   return screen.getByRole('row', { name });
 }
 
+function dropGuide(layerName: string): HTMLElement | null {
+  return row(layerName).querySelector('span.absolute.bg-accent');
+}
+
 function selectedIds(): Set<string> {
   return new Set(useEditorStore.getState().selectedLayerIds);
+}
+
+function lastHistoryLabel(): string | undefined {
+  const history = useEditorStore.getState().history.undoStack;
+  return history[history.length - 1]?.label;
 }
 
 function dataTransfer(): DataTransfer {
@@ -153,6 +164,22 @@ function dataTransfer(): DataTransfer {
   };
 }
 
+function firePositionedDragEvent(
+  target: HTMLElement,
+  type: 'dragover' | 'drop',
+  transfer: DataTransfer,
+  clientX: number,
+  clientY: number,
+): void {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    clientX: { value: clientX },
+    clientY: { value: clientY },
+    dataTransfer: { value: transfer },
+  });
+  fireEvent(target, event);
+}
+
 async function openContextMenu(layerName: string): Promise<HTMLElement> {
   fireEvent.contextMenu(row(layerName), { clientX: 12, clientY: 12 });
   return screen.findByRole('menu');
@@ -171,6 +198,14 @@ beforeEach(() => {
     callback(0);
     return 1;
   });
+  Object.defineProperty(Element.prototype, 'hasPointerCapture', {
+    configurable: true,
+    value: () => false,
+  });
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: () => undefined,
+  });
   useEditorStore.getState().setDocument(null);
 });
 
@@ -182,6 +217,16 @@ afterEach(() => {
     Object.defineProperty(window.navigator, 'clipboard', originalClipboardDescriptor);
   } else {
     Reflect.deleteProperty(window.navigator, 'clipboard');
+  }
+  if (originalHasPointerCaptureDescriptor) {
+    Object.defineProperty(Element.prototype, 'hasPointerCapture', originalHasPointerCaptureDescriptor);
+  } else {
+    Reflect.deleteProperty(Element.prototype, 'hasPointerCapture');
+  }
+  if (originalScrollIntoViewDescriptor) {
+    Object.defineProperty(Element.prototype, 'scrollIntoView', originalScrollIntoViewDescriptor);
+  } else {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   }
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -226,16 +271,29 @@ describe('LayersPanel document and row presentation', () => {
   });
 
   it('summarizes visible, hidden, group, and text counts from the whole stack', () => {
-    installStandardDocument();
+    const fixture = standardDocument();
+    const textLayer: Layer = {
+      ...createRasterLayer({ id: 'layer-text', name: 'Headline', width: 640, height: 120 }),
+      text: createTextContent(640, 120),
+    };
+    installDocument(createDocument({
+      activeLayerId: fixture.hero.id,
+      id: 'document-with-text',
+      layers: [...fixture.document.layers, textLayer],
+      name: 'Campaign Board',
+      width: 640,
+      height: 360,
+    }));
     renderPanel();
 
-    const status = screen.getByLabelText('Layer stack status: 3/4 visible, 1 hidden, 1 groups, 0 text layers');
-    expect(status.textContent).toContain('Visible3/4');
+    const status = screen.getByLabelText('Layer stack status: 4/5 visible, 1 hidden, 1 groups, 1 text layers');
+    expect(status.textContent).toContain('Visible4/5');
     expect(status.textContent).toContain('Hidden1');
     expect(status.textContent).toContain('Groups1');
-    expect(status.textContent).toContain('Text0');
+    expect(status.textContent).toContain('Text1');
     expect(screen.getByLabelText('1 hidden layer.')).toBeTruthy();
     expect(screen.getByLabelText('1 group, 0 collapsed groups.')).toBeTruthy();
+    expect(screen.getByLabelText('1 text layer.')).toBeTruthy();
   });
 });
 
@@ -272,6 +330,19 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(row('Group Child').getAttribute('aria-selected')).toBe('true');
     expect(row('Background Plate').getAttribute('aria-selected')).toBe('false');
     expect(screen.getByText('3 layers selected · Hero Glow active')).toBeTruthy();
+  });
+
+  it('excludes hidden descendants when Shift-selecting across a collapsed group', () => {
+    const { base, child, group, hero } = installStandardDocument({ collapsed: true });
+    renderPanel();
+
+    fireEvent.click(row('Retouch Group'));
+    fireEvent.click(row('Background Plate'), { shiftKey: true });
+
+    expect(selectedIds()).toEqual(new Set([group.id, hero.id, base.id]));
+    expect(selectedIds()).not.toContain(child.id);
+    expect(screen.queryByRole('row', { name: 'Group Child' })).toBeNull();
+    expect(useEditorStore.getState().activeLayerId).toBe(base.id);
   });
 
   it('moves the active row with arrows and extends selection with Shift+Arrow', () => {
@@ -483,6 +554,57 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(deleteHistory[deleteHistory.length - 1]?.label).toBe('Delete layer');
   });
 
+  it('dispatches blend, opacity, duplicate, and move controls into model history', async () => {
+    const { hero } = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    const blend = screen.getByRole('combobox', { name: 'Blend mode for layer Hero Glow' });
+    await user.click(blend);
+    await user.click(await screen.findByRole('option', { name: 'Screen' }));
+    expect(layerById(hero.id).blendMode).toBe('screen');
+    expect(lastHistoryLabel()).toBe('Change blend mode');
+
+    const opacity = screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' });
+    fireEvent.keyDown(opacity, { key: 'End' });
+    fireEvent.keyUp(screen.getByRole('slider', { name: 'Opacity for layer Hero Glow' }), { key: 'End' });
+    expect(layerById(hero.id).opacity).toBe(1);
+    expect(lastHistoryLabel()).toBe('Change layer opacity');
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate layer Hero Glow' }));
+    const clone = useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Hero Glow copy');
+    expect(clone).toBeDefined();
+    expect(useEditorStore.getState().activeLayerId).toBe(clone?.id);
+    expect(lastHistoryLabel()).toBe('Duplicate layer');
+
+    await user.click(screen.getByRole('button', { name: 'Move layer Hero Glow copy to bottom' }));
+    expect(useEditorStore.getState().document?.layers[0]?.id).toBe(clone?.id);
+    expect(lastHistoryLabel()).toBe('Move layer to bottom');
+  });
+
+  it('dispatches the footer mask menu to the active layer', async () => {
+    const { base } = installStandardDocument();
+    useEditorStore.getState().setLayerSelection([base.id], base.id);
+    const createMask = vi.fn();
+    useEditorStore.getState().setResourceBridge({
+      createMask,
+      deleteMask: vi.fn(),
+      disposeLayer: vi.fn(),
+    } as unknown as LayerResourceBridge);
+    const user = userEvent.setup();
+    renderPanel();
+
+    const trigger = screen.getByRole('button', { name: 'Add layer mask to Background Plate' });
+    expect(trigger.getAttribute('aria-disabled')).toBeNull();
+    await user.click(trigger);
+    await user.click(await screen.findByRole('menuitem', { name: 'Add white mask' }));
+
+    expect(createMask).toHaveBeenCalledWith(expect.objectContaining({ id: base.id }), 1);
+    expect(layerById(base.id).hasMask).toBe(true);
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: base.id });
+    expect(lastHistoryLabel()).toBe('Add white mask');
+  });
+
   it('copies the exact whole-stack and filtered handoff payloads and reports success', async () => {
     installStandardDocument();
     const writtenText: string[] = [];
@@ -532,6 +654,87 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(screen.getByText('No same-level layer below')).toBeTruthy();
   });
 
+  it('targets an inactive right-click row before dispatching Duplicate', async () => {
+    const { base, hero } = installStandardDocument();
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(useEditorStore.getState().activeLayerId).toBe(hero.id);
+    await openContextMenu('Background Plate');
+    expect(useEditorStore.getState().activeLayerId).toBe(base.id);
+    expect(selectedIds()).toEqual(new Set([base.id]));
+
+    await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    const clone = useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Background Plate copy');
+    expect(clone).toBeDefined();
+    expect(useEditorStore.getState().activeLayerId).toBe(clone?.id);
+    expect(selectedIds()).toEqual(new Set(clone ? [clone.id] : []));
+    expect(lastHistoryLabel()).toBe('Duplicate layer');
+  });
+
+  it('opens Merge Down confirmation and dispatches only after approval', async () => {
+    installStandardDocument();
+    const mergeDown = vi.fn();
+    const user = userEvent.setup();
+    renderPanel({ mergeDown });
+
+    await openContextMenu('Hero Glow');
+    await user.click(screen.getByRole('menuitem', { name: 'Merge Down' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Merge Down' });
+    expect(mergeDown).not.toHaveBeenCalled();
+    expect(dialog.textContent).toContain('Background Plate');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Merge Down' }));
+    expect(mergeDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates a white mask from the context submenu and selects the new mask target', async () => {
+    const { base } = installStandardDocument();
+    const createMask = vi.fn();
+    useEditorStore.getState().setResourceBridge({
+      createMask,
+      deleteMask: vi.fn(),
+      disposeLayer: vi.fn(),
+    } as unknown as LayerResourceBridge);
+    const user = userEvent.setup();
+    renderPanel();
+
+    await openContextMenu('Background Plate');
+    await openContextSubmenu('Masks');
+    await user.click(screen.getByRole('menuitem', { name: 'Add white mask' }));
+
+    expect(createMask).toHaveBeenCalledWith(expect.objectContaining({ id: base.id }), 1);
+    expect(layerById(base.id).hasMask).toBe(true);
+    expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: base.id });
+    expect(lastHistoryLabel()).toBe('Add white mask');
+  });
+
+  it('gates context-menu mask deletion behind confirmation before mutating resources', async () => {
+    const { hero } = installStandardDocument();
+    const copyMask = vi.fn();
+    const deleteMask = vi.fn();
+    useEditorStore.getState().setResourceBridge({
+      copyMask,
+      deleteMask,
+    } as unknown as LayerResourceBridge);
+    const user = userEvent.setup();
+    renderPanel();
+
+    await openContextMenu('Hero Glow');
+    await openContextSubmenu('Masks');
+    await user.click(screen.getByRole('menuitem', { name: 'Delete mask' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete Layer Mask' });
+    expect(copyMask).not.toHaveBeenCalled();
+    expect(deleteMask).not.toHaveBeenCalled();
+    expect(layerById(hero.id).hasMask).toBe(true);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Delete Mask' }));
+    expect(copyMask).toHaveBeenCalledWith(hero.id, expect.stringMatching(/^delete-mask-backup-/));
+    expect(deleteMask).toHaveBeenCalledWith(hero.id);
+    expect(layerById(hero.id).hasMask).toBe(false);
+    expect(lastHistoryLabel()).toBe('Delete layer mask');
+  });
+
   it('surfaces mask disabled reasons in the lazy context submenu', async () => {
     installStandardDocument();
     renderPanel();
@@ -573,6 +776,11 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const { base, hero } = installStandardDocument();
     renderPanel();
     const transfer = dataTransfer();
+
+    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
+    expect(transfer.effectAllowed).toBe('move');
+    expect(transfer.getData('text/plain')).toBe(hero.id);
+    expect(JSON.parse(transfer.getData('application/x-gimpshop-layer-selection'))).toEqual([hero.id]);
     const baseRow = row('Background Plate');
     vi.spyOn(baseRow, 'getBoundingClientRect').mockReturnValue({
       bottom: 100,
@@ -586,14 +794,11 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
       toJSON: () => ({}),
     });
 
-    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
-    expect(transfer.effectAllowed).toBe('move');
-    expect(transfer.getData('text/plain')).toBe(hero.id);
-    expect(JSON.parse(transfer.getData('application/x-gimpshop-layer-selection'))).toEqual([hero.id]);
-
-    fireEvent.dragOver(baseRow, { clientX: 20, clientY: 90, dataTransfer: transfer });
-    await waitFor(() => expect(row('Background Plate').querySelector('.bottom-0')).not.toBeNull());
-    fireEvent.drop(baseRow, { clientX: 20, clientY: 90, dataTransfer: transfer });
+    firePositionedDragEvent(baseRow, 'dragover', transfer, 20, 10);
+    await waitFor(() => expect(dropGuide('Background Plate')?.className).toContain('top-0'));
+    firePositionedDragEvent(baseRow, 'dragover', transfer, 20, 90);
+    await waitFor(() => expect(dropGuide('Background Plate')?.className).toContain('bottom-0'));
+    firePositionedDragEvent(baseRow, 'drop', transfer, 20, 90);
 
     const reorderHistory = useEditorStore.getState().history.undoStack;
     expect(reorderHistory[reorderHistory.length - 1]?.label).toBe('Reorder layer');
@@ -603,8 +808,40 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
       'Background Plate',
       'Hero Glow',
     ]);
-    expect(row('Background Plate').querySelector('.bottom-0')).toBeNull();
+    expect(dropGuide('Background Plate')).toBeNull();
     expect(selectedIds()).toEqual(new Set([hero.id]));
     expect(layerById(base.id)).toBeTruthy();
+  });
+
+  it('moves a multi-selection inside a group from the component drag payload', async () => {
+    const { base, group, hero } = installStandardDocument();
+    useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id);
+    renderPanel();
+    const transfer = dataTransfer();
+
+    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
+    expect(JSON.parse(transfer.getData('application/x-gimpshop-layer-selection'))).toEqual([base.id, hero.id]);
+    const groupRow = row('Retouch Group');
+    vi.spyOn(groupRow, 'getBoundingClientRect').mockReturnValue({
+      bottom: 100,
+      height: 100,
+      left: 0,
+      right: 240,
+      top: 0,
+      width: 240,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    firePositionedDragEvent(groupRow, 'dragover', transfer, 100, 50);
+    await waitFor(() => expect(dropGuide('Retouch Group')?.className).toContain('top-1/2'));
+    firePositionedDragEvent(groupRow, 'drop', transfer, 100, 50);
+
+    expect(layerById(base.id).parentId).toBe(group.id);
+    expect(layerById(hero.id).parentId).toBe(group.id);
+    expect(selectedIds()).toEqual(new Set([base.id, hero.id]));
+    expect(lastHistoryLabel()).toBe('Reorder layer');
+    expect(dropGuide('Retouch Group')).toBeNull();
   });
 });
