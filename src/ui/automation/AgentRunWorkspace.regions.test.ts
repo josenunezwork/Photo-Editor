@@ -1,62 +1,158 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 /*
- * IMP30 lane A — the agent column's structure, held as source order.
+ * IMP59 lane R3 — the agent column's structure, held as file membership.
  *
- * The workspace is one 7,000-line render and every other lane's leaves are
- * mounted from it, so the thing worth protecting is not any single component
- * but *which region each one is rendered into*. A leaf that drifts from
- * DECISION into INTAKE is invisible to every behavioural test — it still
- * renders, still works, and still passes — while quietly putting an approval
- * control above the goal field. Source order is the only place that fact
- * lives, so this is where it is asserted.
+ * IMP30 originally pinned every leaf to a byte interval inside one giant
+ * workspace file. That failed loudly, but it also prevented a mechanical
+ * extraction: moving a region without changing its DOM made the guard red.
+ * Follow the production JSX instead. Each region owns one module, the matrix
+ * below states which mounts belong there, and the workspace still pins the
+ * three-region stack order. The narrow browser canary remains the runtime
+ * proof that goal and primary action share the first screen.
  */
-const source = readFileSync(
-  new URL('./AgentRunWorkspace.tsx', import.meta.url),
-  'utf8',
-);
+const AUTOMATION_ROOT = import.meta.dirname;
+const WORKSPACE_PATH = join(AUTOMATION_ROOT, 'AgentRunWorkspace.tsx');
+const REGION_ROOT = join(AUTOMATION_ROOT, 'runWorkspace');
 
-const at = (needle: string): number => {
-  const index = source.indexOf(needle);
-  expect(index, `expected to find ${needle}`).toBeGreaterThan(0);
-  return index;
+function productionTsxFiles(root: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) files.push(...productionTsxFiles(path));
+    else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx'))
+      files.push(path);
+  }
+  return files.sort();
+}
+
+const workspace = readFileSync(WORKSPACE_PATH, 'utf8');
+const productionSources = new Map(
+  productionTsxFiles(REGION_ROOT).map((path) => [
+    relative(AUTOMATION_ROOT, path).split(sep).join('/'),
+    readFileSync(path, 'utf8'),
+  ]),
+);
+// Keep the now-thin parent in the ownership universe too: a marker moved
+// directly above the extracted intake module must fail just as it did before.
+productionSources.set('AgentRunWorkspace.tsx', workspace);
+
+const REGION_MEMBERSHIP = {
+  'runWorkspace/AgentRunIntakeRegion.tsx': [
+    '<GoalComposer',
+    '<PlanModeToggle',
+    'data-agent-run-primary-action',
+    '<AgentRunSourceSelector',
+    '<GoalComposerHelpers',
+  ],
+  'runWorkspace/AgentRunStreamRegion.tsx': [
+    '<AgentRunBudgetHud',
+    'id="agent-run-connection-status"',
+    '<AgentRunStatusPanel',
+  ],
+  'runWorkspace/AgentRunDecisionRegion.tsx': [
+    '{pendingPlanReview ? (',
+    '{pendingProposalReview ? (',
+    '<AgentConversationThread',
+    '<DeferredMilestoneReview',
+    '<AgentRepairOfferCard',
+    '<RunRollbackControl',
+    '<RunCheckpointList',
+    '<SaveRunAsProcedure',
+  ],
+  'runWorkspace/AgentRunReceiptRegion.tsx': ['<RunReceiptTail'],
+  'runWorkspace/AgentRunHistoryRegion.tsx': ['<RunHistoryDisclosure'],
+} as const;
+
+const PRIMARY_ACTION_OWNERS = [
+  'runWorkspace/AgentRunIntakeRegion.tsx',
+  'runWorkspace/AgentRunStreamRegion.tsx',
+  'runWorkspace/AgentWorkspaceShell.tsx',
+] as const;
+
+const sourceFor = (path: keyof typeof REGION_MEMBERSHIP): string => {
+  const source = productionSources.get(path);
+  expect(source, `expected production region module ${path}`).toBeDefined();
+  return source!;
 };
 
-const INTAKE = at('<AgentRunRegion\n            region="intake"');
-const STREAM = at('<AgentRunRegion\n            region="stream"');
-const DECISION = at('<AgentRunRegion\n            region="decision"');
+const expectOwnedMounts = (
+  expectedPath: keyof typeof REGION_MEMBERSHIP,
+): void => {
+  const expectedSource = sourceFor(expectedPath);
+  for (const needle of REGION_MEMBERSHIP[expectedPath]) {
+    expect(expectedSource, `${needle} belongs in ${expectedPath}`).toContain(
+      needle,
+    );
+    const containing = [...productionSources.entries()]
+      .filter(([, source]) => source.includes(needle))
+      .map(([path]) => path);
+    // The marker deliberately appears on both phase actions and in the
+    // shell's active-action focus selector. Pin all three owners so a new
+    // pre-intake or auxiliary occurrence cannot become the first action.
+    const expectedOwners =
+      needle === 'data-agent-run-primary-action'
+        ? PRIMARY_ACTION_OWNERS
+        : [expectedPath];
+    expect(containing, `${needle} has unexpected production owners`).toEqual(
+      expectedOwners,
+    );
+  }
+};
 
 describe('agent column regions', () => {
-  it('stacks exactly three regions, in intake / stream / decision order', () => {
-    expect(source.match(/<AgentRunRegion\b/gu)?.length).toBe(3);
-    expect(INTAKE).toBeLessThan(STREAM);
-    expect(STREAM).toBeLessThan(DECISION);
+  it('stacks exactly three region modules in intake / stream / decision order', () => {
+    const mounts = [
+      '<AgentRunIntakeRegion',
+      '<AgentRunStreamRegion',
+      '<AgentRunDecisionRegion',
+    ];
+    const regionMounts = [...productionSources.values()].flatMap(
+      (source) => source.match(/<AgentRunRegion\b/gu) ?? [],
+    );
+    expect(regionMounts).toHaveLength(3);
+    for (const mount of mounts)
+      expect(workspace.match(new RegExp(mount, 'gu'))?.length).toBe(1);
+    expect(workspace.indexOf(mounts[0])).toBeLessThan(
+      workspace.indexOf(mounts[1]),
+    );
+    expect(workspace.indexOf(mounts[1])).toBeLessThan(
+      workspace.indexOf(mounts[2]),
+    );
+
+    expect(sourceFor('runWorkspace/AgentRunIntakeRegion.tsx')).toMatch(
+      /<AgentRunRegion\s+region="intake"/u,
+    );
+    expect(sourceFor('runWorkspace/AgentRunStreamRegion.tsx')).toMatch(
+      /<AgentRunRegion\s+region="stream"/u,
+    );
+    expect(sourceFor('runWorkspace/AgentRunDecisionRegion.tsx')).toMatch(
+      /<AgentRunRegion\s+region="decision"/u,
+    );
   });
 
-  it('puts asking, arming, and the primary action in INTAKE', () => {
-    for (const needle of [
-      '<GoalComposer',
-      '<PlanModeToggle',
-      'data-agent-run-primary-action',
-      '<AgentRunSourceSelector',
-      '<GoalComposerHelpers',
-    ]) {
-      const index = at(needle);
-      expect(index, needle).toBeGreaterThan(INTAKE);
-      expect(index, needle).toBeLessThan(STREAM);
-    }
+  it('keeps asking and arming mounts in the intake module', () => {
+    expectOwnedMounts('runWorkspace/AgentRunIntakeRegion.tsx');
+  });
+
+  it('keeps live run feedback and actions in the stream module', () => {
+    expectOwnedMounts('runWorkspace/AgentRunStreamRegion.tsx');
+  });
+
+  it('keeps reviewed decisions and recovery in the decision module', () => {
+    expectOwnedMounts('runWorkspace/AgentRunDecisionRegion.tsx');
   });
 
   it('keeps the current next action immediately ahead of optional run setup', () => {
-    // The browser canary asserts at 390 x 720 that the goal and the current
-    // next action reach the first screen together. Everything that used to be
-    // interleaved between them — plan/proposal review, the result
-    // conversation, deferred milestones — is in DECISION now, below.
-    const goal = at('<GoalComposer');
-    const primary = at('data-agent-run-primary-action');
-    const planMode = at('<PlanModeToggle');
-    const between = source.slice(goal, primary);
+    const intake = sourceFor('runWorkspace/AgentRunIntakeRegion.tsx');
+    const goal = intake.indexOf('<GoalComposer');
+    const primary = intake.indexOf('data-agent-run-primary-action');
+    const planMode = intake.indexOf('<PlanModeToggle');
+    const between = intake.slice(goal, primary);
+    expect(goal).toBeGreaterThan(0);
     expect(goal).toBeLessThan(primary);
     expect(primary).toBeLessThan(planMode);
     expect(between).not.toContain('<AgentRunBudgetHud');
@@ -67,62 +163,34 @@ describe('agent column regions', () => {
     expect(between).not.toContain('<DeferredMilestoneReview');
   });
 
-  it('puts progress, the exact preview, and the live account in STREAM', () => {
-    for (const needle of [
-      '<AgentRunBudgetHud',
-      'id="agent-run-connection-status"',
-      '<AgentRunStatusPanel',
-    ]) {
-      const index = at(needle);
-      expect(index, needle).toBeGreaterThan(STREAM);
-      expect(index, needle).toBeLessThan(DECISION);
+  it('keeps both ledger surfaces inside the ledger portal boundary', () => {
+    const ledgerMounts = [...productionSources.values()].flatMap(
+      (source) => source.match(/<AgentRunLedgerRegion>/gu) ?? [],
+    );
+    expect(ledgerMounts).toHaveLength(2);
+    for (const path of [
+      'runWorkspace/AgentRunReceiptRegion.tsx',
+      'runWorkspace/AgentRunHistoryRegion.tsx',
+    ] as const) {
+      expectOwnedMounts(path);
+      const source = sourceFor(path);
+      expect(source.match(/<AgentRunLedgerRegion>/gu)?.length).toBe(1);
     }
-  });
-
-  it('puts approval, repair, and reversal in DECISION', () => {
-    for (const needle of [
-      '{pendingPlanReview ? (',
-      '{pendingProposalReview ? (',
-      '<AgentConversationThread',
-      '<DeferredMilestoneReview',
-      '<AgentRepairOfferCard',
-      '<RunRollbackControl',
-      '<RunCheckpointList',
-      '<SaveRunAsProcedure',
-    ]) {
-      expect(at(needle), needle).toBeGreaterThan(DECISION);
-    }
-  });
-
-  it('sends both ledger surfaces — the receipt and the history — to the drawer', () => {
-    expect(source.match(/<AgentRunLedgerRegion>/gu)?.length).toBe(2);
-    const receipt = at('<RunReceiptTail');
-    const history = at('<RunHistoryDisclosure');
-    const firstLedger = at('<AgentRunLedgerRegion>');
-    const secondLedger = source.indexOf('<AgentRunLedgerRegion>', firstLedger + 1);
-
-    expect(receipt).toBeGreaterThan(firstLedger);
-    expect(history).toBeGreaterThan(secondLedger);
   });
 
   it('keeps the workspace root as an automation keymap boundary', () => {
     // `isAutomationWorkspaceTarget` (src/lib/keymap.ts) is what makes the
-    // editor's global keymap yield the whole event to agent UI. Lose this
-    // attribute and a bare letter typed into #agent-run-goal switches the
-    // active editor tool. No render test catches it — only real input does.
-    expect(source).toContain('data-automation-workspace-host="true"');
+    // editor's global keymap yield the whole event to agent UI.
+    expect(workspace).toContain('data-automation-workspace-host="true"');
   });
 
   it('frames itself flush inside the dedicated workspace and boxed everywhere else', () => {
-    // The historical inset card exists because the workspace used to live in
-    // another panel's body. Inside its own full-height column that border
-    // would be a second rule drawn just inside the column's own.
-    // Quote-agnostic on purpose: IMP56's lint tier renormalised this file to single quotes, and a
-    // literal double-quoted snippet would fail on style alone while the framing was still correct.
-    expect(source).toMatch(/presentation = ["']boxed["']/u);
-    expect(source).toMatch(
+    expect(workspace).toMatch(/presentation = ["']boxed["']/u);
+    expect(workspace).toMatch(
       /presentation === ["']workspace["']\n {10}\? ["']min-w-0 w-full overflow-hidden bg-panel["']/u,
     );
-    expect(source).toContain('data-agent-run-presentation={presentation}');
+    expect(workspace).toContain(
+      'data-agent-run-presentation={presentation}',
+    );
   });
 });
