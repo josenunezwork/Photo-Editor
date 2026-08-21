@@ -1,0 +1,246 @@
+// @vitest-environment jsdom
+/**
+ * Visible Agent Commands are the no-script fallback for external automation.
+ * Exercise the read-only verbs through the panel so their result/error state,
+ * live registry reads, and editor-store observations cannot drift apart.
+ */
+import { useEffect } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AutomationJobCoordinatorProvider } from '@/app/AutomationJobCoordinatorProvider';
+import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
+import { automationCreativeBriefExample } from '@/lib/automation/recipe/briefs';
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import {
+  EditorCommandRegistryProvider,
+  useEditorCommandRegistry,
+} from '@/ui/automation/EditorCommandRegistry';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipProvider } from '@/ui/primitives';
+
+const inboxMock = vi.hoisted(() => ({
+  fetchAgentCompanionInbox: vi.fn(),
+  reportAgentCompanionInboxResult: vi.fn(),
+}));
+
+vi.mock('@/lib/automation/agent/mcpInboxClient', () => inboxMock);
+
+import { AutomationPanel } from './AutomationPanel';
+
+const inspectCommandRun = vi.fn();
+const TEST_EDITOR_COMMANDS: readonly EditorCommandSource[] = [{
+  automation: {
+    id: 'editor.test.inspect',
+    requiresConfirmation: false,
+    requiresInput: false,
+    sideEffect: 'read',
+    sideEffectSource: 'declared',
+  },
+  enabled: true,
+  group: 'View',
+  id: 'editor.test.inspect',
+  keywords: 'status inspect',
+  run: inspectCommandRun,
+  title: 'Inspect Test State',
+}];
+
+function RegisteredAutomationPanel() {
+  const registry = useEditorCommandRegistry();
+
+  useEffect(() => registry.registerCommands(TEST_EDITOR_COMMANDS).release, [registry]);
+
+  return <AutomationPanel />;
+}
+
+function renderPanel(): void {
+  render(
+    <TooltipProvider>
+      <CanvasActionsProvider>
+        <EditorCommandRegistryProvider>
+          <AutomationJobCoordinatorProvider>
+            <RegisteredAutomationPanel />
+          </AutomationJobCoordinatorProvider>
+        </EditorCommandRegistryProvider>
+      </CanvasActionsProvider>
+    </TooltipProvider>,
+  );
+}
+
+function commandTextarea(): HTMLTextAreaElement {
+  return screen.getByLabelText('Automation agent command') as HTMLTextAreaElement;
+}
+
+async function submitCommandText(text: string): Promise<void> {
+  fireEvent.change(commandTextarea(), { target: { value: text } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Run Agent Command' }));
+  });
+}
+
+async function runCommand(command: unknown): Promise<string> {
+  await submitCommandText(JSON.stringify(command));
+
+  const result = await screen.findByLabelText('Automation agent command result');
+  return (result as HTMLTextAreaElement).value;
+}
+
+async function runCommandForError(command: unknown): Promise<string> {
+  await submitCommandText(typeof command === 'string' ? command : JSON.stringify(command));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('alert')).not.toBeNull();
+  });
+
+  expect(screen.queryByLabelText('Automation agent command result')).toBeNull();
+  return screen.getByRole('alert').textContent ?? '';
+}
+
+function parsedResult(text: string): unknown {
+  return JSON.parse(text) as unknown;
+}
+
+function readOnlyStateWitness(): string {
+  const editor = useEditorStore.getState();
+  const storage = Array.from({ length: localStorage.length }, (_, index) => {
+    const key = localStorage.key(index) ?? '';
+    return [key, localStorage.getItem(key)] as const;
+  }).sort(([left], [right]) => left.localeCompare(right));
+
+  return JSON.stringify({
+    document: editor.document,
+    editor: {
+      activeLayerId: editor.activeLayerId,
+      dirty: editor.dirty,
+      experienceMode: editor.experienceMode,
+      redoLabels: editor.history.redoStack.map((entry) => entry.label),
+      selectedEffectId: editor.selectedEffectId,
+      undoLabels: editor.history.undoStack.map((entry) => entry.label),
+    },
+    libraryProjects: useLibraryStore.getState().projects,
+    storage,
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  inboxMock.fetchAgentCompanionInbox.mockResolvedValue({ entries: [], generatedAt: Date.now() });
+  inboxMock.reportAgentCompanionInboxResult.mockResolvedValue(true);
+  inspectCommandRun.mockClear();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({ experienceMode: 'essentials' });
+  useEditorStore.getState().newDocument(200, 120, 'transparent');
+  useEditorStore.getState().addEffectToActiveLayer('vibrance');
+  useLibraryStore.setState({ hydrated: true, hydrationStatus: 'ready', projects: [] });
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+describe('AutomationPanel read-only Agent Commands', () => {
+  it('sweeps catalog, prompt, status, brief, task-pack, and recipe-validation results', async () => {
+    renderPanel();
+    const stateBefore = readOnlyStateWitness();
+
+    expect(parsedResult(await runCommand({ command: 'list-recipes' }))).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'social-pack-starter' })]),
+    );
+    expect(parsedResult(await runCommand({ command: 'list-task-packs' }))).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'social-launch-variant-pack' })]),
+    );
+    expect(parsedResult(await runCommand({ command: 'get-manifest' }))).toMatchObject({
+      tools: expect.arrayContaining([expect.objectContaining({ name: 'gimpshop.get_status' })]),
+    });
+    expect(await runCommand({ command: 'get-prompt' })).toContain(
+      'Run get-status as a preflight before editing',
+    );
+    expect(parsedResult(await runCommand({ command: 'get-status' }))).toMatchObject({
+      activeLayer: { effectCount: 1, type: 'raster' },
+      experienceMode: 'essentials',
+      hasDocument: true,
+    });
+    expect(parsedResult(await runCommand({ command: 'get-creative-brief-example' }))).toMatchObject({
+      title: 'Northstar launch creative queue',
+    });
+    expect(parsedResult(await runCommand({
+      command: 'get-task-pack-command',
+      payload: { id: 'social-launch-variant-pack' },
+    }))).toMatchObject({ ok: true, taskPack: { id: 'social-launch-variant-pack' } });
+    expect(parsedResult(await runCommand({
+      command: 'validate-recipe',
+      payload: BUILT_IN_AUTOMATION_RECIPES[0],
+    }))).toMatchObject({ ok: true, recipe: { id: 'social-pack-starter' } });
+
+    expect(readOnlyStateWitness()).toBe(stateBefore);
+    expect(inspectCommandRun).not.toHaveBeenCalled();
+  });
+
+  it('lists and previews a live editor command without invoking it', async () => {
+    renderPanel();
+    const stateBefore = readOnlyStateWitness();
+
+    expect(parsedResult(await runCommand({
+      command: 'list-editor-commands',
+      payload: { includeDisabled: true, query: 'Inspect Test State' },
+    }))).toMatchObject({
+      commands: [expect.objectContaining({ id: 'editor.test.inspect', sideEffect: 'read' })],
+      returned: 1,
+    });
+    expect(parsedResult(await runCommand({
+      command: 'preview-editor-command',
+      payload: { id: 'editor.test.inspect' },
+    }))).toMatchObject({
+      command: { id: 'editor.test.inspect', requiresConfirmation: false },
+      status: { hasDocument: true },
+    });
+    expect(inspectCommandRun).not.toHaveBeenCalled();
+
+    expect(await runCommandForError({
+      command: 'preview-editor-command',
+      payload: { id: 'editor.test.missing' },
+    })).toContain('Editor command "editor.test.missing" was not found.');
+    expect(readOnlyStateWitness()).toBe(stateBefore);
+  });
+
+  it('plans a creative brief into visible panel state without changing the document', async () => {
+    renderPanel();
+    const stateBefore = readOnlyStateWitness();
+    const brief = automationCreativeBriefExample();
+    const result = parsedResult(await runCommand({ command: 'plan-creative-brief', payload: brief }));
+
+    expect(result).toMatchObject({ brief: { title: brief.title }, summary: { jobCount: 4 } });
+    expect((screen.getByLabelText('Automation creative brief') as HTMLTextAreaElement).value).toBe(
+      JSON.stringify(brief, null, 2),
+    );
+    expect((screen.getByLabelText('Automation planned job sheet') as HTMLTextAreaElement).value).toContain(
+      '"title": "Northstar launch creative queue"',
+    );
+    expect(screen.getByText(/4 jobs \/ 4 bundles/)).toBeTruthy();
+    expect(readOnlyStateWitness()).toBe(stateBefore);
+  });
+
+  it('shows parse, retired-provider, missing-pack, and invalid-recipe failures', async () => {
+    renderPanel();
+    const stateBefore = readOnlyStateWitness();
+
+    expect((await runCommandForError('{ not-json')).length).toBeGreaterThan(0);
+    expect(await runCommandForError({ command: 'get-openai-edit-status' })).toContain(
+      'Browser provider commands were removed.',
+    );
+    expect(await runCommandForError({
+      command: 'get-task-pack-command',
+      payload: { id: 'missing-pack' },
+    })).toContain('Automation task pack "missing-pack" was not found.');
+    expect(await runCommandForError({ command: 'validate-recipe', payload: { id: 'invalid' } })).toContain(
+      'name must be a non-empty string',
+    );
+    expect(readOnlyStateWitness()).toBe(stateBefore);
+    expect(inspectCommandRun).not.toHaveBeenCalled();
+  });
+});
