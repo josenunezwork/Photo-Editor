@@ -42,6 +42,17 @@ describe('brushCursorMetrics', () => {
     });
   });
 
+  it('responds to liquify size changes independently of the shared brush size', () => {
+    expect(brushCursorMetrics('liquify', { ...options, liquifySize: 48 }, 1)).toEqual({
+      innerRadius: null,
+      outerRadius: 24,
+    });
+    expect(brushCursorMetrics('liquify', { ...options, liquifySize: 160 }, 1)).toEqual({
+      innerRadius: null,
+      outerRadius: 80,
+    });
+  });
+
   it('returns null for tools without a brush cursor', () => {
     expect(brushCursorMetrics('crop', options, 1)).toBeNull();
   });
