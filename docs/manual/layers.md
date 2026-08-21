@@ -157,7 +157,7 @@ From the **Layer** menu, with more options:
 
 When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
 start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
-shows **No document** — "Create or open a document to build a layer stack."
+shows **No document** — "Open or create a document to build a layer stack."
 
 You can also drop a file straight onto the layer list. While an OS file drag is over it, the list
 shows a dashed overlay reading **Drop to place as a new layer** (or **Drop to open image** when no
