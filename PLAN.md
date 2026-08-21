@@ -9549,11 +9549,21 @@ after; **`test:e2e:agent-run` 87/87**, matching its baseline exactly.
 
 **Why the reduction is 5% and not more, established rather than guessed.**
 `AgentRunWorkspace.regions.test.ts` reads the file as **text** and lexically pins primary actions,
-plan/proposal review, rollback and ledger mounts *inside it*; `providerRecipientCopy.test.ts` scans
-the same file for consent/transfer copy. Moving those regions would silently weaken two safety
-guards. **The file is pinned in place by its own source-scanning tests, so decomposing it further is
-a milestone about those tests first** — which is a different piece of work from this one, and IMP30
-R1 stays open below rather than being marked done on a technicality.
+plan/proposal review, rollback and ledger mounts *inside it*. **The file is pinned in place by its
+own source-scanning tests, so decomposing it further is a milestone about those tests first** —
+which is a different piece of work from this one, and IMP30 R1 stays open above rather than being
+marked done on a technicality.
+
+> **Correction (IMP59 recon, 2026-08-21).** This paragraph originally also named
+> `providerRecipientCopy.test.ts` as a blocker. That was wrong, and the error is instructive rather
+> than cosmetic: that test is **fail-open**, not fail-closed. It applies five offender regexes as
+> `expect(workspace).not.toMatch(...)` over a `readFileSync` of `AgentRunWorkspace.tsx`
+> (`providerRecipientCopy.test.ts:47-65`), so once the consent copy moves out of that file the
+> assertions pass **vacuously** — it goes green while protecting nothing. It never blocked
+> extraction; it silently stops guarding after one. Two further scanners that IMP58 never identified
+> — `copy.checkpoint.policy.test.ts` and the human-gesture-isolation block in
+> `agentRunRollback.test.ts:659-745` — are the real additional constraints. See
+> `.codex/imp59-the-remainder.md` §5.
 
 **4 — The layering inversion.** `lib/automation/recipe/editorCommands.ts` imported
 `photoActionCommandParameters` from `@/ui/canvas/pixelOps/` — the only production file in the
@@ -9612,3 +9622,51 @@ than a bug fix:
 **Not claimed.** No claim that `AgentRunWorkspace.tsx` is now a reasonable size — it is 8,744 lines.
 No claim that the editor's UI coverage is good; 49% is merely no longer 34%, and `ui/canvas`
 (26.1%) was out of scope for this milestone and remains the weakest module in the repository.
+
+## IMP59 — The remainder: ui/canvas, the copy violations, and the god files that are left ⬜
+
+Spec: `.codex/imp59-the-remainder.md`. **Draft plan, not started. Four owner decisions gate R0.**
+
+The three things IMP58 named and did not fix. Scoped by a seven-investigator recon at `ff8cda3`
+plus a completeness critic that re-derived every coverage aggregate independently and spot-checked
+nine claims, **refuting two of them**.
+
+**The recon changed the shape of the work, twice.**
+
+**The binding constraint is function-coverage headroom, not line count.** v8's function denominator
+grows with execution, and the gates have **5** net-uncovered functions of headroom on
+`src/ui/!(automation)/**` and **4** on `src/ui/**`. `CanvasView.tsx` reports `fn 11/40` while holding
+91 `useCallback(` sites. So mounting it — the recon's own flagship proposal, priced at ~2,137
+statements — **reddens the build on its own**, as do the three component tests, both PropertiesPanel
+sections, and AutomationPanel's handlers. R0 buys headroom (~57 functions from seven pure canvas
+modules whose scope is already loaded, plus ColorPanel's 89-function hole) and everything else is
+sequenced behind it. No floor is lowered.
+
+**The lint backlog was hiding two real user-visible defects.** The 101 `exhaustive-deps` warnings in
+`src/ui/canvas` triage to 2 bugs / 13 intentional / 86 mechanical no-ops. The Liquify brush ring is
+drawn from a stale `toolOptions` (`CanvasView.tsx:3089` omits `liquifySize` from a twelve-field dep
+array), and Enter commits a pen path with pre-change vector colours (`useCanvasInteraction.ts:5284`
+holds a stale `commitPenPath`). Neither has any test coverage; both need `[Unreleased]` CHANGELOG
+entries per AGENTS.md.
+
+**The copy fix rests on a premise that is false at the render site.** The recon committed to "word
+order only, these are a different surface"; the critic refuted it — `LayersPanel.tsx:1922-1923`
+renders those strings as the label and tooltip of a `<PanelButton disabled={!document}>`, which makes
+them disabled reasons. And `Toolbar.tsx` uses the same "…to use this tool." form in a field literally
+named `disabledReason`. **Either AGENTS.md:245-246 is violated ~20 times and `layerMeta.ts` is not
+special, or the rule needs re-scoping.** That is an owner ruling, and it comes before any edit. The
+blast radius itself is far smaller than this file previously implied: 16 occurrences on 13 lines for
+violation 1, 15 lines for violation 2, and **zero e2e locators** either way — violation 2's quoted
+name reaches `aria-describedby`, never an accessible name.
+
+**Four source-text scanners bind `AgentRunWorkspace.tsx`, not the two IMP58 named** — and the most
+dangerous one fails *open*. See the correction in the IMP58 entry above. Rewriting them unblocks
+nine JSX blocks worth 1,180 lines (8,743 → ~7,860, −10%), and the ordering guarantee is already
+carried by a browser canary that follows the code wherever it lives.
+
+**Three honest negatives, recorded so nobody re-derives them.** `editorStore.ts` has exactly one
+extraction worth doing (the pure prelude, `:358-1394`, 1,037 lines → ~5,300); slicing further action
+groups is net +40 lines each and "split it to reduce the merge-conflict tax" is impossible as framed.
+`src/lib` flatness is worth one prerequisite — making the 30 source-path pins in `vite.config.ts` and
+`check-bundle-budget.ts` fail closed — and probably nothing else. And `src/ui/canvas` will still be
+the worst module afterwards: its three monsters are **97.7% of the gap**.
