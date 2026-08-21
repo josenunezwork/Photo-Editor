@@ -1,0 +1,195 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+interface TestDropdownItem {
+  checked?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
+  label: string;
+  onSelect?: () => unknown;
+  shortcut?: string;
+}
+
+function TestDropdown({
+  items,
+  trigger,
+  triggerDisabled = false,
+  triggerDisabledLabel,
+}: {
+  items: TestDropdownItem[];
+  trigger: ReactNode;
+  triggerDisabled?: boolean;
+  triggerDisabledLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerNode = triggerDisabled ? (
+    <span aria-disabled="true" aria-label={triggerDisabledLabel} role="button">{trigger}</span>
+  ) : (
+    <span onClick={() => setOpen((current) => !current)}>{trigger}</span>
+  );
+
+  return (
+    <div>
+      {triggerNode}
+      {open ? items.map((item) => (
+        <button
+          aria-checked={item.checked}
+          aria-label={item.disabledReason ? `${item.label}. ${item.disabledReason}` : item.label}
+          data-shortcut={item.shortcut}
+          disabled={item.disabled}
+          key={item.label}
+          onClick={() => item.onSelect?.()}
+          role="menuitemradio"
+          type="button"
+        >
+          {item.label}
+        </button>
+      )) : null}
+    </div>
+  );
+}
+
+vi.mock('@/ui/primitives', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+  Dropdown: TestDropdown,
+  Tooltip: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
+    <span>
+      {children}
+      <span role="tooltip">{content}</span>
+    </span>
+  ),
+}));
+
+import { SHORTCUTS } from '@/lib/keymap';
+import {
+  DEFAULT_BACKGROUND_COLOR,
+  DEFAULT_FOREGROUND_COLOR,
+  useEditorStore,
+} from '@/state/editorStore';
+import { ESSENTIAL_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
+import { createBlankDocument } from '@/model/Document';
+import {
+  toolbarResetColorsAriaLabel,
+  toolbarSwapColorsAriaLabel,
+} from '@/lib/toolbarColors';
+import { Toolbar } from './Toolbar';
+
+beforeEach(() => {
+  useEditorStore.setState({
+    activeTool: 'move',
+    backgroundColor: DEFAULT_BACKGROUND_COLOR,
+    document: null,
+    experienceMode: 'pro',
+    foregroundColor: DEFAULT_FOREGROUND_COLOR,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({
+    activeTool: 'move',
+    backgroundColor: DEFAULT_BACKGROUND_COLOR,
+    document: null,
+    experienceMode: 'pro',
+    foregroundColor: DEFAULT_FOREGROUND_COLOR,
+  });
+  vi.clearAllMocks();
+});
+
+describe('Toolbar', () => {
+  it('renders the full canonical tool list and makes every tool inert without a document', async () => {
+    const user = userEvent.setup();
+    render(<Toolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const toolButtons = within(toolbar).getAllByRole('button').filter((button) => (
+      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
+    ));
+    expect(toolButtons).toHaveLength(TOOL_IDS.length);
+    expect(toolbar.closest('aside')?.getAttribute('data-document-state')).toBe('empty');
+
+    const brush = screen.getByRole('button', {
+      name: 'Brush tool, shortcut B. Open or create a document to use this tool.',
+    });
+    expect(brush.getAttribute('aria-disabled')).toBe('true');
+    expect(brush.getAttribute('aria-keyshortcuts')).toBe('B');
+    await user.click(brush);
+    expect(useEditorStore.getState().activeTool).toBe('move');
+  });
+
+  it('activates tools by click and by the vertical roving keyboard pattern', async () => {
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Toolbar tools') });
+    const user = userEvent.setup();
+    render(<Toolbar />);
+
+    const brush = screen.getByRole('button', { name: 'Brush tool, shortcut B' });
+    await user.click(brush);
+    expect(useEditorStore.getState().activeTool).toBe('brush');
+    expect(brush.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.keyDown(brush, { key: 'ArrowDown' });
+    const pencil = screen.getByRole('button', { name: 'Pencil tool, shortcut N' });
+    expect(useEditorStore.getState().activeTool).toBe('pencil');
+    expect(globalThis.document.activeElement).toBe(pencil);
+    expect(pencil.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.keyDown(pencil, { key: 'Home' });
+    const move = screen.getByRole('button', { name: 'Move tool, shortcut V' });
+    expect(useEditorStore.getState().activeTool).toBe('move');
+    expect(globalThis.document.activeElement).toBe(move);
+
+    const brushTooltip = screen.getAllByRole('tooltip').find((tooltip) => (
+      tooltip.textContent?.includes('Brush') && tooltip.textContent.includes('Drag to paint pixels')
+    ));
+    expect(brushTooltip?.textContent).toContain('B');
+  });
+
+  it('keeps specialist tools in Essentials More and reports the selected specialist', async () => {
+    useEditorStore.setState({
+      document: createBlankDocument(64, 48, 'Essentials tools'),
+      experienceMode: 'essentials',
+    });
+    const user = userEvent.setup();
+    render(<Toolbar />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const directToolButtons = within(toolbar).getAllByRole('button').filter((button) => (
+      button.getAttribute('aria-label')?.includes(' tool, shortcut ') ?? false
+    ));
+    expect(directToolButtons).toHaveLength(ESSENTIAL_TOOL_IDS.length);
+    expect(screen.queryByRole('button', { name: 'Magic Wand tool, shortcut W' })).toBeNull();
+    expect(screen.queryByRole('menuitemradio', { name: 'Magic Wand' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'More tools' }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Magic Wand' }));
+
+    expect(useEditorStore.getState().activeTool).toBe('wand');
+    const more = screen.getByRole('button', { name: 'More tools, Magic Wand selected' });
+    expect(more.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('edits, swaps, and resets foreground and background colors even in the empty workspace', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<Toolbar />);
+    const foreground = container.querySelector<HTMLInputElement>('input[aria-label^="Foreground color"]');
+    const background = container.querySelector<HTMLInputElement>('input[aria-label^="Background color"]');
+    expect(foreground).not.toBeNull();
+    expect(background).not.toBeNull();
+
+    fireEvent.change(foreground as HTMLInputElement, { target: { value: '#123456' } });
+    fireEvent.change(background as HTMLInputElement, { target: { value: '#abcdef' } });
+    expect(useEditorStore.getState().foregroundColor).toBe('#123456');
+    expect(useEditorStore.getState().backgroundColor).toBe('#abcdef');
+
+    await user.click(screen.getByRole('button', { name: toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors) }));
+    expect(useEditorStore.getState().foregroundColor).toBe('#abcdef');
+    expect(useEditorStore.getState().backgroundColor).toBe('#123456');
+
+    await user.click(screen.getByRole('button', { name: toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors) }));
+    expect(useEditorStore.getState().foregroundColor).toBe(DEFAULT_FOREGROUND_COLOR);
+    expect(useEditorStore.getState().backgroundColor).toBe(DEFAULT_BACKGROUND_COLOR);
+  });
+});

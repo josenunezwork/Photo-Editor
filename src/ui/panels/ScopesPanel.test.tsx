@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  actions: {
+    current: null as null | { showToast: ReturnType<typeof vi.fn> },
+  },
+  copyText: vi.fn<() => Promise<void>>(),
+}));
+
+interface TestToggleItem {
+  label: string;
+  value: string;
+}
+
+vi.mock('@/ui/primitives', () => ({
+  ToggleGroup: ({
+    items,
+    label,
+    onValueChange,
+    value,
+  }: {
+    items: TestToggleItem[];
+    label: string;
+    onValueChange: (value: string) => void;
+    value: string;
+  }) => (
+    <div aria-label={label} role="group">
+      {items.map((item) => (
+        <button
+          aria-label={item.label}
+          aria-pressed={item.value === value}
+          key={item.value}
+          onClick={() => onValueChange(item.value)}
+          type="button"
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  ),
+  Tooltip: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
+    <span data-tooltip={String(content)}>{children}</span>
+  ),
+  TooltipIconButton: ({
+    children,
+    label,
+    onClick,
+  }: {
+    children: ReactNode;
+    label: string;
+    onClick?: () => void;
+  }) => <button aria-label={label} onClick={onClick} type="button">{children}</button>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useCanvasActions: () => mocks.actions.current,
+}));
+vi.mock('@/lib/clipboardText', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/clipboardText')>()),
+  copyTextToClipboard: mocks.copyText,
+}));
+
+import { createBlankDocument } from '@/model/Document';
+import type { LayerResourceBridge } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
+import { ScopesPanel } from './ScopesPanel';
+
+const sample = {
+  data: new Uint8Array([
+    255, 0, 0, 255,
+    0, 255, 0, 255,
+    0, 0, 255, 255,
+    255, 255, 255, 255,
+    0, 0, 0, 255,
+    128, 128, 128, 255,
+    255, 255, 0, 255,
+    0, 255, 255, 255,
+  ]),
+  height: 2,
+  width: 4,
+};
+
+let createImageData: ReturnType<typeof vi.fn>;
+let putImageData: ReturnType<typeof vi.fn>;
+
+function byteDigest(data: Uint8ClampedArray): string {
+  let hash = 2166136261;
+
+  for (const byte of data) {
+    hash = Math.imul(hash ^ byte, 16777619);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function lastScopeDigest(): string {
+  const image = putImageData.mock.lastCall?.[0] as ImageData | undefined;
+  expect(image).toBeDefined();
+  return byteDigest(image?.data ?? new Uint8ClampedArray());
+}
+
+beforeEach(() => {
+  createImageData = vi.fn((width: number, height: number) => ({
+    data: new Uint8ClampedArray(width * height * 4),
+    height,
+    width,
+  }));
+  putImageData = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
+    createImageData,
+    putImageData,
+  }) as unknown as CanvasRenderingContext2D);
+  vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+    callback(0);
+    return 1;
+  }));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  mocks.actions.current = { showToast: vi.fn() };
+  mocks.copyText.mockReset();
+  mocks.copyText.mockResolvedValue(undefined);
+  useEditorStore.setState({ document: null, resourceBridge: null });
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null, resourceBridge: null });
+  mocks.actions.current = null;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function installSampleBridge(captureCompositeSample = vi.fn(() => sample)) {
+  useEditorStore.setState({
+    document: createBlankDocument(4, 2, 'Scopes'),
+    resourceBridge: { captureCompositeSample } as unknown as LayerResourceBridge,
+  });
+  return captureCompositeSample;
+}
+
+describe('ScopesPanel', () => {
+  it('shows a truthful empty state and does not try to capture pixels without a document', () => {
+    render(<ScopesPanel />);
+
+    expect(screen.getByText('Open a document to read its waveform, parade, and vectorscope.')).not.toBeNull();
+    expect(screen.queryByLabelText('Luma waveform — exposure and contrast across the frame.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Waveform' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Parade' })).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Vector' })).not.toBeNull();
+  });
+
+  it('captures the composite and redraws the correct output for every scope mode', async () => {
+    const captureCompositeSample = installSampleBridge();
+    const user = userEvent.setup();
+    render(<ScopesPanel />);
+
+    const waveformMeta = await screen.findByLabelText('Luma waveform built from a 4 x 2 composite sample into a 256 x 168 scope output');
+    expect(waveformMeta.textContent).toContain('Sample 4 x 2');
+    expect(waveformMeta.textContent).toContain('Scope 256 x 168');
+    expect(captureCompositeSample).toHaveBeenLastCalledWith(256);
+    const waveformCanvas = screen.getByLabelText('Luma waveform — exposure and contrast across the frame.') as HTMLCanvasElement;
+    expect(waveformCanvas.width).toBe(256);
+    expect(waveformCanvas.height).toBe(168);
+    expect(lastScopeDigest()).toBe('2d839fdd');
+
+    await user.click(screen.getByRole('button', { name: 'Parade' }));
+    expect(await screen.findByLabelText('RGB parade built from a 4 x 2 composite sample into a 256 x 168 scope output')).not.toBeNull();
+    expect(screen.getByLabelText('RGB parade — diagnose color casts and white balance.')).not.toBeNull();
+    expect(lastScopeDigest()).toBe('6c0afbd7');
+
+    await user.click(screen.getByRole('button', { name: 'Vector' }));
+    expect(await screen.findByLabelText('Vectorscope built from a 4 x 2 composite sample into a 200 x 200 scope output')).not.toBeNull();
+    const vectorCanvas = screen.getByLabelText('Vectorscope — hue is angle, saturation is radius.') as HTMLCanvasElement;
+    expect(vectorCanvas.width).toBe(200);
+    expect(vectorCanvas.height).toBe(200);
+    expect(createImageData).toHaveBeenLastCalledWith(200, 200);
+    expect(putImageData).toHaveBeenCalledTimes(3);
+    expect(lastScopeDigest()).toBe('619b55ca');
+  });
+
+  it('copies the exact rendered sample summary and reports success or failure through canvas toasts', async () => {
+    installSampleBridge();
+    const user = userEvent.setup();
+    render(<ScopesPanel />);
+    await screen.findByLabelText('Luma waveform built from a 4 x 2 composite sample into a 256 x 168 scope output');
+    const copy = screen.getByRole('button', { name: 'Copy scope sample summary' });
+
+    await user.click(copy);
+    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith([
+      'Scope sample summary',
+      'Mode: Luma waveform',
+      'Composite sample: 4 x 2',
+      'Scope output: 256 x 168',
+    ].join('\n')));
+    expect(mocks.actions.current?.showToast).toHaveBeenCalledWith('Copied scope sample summary.', 'success');
+
+    mocks.copyText.mockRejectedValueOnce({});
+    await user.click(copy);
+    await waitFor(() => expect(mocks.actions.current?.showToast).toHaveBeenCalledWith(
+      'Could not copy scope sample summary.',
+      'error',
+    ));
+  });
+});
