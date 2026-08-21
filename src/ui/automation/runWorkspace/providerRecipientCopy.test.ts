@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -44,10 +44,21 @@ describe('agentRunProviderRecipientLabelV1', () => {
 });
 
 describe('the workspace consent copy derives its recipient', () => {
-  const workspace = readFileSync(
-    resolve(import.meta.dirname, '..', 'AgentRunWorkspace.tsx'),
-    'utf8',
-  );
+  const srcRoot = resolve(import.meta.dirname, '..', '..', '..');
+  const productionTsxFiles = (root: string): string[] => {
+    const files: string[] = [];
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      const path = join(root, entry.name);
+      if (entry.isDirectory()) files.push(...productionTsxFiles(path));
+      else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx'))
+        files.push(path);
+    }
+    return files.sort();
+  };
+  const productionSources = productionTsxFiles(srcRoot).map((path) => ({
+    path,
+    source: readFileSync(path, 'utf8'),
+  }));
 
   it('writes no company name inline in a consent or transfer sentence', () => {
     // Scoped deliberately to the sentences that make a claim about where bytes
@@ -60,14 +71,17 @@ describe('the workspace consent copy derives its recipient', () => {
       /nothing was sent to Google\./,
       /before this Gemini turn can continue/,
     ];
-    for (const pattern of offenders) {
-      expect(workspace).not.toMatch(pattern);
-    }
+    for (const { path, source } of productionSources)
+      for (const pattern of offenders)
+        expect(source, `${pattern} was reintroduced in ${path}`).not.toMatch(
+          pattern,
+        );
   });
 
   it('routes those sentences through the shared label instead', () => {
-    expect(workspace).toContain('agentRunProviderRecipientLabelV1(');
-    expect(workspace).toContain('providerRecipientLabel');
+    const production = productionSources.map(({ source }) => source).join('\n');
+    expect(production).toContain('agentRunProviderRecipientLabelV1(');
+    expect(production).toContain('providerRecipientLabel');
   });
 });
 

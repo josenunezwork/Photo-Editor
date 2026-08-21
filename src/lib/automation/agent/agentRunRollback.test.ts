@@ -696,6 +696,11 @@ describe('human-gesture isolation', () => {
       'src/lib/automation/agent/agentRunRewindLedger.test.ts',
       'src/ui/automation/runWorkspace/RunCheckpointList.tsx',
       'src/ui/automation/runWorkspace/RunCheckpointList.test.tsx',
+      // IMP59 lane R3 — the hook-free Decision-region renderer moved the two
+      // existing human-gesture controls out of AgentRunWorkspace.tsx. It owns
+      // no port, exports no provider tool, and receives the workspace's one
+      // rollback/rewind pair only as explicit props at the original mount.
+      'src/ui/automation/runWorkspace/AgentRunDecisionRegion.tsx',
       // The local-only history DB persists the rewind ledger. It imports the
       // codec's TYPE and its opaque-shape guard; it holds no execution port,
       // presses nothing, and cannot reach the workspace's single rewind port.

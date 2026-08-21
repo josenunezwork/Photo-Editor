@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -25,6 +26,25 @@ const WORKSPACE_SOURCE = readFileSync(
   'utf8',
 );
 
+const productionTsxSources = (root: string): string[] => {
+  const sources: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const path = join(root, entry.name);
+    if (entry.isDirectory()) sources.push(...productionTsxSources(path));
+    else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx'))
+      sources.push(readFileSync(path, 'utf8'));
+  }
+  return sources;
+};
+
+// Dead-copy reachability follows presentation code out of the parent. The
+// single-file inline-literal policy below intentionally remains scoped to the
+// workspace state machine, where those setters are owned.
+const AGENT_RUN_PRESENTATION_SOURCE = [
+  WORKSPACE_SOURCE,
+  ...productionTsxSources(import.meta.dirname),
+].join('\n');
+
 const CHECKPOINT_STATUS_CODES = Object.keys(
   CHECKPOINT_STATUS_COPY,
 ) as CheckpointStatusCodeV1[];
@@ -42,14 +62,14 @@ const workspaceReadsTableKey = (table: string, code: string): boolean =>
   new RegExp(
     `${table}\\[["'\`]${code.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}["'\`]\\]`,
     'u',
-  ).test(WORKSPACE_SOURCE);
+  ).test(AGENT_RUN_PRESENTATION_SOURCE);
 
 describe('checkpoint status copy table', () => {
   it('renders every key from the workspace, so no entry is dead copy', () => {
     for (const code of CHECKPOINT_STATUS_CODES)
       expect(
         workspaceReadsTableKey('CHECKPOINT_STATUS_COPY', code),
-        `CHECKPOINT_STATUS_COPY[${code}] is never read by AgentRunWorkspace.tsx`,
+        `CHECKPOINT_STATUS_COPY[${code}] is never read by Agent Run presentation code`,
       ).toBe(true);
   });
 
@@ -170,7 +190,7 @@ describe('receipt feedback copy table', () => {
     for (const code of Object.keys(RECEIPT_FEEDBACK_COPY))
       expect(
         workspaceReadsTableKey('RECEIPT_FEEDBACK_COPY', code),
-        `RECEIPT_FEEDBACK_COPY[${code}] is never read by AgentRunWorkspace.tsx`,
+        `RECEIPT_FEEDBACK_COPY[${code}] is never read by Agent Run presentation code`,
       ).toBe(true);
   });
 });
