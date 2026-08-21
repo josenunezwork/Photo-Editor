@@ -1,0 +1,344 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  actions: {
+    current: null as null | { showToast: ReturnType<typeof vi.fn> },
+  },
+  copyText: vi.fn<() => Promise<void>>(),
+}));
+
+vi.mock('@/ui/primitives', () => ({
+  Slider: ({
+    ariaLabel,
+    max,
+    min,
+    onChange,
+    step,
+    value,
+    valueText,
+  }: {
+    ariaLabel: string;
+    max: number;
+    min: number;
+    onChange: (value: number) => void;
+    step: number;
+    value: number;
+    valueText: string;
+  }) => (
+    <input
+      aria-label={ariaLabel}
+      aria-valuetext={valueText}
+      max={max}
+      min={min}
+      onChange={(event) => onChange(Number(event.currentTarget.value))}
+      step={step}
+      type="range"
+      value={value}
+    />
+  ),
+  Tooltip: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
+    <span data-tooltip={String(content)}>{children}</span>
+  ),
+  TooltipIconButton: ({
+    children,
+    label,
+    onClick,
+  }: {
+    children: ReactNode;
+    label: string;
+    onClick?: () => void;
+  }) => <button aria-label={label} onClick={onClick} type="button">{children}</button>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useCanvasActions: () => mocks.actions.current,
+}));
+vi.mock('@/lib/clipboardText', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/clipboardText')>()),
+  copyTextToClipboard: mocks.copyText,
+}));
+
+import { navigatorFitRectViewport } from '@/lib/navigator';
+import { createBlankDocument } from '@/model/Document';
+import { rasterizeRectangle } from '@/model/Selection';
+import type { LayerResourceBridge } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
+import { NavigatorPanel } from './NavigatorPanel';
+
+const compositeSample = {
+  data: new Uint8Array([
+    255, 0, 0, 255,
+    0, 255, 0, 255,
+    0, 0, 255, 255,
+    255, 255, 255, 255,
+  ]),
+  height: 1,
+  width: 4,
+};
+
+let canvasContext: {
+  clearRect: ReturnType<typeof vi.fn>;
+  createImageData: ReturnType<typeof vi.fn>;
+  drawImage: ReturnType<typeof vi.fn>;
+  fillRect: ReturnType<typeof vi.fn>;
+  putImageData: ReturnType<typeof vi.fn>;
+  setTransform: ReturnType<typeof vi.fn>;
+  strokeRect: ReturnType<typeof vi.fn>;
+};
+
+beforeEach(() => {
+  canvasContext = {
+    clearRect: vi.fn(),
+    createImageData: vi.fn((width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4),
+      height,
+      width,
+    })),
+    drawImage: vi.fn(),
+    fillRect: vi.fn(),
+    putImageData: vi.fn(),
+    setTransform: vi.fn(),
+    strokeRect: vi.fn(),
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => (
+    canvasContext as unknown as CanvasRenderingContext2D
+  ));
+  vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
+    callback(0);
+    return 1;
+  }));
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  mocks.actions.current = { showToast: vi.fn() };
+  mocks.copyText.mockReset();
+  mocks.copyText.mockResolvedValue(undefined);
+  useEditorStore.setState({
+    canvasSize: { dpr: 1, height: 1, width: 1 },
+    document: null,
+    pendingInitialFit: false,
+    resourceBridge: null,
+    viewport: { panX: 0, panY: 0, zoom: 1 },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({
+    canvasSize: { dpr: 1, height: 1, width: 1 },
+    document: null,
+    pendingInitialFit: false,
+    resourceBridge: null,
+    viewport: { panX: 0, panY: 0, zoom: 1 },
+  });
+  mocks.actions.current = null;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function installDocument({
+  canvasHeight = 500,
+  canvasWidth = 800,
+  documentHeight = 1000,
+  documentWidth = 1600,
+  name = 'Campaign poster',
+  panX = -200,
+  panY = -100,
+  zoom = 2,
+}: {
+  canvasHeight?: number;
+  canvasWidth?: number;
+  documentHeight?: number;
+  documentWidth?: number;
+  name?: string;
+  panX?: number;
+  panY?: number;
+  zoom?: number;
+} = {}) {
+  const captureCompositeSample = vi.fn(() => compositeSample);
+  const document = createBlankDocument(documentWidth, documentHeight, name);
+  useEditorStore.setState({
+    canvasSize: { dpr: 1, height: canvasHeight, width: canvasWidth },
+    document,
+    pendingInitialFit: false,
+    resourceBridge: { captureCompositeSample } as unknown as LayerResourceBridge,
+    viewport: { panX, panY, zoom },
+  });
+  return { captureCompositeSample, document };
+}
+
+describe('NavigatorPanel', () => {
+  it('shows only the minimap precondition when no document is open', () => {
+    render(<NavigatorPanel />);
+
+    expect(screen.getByText('Open a document to navigate it from a minimap.')).not.toBeNull();
+    expect(screen.queryByRole('application')).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Canvas zoom' })).toBeNull();
+  });
+
+  it('captures a composite thumbnail and draws the viewport rectangle represented by the summary', async () => {
+    const { captureCompositeSample } = installDocument();
+    render(<NavigatorPanel />);
+
+    const minimap = screen.getByRole('application', {
+      name: /^Navigator view at 200%; View 400 x 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 x 1000 px\./,
+    });
+    expect(minimap).not.toBeNull();
+    expect(captureCompositeSample).toHaveBeenCalledWith(240);
+    expect(canvasContext.createImageData).toHaveBeenCalledWith(4, 1);
+    expect(canvasContext.putImageData).toHaveBeenCalled();
+    expect(canvasContext.drawImage).toHaveBeenCalled();
+
+    const stroke = canvasContext.strokeRect.mock.calls.at(-1);
+    expect(stroke).toBeDefined();
+    expect(stroke?.[0]).toBeCloseTo(15.75, 5);
+    expect(stroke?.[1]).toBeCloseTo(8.25, 5);
+    expect(stroke?.[2]).toBeCloseTo(58.5, 5);
+    expect(stroke?.[3]).toBeCloseTo(36, 5);
+
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('1600 x 1000 px');
+    expect(status.textContent).toContain('View 400 x 250 px');
+    expect(status.textContent).toContain('6.3% visible');
+    expect(status.textContent).toContain('x 100-500, y 50-300');
+  });
+
+  it('routes zoom buttons, the logarithmic slider, fit, and actual-size controls into viewport state', async () => {
+    installDocument({
+      canvasHeight: 500,
+      canvasWidth: 500,
+      documentHeight: 1000,
+      documentWidth: 1000,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(useEditorStore.getState().viewport.zoom).toBe(1.2);
+    await user.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(useEditorStore.getState().viewport.zoom).toBe(1);
+
+    fireEvent.change(screen.getByRole('slider', { name: 'Canvas zoom' }), { target: { value: '1' } });
+    expect(useEditorStore.getState().viewport.zoom).toBe(64);
+
+    await user.click(screen.getByRole('button', { name: 'Fit on screen' }));
+    expect(useEditorStore.getState().viewport).toEqual({ panX: 56, panY: 56, zoom: 0.388 });
+
+    await user.click(screen.getByRole('button', { name: 'Actual size' }));
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+  });
+
+  it('recenters by pointer, nudges with both keyboard step sizes, and restores document center with Home', () => {
+    installDocument({
+      canvasHeight: 500,
+      canvasWidth: 500,
+      documentHeight: 1000,
+      documentWidth: 1000,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+    });
+    render(<NavigatorPanel />);
+    const minimap = screen.getByRole('application');
+    vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue({
+      bottom: 150,
+      height: 150,
+      left: 0,
+      right: 240,
+      toJSON: () => ({}),
+      top: 0,
+      width: 240,
+      x: 0,
+      y: 0,
+    });
+
+    fireEvent(
+      minimap,
+      new MouseEvent('pointerdown', { bubbles: true, clientX: 120, clientY: 75 }),
+    );
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
+    fireEvent.keyDown(minimap, { key: 'ArrowRight' });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -50, panY: 0, zoom: 1 });
+
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
+    fireEvent.keyDown(minimap, { key: 'ArrowDown', shiftKey: true });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: 0, panY: -250, zoom: 1 });
+
+    act(() => useEditorStore.setState({ viewport: { panX: 99, panY: 88, zoom: 1 } }));
+    fireEvent.keyDown(minimap, { key: 'Home' });
+    expect(useEditorStore.getState().viewport).toEqual({ panX: -250, panY: -250, zoom: 1 });
+  });
+
+  it('enables target fitting only for real selection and layer bounds and fits each exact rectangle', async () => {
+    const base = createBlankDocument(1600, 1000, 'Fit targets');
+    const activeLayer = {
+      ...base.layers[0],
+      offset: { x: 400, y: 200 },
+      size: { h: 100, w: 200 },
+    };
+    const document = { ...base, layers: [activeLayer] };
+    useEditorStore.setState({
+      canvasSize: { dpr: 1, height: 500, width: 800 },
+      document,
+      resourceBridge: null,
+      viewport: { panX: 0, panY: 0, zoom: 1 },
+    });
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+
+    expect(screen.getByRole('button', { name: 'Make a selection to fit Navigator view to selection' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Fit Navigator view to active layer' })).not.toBeNull();
+
+    const selection = rasterizeRectangle(
+      { x: 100, y: 80, w: 120, h: 60 },
+      { antialias: false, height: 1000, width: 1600 },
+    );
+    act(() => useEditorStore.setState({ document: { ...document, selection } }));
+
+    await user.click(screen.getByRole('button', { name: 'Fit Navigator view to selection' }));
+    expect(useEditorStore.getState().viewport).toEqual(
+      navigatorFitRectViewport(selection.bounds as NonNullable<typeof selection.bounds>, 1600, 1000, 800, 500),
+    );
+
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom: 1 } }));
+    await user.click(screen.getByRole('button', { name: 'Fit Navigator view to active layer' }));
+    expect(useEditorStore.getState().viewport).toEqual(
+      navigatorFitRectViewport({ x: 400, y: 200, w: 200, h: 100 }, 1600, 1000, 800, 500),
+    );
+  });
+
+  it('copies the exact current view summary and reports clipboard outcomes', async () => {
+    installDocument();
+    const user = userEvent.setup();
+    render(<NavigatorPanel />);
+    const copy = screen.getByRole('button', { name: 'Copy Navigator view summary' });
+
+    await user.click(copy);
+    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith([
+      'Navigator view summary',
+      'Document: Campaign poster',
+      'Document size: 1600 x 1000 px',
+      'Canvas viewport: 800 x 500 px',
+      'Zoom: 200%',
+      'Visible document: 400 x 250 px',
+      'Visible coverage: 6.3% visible',
+      'Visible range: x 100-500, y 50-300',
+      'Visible origin: x 100, y 50',
+      'Viewport pan: x -200, y -100',
+    ].join('\n')));
+    expect(mocks.actions.current?.showToast).toHaveBeenCalledWith('Copied Navigator view summary.', 'success');
+
+    mocks.copyText.mockRejectedValueOnce({});
+    await user.click(copy);
+    await waitFor(() => expect(mocks.actions.current?.showToast).toHaveBeenCalledWith(
+      'Could not copy Navigator view summary.',
+      'error',
+    ));
+  });
+});

@@ -1,0 +1,475 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  actions: { current: null as unknown },
+  addCurrentDocument: vi.fn(),
+  assessCapacity: vi.fn(),
+  downloadBlob: vi.fn(),
+  ensureReadPermission: vi.fn(),
+  getLink: vi.fn(),
+  link: { current: undefined as undefined | { projectId: string; refId: string } },
+  openProjectHub: vi.fn(),
+  projectDocumentToFile: vi.fn(),
+  rememberLink: vi.fn(),
+}));
+
+function TestDialog({
+  children,
+  open,
+  title,
+}: {
+  children: ReactNode;
+  open: boolean;
+  title: string;
+}) {
+  return open ? <div aria-label={title} role="dialog">{children}</div> : null;
+}
+
+function TestConfirmDialog({
+  body,
+  confirmLabel,
+  onConfirm,
+  onOpenChange,
+  open,
+  title,
+}: {
+  body: string;
+  confirmLabel: string;
+  onConfirm: () => void | Promise<void>;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  title: string;
+}) {
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <div aria-label={title} role="alertdialog">
+      <p>{body}</p>
+      <button onClick={() => onOpenChange(false)} type="button">Cancel</button>
+      <button
+        onClick={() => {
+          void Promise.resolve(onConfirm()).then(() => onOpenChange(false));
+        }}
+        type="button"
+      >
+        {confirmLabel}
+      </button>
+    </div>
+  );
+}
+
+vi.mock('@/ui/primitives', () => ({
+  ConfirmDialog: TestConfirmDialog,
+  Dialog: TestDialog,
+  DialogButtons: ({
+    actionLabel,
+    disabled,
+    onCancel,
+  }: {
+    actionLabel: string;
+    disabled?: boolean;
+    onCancel: () => void;
+  }) => (
+    <div>
+      <button onClick={onCancel} type="button">Cancel</button>
+      <button disabled={disabled} type="submit">{actionLabel}</button>
+    </div>
+  ),
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useCanvasActions: () => mocks.actions.current,
+}));
+vi.mock('@/lib/projectHub', () => ({
+  openProjectHub: mocks.openProjectHub,
+}));
+vi.mock('@/lib/export/encode', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/export/encode')>()),
+  downloadBlob: mocks.downloadBlob,
+}));
+vi.mock('@/lib/fsAccess', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/fsAccess')>()),
+  ensureReadPermission: mocks.ensureReadPermission,
+}));
+vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/library/projectDocuments')>()),
+  assessProjectSnapshotCapacity: mocks.assessCapacity,
+  projectDocumentToFile: mocks.projectDocumentToFile,
+}));
+vi.mock('@/ui/projects/addCurrentDocument', () => ({
+  addCurrentDocument: mocks.addCurrentDocument,
+}));
+vi.mock('@/ui/projects/projectDocumentLinkage', () => ({
+  getProjectDocumentLink: mocks.getLink,
+  rememberProjectDocumentLink: mocks.rememberLink,
+}));
+
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ProjectPanel } from './ProjectPanel';
+
+const originalLibraryActions = {
+  addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
+  createProject: useLibraryStore.getState().createProject,
+  deleteProject: useLibraryStore.getState().deleteProject,
+  hydrateLibrary: useLibraryStore.getState().hydrateLibrary,
+  pushDocumentVersion: useLibraryStore.getState().pushDocumentVersion,
+  removeDocumentFromProject: useLibraryStore.getState().removeDocumentFromProject,
+  renameProject: useLibraryStore.getState().renameProject,
+  touchProjectOpened: useLibraryStore.getState().touchProjectOpened,
+};
+
+let addDocumentToProject: ReturnType<typeof vi.fn>;
+let createProject: ReturnType<typeof vi.fn>;
+let deleteProject: ReturnType<typeof vi.fn>;
+let hydrateLibrary: ReturnType<typeof vi.fn>;
+let pushDocumentVersion: ReturnType<typeof vi.fn>;
+let removeDocumentFromProject: ReturnType<typeof vi.fn>;
+let renameProject: ReturnType<typeof vi.fn>;
+let touchProjectOpened: ReturnType<typeof vi.fn>;
+
+function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
+  return {
+    addedAt: 10,
+    height: 600,
+    id: 'snapshot-ref',
+    layerCount: 3,
+    source: { fidelity: 'editable', kind: 'snapshot', tileDocumentId: 'tiles/snapshot-ref' },
+    thumbnail: 'data:image/png;base64,AAAA',
+    title: 'Hero retouch.psd',
+    width: 800,
+    ...overrides,
+  };
+}
+
+function handleRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
+  const handle = {
+    getFile: vi.fn(async () => new File(['linked'], 'Linked source.png', { type: 'image/png' })),
+  } as unknown as FileSystemFileHandle;
+  return {
+    addedAt: 11,
+    height: 480,
+    id: 'handle-ref',
+    layerCount: 1,
+    source: { handle, kind: 'handle' },
+    thumbnail: null,
+    title: 'Linked source.png',
+    width: 640,
+    ...overrides,
+  };
+}
+
+function placeholderRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
+  return {
+    addedAt: 12,
+    height: 900,
+    id: 'remote-ref',
+    layerCount: 2,
+    source: { kind: 'placeholder', reason: 'remote-pending' },
+    thumbnail: 'https://remote.example/unsafe.png',
+    title: 'Remote concept',
+    width: 1200,
+    ...overrides,
+  };
+}
+
+function project(overrides: Partial<LibraryProject> = {}): LibraryProject {
+  return {
+    createdAt: 1,
+    documents: [],
+    id: 'project-1',
+    name: 'Campaign',
+    updatedAt: 2,
+    ...overrides,
+  };
+}
+
+function makeActions(overrides: Partial<CanvasActions> = {}): CanvasActions {
+  return {
+    canAddDocumentTab: true,
+    captureLibrarySnapshot: vi.fn(async () => ({
+      estimatedBytes: 4096,
+      fidelity: 'editable' as const,
+      tileDocumentId: 'tiles/new-head',
+    })),
+    openFileByMode: vi.fn(async () => undefined),
+    openLibrarySnapshotInTab: vi.fn(async () => ({ opened: true as const, fidelity: 'editable' as const })),
+    showToast: vi.fn(),
+    ...overrides,
+  } as unknown as CanvasActions;
+}
+
+beforeEach(() => {
+  addDocumentToProject = vi.fn(async () => undefined);
+  createProject = vi.fn(async (name: string) => project({ name }));
+  deleteProject = vi.fn(async () => undefined);
+  hydrateLibrary = vi.fn(async () => undefined);
+  pushDocumentVersion = vi.fn(async () => undefined);
+  removeDocumentFromProject = vi.fn(async () => undefined);
+  renameProject = vi.fn(async () => undefined);
+  touchProjectOpened = vi.fn(async () => undefined);
+  useLibraryStore.setState({
+    addDocumentToProject,
+    createProject,
+    deleteProject,
+    hydrated: true,
+    hydrationStatus: 'ready',
+    hydrateLibrary,
+    projects: [],
+    pushDocumentVersion,
+    removeDocumentFromProject,
+    renameProject,
+    touchProjectOpened,
+  });
+  useEditorStore.setState({ document: null });
+  mocks.actions.current = null;
+  mocks.addCurrentDocument.mockReset();
+  mocks.assessCapacity.mockReset();
+  mocks.assessCapacity.mockResolvedValue({ decision: 'save-requested' });
+  mocks.downloadBlob.mockReset();
+  mocks.ensureReadPermission.mockReset();
+  mocks.ensureReadPermission.mockResolvedValue(true);
+  mocks.getLink.mockReset();
+  mocks.getLink.mockImplementation(() => mocks.link.current);
+  mocks.link.current = undefined;
+  mocks.openProjectHub.mockReset();
+  mocks.projectDocumentToFile.mockReset();
+  mocks.rememberLink.mockReset();
+  mocks.rememberLink.mockImplementation((_documentId: string, link: { projectId: string; refId: string }) => {
+    mocks.link.current = link;
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null });
+  useLibraryStore.setState({
+    ...originalLibraryActions,
+    hydrated: false,
+    hydrationStatus: 'loading',
+    projects: [],
+  });
+  mocks.actions.current = null;
+  mocks.link.current = undefined;
+  vi.clearAllMocks();
+});
+
+describe('ProjectPanel', () => {
+  it('hydrates from the loading empty state and replaces it with actionable empty copy', () => {
+    useLibraryStore.setState({ hydrated: false, hydrationStatus: 'loading', projects: [] });
+    render(<ProjectPanel />);
+
+    expect(screen.getByText('Loading projects…')).not.toBeNull();
+    expect(hydrateLibrary).toHaveBeenCalledTimes(1);
+
+    act(() => useLibraryStore.setState({ hydrated: true, hydrationStatus: 'ready' }));
+
+    expect(screen.queryByText('Loading projects…')).toBeNull();
+    expect(screen.getByText('No projects yet. Create one to group related documents.')).not.toBeNull();
+  });
+
+  it('validates and trims create/rename names and dispatches browser and delete actions', async () => {
+    const campaign = project();
+    useLibraryStore.setState({ projects: [campaign] });
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+
+    expect(screen.getByText('Durable, named collections of documents. Metadata is saved on this device.')).not.toBeNull();
+    expect(screen.getByText('0 documents')).not.toBeNull();
+    expect(screen.getByText('No documents yet. Open a document, then use “Add current document”.')).not.toBeNull();
+    expect((screen.getByRole('button', { name: 'Add current document to Campaign' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Export all documents in Campaign' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'New Project' }));
+    const createDialog = screen.getByRole('dialog', { name: 'New Project' });
+    const createInput = within(createDialog).getByPlaceholderText('Untitled project');
+    const createButton = within(createDialog).getByRole('button', { name: 'Create' });
+    expect((createButton as HTMLButtonElement).disabled).toBe(true);
+    await user.type(createInput, '  Launch  ');
+    expect((createButton as HTMLButtonElement).disabled).toBe(false);
+    await user.click(createButton);
+    expect(createProject).toHaveBeenCalledWith('Launch');
+    expect(screen.queryByRole('dialog', { name: 'New Project' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Rename project Campaign' }));
+    const renameDialog = screen.getByRole('dialog', { name: 'Rename Project' });
+    const renameInput = renameDialog.querySelector<HTMLInputElement>('input[data-project-rename-name="true"]');
+    expect(renameInput?.value).toBe('Campaign');
+    const renameButton = within(renameDialog).getByRole('button', { name: 'Rename' });
+    expect((renameButton as HTMLButtonElement).disabled).toBe(true);
+    await user.clear(renameInput as HTMLInputElement);
+    await user.type(renameInput as HTMLInputElement, '  New Campaign  ');
+    await user.click(renameButton);
+    expect(renameProject).toHaveBeenCalledWith('project-1', 'New Campaign');
+
+    await user.click(screen.getByRole('button', { name: 'Open Campaign in the Projects browser' }));
+    expect(mocks.openProjectHub).toHaveBeenCalledWith({ projectId: 'project-1', section: 'projects' });
+
+    await user.click(screen.getByRole('button', { name: 'Delete project Campaign' }));
+    const deleteDialog = screen.getByRole('alertdialog', { name: 'Delete Project' });
+    expect(deleteDialog.textContent).toContain('Delete the project “Campaign”? Its 0 document references will be removed. The original files stay on your device.');
+    await user.click(within(deleteDialog).getByRole('button', { name: 'Delete Project' }));
+    expect(deleteProject).toHaveBeenCalledWith('project-1');
+  });
+
+  it('renders safe local thumbnails and source-specific document states and removal consequences', async () => {
+    const snapshot = snapshotRef();
+    const handle = handleRef();
+    const placeholder = placeholderRef();
+    useLibraryStore.setState({
+      projects: [project({
+        documents: [snapshot, handle, placeholder],
+        notes: '  Client   approved the hero treatment and requested final delivery.  ',
+      })],
+    });
+    const user = userEvent.setup();
+    const { container } = render(<ProjectPanel />);
+
+    expect(screen.getByText('3 documents')).not.toBeNull();
+    expect(screen.getByRole('img', { name: 'Notes: Client approved the hero treatment and requested final delivery.' })).not.toBeNull();
+    expect(container.querySelector('[data-project-document-thumbnail="snapshot-ref"]')).not.toBeNull();
+    expect(container.querySelector('[data-project-document-thumbnail="remote-ref"]')).toBeNull();
+    expect(screen.getByText('800×600')).not.toBeNull();
+    expect(screen.getByText('640×480 · linked file')).not.toBeNull();
+    expect(screen.getByText('On another device')).not.toBeNull();
+    expect((screen.getByRole('button', { name: 'Open Remote concept' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
+    const removeSnapshot = screen.getByRole('alertdialog', { name: 'Remove Document' });
+    expect(removeSnapshot.textContent).toContain('Remove “Hero retouch.psd” from Campaign? Its stored snapshot will be deleted.');
+    await user.click(within(removeSnapshot).getByRole('button', { name: 'Remove Document' }));
+    expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'snapshot-ref');
+
+    await user.click(screen.getByRole('button', { name: 'Remove Linked source.png from Campaign' }));
+    const removeHandle = screen.getByRole('alertdialog', { name: 'Remove Document' });
+    expect(removeHandle.textContent).toContain('Remove “Linked source.png” from Campaign? The linked file stays on your device.');
+    await user.click(within(removeHandle).getByRole('button', { name: 'Remove Document' }));
+    expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'handle-ref');
+  });
+
+  it('disables all document actions while an editable snapshot is in flight and reports the landed ref', async () => {
+    const campaign = project({ documents: [snapshotRef()] });
+    const document = createBlankDocument(320, 200, 'Current edit');
+    const actions = makeActions();
+    let resolveAdd: ((ref: LibraryDocumentRef) => void) | undefined;
+    mocks.actions.current = actions;
+    mocks.addCurrentDocument.mockImplementation(() => new Promise<LibraryDocumentRef>((resolve) => {
+      resolveAdd = resolve;
+    }));
+    useEditorStore.setState({ document });
+    useLibraryStore.setState({ projects: [campaign] });
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+    const add = screen.getByRole('button', { name: 'Add current document to Campaign' });
+
+    await user.click(add);
+    await waitFor(() => expect(mocks.addCurrentDocument).toHaveBeenCalledTimes(1));
+    expect(mocks.addCurrentDocument).toHaveBeenCalledWith(expect.objectContaining({
+      actions,
+      addDocumentToProject,
+      document,
+      fidelity: 'editable',
+      projectId: 'project-1',
+    }));
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Open Hero retouch.psd' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Export all documents in Campaign' }) as HTMLButtonElement).disabled).toBe(true);
+
+    act(() => resolveAdd?.(snapshotRef({ id: 'new-ref', title: 'Current edit' })));
+    await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+    expect(actions.showToast).toHaveBeenCalledWith('Added “Current edit” to Campaign.', 'success');
+  });
+
+  it('requires an explicit confirmation before the flattened snapshot fallback', async () => {
+    const document = createBlankDocument(320, 200, 'Large edit');
+    const actions = makeActions();
+    mocks.actions.current = actions;
+    mocks.assessCapacity.mockResolvedValue({ decision: 'offer-flattened' });
+    mocks.addCurrentDocument.mockResolvedValue(snapshotRef({ title: 'Large edit' }));
+    useEditorStore.setState({ document });
+    useLibraryStore.setState({ projects: [project()] });
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Add current document to Campaign' }));
+    const fallback = await screen.findByRole('alertdialog', { name: 'Save Flattened Snapshot?' });
+    expect(mocks.addCurrentDocument).not.toHaveBeenCalled();
+    expect(fallback.textContent).toContain('The original layers, masks, and effects will not remain separately editable');
+
+    await user.click(within(fallback).getByRole('button', { name: 'Save Flattened Snapshot' }));
+    await waitFor(() => expect(mocks.addCurrentDocument).toHaveBeenCalledWith(expect.objectContaining({
+      fidelity: 'flattened',
+      projectId: 'project-1',
+    })));
+  });
+
+  it('refuses a new tab at the cap, then opens a snapshot, records linkage, and saves a version', async () => {
+    const ref = snapshotRef();
+    const campaign = project({ documents: [ref] });
+    const cappedActions = makeActions({ canAddDocumentTab: false });
+    mocks.actions.current = cappedActions;
+    useLibraryStore.setState({ projects: [campaign] });
+    const user = userEvent.setup();
+    const view = render(<ProjectPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
+    expect(cappedActions.showToast).toHaveBeenCalledWith('Document tab limit reached — close a tab before opening another.', 'error');
+    expect(cappedActions.openLibrarySnapshotInTab).not.toHaveBeenCalled();
+
+    const openedDocument = createBlankDocument(800, 600, 'Hero retouch.psd');
+    const actions = makeActions({
+      openLibrarySnapshotInTab: vi.fn(async () => {
+        useEditorStore.setState({ document: openedDocument });
+        return { opened: true as const, fidelity: 'editable' as const };
+      }),
+    });
+    mocks.actions.current = actions;
+    view.rerender(<ProjectPanel />);
+    await user.click(screen.getByRole('button', { name: 'Open Hero retouch.psd' }));
+
+    await waitFor(() => expect(actions.openLibrarySnapshotInTab).toHaveBeenCalledWith('tiles/snapshot-ref', 'Hero retouch.psd'));
+    expect(mocks.rememberLink).toHaveBeenCalledWith(openedDocument.id, { projectId: 'project-1', refId: 'snapshot-ref' });
+    expect(touchProjectOpened).toHaveBeenCalledWith('project-1', 'snapshot-ref');
+
+    const saveVersion = await screen.findByRole('button', { name: 'Save a new version of Hero retouch.psd' });
+    await user.click(saveVersion);
+    await waitFor(() => expect(pushDocumentVersion).toHaveBeenCalledWith(
+      'project-1',
+      'snapshot-ref',
+      expect.objectContaining({
+        estimatedBytes: 4096,
+        layerCount: 1,
+        revision: openedDocument.revision,
+        tileDocumentId: 'tiles/new-head',
+        title: 'Hero retouch.psd',
+      }),
+    ));
+  });
+
+  it('exports each available project document through the shared resolver and download seam', async () => {
+    const ref = snapshotRef({ title: 'Hero final.psd' });
+    const campaign = project({ documents: [ref] });
+    const file = new File(['png'], 'source.png', { type: 'image/png' });
+    const actions = makeActions();
+    mocks.actions.current = actions;
+    mocks.projectDocumentToFile.mockResolvedValue(file);
+    useLibraryStore.setState({ projects: [campaign] });
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+
+    await user.click(screen.getByRole('button', { name: 'Export all documents in Campaign' }));
+
+    await waitFor(() => expect(mocks.projectDocumentToFile).toHaveBeenCalledWith(ref));
+    expect(mocks.downloadBlob).toHaveBeenCalledWith(file, 'Hero_final.png');
+    expect(actions.showToast).toHaveBeenCalledWith('Exported 1 document.', 'success');
+  });
+});
