@@ -10,6 +10,147 @@ import { LAYER_STYLE_LABELS } from '../src/lib/layerStyleMeta';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
+export const SOURCE_DIRECTORY_DOCUMENTATION_DEPTH = 2;
+export const DEEP_SOURCE_DIRECTORY_PARENTS = ['src/lib/automation'] as const;
+
+export interface SourceDirectoryLayoutDiff {
+  missingFromDocumentation: string[];
+  staleInDocumentation: string[];
+}
+
+/**
+ * The contributor tree is complete through two directory levels below src/.
+ * That covers every top-level subsystem and its direct architectural children
+ * without making a new fixture or implementation-leaf directory a docs change.
+ *
+ * Automation gets one deliberate extra level because AGENTS.md defines those
+ * domain directories as execution/authority boundaries. This is a parent list,
+ * not an omission allowlist: every directory inside the compared depth is
+ * documented, and every documented directory at any depth must still exist.
+ */
+function sourceDirectoryNeedsDocumentation(path: string): boolean {
+  const parts = path.split('/');
+  const depthBelowSourceRoot = parts.length - 1;
+  const parent = parts.slice(0, -1).join('/');
+  return depthBelowSourceRoot <= SOURCE_DIRECTORY_DOCUMENTATION_DEPTH
+    || DEEP_SOURCE_DIRECTORY_PARENTS.some((candidate) => candidate === parent);
+}
+
+export function documentedSourceDirectories(agentsSource: string): string[] {
+  const sectionStart = agentsSource.indexOf('## Directory layout');
+  if (sectionStart < 0) {
+    throw new Error('check-docs: AGENTS.md has no ## Directory layout section');
+  }
+
+  const sectionEnd = agentsSource.indexOf('\n## ', sectionStart + 1);
+  const section = agentsSource.slice(sectionStart, sectionEnd < 0 ? undefined : sectionEnd);
+  const fenceStart = section.indexOf('```');
+  const fenceEnd = section.indexOf('```', fenceStart + 3);
+  if (fenceStart < 0 || fenceEnd < 0) {
+    throw new Error('check-docs: AGENTS.md Directory layout has no fenced tree block');
+  }
+
+  const paths: string[] = [];
+  const parents: string[] = [];
+  const tree = section.slice(fenceStart + 3, fenceEnd);
+  for (const line of tree.split('\n')) {
+    const match = line.match(/^(\s*)([^\s/]+)\/(.*)$/);
+    if (!match) {
+      if (/^\s*[^#].*\//.test(line)) {
+        throw new Error(`check-docs: malformed Directory layout entry: ${JSON.stringify(line)}`);
+      }
+      continue;
+    }
+
+    const name = match[2] ?? '';
+    const suffix = match[3]?.trim() ?? '';
+    if (!name || /\s/.test(name) || (suffix && !suffix.startsWith('#'))) {
+      throw new Error(`check-docs: malformed Directory layout entry: ${JSON.stringify(line)}`);
+    }
+
+    const indentation = match[1] ?? '';
+    if (indentation.includes('\t') || indentation.length % 2 !== 0) {
+      throw new Error(`check-docs: invalid Directory layout indentation: ${JSON.stringify(line)}`);
+    }
+
+    const depth = indentation.length / 2;
+    parents.length = depth;
+    const parent = parents[depth - 1];
+    if (depth > 0 && !parent) {
+      throw new Error(`check-docs: orphaned Directory layout entry: ${JSON.stringify(line)}`);
+    }
+
+    const path = parent ? `${parent}/${name}` : name;
+    parents[depth] = path;
+    paths.push(path);
+  }
+
+  if (paths[0] !== 'src') {
+    throw new Error('check-docs: AGENTS.md Directory layout tree must start with src/');
+  }
+  return [...new Set(paths)].sort();
+}
+
+export async function sourceDirectories(repoRoot = root): Promise<string[]> {
+  const sourceRoot = resolve(repoRoot, 'src');
+  const paths = ['src'];
+
+  async function visit(absoluteDirectory: string, repositoryPath: string): Promise<void> {
+    const entries = await readdir(absoluteDirectory, { withFileTypes: true });
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      const childPath = `${repositoryPath}/${entry.name}`;
+      paths.push(childPath);
+      await visit(resolve(absoluteDirectory, entry.name), childPath);
+    }
+  }
+
+  await visit(sourceRoot, 'src');
+  return paths.sort();
+}
+
+export function sourceDirectoryLayoutDiff(
+  agentsSource: string,
+  actualDirectories: readonly string[],
+): SourceDirectoryLayoutDiff {
+  const documented = documentedSourceDirectories(agentsSource);
+  const documentedSet = new Set(documented);
+  const actual = [...new Set(actualDirectories)].sort();
+  const actualSet = new Set(actual);
+  return {
+    missingFromDocumentation: actual.filter(
+      (path) => sourceDirectoryNeedsDocumentation(path) && !documentedSet.has(path),
+    ),
+    staleInDocumentation: documented.filter((path) => !actualSet.has(path)),
+  };
+}
+
+export function assertSourceDirectoryLayout(
+  agentsSource: string,
+  actualDirectories: readonly string[],
+): void {
+  const { missingFromDocumentation, staleInDocumentation } = sourceDirectoryLayoutDiff(
+    agentsSource,
+    actualDirectories,
+  );
+  if (missingFromDocumentation.length === 0 && staleInDocumentation.length === 0) return;
+
+  const message = ['AGENTS.md Directory layout is out of sync with the real src/ tree.'];
+  if (missingFromDocumentation.length > 0) {
+    message.push(
+      'Directories missing from the documented tree:',
+      ...missingFromDocumentation.map((path) => `  - ${path}`),
+    );
+  }
+  if (staleInDocumentation.length > 0) {
+    message.push(
+      'Documented directories that no longer exist:',
+      ...staleInDocumentation.map((path) => `  - ${path}`),
+    );
+  }
+  throw new Error(message.join('\n'));
+}
+
 /**
  * Every Markdown file under docs/, plus the front-door README, is link-checked.
  *
@@ -334,6 +475,10 @@ if (missingTokens.length > 0) {
   );
 }
 
+const actualSourceDirectories = await sourceDirectories(root);
+assertSourceDirectoryLayout(agentsSource, actualSourceDirectories);
+const documentedDirectoryCount = documentedSourceDirectories(agentsSource).length;
+
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, the social card, ${declaredTokens.length.toString()} mirrored design tokens, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );
