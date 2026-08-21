@@ -98,7 +98,7 @@ describe('layerFilterCountMeta', () => {
 describe('layerListEmptyState', () => {
   it('explains that a missing document cannot show layers yet', () => {
     expect(layerListEmptyState({ hasDocument: false })).toEqual({
-      body: 'Create or open a document to build a layer stack.',
+      body: 'Open or create a document to build a layer stack.',
       kind: 'no-document',
       title: 'No document',
     });
@@ -665,15 +665,15 @@ describe('layer panel footer action metadata', () => {
       tooltip: 'Add a new pass-through group to organize layers',
     });
     expect(layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false })).toEqual({
-      ariaLabel: 'Create or open a document to add a group',
-      tooltip: 'Create or open a document to add a group',
+      ariaLabel: 'Open or create a document to add a group',
+      tooltip: 'Open or create a document to add a group',
     });
   });
 
   it('explains mask creation states from document and active layer context', () => {
     expect(layerPanelFooterActionMeta('add-mask', { activeLayer: null, hasDocument: false })).toEqual({
-      ariaLabel: 'Create or open a document to add a layer mask',
-      tooltip: 'Create or open a document to add a layer mask',
+      ariaLabel: 'Open or create a document to add a layer mask',
+      tooltip: 'Open or create a document to add a layer mask',
     });
     expect(layerPanelFooterActionMeta('add-mask', { activeLayer: null, hasDocument: true })).toEqual({
       ariaLabel: 'Select a layer to add a mask',
