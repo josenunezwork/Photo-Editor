@@ -1053,7 +1053,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSpacePanning,
     openImage: openImageInDocumentTab,
     showError: (error: unknown) => showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error'),
-  }), [openImageInDocumentTab, setSpacePanning, showToast]);
+  }), [openImageInDocumentTab, setSpacePanning, showToast, spacePressedRef]);
   useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
 
   const canvasPointerCoordinatePorts = useMemo(() => ({
@@ -1063,7 +1063,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     lastCursor: lastCursorRef,
     setCursor,
     viewport,
-  }), [document, setCursor, viewport]);
+  }), [brushCursorRef, containerRef, document, lastCursorRef, setCursor, viewport]);
   const { getLocalPoint, screenToDocument, updateCursor } = useCanvasPointerCoordinates(canvasPointerCoordinatePorts);
 
   const getDrawableTarget = useDrawableTarget(useMemo(() => ({
@@ -1206,7 +1206,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       dirtyRef.current = true;
     },
-    [foregroundColor, toolOptions.brushOpacity],
+    [dirtyRef, foregroundColor, toolOptions.brushOpacity],
   );
 
   const applyCoverageRegion = useCallback(
@@ -1241,7 +1241,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       dirtyRef.current = true;
     },
-    [foregroundColor, toolOptions.brushOpacity],
+    [dirtyRef, foregroundColor, toolOptions.brushOpacity],
   );
 
   // Push the current accumulated stroke coverage to the drawable. Prefers the dirty-rect path
@@ -1296,7 +1296,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity, replace);
       dirtyRef.current = true;
     },
-    [],
+    [dirtyRef],
   );
 
   /**
@@ -1332,7 +1332,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       return applied;
     },
-    [],
+    [dirtyRef],
   );
 
   /**
@@ -1474,7 +1474,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       return true;
     },
-    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, toolOptions],
+    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, strokeRef, toolOptions],
   );
 
   const continuePaint = useCallback(
@@ -1532,7 +1532,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       return true;
     },
-    [activeTool, applyStrokeCoverage, document, getDrawableTarget, toolOptions],
+    [activeTool, applyStrokeCoverage, document, getDrawableTarget, strokeRef, toolOptions],
   );
 
   const finishPaint = useCallback(
@@ -1696,7 +1696,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       strokeRef.current = null;
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, strokeRef, toolOptions],
   );
 
   // One quiet refusal hint per quick-mask session: the flag re-arms whenever the
@@ -1783,7 +1783,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       };
       return true;
     },
-    [activeTool, document, foregroundColor, quickMaskPaintOptions, toolOptions],
+    [activeTool, document, foregroundColor, quickMaskPaintOptions, quickMaskStrokeRef, toolOptions],
   );
 
   const continueQuickMaskPaint = useCallback(
@@ -1801,7 +1801,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       session.revision += 1;
       return true;
     },
-    [quickMaskPaintOptions, toolOptions],
+    [quickMaskPaintOptions, quickMaskStrokeRef, toolOptions],
   );
 
   /**
@@ -1863,7 +1863,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       useEditorStore.getState().setSelectionDirect(composed, 'Quick mask paint');
       return true;
     },
-    [quickMaskPaintOptions],
+    [quickMaskPaintOptions, quickMaskStrokeRef],
   );
 
   /**
@@ -2006,7 +2006,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       showToast('Could not apply Healing without changing the layer.', 'error');
       return false;
     }
-  }, [commitRegionTileCommand, compositorRef, dirtyRef, getDrawableTarget, showToast, toolOptions]);
+  }, [cloneAlignedOffsetRef, cloneSourceRef, commitRegionTileCommand, compositorRef, dirtyRef, getDrawableTarget, showToast, toolOptions]);
 
   const beginClone = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
@@ -2107,7 +2107,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
       return true;
     },
-    [applyBoundedSpotHeal, applyImage, copyTarget, getDrawableTarget, showToast, toolOptions],
+    [applyBoundedSpotHeal, applyImage, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions],
   );
 
   const continueClone = useCallback(
@@ -2156,7 +2156,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
       return true;
     },
-    [applyImage, document, getDrawableTarget, restoreTarget, toolOptions],
+    [applyImage, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions],
   );
 
   const finishClone = useCallback(
@@ -2254,7 +2254,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       cloneRef.current = null;
     },
-    [applyImage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
+    [applyImage, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
   const brushOptionsForEffect = useCallback((): BrushOptions => ({
@@ -2334,7 +2334,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     return true;
-  }, [applyImageReplaceScoped, brushOptionsForEffect, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+  }, [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
 
   const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
     const session = convolveRef.current;
@@ -2351,7 +2351,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     return true;
-  }, [applyImageReplaceScoped, brushOptionsForEffect, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
+  }, [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
 
   const finishConvolve = useCallback((pointerId: number) => {
     const session = convolveRef.current;
@@ -2408,7 +2408,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       { consumesFreshCanvas: true },
     );
     convolveRef.current = null;
-  }, [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+  }, [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
 
   const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
     const compositor = compositorRef.current;
@@ -2440,7 +2440,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     return true;
-  }, [applyImageReplaceScoped, copyTarget, getDrawableTarget, smudgeOptions]);
+  }, [applyImageReplaceScoped, compositorRef, copyTarget, getDrawableTarget, smudgeOptions, smudgeRef]);
 
   const continueSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
     const session = smudgeRef.current;
@@ -2456,7 +2456,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     return true;
-  }, [applyImageReplaceScoped, getDrawableTarget, smudgeOptions, toolOptions.brushSmoothing]);
+  }, [applyImageReplaceScoped, getDrawableTarget, smudgeOptions, smudgeRef, toolOptions.brushSmoothing]);
 
   const finishSmudge = useCallback((pointerId: number) => {
     const session = smudgeRef.current;
@@ -2497,7 +2497,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       { consumesFreshCanvas: true },
     );
     smudgeRef.current = null;
-  }, [applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions]);
+  }, [applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]);
 
   const applyLiquifyPath = useCallback(
     (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
@@ -2567,7 +2567,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       dirtyRef.current = true;
       return true;
     },
-    [applyLiquifyPath, getDrawableTarget],
+    [applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef],
   );
 
   const continueLiquify = useCallback(
@@ -2596,7 +2596,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       dirtyRef.current = true;
       return true;
     },
-    [applyLiquifyPath, getDrawableTarget],
+    [applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef],
   );
 
   const finishLiquify = useCallback(
@@ -2620,7 +2620,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       liquifyRef.current = null;
     },
-    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
+    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget],
   );
 
   const runBucketFill = useCallback(
@@ -2698,7 +2698,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
-    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
+    [applyCoverage, commitCompletedResourceCommand, commitRegionTileCommand, compositorRef, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
   const computeWandSelectionAt = useCallback(
@@ -2782,13 +2782,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         wandPreviewSchedulerRef.current = null;
       }
     };
-  }, []);
+  }, [setWandPreviewSelection]);
 
   const hideWandPreview = useCallback(() => {
     wandPreviewPointerInsideRef.current = false;
     wandPreviewSchedulerRef.current?.clear();
     setWandPreviewSelection((current) => current === null ? current : null);
-  }, []);
+  }, [setWandPreviewSelection]);
   const clearWandPreview = useCallback(() => {
     wandPreviewLastPointRef.current = null;
     wandToleranceScrubActiveRef.current = false;
@@ -2840,7 +2840,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     wandPreviewSchedulerRef.current?.request(request);
-  }, [activeRasterLayer, clearWandPreview, toolOptions.wandSampleMerged, wandPreviewKey]);
+  }, [activeRasterLayer, clearWandPreview, setWandPreviewSelection, toolOptions.wandSampleMerged, wandPreviewKey]);
 
   useEffect(() => {
     const endToleranceScrub = () => {
@@ -3096,6 +3096,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     releaseMagneticSession();
     setInteraction((current) => (current?.type === 'magneticLasso' ? null : current));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, releaseMagneticSession, setInteraction]);
 
   const requestMagneticPath = useCallback((anchor: LocalPoint, cursor: LocalPoint) => {
@@ -3215,6 +3216,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     setInteraction((current) => (current?.type === 'pen' ? null : current));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
 
   useEffect(() => {
@@ -3223,6 +3225,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     setInteraction((current) => (current?.type === 'shape' ? null : current));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
 
   // Direct Selection lifecycle. Switching tools or documents abandons an
@@ -3234,6 +3237,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     setInteraction((current) => (current?.type === 'vectorEdit' ? null : current));
     useEditorStore.getState().setVectorSelection(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
 
   // The selection's indices address one specific layer's content, so changing
@@ -3337,7 +3341,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         y: Math.floor(docPoint.y),
       });
     },
-    [recordPickedColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
+    [activeRasterLayer, compositorRef, recordPickedColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
 
   const commitGradient = useCallback(
@@ -3458,7 +3462,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       commitDocumentChange('Crop', currentDocument, after);
       setInteraction(null);
     },
-    [commitDocumentChange],
+    [commitDocumentChange, setInteraction],
   );
   commitCropRef.current = commitCrop;
 
@@ -3494,7 +3498,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       commitDocumentChange('Free transform', currentDocument, after);
       setInteraction(null);
     },
-    [commitDocumentChange],
+    [activeRasterLayer, commitDocumentChange, setInteraction],
   );
 
   /**
@@ -3617,7 +3621,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       setInteraction(null);
     },
-    [claimDragPreviewForCommit, commitDocumentChange],
+    [claimDragPreviewForCommit, commitDocumentChange, setInteraction],
   );
 
   const commitRotation = useCallback(
@@ -3631,7 +3635,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
       setInteraction(null);
     },
-    [claimDragPreviewForCommit, commitDocumentChange],
+    [claimDragPreviewForCommit, commitDocumentChange, setInteraction],
   );
 
   const startGuideDrag = (

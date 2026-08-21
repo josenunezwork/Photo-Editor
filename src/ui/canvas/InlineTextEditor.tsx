@@ -86,7 +86,9 @@ export function InlineTextEditor({ ariaLabel, text, value, zoom, fallbackHeight,
     node?.focus({ preventScroll: true });
     node?.select();
     readSelection();
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Keep delayed-mount focus one-shot; render-local readSelection would refocus and reselect after every render.
+  }, [inputRef]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Synchronize the DOM selection only when value changes; render-local readSelection would schedule selection state after every render.
   useLayoutEffect(() => { readSelection(); }, [value]);
   const setCursorAt = (event: PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
