@@ -45,7 +45,6 @@ import {
   type AgentExecutionPolicyOptions,
 } from '@/lib/automation/agent/agentExecutionPolicy';
 import {
-  AGENT_OUTCOME_ASSERTION_COPY,
   evaluateAgentOutcomeExpectationV1,
   outcomeExpectationInspectionGroupsV1,
   parseAgentOutcomeExpectationV1,
@@ -212,11 +211,7 @@ import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
 } from '@/lib/automation/agent/agentConversation';
-import {
-  AGENT_CAPABILITY_STARTERS_V1,
-  type AgentCapabilityStarterSelectionV1,
-} from '@/lib/automation/agent/agentCapabilityStarters';
-import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/agentCapabilityStarters';
 import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
 import { AgentExportRequestCard } from './runWorkspace/AgentExportRequestCard';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
@@ -272,10 +267,7 @@ import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLi
 import type { ReviewedProcedureExecutionLease } from './ReviewedProcedureWorkspace';
 import { RunHistoryDisclosure } from './runWorkspace/RunHistoryDisclosure';
 import { RunReceiptTail } from './runWorkspace/RunReceiptTail';
-import {
-  OutcomeVerdictBadge,
-  expectationSummaryLine,
-} from './runWorkspace/OutcomeVerdictBadge';
+import { OutcomeVerdictBadge } from './runWorkspace/OutcomeVerdictBadge';
 import {
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
@@ -288,24 +280,32 @@ import {
   localMutationDetail,
   statusMessage,
 } from './runWorkspace/copy';
-import {
-  agentShortfallSummary,
-  humanizeAgentOutcomeMetric,
-} from './agentProposalHumanization';
 import { AgentRepairOfferCard } from './runWorkspace/AgentRepairOfferCard';
 import { AgentRunSettingsDisclosure } from './runWorkspace/AgentRunSettingsDisclosure';
 import { AgentAuthorityProfileNotice } from './runWorkspace/AgentAuthorityProfileNotice';
-import {
-  AgentRunHeaderDisclosure,
-  AgentRunHeaderRail,
-  AgentRunHeaderStatus,
-  AgentRunModeTab,
-  AgentRunModeTabList,
-} from './runWorkspace/AgentRunHeaderControls';
+import { AgentRunWorkspaceHeader } from './runWorkspace/AgentRunWorkspaceHeader';
+import { AgentRunModeSwitcher } from './runWorkspace/AgentRunModeSwitcher';
 import { ReviewedProcedureRecoveryNotice } from './runWorkspace/ReviewedProcedureRecoveryNotice';
 import { ReviewedProcedureWorkspaceMount } from './runWorkspace/ReviewedProcedureWorkspaceMount';
 import { AgentCandidateComparisonPanel } from './runWorkspace/AgentCandidateComparisonPanel';
 import { AgentRunStatusPanel } from './runWorkspace/AgentRunStatusPanel';
+import {
+  AgentLocalPlannerPresentation,
+  AgentRunPrepareGuidance,
+  PlanPreviewConsentChip,
+} from './runWorkspace/AgentRunIntakePresentation';
+import {
+  AgentRunPreviewSummary,
+  AgentRunPrimaryActionDetail,
+} from './runWorkspace/AgentRunStreamPresentation';
+import {
+  AgentPlanningExampleOptIn,
+  LocalRegionReviewCaptureControls,
+  LocalRegionReviewIntroduction,
+  ProposalExpectationNotice,
+  ProposalReviewDetailsBody,
+  RevertedAttemptShortfall,
+} from './runWorkspace/AgentRunDecisionPresentation';
 import {
   PlanModeToggle,
   PlanReviewCard,
@@ -393,11 +393,6 @@ import {
   type AgentBrowserProviderGrantDescriptorV1,
 } from '@/lib/automation/agent/agentBrowserProviderConsent';
 import { AgentRunSourceSelector } from './runWorkspace/AgentRunSourceSelector';
-import {
-  KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
-  KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,
-  KEYLESS_LOCAL_PLANNER_STARTERS_V1,
-} from './runWorkspace/keylessLocalPlannerPresentation';
 // IMP30 lane A — the region slots this workspace renders its leaf surfaces
 // into. INTAKE / STREAM / DECISION are stacked in the agent column; LEDGER is
 // the shell's collapsible drawer, reached from here through a portal so the
@@ -407,11 +402,7 @@ import {
   AgentRunRegion,
 } from './runWorkspace/AgentRunRegion';
 // IMP15 lane G
-import {
-  GOAL_HELP_DISCLOSURE_ID,
-  GoalComposer,
-  GoalComposerHelpers,
-} from './runWorkspace/GoalComposer';
+import { GoalComposer, GoalComposerHelpers } from './runWorkspace/GoalComposer';
 import { RunContinuationCard } from './runWorkspace/RunContinuationCard';
 // IMP15 lane I
 import { StepExplanationCard } from './runWorkspace/StepExplanationCard';
@@ -7575,124 +7566,33 @@ export function AgentRunWorkspace({
       data-automation-workspace-host="true"
       onKeyDown={keyboard.onKeyDown}
     >
-      <div
-        className={
-          presentation === 'workspace'
-            ? 'flex items-start justify-between gap-3 border-b border-border p-4'
-            : 'flex items-start justify-between gap-2'
-        }
-      >
-        <div className="min-w-0">
-          <h2 className="text-[12px] font-medium text-primary">Agent Run</h2>
-          <p className="mt-0.5 text-[11px] leading-4 text-muted">
-            Describe an outcome, then review the exact preview and every edit.
-          </p>
-        </div>
-        {/* IMP31 item 13 — the header's four control idioms, harmonized.
-            The rail speaks one language in three weights: the mode control
-            below is the heaviest, these two dialog openers are the reference
-            tier, and the status readout is an indicator with no control
-            chrome at all. See `AgentRunHeaderControls.tsx`. */}
-        <AgentRunHeaderRail
-          status={
-            // ADR 0029: a ready hosted transport gets an honest provider pill —
-            // an "On-device" pill would contradict the hosted source it offers.
-            providerTransportKind === 'hosted' ? (
-              <AgentRunHeaderStatus
-                ariaLabel="Gemini available through the hosted service"
-                tone="ready"
-              >
-                Hosted Gemini Ready
-              </AgentRunHeaderStatus>
-            ) : localAiCompanionEnabled ? (
-              <AgentRunHeaderStatus
-                ariaLabel={
-                  companionState === 'ready'
-                    ? 'Gemini companion connected'
-                    : companionState === 'checking'
-                      ? 'Checking Gemini companion'
-                      : 'Gemini companion unavailable'
-                }
-                tone={
-                  companionState === 'ready'
-                    ? 'ready'
-                    : companionState === 'checking'
-                      ? 'checking'
-                      : 'attention'
-                }
-              >
-                {companionState === 'ready'
-                  ? 'Gemini Ready'
-                  : companionState === 'checking'
-                    ? 'Checking…'
-                    : 'Gemini Offline'}
-              </AgentRunHeaderStatus>
-            ) : (
-              <AgentRunHeaderStatus
-                ariaLabel="Local planner runs on this device"
-                tone="ready"
-              >
-                On-device
-              </AgentRunHeaderStatus>
-            )
+      <AgentRunWorkspaceHeader
+        capabilityBrowserButtonRef={focus.bind('capabilityBrowserButton')}
+        capabilityBrowserOpen={capabilityBrowserOpen}
+        companionState={companionState}
+        draftRunSource={draftRunSource}
+        localAiCompanionEnabled={localAiCompanionEnabled}
+        onExploreCapabilities={() => {
+          if (!providerSourceOffered) {
+            setStartersOpen(true);
+            focus.afterFrame({
+              preventScroll: true,
+              scrollIntoView: { block: 'nearest' },
+              target: 'startersSummary',
+            });
+            return;
           }
-        >
-          <AgentRunHeaderDisclosure
-            ariaLabel={
-              !providerSourceOffered
-                ? `Explore Local Planner: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
-                : draftRunSource === 'local-planner'
-                  ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities. Local planner selected: ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} supported bounded edits, ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans, and ${KEYLESS_LOCAL_PLANNER_STARTERS_V1.length} drafting starters`
-                  : `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities: ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready in Agent Run and ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
-            }
-            buttonRef={focus.bind('capabilityBrowserButton')}
-            controls={
-              providerSourceOffered ? undefined : GOAL_HELP_DISCLOSURE_ID
-            }
-            detail={
-              !providerSourceOffered
-                ? `${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
-                : draftRunSource === 'local-planner'
-                  ? `Local selected · ${KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1.length} single edits · ${KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1.length} reviewed plans`
-                : `${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.agentRun} ready · ${AGENT_CAPABILITY_STARTERS_V1.length} guided starters`
-            }
-            expanded={
-              providerSourceOffered ? capabilityBrowserOpen : startersOpen
-            }
-            label={
-              providerSourceOffered
-                ? `Explore ${AGENT_CAPABILITY_CATALOG_SUMMARY_V1.total} Capabilities`
-                : 'Explore Local Planner'
-            }
-            onClick={() => {
-              if (!providerSourceOffered) {
-                setStartersOpen(true);
-                focus.afterFrame({
-                  preventScroll: true,
-                  scrollIntoView: { block: 'nearest' },
-                  target: 'startersSummary',
-                });
-                return;
-              }
-              setCapabilityBrowserOpen(true);
-            }}
-            popup={providerSourceOffered ? 'dialog' : false}
-          />
-          <AgentRunHeaderDisclosure
-            ariaLabel={`Agent Operation Policy: ${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} classes tightened`}
-            detail={
-              operationPolicy.status === 'unreadable'
-                ? 'Unreadable \u00b7 reviewing everything'
-                : operationPolicySummary.tightenedCount === 0
-                  ? 'No classes tightened'
-                  : `${operationPolicySummary.tightenedCount} of ${operationPolicySummary.totalCount} tightened`
-            }
-            expanded={operationPolicyOpen}
-            label="Agent Operation Policy"
-            onClick={() => setOperationPolicyOpen(true)}
-          />
-        </AgentRunHeaderRail>
-      </div>
+          setCapabilityBrowserOpen(true);
+        }}
+        onOpenOperationPolicy={() => setOperationPolicyOpen(true)}
+        operationPolicyOpen={operationPolicyOpen}
+        operationPolicySummary={operationPolicySummary}
+        operationPolicyUnreadable={operationPolicy.status === 'unreadable'}
+        presentation={presentation}
+        providerSourceOffered={providerSourceOffered}
+        providerTransportKind={providerTransportKind}
+        startersOpen={startersOpen}
+      />
       {/* Pre-run chrome: recovery notices, the authority profile, the
           Gemini/Procedure mode tabs, and the procedure mount. In the
           dedicated workspace the regions below supply their own 16 px
@@ -7708,66 +7608,16 @@ export function AgentRunWorkspace({
           authorityProfile={authorityProfile}
           statusCode={statusCode}
         />
-        {authorityProfile !== 'project-l' ? (
-          <AgentRunModeTabList ariaLabel="Agent automation mode">
-            <p className="sr-only" id="agent-run-mode-lease-reason">
-              The other automation mode is unavailable while the current action
-              holds the shared execution lease.
-            </p>
-            <AgentRunModeTab
-              buttonRef={focus.bind('geminiTab')}
-              controls="agent-run-gemini-workspace"
-              describedBy={
-                executionOwner === 'procedure'
-                  ? 'agent-run-mode-lease-reason'
-                  : undefined
-              }
-              disabled={executionOwner === 'procedure'}
-              id="agent-run-gemini-tab"
-              onClick={() => selectWorkspaceTab('gemini')}
-              onKeyDown={onWorkspaceTabKeyDown}
-              selected={workspaceMode === 'gemini'}
-            >
-              {/* The visible label names the MODE, not the vendor: every build
-                  says "Interactive Run". ADR 0024's keyless build runs this
-                  mode with the on-device local planner, and a configured
-                  companion build runs it with Gemini — the run-source
-                  disclosure and the header status pill carry that
-                  distinction, so a vendor name here would contradict the
-                  "On-device" pill for keyless users. The element id
-                  `agent-run-gemini-tab`, the `geminiTab` focus name, and the
-                  internal mode value "gemini" are wire/test identity, not
-                  user-facing copy, and deliberately stay unchanged. */}
-              Interactive Run
-            </AgentRunModeTab>
-            <AgentRunModeTab
-              buttonRef={focus.bind('procedureTab')}
-              controls="agent-run-procedure-workspace"
-              describedBy={
-                executionOwner === 'gemini'
-                  ? 'agent-run-mode-lease-reason'
-                  : undefined
-              }
-              disabled={executionOwner === 'gemini'}
-              id="agent-run-procedure-tab"
-              onClick={() => selectWorkspaceTab('procedure')}
-              onKeyDown={onWorkspaceTabKeyDown}
-              selected={workspaceMode === 'procedure'}
-            >
-              Reviewed Procedure
-            </AgentRunModeTab>
-          </AgentRunModeTabList>
-        ) : (
-          <section
-            aria-label="Project L authority profile"
-            className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
-            role="status"
-          >
-            Project L is a durable Jobs route. Interactive Gemini and Reviewed
-            Procedure execution are unavailable here. Open Jobs to plan or monitor
-            Batch Treatment.
-          </section>
-        )}
+        <AgentRunModeSwitcher
+          authorityProfile={authorityProfile}
+          executionOwner={executionOwner}
+          geminiTabRef={focus.bind('geminiTab')}
+          onKeyDown={onWorkspaceTabKeyDown}
+          onSelectGemini={() => selectWorkspaceTab('gemini')}
+          onSelectProcedure={() => selectWorkspaceTab('procedure')}
+          procedureTabRef={focus.bind('procedureTab')}
+          workspaceMode={workspaceMode}
+        />
         <ReviewedProcedureWorkspaceMount
           acquireExecutionLease={acquireProcedureExecutionLease}
           authorityProfile={authorityProfile}
@@ -7979,33 +7829,10 @@ export function AgentRunWorkspace({
               value={goal}
             />
             {planPreviewConsentLive ? (
-              <div
-                aria-label={
-                  activeRunSource === 'local-planner'
-                    ? 'Using reviewed previews on this device while this plan runs'
-                    : 'Sharing previews while this plan runs'
-                }
-                className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
-                data-testid="agent-run-plan-preview-consent-chip"
-              >
-                <span>
-                  {activeRunSource === 'local-planner'
-                    ? 'Using previews on this device · Stop'
-                    : 'Sharing previews · Stop'}
-                </span>
-                <button
-                  aria-label={
-                    activeRunSource === 'local-planner'
-                      ? 'Stop using reviewed previews'
-                      : 'Stop sharing previews'
-                  }
-                  className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
-                  onClick={revokePlanPreviewConsent}
-                  type="button"
-                >
-                  Stop
-                </button>
-              </div>
+              <PlanPreviewConsentChip
+                onStop={revokePlanPreviewConsent}
+                runSource={activeRunSource}
+              />
             ) : null}
             {!spatialGoal &&
             statusCode !== 'profile-changed-recapture-required' ? (
@@ -8015,53 +7842,18 @@ export function AgentRunWorkspace({
                     "Agent says" model block. The run-source selector itself is
                     rendered below the primary action: nothing may sit between
                     the goal and the current next action (see below). */}
-                {localPlannerNotice && runSourceLive === 'local-planner' ? (
-                  <>
-                    <p
-                      className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
-                      data-testid="agent-run-local-planner-notice"
-                      role="status"
-                    >
-                      {localPlannerNotice}
-                    </p>
-                    {/*
-                      IMP35 (ux lens #3): a refusal is a redirect, not a wall.
-                      The starters that answer "then what CAN it do?" already
-                      exist, one collapsed disclosure below — this secondary
-                      button expands it, scrolls there, and hands focus to its
-                      summary. Chrome around the closed refusal string above,
-                      which is policy-tested and never rewritten here.
-                    */}
-                    <button
-                      className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
-                      data-testid="agent-run-refusal-redirect"
-                      onClick={() => {
-                        setStartersOpen(true);
-                        // After the frame that mounts the expanded content;
-                        // a plain focus() lets the browser scroll it into
-                        // view the way it normally would.
-                        focus.afterFrame('startersSummary');
-                      }}
-                      type="button"
-                    >
-                      Show What It Can Do
-                    </button>
-                  </>
-                ) : null}
-                {localPlannerIntent && runSourceLive === 'local-planner' ? (
-                  <section
-                    aria-label="Local planner status, generated on this device"
-                    className="mt-2 rounded border border-dashed border-border bg-panel p-2"
-                    data-testid="agent-run-local-planner-intent"
-                  >
-                    <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
-                      Local planner · generated on this device
-                    </span>
-                    <p className="mt-1 text-[11px] leading-4 text-secondary">
-                      {localPlannerIntent}
-                    </p>
-                  </section>
-                ) : null}
+                <AgentLocalPlannerPresentation
+                  active={runSourceLive === 'local-planner'}
+                  intent={localPlannerIntent}
+                  notice={localPlannerNotice}
+                  onShowCapabilities={() => {
+                    setStartersOpen(true);
+                    // After the frame that mounts the expanded content;
+                    // a plain focus() lets the browser scroll it into
+                    // view the way it normally would.
+                    focus.afterFrame('startersSummary');
+                  }}
+                />
                 {!rendererRecoveryRequired ? (
                   <button
                     aria-describedby={
@@ -8093,31 +7885,12 @@ export function AgentRunWorkspace({
                         : 'Prepare Exact Preview'}
                   </button>
                 ) : null}
-                {prepareReason && runSourceReady ? (
-                  <p
-                    className="mt-1 text-[11px] leading-4 text-muted"
-                    id="agent-run-prepare-reason"
-                  >
-                    {prepareReason}
-                  </p>
-                ) : null}
-                {/*
-                  IMP35 (ux lens #7): one quiet teaching line, only until this
-                  session's first preview is prepared. It sits UNDER the
-                  primary action on purpose — the 390 × 720 canary asserts the
-                  goal and the current next action reach the first screen
-                  together, and nothing may push the action down to make room
-                  for a lesson about it.
-                */}
-                {!rendererRecoveryRequired && prepareTeachingVisible ? (
-                  <p
-                    className="mt-1 text-[11px] leading-4 text-muted"
-                    data-testid="agent-run-prepare-teaching"
-                  >
-                    The agent works from an exact snapshot of your document
-                    that you see before any proposed edit can run.
-                  </p>
-                ) : null}
+                <AgentRunPrepareGuidance
+                  reason={prepareReason}
+                  rendererRecoveryRequired={rendererRecoveryRequired}
+                  runSourceReady={runSourceReady}
+                  teachingVisible={prepareTeachingVisible}
+                />
                 {/*
                   IMP52: the current next action belongs immediately after the
                   goal. Plan Mode changes review timing only, so its optional
@@ -8315,18 +8088,9 @@ export function AgentRunWorkspace({
                           : 'Review Required'}
                       </h3>
                     ) : null}
-                    <img
-                      alt="Exact reviewed Agent Run preview"
-                      className="mt-2 max-h-44 w-full rounded border border-border bg-canvas object-contain"
-                      src={renderedPreview.dataUrl}
+                    <AgentRunPreviewSummary
+                      renderedPreview={renderedPreview}
                     />
-                    <p className="mt-1 text-[10px] leading-4 text-muted">
-                      Encoded preview:{' '}
-                      <span className="whitespace-nowrap">
-                        {renderedPreview.input.width} × {renderedPreview.input.height} px
-                      </span>
-                      . Inspect the full canvas at 100% for fine artifacts.
-                    </p>
                     {previewTransferState === 'awaiting-consent' ? (
                       <>
                         {/* IMP15 lane E — consent copy is per run source. A
@@ -8549,24 +8313,13 @@ export function AgentRunWorkspace({
                         {primaryActionLabel}
                       </span>
                     </button>
-                    {!rendererRecoveryRequired ? (
-                      <p
-                        className="mt-1 text-[10px] leading-4 text-muted"
-                        id="agent-run-run-detail"
-                      >
-                        {pendingPlanReview
-                          ? activeRunSource === 'local-planner'
-                            ? 'The reviewed plan is waiting in the Decision region below. Approve or decline it there before this local planner turn can continue.'
-                            : `The reviewed plan is waiting in the Decision region below. Approve or decline it there before this ${providerShortLabel} turn can continue.`
-                          : pendingProposalReview
-                          ? activeRunSource === 'local-planner'
-                            ? 'The exact proposal is waiting in the Decision region below. Approve or revise it there before this local planner turn can continue.'
-                            : `The exact proposal is waiting in the Decision region below. Approve or revise it there before this ${providerShortLabel} turn can continue.`
-                          : activeRunSource === 'local-planner'
-                            ? 'After the local review above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result.'
-                            : 'After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result.'}
-                      </p>
-                    ) : null}
+                    <AgentRunPrimaryActionDetail
+                      pendingPlanReview={Boolean(pendingPlanReview)}
+                      pendingProposalReview={Boolean(pendingProposalReview)}
+                      providerShortLabel={providerShortLabel}
+                      rendererRecoveryRequired={rendererRecoveryRequired}
+                      runSource={activeRunSource}
+                    />
                     <div
                       className={
                         'mt-1 gap-1 ' +
@@ -8675,65 +8428,16 @@ export function AgentRunWorkspace({
                     >
                       {pendingProposalReview.details.title}
                     </h3>
-                    <dl className="mt-2 grid gap-1 text-[11px] leading-4 text-secondary">
-                      <div>
-                        <dt className="inline font-medium text-primary">
-                          Target:{' '}
-                        </dt>
-                        <dd className="inline">
-                          {pendingProposalReview.details.target}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="inline font-medium text-primary">
-                          Operation:{' '}
-                        </dt>
-                        <dd className="inline">
-                          {pendingProposalReview.details.operation}
-                        </dd>
-                      </div>
-                      {pendingProposalReview.details.values.length === 0 ? (
-                        <div>
-                          <dt className="inline font-medium text-primary">
-                            Bounded values:{' '}
-                          </dt>
-                          <dd className="inline">none</dd>
-                        </div>
-                      ) : null}
-                      {pendingProposalReview.details.values.map((detail) => (
-                        <div key={detail.label}>
-                          <dt className="inline font-medium text-primary">
-                            {detail.label}:{' '}
-                          </dt>
-                          <dd className="break-words inline">{detail.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <p className="mt-2 text-[11px] leading-4 text-secondary">
-                      These exact bounded local values will be checked again
-                      before this reversible edit can run.
-                    </p>
+                    <ProposalReviewDetailsBody
+                      details={pendingProposalReview.details}
+                    />
                   </section>
                 ) : null}
                 <ProposalOutcomeMemoryNote presentation={proposalOutcomeMemory} />
                 {pendingProposalReview.expectation ? (
-                  <p
-                    className="mt-2 rounded border border-border bg-input p-2 text-[11px] leading-4 text-secondary"
-                    data-testid="agent-run-expectation"
-                  >
-                    {pendingProposalReview.expectation.ok
-                      ? // IMP35 (slate 3.4): "Agent predicts", never "Expects"
-                        // — the line is a planner-authored prediction rendered
-                        // inside the validated details, so the label must not
-                        // borrow the system's voice.
-                        'Agent predicts: ' +
-                        expectationSummaryLine(
-                          pendingProposalReview.expectation.expectation,
-                        )
-                      : AGENT_OUTCOME_ASSERTION_COPY[
-                          pendingProposalReview.expectation.reasonCode
-                        ]}
-                  </p>
+                  <ProposalExpectationNotice
+                    expectation={pendingProposalReview.expectation}
+                  />
                 ) : null}
                 {proposalOptionComparison ? (
                   <AgentRunDeferredSurface>
@@ -8820,26 +8524,10 @@ export function AgentRunWorkspace({
               </>
             ) : null}
             {renderedResultConversation && !pendingProposalReview ? (
-              <label className="mt-2 flex gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary">
-                <input
-                  checked={rememberKeptResult}
-                  className="focus-ring mt-0.5"
-                  onChange={(event) =>
-                    setRememberKeptResult(event.currentTarget.checked)
-                  }
-                  type="checkbox"
-                />
-                <span>
-                  <span className="font-medium text-primary">
-                    Save a local planning example
-                  </span>
-                  <br />
-                  Optional and off by default. Stores only closed local
-                  capability/action classifications and fixed result counts for
-                  future local planning; never your goal, provider text, document
-                  IDs, pixels, previews, or receipts.
-                </span>
-              </label>
+              <AgentPlanningExampleOptIn
+                checked={rememberKeptResult}
+                onCheckedChange={setRememberKeptResult}
+              />
             ) : null}
             {deferredResults.length > 0 && !controllerRef.current ? (
               <AgentRunDeferredSurface><DeferredMilestoneReview
@@ -8865,95 +8553,19 @@ export function AgentRunWorkspace({
                 this device: the closed provider request schema has no field for
                 it, and it is never folded into free-text steering. */}
             {!repairOffer && repairShortfall.length > 0 ? (
-              <>
-                {/* J1 presentation split (matches AgentRepairOfferCard): the
-                    visible line speaks percent; the raw basis-point telemetry
-                    stays in the `data-*` attributes and behind the collapsed
-                    Measurement details disclosure, because bp is the audit
-                    dialect, not decision copy. */}
-                <ul
-                  aria-label="Reverted attempt shortfall"
-                  className="mt-2 space-y-1"
-                  data-testid="agent-run-repair-shortfall"
-                >
-                  {repairShortfall.map((entry) => (
-                    <li
-                      className="rounded border border-border bg-panel px-2 py-1 text-[10px] leading-4 text-muted"
-                      data-metric={entry.metric}
-                      data-observed-bp={entry.observedBp ?? undefined}
-                      data-shortfall-bp={entry.shortfallBp}
-                      key={entry.metric}
-                    >
-                      {humanizeAgentOutcomeMetric(entry.metric)} ·{' '}
-                      {agentShortfallSummary(entry.shortfallBp)}
-                    </li>
-                  ))}
-                </ul>
-                <details className="mt-1 rounded border border-border bg-panel px-2 py-1">
-                  <summary className="focus-ring cursor-pointer text-[10px] leading-4 text-secondary">
-                    Measurement details
-                  </summary>
-                  <ul
-                    aria-label="Raw basis-point measurements"
-                    className="mt-1 space-y-1"
-                  >
-                    {repairShortfall.map((entry) => (
-                      <li
-                        className="numeric text-[10px] leading-4 text-muted"
-                        key={entry.metric}
-                      >
-                        {entry.metric} · {entry.comparator} ·{' '}
-                        {entry.observedBp ?? 0} bp against {entry.targetBp[0]}–
-                        {entry.targetBp[1]} bp ·{' '}
-                        {entry.shortfallBp >= 0
-                          ? `${entry.shortfallBp} bp short`
-                          : `${-entry.shortfallBp} bp over`}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </>
+              <RevertedAttemptShortfall shortfall={repairShortfall} />
             ) : null}
             {showLocalRegionReview ? (
               <section
                 className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4"
                 aria-labelledby="agent-run-local-review-title"
               >
-                {spatialGoal ? (
-                  <p
-                    aria-live="polite"
-                    className="sr-only"
-                    id="agent-run-local-region-review-announcement"
-                    role="status"
-                  >
-                    This goal requires Local Region Review; nothing was sent to
-                    Gemini
-                  </p>
-                ) : null}
-                <h3
-                  className="font-medium text-primary"
-                  id="agent-run-local-review-title"
-                >
-                  Continue in Local Region Review
-                </h3>
-                <p className="mt-1 text-secondary">
-                  Region processing stays local. This workflow starts with no
-                  mask, treatment, approval, or execution authority from Gemini.
-                </p>
-                {renderedSelectRectAdvisory ? (
-                  <p
-                    className="mt-1 text-secondary"
-                    data-testid="agent-select-rect-suggestion"
-                  >
-                    Suggested review outline: x{' '}
-                    {renderedSelectRectAdvisory.proposal.rect.x}, y{' '}
-                    {renderedSelectRectAdvisory.proposal.rect.y}, width{' '}
-                    {renderedSelectRectAdvisory.proposal.rect.width}, height{' '}
-                    {renderedSelectRectAdvisory.proposal.rect.height}. Redraw or
-                    explicitly accept it in Local Region Review before any
-                    selection or treatment.
-                  </p>
-                ) : null}
+                <LocalRegionReviewIntroduction
+                  spatialGoal={spatialGoal}
+                  suggestedRect={
+                    renderedSelectRectAdvisory?.proposal.rect ?? null
+                  }
+                />
                 {statusCode === 'local-review-project-add-failed' ||
                 statusCode === 'local-review-handoff-failed' ? (
                   <div
@@ -8966,91 +8578,20 @@ export function AgentRunWorkspace({
                     current document, then try capturing the snapshot again.
                   </div>
                 ) : null}
-                {libraryProjects.length > 0 ? (
-                  <>
-                    <label
-                      className="mt-2 block text-secondary"
-                      htmlFor="agent-run-local-review-project"
-                    >
-                      Capture the current editor state in a local project
-                    </label>
-                    <select
-                      className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
-                      id="agent-run-local-review-project"
-                      onChange={(event) =>
-                        setHandoffProjectId(event.currentTarget.value)
-                      }
-                      value={handoffProjectId}
-                    >
-                      {libraryProjects.map((project) => (
-                        <option key={project.id} value={project.id}>
-                          {project.name}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-2 text-[10px] text-muted">
-                      {selectedProjectUsesCloudBackup
-                        ? 'Region processing stays local. Cloud backup is on for this project; after capture, backup will be attempted asynchronously.'
-                        : 'Region processing stays local. Cloud backup is off for this project; this explicit snapshot stays on this device.'}
-                    </p>
-                    <button
-                      aria-describedby={
-                        localReviewReason
-                          ? 'agent-run-local-review-reason'
-                          : undefined
-                      }
-                      className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
-                      disabled={handoffBusy || Boolean(localReviewReason)}
-                      onClick={() =>
-                        void addCurrentToProjectAndOpen(handoffProjectId)
-                      }
-                      type="button"
-                    >
-                      {handoffBusy
-                        ? 'Preparing Current Snapshot…'
-                        : 'Capture & Open Local Review'}
-                    </button>
-                    {localReviewReason ? (
-                      <p
-                        className="mt-1 text-[10px] leading-4 text-muted"
-                        id="agent-run-local-review-reason"
-                      >
-                        {localReviewReason}
-                      </p>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <button
-                      aria-describedby={
-                        localReviewReason
-                          ? 'agent-run-local-review-reason'
-                          : undefined
-                      }
-                      className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
-                      disabled={handoffBusy || Boolean(localReviewReason)}
-                      onClick={() => void addCurrentToProjectAndOpen(null)}
-                      type="button"
-                    >
-                      {handoffBusy
-                        ? 'Creating Local Review Project…'
-                        : 'Create Project, Capture Current Snapshot & Open Local Review'}
-                    </button>
-                    {localReviewReason ? (
-                      <p
-                        className="mt-1 text-[10px] leading-4 text-muted"
-                        id="agent-run-local-review-reason"
-                      >
-                        {localReviewReason}
-                      </p>
-                    ) : null}
-                    <p className="mt-1 text-[10px] text-muted">
-                      Region processing stays local. This creates a new local-only
-                      project and durable snapshot, then opens the human-only
-                      region and treatment workflow.
-                    </p>
-                  </>
-                )}
+                <LocalRegionReviewCaptureControls
+                  busy={handoffBusy}
+                  cloudBackupEnabled={selectedProjectUsesCloudBackup}
+                  onCaptureSelected={() =>
+                    void addCurrentToProjectAndOpen(handoffProjectId)
+                  }
+                  onCreateAndCapture={() =>
+                    void addCurrentToProjectAndOpen(null)
+                  }
+                  onProjectChange={setHandoffProjectId}
+                  projects={libraryProjects}
+                  reason={localReviewReason}
+                  selectedProjectId={handoffProjectId}
+                />
               </section>
             ) : null}
             {/* IMP15 lane A — human-gesture whole-run rollback.
