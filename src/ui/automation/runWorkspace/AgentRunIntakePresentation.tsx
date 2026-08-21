@@ -1,0 +1,146 @@
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+
+export interface PlanPreviewConsentChipProps {
+  readonly onStop: () => void;
+  readonly runSource: AgentRunSourceV1;
+}
+
+/** The live plan-preview consent indicator and revocation control. */
+export function PlanPreviewConsentChip({
+  onStop,
+  runSource,
+}: PlanPreviewConsentChipProps) {
+  return (
+    <div
+      aria-label={
+        runSource === 'local-planner'
+          ? 'Using reviewed previews on this device while this plan runs'
+          : 'Sharing previews while this plan runs'
+      }
+      className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
+      data-testid="agent-run-plan-preview-consent-chip"
+    >
+      <span>
+        {runSource === 'local-planner'
+          ? 'Using previews on this device · Stop'
+          : 'Sharing previews · Stop'}
+      </span>
+      <button
+        aria-label={
+          runSource === 'local-planner'
+            ? 'Stop using reviewed previews'
+            : 'Stop sharing previews'
+        }
+        className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
+        onClick={onStop}
+        type="button"
+      >
+        Stop
+      </button>
+    </div>
+  );
+}
+
+export interface AgentLocalPlannerPresentationProps {
+  readonly active: boolean;
+  readonly intent: string | null;
+  readonly notice: string | null;
+  readonly onShowCapabilities: () => void;
+}
+
+/** Local-planner refusal redirect and on-device intent provenance. */
+export function AgentLocalPlannerPresentation({
+  active,
+  intent,
+  notice,
+  onShowCapabilities,
+}: AgentLocalPlannerPresentationProps) {
+  return (
+    <>
+      {notice && active ? (
+        <>
+          <p
+            className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
+            data-testid="agent-run-local-planner-notice"
+            role="status"
+          >
+            {notice}
+          </p>
+          {/*
+            IMP35 (ux lens #3): a refusal is a redirect, not a wall.
+            The starters that answer "then what CAN it do?" already
+            exist, one collapsed disclosure below — this secondary
+            button expands it, scrolls there, and hands focus to its
+            summary. Chrome around the closed refusal string above,
+            which is policy-tested and never rewritten here.
+          */}
+          <button
+            className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
+            data-testid="agent-run-refusal-redirect"
+            onClick={onShowCapabilities}
+            type="button"
+          >
+            Show What It Can Do
+          </button>
+        </>
+      ) : null}
+      {intent && active ? (
+        <section
+          aria-label="Local planner status, generated on this device"
+          className="mt-2 rounded border border-dashed border-border bg-panel p-2"
+          data-testid="agent-run-local-planner-intent"
+        >
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
+            Local planner · generated on this device
+          </span>
+          <p className="mt-1 text-[11px] leading-4 text-secondary">{intent}</p>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
+export interface AgentRunPrepareGuidanceProps {
+  readonly reason: string | null;
+  readonly rendererRecoveryRequired: boolean;
+  readonly runSourceReady: boolean;
+  readonly teachingVisible: boolean;
+}
+
+/** Disabled-reason and first-preview guidance below the Prepare action. */
+export function AgentRunPrepareGuidance({
+  reason,
+  rendererRecoveryRequired,
+  runSourceReady,
+  teachingVisible,
+}: AgentRunPrepareGuidanceProps) {
+  return (
+    <>
+      {reason && runSourceReady ? (
+        <p
+          className="mt-1 text-[11px] leading-4 text-muted"
+          id="agent-run-prepare-reason"
+        >
+          {reason}
+        </p>
+      ) : null}
+      {/*
+        IMP35 (ux lens #7): one quiet teaching line, only until this
+        session's first preview is prepared. It sits UNDER the
+        primary action on purpose — the 390 × 720 canary asserts the
+        goal and the current next action reach the first screen
+        together, and nothing may push the action down to make room
+        for a lesson about it.
+      */}
+      {!rendererRecoveryRequired && teachingVisible ? (
+        <p
+          className="mt-1 text-[11px] leading-4 text-muted"
+          data-testid="agent-run-prepare-teaching"
+        >
+          The agent works from an exact snapshot of your document that you see
+          before any proposed edit can run.
+        </p>
+      ) : null}
+    </>
+  );
+}
