@@ -86,6 +86,22 @@ const sample = {
 let createImageData: ReturnType<typeof vi.fn>;
 let putImageData: ReturnType<typeof vi.fn>;
 
+function byteDigest(data: Uint8ClampedArray): string {
+  let hash = 2166136261;
+
+  for (const byte of data) {
+    hash = Math.imul(hash ^ byte, 16777619);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function lastScopeDigest(): string {
+  const image = putImageData.mock.lastCall?.[0] as ImageData | undefined;
+  expect(image).toBeDefined();
+  return byteDigest(image?.data ?? new Uint8ClampedArray());
+}
+
 beforeEach(() => {
   createImageData = vi.fn((width: number, height: number) => ({
     data: new Uint8ClampedArray(width * height * 4),
@@ -147,10 +163,12 @@ describe('ScopesPanel', () => {
     const waveformCanvas = screen.getByLabelText('Luma waveform — exposure and contrast across the frame.') as HTMLCanvasElement;
     expect(waveformCanvas.width).toBe(256);
     expect(waveformCanvas.height).toBe(168);
+    expect(lastScopeDigest()).toBe('2d839fdd');
 
     await user.click(screen.getByRole('button', { name: 'Parade' }));
     expect(await screen.findByLabelText('RGB parade built from a 4 x 2 composite sample into a 256 x 168 scope output')).not.toBeNull();
     expect(screen.getByLabelText('RGB parade — diagnose color casts and white balance.')).not.toBeNull();
+    expect(lastScopeDigest()).toBe('6c0afbd7');
 
     await user.click(screen.getByRole('button', { name: 'Vector' }));
     expect(await screen.findByLabelText('Vectorscope built from a 4 x 2 composite sample into a 200 x 200 scope output')).not.toBeNull();
@@ -159,6 +177,7 @@ describe('ScopesPanel', () => {
     expect(vectorCanvas.height).toBe(200);
     expect(createImageData).toHaveBeenLastCalledWith(200, 200);
     expect(putImageData).toHaveBeenCalledTimes(3);
+    expect(lastScopeDigest()).toBe('619b55ca');
   });
 
   it('copies the exact rendered sample summary and reports success or failure through canvas toasts', async () => {
