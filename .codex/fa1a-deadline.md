@@ -509,6 +509,19 @@ the scoping text below names it.
 - /Users/josenunez/Projects/Photo Editor/docs/AUTOMATION.md
 - /Users/josenunez/Projects/Photo Editor/PLAN.md
 
+### Added by the orchestrator after the first handoff attempt (2026-08-21)
+
+Two lanes correctly refused to start because this list was incomplete. It now also includes:
+
+- **this spec file itself** — rule 4 requires deviations to be recorded here, which is impossible if
+  the file is unowned. Edit it *only* to add dated `> **DEVIATION (implementation, 2026-08-21): …**`
+  blockquotes; do not restructure or rewrite the spec.
+- **`CHANGELOG.md`** — `AGENTS.md:282` requires an `[Unreleased]` entry for any user-visible or
+  behavior-altering change, and this lane's change is one. Append your bullet at the **very end of
+  the `[Unreleased]` section**, in the existing house voice (plain prose describing what a user will
+  now experience, not a commit subject). Other lanes are appending there too; the orchestrator
+  resolves the merge, so do not try to place your bullet anywhere clever.
+
 ## Risks — what could silently break
 
 ## What could silently break

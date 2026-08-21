@@ -325,6 +325,17 @@ the scoping text below names it.
 - docs/AUTOMATION.md (ONE added sentence in the `Recorded Provider Cassettes` paragraph ending at line 641; line 645's bold sentence must stay byte-identical) — HOT: every automation lane edits this file; keep the diff to one sentence in one paragraph
 - PLAN.md (one new dated section appended at EOF) — HOT: every lane appends here; write it LAST, or hand the paragraph to the orchestrator to apply at merge
 
+### Added by the orchestrator after the first handoff attempt (2026-08-21)
+
+Two lanes correctly refused to start because this list was incomplete. It now also includes:
+
+- **this spec file itself** — rule 4 requires deviations to be recorded here, which is impossible if
+  the file is unowned. Edit it *only* to add dated `> **DEVIATION (implementation, 2026-08-21): …**`
+  blockquotes; do not restructure or rewrite the spec.
+- **`CHANGELOG.md` is deliberately NOT included.** `CHANGELOG.md:12-13` states that internal
+  refactors, tests, and docs-only changes do not need an entry, and this lane is exactly that. If you
+  conclude otherwise, stop and say so rather than editing it.
+
 ## Risks — what could silently break
 
 WHAT COULD SILENTLY BREAK

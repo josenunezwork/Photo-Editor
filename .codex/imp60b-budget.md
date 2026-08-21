@@ -67,9 +67,19 @@ why. A goal stated as unconditional invites silent budget-tuning, which is worse
    assertions that prove it; they must pass **unmodified**.
 2. **Add no new status code.** `'turn-budget-exhausted'` already exists with prose that covers this
    case. A new key changes wire/receipt/journal parity and trips the pinned copy-policy tests.
-3. **Order is load-bearing: cause first, consequence last.** `addTimeline` is last-writer-wins for
-   the banner. Put the exhaustion row *before* the final-preview attempt, or a run that just
-   prepared a result preview will stop telling the operator to look at it.
+3. **Order is load-bearing: cause first, consequence last — and this is about the order of
+   `addTimeline` CALLS, not the order of async work.** `addTimeline` is last-writer-wins for the
+   banner, so the `'turn-budget-exhausted'` row must be added *before* the row that reports the
+   final preview, leaving the final-preview sentence owning the banner and the exhaustion cause
+   sitting in the receipt tail. It does **not** matter whether `prepareExactPreview()` has already
+   been awaited by then.
+
+   > **ORCHESTRATOR CORRECTION (2026-08-21):** the first version of this constraint said "before the
+   > final-preview *attempt*", which contradicted suggested Step 2 — at
+   > `AgentRunWorkspace.tsx:2055-2072` the preview is awaited before `if (localFinalReview)` is
+   > entered, so no insertion inside that block can precede the attempt. The Codex lane caught the
+   > contradiction and stopped rather than guessing. The constraint above is the intended one; Step 2
+   > stands as written.
 4. **Four source-text scanners read `AgentRunWorkspace.tsx` as text, and `PLAN.md:9666` warns the
    most dangerous one fails open** — a green suite is *not* proof it ran. After editing, prove each
    scanner still executes over the file: introduce a deliberate violation, watch it go red, restore
@@ -205,7 +215,13 @@ Put them in **`src/ui/automation/AgentRunWorkspace.test.tsx`** (the file already
 
 - Delete the hoisted `addTimeline('turn-budget-exhausted', ...)` at step 1 → test 1 must go red. Restore byte-identically.
 - Delete the one at step 2 → test 2 must go red.
-- Change `MAX_AGENT_PLAN_TURNS_V1` to `14` → new test 3 must go red at N=7,M=7 and N=8,M=8. (This is also the sharpest available proof that 16 is exactly sufficient rather than accidentally generous.)
+- Change `MAX_AGENT_PLAN_TURNS_V1` to `15` → new test 3 must go red, at `N=8, M=8` only.
+
+  > **ORCHESTRATOR CORRECTION (2026-08-21):** this line originally said "change to `14` → red at
+  > N=7,M=7 and N=8,M=8", which is wrong and the Codex lane proved it. `requiredTurns = N + M`, so
+  > `N=7, M=7` needs exactly 14 and still *fits* at a cap of 14. **15 is the sharp
+  > minimum-sufficiency mutant** — the largest value that still fails — and failing at `N=8, M=8`
+  > alone is what proves 16 is exactly sufficient rather than accidentally generous. Use 15.
 - Beware an equivalent mutant: test 1 must assert the *receipt-tail row*, not the banner. If it only asserts the banner it will pass with the code deleted, because the banner sentence is unchanged.
 
 ## Gates
@@ -253,6 +269,19 @@ the scoping text below names it.
 - src/lib/automation/agent/agentRunPlan.test.ts
 - .codex/imp57-on-device-cognition-and-autonomy.md
 - PLAN.md
+
+### Added by the orchestrator after the first handoff attempt (2026-08-21)
+
+Two lanes correctly refused to start because this list was incomplete. It now also includes:
+
+- **this spec file itself** — rule 4 requires deviations to be recorded here, which is impossible if
+  the file is unowned. Edit it *only* to add dated `> **DEVIATION (implementation, 2026-08-21): …**`
+  blockquotes; do not restructure or rewrite the spec.
+- **`CHANGELOG.md`** — `AGENTS.md:282` requires an `[Unreleased]` entry for any user-visible or
+  behavior-altering change, and this lane's change is one. Append your bullet at the **very end of
+  the `[Unreleased]` section**, in the existing house voice (plain prose describing what a user will
+  now experience, not a commit subject). Other lanes are appending there too; the orchestrator
+  resolves the merge, so do not try to place your bullet anywhere clever.
 
 ## Risks — what could silently break
 
