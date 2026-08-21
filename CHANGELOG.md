@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- The on-canvas **Liquify** brush ring now updates immediately when its size changes, and pressing **Enter** to commit a **Pen** path now uses the current foreground and background colors instead of colors captured before a swatch change.
+
 - Saving a **.gimpshop** or **.ora** project no longer alters the colour of semi-transparent pixels. Layer pixels were encoded through a 2D canvas, which stores colour multiplied by alpha, so a soft brush edge, a feathered mask, or anti-aliased text lost colour accuracy on the way to disk — up to sixteen values per channel at very low opacity, and total colour loss below that. Projects are now written with an exact encoder, so reopening one returns the pixels the editor had. Files saved before this keep whatever was written at the time; re-saving them repairs nothing that is already lost.
 
 - Exporting a **PNG** at full size with transparency is likewise exact now, and the files are usually slightly smaller. Scaled PNG exports are unchanged.

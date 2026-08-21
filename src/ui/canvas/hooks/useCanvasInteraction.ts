@@ -5281,7 +5281,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setInteraction, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, clearWandPreview, commitCrop, commitDocumentChange, commitMagneticLasso, commitPenPath, commitQuadTransform, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, setCropHoverTarget, setInteraction, setLayerPicker, setSelectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
