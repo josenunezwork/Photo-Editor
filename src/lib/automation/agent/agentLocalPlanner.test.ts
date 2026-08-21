@@ -8,6 +8,8 @@ import {
   AGENT_LOCAL_PLANNER_VERSION,
   planLocalTurn,
   resolveAgentRunSourceV1,
+  AGENT_BROWSER_PROVIDER_SOURCES_V1,
+  isAgentBrowserProviderSourceV1,
   type AgentLocalPlannerInputV1,
 } from './agentLocalPlanner';
 import {
@@ -1303,6 +1305,28 @@ describe('run source resolution and telemetry facts', () => {
     expect(resolveAgentRunSourceV1('auto', false)).toBe(AGENT_LOCAL_PLANNER_SOURCE);
     expect(resolveAgentRunSourceV1('gemini', false)).toBe('gemini');
     expect(resolveAgentRunSourceV1(AGENT_LOCAL_PLANNER_SOURCE, true)).toBe(AGENT_LOCAL_PLANNER_SOURCE);
+  });
+
+  it('never resolves auto to a browser provider, whatever the companion reports', () => {
+    // ADR 0046. A browser-provider turn sends the goal off-device and spends the
+    // operator's own key, so it must be reachable only by naming it. Companion
+    // readiness is the auto arm's only input and can never select one of these.
+    for (const companionReady of [true, false]) {
+      expect(AGENT_BROWSER_PROVIDER_SOURCES_V1)
+        .not.toContain(resolveAgentRunSourceV1('auto', companionReady));
+    }
+  });
+
+  it('honours an explicit browser-provider choice and classifies it as one', () => {
+    for (const source of AGENT_BROWSER_PROVIDER_SOURCES_V1) {
+      expect(resolveAgentRunSourceV1(source, false)).toBe(source);
+      expect(resolveAgentRunSourceV1(source, true)).toBe(source);
+      expect(isAgentBrowserProviderSourceV1(source)).toBe(true);
+    }
+    // The loopback companion / hosted route holds no key of the operator's, so
+    // it is deliberately NOT one of these.
+    expect(isAgentBrowserProviderSourceV1('gemini')).toBe(false);
+    expect(isAgentBrowserProviderSourceV1(AGENT_LOCAL_PLANNER_SOURCE)).toBe(false);
   });
 
   it('records zero provider requests and zero latency samples for a run that never dispatches', () => {

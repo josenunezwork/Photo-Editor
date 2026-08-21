@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  AGENTIC_CONNECT_SOURCES,
   buildCspHeaderValue,
   buildCspMetaValue,
   cspDirectives,
@@ -38,8 +39,42 @@ describe('CSP build modes', () => {
     expect(hosted).toContain('frame-src https://challenges.cloudflare.com');
   });
 
+  it('allows only the two reviewed provider origins in the agentic artifact', () => {
+    // ADR 0046. The agentic build is the only one that may reach a provider from
+    // the browser, and only these two origins: enumerated, never wildcarded.
+    expect(AGENTIC_CONNECT_SOURCES).toEqual([
+      "'self'", 'https://api.openai.com', 'https://generativelanguage.googleapis.com',
+    ]);
+    const agentic = buildCspHeaderValue('agentic');
+    expect(agentic).toContain(
+      "connect-src 'self' https://api.openai.com https://generativelanguage.googleapis.com",
+    );
+    // Everything outside connect-src is standalone's policy verbatim: no
+    // Supabase, no Turnstile frame-src, no widened script-src, no https: blanket.
+    expect(agentic).not.toContain('supabase');
+    expect(agentic).not.toContain('challenges.cloudflare.com');
+    expect(agentic).not.toContain('frame-src');
+    expect(agentic).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    // A bare `https:` scheme source would authorize every host on the web. Agent
+    // web fetch is a separate decision with its own consent model, so this must
+    // stay an enumeration of exactly two origins.
+    const connect = cspDirectives('agentic').find((directive) => directive.name === 'connect-src');
+    expect(connect?.values).not.toContain('https:');
+    expect(connect?.values).toHaveLength(3);
+  });
+
+  it('leaves the standalone and hosted policies byte-identical when agentic exists', () => {
+    // The agentic mode must never widen an artifact a user did not opt into.
+    // These two strings are the contract for every build that is not agentic.
+    expect(buildCspHeaderValue('standalone')).toBe(headerValue('Content-Security-Policy'));
+    expect(buildCspHeaderValue('standalone')).not.toContain('api.openai.com');
+    expect(buildCspHeaderValue('standalone')).not.toContain('generativelanguage');
+    expect(buildCspHeaderValue('hosted')).not.toContain('api.openai.com');
+    expect(buildCspHeaderValue('hosted')).not.toContain('generativelanguage');
+  });
+
   it('permits only WebAssembly compilation, never JavaScript string evaluation', () => {
-    for (const mode of ['standalone', 'hosted'] as const) {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       const scriptSource = cspDirectives(mode).find((directive) => directive.name === 'script-src');
       expect(scriptSource?.values).toContain("'wasm-unsafe-eval'");
       expect(scriptSource?.values).not.toContain("'unsafe-eval'");
@@ -47,11 +82,13 @@ describe('CSP build modes', () => {
   });
 
   it('emits stable mode-specific meta policies without frame-ancestors', () => {
-    for (const mode of ['standalone', 'hosted'] as const) {
+    for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       const header = buildCspHeaderValue(mode);
       const meta = buildCspMetaValue(mode);
       expect(meta).not.toContain('frame-ancestors');
-      expect(meta).not.toContain('openai');
+      // Only the artifact a user opted into may name a provider origin; the two
+      // default builds still must not, and this is the meta-tag half of that.
+      if (mode !== 'agentic') expect(meta).not.toContain('openai');
       expect(meta.split('; ')).toHaveLength(cspDirectives(mode).length - 1);
       for (const directive of meta.split('; ')) expect(header).toContain(directive);
     }

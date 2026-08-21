@@ -9365,3 +9365,113 @@ as more than they are, which is the whole point of this stage.
 gates pass. Bundle: entry **297.81**/340 · boot **520.80**/522 · install-precached **1116.53**/1118 ·
 on-demand Agent Run **271.99**/300. The new module boundary cost **+0.06 kB gzip** — three orders of
 magnitude below IMP55's 13-way split, because it is one small leaf rather than a fan-out.
+
+## Frontier-agency M1 — BYO-key browser provider transport (2026-08-20) ✅
+
+**Program:** `.codex/north-star-frontier-agency.md` (owner decisions) · plan for all seven milestones in
+`.codex/north-star-frontier-agency-plan.md` · this milestone's spec in
+`.codex/fa1-browser-provider-transport.md` · the decision in
+[ADR 0046](docs/adr/0046-byo-key-browser-provider-transport.md).
+
+**What shipped.** A third build artifact, `agentic` (`npm run agentic:build`), in which the operator
+pastes their own OpenAI or Gemini API key and Agent Run calls the provider directly from the page —
+no backend, no companion, no vendor account of ours. `npm run build` still produces the standalone
+artifact unchanged.
+
+**Why it needed almost no new wire code.** The harness already speaks one internal wire and each
+vendor already has a pure request translator, a pure bounded response normalizer, and a
+`fetch`-seamed responder; `hostedAgentTurnCore.ts` already proved the turn core environment-neutral
+by running the identical bytes under Node and Deno. The browser responder swaps exactly two things:
+the `fetch` seam and the credential source. Wire parity is proven by driving the same request
+through the Node responder and the browser responder with capturing fetchers and asserting the URL,
+method, headers, and body **string** are identical — falsified by injecting a hand-rolled fetch that
+differs only in header casing.
+
+**The architectural finding that decided the shape.** A Content-Security-Policy is baked in at build
+time, so **no per-user consent gesture can widen one**. "Opt-in egress" therefore cannot be enforced
+by CSP at all; CSP either permits an origin for everyone holding that artifact or for no one. The
+repo had already solved this shape once — `CspBuildMode` with per-mode `connect-src` — so the answer
+was a third mode rather than a widened default.
+
+**The cost, recorded rather than discovered later.** In the `agentic` artifact CSP stops being the
+privacy backstop for those two origins: today its value is that an endpoint the build-time scan
+missed would still be blocked by the browser, and there that second wall is gone. The app's consent
+gate is the only enforcement. Bought deliberately, confined to an artifact a user must choose to run.
+
+**The gate that got stronger in the same change.** As the provider-endpoint rule became mode-scoped
+(a failure in `standalone` and `hosted`, permitted in `agentic`), a new **key-shaped-literal rule was
+added that fails in EVERY mode, `agentic` included** — because a credential compiled into a bundle is
+readable by anyone who can read the bundle. A shipped key stays forbidden absolutely; only a
+*user-supplied* key is permitted, and only there. Both halves are pinned by tests.
+
+**Consent: storing is not authorizing.** Three independent conditions, none inferable from the
+others — compiled in (`__AGENTIC_PROVIDERS__`), stored (the key), consented (the run's own arming
+gesture). The gesture mints a one-use, process-local grant bound to run + document + provider that
+buys a bounded number of outbound turns, spent before each request and never refunded; changing the
+run, document, or provider **revokes** it rather than merely refusing the call. `auto` can never
+resolve to a browser source. Authority is unchanged: these proposals collapse onto the same six
+closed companion failure codes, so every downstream budget, review, witness, and receipt surface is
+untouched.
+
+**The key never leaves.** IndexedDB in the client-only `gimpshop-library` scope, cleared by
+account-level erase and by an explicit Forget. A dedicated suite proves a sentinel absent from all
+five serialized surfaces — project file, run report, Agent Run receipt, export, cloud-backup payload
+— each with a **positive control** feeding the same sentinel through an operator-controlled field of
+the *same* serializer, so an absent-sentinel pass cannot come from a scanner pointed at the wrong
+bytes.
+
+**Two cross-lane defects caught in review, worth recording.**
+1. The grant was first minted before the run's canonical id existed, so the id was overwritten
+   moments later and every grant would have been bound to a dead run — failing closed on turn one.
+   Minting moved to the point where run id and document are both final.
+2. Building the `agentic` and `standalone` artifacts into one `dist/` while other work ran in the
+   same checkout produced a mixed artifact whose two CSP projections disagreed. A clean repro shows
+   mode-switching is fine; it was a concurrent-build race, and **the privacy inspector caught it** —
+   the gate working, not a defect. The agentic Playwright config builds to its own `dist-agentic`.
+
+**Four defects the real-browser pass caught that unit tests could not.** All four were invisible to
+`tsc`, lint, and 10,800 unit tests, and three were only reachable in the *built* artifact.
+
+1. **The whole capability was unreachable.** A render-time readiness predicate still measured a
+   BYO-key source against companion/hosted readiness — neither of which exists in that artifact — so
+   **Prepare Exact Preview was permanently disabled**, with a dangling `aria-describedby` pointing at
+   an element that never rendered. `run()` had the correct rule written out 2,700 lines away; the
+   render path had not been taught it.
+2. **The consent card named the wrong company.** An `openai-browser` run asked the operator to
+   approve sending their preview to *Google Gemini* while the bytes went to `api.openai.com`. A
+   consent surface that names the wrong recipient is worse than none, because the person believes
+   they decided. Fixed by deriving the recipient from the bound source through one shared label, with
+   a regression test that also forbids reintroducing an inline company name in that copy.
+3. **"Not sent to Google"** was a reassurance about bytes that never left — so it must not name a
+   company at all. Now provider-agnostic in all three places.
+4. **An enabled button that silently did nothing.** Un-armed, the primary action passed its own
+   gate and `run()` returned early, which reads as broken. The arming gesture is now part of
+   `canRun`, so the action is visibly disabled and states why.
+
+Two of my own fixes then over-corrected and had to be walked back: rewriting `Ask Gemini For A
+Proposal` into `Ask Google Gemini…` changed copy that was never wrong, and broke 61 unit tests. The
+lesson is recorded because it is the same shape both times — **when a second case appears, fix the
+case that is wrong; do not rewrite the case that was right.** Hence two labels: a full legal name for
+consent prose, a short one for chrome.
+
+**Verification.** `npm run lint` **0 errors** · `npm run typecheck` clean · `npm run build` clean ·
+`npx vitest run --no-file-parallelism` **837 files / 10,806 passed / 1 skipped** (baseline 10,703;
++103) · `docs:check`, `automation:artifacts:check`, `ui:contract:check`, `agent:parity:check` all
+clean · `privacy:inspect:dist` passes and the standalone dist contains **zero** provider-endpoint
+strings, while the agentic dist **does** contain them — the elimination is proven in both
+directions, so it cannot be hiding a feature that is dead at runtime · `agentic:build` +
+`agentic:inspect:dist` pass with `connect-src 'self' https://api.openai.com
+https://generativelanguage.googleapis.com` in both `_headers` and the meta tag · agentic + hosted
+together fails the build loudly · **no bundle budget raised**: entry 297.82/340 · boot 520.82/522 ·
+install-precached 1116.51/1118 · on-demand Agent Run 273.68/300 · non-Agent on-demand 214.28/220.
+
+**E2E: 101 browser tests across three artifacts.** `test:e2e:agent-run:shipped` **7/7 with zero spec
+edits** (the standalone-parity proof) · `test:e2e:agent-run` **87/87** · the new
+`test:e2e:agent-run:agentic` **7/7**, which drives a real armed run against an intercepted
+`api.openai.com`, asserts the exact `Authorization: Bearer <the operator's own key>` header, and
+pins the fail-closed half: the same wire with a malformed body lands on `invalid-plan` from the
+existing six-code taxonomy. Its "no request before arming" negative carries a positive control in
+the same test — the only thing that changes is the arming tick.
+
+**Not claimed.** No provider-quality claim. Whether a frontier model produces good photo edits is
+unmeasured; that is what the program's benchmark milestone is for.

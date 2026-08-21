@@ -3023,7 +3023,7 @@ test('restores a resource-backed Agent photo action into a local-only final revi
     workspace.locator('[data-agent-run-stage="stopped"]'),
   ).toBeVisible();
   await expect(workspace).toContainText(
-    'Local-only final review. These preview bytes were not sent to Google.',
+    'Local-only final review. These preview bytes were not sent to any provider.',
   );
   await expect(
     workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
@@ -4328,7 +4328,7 @@ test('prepares an exact local-only review when a provider turn fails after a con
   await consent.check();
   await workspace.getByRole('button', { name: 'Review & Continue' }).click();
   await expect(workspace).toContainText(
-    'Local-only final review. These preview bytes were not sent to Google.',
+    'Local-only final review. These preview bytes were not sent to any provider.',
   );
   await expect(
     workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),

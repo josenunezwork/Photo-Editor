@@ -3,7 +3,7 @@
 // artifact and as a build-injected document meta policy. Keeping those
 // projections here makes the browser network boundary auditable in tests.
 
-export type CspBuildMode = 'standalone' | 'hosted';
+export type CspBuildMode = 'standalone' | 'hosted' | 'agentic';
 
 export interface CspDirective {
   readonly name: string;
@@ -17,6 +17,28 @@ export const HOSTED_CONNECT_SOURCES = [
   'wss://*.supabase.co',
   'https://challenges.cloudflare.com',
 ] as const;
+// ADR 0046. The agentic artifact is the only one whose Agent Run may call a
+// provider directly from the browser with a key the *user* supplied. Exactly
+// two origins, enumerated rather than wildcarded: a `https:` blanket would also
+// authorize every other host, and agent web fetch is a separate, later decision
+// with its own consent model. Everything else — script-src, frame-src, the
+// absence of Supabase and Turnstile — is standalone's policy verbatim.
+export const AGENTIC_CONNECT_SOURCES = [
+  "'self'",
+  'https://api.openai.com',
+  'https://generativelanguage.googleapis.com',
+] as const;
+
+function connectSources(mode: CspBuildMode): readonly string[] {
+  switch (mode) {
+    case 'hosted':
+      return HOSTED_CONNECT_SOURCES;
+    case 'agentic':
+      return AGENTIC_CONNECT_SOURCES;
+    case 'standalone':
+      return STANDALONE_CONNECT_SOURCES;
+  }
+}
 
 const META_INVALID_DIRECTIVES: ReadonlySet<string> = new Set(['frame-ancestors']);
 
@@ -39,10 +61,7 @@ export function cspDirectives(mode: CspBuildMode): readonly CspDirective[] {
   const hosted = mode === 'hosted';
   const directives: CspDirective[] = [
     { name: 'default-src', values: ["'self'"] },
-    {
-      name: 'connect-src',
-      values: hosted ? HOSTED_CONNECT_SOURCES : STANDALONE_CONNECT_SOURCES,
-    },
+    { name: 'connect-src', values: connectSources(mode) },
   ];
 
   for (const directive of sharedDirectives()) {

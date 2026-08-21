@@ -100,19 +100,47 @@ const MAX_LOCAL_PLANNER_INSPECT_ATTEMPTS = 3;
  * Run source selection (workspace helper, pure)
  * ------------------------------------------------------------------ */
 
-export type AgentRunSourceV1 = 'gemini' | typeof AGENT_LOCAL_PLANNER_SOURCE;
+/**
+ * ADR 0046 browser transports, reachable only in the agentic artifact and only
+ * with a key the operator stored. Named distinctly from `'gemini'` — that
+ * member is the loopback dev companion / hosted route, which holds no key of
+ * the operator's and spends nothing of theirs.
+ */
+export const AGENT_BROWSER_PROVIDER_SOURCES_V1 = ['openai-browser', 'gemini-browser'] as const;
+export type AgentBrowserProviderSourceV1 = typeof AGENT_BROWSER_PROVIDER_SOURCES_V1[number];
+
+export type AgentRunSourceV1 =
+  | 'gemini'
+  | typeof AGENT_LOCAL_PLANNER_SOURCE
+  | AgentBrowserProviderSourceV1;
 export type AgentRunSourceChoiceV1 = 'auto' | AgentRunSourceV1;
+
+/**
+ * True for the two ADR 0046 sources that spend the operator's own provider key.
+ * Accepts a choice as well as a resolved source, because the picker has to ask
+ * this question of `'auto'` too — and the answer there is always false, which
+ * is the whole point: `auto` can never select one.
+ */
+export function isAgentBrowserProviderSourceV1(
+  source: AgentRunSourceChoiceV1,
+): source is AgentBrowserProviderSourceV1 {
+  return AGENT_BROWSER_PROVIDER_SOURCES_V1.includes(source as AgentBrowserProviderSourceV1);
+}
 
 /**
  * Default to the local planner when the companion/provider surface is
  * unavailable, and to the existing Gemini behaviour otherwise. An explicit
  * choice always wins; only `auto` consults companion readiness.
+ *
+ * `auto` can never resolve to a browser provider (ADR 0046): that path sends
+ * the goal off-device and spends the operator's own quota, so it is reachable
+ * only by naming it. The auto arm below is deliberately unchanged.
  */
 export function resolveAgentRunSourceV1(
   choice: AgentRunSourceChoiceV1,
   companionReady: boolean,
 ): AgentRunSourceV1 {
-  if (choice === 'gemini' || choice === AGENT_LOCAL_PLANNER_SOURCE) return choice;
+  if (choice !== 'auto') return choice;
   return companionReady ? 'gemini' : AGENT_LOCAL_PLANNER_SOURCE;
 }
 

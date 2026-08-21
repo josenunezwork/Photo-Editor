@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { eraseLocalWorkspaceData } from '@/lib/hosted/localPrivacy';
 import { clearRecentAssets } from '@/lib/library/libraryDb';
+import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 
 // The recents side table lives inside `gimpshop-library`, which the erase must
 // keep. Mocking the one exported clear lets these tests pin both halves of that
@@ -10,11 +11,20 @@ vi.mock('@/lib/library/libraryDb', () => ({
   clearRecentAssets: vi.fn(async () => true),
 }));
 
+// The ADR 0046 BYO-key side table lives in that same kept database, and is
+// mocked for the same reason.
+vi.mock('@/lib/library/providerKeyStore', () => ({
+  clearProviderKeys: vi.fn(async () => true),
+}));
+
 const clearRecentAssetsMock = vi.mocked(clearRecentAssets);
+const clearProviderKeysMock = vi.mocked(clearProviderKeys);
 
 beforeEach(() => {
   clearRecentAssetsMock.mockReset();
   clearRecentAssetsMock.mockResolvedValue(true);
+  clearProviderKeysMock.mockReset();
+  clearProviderKeysMock.mockResolvedValue(true);
 });
 
 function memoryStorage(entries: Record<string, string>): Storage {
@@ -121,6 +131,36 @@ describe('hosted local privacy cleanup', () => {
 
   it('reports incomplete cleanup when the recents side table cannot be emptied', async () => {
     clearRecentAssetsMock.mockResolvedValue(false);
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    vi.stubGlobal('indexedDB', {
+      deleteDatabase() {
+        const request = {} as IDBOpenDBRequest;
+        queueMicrotask(() => request.onsuccess?.call(request, new Event('success')));
+        return request;
+      },
+    });
+
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false });
+  });
+
+  it('empties the BYO-key side table so a stored provider key does not survive', async () => {
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    vi.stubGlobal('indexedDB', {
+      deleteDatabase() {
+        const request = {} as IDBOpenDBRequest;
+        queueMicrotask(() => request.onsuccess?.call(request, new Event('success')));
+        return request;
+      },
+    });
+
+    await eraseLocalWorkspaceData();
+    expect(clearProviderKeysMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports incomplete cleanup when the BYO-key side table cannot be emptied', async () => {
+    // ADR 0046 names account erase as one of the two kill paths, so a key that
+    // may still be on disk must never be reported as a complete erase.
+    clearProviderKeysMock.mockResolvedValue(false);
     vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
     vi.stubGlobal('indexedDB', {
       deleteDatabase() {

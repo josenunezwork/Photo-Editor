@@ -1,4 +1,5 @@
 import { clearRecentAssets } from '@/lib/library/libraryDb';
+import { clearProviderKeys } from '@/lib/library/providerKeyStore';
 
 // Exact GIMPshop-owned names only. Do not enumerate origin databases here:
 // account cleanup must not gain authority over other apps sharing an origin.
@@ -10,9 +11,11 @@ import { clearRecentAssets } from '@/lib/library/libraryDb';
 //
 // `gimpshop-library` and `gimpshop-library-tiles` are deliberately NOT here:
 // they hold the user's durable saved projects, and an account-level erase is
-// not a project-deletion command. The recents *side table* inside the library
-// database is a session byproduct, though — thumbnails plus re-grantable
-// `FileSystemFileHandle`s — so it is emptied in place below.
+// not a project-deletion command. Two *side tables* inside the library database
+// are not durable projects, though, so both are emptied in place below: the
+// recents table (thumbnails plus re-grantable `FileSystemFileHandle`s) and the
+// ADR 0046 BYO-key table (the user's own provider credentials, for which an
+// account erase is one of the two documented kill paths).
 const PRIVATE_DATABASES = [
   'gimpshop-recovery',
   'gimpshop-tile-checkpoints',
@@ -77,9 +80,15 @@ export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResu
   } catch {
     storageCleared = false;
   }
-  const [deletedDatabases, recentAssetsCleared] = await Promise.all([
+  const [deletedDatabases, recentAssetsCleared, providerKeysCleared] = await Promise.all([
     Promise.all(PRIVATE_DATABASES.map(deleteDatabase)),
     clearRecentAssets(),
+    clearProviderKeys(),
   ]);
-  return { complete: storageCleared && recentAssetsCleared && deletedDatabases.every(Boolean) };
+  return {
+    complete: storageCleared
+      && recentAssetsCleared
+      && providerKeysCleared
+      && deletedDatabases.every(Boolean),
+  };
 }

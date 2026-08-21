@@ -281,6 +281,8 @@ import {
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
   RECEIPT_FEEDBACK_COPY,
+  agentRunProviderRecipientLabelV1,
+  agentRunProviderShortLabelV1,
   candidateOpacityAppliedMessage,
   fixedFailureCode,
   localMutationDetail,
@@ -362,12 +364,34 @@ import { AgentRunBudgetHud } from './runWorkspace/AgentRunBudgetHud';
 import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
+  AGENT_BROWSER_PROVIDER_SOURCES_V1,
   AGENT_LOCAL_PLANNER_VERSION,
+  isAgentBrowserProviderSourceV1,
   planLocalTurn,
   resolveAgentRunSourceV1,
+  type AgentBrowserProviderSourceV1,
   type AgentRunSourceChoiceV1,
   type AgentRunSourceV1,
 } from '@/lib/automation/agent/agentLocalPlanner';
+// ADR 0046 — the BYO-key browser provider route. Every import below folds away
+// with the __AGENTIC_PROVIDERS__ branch in a non-agentic build.
+import {
+  AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1,
+  agentBrowserProviderTurnAvailable,
+  browserProviderKeyStoredV1,
+  resolveAgentBrowserProviderTransportV1,
+  type AgentBrowserProviderTransportV1,
+} from './runWorkspace/browserProviderTransport';
+import { AgentBrowserProviderControl } from './runWorkspace/AgentBrowserProviderControl';
+import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
+import {
+  AGENT_BROWSER_PROVIDER_GRANT_V1,
+  digestAgentBrowserProviderGrantDescriptorV1,
+  mintAgentBrowserProviderGrantV1,
+  mintAgentBrowserProviderReviewTokenV1,
+  revokeAgentBrowserProviderGrantV1,
+  type AgentBrowserProviderGrantDescriptorV1,
+} from '@/lib/automation/agent/agentBrowserProviderConsent';
 import { AgentRunSourceSelector } from './runWorkspace/AgentRunSourceSelector';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
@@ -664,6 +688,29 @@ export function AgentRunWorkspace({
   );
   const runHostedTransportRef = useRef<HostedAgentRunTransportV1 | null>(null);
   /**
+   * ADR 0046 BYO-key state. Three separate facts, deliberately not collapsed
+   * into one: which providers the operator has stored a key for (makes a source
+   * selectable), whether they have acknowledged spending it on THIS run (the
+   * arming gesture), and the run-locked binding the dispatch arm uses. A stored
+   * key is not consent, and an acknowledgement for one run is not consent for
+   * the next.
+   */
+  const [storedBrowserProviders, setStoredBrowserProviders] = useState<
+    readonly AgentBrowserProviderSourceV1[]
+  >([]);
+  const [browserProviderArmed, setBrowserProviderArmed] = useState(false);
+  // Mirrored into refs for the same reason `effectiveRunSourceRef` is: `run` is
+  // a long-lived callback, and a stale capture here would decide whether the
+  // operator's key gets spent. Both are read, never written, through the ref.
+  const browserProviderArmedRef = useRef(false);
+  browserProviderArmedRef.current = browserProviderArmed;
+  const storedBrowserProvidersRef = useRef(storedBrowserProviders);
+  storedBrowserProvidersRef.current = storedBrowserProviders;
+  const runBrowserTransportRef = useRef<AgentBrowserProviderTransportV1 | null>(
+    null,
+  );
+  const runBrowserGrantRef = useRef<object | null>(null);
+  /**
    * The app-wide hosted-access context (a disabled value in offline/static
    * builds; `null` in bare test mounts, which reads as "gate off").
    */
@@ -716,11 +763,22 @@ export function AgentRunWorkspace({
   // planner is the only source — byte-identical to the pre-wiring build.
   const providerSourceOffered =
     localAiCompanionEnabled || providerTransportKind === 'hosted';
-  const effectiveRunSource: AgentRunSourceV1 = providerSourceOffered
-    ? resolveAgentRunSourceV1(runSourceChoice, companionState === 'ready')
-    : 'local-planner';
-  const effectivePreviewBindingKey =
-    effectiveRunSource === 'local-planner'
+  // ADR 0046. A BYO-key source is offered on its own evidence — a key stored in
+  // this artifact — and is deliberately independent of companion or hosted
+  // availability: it has neither. It is honoured only as an explicit choice,
+  // which is why it is read from `runSourceChoice` rather than resolved.
+  const effectiveRunSource: AgentRunSourceV1 =
+    isAgentBrowserProviderSourceV1(runSourceChoice) &&
+    storedBrowserProviders.includes(runSourceChoice)
+      ? runSourceChoice
+      : providerSourceOffered
+        ? resolveAgentRunSourceV1(runSourceChoice, companionState === 'ready')
+        : 'local-planner';
+  const effectivePreviewBindingKey = isAgentBrowserProviderSourceV1(
+    effectiveRunSource,
+  )
+    ? `browser:${effectiveRunSource}`
+    : effectiveRunSource === 'local-planner'
       ? 'local-planner'
       : `gemini:${providerTransportKind ?? 'unavailable'}`;
   const runSourceInvalidationRef = useRef(effectivePreviewBindingKey);
@@ -1519,11 +1577,37 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority();
     setLocalPlannerIntent(null);
     setLocalPlannerNotice(null);
+    // ADR 0046: the arming acknowledgement described one specific route. A
+    // changed source means it no longer describes what would be sent, so it is
+    // withdrawn rather than carried over — the same reasoning that tears down
+    // the preview consent above.
+    setBrowserProviderArmed(false);
     if (hadPreparedPreview) {
       setStage('idle');
       setStatusCode('source-changed-recapture-required');
     }
   }, [effectivePreviewBindingKey, invalidatePreviewAuthority, setStage]);
+
+  /**
+   * ADR 0046 — which BYO-key sources are selectable at all. This asks the store
+   * only which providers have a key, never what the key is, and it resolves to
+   * an empty list in every non-agentic artifact, so the picker below shows
+   * nothing new there. Re-read when the workspace opens rather than watched:
+   * the key changes by an explicit operator gesture, which re-runs this itself.
+   */
+  const refreshStoredBrowserProviders = useCallback(async () => {
+    const offered: AgentBrowserProviderSourceV1[] = [];
+    for (const source of AGENT_BROWSER_PROVIDER_SOURCES_V1) {
+      if (await browserProviderKeyStoredV1(AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source])) {
+        offered.push(source);
+      }
+    }
+    if (mountedRef.current) setStoredBrowserProviders(Object.freeze(offered));
+  }, []);
+
+  useEffect(() => {
+    void refreshStoredBrowserProviders();
+  }, [refreshStoredBrowserProviders]);
 
   /**
    * Detaches every provider/checkpoint authority at a hard run boundary — a
@@ -1565,6 +1649,13 @@ export function AgentRunWorkspace({
       // the pending offer, and the last shortfall. Refunds are run-scoped,
       // so they must never survive into a different run.
       resetRepairState();
+      // ADR 0046: run identity cleared — the key authorization dies with it.
+      // Revoking rather than merely dropping the reference means a binding some
+      // in-flight closure still holds cannot spend one more turn.
+      revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);
+      runBrowserGrantRef.current = null;
+      runBrowserTransportRef.current = null;
+      setBrowserProviderArmed(false);
       if (options.resetInteractionFlags) {
         rendererRecoveryRequiredRef.current = false;
         pauseRequestedRef.current = false;
@@ -2758,11 +2849,23 @@ export function AgentRunWorkspace({
           ? runProviderTransportKindRef.current
           : providerTransportKindRef.current
         : null;
+    // ADR 0046. A BYO-key source is ready on its own three conditions and does
+    // not consult companion readiness at all — it has no companion. A run
+    // already holding a binding stays ready; a fresh one needs the operator's
+    // arming acknowledgement for this run.
+    const browserProviderForRun = isAgentBrowserProviderSourceV1(sourceForRun)
+      ? AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[sourceForRun]
+      : null;
     const sourceForRunReady =
       sourceForRun === 'local-planner' ||
-      (companionState === 'ready' &&
-        providerVariantForRun !== null &&
-        providerTransportKindRef.current === providerVariantForRun);
+      (isAgentBrowserProviderSourceV1(sourceForRun)
+        ? runIdRef.current !== null
+          ? runBrowserTransportRef.current !== null
+          : browserProviderArmedRef.current &&
+            storedBrowserProvidersRef.current.includes(sourceForRun)
+        : companionState === 'ready' &&
+          providerVariantForRun !== null &&
+          providerTransportKindRef.current === providerVariantForRun);
     if (
       !api ||
       !sourceForRunReady ||
@@ -2787,6 +2890,11 @@ export function AgentRunWorkspace({
         runProviderTransportKindRef.current === 'hosted'
           ? hostedTransportRef.current
           : null;
+      // ADR 0046: any previous run's key authorization dies with its run. The
+      // new grant is minted further down, once this run's identity is final.
+      revokeAgentBrowserProviderGrantV1(runBrowserGrantRef.current);
+      runBrowserGrantRef.current = null;
+      runBrowserTransportRef.current = null;
     }
     setLocalPlannerNotice(null);
     if (continuingRun && runDocumentRef.current !== reviewedPreview.document) {
@@ -2946,6 +3054,65 @@ export function AgentRunWorkspace({
         runKey: runIdRef.current,
         persisted: false,
       };
+      // ADR 0046. Mint this run's one-use key authorization and lock its
+      // binding, here rather than earlier because the grant is bound to this
+      // run's identity and document — and the run id above is the first point
+      // at which both are final. A later availability probe may change what a
+      // NEW run can choose; it must never rewrite this run's transport truth
+      // or silently re-authorize spending the operator's key.
+      if (browserProviderForRun !== null) {
+        const runIdForGrant = runIdRef.current;
+        const documentIdForGrant = reviewedPreview.document.id;
+        const unsigned: AgentBrowserProviderGrantDescriptorV1 | null =
+          runIdForGrant === null
+            ? null
+            : {
+                version: AGENT_BROWSER_PROVIDER_GRANT_V1,
+                grantDigest: '',
+                runId: runIdForGrant,
+                documentId: documentIdForGrant,
+                provider: browserProviderForRun,
+                maxTurns: activeRunBudgetRef.current.maxTurns,
+              };
+        const descriptor: AgentBrowserProviderGrantDescriptorV1 | null =
+          unsigned === null
+            ? null
+            : {
+                ...unsigned,
+                grantDigest:
+                  await digestAgentBrowserProviderGrantDescriptorV1(unsigned),
+              };
+        const reviewToken =
+          descriptor === null
+            ? null
+            : await mintAgentBrowserProviderReviewTokenV1({ descriptor });
+        const grant =
+          reviewToken === null || descriptor === null
+            ? null
+            : mintAgentBrowserProviderGrantV1({
+                trustedHumanReviewToken: reviewToken,
+                descriptor,
+              });
+        const transport =
+          grant === null || descriptor === null
+            ? null
+            : await resolveAgentBrowserProviderTransportV1({
+                documentId: descriptor.documentId,
+                grant,
+                provider: browserProviderForRun,
+                runId: descriptor.runId,
+              });
+        if (transport === null) {
+          // Fail closed and visibly. An arming gesture that cannot produce a
+          // binding must stop the run, never fall through to another route.
+          revokeAgentBrowserProviderGrantV1(grant);
+          runIdRef.current = null;
+          setStatusCode('companion-unavailable');
+          return;
+        }
+        runBrowserGrantRef.current = grant;
+        runBrowserTransportRef.current = transport;
+      }
     }
     telemetryRef.current ??= createAgentRunTelemetry({ now });
     if (
@@ -3498,6 +3665,32 @@ export function AgentRunWorkspace({
             setRunUnservedClauses(planUnservedClausesRef.current);
           }
           response = planned.envelope;
+        } else if (runBrowserTransportRef.current !== null) {
+          // ADR 0046 — the BYO-key browser transport answers the provider turn
+          // when the operator armed this run for one. The seam re-reads the
+          // stored key and spends one unit of the run's grant per turn, then
+          // the turn module runs the same translator/normalizer pair the Node
+          // transports use and throws the same closed companion codes. Every
+          // downstream budget, review, consent, witness, and receipt surface is
+          // therefore byte-unchanged from a companion turn; a forgotten key or
+          // a revoked grant fails closed as `companion-unavailable`, the
+          // identical degradation to an absent companion.
+          const browser = runBrowserTransportRef.current;
+          lastProviderDispatchStartedAtRef.current = Date.now();
+          // Telemetry observes only that a provider request is in flight and
+          // how long it took; it never sees request or response content.
+          telemetryRef.current?.providerRequestStarted();
+          try {
+            response = await browser.requestTurn(parsedOutgoingRequest, {
+              planArmed: planModeArmedRef.current === true,
+              signal: controller.signal,
+            });
+            telemetryRef.current?.providerRequestSettled();
+          } catch (error) {
+            // A failed or aborted dispatch records no latency sample.
+            telemetryRef.current?.providerRequestAbandoned();
+            throw error;
+          }
         } else if (runProviderTransportKindRef.current === 'hosted') {
           // ADR 0029 follow-up — the hosted Edge Function transport answers
           // the provider turn when no dev companion is ready. One blocking
@@ -5333,6 +5526,28 @@ export function AgentRunWorkspace({
     runIdRef.current !== null || controllerRef.current
       ? runSourceRef.current
       : effectiveRunSource;
+  /**
+   * ADR 0046 — the company this run's bytes actually reach, for every sentence
+   * that has to name one. Derived from the active source rather than written
+   * inline, because with two possible recipients an inline name is a consent
+   * surface that can be wrong.
+   */
+  const providerRecipientLabel =
+    agentRunProviderRecipientLabelV1(activeRunSource);
+  /** The same recipient in compact form, for buttons and status chrome. */
+  const providerShortLabel = agentRunProviderShortLabelV1(activeRunSource);
+  /**
+   * ADR 0046 — the run is armed for this source but the operator has not yet
+   * approved spending the key on it. `run()` refuses in this state, so the
+   * primary action must be visibly disabled with a stated reason: an enabled
+   * button whose click does nothing reads as broken, and a consent gate the
+   * person cannot see is not a consent gate.
+   */
+  const browserProviderNeedsArming =
+    isAgentBrowserProviderSourceV1(activeRunSource) &&
+    runIdRef.current === null &&
+    !controllerRef.current &&
+    !browserProviderArmed;
   const activeProviderVariant: 'companion' | 'hosted' | null =
     activeRunSource === 'local-planner'
       ? null
@@ -5340,12 +5555,28 @@ export function AgentRunWorkspace({
         ? runProviderTransportKindRef.current
         : providerTransportKind ??
           (localAiCompanionEnabled ? 'companion' : null);
+  /**
+   * ADR 0046 — a BYO-key source has no companion and no hosted gate, so it must
+   * not be measured against one. Its readiness is a key stored in this artifact
+   * for a fresh run, and the binding this run already locked for a live one.
+   *
+   * This deliberately mirrors `sourceForRunReady` inside `run()` minus the
+   * arming gesture: arming authorizes *spending* the key and is checked at
+   * dispatch, while preparing an exact preview sends nothing and must not be
+   * gated on consent the operator has not been asked for yet.
+   */
+  const browserProviderSourceReady =
+    isAgentBrowserProviderSourceV1(activeRunSource) &&
+    (runIdRef.current !== null || controllerRef.current
+      ? runBrowserTransportRef.current !== null
+      : storedBrowserProviders.includes(activeRunSource));
   // IMP15 lane E — the local planner needs no companion. Provider readiness
   // is bound to the exact route selected for a fresh run or locked by the
   // current one; another newly available transport cannot revive stale
   // consent or make a historical route appear runnable.
   const runSourceReady =
     activeRunSource === 'local-planner' ||
+    browserProviderSourceReady ||
     (companionReady &&
       activeProviderVariant !== null &&
       providerTransportKind === activeProviderVariant);
@@ -5532,6 +5763,7 @@ export function AgentRunWorkspace({
   const canRun =
     !rendererRecoveryRequired &&
     runSourceReady &&
+    !browserProviderNeedsArming &&
     executionAvailable &&
     !procedureRecoveryBlocksAcquisition &&
     previewAuthorityMatches(renderedPreview, previewPendingRef.current) &&
@@ -5651,6 +5883,8 @@ export function AgentRunWorkspace({
     ? 'Keep or undo each deferred edit in the milestone review before starting a new run.'
     : !rendererRecoveryRequired && !runSourceReady
       ? 'Connect Gemini before preparing a preview, or switch the run source to the local planner.'
+      : browserProviderNeedsArming && renderedPreview
+        ? `Approve sending this run to ${providerRecipientLabel} with your stored key — tick the box under Provider keys.`
       : !executionAvailable
         ? 'Local automation is not ready yet.'
         : !hasGoal
@@ -5683,7 +5917,7 @@ export function AgentRunWorkspace({
           : stage === 'requesting'
             ? activeRunSource === 'local-planner'
               ? 'Planning Locally…'
-              : 'Waiting for Gemini…'
+              : `Waiting for ${providerShortLabel}…`
             : stage === 'executing'
               ? 'Applying Local Action…'
               : stage === 'paused'
@@ -5692,7 +5926,7 @@ export function AgentRunWorkspace({
                   ? 'Review & Continue'
                   : activeRunSource === 'local-planner'
                     ? 'Ask Local Planner For A Proposal'
-                    : 'Ask Gemini For A Proposal';
+                    : `Ask ${providerShortLabel} For A Proposal`;
   // Stable so the trust dial's callback effects never churn on unrelated
   // workspace re-renders (its allowlist grants would otherwise re-register).
   const selectWorkspaceTab = useCallback(
@@ -7908,6 +8142,9 @@ export function AgentRunWorkspace({
                   preview and consent exactly as changing the goal does.
                 */}
                 <AgentRunSourceSelector
+                  // ADR 0046: only sources this artifact compiled in AND the
+                  // operator stored a key for. Empty in every default build.
+                  browserProviderSources={storedBrowserProviders}
                   choice={runSourceChoice}
                   companionReady={companionReady}
                   disabled={goalLocked || Boolean(controllerRef.current)}
@@ -7921,6 +8158,48 @@ export function AgentRunWorkspace({
                   }
                   showCompanion={providerSourceOffered}
                 />
+                {agentBrowserProviderTurnAvailable() ? (
+                  <AgentBrowserProviderControl
+                    armed={browserProviderArmed}
+                    disabled={goalLocked || Boolean(controllerRef.current)}
+                    effectiveSource={
+                      isAgentBrowserProviderSourceV1(draftRunSource)
+                        ? draftRunSource
+                        : null
+                    }
+                    maxTurns={activeRunBudget.maxTurns}
+                    onArmedChange={setBrowserProviderArmed}
+                    onForgetKey={(source) => {
+                      void (async () => {
+                        await forgetProviderKey(
+                          AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
+                        );
+                        // Forgetting a key must also withdraw any arming that
+                        // was predicated on it, not just remove the source.
+                        setBrowserProviderArmed(false);
+                        await refreshStoredBrowserProviders();
+                      })();
+                    }}
+                    onSaveKey={(source, value) => {
+                      void (async () => {
+                        try {
+                          await setProviderKey(
+                            AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
+                            value,
+                          );
+                        } catch {
+                          // The store refuses a malformed key and never echoes
+                          // it back; surfacing the rejection is enough, and the
+                          // value must not reach a log or a status string.
+                          setStatusCode('provider-key-rejected');
+                          return;
+                        }
+                        await refreshStoredBrowserProviders();
+                      })();
+                    }}
+                    storedSources={storedBrowserProviders}
+                  />
+                ) : null}
               </>
             ) : null}
             {/*
@@ -8081,9 +8360,22 @@ export function AgentRunWorkspace({
                           </p>
                         ) : (
                           <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
-                            Interactive S sends Google Gemini this exact preview,
-                            your displayed goal, provider-safe observations, and
-                            bounded progress receipts for this reviewed segment.
+                            {/* ADR 0046: the recipient is derived from the
+                                source this preview is bound to, never written
+                                inline. A consent sentence that can name the
+                                wrong company is worse than one that is vague. */}
+                            Interactive S sends{' '}
+                            {agentRunProviderRecipientLabelV1(
+                              renderedPreview.runSource,
+                            )}{' '}
+                            this exact preview, your displayed goal,
+                            provider-safe observations, and bounded progress
+                            receipts for this reviewed segment.
+                            {isAgentBrowserProviderSourceV1(
+                              renderedPreview.runSource,
+                            )
+                              ? ' The request goes directly from this browser, billed to your stored API key.'
+                              : ''}{' '}
                             Do not send sensitive imagery.
                           </p>
                         )}
@@ -8152,8 +8444,11 @@ export function AgentRunWorkspace({
                             <>
                               I approve Interactive S sending this exact preview,
                               the displayed goal, provider-safe observations, and
-                              bounded run progress to Google Gemini for this
-                              segment of up to{' '}
+                              bounded run progress to{' '}
+                              {agentRunProviderRecipientLabelV1(
+                                renderedPreview.runSource,
+                              )}{' '}
+                              for this segment of up to{' '}
                               {activeRunBudget.maxTurns} turns and{' '}
                               {activeRunBudget.maxMutations} edits.
                               Review is required after every edit.
@@ -8192,9 +8487,9 @@ export function AgentRunWorkspace({
                       <p className="mt-1 text-[10px] leading-4 text-muted">
                         {previewTransferState === 'local-only'
                           ? renderedResultConversation || mutations > 0
-                            ? 'Local-only final review. These preview bytes were not sent to Google. Review the result and use Undo if you do not want to keep this local edit.'
-                            : 'This exact preview stayed on this device. The on-device planner used it locally; nothing was sent to Google.'
-                          : 'Companion dispatch began for this bounded turn. These preview bytes were sent or may have been sent to Google.'}
+                            ? 'Local-only final review. These preview bytes were not sent to any provider. Review the result and use Undo if you do not want to keep this local edit.'
+                            : 'This exact preview stayed on this device. The on-device planner used it locally; nothing was sent to any provider.'
+                          : `Provider dispatch began for this bounded turn. These preview bytes were sent or may have been sent to ${providerRecipientLabel}.`}
                       </p>
                     )}
                   </>
@@ -8262,11 +8557,11 @@ export function AgentRunWorkspace({
                         {pendingPlanReview
                           ? activeRunSource === 'local-planner'
                             ? 'The reviewed plan is waiting in the Decision region below. Approve or decline it there before this local planner turn can continue.'
-                            : 'The reviewed plan is waiting in the Decision region below. Approve or decline it there before this Gemini turn can continue.'
+                            : `The reviewed plan is waiting in the Decision region below. Approve or decline it there before this ${providerShortLabel} turn can continue.`
                           : pendingProposalReview
                           ? activeRunSource === 'local-planner'
                             ? 'The exact proposal is waiting in the Decision region below. Approve or revise it there before this local planner turn can continue.'
-                            : 'The exact proposal is waiting in the Decision region below. Approve or revise it there before this Gemini turn can continue.'
+                            : `The exact proposal is waiting in the Decision region below. Approve or revise it there before this ${providerShortLabel} turn can continue.`
                           : activeRunSource === 'local-planner'
                             ? 'After the local review above, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result.'
                             : 'After preview-transfer consent, Agent Run presents each proposed mutation for explicit local approval. An approved reversible edit then pauses at Applied — Review Result.'}

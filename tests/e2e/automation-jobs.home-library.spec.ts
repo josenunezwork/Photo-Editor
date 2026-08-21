@@ -78,7 +78,11 @@ async function readLocalLibraryCounters(
   return page.evaluate(
     () =>
       new Promise<LocalLibraryCounters>((resolve, reject) => {
-        const request = indexedDB.open('gimpshop-library', 2);
+        // Version-less on purpose: this helper only reads what the app already
+        // created, so pinning a number here means every schema bump breaks a
+        // test that has nothing to do with the new store (ADR 0046 added a
+        // third one and did exactly that).
+        const request = indexedDB.open('gimpshop-library');
         request.onerror = () =>
           reject(
             request.error ?? new Error('Could not open the local library.'),
@@ -824,7 +828,11 @@ async function bumpPersistedProjectUpdatedAt(
   return page.evaluate(
     (id) =>
       new Promise<number>((resolve, reject) => {
-        const request = indexedDB.open('gimpshop-library', 2);
+        // Version-less on purpose: this helper only reads what the app already
+        // created, so pinning a number here means every schema bump breaks a
+        // test that has nothing to do with the new store (ADR 0046 added a
+        // third one and did exactly that).
+        const request = indexedDB.open('gimpshop-library');
         request.onerror = () =>
           reject(
             request.error ?? new Error('Could not open the local library.'),

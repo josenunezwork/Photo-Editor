@@ -1269,7 +1269,7 @@ describe('Agent Run operational authority', () => {
       expect(await screen.findByText(expectedCopy)).toBeTruthy();
       expect(
         screen.getByText(
-          /Local-only final review. These preview bytes were not sent to Google./i,
+          /Local-only final review. These preview bytes were not sent to any provider./i,
         ),
       ).toBeTruthy();
       expect(

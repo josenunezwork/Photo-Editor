@@ -101,6 +101,7 @@ src/
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
       project/        # project planning, treatment handoff, and durable jobs/
       provider/       # browser-safe protocol types and Node/loopback provider transports
+                      #   (+ the ADR 0046 agentic-only browser responder, BYO key)
       recipe/         # closed recipes, command catalog, runtime, execution gate
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
@@ -141,8 +142,14 @@ top-level architecture when directories move.
   Scraping panel DOM and fixed-delay sleeps are rejected at kit-generation time;
   wait on a real signal (resolved value, event, or polled predicate) instead.
 - Provider credentials and network transports remain Node or same-device
-  loopback concerns. Browser/static code may prepare reviewed payloads but must
-  not contain provider credentials or a direct provider transport.
+  loopback concerns in the `standalone` and `hosted` artifacts. Browser/static
+  code may prepare reviewed payloads but must not contain provider credentials
+  or a direct provider transport. **Exception, ADR 0046, `agentic` artifact
+  only:** a *user-supplied* key held in the client-only `gimpshop-library` scope
+  may drive the two reviewed browser transports. A *shipped* credential — one
+  compiled into the bundle — stays forbidden in every mode, enforced by a
+  build-time key-shape rule that fails `standalone`, `hosted`, and `agentic`
+  alike.
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
@@ -359,6 +366,10 @@ future agent at once.
     File System Access `FileSystemFileHandle`s **never leave the device under any
     circumstances** — they stay in the client-only `gimpshop-library` /
     `gimpshop-library-tiles` IndexedDB databases and are never sent to the control plane.
+    A **user-supplied provider key** (ADR 0046, `agentic` artifact only) joins that list
+    with one purposeful exception: it stays in the `gimpshop-library` scope, never enters a
+    project file, recipe, receipt, export, or Cloud backup, and travels only to the provider
+    the user pointed it at.
   - **(b) Opt-in exception (Cloud backup).** A signed-in **hosted** user may enable Cloud
     backup **per project**. Doing so uploads that project's **metadata** (name, notes,
     color tag, and per-document metadata including the ≤48 KB thumbnails and cull

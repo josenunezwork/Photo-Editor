@@ -1,9 +1,12 @@
 /**
- * `gimpshop-library` — the client-side Home & Library database (IMP6). Two
+ * `gimpshop-library` — the client-side Home & Library database (IMP6). Three
  * in-line-keyed object stores back the durable local-first library:
  *
  *   - `projects`      persistent, unbounded {@link LibraryProject} collections.
  *   - `recentAssets`  the heavy/non-JSON side-table for the localStorage MRU.
+ *   - `providerKeys`  the ADR 0046 BYO-key side-table. Record shape, validation,
+ *                     and access live in `providerKeyStore.ts`; this module owns
+ *                     only the store's existence and its connection plumbing.
  *
  * This is the third hand-rolled IndexedDB database in the app. It deliberately
  * copies `sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling
@@ -49,9 +52,12 @@ import {
 const DB_NAME = 'gimpshop-library';
 // Version 2 (IMP7) adds only optional fields to existing records — no new stores
 // and no record rewrite — so the object stores are byte-identical to v1.
-const DB_VERSION = 2;
+// Version 3 (FA1, ADR 0046) adds the empty `providerKeys` store and rewrites no
+// record, so a v1/v2 `projects` or `recentAssets` row is already a valid v3 one.
+const DB_VERSION = 3;
 const PROJECTS_STORE = 'projects';
 const RECENT_ASSETS_STORE = 'recentAssets';
+const PROVIDER_KEYS_STORE = 'providerKeys';
 const KEY_PATH = 'id';
 
 const LIBRARY_DB_OPEN_TIMEOUT_MS = 8000;
@@ -122,18 +128,23 @@ function openDb(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
 
-      // This is the repo's first versioned upgrade (v1 → v2). The upgrade is
-      // deliberately trivial: v2 only added *optional* fields to existing
-      // records, so there is nothing to migrate — a v1 record is already a valid
-      // v2 record. We therefore run the same idempotent, oldVersion-agnostic
+      // Every upgrade this database has ever needed is additive: v2 only added
+      // *optional* fields to existing records and v3 only adds an empty store,
+      // so there is nothing to migrate — a v1 record is already a valid v3
+      // record. We therefore run the same idempotent, oldVersion-agnostic
       // store-creation as the initial install (guarded by `contains`), which
-      // covers both a fresh v2 install and an in-place v1 → v2 open.
+      // covers a fresh v3 install and an in-place open from either older
+      // version with one code path.
       if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
         db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
       }
 
       if (!db.objectStoreNames.contains(RECENT_ASSETS_STORE)) {
         db.createObjectStore(RECENT_ASSETS_STORE, { keyPath: KEY_PATH });
+      }
+
+      if (!db.objectStoreNames.contains(PROVIDER_KEYS_STORE)) {
+        db.createObjectStore(PROVIDER_KEYS_STORE, { keyPath: KEY_PATH });
       }
     };
 
@@ -1161,6 +1172,25 @@ export async function clearRecentAssets(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// --- Provider keys (ADR 0046 BYO-key side table) -----------------------------
+
+/**
+ * The BYO-key side table's only door onto this module's connection plumbing.
+ *
+ * Deliberately narrow rather than a general `runStore` export: `providerKeyStore.ts`
+ * owns the record shape, the validation, and the rule that a key value is never
+ * logged or thrown, while this module keeps sole ownership of the
+ * open-with-timeout / `onblocked` race handling. Handing out a store-name
+ * parameter would also hand out a second, unvalidated door onto `projects`.
+ */
+export function runProviderKeyStore<T>(
+  mode: IDBTransactionMode,
+  work: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  requireIdb('reach the provider-key store');
+  return runStore(PROVIDER_KEYS_STORE, mode, work);
 }
 
 // --- Type guards (load-time corrupt-record tolerance) ------------------------

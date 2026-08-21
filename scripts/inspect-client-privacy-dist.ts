@@ -3,6 +3,19 @@ import { relative, resolve } from 'node:path';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '../src/lib/security/cspPolicy';
 
 const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generativelanguage\.googleapis\.com)(?:\/[^\s"']*)?|\b(?:api\.openai\.com|generativelanguage\.googleapis\.com)\b/i;
+// ADR 0046. A *user-supplied* key is permitted in the agentic artifact; a key
+// compiled into the bundle is forbidden in EVERY mode, because anyone who can
+// read the artifact can steal it. As the endpoint guard above becomes
+// mode-scoped, this one deliberately does not: the gate that matters most gets
+// stronger in the same change that scopes the other.
+//
+// Both shapes are anchored so a minified bundle cannot trip them by accident:
+// the `sk-` arm would otherwise match inside ordinary words like "task-" or
+// "disk-", so it requires a non-identifier character before the prefix. The
+// vendor prefixes appear only here, never in shipped source — key validation is
+// deliberately shape-based (length, charset, no control characters) so the app
+// never has to embed a literal this rule would then flag.
+const KEY_SHAPED_LITERAL = /(?<![A-Za-z0-9_-])(?:sk-[A-Za-z0-9_-]{24,}|AIza[A-Za-z0-9_-]{35})(?![A-Za-z0-9_-])/;
 // The segmentation model and LiteRT runtime are shipped in this artifact. A
 // browser bundle must never fall back to a model CDN or LiteRT telemetry /
 // provider endpoint: those would export a local edit's inference boundary.
@@ -96,8 +109,15 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
         errors.push(`Shipped source map is malformed or noncanonical: ${relative(dist, artifact)}`);
       }
     }
-    if (PROVIDER_BROWSER_TRANSPORT.test(content)) {
+    // The agentic artifact reaches these two origins on purpose (ADR 0046) and
+    // its CSP names them; standalone and hosted must still contain no provider
+    // endpoint string at all, which is what proves the flag-gated modules were
+    // dead-code-eliminated rather than merely left unreachable.
+    if (mode !== 'agentic' && PROVIDER_BROWSER_TRANSPORT.test(content)) {
       errors.push(`Shipped artifact exposes an AI-provider browser transport: ${relative(dist, artifact)}`);
+    }
+    if (KEY_SHAPED_LITERAL.test(content)) {
+      errors.push(`Shipped artifact embeds a provider credential: ${relative(dist, artifact)}`);
     }
     if (REMOTE_MODEL_OR_CDN.test(content)) {
       errors.push(`Shipped artifact exposes a remote model or CDN fallback: ${relative(dist, artifact)}`);
@@ -140,7 +160,9 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
 }
 
 function requestedMode(): CspBuildMode {
-  return process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? 'hosted' : 'standalone';
+  if (process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true') return 'hosted';
+  if (process.env.VITE_AGENTIC_BUILD?.trim().toLowerCase() === 'true') return 'agentic';
+  return 'standalone';
 }
 
 if (process.argv[1]?.endsWith('inspect-client-privacy-dist.ts')) {
