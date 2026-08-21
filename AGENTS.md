@@ -242,8 +242,11 @@ One product voice across menus, dialogs, tooltips, toasts, and empty states:
   (a complete sentence shown on its own) **does** end with a period.
 - **Quotes** — use curly quotes (`“ ”`) for every quoted name **and** every echoed query, not straight
   ASCII quotes.
-- **Precondition phrasing** — "not enough state yet" disabled reasons standardize on
-  **"Open or create a document before …"**.
+- **Precondition phrasing** — use **"Open or create a document before …"** for toast and error
+  text, which are complete sentences explaining a refused action. Use **"Open or create a document
+  to <do X>"** for aria labels, tooltips, and empty-state bodies, which label a control or state by
+  explaining what the unavailable action would do. The order is always **"Open or create"**, never
+  "Create or open".
 - **Delete vs Remove** — **Delete** destroys data (a project, a stored snapshot's bytes); **Remove**
   detaches without destroying (drops a document reference, clears a flag). Keep the two words honest.
 - **Product name** — the product is **"GIMPshop Web"** (exact casing) wherever it is named.
