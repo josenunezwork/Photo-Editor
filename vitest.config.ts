@@ -62,6 +62,19 @@ export default defineConfig({
         'src/tools/**',
         'src/app/**',
       ],
+      // `hooks/interactionTypes.ts` is 279 lines of `import type` and `export
+      // interface` with ZERO executable code — every importer uses `import
+      // type`, so it is erased at compile time and no production path can load
+      // it. v8's untested-file backfill nonetheless reports it as 0/279 RAW
+      // SOURCE LINES, inflating the `src/ui/!(automation)/**` denominator with
+      // statements that cannot be covered by any test that could ever be
+      // written. Writing one that imports it to harvest the number would be
+      // exactly the coverage-theatre IMP58 finding 1 rules out.
+      //
+      // Excluding it corrects a measurement artifact, and the floors below are
+      // raised by the same amount it gives back, so this buys no free credit:
+      // the gate demands at least as many covered statements after as before.
+      exclude: ['src/ui/canvas/hooks/interactionTypes.ts'],
       reporter: ['text-summary', 'html'],
       // Keep the established core gate independent from the UI's deliberately
       // newly-instrumented surface. A global threshold would average the two,
@@ -94,10 +107,10 @@ export default defineConfig({
         // above `src/ui/!(automation)/**` for why the function axis cannot be
         // ratcheted the same way as the others.
         'src/ui/**': {
-          statements: 55,
+          statements: 56,
           branches: 79,
           functions: 60,
-          lines: 55,
+          lines: 56,
         },
         // The aggregate above was hiding a real gap, because more than half of
         // `src/ui` is one subsystem. Measured 2026-08-19 (IMP55):
@@ -159,11 +172,26 @@ export default defineConfig({
         // round covers what it mounts, raise it again — and if a round wants to
         // spend the budget, that is what the budget is for. What must never
         // happen is lowering it.
+        // IMP59 R2-R7: statements 51.59 -> 52.73, ratcheted to 52. That rise is
+        // larger than the 0.29 points the `interactionTypes.ts` exclusion above
+        // gave back, so the exclusion is fully paid for: this gate now demands
+        // more covered statements than it did before the file was excluded.
+        //
+        // FUNCTIONS DELIBERATELY STAY AT 53 while measuring 55.86 — see the
+        // long note above. R4 mounted the PropertiesPanel effect stack and the
+        // AutomationPanel command surface, and the function figure went DOWN
+        // (56.11 -> 55.86) even though both are well covered, because mounting
+        // grows the denominator. That is the axis behaving exactly as
+        // documented. 1124/2012 against a floor of 53 leaves ~58 net-uncovered
+        // functions of budget, which is what `LayerStylesSection` (~68 closures)
+        // and `LayerPositionSection` (~45) were explicitly deferred to spend.
+        // Ratcheting functions to 55 here would re-block them and undo the
+        // reason R0 was run at all.
         'src/ui/!(automation)/**': {
-          statements: 51,
+          statements: 52,
           branches: 80,
           functions: 53,
-          lines: 51,
+          lines: 52,
         },
         // IMP58 closed the TODO that stood here. These three globs were
         // instrumented but ungated because no coverage run had ever measured

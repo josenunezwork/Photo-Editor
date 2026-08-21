@@ -9627,7 +9627,7 @@ itself was corrected:**
 No claim that the editor's UI coverage is good; 49% is merely no longer 34%, and `ui/canvas`
 (26.1%) was out of scope for this milestone and remains the weakest module in the repository.
 
-## IMP59 — The remainder: ui/canvas, the copy violations, and the god files that are left 🔵
+## IMP59 — The remainder: ui/canvas, the copy violations, and the god files that are left ✅
 
 Spec: `.codex/imp59-the-remainder.md`. **Draft plan, not started. Four owner decisions gate R0.**
 
@@ -9726,3 +9726,84 @@ repo-wide straight-quote rule: ~120 candidates with false positives that are par
 `ui:contract:check`, `automation:check` clean · `test:coverage` **860 files / 11,023 passed / 1
 skipped** (baseline 10,944; **+79**), statements **75.43 → 75.93**, functions **82.00 → 83.25**.
 Every lane's tests proven to fail closed by mutation.
+
+### IMP59 R2–R7 — delivered 2026-08-21 ✅
+
+Six file-ownership lanes, implemented by Codex (gpt-5.6-sol) in six isolated worktrees, each audited
+by source mutation before merge. **IMP59 is now complete.**
+
+**R2 — the exhaustive-deps backlog: 133 → 33 warnings, and the interesting part is what it did NOT
+do.** 48 `eslint-disable` directives, each naming *what would break* rather than saying
+"intentional", plus 44 dependency additions. Every added dependency was verified to be a stable
+identity — 25 refs, 8 `useState` setters, 10 module-scope helpers, 1 Zustand action selector — so
+none can change an effect's teardown frequency. The overlay rAF effect was deliberately left as a
+documented disable: *"whole canvasSize/toolOptions objects would restart the load-order-sensitive
+overlay rAF"*. That is the judgement the lane existed to make, and getting it wrong would have put a
+per-frame teardown on the canvas hot path. **No further stale-closure bugs were found**, which the
+lane reported plainly.
+
+**R3 — `AgentRunWorkspace.tsx` 8,743 → 7,736** (−1,007), ten presentational region modules. Verified
+structurally: **135 hook calls in identical sequence**, zero `aria`/`role`/`data-testid` values lost,
+no hook, state, effect or `React.memo` in any new module, `src/ui/automation` 1,064 tests green
+before and after.
+
+**The scanner rewrite is the real deliverable, and one of the four was actively dangerous.**
+`providerRecipientCopy.test.ts` applied five offender regexes as `not.toMatch` over a single file —
+so the moment consent copy left `AgentRunWorkspace.tsx` it passed **vacuously**. It is now a
+recursive walk over every production `.tsx` under `src/`, and that was proven by injecting offender
+copy into an *extracted* module — the exact case that used to pass silently — and watching it go red.
+`regions.test.ts` became a file-membership matrix; `copy.checkpoint.policy.test.ts` unions the parent
+with the extracted modules; `agentRunRollback.test.ts`'s allowlist gained the new modules with
+written justifications.
+
+**R4 — the two panels, and a coverage gap the mutation audit caught.** `PropertiesPanel` effect stack
+and `AutomationPanel` agent commands, 438 test lines. The seven dark sub-components were dark for a
+mechanical reason: every Inspector disclosure ships closed (`panelDock.ts:55-65`), so their children
+never mount. One mutation survived the lane's own tests — replacing the panel's
+`.filter(effect => effect.enabled)` with a bare `.length` — because `effectMeta.test.ts` pins the
+*helper* while nothing pinned the panel passing it a correctly filtered count. A test for that wiring
+was added at integration and the mutation now goes red.
+
+**R5 — `editorStore.ts` 6,308 → 5,308.** The pure module-scope prelude split into four modules
+(`layerStateHelpers`, `effectStateHelpers`, `textStateHelpers`, `selectionMemoryBilling`); no slice
+imports `editorStore`. **The fail-closed guard came out stronger than it went in**:
+`selectionMemoryBilling.contract.test.ts` now reads *both* the store and the new billing module,
+pins the contract at its new home, and applies its negative regex to the **union** of both sources —
+where the obvious move, re-pointing the assertion at the new file, would have quietly stopped
+guarding `editorStore.ts`.
+
+**R6 — the source-path pins fail closed.** `vite.config.ts` binds 27 `src/lib` root files by exact
+path and `check-bundle-budget.ts` three more; a file move silently voided a ban and nothing noticed.
+The check now asserts every pinned path exists, and **imports the pin list from `vite.config`**
+rather than duplicating it — a second hand-maintained copy being the bug it is fixing. Proven by
+pointing a real pin at a missing file: *"manualChunks 'lut-picker' has a dead exact source pin …
+Restore the source or update/remove the pin in vite.config.ts."*
+
+**R7 — AGENTS.md's directory tree, gated.** The block told contributors to keep it aligned and
+nothing enforced it. `docs:check` now reports **46 documented source directories** alongside the 45
+mirrored design tokens, and fails naming the specific directories when they drift.
+
+**The `interactionTypes.ts` coverage exclusion, and why it buys nothing.** 279 lines of `import
+type` / `export interface` with zero executable code, which v8's untested-file backfill reported as
+0/279 raw source lines — uncoverable by any test that could ever be written. Excluding it corrects a
+measurement artifact. It gave back **0.29 points** on `src/ui/!(automation)/**`, and that glob's
+statement floor was ratcheted **51 → 52**, a 1.14-point rise, so the gate now demands *more* covered
+statements than it did before the exclusion.
+
+**Functions were deliberately NOT ratcheted, and R4 proved the rule right.** `src/ui/!(automation)/**`
+functions went **56.11 → 55.86** across this round — *down*, despite R4 covering both panels well —
+because mounting grows the v8 denominator. Holding the floor at 53 against 55.86 measured preserves
+~58 net-uncovered functions of budget, which is precisely what `LayerStylesSection` (~68 closures)
+and `LayerPositionSection` (~45) were deferred to spend. Ratcheting to measured would have re-blocked
+them and undone the reason R0 was run.
+
+**Measured.** `typecheck` clean · `build` clean · `lint` **33 warnings / 0 errors** (from 133) ·
+`docs:check`, `ui:contract:check`, `automation:check`, `agent:parity:check` clean ·
+`test:coverage` **863 files / 11,041 passed / 1 skipped**, statements **75.93 → 76.31** · editor
+canaries **26/26** · **no bundle budget raised**: entry 298.09/340 · boot 521.09/522 ·
+install-precached 1116.76/1118 · on-demand Agent Run 276.90/300 · non-Agent on-demand 214.27/220,
+shape guard clean.
+
+**Still not claimed.** `src/ui/canvas` remains the weakest module. Its three monsters —
+`CanvasView.tsx`, `useCanvasInteraction.ts`, `useDocumentIO.ts` — are still ~97% of its coverage gap,
+and the spec's §9 reasoning for not chasing them with jsdom stubs is unchanged.
