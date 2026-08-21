@@ -1,0 +1,420 @@
+import { lazy, type MutableRefObject } from 'react';
+
+import { Play } from 'lucide-react';
+
+import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
+import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/agentCapabilityStarters';
+import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import {
+  type AgentBrowserProviderSourceV1,
+  type AgentRunSourceChoiceV1,
+  type AgentRunSourceV1,
+  isAgentBrowserProviderSourceV1,
+} from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
+import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
+
+import type {
+  AgentRunFocusTarget,
+  AgentRunWorkspaceHistoryStore,
+  PendingPlanReview,
+} from '../AgentRunWorkspace';
+import { AgentBrowserProviderControl } from './AgentBrowserProviderControl';
+import { AgentCandidateComparisonPanel } from './AgentCandidateComparisonPanel';
+import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
+import { AgentExportRequestCard } from './AgentExportRequestCard';
+import {
+  AgentLocalPlannerPresentation,
+  AgentRunPrepareGuidance,
+  PlanPreviewConsentChip,
+} from './AgentRunIntakePresentation';
+import { AgentRunRegion } from './AgentRunRegion';
+import { AgentRunSourceSelector } from './AgentRunSourceSelector';
+import {
+  AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1,
+  agentBrowserProviderTurnAvailable,
+} from './browserProviderTransport';
+import {
+  CHECKPOINT_STATUS_COPY,
+  candidateOpacityAppliedMessage,
+} from './copy';
+import type { FocusHandoffs } from './focusHandoff';
+import { GoalComposer, GoalComposerHelpers } from './GoalComposer';
+import { PlanModeToggle } from './PlanReviewCard';
+import type {
+  AgentRunStage,
+  PendingProposalReview,
+  PreparedPreview,
+} from './types';
+
+const AgentOutputWorkspace = lazy(async () => ({
+  default: (await import('../AgentOutputWorkspace')).AgentOutputWorkspace,
+}));
+
+interface AgentRunIntakeRegionProps {
+  readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
+  readonly activeRunSource: AgentRunSourceV1;
+  readonly agentExportRequest: AgentExportRequestV1 | null;
+  readonly browserProviderArmed: boolean;
+  readonly canPrepare: boolean;
+  readonly canRun: boolean;
+  readonly candidateGenerating: boolean;
+  readonly candidateSession: ActiveLayerOpacityCandidateSession | null;
+  readonly companionReady: boolean;
+  readonly continuationSeed: AgentRunContinuationSeedV1 | null;
+  readonly controllerRef: MutableRefObject<AbortController | null>;
+  readonly draftRunSource: AgentRunSourceV1;
+  readonly focus: FocusHandoffs<AgentRunFocusTarget>;
+  readonly generateCandidates: () => Promise<void>;
+  readonly goal: string;
+  readonly goalLocked: boolean;
+  readonly historyStore: AgentRunWorkspaceHistoryStore | undefined;
+  readonly localPlannerIntent: string | null;
+  readonly localPlannerNotice: string | null;
+  readonly now: () => number;
+  readonly outputRuntime: AgentOutputCoordinatorRuntime | null;
+  readonly pendingPlanReview: PendingPlanReview | null;
+  readonly pendingProposalReview: PendingProposalReview | null;
+  readonly planModeArmed: boolean;
+  readonly planModeArmedRef: MutableRefObject<boolean>;
+  readonly planPreviewConsentLive: boolean;
+  readonly prepareFromButton: () => void;
+  readonly prepareReason: string | null;
+  readonly prepareTeachingVisible: boolean;
+  readonly providerSourceOffered: boolean;
+  readonly providerTransportKind: 'companion' | 'hosted' | null;
+  readonly refreshStoredBrowserProviders: () => Promise<void>;
+  readonly renderedPreview: PreparedPreview | null;
+  readonly rendererRecoveryRequired: boolean;
+  readonly revokePlanPreviewConsent: () => void;
+  readonly run: () => Promise<void>;
+  readonly runIdRef: MutableRefObject<string | null>;
+  readonly runSourceChoice: AgentRunSourceChoiceV1;
+  readonly runSourceLive: AgentRunSourceV1;
+  readonly runSourceReady: boolean;
+  readonly setAgentExportRequest: (request: AgentExportRequestV1 | null) => void;
+  readonly setBrowserProviderArmed: (armed: boolean) => void;
+  readonly setCandidateSession: (
+    session: ActiveLayerOpacityCandidateSession | null,
+  ) => void;
+  readonly setCheckpointStatus: (status: string | null) => void;
+  readonly setContinuationSeed: (
+    seed: AgentRunContinuationSeedV1 | null,
+  ) => void;
+  readonly setPlanModeArmed: (armed: boolean) => void;
+  readonly setRunSourceChoice: (choice: AgentRunSourceV1) => void;
+  readonly setStartersOpen: (open: boolean) => void;
+  readonly setStatusCode: (code: string) => void;
+  readonly spatialGoal: boolean;
+  readonly stage: AgentRunStage;
+  readonly starterRoute: AgentCapabilityStarterRouteV1 | null | undefined;
+  readonly startersOpen: boolean;
+  readonly statusCode: string;
+  readonly storedBrowserProviders: readonly AgentBrowserProviderSourceV1[];
+  readonly updateGoal: (nextGoal: string) => void;
+}
+
+export function AgentRunIntakeRegion({
+  activeRunBudget,
+  activeRunSource,
+  agentExportRequest,
+  browserProviderArmed,
+  canPrepare,
+  canRun,
+  candidateGenerating,
+  candidateSession,
+  companionReady,
+  continuationSeed,
+  controllerRef,
+  draftRunSource,
+  focus,
+  generateCandidates,
+  goal,
+  goalLocked,
+  historyStore,
+  localPlannerIntent,
+  localPlannerNotice,
+  now,
+  outputRuntime,
+  pendingPlanReview,
+  pendingProposalReview,
+  planModeArmed,
+  planModeArmedRef,
+  planPreviewConsentLive,
+  prepareFromButton,
+  prepareReason,
+  prepareTeachingVisible,
+  providerSourceOffered,
+  providerTransportKind,
+  refreshStoredBrowserProviders,
+  renderedPreview,
+  rendererRecoveryRequired,
+  revokePlanPreviewConsent,
+  run,
+  runIdRef,
+  runSourceChoice,
+  runSourceLive,
+  runSourceReady,
+  setAgentExportRequest,
+  setBrowserProviderArmed,
+  setCandidateSession,
+  setCheckpointStatus,
+  setContinuationSeed,
+  setPlanModeArmed,
+  setRunSourceChoice,
+  setStartersOpen,
+  setStatusCode,
+  spatialGoal,
+  stage,
+  starterRoute,
+  startersOpen,
+  statusCode,
+  storedBrowserProviders,
+  updateGoal,
+}: AgentRunIntakeRegionProps) {
+  return (
+    <AgentRunRegion
+      region="intake"
+      summary={
+        activeRunSource === 'local-planner'
+          ? 'Say what you want. The exact preview and planning stay on this device.'
+          : 'Say what you want. Nothing runs and nothing is shared until you approve it.'
+      }
+    >
+      {starterRoute === 'candidate-comparison' ? (
+        <AgentCandidateComparisonPanel
+          generating={candidateGenerating}
+          generateButtonRef={focus.bind('candidateGenerateButton')}
+          onApplied={(result) => {
+            setCandidateSession(null);
+            setCheckpointStatus(candidateOpacityAppliedMessage(result.opacity));
+          }}
+          onDiscard={() => {
+            candidateSession!.discard();
+            setCandidateSession(null);
+            setCheckpointStatus(
+              CHECKPOINT_STATUS_COPY['candidate-sheet-discarded'],
+            );
+          }}
+          onGenerate={() => void generateCandidates()}
+          session={candidateSession}
+        />
+      ) : null}
+      {(starterRoute === 'output-export' ||
+        starterRoute === 'cross-document-copy') &&
+      outputRuntime ? (
+        <AgentRunDeferredSurface>
+          <div className="mt-2">
+            <AgentOutputWorkspace
+              runId={runIdRef.current ?? 'local-output'}
+              runtime={outputRuntime}
+              task={
+                starterRoute === 'output-export' ? 'export' : 'embedded-copy'
+              }
+            />
+          </div>
+        </AgentRunDeferredSurface>
+      ) : null}
+      {agentExportRequest && outputRuntime ? (
+        <AgentExportRequestCard
+          request={agentExportRequest}
+          runId={runIdRef.current ?? 'local-output'}
+          runtime={outputRuntime}
+          onResolved={(outcome) => {
+            setAgentExportRequest(null);
+            setCheckpointStatus(
+              outcome === 'rejected'
+                ? CHECKPOINT_STATUS_COPY['export-request-removed']
+                : outcome === 'approved'
+                  ? CHECKPOINT_STATUS_COPY['export-download-requested']
+                  : CHECKPOINT_STATUS_COPY['export-request-unprepared'],
+            );
+          }}
+        />
+      ) : null}
+      {/*
+        IMP15 lane G: the same textarea (id, label, describedby, locked
+        state, focus target, and updateGoal teardown) wrapped in local
+        preflight, starter, and recent-goal chrome. The composer holds no
+        run state and grants nothing; submitting still goes through the
+        primary action's own gate below.
+      */}
+      <GoalComposer
+        canSubmit={
+          rendererRecoveryRequired
+            ? canPrepare
+            : pendingPlanReview || pendingProposalReview
+              ? true
+              : canRun || (!renderedPreview && canPrepare)
+        }
+        describedById={
+          spatialGoal ? 'agent-run-local-region-review-announcement' : undefined
+        }
+        onChange={updateGoal}
+        continuationSeed={continuationSeed}
+        onDismissContinuationSeed={() => setContinuationSeed(null)}
+        runSource={draftRunSource}
+        onSubmit={() => {
+          if (rendererRecoveryRequired) {
+            prepareFromButton();
+            return;
+          }
+          if (pendingPlanReview || pendingProposalReview) {
+            focus.now({
+              preventScroll: true,
+              scrollIntoView: { block: 'start' },
+              target: pendingPlanReview
+                ? 'planReviewHeading'
+                : ['proposalDetailsHeading', 'decisionHeading'],
+              whileTyping: 'steal',
+            });
+            return;
+          }
+          if (canRun) {
+            void run();
+            return;
+          }
+          if (!renderedPreview && canPrepare) prepareFromButton();
+        }}
+        readOnly={goalLocked}
+        textareaRef={focus.bind<HTMLTextAreaElement>('goalInput')}
+        value={goal}
+      />
+      {planPreviewConsentLive ? (
+        <PlanPreviewConsentChip
+          onStop={revokePlanPreviewConsent}
+          runSource={activeRunSource}
+        />
+      ) : null}
+      {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (
+        <>
+          <AgentLocalPlannerPresentation
+            active={runSourceLive === 'local-planner'}
+            intent={localPlannerIntent}
+            notice={localPlannerNotice}
+            onShowCapabilities={() => {
+              setStartersOpen(true);
+              focus.afterFrame('startersSummary');
+            }}
+          />
+          {!rendererRecoveryRequired ? (
+            <button
+              aria-describedby={
+                !companionReady && activeRunSource === 'gemini'
+                  ? 'agent-run-connection-status'
+                  : prepareReason
+                    ? 'agent-run-prepare-reason'
+                    : undefined
+              }
+              className={
+                'focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 ' +
+                (renderedPreview
+                  ? 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary'
+                  : 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover')
+              }
+              data-agent-run-primary-action={
+                renderedPreview ? undefined : 'true'
+              }
+              disabled={!canPrepare}
+              onClick={prepareFromButton}
+              ref={focus.bind('prepareButton')}
+              type="button"
+            >
+              <Play aria-hidden="true" className="h-3.5 w-3.5" />
+              {stage === 'preparing-preview'
+                ? 'Preparing Exact Preview…'
+                : renderedPreview
+                  ? 'Refresh Exact Preview'
+                  : 'Prepare Exact Preview'}
+            </button>
+          ) : null}
+          <AgentRunPrepareGuidance
+            reason={prepareReason}
+            rendererRecoveryRequired={rendererRecoveryRequired}
+            runSourceReady={runSourceReady}
+            teachingVisible={prepareTeachingVisible}
+          />
+          <PlanModeToggle
+            armed={planModeArmed}
+            disabled={goalLocked}
+            onChange={(next) => {
+              planModeArmedRef.current = next;
+              setPlanModeArmed(next);
+            }}
+          />
+          <AgentRunSourceSelector
+            browserProviderSources={storedBrowserProviders}
+            choice={runSourceChoice}
+            companionReady={companionReady}
+            disabled={goalLocked || Boolean(controllerRef.current)}
+            effective={draftRunSource}
+            onChoose={setRunSourceChoice}
+            providerVariant={
+              providerTransportKind === 'hosted' ? 'hosted' : 'companion'
+            }
+            showCompanion={providerSourceOffered}
+          />
+          {agentBrowserProviderTurnAvailable() ? (
+            <AgentBrowserProviderControl
+              armed={browserProviderArmed}
+              disabled={goalLocked || Boolean(controllerRef.current)}
+              effectiveSource={
+                isAgentBrowserProviderSourceV1(draftRunSource)
+                  ? draftRunSource
+                  : null
+              }
+              maxTurns={activeRunBudget.maxTurns}
+              onArmedChange={setBrowserProviderArmed}
+              onForgetKey={(source) => {
+                void (async () => {
+                  await forgetProviderKey(
+                    AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
+                  );
+                  setBrowserProviderArmed(false);
+                  await refreshStoredBrowserProviders();
+                })();
+              }}
+              onSaveKey={(source, value) => {
+                void (async () => {
+                  try {
+                    await setProviderKey(
+                      AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
+                      value,
+                    );
+                  } catch {
+                    setStatusCode('provider-key-rejected');
+                    return;
+                  }
+                  await refreshStoredBrowserProviders();
+                })();
+              }}
+              storedSources={storedBrowserProviders}
+            />
+          ) : null}
+        </>
+      ) : null}
+      <GoalComposerHelpers
+        goalIsBlank={goal.trim().length === 0}
+        historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+        now={now}
+        onChange={updateGoal}
+        onDraftSelected={() => {
+          setStartersOpen(false);
+          focus.afterFrame({
+            preventScroll: true,
+            scrollIntoView: { block: 'nearest' },
+            target: 'goalInput',
+          });
+        }}
+        onOpenChange={setStartersOpen}
+        open={startersOpen}
+        readOnly={goalLocked}
+        showKeylessStarters={draftRunSource === 'local-planner'}
+        summaryRef={focus.bind<HTMLElement>('startersSummary')}
+      />
+    </AgentRunRegion>
+  );
+}
