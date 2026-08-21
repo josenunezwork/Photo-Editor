@@ -22,7 +22,7 @@ import { medianFilter } from '@/lib/median';
 import { pixelArt } from '@/lib/pixelArt';
 import { equalize } from '@/lib/equalize';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { booleanParam, enumParam, numberParam } from './wholeLayerFilterParams';
+import { booleanParam, enumParam, numberParam } from '@/lib/wholeLayerFilterParams';
 
 /**
  * Declarative table for the whole-layer pixel-op filter actions in CanvasView.
