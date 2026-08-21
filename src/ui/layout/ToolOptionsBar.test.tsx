@@ -202,6 +202,51 @@ const branchExpectations = {
   },
 } satisfies Record<ToolId, BranchExpectation>;
 
+const branchFamilyMarkers = {
+  bucket: () => screen.queryByRole('combobox', { name: 'Fill by' }),
+  crop: () => screen.queryByRole('combobox', { name: 'Crop aspect ratio' }),
+  gradient: () => screen.queryByRole('combobox', { name: 'Gradient shape' }),
+  geometry: () => screen.queryByRole('spinbutton', { name: /X position/i }),
+  liquify: () => screen.queryByLabelText('Liquify mode'),
+  paint: () => screen.queryByRole('slider', { name: 'Brush size' }),
+  picker: () => screen.queryByLabelText('Color picker target'),
+  selection: () => screen.queryByLabelText('Selection mode'),
+  text: () => screen.queryByRole('combobox', { name: 'Type style preset' }),
+  vector: () => screen.queryByLabelText('Vector fill'),
+  viewport: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
+};
+
+type BranchFamily = keyof typeof branchFamilyMarkers;
+
+const expectedBranchFamily = {
+  move: 'geometry',
+  transform: 'geometry',
+  marquee: 'selection',
+  lasso: 'selection',
+  magneticLasso: 'selection',
+  wand: 'selection',
+  crop: 'crop',
+  brush: 'paint',
+  pencil: 'paint',
+  eraser: 'paint',
+  bucket: 'bucket',
+  gradient: 'gradient',
+  clone: 'paint',
+  heal: 'paint',
+  dodgeBurn: 'paint',
+  sponge: 'paint',
+  blurSharpen: 'paint',
+  smudge: 'paint',
+  liquify: 'liquify',
+  text: 'text',
+  pen: 'vector',
+  directSelect: null,
+  shape: 'vector',
+  picker: 'picker',
+  zoom: 'viewport',
+  hand: 'viewport',
+} satisfies Record<ToolId, BranchFamily | null>;
+
 beforeEach(() => {
   useEditorStore.getState().setDocument(null);
   useEditorStore.setState({
@@ -259,6 +304,15 @@ describe('ToolOptionsBar branch routing', () => {
       expect(screen.getByLabelText(`${TOOL_LABELS[tool]} tool, shortcut ${TOOL_SHORTCUTS[tool]}`)).not.toBeNull();
       expect(branchExpectations[tool].present()).not.toBeNull();
       expect(branchExpectations[tool].absent()).toBeNull();
+      for (const family of Object.keys(branchFamilyMarkers) as BranchFamily[]) {
+        const marker = branchFamilyMarkers[family]();
+
+        if (family === expectedBranchFamily[tool]) {
+          expect(marker, `${tool} should render its ${family} controls`).not.toBeNull();
+        } else {
+          expect(marker, `${tool} should not leak ${family} controls`).toBeNull();
+        }
+      }
     }
   });
 });
@@ -407,6 +461,8 @@ describe('paint controls', () => {
         brushTipId: firstTip?.id,
         eraserTipId: secondTip?.id,
       });
+      expect(screen.queryByRole('slider', { name: 'Brush hardness' })).toBeNull();
+      expect(screen.getByText('Tip-defined edge')).not.toBeNull();
 
       await user.keyboard('{Escape}');
       await clickEnabled(user, 'Follow');
