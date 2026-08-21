@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import { composeQuickMaskSelection } from '@/tools/paint/quickMaskStroke';
 
 import {
   QUICK_MASK_TINT_MAX_RASTER_PIXELS,
+  rasterizeQuickMaskTint,
   rasterizeQuickMaskTintPixels,
+  refreshQuickMaskTintRegion,
   refreshQuickMaskTintRegionPixels,
 } from './quickMaskOverlay';
 
@@ -28,6 +30,27 @@ function selectionWith(width: number, height: number, entries: Record<number, nu
 
   return createSelectionFromMask(width, height, data);
 }
+
+function installCanvasDouble(contextAvailable = true) {
+  const putImageData = vi.fn();
+  const createImageData = vi.fn((width: number, height: number): ImageData => ({
+    colorSpace: 'srgb',
+    data: new Uint8ClampedArray(width * height * 4),
+    height,
+    width,
+  } as ImageData));
+  const context = { createImageData, putImageData } as unknown as CanvasRenderingContext2D;
+  const getContext = vi.fn(() => contextAvailable ? context : null);
+  const canvas = { getContext, height: 0, width: 0 } as unknown as HTMLCanvasElement;
+  const createElement = vi.fn(() => canvas);
+
+  vi.stubGlobal('document', { createElement });
+  return { canvas, context, createElement, createImageData, getContext, putImageData };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('rasterizeQuickMaskTintPixels', () => {
   it('maps coverage to alpha as 0.5 x (1 - v): 0 -> 128, 1 -> 0, 0.5 -> 64', () => {
@@ -157,5 +180,100 @@ describe('refreshQuickMaskTintRegionPixels', () => {
 
     expect(refreshQuickMaskTintRegionPixels(live, null, docSize, { zoom: 1, panX: -100, panY: 0 }, new Float32Array(16), { x: 0, y: 0, w: 2, h: 2 }, 1, 'brush', 100)).toBeNull();
     expect(refreshQuickMaskTintRegionPixels(live, null, docSize, IDENTITY, new Float32Array(16), { x: 0, y: 0, w: 0, h: 0 }, 1, 'brush', 100)).toBeNull();
+  });
+});
+
+describe('canvas-backed quick-mask tint', () => {
+  it('uploads the pure tint bytes into one same-sized offscreen image', () => {
+    const recording = installCanvasDouble();
+    const selection = selectionWith(2, 1, { 1: 1 });
+    const selectionBefore = selection.data.slice();
+
+    const tint = rasterizeQuickMaskTint(selection, { width: 2, height: 1 }, IDENTITY, { width: 2, height: 1 });
+
+    expect(tint).not.toBeNull();
+    if (!tint) return;
+    expect(recording.createElement).toHaveBeenCalledExactlyOnceWith('canvas');
+    expect(recording.canvas.width).toBe(2);
+    expect(recording.canvas.height).toBe(1);
+    expect(recording.createImageData).toHaveBeenCalledExactlyOnceWith(2, 1);
+    expect(recording.putImageData).toHaveBeenCalledExactlyOnceWith(tint.image, 0, 0);
+    expect(tint.canvas).toBe(recording.canvas);
+    expect(tint.context).toBe(recording.context);
+    expect(tint.data).toBe(tint.image.data);
+    expect([...tint.data]).toEqual([
+      255, 0, 0, 128,
+      255, 0, 0, 0,
+    ]);
+    expect([...selection.data]).toEqual([...selectionBefore]);
+  });
+
+  it('does not allocate for degenerate geometry and returns null when 2D canvas is unavailable', () => {
+    const degenerate = installCanvasDouble();
+    expect(rasterizeQuickMaskTint(
+      null,
+      { width: 2, height: 2 },
+      IDENTITY,
+      { width: 0, height: 2 },
+    )).toBeNull();
+    expect(degenerate.createElement).not.toHaveBeenCalled();
+
+    const unavailable = installCanvasDouble(false);
+    expect(rasterizeQuickMaskTint(
+      null,
+      { width: 2, height: 2 },
+      IDENTITY,
+      { width: 2, height: 2 },
+    )).toBeNull();
+    expect(unavailable.getContext).toHaveBeenCalledExactlyOnceWith('2d');
+    expect(unavailable.createImageData).not.toHaveBeenCalled();
+    expect(unavailable.putImageData).not.toHaveBeenCalled();
+  });
+
+  it('re-uploads only the touched dirty rectangle using the original image identity', () => {
+    const recording = installCanvasDouble();
+    const tint = rasterizeQuickMaskTint(null, { width: 4, height: 4 }, IDENTITY, { width: 4, height: 4 });
+    expect(tint).not.toBeNull();
+    if (!tint) return;
+    recording.putImageData.mockClear();
+    const coverage = new Float32Array(16);
+    coverage[5] = 1;
+
+    refreshQuickMaskTintRegion(
+      tint,
+      null,
+      { width: 4, height: 4 },
+      IDENTITY,
+      coverage,
+      { x: 1, y: 1, w: 1, h: 1 },
+      1,
+      'brush',
+      100,
+    );
+
+    expect(recording.putImageData).toHaveBeenCalledExactlyOnceWith(tint.image, 0, 0, 0, 0, 3, 3);
+    expect(alphaAt(tint, 1, 1)).toBe(0);
+  });
+
+  it('skips the canvas upload when the stroke region does not touch the tint', () => {
+    const recording = installCanvasDouble();
+    const tint = rasterizeQuickMaskTint(null, { width: 4, height: 4 }, IDENTITY, { width: 4, height: 4 });
+    expect(tint).not.toBeNull();
+    if (!tint) return;
+    recording.putImageData.mockClear();
+
+    refreshQuickMaskTintRegion(
+      tint,
+      null,
+      { width: 4, height: 4 },
+      IDENTITY,
+      new Float32Array(16),
+      { x: 0, y: 0, w: 0, h: 1 },
+      1,
+      'brush',
+      100,
+    );
+
+    expect(recording.putImageData).not.toHaveBeenCalled();
   });
 });
