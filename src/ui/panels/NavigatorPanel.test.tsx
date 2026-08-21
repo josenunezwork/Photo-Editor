@@ -188,6 +188,8 @@ describe('NavigatorPanel', () => {
     expect(captureCompositeSample).toHaveBeenCalledWith(240);
     expect(canvasContext.createImageData).toHaveBeenCalledWith(4, 1);
     expect(canvasContext.putImageData).toHaveBeenCalled();
+    const thumbnailImage = canvasContext.putImageData.mock.calls[0]?.[0] as ImageData | undefined;
+    expect(Array.from(thumbnailImage?.data ?? [])).toEqual(Array.from(compositeSample.data));
     expect(canvasContext.drawImage).toHaveBeenCalled();
 
     const strokeCalls = canvasContext.strokeRect.mock.calls;

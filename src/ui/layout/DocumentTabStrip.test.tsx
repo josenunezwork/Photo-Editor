@@ -1,16 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect } from 'react';
+import {
+  createRef,
+  forwardRef,
+  memo,
+  useEffect,
+  useImperativeHandle,
+  useState,
+} from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { DocumentTabSession, DocumentTabSummary } from '@/lib/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import {
   CanvasActionsProvider,
   useCanvasActionsRegistry,
   type CanvasActions,
 } from '@/ui/canvas/CanvasActionsContext';
+import {
+  useAgentCanvasGateway,
+  type AgentCanvasGatewayCommands,
+} from '@/ui/canvas/hooks/useAgentCanvasGateway';
 import { DocumentTabStrip } from './DocumentTabStrip';
 
 function makeActions(
@@ -58,6 +69,44 @@ function renderStrip(actions: CanvasActions) {
   );
 }
 
+interface GatewayState {
+  activeDocumentTabId: string;
+  documentTabs: readonly DocumentTabSession[];
+  documentTabsBusy: boolean;
+  renderPrecision: CanvasActions['renderPrecision'];
+}
+
+interface GatewayPublisherHandle {
+  publish: (state: GatewayState) => void;
+}
+
+const GatewayPublisher = forwardRef<GatewayPublisherHandle, {
+  commands: AgentCanvasGatewayCommands;
+  initialState: GatewayState;
+}>(function GatewayPublisher({ commands, initialState }, ref) {
+  const { setActions } = useCanvasActionsRegistry();
+  const [state, setState] = useState(initialState);
+
+  useImperativeHandle(ref, () => ({
+    publish: setState,
+  }), []);
+  useAgentCanvasGateway({
+    ...state,
+    commands,
+    register: setActions,
+  });
+
+  return null;
+});
+
+// Keep the strip isolated from the publisher's local rerender. Context must
+// propagate a fresh identity for this sibling to paint the next gateway state.
+const MemoizedDocumentTabStrip = memo(DocumentTabStrip);
+
+function gatewayTab(summary: DocumentTabSummary): DocumentTabSession {
+  return { ...summary, session: null };
+}
+
 afterEach(() => {
   cleanup();
   useEditorStore.setState({ hubOpen: false });
@@ -65,38 +114,40 @@ afterEach(() => {
 });
 
 describe('DocumentTabStrip', () => {
-  it('publishes fresh context identities so live tab state never freezes mid-transition', async () => {
-    const initial = makeActions({
-      canAddDocumentTab: false,
+  it('repaints through the real gateway when live tab authority changes without remounting', async () => {
+    const commands = makeActions() as unknown as AgentCanvasGatewayCommands;
+    const initialState: GatewayState = {
+      activeDocumentTabId: 'tab-a',
       documentTabs: [
-        { id: 'tab-a', title: 'Pending title', kind: 'document', dirty: false, memoryBytes: 0 },
+        gatewayTab({ id: 'tab-a', title: 'Pending title', kind: 'document', dirty: false, memoryBytes: 0 }),
       ],
       documentTabsBusy: true,
-      documentTabsMemoryLabel: '1 tab · 0 KB retained',
-    });
-    const view = renderStrip(initial);
+      renderPrecision: 'uint8',
+    };
+    const publisherRef = createRef<GatewayPublisherHandle>();
+    render(
+      <CanvasActionsProvider>
+        <GatewayPublisher commands={commands} initialState={initialState} ref={publisherRef} />
+        <MemoizedDocumentTabStrip />
+      </CanvasActionsProvider>,
+    );
 
     const pendingTab = await screen.findByRole('tab', { name: 'Pending title' });
     expect((pendingTab as HTMLButtonElement).disabled).toBe(true);
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
     expect((screen.getByRole('button', { name: 'Create a new blank document tab' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('status').textContent).toContain('1 tab · 0 KB retained');
+    expect(screen.getByRole('status').textContent).toBe('0 KB retained');
 
-    const next = makeActions({
+    const nextState: GatewayState = {
       activeDocumentTabId: 'tab-b',
-      canAddDocumentTab: true,
       documentTabs: [
-        { id: 'tab-a', title: 'Renamed first draft', kind: 'document', dirty: false, memoryBytes: 1024 * 1024 },
-        { id: 'tab-b', title: 'Ready second draft', kind: 'document', dirty: true, memoryBytes: 2 * 1024 * 1024 },
+        gatewayTab({ id: 'tab-a', title: 'Renamed first draft', kind: 'document', dirty: false, memoryBytes: 1024 * 1024 }),
+        gatewayTab({ id: 'tab-b', title: 'Ready second draft', kind: 'document', dirty: true, memoryBytes: 2 * 1024 * 1024 }),
       ],
       documentTabsBusy: false,
-      documentTabsMemoryLabel: '2 tabs · 3.0 MB live session',
-    });
-    view.rerender(
-      <CanvasActionsProvider>
-        <ActionsBridge actions={next} />
-      </CanvasActionsProvider>,
-    );
+      renderPrecision: 'float16',
+    };
+    act(() => publisherRef.current?.publish(nextState));
 
     const active = await screen.findByRole('tab', { name: 'Ready second draft, unsaved changes' });
     expect((active as HTMLButtonElement).disabled).toBe(false);
@@ -106,7 +157,7 @@ describe('DocumentTabStrip', () => {
     expect(screen.getByRole('tab', { name: 'Renamed first draft' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.queryByRole('tab', { name: 'Pending title' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Create a new blank document tab' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByRole('status').textContent).toContain('2 tabs · 3.0 MB live session');
+    expect(screen.getByRole('status').textContent).toBe('3.0 MB retained');
   });
 
   it('routes switching, closing, middle-click closing, new-tab creation, and Project Hub navigation', async () => {

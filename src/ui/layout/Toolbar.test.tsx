@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 interface TestDropdownItem {
@@ -24,14 +24,17 @@ function TestDropdown({
   triggerDisabled?: boolean;
   triggerDisabledLabel?: string;
 }) {
+  const [open, setOpen] = useState(false);
   const triggerNode = triggerDisabled ? (
     <span aria-disabled="true" aria-label={triggerDisabledLabel} role="button">{trigger}</span>
-  ) : trigger;
+  ) : (
+    <span onClick={() => setOpen((current) => !current)}>{trigger}</span>
+  );
 
   return (
     <div>
       {triggerNode}
-      {items.map((item) => (
+      {open ? items.map((item) => (
         <button
           aria-checked={item.checked}
           aria-label={item.disabledReason ? `${item.label}. ${item.disabledReason}` : item.label}
@@ -44,7 +47,7 @@ function TestDropdown({
         >
           {item.label}
         </button>
-      ))}
+      )) : null}
     </div>
   );
 }
@@ -158,7 +161,9 @@ describe('Toolbar', () => {
     ));
     expect(directToolButtons).toHaveLength(ESSENTIAL_TOOL_IDS.length);
     expect(screen.queryByRole('button', { name: 'Magic Wand tool, shortcut W' })).toBeNull();
+    expect(screen.queryByRole('menuitemradio', { name: 'Magic Wand' })).toBeNull();
 
+    await user.click(screen.getByRole('button', { name: 'More tools' }));
     await user.click(screen.getByRole('menuitemradio', { name: 'Magic Wand' }));
 
     expect(useEditorStore.getState().activeTool).toBe('wand');
