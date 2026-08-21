@@ -98,7 +98,10 @@ export default tseslint.config(
           patterns: [
             {
               // Both `*` and `**`: minimatch's `*` does not cross a `/`, so `@/ui/*` alone would
-              // catch `@/ui/panels` but wave through `@/ui/canvas/pixelOps/wholeLayerFilterParams`.
+              // catch `@/ui/panels` but wave through `@/ui/canvas/pixelOps/wholeLayerFilterRegistry`.
+              // (The example used to name `wholeLayerFilterParams`, which IMP58 moved down to
+              // `src/lib` — the one import this rule was ever suppressed for. Nothing suppresses it
+              // now, so the rule is the whole contract rather than most of it.)
               group: ['@/ui', '@/ui/*', '@/ui/**', '@/app', '@/app/*', '@/app/**'],
               message:
                 'Lower layers must not import the UI. Move the shared value down into src/lib or src/model instead.',

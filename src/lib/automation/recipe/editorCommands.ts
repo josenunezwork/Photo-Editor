@@ -2,7 +2,13 @@ import { COLOR_RANGE_CRITERION_OPTIONS, COLOR_RANGE_MODE_OPTIONS } from '@/lib/c
 import { isRecord } from '@/lib/guards';
 // Derived, not hand-copied: see the comment on `photoActionCommandParameters`. The module it comes
 // from holds descriptors only — no filter algorithms — so this does not pull the pixel-op graph in.
-// eslint-disable-next-line no-restricted-imports -- documented layering exception: the imported module is descriptors only (no pixel-op graph), so this lib→ui edge costs no engine weight; see the note above.
+//
+// IMP58 removed an `eslint-disable-next-line no-restricted-imports` that used to sit here. It was a
+// real, argued exception while the descriptor table lived at `@/ui/canvas/pixelOps/`: this file is
+// the one place in `src/lib` that reached up into the UI, against AGENTS.md's UI-neutrality rule.
+// The table moved down to `src/lib/`, so the edge is gone and the suppression with it. That matters
+// beyond tidiness — with no disable left anywhere, `no-restricted-imports` now fails closed across
+// `lib`/`engine`/`model`/`tools`, so the inversion cannot quietly come back the way it arrived.
 import { photoActionCommandParameters } from '@/lib/wholeLayerFilterParams';
 
 export type EditorCommandSideEffect = 'destructive' | 'external' | 'read' | 'reversible-edit' | 'view';

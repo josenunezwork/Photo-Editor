@@ -1001,7 +1001,14 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' ? (
+      {/*
+        `liquify` belongs in this exclusion list and was missing from it: it renders its own mode,
+        size and strength controls above, but it is in neither `isSelectionTool` nor `isPaintTool`,
+        so the fallback fired as well and the bar showed the controls AND a stray "Ready". Found by
+        the first unit test this file has ever had (IMP58) — the list is hand-maintained and drifts
+        silently every time a tool is added, which is exactly what `renders no fallback` now pins.
+      */}
+      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' && activeTool !== 'shape' && activeTool !== 'pen' && activeTool !== 'liquify' ? (
         <div className="text-[11px] text-muted">Ready</div>
       ) : null}
     </section>
