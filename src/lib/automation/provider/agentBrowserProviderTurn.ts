@@ -32,6 +32,12 @@
  * that dies with it, is never held in module state, and travels only in the
  * vendor's own auth header. It appears in no return value, no thrown error,
  * and no log.
+ *
+ * Bound: one turn gets `AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS`, at parity with
+ * the companion and hosted transports. On expiry the page signals cancellation
+ * to the in-flight fetch and settles the whole turn — including local response
+ * validation — onto the existing closed `timeout` code. No code is added to
+ * the taxonomy and nothing downstream changes.
  */
 
 import { isPlainRecord } from '@/lib/automation/guards';
@@ -90,6 +96,21 @@ export const AGENT_BROWSER_PROVIDER_TURN_PROFILE = AGENT_RUN_PROFILE;
 
 /** An Agent Run turn is the reasoning profile, matching the hosted route. */
 const AGENT_BROWSER_GEMINI_THINKING_LEVEL = 'medium' as const;
+
+/**
+ * The dispatch deadline for one collapsed browser turn, matching the local
+ * companion's `TURN_TIMEOUT_MS` and the hosted transport's
+ * `HOSTED_TURN_TIMEOUT_MS` — both 45_000, both module-local, both bounding a
+ * whole TURN rather than one hop. That is the parity that matters: a single
+ * companion or hosted POST already covers the same up-to-three provider
+ * requests on the far side, so a per-dispatch bound here would quietly buy
+ * this route three times the wall clock the other two get.
+ *
+ * Before this existed the browser route's only bound was the operator's Stop
+ * button: a provider that accepted the request and never answered held the run
+ * open forever, with the run's grant unit already spent.
+ */
+const AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS = 45_000;
 
 /**
  * A value or a closure. The closure form exists so a caller can hand over the
@@ -156,6 +177,85 @@ class BrowserProviderRequestCapError extends Error {
 function isCancellationError(error: unknown): boolean {
   const name = error instanceof Error ? error.name : '';
   return name === 'AbortError' || name === 'TimeoutError';
+}
+
+interface AgentBrowserProviderTurnDeadline {
+  readonly boundary: Promise<Readonly<{
+    readonly kind: 'aborted';
+    readonly reason: DOMException;
+  }>>;
+  readonly dispose: () => void;
+  readonly signal: AbortSignal;
+}
+
+function normalizedAbortReason(reason: unknown, message: string): DOMException {
+  return reason instanceof DOMException && (reason.name === 'AbortError' || reason.name === 'TimeoutError')
+    ? reason
+    : new DOMException(message, 'AbortError');
+}
+
+/**
+ * One signal for the whole turn: the caller's cancellation OR this module's
+ * deadline, whichever arrives first. The resolved boundary also races the
+ * complete turn promise: the transport signal cannot interrupt the local
+ * response-correlation digest that runs after the final provider response, so
+ * signal composition alone would still permit a success after the deadline.
+ * The turn promise is normalized before racing, which contains any late
+ * rejection after the deadline has already won.
+ *
+ * A fresh controller per turn is disposed in the turn's `finally`, so a
+ * 20-turn run leaves neither a pending timer nor a growing pile of listeners
+ * on the workspace's long-lived run controller.
+ *
+ * The deadline aborts with a `TimeoutError` `DOMException` rather than a bare
+ * `abort()` on purpose. `geminiNodeTransport`'s `isCancellation` admits only a
+ * `DOMException` named `AbortError`/`TimeoutError`; a body read aborted
+ * mid-stream carries `signal.reason` verbatim, and anything else would be
+ * rewritten into a terminal parse classification and reach the operator as
+ * `provider-request-failed` instead of `timeout`.
+ */
+function turnDeadlineSignal(
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): AgentBrowserProviderTurnDeadline {
+  const controller = new AbortController();
+  let resolveBoundary: (outcome: Readonly<{ readonly kind: 'aborted'; readonly reason: DOMException }>) => void = () => undefined;
+  const boundary = new Promise<Readonly<{ readonly kind: 'aborted'; readonly reason: DOMException }>>((resolve) => {
+    resolveBoundary = resolve;
+  });
+  const settleBoundary = () => {
+    resolveBoundary(Object.freeze({
+      kind: 'aborted',
+      reason: normalizedAbortReason(
+        controller.signal.reason,
+        'The browser provider turn was cancelled.',
+      ),
+    }));
+  };
+  controller.signal.addEventListener('abort', settleBoundary, { once: true });
+  const forwardCallerAbort = () => {
+    controller.abort(normalizedAbortReason(
+      signal?.reason,
+      'The browser provider turn was cancelled.',
+    ));
+  };
+  if (signal?.aborted) forwardCallerAbort();
+  else signal?.addEventListener('abort', forwardCallerAbort, { once: true });
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException(
+      'The browser provider turn exceeded its dispatch deadline.',
+      'TimeoutError',
+    ));
+  }, Math.max(1, timeoutMs));
+  return Object.freeze({
+    boundary,
+    dispose: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', forwardCallerAbort);
+      controller.signal.removeEventListener('abort', settleBoundary);
+    },
+    signal: controller.signal,
+  });
 }
 
 function probedFetcher(probe: BrowserProviderWireProbe, fetcher: typeof fetch | undefined): typeof fetch {
@@ -286,6 +386,11 @@ export interface AgentBrowserProviderTurnOptionsV1 {
   readonly provider: AgentBrowserProviderV1;
   readonly request: unknown;
   readonly signal?: AbortSignal;
+  /**
+   * Test-only override; production callers always take the module deadline.
+   * Mirrors `HostedAgentTurnRequestOptions.timeoutMs`.
+   */
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -330,21 +435,31 @@ export async function runAgentBrowserProviderTurnV1(
   if (apiKey === '') return { code: 'provider-unavailable', ok: false, providerRequestCount: 0 };
 
   let providerRequestCount = 0;
-  const handle = createAgentBrowserProviderResponderV1({
-    apiKey,
-    fetcher: options.fetcher,
-    provider: options.provider,
-    signal: options.signal,
-  });
+  const deadline = turnDeadlineSignal(
+    options.signal,
+    options.timeoutMs ?? AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS,
+  );
+  let handle: AgentBrowserProviderResponderHandleV1 | null = null;
   try {
+    handle = createAgentBrowserProviderResponderV1({
+      apiKey,
+      fetcher: options.fetcher,
+      provider: options.provider,
+      signal: deadline.signal,
+    });
+    const activeHandle = handle;
     const cappedResponder = async (providerRequest: OpenAiResponsesRequest): Promise<unknown> => {
+      // Preserve the existing first-dispatch semantics for an already-aborted
+      // caller (the provider count remains one and the fetch sees the signal),
+      // but never let a late result start another round after the boundary won.
+      if (providerRequestCount > 0 && deadline.signal.aborted) throw deadline.signal.reason;
       if (providerRequestCount >= MAX_HOSTED_AGENT_PROVIDER_REQUESTS_PER_TURN) {
         throw new BrowserProviderRequestCapError();
       }
       providerRequestCount += 1;
-      return handle.respond(providerRequest);
+      return activeHandle.respond(providerRequest);
     };
-    const proposal = await runAgentProviderTurnV1({
+    const turn = runAgentProviderTurnV1({
       planArmed: options.planArmed === true,
       request: options.request,
       responder: cappedResponder,
@@ -352,13 +467,24 @@ export async function runAgentBrowserProviderTurnV1(
         model: AGENT_BROWSER_PROVIDER_MODELS_V1[options.provider],
         profile: AGENT_BROWSER_PROVIDER_TURN_PROFILE,
       },
-    });
-    return { ok: true, proposal, providerRequestCount };
+    }).then(
+      (proposal) => Object.freeze({ kind: 'proposal' as const, proposal }),
+      (error: unknown) => Object.freeze({ error, kind: 'failure' as const }),
+    );
+    const outcome = await Promise.race([turn, deadline.boundary]);
+    if (outcome.kind === 'aborted') throw outcome.reason;
+    if (outcome.kind === 'failure') throw outcome.error;
+    return { ok: true, proposal: outcome.proposal, providerRequestCount };
   } catch (error) {
-    return { code: handle.failureCode(error), ok: false, providerRequestCount };
+    return {
+      code: handle?.failureCode(error) ?? (isCancellationError(error) ? 'timeout' : 'provider-request-failed'),
+      ok: false,
+      providerRequestCount,
+    };
   } finally {
+    deadline.dispose();
     // A page outlives a turn; the vault must not.
-    handle.dispose();
+    handle?.dispose();
   }
 }
 
