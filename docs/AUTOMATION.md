@@ -641,6 +641,9 @@ for evidence nobody has recorded only teaches people to ignore red builds. With 
 corpus it replays each recorded canary and fails on a `cassette-miss`, which is
 reported as its own classification rather than folded into `provider-error`,
 because a miss is exactly the drift signal the mode exists to catch.
+In CI the empty-corpus skip also writes a step summary saying the wire-shape gate
+is UNGATED, and the step's own name carries `(0 recorded, wire-shape UNGATED)` so
+the vacuity is visible without opening the job.
 
 **The corpus ships empty and is never fabricated.** A cassette may only come from
 `--record` against a live key; see [`tests/cassettes/README.md`](../tests/cassettes/README.md).

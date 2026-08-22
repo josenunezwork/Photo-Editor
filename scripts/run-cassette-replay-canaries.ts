@@ -19,6 +19,11 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  appendCiStatusSummary,
+  CASSETTE_CORPUS_UNGATED_NOTICE_V1,
+  type CiStatusNoticeV1,
+} from './provider-cassette-corpus-claims';
+import {
   CASSETTE_CORPUS_ROOT,
   CASSETTE_REPLAY_FLAG,
   readCassetteCorpus,
@@ -103,6 +108,8 @@ export const productionReplayRunnerDependencies: ReplayRunnerDependenciesV1 = {
   runCanary: spawnCanary,
 };
 
+async function ignoreCiStatusSummary(): Promise<void> { return undefined; }
+
 /**
  * A canary passes replay only by exiting 0. A `cassette-miss` in its output is
  * called out separately because it is the interesting failure: the recorded
@@ -144,16 +151,32 @@ export async function main(
   write: (line: string) => void = console.log,
   warn: (line: string) => void = console.error,
   dependencies: ReplayRunnerDependenciesV1 = productionReplayRunnerDependencies,
+  annotate: (notice: CiStatusNoticeV1) => Promise<void> = ignoreCiStatusSummary,
 ): Promise<number> {
   const report = await runCassetteReplayCanaries(dependencies);
   if (report.status === 'skipped') {
     // Loud on stderr, exit 0: an empty corpus is a known, expected state, and a
     // red build for missing evidence teaches people to ignore red builds.
-    warn(
-      'run-cassette-replay-canaries: no provider cassettes are recorded, so the '
-      + 'provider-contract check did not run. Seed the corpus with '
-      + '`npm run automation:agent-gemini-canary -- --record` against a live key.',
-    );
+    if (report.cassettes === 0) {
+      warn(
+        'run-cassette-replay-canaries: no provider cassettes are recorded, so the '
+        + 'provider-contract check did not run. Seed the corpus with '
+        + '`npm run automation:agent-gemini-canary -- --record` against a live key.',
+      );
+      try {
+        await annotate(CASSETTE_CORPUS_UNGATED_NOTICE_V1);
+      } catch {
+        warn(
+          'run-cassette-replay-canaries: could not append the ungated status to '
+          + 'GITHUB_STEP_SUMMARY; the empty-corpus result remains a green skip.',
+        );
+      }
+    } else {
+      warn(
+        'run-cassette-replay-canaries: the corpus has provider cassettes, but none '
+        + 'belong to a replay-manifest canary, so the provider-contract check did not run.',
+      );
+    }
     write(JSON.stringify({ cassettes: report.cassettes, classification: report.classification, status: 'skipped' }));
     return 0;
   }
@@ -171,4 +194,9 @@ export function isDirectCassetteReplayEntry(
   ));
 }
 
-if (isDirectCassetteReplayEntry()) void main().then((code) => { process.exitCode = code; });
+if (isDirectCassetteReplayEntry()) void main(
+  console.log,
+  console.error,
+  productionReplayRunnerDependencies,
+  appendCiStatusSummary,
+).then((code) => { process.exitCode = code; });

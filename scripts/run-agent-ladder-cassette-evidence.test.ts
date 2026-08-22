@@ -1,10 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordProviderCassetteV1 } from '../src/lib/automation/provider/providerCassette';
+import {
+  CASSETTE_CORPUS_UNGATED_NOTICE_V1,
+  formatCiStatusSummaryV1,
+} from './provider-cassette-corpus-claims';
 import { readCassetteCorpus, writeCassetteToCorpus } from './provider-cassette-io';
 import { parseCassetteLadderArguments, runCassetteLadderEvidence } from './run-agent-ladder-cassette-evidence';
 import type { ReplayRunnerDependenciesV1 } from './run-cassette-replay-canaries';
@@ -67,6 +72,99 @@ describe('cassette evidence ladder wrapper', () => {
       expect(runCanary).not.toHaveBeenCalled();
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('reports the skipped tier to the CI step summary without changing the ladder report', async () => {
+    const runCanary = vi.fn();
+    const annotate = vi.fn(async () => undefined);
+    const out: string[] = [];
+    expect(await runCassetteLadderEvidence(
+      [],
+      (line) => out.push(line),
+      () => undefined,
+      dependencies(runCanary),
+      annotate,
+    )).toBe(0);
+    expect(annotate).toHaveBeenCalledWith(CASSETTE_CORPUS_UNGATED_NOTICE_V1);
+    expect(out).toHaveLength(1);
+    const report = JSON.parse(out[0]!) as LadderReportShape;
+    expect(report.version).toBe('agent-run-evidence-ladder-v3');
+    expect(report.results.map((result) => result.rung)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']);
+  });
+
+  it('keeps the empty-corpus tier green when the CI summary cannot be written', async () => {
+    const out: string[] = [];
+    const warned: string[] = [];
+    const annotate = vi.fn(async () => { throw new Error('summary-unwritable'); });
+    expect(await runCassetteLadderEvidence(
+      [],
+      (line) => out.push(line),
+      (line) => warned.push(line),
+      dependencies(vi.fn()),
+      annotate,
+    )).toBe(0);
+    expect(out).toHaveLength(1);
+    expect((JSON.parse(out[0]!) as LadderReportShape).version).toBe('agent-run-evidence-ladder-v3');
+    expect(warned.join('\n')).toContain('GITHUB_STEP_SUMMARY');
+  });
+
+  it('keeps reusable ladder evaluation independent of an ambient GitHub summary path', async () => {
+    const summaryPath = join(root, 'ambient-step-summary.md');
+    vi.stubEnv('GITHUB_STEP_SUMMARY', summaryPath);
+    try {
+      expect(await runCassetteLadderEvidence(
+        [],
+        () => undefined,
+        () => undefined,
+        dependencies(vi.fn()),
+      )).toBe(0);
+      await expect(readFile(summaryPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('routes the production CLI entry to the GitHub step summary', async () => {
+    const summaryPath = join(root, 'production-step-summary.md');
+    const result = spawnSync(process.execPath, [
+      resolve(process.cwd(), 'node_modules/vite-node/vite-node.mjs'),
+      '--script',
+      resolve(process.cwd(), 'scripts/run-agent-ladder-cassette-evidence.ts'),
+    ], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+    });
+    expect(result.status).toBe(0);
+    const stdoutLines = result.stdout.split(/\r?\n/gu).filter((line) => line !== '');
+    expect(stdoutLines).toHaveLength(1);
+    const report = JSON.parse(stdoutLines[0]!) as LadderReportShape;
+    expect(report.version).toBe('agent-run-evidence-ladder-v3');
+    expect(report.status).toBe('completed');
+    expect(report.results.map((result) => result.rung)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']);
+    expect(report.cassetteEvidence).toMatchObject({
+      cassettes: 0, classification: 'cassette-corpus-empty', status: 'skipped',
+    });
+    expect(await readFile(summaryPath, 'utf8'))
+      .toBe(formatCiStatusSummaryV1(CASSETTE_CORPUS_UNGATED_NOTICE_V1));
+  });
+
+  it('does not publish an empty-corpus summary for a nonempty unknown-only corpus', async () => {
+    await seed('some-unrecognized-canary');
+    const annotate = vi.fn(async () => undefined);
+    const out: string[] = [];
+    const warned: string[] = [];
+    expect(await runCassetteLadderEvidence(
+      [],
+      (line) => out.push(line),
+      (line) => warned.push(line),
+      dependencies(vi.fn()),
+      annotate,
+    )).toBe(0);
+    expect(annotate).not.toHaveBeenCalled();
+    expect(warned.join('\n')).toContain('none belong to a replay-manifest canary');
+    expect((JSON.parse(out[0]!) as LadderReportShape).cassetteEvidence)
+      .toMatchObject({ cassettes: 1, classification: 'cassette-corpus-empty', status: 'skipped' });
   });
 
   it('reports a replayed-recorded pass through digests only — raw canary stdout never reaches the output', async () => {

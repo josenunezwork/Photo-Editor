@@ -77,7 +77,7 @@ jobs:
       # field fails a build instead of waiting for a human. Makes zero network
       # calls and needs no credential. Skips (exit 0) with a loud stderr notice
       # while the corpus is empty; the owner seeds it with `--record`.
-      - name: Replay provider cassettes
+      - name: Replay provider cassettes (0 recorded, wire-shape UNGATED)
         run: npm run automation:cassette-replay
 
       # Feeds the same recorded-cassette replay into the deterministic evidence
@@ -85,7 +85,7 @@ jobs:
       # live-provider: replay is never live-provider proof). Provider-free at
       # runtime; while the corpus ships empty it reports cassette-corpus-empty
       # loudly and exits 0.
-      - name: Evidence ladder with cassette replay tier
+      - name: Evidence ladder with cassette replay tier (0 recorded, tier empty)
         run: npm run automation:agent-eval-ladder:cassettes
 
       # Cache the downloaded Playwright browser binaries across runs, keyed by

@@ -1,10 +1,15 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordProviderCassetteV1 } from '../src/lib/automation/provider/providerCassette';
+import {
+  CASSETTE_CORPUS_UNGATED_NOTICE_V1,
+  formatCiStatusSummaryV1,
+} from './provider-cassette-corpus-claims';
 import { CASSETTE_CORPUS_ROOT, readCassetteCorpus, writeCassetteToCorpus } from './provider-cassette-io';
 import {
   main,
@@ -66,6 +71,91 @@ describe('cassette replay runner', () => {
     expect(runCanary).not.toHaveBeenCalled();
   });
 
+  it('reports the ungated status to the CI step summary while keeping stdout a single unchanged JSON line', async () => {
+    const runCanary = vi.fn();
+    const annotate = vi.fn(async () => undefined);
+    const out: string[] = [];
+    expect(await main(
+      (line) => out.push(line),
+      () => undefined,
+      dependencies(runCanary),
+      annotate,
+    )).toBe(0);
+    expect(annotate).toHaveBeenCalledWith(CASSETTE_CORPUS_UNGATED_NOTICE_V1);
+    expect(out).toHaveLength(1);
+    expect(JSON.parse(out[0]!)).toStrictEqual({
+      cassettes: 0, classification: 'cassette-corpus-empty', status: 'skipped',
+    });
+  });
+
+  it('keeps the empty-corpus skip green when the CI summary cannot be written', async () => {
+    const out: string[] = [];
+    const warned: string[] = [];
+    const annotate = vi.fn(async () => { throw new Error('summary-unwritable'); });
+    expect(await main(
+      (line) => out.push(line),
+      (line) => warned.push(line),
+      dependencies(vi.fn()),
+      annotate,
+    )).toBe(0);
+    expect(out).toHaveLength(1);
+    expect(JSON.parse(out[0]!)).toStrictEqual({
+      cassettes: 0, classification: 'cassette-corpus-empty', status: 'skipped',
+    });
+    expect(warned.join('\n')).toContain('GITHUB_STEP_SUMMARY');
+  });
+
+  it('keeps reusable main independent of an ambient GitHub summary path', async () => {
+    const summaryPath = join(root, 'ambient-step-summary.md');
+    vi.stubEnv('GITHUB_STEP_SUMMARY', summaryPath);
+    try {
+      expect(await main(
+        () => undefined,
+        () => undefined,
+        dependencies(vi.fn()),
+      )).toBe(0);
+      await expect(readFile(summaryPath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('routes the production CLI entry to the GitHub step summary', async () => {
+    const summaryPath = join(root, 'production-step-summary.md');
+    const result = spawnSync(process.execPath, [
+      resolve(process.cwd(), 'node_modules/vite-node/vite-node.mjs'),
+      resolve(process.cwd(), 'scripts/run-cassette-replay-canaries.ts'),
+    ], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+    });
+    expect(result.status).toBe(0);
+    const stdoutLines = result.stdout.split(/\r?\n/gu).filter((line) => line !== '');
+    expect(stdoutLines).toHaveLength(1);
+    expect(JSON.parse(stdoutLines[0]!)).toStrictEqual({
+      cassettes: 0, classification: 'cassette-corpus-empty', status: 'skipped',
+    });
+    expect(await readFile(summaryPath, 'utf8'))
+      .toBe(formatCiStatusSummaryV1(CASSETTE_CORPUS_UNGATED_NOTICE_V1));
+  });
+
+  it('does not annotate a replay-passed run as ungated', async () => {
+    await seed('agent-run-gemini-canary');
+    const runCanary = vi.fn(async () => ({ exitCode: 0, stdout: '{"status":"accepted"}' }));
+    const annotate = vi.fn(async () => undefined);
+    const out: string[] = [];
+    expect(await main(
+      (line) => out.push(line),
+      () => undefined,
+      dependencies(runCanary),
+      annotate,
+    )).toBe(0);
+    expect(annotate).not.toHaveBeenCalled();
+    expect(out).toHaveLength(1);
+    expect(JSON.parse(out[0]!)).toMatchObject({ classification: 'replay-passed', status: 'passed' });
+  });
+
   it('runs only the canaries that actually have a recording', async () => {
     await seed('agent-run-gemini-canary');
     const runCanary = vi.fn(async () => ({ exitCode: 0, stdout: '{"status":"accepted"}' }));
@@ -108,6 +198,24 @@ describe('cassette replay runner', () => {
     expect(await main((l) => out.push(l), () => undefined, dependencies(runCanary))).toBe(0);
     expect(JSON.parse(out[0]!)).toMatchObject({ classification: 'cassette-corpus-empty', status: 'skipped' });
     expect(runCanary).not.toHaveBeenCalled();
+  });
+
+  it('does not label a nonempty unknown-only corpus as an empty-corpus summary', async () => {
+    await seed('some-unrecognized-canary');
+    const annotate = vi.fn(async () => undefined);
+    const out: string[] = [];
+    const warned: string[] = [];
+    expect(await main(
+      (line) => out.push(line),
+      (line) => warned.push(line),
+      dependencies(vi.fn()),
+      annotate,
+    )).toBe(0);
+    expect(annotate).not.toHaveBeenCalled();
+    expect(warned.join('\n')).toContain('none belong to a replay-manifest canary');
+    expect(JSON.parse(out[0]!)).toMatchObject({
+      cassettes: 1, classification: 'cassette-corpus-empty', status: 'skipped',
+    });
   });
 
   it('refuses a tampered cassette before running anything', async () => {

@@ -56,6 +56,78 @@ runbook so the owner can restore real coverage in one command.
 does not allow it, get as close as it does allow and **report the number you actually reach** and
 why. A goal stated as unconditional invites silent budget-tuning, which is worse than a shortfall.
 
+> **DEVIATION (implementation, 2026-08-21):** The goal's “restore real coverage in one command”
+> premise conflicts with the actual three independently recorded replay IDs and closed argv in
+> `scripts/run-cassette-replay-canaries.ts:33-49`. Full replay coverage therefore needs the three
+> billed record commands documented at `tests/cassettes/README.md:56-63`; the implementation ships
+> that exact three-command runbook rather than implying one command records all three canaries.
+
+> **DEVIATION (implementation, 2026-08-21):** The proposed honesty-test header called
+> `EMPTY_CORPUS_CLAIMS_V1` “the single place to edit when the corpus is seeded.” That would make the
+> seeded guard fail open: `corpusClaimDisagreementsV1` at
+> `scripts/provider-cassette-corpus-claims.ts:163-189` must retain the old empty-state literals so it
+> can prove their absence when `cassetteCount > 0`. The constant is therefore a permanent tombstone
+> checklist, and `tests/cassettes/README.md:75-89` tells the owner to retract the four source claims
+> while leaving that checklist unchanged.
+
+> **DEVIATION (implementation, 2026-08-21):** The re-seed runbook was specified to list this
+> README's bold empty-state sentence explicitly. The first mutation audit deleted the real claim
+> but still passed because the runbook's verbatim quotation satisfied the whole-file `includes`
+> check fed by `scripts/provider-cassette-corpus-honesty.test.ts:32-44`. The runbook now identifies
+> both prose claims semantically at `tests/cassettes/README.md:75-86`; their byte-exact tombstones
+> live only in `EMPTY_CORPUS_CLAIMS_V1`, so deleting an asserted claim cannot be masked by the
+> instructions for retiring it.
+
+> **DEVIATION (implementation, 2026-08-21):** The proposed repository guard passed
+> `corpus.cassettes.length` as “seeded” truth, but `runCassetteReplayCanaries` only produces outcomes
+> for the three manifest IDs and deliberately skips an unknown-only corpus at
+> `scripts/run-cassette-replay-canaries.ts:121-140`. Counting every JSON file could therefore
+> retract the empty-state warning while replay still checked nothing. The guard now derives its
+> count from manifest-recognized paths and rejects every non-dot entry except `README.md` when that
+> count is zero (`scripts/provider-cassette-corpus-honesty.test.ts:20-76`); both runners also reserve
+> the empty-corpus summary for a true zero count and describe unknown-only input separately.
+
+> **DEVIATION (implementation, 2026-08-21):** The suggested pure function used whole-file
+> `includes`, which the first mutation already proved can be satisfied by a shadow quotation. At
+> `scripts/provider-cassette-corpus-claims.ts:24-189`, the implementation instead counts only
+> top-level Markdown prose outside comments, width-correct fences, raw code blocks, and
+> blockquote/list containers; rejects YAML comments and block scalars; proves the two names live
+> under root `jobs.*.steps`; and requires exactly one visible/active occurrence while empty or zero
+> while replayable. Duplicate, commented, code-block, and container shadows are exercised
+> synthetically rather than trusted as admissions.
+
+> **DEVIATION (implementation, 2026-08-21):** Defaulting reusable runner functions to the
+> environment-writing annotator would make ordinary Vitest calls append duplicate “nothing was
+> checked” blocks to GitHub's Unit tests step, because `GITHUB_STEP_SUMMARY` exists for every CI
+> step. The reusable defaults are now zero-authority no-ops (`run-cassette-replay-canaries.ts:111-154`
+> and `run-agent-ladder-cassette-evidence.ts:33-40`); only the direct CLI entry points inject
+> `appendCiStatusSummary` (`run-cassette-replay-canaries.ts:197-202` and
+> `run-agent-ladder-cassette-evidence.ts:89-95`). Ambient-environment tests pin that seam.
+
+> **DEVIATION (implementation, 2026-08-21):** The proposed unguarded `await annotate(...)` lets an
+> unwritable runner summary path reject before stdout or the deliberate exit-zero return, contrary
+> to constraint 1. The empty-corpus branches now catch only annotation failure, warn on stderr, and
+> preserve the exact JSON and green skip at `run-cassette-replay-canaries.ts:160-181` and
+> `run-agent-ladder-cassette-evidence.ts:51-76`; rejecting-annotator tests cover both paths.
+
+> **DEVIATION (implementation, 2026-08-21):** The Acceptance comment says `npm run build` “also
+> runs the bundle-budget gate,” but the actual script is only `tsc -b && vite build`
+> (`package.json:11`) and its successful output contains no budget audit. The implementation
+> therefore treats the separately required `npx vite-node scripts/check-bundle-budget.ts` command
+> as the authoritative bundle gate and reports its five figures independently from the build.
+
+> **DEVIATION (follow-up audit, 2026-08-21):** The ambient-environment tests cited above proved only
+> that reusable function defaults did not write to `GITHUB_STEP_SUMMARY`; they never invoked either
+> direct CLI entry and therefore did not prove that `appendCiStatusSummary` reached the production
+> `annotate` slot. Subprocess cases in both runner test files now execute the exact `vite-node`
+> invocation shape, pin the single JSON stdout line, and compare the summary file byte-for-byte.
+
+> **DEVIATION (follow-up audit, 2026-08-21):** Risk 6's every-dot-segment allowance was too broad.
+> `provider-cassette-io.ts:79-97` recurses into dot-prefixed directories, so a digest-valid cassette
+> beneath `.hidden/` was counted by the runner while both honesty guards discarded its path. The
+> directory guard now ignores only `.DS_Store` and AppleDouble file basenames, and a digest-valid
+> temporary corpus pins the `.hidden/agent-run-gemini-canary/audit-scenario/…` case.
+
 ## Constraints
 
 1. **Do NOT make the step fail.** The source already argues the case
