@@ -375,10 +375,345 @@ describe('agent browser provider turn', () => {
         signal: controller.signal,
       });
 
-      // Identity, not merely presence: the signal handed to `fetch` is the
-      // caller's own, so an external cancel really does reach the socket.
-      expect(seen).toEqual([controller.signal]);
+      // The signal handed to `fetch` is now a per-turn composition of the
+      // caller's signal and this module's dispatch deadline. The property the
+      // old identity assertion bought is proven here instead, behaviourally
+      // and in both directions: the fetcher rejects only when the signal it was
+      // handed fires, and the only thing that fired it was the caller's abort.
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toBeInstanceOf(AbortSignal);
+      expect(seen[0]).not.toBe(controller.signal);
+      expect(seen[0]?.aborted).toBe(true);
+      expect(seen[0]?.reason).toBeInstanceOf(DOMException);
+      expect((seen[0]?.reason as DOMException).name).toBe('AbortError');
       expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+    }
+  });
+
+  it('normalizes a non-DOMException caller abort to timeout', async () => {
+    const controller = new AbortController();
+    const result = await runAgentBrowserProviderTurnV1({
+      apiKey: API_KEY,
+      fetcher: ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => { reject(init.signal?.reason as unknown); }, { once: true });
+        controller.abort(new Error('Caller stopped the run.'));
+      })) as typeof fetch,
+      provider: 'openai',
+      request: turnRequest(),
+      signal: controller.signal,
+    });
+    expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+  });
+
+  it('settles immediately when the caller signal is already aborted', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      const settled: AgentBrowserProviderTurnResultV1[] = [];
+      void runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: (() => new Promise<Response>(() => undefined)) as typeof fetch,
+        provider: 'openai',
+        request: turnRequest(),
+        signal: controller.signal,
+      }).then((result) => { settled.push(result); });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled.map((result) => result.ok ? 'ok' : result.code)).toEqual(['timeout']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts and dispatches once when the caller signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetcher = vi.fn(() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    const result = await runAgentBrowserProviderTurnV1({
+      apiKey: API_KEY,
+      fetcher,
+      provider: 'openai',
+      request: turnRequest(),
+      signal: controller.signal,
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(failure(result)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+  });
+
+  it('bounds a stalled provider at its 45-second dispatch deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const provider of AGENT_BROWSER_PROVIDERS_V1) {
+        const seen: AbortSignal[] = [];
+        // A provider that accepts the request and then never answers. It
+        // settles only when the signal it was handed is aborted.
+        const pending = runAgentBrowserProviderTurnV1({
+          apiKey: API_KEY,
+          fetcher: ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+            const signal = init?.signal;
+            if (!signal) { reject(new Error('Expected the browser transport to pass a signal.')); return; }
+            seen.push(signal);
+            signal.addEventListener('abort', () => { reject(signal.reason as unknown); }, { once: true });
+          })) as typeof fetch,
+          provider,
+          request: turnRequest(),
+        });
+        await vi.advanceTimersByTimeAsync(44_999);
+        expect(seen[0]?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(seen[0]?.aborted).toBe(true);
+        expect(failure(await pending)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+        // A `TimeoutError` DOMException, not a bare abort: the Gemini transport
+        // rewrites anything else raised during a body read into a terminal
+        // parse classification, which would surface as provider-request-failed.
+        expect(seen[0]?.reason).toBeInstanceOf(DOMException);
+        expect((seen[0]?.reason as DOMException).name).toBe('TimeoutError');
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('settles the whole turn at its deadline even when an injected fetcher ignores abort', async () => {
+    vi.useFakeTimers();
+    try {
+      const seen: AbortSignal[] = [];
+      const settled: AgentBrowserProviderTurnResultV1[] = [];
+      const pending = runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: ((_input: RequestInfo | URL, init?: RequestInit) => {
+          const signal = init?.signal;
+          if (signal) seen.push(signal);
+          return new Promise<Response>(() => undefined);
+        }) as typeof fetch,
+        provider: 'openai',
+        request: turnRequest(),
+        timeoutMs: 25,
+      });
+      void pending.then((result) => { settled.push(result); }, () => undefined);
+
+      await vi.advanceTimersByTimeAsync(24);
+      expect(settled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toHaveLength(1);
+      expect(failure(await pending)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+      expect(seen[0]?.reason).toBeInstanceOf(DOMException);
+      expect((seen[0]?.reason as DOMException).name).toBe('TimeoutError');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bounds post-provider response fingerprinting inside the same whole-turn deadline', async () => {
+    vi.useFakeTimers();
+    let rejectDigest: ((reason?: unknown) => void) | undefined;
+    vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(() => new Promise<ArrayBuffer>((_resolve, reject) => {
+      rejectDigest = reject;
+    }));
+    try {
+      const calls: Array<[unknown, RequestInit]> = [];
+      const settled: AgentBrowserProviderTurnResultV1[] = [];
+      const pending = runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: capturingFetcher(calls, () => finishResponse('gemini')),
+        provider: 'gemini',
+        request: turnRequest(),
+        timeoutMs: 25,
+      });
+      void pending.then((result) => { settled.push(result); }, () => undefined);
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(globalThis.crypto.subtle.digest).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(24);
+      expect(settled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toHaveLength(1);
+      expect(failure(await pending)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+      expect(calls[0][1].signal).toBeInstanceOf(AbortSignal);
+      expect((calls[0][1].signal as AbortSignal).reason).toBeInstanceOf(DOMException);
+      expect(((calls[0][1].signal as AbortSignal).reason as DOMException).name).toBe('TimeoutError');
+      expect(geminiDisposals).toHaveLength(1);
+
+      // The fingerprint work may reject after the boundary has already won.
+      // Its normalized observer must contain that late rejection rather than
+      // leaking an unhandled promise into the page or test runner.
+      rejectDigest?.(new Error('late digest failure'));
+      await vi.advanceTimersByTimeAsync(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not start a corrective dispatch after the whole-turn deadline wins', async () => {
+    vi.useFakeTimers();
+    let resolveFirst: ((response: Response) => void) | undefined;
+    try {
+      let dispatches = 0;
+      const fetcher = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => {
+        dispatches += 1;
+        if (dispatches === 1) {
+          return new Promise<Response>((resolve) => { resolveFirst = resolve; });
+        }
+        return Promise.resolve(finishResponse('openai'));
+      }) as unknown as typeof fetch;
+      const pending = runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher,
+        provider: 'openai',
+        request: turnRequest(),
+        timeoutMs: 25,
+      });
+
+      await vi.advanceTimersByTimeAsync(25);
+      expect(failure(await pending)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+      expect(fetcher).toHaveBeenCalledOnce();
+
+      // The first response arrives after the visible timeout and would normally
+      // trigger a same-turn format repair. The aborted boundary quarantines it.
+      resolveFirst?.(proseResponse('openai'));
+      for (let flush = 0; flush < 10; flush += 1) await Promise.resolve();
+      expect(fetcher).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a stalled Gemini response-body read inside the whole-turn deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const seen: AbortSignal[] = [];
+      let bodyReadStarted = false;
+      const pending = runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+          const signal = init?.signal;
+          if (!signal) throw new Error('Expected a composed browser turn signal.');
+          seen.push(signal);
+          return new Response(new ReadableStream<Uint8Array>({
+            pull: () => {
+              bodyReadStarted = true;
+              return new Promise<void>(() => undefined);
+            },
+          }), { headers: { 'content-type': 'application/json' } });
+        }) as typeof fetch,
+        provider: 'gemini',
+        request: turnRequest(),
+        timeoutMs: 25,
+      });
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(bodyReadStarted).toBe(true);
+      await vi.advanceTimersByTimeAsync(25);
+      expect(failure(await pending)).toEqual({ code: 'timeout', providerRequestCount: 1 });
+      expect(seen[0]?.reason).toBeInstanceOf(DOMException);
+      expect((seen[0]?.reason as DOMException).name).toBe('TimeoutError');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears its deadline when a turn settles', async () => {
+    vi.useFakeTimers();
+    try {
+      const result = await runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: (async () => finishResponse('openai')) as typeof fetch,
+        provider: 'openai',
+        request: turnRequest(),
+        timeoutMs: 45_000,
+      });
+      expect(result.ok).toBe(true);
+      // A 45-second timer per turn, uncleared, is 20 live timers in a default
+      // run and a page that cannot be garbage collected.
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves no abort listener on the caller signal once a turn settles', async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const added: unknown[] = [];
+    const removed: unknown[] = [];
+    const realAdd = signal.addEventListener.bind(signal);
+    const realRemove = signal.removeEventListener.bind(signal);
+    vi.spyOn(signal, 'addEventListener').mockImplementation(((...args: Parameters<typeof realAdd>) => {
+      added.push(args[1]);
+      return realAdd(...args);
+    }) as typeof realAdd);
+    vi.spyOn(signal, 'removeEventListener').mockImplementation(((...args: Parameters<typeof realRemove>) => {
+      removed.push(args[1]);
+      return realRemove(...args);
+    }) as typeof realRemove);
+
+    // The workspace holds ONE controller for a whole run, so a turn that does
+    // not clean up after itself leaves one listener per turn behind.
+    for (let turn = 0; turn < 3; turn += 1) {
+      await runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: (async () => finishResponse('openai')) as typeof fetch,
+        provider: 'openai',
+        request: turnRequest(),
+        signal,
+        timeoutMs: 45_000,
+      });
+    }
+    expect(added).toHaveLength(3);
+    expect(removed).toEqual(added);
+  });
+
+  it('cleans up its deadline when responder construction fails closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const { signal } = controller;
+      const added: unknown[] = [];
+      const removed: unknown[] = [];
+      const realAdd = signal.addEventListener.bind(signal);
+      const realRemove = signal.removeEventListener.bind(signal);
+      vi.spyOn(signal, 'addEventListener').mockImplementation(((...args: Parameters<typeof realAdd>) => {
+        added.push(args[1]);
+        return realAdd(...args);
+      }) as typeof realAdd);
+      vi.spyOn(signal, 'removeEventListener').mockImplementation(((...args: Parameters<typeof realRemove>) => {
+        removed.push(args[1]);
+        return realRemove(...args);
+      }) as typeof realRemove);
+
+      const result = await runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: vi.fn() as unknown as typeof fetch,
+        provider: 'anthropic' as AgentBrowserProviderV1,
+        request: turnRequest(),
+        signal,
+        timeoutMs: 45_000,
+      });
+
+      expect(failure(result)).toEqual({ code: 'provider-request-failed', providerRequestCount: 0 });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(added).toHaveLength(1);
+      expect(removed).toEqual(added);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not disturb a turn that answers inside its deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = runAgentBrowserProviderTurnV1({
+        apiKey: API_KEY,
+        fetcher: (async () => finishResponse('gemini')) as typeof fetch,
+        provider: 'gemini',
+        request: turnRequest(),
+        timeoutMs: 45_000,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      const result = await pending;
+      expect(result.ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

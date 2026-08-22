@@ -351,6 +351,14 @@ The one test that must NOT pass `timeoutMs`, so the DEFAULT is pinned (mutating 
 ```
 Note the `44_999` half: it pins that the deadline is not a hair-trigger, and it is what makes a "abort immediately" mutant fail.
 
+> **DEVIATION (implementation, 2026-08-21):** The mutation-audit claim that changing the default
+> from `45_000` to `120_000` would make the proposed T1 fail was incomplete: with fake timers, T1
+> instead waited indefinitely at `await pending` because the mutated deadline had not fired. The
+> implemented test adds an explicit post-45,000 ms aborted assertion at
+> `src/lib/automation/provider/agentBrowserProviderTurn.test.ts:414` before awaiting settlement, so
+> the default-value mutant now fails immediately while retaining the original settlement and
+> `TimeoutError` assertions.
+
 ### T2 — NEW: a settled turn leaves no pending timer
 ```ts
   it('clears its deadline when a turn settles', async () => {
@@ -561,6 +569,29 @@ Two lanes correctly refused to start because this list was incomplete. It now al
 - THE NUMBER. 45_000 is recommended for exact parity with `TURN_TIMEOUT_MS` (agentCompanion.ts:44) and `HOSTED_TURN_TIMEOUT_MS` (hostedAgentTransport.ts:45), and it is defensible because the hosted route already imposes precisely this bound on the same model doing the same work with the same image. But those 45 s cover a loopback hop or a Supabase hop; the browser's 45 s covers the operator's own connection to api.openai.com, TLS setup included, for up to three round-trips, one of which may carry a ~1.4 MB preview. If the owner judges that too tight, the alternative is a browser-specific larger default (e.g. 90_000) with the parity claim explicitly downgraded to 'bounded, at a stated multiple of the hosted bound' in the module comment, the PLAN.md entry, and the AUTOMATION.md bullet. Changing the number later is a one-constant edit plus T1's two literals. I recommend shipping 45_000 and letting field evidence move it.
 - WHOLE-TURN vs PER-DISPATCH. Recommended: whole-turn, because one companion/hosted POST already covers that route's up-to-three provider requests, so per-dispatch would give the browser route up to 135 s where the siblings get 45 s. The cost of whole-turn is that a slow first round eats the budget of the repair round. If the owner prefers per-dispatch, the parity argument that justifies this lane at all no longer holds, and the change needs its own rationale.
 - SETTLEMENT GUARANTEE FOR NON-COOPERATIVE FETCHERS. The recommended implementation mirrors `hostedAgentTransport.ts` (abort only) and relies on the fetcher honouring the signal — true for the page's own `fetch`, and both vendor transports thread the signal into the fetch AND the bounded body read. `agentCompanion.ts:192-195` deliberately goes further with an explicit race, documenting 'a custom/injected fetch may never observe AbortSignal'. Adding that race here would guarantee settlement even against a hostile injected fetcher, at the cost of a second settle path and dispose-ordering hazards (`runAgentProviderTurnV1` keeps running after the race is lost). I recommend AGAINST it for this lane: it is not needed for parity, injected fetchers exist only in tests and cassette replay, and it doubles the surface a Codex lane can get wrong. Flagging it so the owner can overrule.
+
+> **DEVIATION (implementation, 2026-08-21):** The abort-only design was not a whole-turn deadline.
+> After the final provider response, `runAgentProviderTurnV1` awaits an AbortSignal-unaware WebCrypto
+> response fingerprint at `src/lib/automation/agent/agentProviderTurn.ts:985`; a stalled digest could
+> therefore hang indefinitely, and a slow digest could return success after 45 seconds. The browser
+> boundary now races the normalized complete turn against a resolved abort outcome at
+> `src/lib/automation/provider/agentBrowserProviderTurn.ts:470-477`, contains late rejection, prevents
+> a post-deadline corrective dispatch at `:451-460`, and protects responder construction with the same
+> cleanup `try`/`finally` at `:442-487`. Tests stall both an abort-ignoring fetcher and the final digest
+> at `src/lib/automation/provider/agentBrowserProviderTurn.test.ts:427-495`, exercise a stalled Gemini
+> body at `:531-563`, and pin constructor cleanup at `:616-650`. This is the explicit race the spec
+> recommended against, built because current code falsified the premise that transport abort alone
+> bounded the whole turn.
+
+> **DEVIATION (implementation, 2026-08-21):** The suggested comment's claim that abort means provider
+> bytes and quota "stop being spent" was stronger than a browser can prove: cancelling client fetch
+> cannot retract bytes already received or guarantee provider-side generation/billing stops. The
+> implemented contract states only the enforceable client-side guarantees at
+> `src/lib/automation/provider/agentBrowserProviderTurn.ts:36-40`: the page signals cancellation and
+> settles the whole local turn as `timeout`; the normalized race and repair gate quarantine late work
+> at `:451-476`. The deadline reason tests also assert `instanceof DOMException` at
+> `src/lib/automation/provider/agentBrowserProviderTurn.test.ts:419-420` rather than accepting any
+> plain Error with a matching name.
 - WHETHER TO BUNDLE THE COPY FIX. `copy.ts:152-153` (`timeout`) and `:147-148` (`rate-limited`) name Gemini and 'the companion' — wrong on both counts for an `openai-browser` run, and the deadline makes the `timeout` string materially more reachable. It is a PRE-EXISTING defect (both codes are already reachable via 408/504/429 provider statuses, pinned in the status-mapping test), so this lane does not create it. I recommend a SEPARATE copy lane routing both strings through `agentRunProviderRecipientLabelV1` (copy.ts:632-636) — PLAN.md:9476-9479 records the lesson from FA1 that over-correcting copy broke 61 unit tests, which is exactly why it should not ride inside a transport fix.
 
 ## A trap the scoping agent flagged specifically
