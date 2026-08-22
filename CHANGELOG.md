@@ -869,6 +869,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   cannot start another request. Expiry uses the existing timeout state, makes no automatic retry, and leaves the
   run's consent rules unchanged.
 
+- **Agent Run now names turn exhaustion on both final-review terminal paths.** When a bounded run uses its last turn while preparing a final local review—or cannot prepare that review—the receipt now says that the turn allowance ended. A successfully prepared final preview still owns the live status banner, so the next review action remains clear. No turn, edit, visual, or wire limit changed.
+
 ## [0.0.0] — Initial shipped state
 
 The first fully assembled build of the editor. Summarized from the milestone
