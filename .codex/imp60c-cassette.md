@@ -384,8 +384,16 @@ npm run ui:contract:check
 npx vite-node scripts/check-bundle-budget.ts
 ```
 
-Every one must be green. `npm run build` also runs the bundle-budget gate; if a budget trips, the
-fix is **not** to raise a budget constant.
+Every one must be green.
+
+> **ORCHESTRATOR CORRECTION (2026-08-21):** this paragraph originally claimed `npm run build` also
+> runs the bundle-budget gate. **It does not**, and three lanes independently found this. `package.json`
+> defines `build` as exactly `tsc -b && vite build`, and `vite.config.ts`'s `closeBundle` hook only
+> rewrites the CSP header and stamps the service worker. The authoritative budget evidence is the
+> explicit `npx vite-node scripts/check-bundle-budget.ts` command listed above — run it separately and
+> report its figures.
+
+If a budget trips, the fix is **not** to raise a budget constant.
 
 ## Report
 
