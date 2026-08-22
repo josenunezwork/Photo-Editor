@@ -211,13 +211,30 @@ Five test files read repo source as **text**; the first three bind `AgentRunWork
 4. `src/ui/panels/AutomationPanel.test.ts:39-40` and `src/app/creativeStudioAgentRunHandoff.test.ts` — text scanners on other files, unaffected.
 5. `src/ui/automation/runWorkspace/copy.repair.policy.test.ts:43-56` — pins the `repair-`-prefixed `STATUS_COPY` key set exactly against `AGENT_REPAIR_TERMINAL_OUTCOMES`. Only breaks if you add a `repair-*` key. Don't.
 
-> **DEVIATION (implementation, 2026-08-21):** Five scanners, not four, bind the workspace, and this
-> inventory names the wrong later files. `providerRecipientCopy.test.ts:48-60` recursively reads
-> every production `.tsx`; `src/model/toolRegistry.contract.test.ts:213-238` recursively reads every
-> production `.ts`/`.tsx`. Both include `AgentRunWorkspace.tsx`. `AutomationPanel.test.ts:39-40` and
-> `creativeStudioAgentRunHandoff.test.ts:71` scan only their own sources. The mutation audit therefore
-> exercised `copy.checkpoint.policy`, `AgentRunWorkspace.regions`, `agentRunRollback`,
-> `providerRecipientCopy`, and `toolRegistry.contract` — the five scanners found to bind this file.
+> **DEVIATION (implementation, 2026-08-21):** Eight scanners, not four, bind the workspace. This
+> correction supersedes Constraint 4 and Risk 4 wherever they say four: the five scanners previously
+> identified by implementation plus the three newly identified recursive readers make eight. They are
+> `src/ui/automation/runWorkspace/copy.checkpoint.policy.test.ts`,
+> `src/ui/automation/AgentRunWorkspace.regions.test.ts`,
+> `src/lib/automation/agent/agentRunRollback.test.ts`,
+> `src/ui/automation/runWorkspace/providerRecipientCopy.test.ts`,
+> `src/model/toolRegistry.contract.test.ts`, `src/app/creativeStudioReviewFence.test.ts`,
+> `src/lib/automation/spatial/localSegmentationAcceptedStore.test.ts`, and
+> `scripts/check-ui-contract.test.ts`. The three newly identified recursive readers were proved, not
+> inferred: naming `markCreativeStudioPreviewPresented` in the workspace made the review fence report
+> that exact offender; naming `registerAcceptedLocalSegmentationMask` made the accepted-store guard
+> report the workspace as a third issuer; and reversing one workspace precondition to “Create or open”
+> made the shipping-tree UI contract report that exact file and line. Each mutant went red, the
+> workspace was restored after each to SHA-256
+> `cd32e270b8fe7f44a5781f870ee1063b275f20eaa81cfe371159d3ccb33a9e1a`, and the restored three-file
+> run passed 33/33 tests. Item 3 also misattributes PLAN.md's fail-open warning:
+> `PLAN.md:9556-9566` names the old single-file `providerRecipientCopy.test.ts` scanner, and
+> `PLAN.md:9750-9756` records IMP59 R3's recursive production-`.tsx` rewrite, which now binds the
+> workspace. The rollback allowlist at `agentRunRollback.test.ts:672-720` is itself fail-open for this
+> already-allowed file, but its sibling assertion at `:731-748` pins the workspace's exact two
+> `executeRunRollback` and four `executeRunRewind` occurrences plus their wiring, so the test file
+> still binds it. `AutomationPanel.test.ts`, `creativeStudioAgentRunHandoff.test.ts`, and
+> `copy.repair.policy.test.ts` scan other sources or vocabulary and are not part of the eight.
 
 ## Existing tests to run and possibly update
 
@@ -275,6 +292,8 @@ Put them in **`src/ui/automation/AgentRunWorkspace.test.tsx`** (the file already
 
 ## Gates
 `npm run lint` (0 errors) · `npm run typecheck` · `npm run build` · `npm run test` · `npm run docs:check` · `npm run agent:parity:check` · `npm run automation:check` · `npm run ui:contract:check` · `npm run privacy:inspect:dist` · `npx vite-node scripts/check-bundle-budget.ts`. Bundle: this adds ~2 lines to an on-demand chunk; no budget raise is acceptable.
+
+> **FLAKE NOTE (audit, 2026-08-21):** The reported “Elapsed 1:05” versus “0:00” failure did not reproduce in 14 controlled full parallel runs: six at this HEAD, five at base, and three under deliberate 24-way CPU contention.
 
 ## ADR and doc obligations
 
