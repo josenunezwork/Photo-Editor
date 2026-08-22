@@ -9663,10 +9663,26 @@ blast radius itself is far smaller than this file previously implied: 16 occurre
 violation 1, 15 lines for violation 2, and **zero e2e locators** either way — violation 2's quoted
 name reaches `aria-describedby`, never an accessible name.
 
-**Four source-text scanners bind `AgentRunWorkspace.tsx`, not the two IMP58 named** — and the most
-dangerous one fails *open*. See the correction in the IMP58 entry above. Rewriting them unblocks
-nine JSX blocks worth 1,180 lines (8,743 → ~7,860, −10%), and the ordering guarantee is already
-carried by a browser canary that follows the code wherever it lives.
+**Eight source-text scanners bind `AgentRunWorkspace.tsx`, not the two IMP58 named.** Rewriting them
+unblocks nine JSX blocks worth 1,180 lines (8,743 → ~7,860, −10%), and the ordering guarantee is
+already carried by a browser canary that follows the code wherever it lives.
+
+> **CORRECTED 2026-08-21 (IMP60B).** This paragraph said "Four", and said "the most dangerous one
+> fails *open*" in the present tense. Both are now wrong. The reader set was determined empirically
+> rather than by grep — `chmod 000` on `AgentRunWorkspace.tsx`, then every candidate test file run
+> individually, keeping those that failed with `EACCES` — and the real number is **eight**. The three
+> this file never named are `src/app/creativeStudioReviewFence.test.ts`,
+> `src/lib/automation/spatial/localSegmentationAcceptedStore.test.ts`, and
+> `scripts/check-ui-contract.test.ts`; each was confirmed by introducing a deliberate violation,
+> watching it go red, and restoring byte-identically. The fail-open clause is stale: the scanner it
+> refers to is `providerRecipientCopy.test.ts` (named at PLAN.md:9556-9566, not the one IMP60B's spec
+> first guessed), and **IMP59 R3 already closed it** by rewriting it as a recursive walk over every
+> production `.tsx` under `src/` — see PLAN.md:9750-9756. Verified: injecting the offender sentence
+> into `AgentRunWorkspace.tsx` now turns that test red. A separate nuance worth keeping:
+> `agentRunRollback.test.ts`'s *allowlist* assertion is fail-open for this file by design, since it
+> lists `AgentRunWorkspace.tsx` among allowed files — but a sibling assertion in the same file pins
+> exact occurrence counts and does bind it. The file is bound, just not by the assertion one would
+> first assume.
 
 **Three honest negatives, recorded so nobody re-derives them.** `editorStore.ts` has exactly one
 extraction worth doing (the pure prelude, `:358-1394`, 1,037 lines → ~5,300); slicing further action
