@@ -9823,3 +9823,102 @@ shape guard clean.
 **Still not claimed.** `src/ui/canvas` remains the weakest module. Its three monsters —
 `CanvasView.tsx`, `useCanvasInteraction.ts`, `useDocumentIO.ts` — are still ~97% of its coverage gap,
 and the spec's §9 reasoning for not chasing them with jsdom stubs is unchanged.
+
+---
+
+## IMP60 — The agentic-weakness round: measure what was never measured, and stop the four quiet failures (2026-08-21) 🔵
+
+**How this round was chosen.** A 15-agent audit ranked the agentic stack's subsystems by maturity and
+then adversarially verified the top eight weakness claims (7 confirmed, 1 confirmed-with-correction).
+The weakest point was not a missing feature: it is that **nobody measures whether the agent's edits are
+good**, which `.codex/north-star-frontier-agency-plan.md` §M7 and `.codex/imp57-…md`'s non-claim both
+admit in writing. A 5-agent scoping round then took each candidate fix to implementation grade, and
+**two scopes overturned their own premise before a line was written** — recorded below, because a round
+that only reports what it built hides the most useful half of what it learned.
+
+Five lanes ran in parallel worktrees (Codex `gpt-5.6-sol`, effort `ultra`), each audited by mutation
+afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/spec-authoring.md` §3.
+
+### What the planning rounds got wrong, and how it was caught
+
+- **IMP57 Stage B's starvation premise is false.** It proposed raising `maxTurns` 20→32,
+  `maxVisualObservations` 12→20 and `MAX_AGENT_PLAN_TURNS_V1` 16→20 because an 8-step plan "derives
+  `2×8+2 = 18` turns and is currently truncated to 16". Exhaustive enumeration of **all 42 legal plan
+  shapes** (N = 2..8 steps × M = 0..N mutating) shows every one fits: real cost is `requiredTurns =
+  N + M` against `min(16, 2N+2)`, tight only at N=8,M=8. **No constant was raised.** The spec is
+  corrected in place at `.codex/imp57-on-device-cognition-and-autonomy.md`.
+- **The keyless vendor wire-shape gate the cassette lane was scoped to build already exists** —
+  `geminiNodeTransport.test.ts` (1,116 lines, 20-case `it.each` over the closed terminal taxonomy) and
+  `responsesProtocol.test.ts` (1,869 lines), plus two-vendor wire parity at
+  `agentBrowserProviderTurn.test.ts:173`. Building it would have duplicated ~3,000 lines of stronger
+  coverage. Dropped before implementation.
+- **Three orchestrator errors, each caught by a lane and fixed here.** (1) Every spec required
+  deviations to be recorded in itself while leaving that file out of its own ownership list — two lanes
+  refused to start rather than edit an unowned file, which is the correct reading. (2) Two lanes'
+  ownership omitted `CHANGELOG.md` though `AGENTS.md:282` requires an `[Unreleased]` entry for
+  user-visible change; the blur lane cited the contract over the spec and stopped. (3) Every spec's
+  acceptance section claimed `npm run build` runs the bundle-budget gate. **It does not** — `build` is
+  exactly `tsc -b && vite build` and `vite.config.ts`'s `closeBundle` only rewrites the CSP header and
+  stamps the service worker. Three lanes found this independently. `PLAN.md:9666`'s "four source-text
+  scanners" claim was likewise wrong (the number is **eight**) and its "fails open" clause stale; both
+  are corrected above.
+
+### Lanes
+
+- ✅ **FA7 stage A — task-success benchmark** *(in progress at time of writing; see below)*.
+- ✅ **FA1a — the BYO-key dispatch deadline.** Every agentic browser provider turn now carries one
+  45-second **whole-turn** deadline (`AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS`), at parity with
+  `TURN_TIMEOUT_MS` and `HOSTED_TURN_TIMEOUT_MS`. Expiry settles onto the **existing** closed `timeout`
+  code; no taxonomy, consent seam, or downstream consumer changed. **The scoping recommendation against
+  an explicit `Promise.race` was falsified by the lane and the falsification was verified:**
+  `runAgentProviderTurnV1` awaits an AbortSignal-unaware WebCrypto fingerprint at
+  `agentProviderTurn.ts:985` *after* the provider answers, so abort-alone would let a turn succeed past
+  45 s. Late results are quarantined — they cannot become a success and cannot start a corrective
+  dispatch. **Retry was deliberately refused**: `AgentRunSettingsDisclosure.tsx:383` and
+  `docs/AUTOMATION.md:709` tell the operator "there is no automatic transport retry", so adding one is a
+  consent-model change requiring an ADR first. Audit killed 7 of 10 mutants and found 3 material
+  survivors on the caller-abort arm, all now pinned by a follow-up commit.
+- ✅ **IMP60B — turn-budget exhaustion, said out loud.** Two exits that ended a run without ever naming
+  turn exhaustion now record the existing `turn-budget-exhausted` status, cause before consequence, so a
+  successfully prepared final preview still owns the banner while the receipt tail carries the cause.
+  **Zero constants moved** (verified sha256-identical against base across five modules). The audit ran
+  the real cap-15 mutant on production `agentRunPlan.ts` that the lane could not, confirming the
+  arithmetic, and confirmed the new tests assert the **receipt-tail row, not the banner** — the
+  equivalent-mutant trap the spec warned about.
+- ✅ **IMP60C — the vacuous cassette green, made legible.** CI's two cassette steps stay green by
+  design, but now say `(0 recorded, wire-shape UNGATED)` and append a `GITHUB_STEP_SUMMARY` notice, and
+  a **bidirectional** honesty pin makes the corpus, both CI step names, `tests/cassettes/README.md` and
+  `docs/AUTOMATION.md` unable to disagree in either direction. The audit proved the seeded direction is
+  live by generating a genuinely digest-valid cassette and watching the guard name all four stale
+  claims. A re-seed runbook records the three billed commands; re-seeding stays owner-gated on a live
+  key. Follow-up closed three gaps, including a real hole: a cassette under a dot-prefixed directory
+  evaded both halves of the guard **and** silenced the UNGATED summary.
+- ✅ **IMP60D — Regional Blur admits the photograph people actually have.** The fixed source bound
+  rises 8,388,608 → **12,582,912**, admitting every standard 4:3 12 MP phone source, and the refusal now
+  arrives **before** Preview instead of after the person marked regions and possibly pulled the ~26 MB
+  segmentation model. The bound was tested and found not load-bearing: perf is linear with no cliff at
+  2²³, the per-side GPU limit is enforced separately and earlier, and
+  `Compositor.regionalGaussianBlurReviewedMask` already accepted double. The decisive evidence was
+  inconsistency — the two sibling treatments have no source bound at all. ADR 0003 amended in place,
+  dated; four doc echoes updated. The audit verified the Background-mask trap is **triple**-guarded:
+  three mutations each killed a *different* test.
+
+### Deliberately not done, with reasons
+
+- **The 50 % mask-coverage cap stays.** It measures the *stored subject* mask, so a close-up portrait
+  whose subject fills >50 % still cannot have its *background* blurred even though the treated region is
+  under 50 %. Real defect, but fixing it changes a capability-mint invariant stated verbatim in
+  ADR 0008:71 — new-authority territory needing its own ADR and lane. Raising the pixel bound was
+  necessary but **not sufficient** for that user; both bounds bite and only one was in scope.
+- **No cost-budget raise.** ADR 0025 permits tuning cost budgets to *verified* provider capacity without
+  a new ADR, but `agentRunInsights.ts:853` already computes `runsAtTurnBudget` and **nobody has read
+  it**. Raising before reading the instrument is what ADR 0025 exists to prevent, and
+  `north-star-frontier-agency-plan.md:285-286` commits the flat default to staying byte-identical
+  through M5 anyway.
+- **A new finding not in any spec, recorded for the owner:** the tight axis is
+  `maxVisualObservations`, not turns. Flat worst case needs `1 + 4 + 8 = 13` against 12; on an approved
+  plan `deriveAgentRunPlanBudgetV1` gives `min(M+1, 9)` and the admission preview has already spent one,
+  so an M-mutation plan has exactly M left and **cannot afford a single ADR 0026 repair attempt**.
+  Deliberate for ADR 0022, unintended for ADR 0026, which landed later. Pinned as a test, not changed.
+- **Provider-side cancellation is not claimed.** The deadline is client-side cancellation and local
+  settlement; it is not proof that provider generation or billing stopped.
