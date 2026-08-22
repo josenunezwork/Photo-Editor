@@ -7,17 +7,12 @@ import type {
   SpatialContentAwareFillRequestSnapshot,
 } from './spatialContentAwareFill';
 import type { ApprovedMaskCapabilityContextV1, ApprovedMaskCapabilityContextV2, ApprovedMaskHashV1 } from '@/lib/automation/spatial/approvedMaskAuthority';
+import { regionalGaussianBlurSourceFitsBound } from '@/lib/automation/spatial/regionalBlurSourceBound';
 
-/** Fixed contract limit, checked before the GPU path allocates a reviewed mask. */
-export const SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS = 8_388_608;
-
-/** Metadata-only fence: invoke this before any source readback or GPU allocation. */
-export function regionalGaussianBlurSourceFitsBound(width: unknown, height: unknown): boolean {
-  return typeof width === 'number' && typeof height === 'number'
-    && Number.isSafeInteger(width) && Number.isSafeInteger(height)
-    && width > 0 && height > 0
-    && width * height <= SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS;
-}
+export {
+  SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS,
+  regionalGaussianBlurSourceFitsBound,
+} from '@/lib/automation/spatial/regionalBlurSourceBound';
 
 /** Optional private capability for the post-review native blur transaction.
  * Its opaque capability is verified only by the Canvas boundary. */

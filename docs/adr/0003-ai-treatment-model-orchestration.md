@@ -675,8 +675,16 @@ current project/document/version and source witness or snapshot before asynchron
 work. It refuses missing, ambiguous, changed-source, or over-broad regions.
 
 Regional Blur is deliberately a bounded cosmetic treatment: on a source of at
-most 8,388,608 pixels it applies fixed sigma 8, normalized 53-tap separable
-Gaussian filtering in linear premultiplied space with clamp edges. It is **not** a
+most 12,582,912 pixels it applies fixed sigma 8, normalized 53-tap separable
+Gaussian filtering in linear premultiplied space with clamp edges. **Amended
+2026-08-21:** the source bound was raised from 8,388,608 to 12,582,912 pixels to
+admit the standard 4:3 12 MP phone family; measured CPU-loop timings and
+source-audited CPU/GPU resource accounting support this bounded step, while sibling
+Content-Aware Fill and Opaque Cover use the larger shared 16,777,216-pixel mask
+ceiling rather than a treatment-specific source bound. This amendment widens the
+resource ceiling only; authority, consent, mask-coverage, revision-witness, and
+outside-mask integrity invariants are unchanged.
+It is **not** a
 secure-redaction or recovery-resistance claim; details may remain recognizable or
 recoverable, so sensitive information uses Opaque Cover. The transient local
 preview proves Regional Blur's output bytes outside the reviewed mask are
