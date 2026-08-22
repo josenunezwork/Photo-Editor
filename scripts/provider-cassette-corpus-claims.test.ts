@@ -116,6 +116,20 @@ describe('empty-corpus claim agreement', () => {
     })).toStrictEqual(['ciLadderStep']);
   });
 
+  it('rejects a CI step-name literal outside root jobs.*.steps', () => {
+    expect(corpusClaimDisagreementsV1({
+      ...sourcesWithAllClaims(0),
+      ciWorkflow: [
+        'notsteps:',
+        '  ' + EMPTY_CORPUS_CLAIMS_V1.ciLadderStep,
+        'jobs:',
+        '  verification:',
+        '    steps:',
+        '      ' + EMPTY_CORPUS_CLAIMS_V1.ciReplayStep,
+      ].join('\n'),
+    })).toStrictEqual(['ciLadderStep']);
+  });
+
   it('rejects duplicate visible claims rather than accepting either copy as authoritative', () => {
     expect(corpusClaimDisagreementsV1({
       ...sourcesWithAllClaims(0),

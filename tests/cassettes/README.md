@@ -85,6 +85,10 @@ In the same commit, retract all four empty-state claims or
 those retired literals. Leave it unchanged so the seeded-corpus guard can prove
 all four are absent.
 
+Also update the `routes the production CLI entry to the GitHub step summary`
+cases in both runner test files: they deliberately exercise the shipped empty
+corpus and must stop expecting the UNGATED summary once replay passes.
+
 When a recording becomes obsolete, remove it rather than rewriting it. Only a
 fresh passing live run may replace retired evidence.
 

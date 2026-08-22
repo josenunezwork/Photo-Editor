@@ -116,6 +116,18 @@ why. A goal stated as unconditional invites silent budget-tuning, which is worse
 > therefore treats the separately required `npx vite-node scripts/check-bundle-budget.ts` command
 > as the authoritative bundle gate and reports its five figures independently from the build.
 
+> **DEVIATION (follow-up audit, 2026-08-21):** The ambient-environment tests cited above proved only
+> that reusable function defaults did not write to `GITHUB_STEP_SUMMARY`; they never invoked either
+> direct CLI entry and therefore did not prove that `appendCiStatusSummary` reached the production
+> `annotate` slot. Subprocess cases in both runner test files now execute the exact `vite-node`
+> invocation shape, pin the single JSON stdout line, and compare the summary file byte-for-byte.
+
+> **DEVIATION (follow-up audit, 2026-08-21):** Risk 6's every-dot-segment allowance was too broad.
+> `provider-cassette-io.ts:79-97` recurses into dot-prefixed directories, so a digest-valid cassette
+> beneath `.hidden/` was counted by the runner while both honesty guards discarded its path. The
+> directory guard now ignores only `.DS_Store` and AppleDouble file basenames, and a digest-valid
+> temporary corpus pins the `.hidden/agent-run-gemini-canary/audit-scenario/…` case.
+
 ## Constraints
 
 1. **Do NOT make the step fail.** The source already argues the case

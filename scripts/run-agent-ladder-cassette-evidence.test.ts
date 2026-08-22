@@ -1,11 +1,15 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordProviderCassetteV1 } from '../src/lib/automation/provider/providerCassette';
-import { CASSETTE_CORPUS_UNGATED_NOTICE_V1 } from './provider-cassette-corpus-claims';
+import {
+  CASSETTE_CORPUS_UNGATED_NOTICE_V1,
+  formatCiStatusSummaryV1,
+} from './provider-cassette-corpus-claims';
 import { readCassetteCorpus, writeCassetteToCorpus } from './provider-cassette-io';
 import { parseCassetteLadderArguments, runCassetteLadderEvidence } from './run-agent-ladder-cassette-evidence';
 import type { ReplayRunnerDependenciesV1 } from './run-cassette-replay-canaries';
@@ -118,6 +122,31 @@ describe('cassette evidence ladder wrapper', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it('routes the production CLI entry to the GitHub step summary', async () => {
+    const summaryPath = join(root, 'production-step-summary.md');
+    const result = spawnSync(process.execPath, [
+      resolve(process.cwd(), 'node_modules/vite-node/vite-node.mjs'),
+      '--script',
+      resolve(process.cwd(), 'scripts/run-agent-ladder-cassette-evidence.ts'),
+    ], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summaryPath },
+    });
+    expect(result.status).toBe(0);
+    const stdoutLines = result.stdout.split(/\r?\n/gu).filter((line) => line !== '');
+    expect(stdoutLines).toHaveLength(1);
+    const report = JSON.parse(stdoutLines[0]!) as LadderReportShape;
+    expect(report.version).toBe('agent-run-evidence-ladder-v3');
+    expect(report.status).toBe('completed');
+    expect(report.results.map((result) => result.rung)).toEqual(['R1', 'R2', 'R3', 'R4', 'R5']);
+    expect(report.cassetteEvidence).toMatchObject({
+      cassettes: 0, classification: 'cassette-corpus-empty', status: 'skipped',
+    });
+    expect(await readFile(summaryPath, 'utf8'))
+      .toBe(formatCiStatusSummaryV1(CASSETTE_CORPUS_UNGATED_NOTICE_V1));
   });
 
   it('does not publish an empty-corpus summary for a nonempty unknown-only corpus', async () => {
