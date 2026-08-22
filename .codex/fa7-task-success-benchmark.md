@@ -44,8 +44,8 @@ separately. No module in `src/ui/**` or `src/app/**` imports it.
   `Uint8Array` bytes. Only `seeded-luma-noise` consumes the imported `mulberry32` generator.
 - `benchmarkPredicates.ts` delegates image assertions to `AgentOutcomeExpectationV1`, computes
   fixture diffs through `AgentCheckpointDiffBaselineStoreV1(deltaE2000Srgb8)`, compares ordered
-  graph effect sequences exactly, accepts host-supplied selection coverage, and fails missing
-  evidence closed.
+  root adjustment-layer stack sequences exactly, accepts host-supplied selection coverage, and
+  fails missing evidence closed.
 - `benchmarkTasks.ts` defines 28 tasks across eight families. Every numeric goal is grounded by the
   shipped lexicon and unchanged execution policy. Each task carries a digested initial state. Four
   refusal tasks and one checkpointed selection-coverage task keep known gaps visible.
@@ -102,9 +102,30 @@ separately. No module in `src/ui/**` or `src/app/**` imports it.
 > those items.
 
 > **DEVIATION (implementation, 2026-08-21):** Accepting any SHA-256-shaped suite digest allowed
-> rows from a different task definition. V1 pins the recomputed suite digest
+> rows from a different task definition. V1 initially pinned the recomputed suite digest
 > `c13f0e0941d244f339ba19f6b066143de80e5f6f198685a099c7d972aaddb6e7` exactly; the digest
 > includes every rendered fixture pixel digest as well as the task grammar.
+
+> **DEVIATION (implementation, 2026-08-21):** The independently audited Stage A task grammar
+> asserted document-target effect sequences inside `graph.layers[0]`, but the production
+> adjustment and effect executors append one root adjustment layer per call
+> (`agentAdjustmentExecution.ts:134-143`, `agentEffectExecution.ts:49-50`). The repaired
+> `graph-adjustment-stack-sequence` predicate exact-matches those single-effect, backdrop-scoped
+> layers in stack order and rejects missing, extra, reordered, nested, wrong-target, or collapsed
+> output. The canonical suite digest is repinned from
+> `c13f0e0941d244f339ba19f6b066143de80e5f6f198685a099c7d972aaddb6e7` to
+> `56e336b2c43ea641f15c23fbb7efeb7e559397f441d17b3e24047b6dae6202b3` before any Stage C row.
+
+> **DEVIATION (implementation, 2026-08-21):** The audit follow-up requested every predicate
+> family be made positive from an executor-built document graph. A document graph carries no
+> rendered after-pixels, selection coverage is a host observation, and a refusal has no executor;
+> manufacturing those values in a browser-free Stage A test would reconnect nothing. The binding
+> suite instead executes every non-refusal task through its production executors, evaluates every
+> task-owned graph and selection predicate from real graph/selector evidence, evaluates refusal
+> predicates from the production planner result, and leaves positive rendered image-outcome
+> integration to Stage B's already-owned document-space WebGL capture path. Every image-outcome
+> task retains that rendered predicate and also owns an exact adjustment-stack witness, so a wrong
+> committed operation, target, or order cannot pass this Stage A executor binding.
 
 > **DEVIATION (implementation, 2026-08-21):** The suggested unbounded row count did not fit the
 > shared 1,024-node canonical JSON budget. V1 bounds each file to three complete rows; later models

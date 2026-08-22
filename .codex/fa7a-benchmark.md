@@ -471,6 +471,32 @@ Rules:
 > its test recomputes that digest, and scoreboard rows must match it
 > exactly (`benchmarkScoreboard.ts:141-148`).
 
+> **DEVIATION (implementation, 2026-08-21):** The independently audited Stage A task grammar
+> asserted eight document-target effect sequences inside `graph.layers[0]`. The production
+> adjustment and effect executors instead append one root, backdrop-scoped adjustment layer with
+> one effect per call (`agentAdjustmentExecution.ts:134-143`, `agentEffectExecution.ts:49-50`),
+> and the document graph preserves that stack order (`agentDocumentGraph.ts:364-390`). The repair
+> replaces `graph-effect-sequence { layerIndex, operations }` with
+> `graph-adjustment-stack-sequence { operations }`, exact-matching the single-effect adjustment
+> layers across the stack. Missing, extra, reordered, nested, wrong-target, or multi-effect-layer
+> output still fails. This well-definedness repair repins the suite digest from
+> `c13f0e0941d244f339ba19f6b066143de80e5f6f198685a099c7d972aaddb6e7` to
+> `56e336b2c43ea641f15c23fbb7efeb7e559397f441d17b3e24047b6dae6202b3` before Stage C records a
+> row.
+
+> **DEVIATION (implementation, 2026-08-21):** The audit follow-up requested every predicate
+> family reach pass from a real executor call followed by `buildAgentDocumentGraphV1`. Graph
+> evidence contains no rendered after-pixels; selection coverage is host-supplied; planner refusal
+> produces no mutation to execute. A browser-free Stage A test cannot truthfully derive those
+> evidence families from the graph. The new binding integration therefore executes every
+> non-refusal task's exact planner/recipe calls through the production executors and evaluates all
+> task-owned graph and selection predicates against the resulting graph and real selector
+> checkpoint. Refusal predicates use the production planner result. Positive rendered
+> image-outcome integration remains Stage B's document-space WebGL responsibility rather than
+> being fabricated in Stage A. Every image-outcome task retains its rendered predicate and also
+> owns an exact adjustment-stack witness, which makes the Stage A executor binding non-vacuous and
+> rejects a wrong committed operation, target, or order without making the image outcome easier.
+
 > **DEVIATION (implementation, 2026-08-21):** The suggested schema described zero or more rows
 > while using the shared 1,024-node canonical JSON budget. Four complete 28-task rows exceed that
 > budget after per-run verdict evidence is retained. V1 therefore admits at most three rows

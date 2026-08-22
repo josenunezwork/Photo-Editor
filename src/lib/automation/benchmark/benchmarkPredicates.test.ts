@@ -71,29 +71,48 @@ async function luminanceInspection(value: number): Promise<AgentImageInspectionV
 }
 
 function graph(
-  effectTypes: readonly string[] = ['exposure', 'vibrance'],
+  adjustmentEffects: readonly (readonly string[])[] = [['exposure'], ['vibrance']],
   hasMask = false,
+  rasterEffectTypes: readonly string[] = [],
 ): AgentDocumentGraphV1 {
   const parsed = parseAgentDocumentGraphV1({
     version: AGENT_DOCUMENT_GRAPH_V1,
     document: { width: 64, height: 48, revision: 3 },
     activeHandle: 'layer-1',
-    layers: [{
-      handle: 'layer-1',
-      parentHandle: null,
-      type: 'raster',
-      visible: true,
-      locked: false,
-      opacityBps: 3500,
-      blendMode: 'multiply',
-      hasMask,
-      maskEnabled: false,
-      clipToBelow: false,
-      adjustmentScope: 'backdrop',
-      effectTypes,
-      styleTypes: [],
-      transform: { offsetX: 0, offsetY: 0, width: 64, height: 48, rotationMilliDegrees: 0 },
-    }],
+    layers: [
+      {
+        handle: 'layer-1',
+        parentHandle: null,
+        type: 'raster',
+        visible: true,
+        locked: false,
+        opacityBps: 3500,
+        blendMode: 'multiply',
+        hasMask,
+        maskEnabled: false,
+        clipToBelow: false,
+        adjustmentScope: 'backdrop',
+        effectTypes: rasterEffectTypes,
+        styleTypes: [],
+        transform: { offsetX: 0, offsetY: 0, width: 64, height: 48, rotationMilliDegrees: 0 },
+      },
+      ...adjustmentEffects.map((effectTypes, index) => ({
+        handle: `layer-${index + 2}`,
+        parentHandle: null,
+        type: 'adjustment',
+        visible: true,
+        locked: false,
+        opacityBps: 10_000,
+        blendMode: 'normal',
+        hasMask: false,
+        maskEnabled: true,
+        clipToBelow: false,
+        adjustmentScope: 'backdrop',
+        effectTypes,
+        styleTypes: [],
+        transform: { offsetX: 0, offsetY: 0, width: 64, height: 48, rotationMilliDegrees: 0 },
+      })),
+    ],
     graphDigest: '0'.repeat(64),
   });
   if (!parsed) throw new Error('Expected a valid parsed graph fixture.');
@@ -134,9 +153,9 @@ describe('agent benchmark predicates', () => {
       kind: 'graph-layer-property', layerIndex: 0, property: 'opacityBps', equals: 3500,
     };
     const effects: AgentBenchmarkPredicateV1 = {
-      kind: 'graph-effect-sequence', layerIndex: 0, operations: ['exposure', 'vibrance'],
+      kind: 'graph-adjustment-stack-sequence', operations: ['exposure', 'vibrance'],
     };
-    const layerCount: AgentBenchmarkPredicateV1 = { kind: 'graph-layer-count', equals: 1 };
+    const layerCount: AgentBenchmarkPredicateV1 = { kind: 'graph-layer-count', equals: 3 };
     for (const predicate of [property, effects, layerCount]) {
       expect(evaluateAgentBenchmarkPredicateV1(predicate, evidence)).toEqual(PASS);
       expect(evaluateAgentBenchmarkPredicateV1(predicate, EMPTY_EVIDENCE)).toEqual(MISSING);
@@ -147,12 +166,24 @@ describe('agent benchmark predicates', () => {
       ...effects,
       operations: ['vibrance', 'exposure'],
     }, evidence)).toEqual(FAIL);
+    expect(evaluateAgentBenchmarkPredicateV1(effects, {
+      ...EMPTY_EVIDENCE,
+      graph: graph([['exposure', 'vibrance']]),
+    })).toEqual(FAIL);
+    expect(evaluateAgentBenchmarkPredicateV1(effects, {
+      ...EMPTY_EVIDENCE,
+      graph: graph([], false, ['exposure', 'vibrance']),
+    })).toEqual(FAIL);
+    expect(evaluateAgentBenchmarkPredicateV1(effects, {
+      ...EMPTY_EVIDENCE,
+      graph: graph([['exposure'], ['vibrance']], false, ['solarize']),
+    })).toEqual(FAIL);
     const maskProperty: AgentBenchmarkPredicateV1 = {
       kind: 'graph-layer-property', layerIndex: 0, property: 'hasMask', equals: true,
     };
     expect(evaluateAgentBenchmarkPredicateV1(maskProperty, {
       ...EMPTY_EVIDENCE,
-      graph: graph(['exposure', 'vibrance'], true),
+      graph: graph(undefined, true),
     })).toEqual(PASS);
     expect(evaluateAgentBenchmarkPredicateV1(maskProperty, evidence)).toEqual(FAIL);
   });
@@ -200,6 +231,7 @@ describe('agent benchmark predicates', () => {
 
   it('rejects malformed predicates instead of repairing them', () => {
     const sparse = new Array<number>(2);
+    const sparseOperations = new Array<string>(1);
     const malformedPredicates = [
       { kind: 'selection-coverage', field: 'coverageOfDocument' },
       { kind: 'selection-coverage', field: 'coverageOfDocument', rangeBp: null },
@@ -207,6 +239,8 @@ describe('agent benchmark predicates', () => {
       { kind: 'selection-coverage', field: 'coverageOfDocument', rangeBp: [100] },
       { kind: 'selection-coverage', field: 'coverageOfDocument', rangeBp: [100, 'x'] },
       { kind: 'selection-coverage', field: 'coverageOfDocument', rangeBp: [9000, 100] },
+      { kind: 'graph-adjustment-stack-sequence', operations: sparseOperations },
+      { kind: 'graph-adjustment-stack-sequence', operations: [''] },
     ];
     for (const malformed of malformedPredicates) {
       expect(evaluateAgentBenchmarkPredicateV1(

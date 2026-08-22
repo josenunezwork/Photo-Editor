@@ -41,8 +41,7 @@ export type AgentBenchmarkPredicateV1 =
       equals: number | boolean | BlendMode;
     }>
   | Readonly<{
-      kind: 'graph-effect-sequence';
-      layerIndex: number;
+      kind: 'graph-adjustment-stack-sequence';
       operations: readonly string[];
     }>
   | Readonly<{ kind: 'graph-layer-count'; equals: number }>
@@ -101,6 +100,27 @@ function sameStrings(left: readonly string[], right: readonly string[]): boolean
   return true;
 }
 
+function adjustmentStackOperations(graph: AgentDocumentGraphV1): readonly string[] | null {
+  const operations: string[] = [];
+  for (let index = 0; index < graph.layers.length; index += 1) {
+    const layer = graph.layers[index]!;
+    // These task fixtures declare no pre-existing layer effects. A layer-target
+    // mutation is therefore a wrong target, not an ignorable side effect.
+    if (layer.type !== 'adjustment') {
+      if (layer.effectTypes.length !== 0) return null;
+      continue;
+    }
+    // Both document-target production executors append one root, backdrop-scoped
+    // adjustment layer containing exactly one effect. Refuse to flatten a
+    // different graph shape into an accidentally passing sequence.
+    if (layer.parentHandle !== null
+      || layer.adjustmentScope !== 'backdrop'
+      || layer.effectTypes.length !== 1) return null;
+    operations.push(layer.effectTypes[0]!);
+  }
+  return operations;
+}
+
 function imageOutcomeResult(
   predicate: Extract<AgentBenchmarkPredicateV1, { kind: 'image-outcome' }>,
   evidence: AgentBenchmarkEvidenceV1,
@@ -152,12 +172,17 @@ export function evaluateAgentBenchmarkPredicateV1(
     return layer && layer[predicate.property] === predicate.equals ? PASS : FAIL;
   }
 
-  if (predicate.kind === 'graph-effect-sequence') {
-    if (!validIndex(predicate.layerIndex) || !Array.isArray(predicate.operations)
-      || predicate.operations.some((operation) => typeof operation !== 'string' || operation.length < 1)) return MALFORMED;
+  if (predicate.kind === 'graph-adjustment-stack-sequence') {
+    if (!Array.isArray(predicate.operations)
+      || predicate.operations.length > MAX_AGENT_DOCUMENT_GRAPH_LAYERS) return MALFORMED;
+    for (let index = 0; index < predicate.operations.length; index += 1) {
+      if (!Object.prototype.hasOwnProperty.call(predicate.operations, index)
+        || typeof predicate.operations[index] !== 'string'
+        || predicate.operations[index]!.length < 1) return MALFORMED;
+    }
     if (!evidence.graph) return MISSING;
-    const layer = evidence.graph.layers[predicate.layerIndex];
-    return layer && sameStrings(layer.effectTypes, predicate.operations) ? PASS : FAIL;
+    const operations = adjustmentStackOperations(evidence.graph);
+    return operations && sameStrings(operations, predicate.operations) ? PASS : FAIL;
   }
 
   if (predicate.kind === 'graph-layer-count') {

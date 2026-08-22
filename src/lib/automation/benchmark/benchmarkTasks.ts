@@ -18,7 +18,7 @@ import type { AgentBenchmarkPredicateV1 } from './benchmarkPredicates';
 export const AGENT_BENCHMARK_SUITE_V1 = 'agent-benchmark-suite-v1';
 // Updated only when the canonical V1 suite definition intentionally changes.
 export const AGENT_BENCHMARK_SUITE_DIGEST_V1 =
-  'c13f0e0941d244f339ba19f6b066143de80e5f6f198685a099c7d972aaddb6e7';
+  '56e336b2c43ea641f15c23fbb7efeb7e559397f441d17b3e24047b6dae6202b3';
 /** The shipped Agent Run budget, not the wider ledger/wire ceiling. */
 export const AGENT_BENCHMARK_MAX_PLANNED_MUTATIONS_V1 = 4;
 /** The ledger/wire ceiling, recorded so absent harder tasks are not read as absent failures. */
@@ -81,10 +81,18 @@ function imageOutcome(
 
 function effectSequence(...operations: readonly string[]): AgentBenchmarkPredicateV1 {
   return Object.freeze({
-    kind: 'graph-effect-sequence',
-    layerIndex: 0,
+    kind: 'graph-adjustment-stack-sequence',
     operations: Object.freeze([...operations]),
   });
+}
+
+function imageAdjustmentOutcome(
+  operation: string,
+  assertions: readonly AgentOutcomeAssertionV1[],
+): readonly AgentBenchmarkPredicateV1[] {
+  // The graph witness binds the production executor to the requested operation;
+  // the image witness remains the independent rendered-success requirement.
+  return Object.freeze([effectSequence(operation), imageOutcome(assertions)]);
 }
 
 type AgentBenchmarkTaskInputV1 = Omit<
@@ -133,9 +141,9 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'linear-luma-ramp',
     goal: 'Add an exposure adjustment to the whole image with exposure 0.75.',
     plannedMutations: 1,
-    predicates: [imageOutcome([{
+    predicates: imageAdjustmentOutcome('exposure', [{
       metric: 'luminance-p50', comparator: 'increase', rangeBp: [50, 10_000],
-    }])],
+    }]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -144,9 +152,9 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'linear-luma-ramp',
     goal: 'Add an exposure adjustment to the whole image with exposure -0.6.',
     plannedMutations: 1,
-    predicates: [imageOutcome([{
+    predicates: imageAdjustmentOutcome('exposure', [{
       metric: 'luminance-p50', comparator: 'decrease', rangeBp: [50, 10_000],
-    }])],
+    }]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -155,10 +163,10 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'low-contrast-midtones',
     goal: 'Add a brightness contrast adjustment to the whole image with brightness 0.2 and contrast 0.35.',
     plannedMutations: 1,
-    predicates: [imageOutcome([
+    predicates: imageAdjustmentOutcome('brightness-contrast', [
       { metric: 'contrast-p01-to-p99', comparator: 'increase', rangeBp: [25, 10_000] },
       { metric: 'luminance-p50', comparator: 'increase', rangeBp: [10, 10_000] },
-    ])],
+    ]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -167,10 +175,10 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'radial-falloff',
     goal: 'Add a brightness contrast adjustment to the whole image with brightness -0.2 and contrast 0.1.',
     plannedMutations: 1,
-    predicates: [imageOutcome([
+    predicates: imageAdjustmentOutcome('brightness-contrast', [
       { metric: 'luminance-p50', comparator: 'decrease', rangeBp: [10, 10_000] },
       { metric: 'contrast-p01-to-p99', comparator: 'increase', rangeBp: [10, 10_000] },
-    ])],
+    ]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -179,10 +187,10 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'cool-cast-ramp',
     goal: 'Add a color temperature adjustment to the whole image with temperature 0.35.',
     plannedMutations: 1,
-    predicates: [imageOutcome([
+    predicates: imageAdjustmentOutcome('color-temperature', [
       { metric: 'channel-mean-red', comparator: 'increase', rangeBp: [25, 10_000] },
       { metric: 'channel-mean-blue', comparator: 'decrease', rangeBp: [25, 10_000] },
-    ])],
+    ]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -191,10 +199,10 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'warm-cast-ramp',
     goal: 'Add a color temperature adjustment to the whole image with temperature -0.35.',
     plannedMutations: 1,
-    predicates: [imageOutcome([
+    predicates: imageAdjustmentOutcome('color-temperature', [
       { metric: 'channel-mean-blue', comparator: 'increase', rangeBp: [25, 10_000] },
       { metric: 'white-balance-red-green', comparator: 'decrease', rangeBp: [10, 10_000] },
-    ])],
+    ]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -203,10 +211,10 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'flat-mid-gray',
     goal: 'Add a color temperature adjustment to the whole image with temperature 0.2.',
     plannedMutations: 1,
-    predicates: [imageOutcome([
+    predicates: imageAdjustmentOutcome('color-temperature', [
       { metric: 'channel-mean-red', comparator: 'increase', rangeBp: [10, 10_000] },
       { metric: 'channel-mean-blue', comparator: 'decrease', rangeBp: [10, 10_000] },
-    ])],
+    ]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -215,9 +223,9 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'checker-8',
     goal: 'Add a sharpen adjustment to the whole image with std dev 1.2.',
     plannedMutations: 1,
-    predicates: [imageOutcome([{
+    predicates: imageAdjustmentOutcome('sharpen', [{
       metric: 'edge-sharpness-adjacent-rgb-delta', comparator: 'increase', rangeBp: [10, 10_000],
-    }])],
+    }]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -226,9 +234,9 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'seeded-luma-noise',
     goal: 'Add a clarity effect to the whole image with amount 0.45 and radius 40.',
     plannedMutations: 1,
-    predicates: [imageOutcome([{
+    predicates: imageAdjustmentOutcome('clarity', [{
       metric: 'edge-sharpness-adjacent-rgb-delta', comparator: 'increase', rangeBp: [5, 10_000],
-    }])],
+    }]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -237,9 +245,9 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'checker-8',
     goal: 'Add a clarity effect to the whole image with amount -0.35 and radius 40.',
     plannedMutations: 1,
-    predicates: [imageOutcome([{
+    predicates: imageAdjustmentOutcome('clarity', [{
       metric: 'edge-sharpness-adjacent-rgb-delta', comparator: 'decrease', rangeBp: [5, 10_000],
-    }])],
+    }]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -248,9 +256,9 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'primary-blocks',
     goal: 'Add a sepia effect to the whole image with amount 0.8.',
     plannedMutations: 1,
-    predicates: [imageOutcome([{
+    predicates: imageAdjustmentOutcome('sepia', [{
       metric: 'diff-mean-delta-e', comparator: 'within', rangeBp: [300, 10_000],
-    }])],
+    }]),
     requiresSelectionCoverage: false,
   }),
   task({
@@ -259,9 +267,9 @@ export const AGENT_BENCHMARK_TASKS_V1: readonly AgentBenchmarkTaskV1[] = Object.
     fixture: 'linear-luma-ramp',
     goal: 'Add a posterize effect to the whole image with levels 4.',
     plannedMutations: 1,
-    predicates: [imageOutcome([{
+    predicates: imageAdjustmentOutcome('posterize', [{
       metric: 'diff-mean-delta-e', comparator: 'within', rangeBp: [100, 10_000],
-    }])],
+    }]),
     requiresSelectionCoverage: false,
   }),
   task({

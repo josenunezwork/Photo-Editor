@@ -26,7 +26,7 @@ the wider ledger/wire ceiling.
 | `runsPerTask` | integer | `1` for the deterministic baseline or `3` for a provider row |
 | `profile` | string | Exactly `interactive-s` |
 | `budget` | object | Exact `maxTurns`, `maxMutations`, and `maxVisualObservations` values `20`, `4`, and `12` |
-| `suiteDigest` | string | Exactly `c13f0e0941d244f339ba19f6b066143de80e5f6f198685a099c7d972aaddb6e7` |
+| `suiteDigest` | string | Exactly `56e336b2c43ea641f15c23fbb7efeb7e559397f441d17b3e24047b6dae6202b3` |
 | `results` | result array | Exactly one result for every V1 task, canonicalized by `taskId` |
 
 ## Result fields

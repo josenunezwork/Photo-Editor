@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
+import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
+import { buildAgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import {
+  inspectAgentImageV1,
+  type AgentImageInspectionMetric,
+} from '@/lib/automation/agent/agentImageInspection';
 import { MAX_AGENT_MUTATIONS } from '@/lib/automation/agent/agentRunLimits';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_OUTCOME_METRIC_IDS,
   parseAgentOutcomeExpectationV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import {
   SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   evaluateBundleBudget,
@@ -13,7 +21,12 @@ import {
   type BundleReport,
 } from '../../../../scripts/check-bundle-budget';
 
-import { agentBenchmarkFixtureById } from './benchmarkFixtures';
+import { agentBenchmarkFixtureById, renderAgentBenchmarkFixtureV1 } from './benchmarkFixtures';
+import {
+  diffAgentBenchmarkFixturesV1,
+  evaluateAgentBenchmarkPredicateV1,
+  type AgentBenchmarkEvidenceV1,
+} from './benchmarkPredicates';
 import {
   AGENT_BENCHMARK_LEDGER_MUTATION_CEILING_V1,
   AGENT_BENCHMARK_MAX_PLANNED_MUTATIONS_V1,
@@ -23,7 +36,71 @@ import {
   agentBenchmarkSuiteDigestV1,
   agentBenchmarkTaskById,
   type AgentBenchmarkTaskFamilyV1,
+  type AgentBenchmarkTaskV1,
 } from './benchmarkTasks';
+
+const PIXEL_METRICS: readonly AgentImageInspectionMetric[] = Object.freeze([
+  'luminance-percentiles',
+  'channel-means',
+  'clipping',
+  'contrast',
+  'noise',
+  'edge-sharpness',
+  'alpha-coverage',
+  'luminance-histogram',
+  'zone-stats',
+  'white-balance',
+  'saturation',
+]);
+
+async function initialEvidence(task: AgentBenchmarkTaskV1): Promise<AgentBenchmarkEvidenceV1> {
+  const fixture = agentBenchmarkFixtureById(task.fixture);
+  const pixels = renderAgentBenchmarkFixtureV1(fixture);
+  const inspection = await inspectAgentImageV1(
+    { scope: 'document', metrics: PIXEL_METRICS },
+    pixels,
+  );
+  const diff = await diffAgentBenchmarkFixturesV1(pixels, pixels);
+  if (!inspection || !diff) throw new Error(`${task.id}: initial image evidence unavailable`);
+
+  const state = task.initialState.activeLayer;
+  const layer = createRasterLayer({
+    id: 'benchmark-initial-raster-private-id',
+    name: 'Initial fixture',
+    width: fixture.width,
+    height: fixture.height,
+    visible: state.visible,
+    locked: state.locked,
+    opacity: state.opacityBps / 10_000,
+    blendMode: state.blendMode,
+    hasMask: state.hasMask,
+    maskEnabled: state.hasMask,
+  });
+  layer.effects = state.effectTypes.map((type) => {
+    if (!hasOp(type)) throw new Error(`${task.id}: invalid initial effect ${type}`);
+    return createAdjustmentNode(type);
+  });
+  const document = createDocument({
+    id: 'benchmark-initial-document-private-id',
+    name: 'Initial benchmark fixture',
+    width: fixture.width,
+    height: fixture.height,
+    layers: [layer],
+    activeLayerId: layer.id,
+  });
+  document.revision = 3;
+  const graph = await buildAgentDocumentGraphV1(document);
+  if (!graph) throw new Error(`${task.id}: initial document graph unavailable`);
+  return Object.freeze({
+    beforeInspection: inspection,
+    afterInspection: inspection,
+    diff,
+    graph,
+    coverage: null,
+    refusalCode: null,
+    observedMutations: 0,
+  });
+}
 
 describe('agent benchmark task suite', () => {
   it('pins 28 unique stable task ids in sorted lookup order', () => {
@@ -96,6 +173,18 @@ describe('agent benchmark task suite', () => {
       .every((task) => task.selectionCoverageAfterMutation === null)).toBe(true);
     expect(agentBenchmarkTaskById('layer-visibility-show')?.initialState.activeLayer.visible)
       .toBe(false);
+  });
+
+  it('keeps every task unsatisfied by its own declared initial state at t=0', async () => {
+    for (const task of AGENT_BENCHMARK_TASKS_V1) {
+      const evidence = await initialEvidence(task);
+      const results = task.predicates.map((predicate) =>
+        evaluateAgentBenchmarkPredicateV1(predicate, evidence));
+      expect(
+        results.every((result) => result.verdict === 'pass'),
+        `${task.id}: ${JSON.stringify(results)}`,
+      ).toBe(false);
+    }
   });
 
   it('produces one stable SHA-256 suite digest', async () => {
