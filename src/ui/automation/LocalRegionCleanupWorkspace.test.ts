@@ -238,7 +238,15 @@ describe('LocalRegionCleanupWorkspace safety model', () => {
     });
     fireEvent.load(image);
 
-    await user.click(screen.getByLabelText('Regional Blur — cosmetic only, not redaction'));
+    const regionalBlurRadio = screen.getByLabelText(
+      'Regional Blur — cosmetic only, not redaction',
+    );
+    expect(document.getElementById('regional-blur-source-limit')).not.toBeNull();
+    expect(regionalBlurRadio.getAttribute('aria-describedby')).toBe(
+      'regional-blur-warning regional-blur-source-limit',
+    );
+
+    await user.click(regionalBlurRadio);
     await user.click(await screen.findByRole('button', {
       name: 'Accept Reviewed Background Candidate',
     }));
