@@ -25,9 +25,10 @@ So the sweep was built around that risk, not around idea generation.
 - **Two synthesists** (one per track) merged near-duplicates and ranked, then a **completeness critic**
   attacked the result: what whole area did the lanes miss, which ranked item is most likely wrong, and
   what only becomes visible when both tracks are read together.
-- **Verdicts:** 109 proposals survived — 28 `keep`, 81 `revise`. No proposal was found to be already
-  shipped, which is a credit to the lanes' survey-first discipline, not an absence of scrutiny: the
-  skeptics rewrote the framing, scope or sizing of three quarters of what they saw.
+- **Verdicts:** 129 proposals were made and 128 survived — one outright drop, the rest split roughly
+  one `keep` to three `revise`. Almost nothing was found already shipped, which is a credit to the
+  lanes' survey-first discipline rather than an absence of scrutiny: the skeptics rewrote the framing,
+  scope or sizing of three quarters of what they saw, and the drop is written up below.
 - The claims below were **spot-checked by hand** after the sweep, not taken on the agents' word. Every
   file:line in the top-ranked items was re-verified directly; the four checks run are recorded under
   *Evidence spot-checks* at the end.
@@ -523,7 +524,7 @@ the working tree, rather than trusted from an agent's report.
 | Agent 2 — the instruction hides a shipped channel | `agentProviderTurn.ts:125` vs `agentDocumentGraph.ts:65` | The instruction reads *"Names, local IDs, text content, paths, effect parameters, and per-layer pixels are intentionally absent."* while `effectParams` is an ADR 0031 wire key on every graph layer (`:65`, populated at `:344`, admitted by the parser at `:439-456`). Confirmed. |
 | Agent 1 — the outcome badge can never appear | `grep -rn 'agentOutcomeRecordV1' src/ --include=*.ts*` | One hit: its own definition at `agentOutcomeRecord.ts:138`. No production caller. Confirmed. |
 
-### Track B addendum — the two recovered lanes
+## Track B addendum — the two recovered lanes
 
 Trust/permissions and recipes/procedures were lost to a transport error on the first pass and
 re-run afterwards, so they are not folded into the Track B ranking above. Their skeptic dropped
@@ -614,3 +615,541 @@ CHANGELOG.md:47 says "History can now save a supported, exact range of local edi
 *Skeptic.* Real gap, wrong size. Two things the write-up misses that shrink it. `AutomationRecipeVariableValue` is already `boolean | number | string` (recipeTypes.ts:181) and `stringValue` already coerces (recipeValidation.ts:729) — the variable side is half-built, so the change is narrower than "adopt EditorCommandParamSpec". And the workaround is cheap: a variants pack can carry one recipe per geometry today, so this buys authoring economy for the designer loop, not new capability — medium impact at best, and "L" is not justified for the whole vocabulary. Rescope to: numeric tokens only, in the four fields that motivate it (`export.scale`, `export.quality`, `resize-canvas.width/height`, `text.fontSize`), resolved before the existing post-substitution `validateAutomationRecipe(replaced)` net at recipeVariables.ts:183-187 which already refuses out-of-range values. Defer the enum/boolean/color spec and the two UI rewrites to a follow-up; a number input with min/max is enough for pass one. Keep the ADR and the surfacePin update — and keep the risk note's rule that the wire form stays a `{{id}}` string, since aiTreatmentPlan's gate is a regex scan that a non-string token would silently slip past.
 
 *Files:* `src/lib/automation/recipe/recipeTypes.ts`, `src/lib/automation/recipe/recipeValidation.ts`, `src/lib/automation/recipe/recipeVariables.ts`, `src/lib/automation/recipe/recipeSchemas.ts`, `src/ui/automation/ProjectAutomationWorkspace.tsx`, `src/lib/automation/recipe/designerLoopTaskPacks.ts`
+
+## The gap round — three areas 30 lanes missed
+
+The completeness critic's first job was to name what the lane list did not cover. It found three
+whole shipped subsystems with no owner: text and typography, the colour/tone *read* surfaces
+(the adjustments lane covered only the write side), and the Projects library with its storage
+consequences. Each got a lane and a skeptic on the same terms as the original 30.
+
+
+### Text, typography and the live-content sidecar
+
+**Live type and shape layers accept destructive paint, then silently eat it** · S/medium · _revise_
+
+`activeRasterLayer` in src/ui/canvas/hooks/useDrawableTarget.ts:9-12 returns any unlocked raster layer, so every pixel gesture — brush, pencil, eraser, smudge, clone, spot heal, dodge/burn, sponge, blur/sharpen — paints straight onto a layer that carries a live `text` or `vector` sidecar. `renderTextLayerPixels` (src/state/editorStore.ts:1209-1224) and `renderVectorLayerPixels` (src/state/editorStore.ts:1226-1250) then `clearLayer()` and re-upload the WHOLE texture from the sidecar, and they run in the do phase *and* the undo phase of every sidecar-touching command: `setTextContent` (src/state/editorStore.ts:4595-4618), `applyTextStylePreset` (:1919-1927), `centerTextLayer` (:4442-4471), the two `fitText…` actions (:4499-4529, :4557-4591). So a stroke painted onto a text layer vanishes the moment anyone edits the type, and Undo cannot bring it back because the undo phase re-renders from the sidecar too. The identical hazard is already recognised and refused twice elsewhere: Replace Contents throws `'Rasterize the text or shape layer before replacing its contents.'` with the comment "Those layers re-rasterize from their own sidecar on every edit, so replaced pixels would be overwritten by the next content edit without warning" (src/ui/canvas/hooks/useDocumentIO.ts:2902-2906), and Smart Objects refuse brush/pencil/eraser at the pointer-down seam with a named toast (src/ui/canvas/hooks/useCanvasInteraction.ts:218-223, :1722-1733, :3929-3939). PLAN.md:8501 records the Replace Contents reasoning verbatim. Worse, the user cannot opt into the Smart Object guard for type: `convertToSmartObject` refuses text/vector layers outright (src/state/editorStore.ts:3952-3955, "Two markers would fight"), so a live text layer is the *least* protected raster layer in the editor while being the only one whose pixels are regenerated behind the user's back.
+
+*Proposal.* Extend the refusal seam that already exists rather than inventing one. Rename `SMART_OBJECT_REFUSED_TOOLS` (useCanvasInteraction.ts:218) to a shared protected-layer set and widen it beyond brush/pencil/eraser to every tool that writes `kind === 'layer'`; at :3931-3939 add `smartTarget.layer.text || smartTarget.layer.vector` alongside the existing `smartObject` test, with its own memoized toast modelled exactly on `refuseSmartObjectGesture` (:1722-1733) — name the layer, say the pixels are re-rendered from the type/geometry on every edit, and point at the Rasterize command that already ships (src/ui/panels/LayersPanel.tsx:337, :379; src/ui/panels/PropertiesPanel.tsx:2244). Keep the mask paintable by testing `kind === 'layer'` only, exactly as the Smart Object guard does. Mirror the Replace Contents wording so the three refusals read as one rule.
+
+*Skeptic.* Two corrections before handing this to a lane. (1) The stated implementation step is wrong: SMART_OBJECT_REFUSED_TOOLS (useCanvasInteraction.ts:218-222) is already `[...QUICK_MASK_REFUSED_TOOLS, 'brush','pencil','eraser']` where QUICK_MASK_REFUSED_TOOLS (:198-208) is bucket/gradient/clone/heal/dodgeBurn/sponge/blurSharpen/smudge/liquify — i.e. every tool that writes `kind==='layer'` is already in the set. Nothing needs widening or renaming; the only edit is the predicate at :3935 (`|| smartTarget.layer.text || smartTarget.layer.vector`) plus a second memoized toast beside refuseSmartObjectGesture (:1721-1732). That makes this XS, not S, and removes the ADR argument — this is a one-predicate extension of a shipped guard, not a new policy. (2) Impact is medium, not high: the paint is only destroyed if someone later edits the type, so today's behaviour genuinely works for paint-then-never-edit, and a hard refusal removes a workflow that currently succeeds. Require the toast to name the Rasterize command (LayersPanel.tsx / PropertiesPanel.tsx already ship it) so the way out is one click, and fix the stale comment at editorStore.ts:3953 in the same commit — leaving it is how the next reader re-derives the same false conclusion.
+
+*Files:* `src/ui/canvas/hooks/useCanvasInteraction.ts`, `src/ui/canvas/hooks/useDrawableTarget.ts`, `src/state/editorStore.ts`, `src/ui/canvas/hooks/useDocumentIO.ts`
+
+**Whole-document geometry moves the type's pixels and leaves the type behind** · XL/medium · _revise_
+
+Every geometry operation transforms a live text/vector layer's TEXTURE and never its sidecar. `scaleImage` (src/ui/canvas/CanvasView.tsx:5788-5915) maps each raster layer's `sourceSize` by the scale factor (:5817-5824) and `resampleDrawable`s the texture (:5880); `rotateDocument` (src/state/editorStore.ts:4173-4201) transposes `sourceSize` and rotates the texture; `flipDocument` (:4145-4171), `flipLayer` (:3572-3598) and `rotateLayerByDegrees` (:3750) do the same for mirrors and per-layer rotation. None mention `layer.text` or `layer.vector`. But every sidecar metric — `x`, `y`, `fontSize`, `boxWidth`/`boxHeight`, `letterSpacing`, and the per-run `fontSize`/`baselineShift` (src/model/Layer.ts:33-61, :169) — lives in the layer's own source pixel space, and `renderTextToPixels(layer.text, sourceSize.w, sourceSize.h)` (src/state/editorStore.ts:1221) paints into it. The moment `sourceSize` changes, the sidecar describes a different picture from the pixels. Two consequences land immediately. (1) Hit-testing breaks on the spot: `textLayerContainsDocumentPoint` (src/ui/canvas/hooks/useCanvasInteraction.ts:847-871) re-rasterizes from the sidecar at the NEW `sourceSize` to build its alpha target, so straight after Image Size or Rotate 90° the click target for the type is in the wrong place and double-click no longer opens the layer it is over. (2) The next re-render teleports the type: after a 2x Image Size the sidecar still says `fontSize: 48` at `x: 24` inside a doubled canvas, so the first text edit — or the undo phase of one — redraws it at half its relative size in the top-left corner, with no history step of its own to explain it. Separately, even when nothing desyncs, resampling glyphs is the wrong answer for a layer that still holds resolution-independent type: a 2x print upscale gives soft bitmap text out of live type.
+
+*Proposal.* Add sidecar geometry maps next to `cloneTextContent` (src/model/Layer.ts:719-726) — `scaleTextContent(text, sx, sy)`, `mirrorTextContent(text, axis, sourceSize)`, `rotateTextContent90(text, clockwise, sourceSize)` and the `VectorContent` equivalents — each scaling or reflecting every metric the model already enumerates, including run styles. Then in `scaleImage`, branch on the sidecar: instead of `resampleDrawable`, scale the sidecar and call `renderTextLayerPixels`/`renderVectorLayerPixels`, so type and shapes come out crisp at any output size (the feature Photoshop has here and this does not). For flip/rotate, map the sidecar in both the do and undo resource phases, which is the discipline `renderTextLayerPixels` already implements; where the map is not honest (a rotated justified box), refuse with the Replace Contents wording rather than desync. `contentAwareScale` (CanvasView.tsx:5919-6008) flattens to one new raster and so destroys type honestly but unannounced — give it a warning toast naming the layers whose type it will bake.
+
+*Skeptic.* The problem is real and untracked, but the proposal is two things welded together and only one of them is a bug. Split it. (A) Correctness: keep the sidecar and the texture in agreement under Image Size / Rotate 90° / Flip / flipLayer. (B) Policy: re-render live type instead of resampling it so upscales stay crisp. (B) changes the pixels of every existing document on a path with a byte-admission estimate derived from the resample sizes (CanvasView.tsx:5839-5847, :5905-5912) and collides with the byte-identity discipline in .codex/cs3a-rich-text-runs.md §5 — it is its own spec, not a rider. Also note a much cheaper honest fix for (A) that the proposal skips: these ops already run resource do/undo phases, so where the geometry map is not exactly invertible the layer can simply drop its sidecar with a toast that says the type was baked — the same trade contentAwareScale already makes silently. Costing only (A) with the drop-and-announce fallback is L; the proposal as written (four bidirectional maps for TextContent including per-run fontSize/baselineShift, the VectorContent equivalents, re-render branch, byte-admission recompute, round-trip property tests) is XL. Impact is medium, not high: the trigger requires a geometry op followed by a later text edit on the same layer, and no shipped test or canary has ever hit it.
+
+*Files:* `src/ui/canvas/CanvasView.tsx`, `src/state/editorStore.ts`, `src/model/Layer.ts`, `src/model/VectorContent.ts`, `src/ui/canvas/hooks/useCanvasInteraction.ts`
+
+**The on-canvas editor shows two texts, and neither is the one that commits** · S/medium · _revise_
+
+Two independent defects in the same overlay. (a) Nothing hides the layer being edited. Every use of `inlineTextEdit` (src/ui/canvas/CanvasView.tsx:1256, :1276-1289, :1395-1404, :3371-3387, :6799-6809, :6977-7000) is state, geometry or props — no visibility or opacity override anywhere — and `publishPreviewDocument(document)` at src/ui/canvas/hooks/useCanvasInteraction.ts:3753 republishes the document unchanged (it only drops a stale drag frame, :1103-1107). The host div is `absolute z-[26]` with a transparent preview (`pointer-events-none absolute inset-0`, InlineTextEditor.tsx:163), so the composited raster of the ORIGINAL string stays painted on the WebGL canvas underneath the live draft. Type a longer or shorter string — or let `overflow: 'auto-fit'` shrink the draft, which the shipped canary does at tests/e2e/editor-canary.spec.ts:376-397 — and the user reads the old text through the new one. The manual documents the editor as "a floating text area, positioned and rotated to match the layer" (docs/manual/text-and-vector.md:135-138) and never mentions the ghost, so this is unexamined, not decided. (b) The preview ignores the runs it just laid out. `canvasLayout` (InlineTextEditor.tsx:19-34) measures every run under its own `resolveRunStyle`, and `line.fragments` carries a per-fragment `ResolvedRunStyle` plus an `x` offset (src/lib/text.ts:69-84, :97) and the line's own `ascent`/`baseline` (:105-109). The preview throws all of it away: one `<span>` per line (InlineTextEditor.tsx:165) under a single container style read off the LAYER default — `text.color`, `text.fontFamily`, `layout.effectiveFontSize`, `text.fontWeight`, `text.letterSpacing`, `text.caps`, `text.underline` (:163). PSD import now produces real multi-run layers (src/lib/project/photoshop.ts:1060-1083), so on those layers the caret stops and line breaks are run-correct while every glyph is drawn in the layer default — the preview disagrees with the raster under it AND with the raster it will commit.
+
+*Proposal.* (a) Publish an edit-scoped preview document with `visible: false` on the layer under edit when `beginInlineTextEdit` succeeds (CanvasView.tsx:3333-3361), through the existing `previewDocument` path that `publishPreviewDocument` already owns, and restore it on both commit and cancel. The compositor keys on the document object, so no compositor change is needed, and the DOM preview becomes the single truth on screen. (b) Render `line.fragments` as nested absolutely-positioned spans at `fragment.x` carrying the fragment's own family/size/weight/stretch/tracking/colour/decoration, aligned on the line's `baseline` rather than box-aligned by `lineHeight`. Keep the current single-span path when `layout.uniform` is true so the existing canary geometry assertions stay byte-identical for every pre-CS3a document.
+
+*Skeptic.* Unbundle. (a) is a standalone, cheap, unexamined defect — take it. (b) is per-run rendering fidelity in the CS3a text stack, which is live Creative Studio work: .codex/cs3a-rich-text-runs.md CS3a-2 items 8-12 (:361-410) already own selection plumbing, setTextRunStyle, run rebasing, the selection-aware inspector and per-run CSS/SVG/tspan output. The preview's own paint path is the one obvious sibling of item 12 and belongs as an added CS3a-2 item, not as a separate proposal that will land mid-flight against those files. On (a), the proposal misses a real counterargument: hiding the layer also removes its layer styles from the canvas, so a drop-shadowed or Neon-Glow title (the exact combination PLAN.md:258 canaries) loses its styled appearance for the whole edit — WYSIWYG gets worse in a different direction. Decide that explicitly (hide anyway, or hide only when draft !== original) and state it in the spec; without that decision this is a swap of one visual lie for another.
+
+*Files:* `src/ui/canvas/InlineTextEditor.tsx`, `src/ui/canvas/CanvasView.tsx`, `src/ui/canvas/hooks/useCanvasInteraction.ts`, `tests/e2e/editor-canary.spec.ts`
+
+**A font this machine does not have is substituted silently and permanently** · M/low · _revise_
+
+Nothing in the interactive text path ever asks whether the requested family exists. `renderTextToPixels` (src/lib/text.ts:1107-1140) builds `ctx.font` from `resolveRunStyle(...).fontFamily` and paints whatever the browser substitutes; there is no `document.fonts.check`, no `document.fonts.load`, no await of `fonts.ready`. The only `document.fonts` use in the entire repo is Creative Studio's `prepareCandidate.ts:79-90`, which does `await fonts.ready` and `fonts.check('16px ' + stack)` — so the API and the hazard are both understood, and applied to exactly one non-interactive path. Meanwhile `.gimpshop` persists both the rendered pixels (`layers/<id>.png`, src/lib/project/gimpshop.ts:245-258) and the sidecar's `fontFamily` (:1152-1160), and PSD import carries in whatever families Photoshop recorded, now per run (src/lib/project/photoshop.ts:1068-1083). Open such a project on a machine without the family and it looks correct — the saved PNG is correct — right up until the first thing that calls `renderTextLayerPixels` (src/state/editorStore.ts:1209): a text edit, a Type Style preset (:1919-1927), Center/Fit text (:4442-4591), or the undo phase of any of them. At that point the whole layer re-bakes in a substitute face with no toast, no badge, and no history entry saying anything happened beyond the edit the user asked for. The FontBrowser looks like it covers this but does not: `availableLocally`/`faceCount` (src/lib/fontCatalog.ts:21-31; src/ui/panels/FontBrowser.tsx:41-58) are populated only after the user grants Local Font Access (fontCatalog.ts:562-611), and the document's own family always renders the provenance string "Stored with this document" (FontBrowser.tsx:54) whether or not it resolves to anything.
+
+*Proposal.* Add `fontAvailability(family, host)` to src/lib/fontCatalog.ts — a permission-free, memoized probe returning `'available' | 'substituted' | 'unknown'`: `document.fonts.check('16px ' + family)` plus the standard two-sentinel canvas width comparison for the first family in the stack, degrading to `'unknown'` wherever `document.fonts` is absent. Wire it three ways. (1) `await document.fonts.load(...)` for the resolved families before the first rasterization of a layer, so a face that is present but not yet loaded is not baked as a fallback. (2) Show `substituted` where the user can act on it: the Properties Text section's Font control (src/ui/panels/PropertiesPanel.tsx:2252) and the FontBrowser trigger, naming the family that is missing. (3) The load-bearing half — when `renderTextLayerPixels` is about to re-bake a layer whose family is substituted and whose pixels arrived from a file, say so in the toast that already fires on that command (`'Updated ' + layer.name`, src/ui/canvas/CanvasView.tsx:3386), so the user learns the look changed and why. Extend the font-browser chapter (docs/manual/text-and-vector.md:194-249), which today explains availability purely in terms of the Local Font Access grant.
+
+*Skeptic.* Two findings gut most of the value. First, the shipped families are CSS fallback STACKS by design — TEXT_FONT_OPTIONS (src/lib/textOptions.ts:4-9) is 'Inter, system-ui, sans-serif', 'Georgia, "Times New Roman", serif', '"JetBrains Mono", ui-monospace, monospace', 'Impact, "Arial Black", sans-serif', and DEFAULT_TEXT_FONT_FAMILY is the first. Nothing bundles Inter or JetBrains Mono, so a first-family width probe reports 'substituted' for the DEFAULT font of every text layer on essentially every machine. Wiring that into the Properties Font control and the FontBrowser trigger (step 2) is a permanent false alarm on the common case, and fontCatalog.ts:470 / the discovery messages already frame stacks as the intended graceful path ('Curated CSS fallback stacks remain available'). Second, the highest-risk import already warns: photoshop.ts:1124 adds 'text-layout-approximated' — "Editable text uses one CSS font/style and approximate positioning; the PSD raster preview is preserved until the text is changed" — which is precisely the 'it will change when you edit it' notice this proposes. What survives is narrow: a .gimpshop authored with a specific single family (picked through the local-font browser) reopened on a machine without it, where gimpshop.ts:1160 restores the name with no check. Rescope to that case only — probe single-family values, never stacks, never the curated four — and drop steps (2) and most of (3). Keep the injectable-host note (fontCatalog.ts:39-42 LocalFontAccessHost is the right precedent, since document.fonts is absent in the node vitest battery) and keep the warning that awaiting fonts.load cannot happen inside renderTextLayerPixels' synchronous resource phase.
+
+*Files:* `src/lib/fontCatalog.ts`, `src/lib/text.ts`, `src/state/editorStore.ts`, `src/ui/panels/FontBrowser.tsx`, `src/ui/panels/PropertiesPanel.tsx`, `docs/manual/text-and-vector.md`
+
+### Colour and tone inspection surfaces
+
+**Scopes plot transparent composite pixels as opaque black** · M/high · _revise_
+
+`src/lib/scopes.ts` never reads the alpha byte. `buildLumaWaveform` (line 188), `buildRgbParade` (lines 234-235) and `buildVectorscope` (lines 274-276) each read only RGB from the sample. The composite accumulator is cleared to `(0,0,0,0)` at `src/engine/Compositor.ts:1008`, and `captureCompositeSample` (2130-2137) reads it back through a shader that preserves alpha verbatim (`CompositorReadback.ts:22-35`). So every fully-transparent texel arrives as RGB(0,0,0) A=0 and is counted as pure black. On screen the user sees the theme backdrop there (`Compositor.ts:1165`, `1209`), so the canvas and the waveform disagree about the same document: erase a hole, paint on a fresh transparent layer, open a transparent PNG, expand the canvas, or nudge a layer half off-frame, and the waveform grows a hard black floor at 0 IRE, the parade grows three, and the vectorscope dumps a false spike on the neutral centre — the exact readings colorists use to set black point and judge cast. The repo already ruled the other way twice: `src/engine/histogram.ts:21-25` skips `alpha === 0`, and `src/lib/automation/agent/agentImageInspection.ts:293` states "Alpha is the inspection coverage weight" then `if (a <= 0) continue;` at line 318. The human scopes are the only inspection surface in the codebase that disagrees. A second, independent sampling bug lives in the same functions: `WAVEFORM_WIDTH` is hard-coded to 256 (`ScopesPanel.tsx:21`) while `SAMPLE_MAX_EDGE` caps the *longest* edge, so a portrait document yields a sample narrower than the scope. A 1000x1500 photo samples to 171x256; `column = floor((sx / 171) * 256)` at `scopes.ts:189` can only ever light 171 of 256 columns, leaving 85 permanently black — a visible vertical comb on every portrait image, and the same arithmetic combs the parade's 85-px panels at more extreme aspect ratios.
+
+*Proposal.* Weight every scope accumulation by `data[offset + 3] / 255` and skip zero-alpha texels, adopting `agentImageInspection`'s coverage-weight model verbatim so the three inspection surfaces finally agree. `emitTrace` and the vectorscope density pass already accumulate floats, so the weight drops in without changing the glow model; `gain` may need one re-tune against the existing pinned digests. Separately, derive the waveform/parade output width from the sample width (or accumulate into `min(sampleWidth, WAVEFORM_WIDTH)` columns and let the existing CSS `w-full` scale it) so no output column is structurally unreachable. Add unit tests for a half-transparent sample (must read identically to the opaque half alone), a feathered-alpha sample (coverage weighting, not a binary cut), and a 171-wide sample (no empty column). State the coverage rule in the panel caption so the reading is self-describing.
+
+*Skeptic.* Verdict is revise on two counts, not on the diagnosis — the diagnosis is airtight and the fix is the highest-value item in this lane. (1) Effort S is wrong. The alpha weight alone is S (three one-line edits plus a gain re-tune). Deriving the output width from the sample width is a separate change that alters canvas dimensions, scopeSampleMeta's label/detailLabel/ariaLabel/summaryText (scopes.ts:65-89), all three pinned digests and the byte-for-byte copy-summary assertion (ScopesPanel.test.tsx:159-195). Combined that is M. (2) Split them into two commits — they are independent defects with independent proofs, and per CLAUDE.md the new pins must be audited by mutation, which is far cheaper when only one variable moved. Trim the parade claim: I ran it, and 171->85 lights all 85 columns; parade only combs past roughly 1:3 aspect, so state that precisely rather than implying every portrait image combs the parade. The waveform comb, by contrast, hits every portrait document.
+
+*Files:* `src/lib/scopes.ts`, `src/ui/panels/ScopesPanel.tsx`, `src/lib/scopes.test.ts`, `src/ui/panels/ScopesPanel.test.tsx`
+
+**No histogram and no tone statistics anywhere in the human UI — only the agent gets them** · L/medium · _revise_
+
+The Scopes panel offers waveform, parade and vectorscope and no histogram (`MODE_ITEMS`, `ScopesPanel.tsx:26-30`; `ScopeMode`, `scopes.ts:27`), and there is no composite histogram anywhere else either. The only histogram in the app is `HistogramStrip` (`ToneWidgets.tsx:418-447`), fed exclusively by `bridge.captureHistogram(activeLayer)` (`PropertiesPanel.tsx:579`) → `Compositor.captureLayerHistogram:2240-2283`, which reads one layer's own source texture: it ignores the layer's opacity, blend mode, mask, and everything above and below it. So the question every tone edit turns on — "what does the *finished image* look like tonally?" — has no answer in this editor. Worse, the numbers exist already and are handed to the AI instead of the operator: `agentImageInspection.ts:15-24, 78-80` computes luminance percentiles (p01/p50/p99), channel means, clipping in basis points, contrast, a 16-bin luminance histogram, zone stats, white balance and saturation over the same downsampled composite the Scopes panel reads. The human, meanwhile, gets three glowing canvases whose only textual readout is their own pixel dimensions (`ScopesPanel.tsx:130-153`) and a `<canvas aria-label>` (line 123) carrying a static caption — so a screen-reader user learns the scope's *size* and nothing about the image, and a sighted user cannot tell 0.2% clipped highlights from 8%.
+
+*Proposal.* Add a fourth Scopes mode, Histogram, computed from the same `captureCompositeSample` readback via the existing `histogramFromPixels` (`src/engine/histogram.ts:16`) — it already skips transparent pixels, so it is consistent with idea 1 by construction — and render it through the existing `HistogramStrip` channel/Lin-Log widget rather than a second implementation. Beside it, ship a real statistics block as *text*, not pixels: mean, median, std dev, pixel count, black point / white point, and clipped-shadow / clipped-highlight percentages, using the established 2/255 and 253/255 encoded thresholds that `agentImageInspection.ts:329-330` already treats as this repo's clipping contract. Extend `scopeSampleMeta` so the existing copy button exports those numbers, and give the readout a live region so the values are announced. This also makes the panel legible without sight, which today it is not.
+
+*Skeptic.* Revise hard, in two directions. Cut the fourth histogram mode. A composite histogram is largely redundant with the waveform and parade already in the panel — same tonal distribution, one axis collapsed — and it is the expensive half: a new mode, new canvas sizing, new meta strings, new digest pins, all inside a BOOT-resident module with under a kilobyte of headroom. Keep the half that has no substitute anywhere in the app: the TEXT statistics block (mean/median/std dev/black point/white point/clipped-shadow and clipped-highlight percentages at the established 2/255 and 253/255 thresholds from agentImageInspection.ts:329-330) plus a live region and a role='img' on the canvas. That is the part a sighted user cannot get from the glow and a screen-reader user cannot get at all, and it is S-to-M, not L. Also fix the title before this goes anywhere — 'no histogram anywhere in the human UI' is contradicted by ToneWidgets.tsx:418, and a proposal that misstates the current state invites re-litigation. If the statistics pass still moves BOOT, make ScopesPanel lazy() like its two neighbours rather than repricing the budget (check-bundle-budget.ts:87-92 says BOOT is the number to defend hardest).
+
+*Files:* `src/ui/panels/ScopesPanel.tsx`, `src/lib/scopes.ts`, `src/engine/histogram.ts`, `src/ui/panels/properties/ToneWidgets.tsx`, `src/model/Histogram.ts`
+
+**Scopes and histogram are locked to the whole composite and cannot read a selection** · M/medium · _revise_
+
+`ScopesPanel.tsx:80` calls `bridge.captureCompositeSample(SAMPLE_MAX_EDGE)` and nothing else. There is no scope, no mode, no toggle for the active selection — so the operator who has just lassoed a face, a sky, or a colour cast has no way to read *that region's* tone, which is the single most common reason to consult a scope during a correction. The document's selection is in scope for every other subsystem: `document.selection` drives `Compositor.compositeVariant`'s cache key (`Compositor.ts:972`), and `CanvasView.tsx:4306-4312` already builds a selection-restricted inspection sample by calling `maskAgentImageInspectionSelectionSample` (`src/ui/canvas/agentImageInspectionSample.ts:44-70`), a pure, unit-tested function that resamples the selection onto the downsampled grid and multiplies feather coverage into alpha. The agent can ask for `scope: 'selection'`; the human cannot. Note the interlock with idea 1: wiring that masker into the Scopes panel today would do literally nothing visible, because it encodes the selection into the alpha channel and `src/lib/scopes.ts` discards alpha — so alpha-awareness is the prerequisite, and once it lands, selection scoping is nearly free.
+
+*Proposal.* Add a Composite / Selection scope toggle to the Scopes panel, disabled with an honest reason when `document.selection?.bounds` is absent. In selection mode, pass the captured sample through `maskAgentImageInspectionSelectionSample(sample, document.width, document.height, selection)` before `buildScope`, so feathered edges contribute partial coverage exactly as they do for agent inspection. Extend `scopeSampleMeta` to name the scope and the covered-pixel count so the readout and the copy summary stay truthful about what was measured. Apply the same toggle to the histogram mode from idea 2 — a selection histogram is the classic 'set the black point on the shadow region' tool. Keep the masking helper's current home or hoist it to `src/lib/` if the bundle measurement demands it; it has no DOM or GL dependency.
+
+*Skeptic.* Revise, and sequence it explicitly behind idea 1. The proposal is honest that this is a no-op without alpha-awareness, which is correct — but that makes it a dependent follow-on, not a parallel lane item, and it should be specified as such so a lane cannot pick it up standalone and ship a toggle that changes nothing. Two conditions on the brief: (a) hoist the pure masker to src/lib/ up front rather than 'if the bundle measurement demands it' — the neighbouring comment at agentImageInspectionSample.ts:71-74 records that this file's placement was a deliberate chunking decision, so importing it into a boot-resident panel is the default-wrong move and should not be left to a post-hoc measurement; (b) drop the 'apply the same toggle to the histogram mode from idea 2' clause, since I am recommending idea 2's histogram mode be cut. Effort M and impact medium are both honest — this is the one item in the lane where I have no quarrel with the sizing.
+
+*Files:* `src/ui/panels/ScopesPanel.tsx`, `src/ui/canvas/agentImageInspectionSample.ts`, `src/lib/scopes.ts`, `src/ui/panels/ScopesPanel.test.tsx`
+
+**The Properties histogram is blank on adjustment layers, and Auto Levels/Color/Contrast/WB silently do nothing there** · S/medium · _revise_
+
+`Compositor.captureLayerHistogram` returns `null` at `src/engine/Compositor.ts:2241-2243` for any `layer.type !== 'raster'`. `LayerType` is `'raster' | 'group' | 'adjustment'` (`src/model/types.ts:64`), so selecting an adjustment layer kills the histogram. `PropertiesPanel.tsx:572-584` feeds that `null` straight into the Histogram disclosure at 1288-1296, which renders unconditionally: select a Curves or Levels adjustment layer — the primary non-destructive tone workflow this whole editor is built around — and the panel shows a 'Histogram / Tone readout' section containing an empty graph and the summary 'Tone readout' with no explanation. The user is asked to place a curve against a blank backdrop. It gets worse downstream: `buildAutoNode` in `src/state/editorStore.ts:1888-1902` fetches the same histogram and, when it is null or empty, `return`s with no toast, no disabled state and no message — so Image ▸ Auto Levels, Auto Color, Auto Contrast and Auto White Balance (PLAN.md:200-205) are silent no-ops whenever an adjustment layer is active. The user clicks a menu item and nothing happens, with no feedback distinguishing 'not applicable here' from 'broken'. Even on a raster layer the reading is misleading: `captureLayerHistogram` samples the layer's own texture with its effects applied, ignoring its opacity, blend mode, mask, and every layer above and below it, so the 'Histogram' is never the histogram of what is on screen.
+
+*Proposal.* Two fixes, one small and one structural. (1) Stop lying by omission: when `captureHistogram` returns null, the disclosure summary and body must say which layer type has no per-layer histogram and why, and the four Auto commands must be disabled with a `disabledReason` in the menu (the pattern already exists — see `LayersPanel.tsx:292-295`) or emit a toast, instead of returning silently from `buildAutoNode`. (2) Give the histogram a scope selector — Layer / Composite — where Composite reads the same downsampled `captureCompositeSample` the Scopes panel uses and so is defined for every layer type, including adjustment layers, and matches what the canvas shows. That makes the Curves backdrop meaningful under an adjustment layer and unifies the tone readout with ideas 2 and 3 rather than adding a third histogram path.
+
+*Skeptic.* Revise by splitting and shrinking. Part 1 is worth doing and is S, not M: give the four Auto commands a histogram-aware disabled state or a toast, and give the disclosure honest copy when captureHistogram returns null. Two cautions the proposal gets right and must keep: the command ids are pinned byte-for-byte at editorCommandCatalogPin.ts:149, so add a disabled state without touching id or title; and MenuBar items today carry only `disabled`, not `disabledReason` — the LayersPanel.tsx:292-295 pattern cited is a context-menu pattern, so this needs new MenuBar plumbing or a toast instead. Prefer the toast; it is smaller and does not widen a pinned surface. Part 2 should be deleted from this proposal outright — it duplicates idea 2's composite readback in a third location, and the proposal's own risk note concedes the Auto path must stay on the layer histogram anyway, which strips most of the motivation. Impact drops from high to medium: the silent no-op is real but recoverable, and the blank graph sits behind a disclosure that ships closed.
+
+*Files:* `src/ui/panels/PropertiesPanel.tsx`, `src/engine/Compositor.ts`, `src/state/editorStore.ts`, `src/ui/panels/properties/ToneWidgets.tsx`
+
+### Projects library, storage attribution and quota
+
+**Deleting projects frees zero bytes until the next page load** · M/high · _revise_
+
+Every tile-dropping mutation writes to the deletion journal instead of deleting: `deleteProjectWithTileIntegrity` (src/lib/library/libraryDb.ts:891-913) and `mutateProjectTileReferences` call `journalDroppedTiles`, and physical removal happens only inside `reconcileProjectDocumentTileIntegrity` (src/lib/library/projectDocuments.ts:763-789), which drains `claimTileDeletion` in a bounded FIFO at :777. `grep -rn "claimTileDeletion" src/` returns exactly one non-test caller, and `grep -rn "reconcileProjectDocumentTileIntegrity" src/` returns exactly one non-test caller: `src/state/libraryStore.ts:354-363`, fire-and-forget inside `hydrateLibrary`. `hydrateLibrary` is itself gated at `src/ui/hub/ProjectsSection.tsx:282-286` on `hydrationStatus === 'loading' && !hydrated`, so it runs once per page load. Consequence: a user who deletes a 2 GB project to unblock a save gets nothing back. The device-storage meter (ProjectDetail.tsx:1502) still reports the bytes, and — worse — `aggregateSnapshotBytes` (projectDocuments.ts:286-296) reads the tile records directly, so the 512 MB `MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES` gate that produced the 'blocked' decision keeps counting the deleted project's tiles. Even after a reload, `TILE_EXPLICIT_DELETE_GRACE_MS = 60 s` (src/lib/library/tileIntegrity.ts:13) delays it further, and a single failed physical delete `throw`s out of the loop at projectDocuments.ts:783, stranding the rest of the queue until the load after that.
+
+*Proposal.* Make reclamation an in-session operation. (1) Add `drainProjectDocumentTileDeletions(now)` — the claim/delete/complete loop of projectDocuments.ts:775-786 split out of the inventory+repair pass — and have it swallow-and-record a failed claim (`failTileDeletion` then `continue`) so one bad tile no longer strands the queue; keep the strict-throwing behaviour for the hydrate-time reconcile only. (2) Schedule a debounced drain from `libraryStore` after any mutation that journals tiles (`deleteProject`, `removeProjectDocument`, version push/restore) — a coalescing timer set past `TILE_EXPLICIT_DELETE_GRACE_MS`, so a burst of deletes drains once. (3) Return `{pendingCount, pendingBytes}` from the journal (join the maintenance rows against `snapshotStore.loadDocuments()` for bytes) and surface it as an honest 'N MB pending cleanup' line plus a manual 'Free up space now' button in the analytics strip next to the meter (ProjectDetail.tsx:1502-1524), so the number the user sees is explained rather than mysterious. (4) Re-run the meter effect (ProjectDetail.tsx:376-386) after a drain completes so the figure visibly drops.
+
+*Skeptic.* Two corrections before this ships. (1) The severity claim 'runs once per page load' is false: `hydrateLibrary` has no internal hydrated-guard (src/state/libraryStore.ts:338), and three call sites invoke it unconditionally — src/ui/canvas/CanvasView.tsx:1349, src/ui/panels/AutomationPanel.tsx:1547, src/ui/automation/automationProjectCommands.ts:45 — so the drain does re-fire on some flows. The honest defect is narrower and still worth fixing: no drain is scheduled by the mutation that journals the tiles, so reclamation is incidental rather than caused. Rewrite the problem statement to that, or a reviewer will find the counterexample and discount the whole item. (2) Cut part (3). A 'pending cleanup' row bolted onto ProjectDetail.tsx:1502-1524 duplicates the surface idea 3 is proposing; ship parts (1), (2) and (4) — the extracted lenient drain, the debounced post-mutation scheduler past the 60 s grace, and the meter refresh — and let the pending-bytes readout land once, in the storage view. So scoped, M is honest; with the UI row it was drifting to L. The stated risk is the right one: keep two entry points so the strict contract documented at projectDocuments.ts:759-762 stays intact, and mutation-audit that the strict path still goes red.
+
+*Files:* `src/lib/library/projectDocuments.ts`, `src/lib/library/tileIntegrity.ts`, `src/lib/library/libraryDb.ts`, `src/state/libraryStore.ts`, `src/ui/projects/ProjectDetail.tsx`
+
+**Every size figure in the app omits archived version tiles** · M/high · _revise_
+
+`snapshotBytesForRefs` (src/lib/library/projectDocuments.ts:520-556) builds its id set from `ref.source.tileDocumentId` only (:526-530). The deletion journal's own authority disagrees: `collectDocumentTileIds` (src/lib/library/tileIntegrity.ts:146-153) is documented as collecting 'snapshot heads and every retained version' and iterates `document.versions ?? []`. Tiles are keyed `${documentId}:${layerId}:${col}:${row}` (src/lib/tileStore.ts:88) and each version carries its own `tileDocumentId` (types.ts LibraryDocumentVersion; pushed at libraryDb.ts:724-748), so there is no dedupe — every retained version is a full physical copy. With `MAX_DOCUMENT_VERSIONS = 5` (libraryDb.ts:74), a fully-versioned document's true residency is up to 6x what 'Size here' reports (ProjectDetail.tsx:1497) and what `automationProjectAnalytics` hands an agent (src/ui/automation/automationProjectCommands.ts:126-133). The irony is that the version popover already prints each version's `estimatedBytes` (ProjectDetail.tsx:1424) — the bytes are on screen, they are just excluded from the total. Separately, the hub's 'Size' sort (src/ui/hub/ProjectsSection.tsx:25) runs on `projectMetadataBytes` (src/ui/projects/browserModel.ts:120), i.e. JSON + thumbnails capped at 4 MiB, so a 3-document project of thumbnails can outrank a 400 MB snapshot project — the one control labelled 'Size' cannot see the bytes that matter. That comparator also calls `TextEncoder().encode(JSON.stringify(project))` (libraryDb.ts:244-254) twice per comparison inside an unmemoized `visibleProjects` expression (ProjectsSection.tsx:291), so every `createName` keystroke, `dropTargetId` change, and `ingestProgress` tick (state at :94-113) re-serializes the whole library.
+
+*Proposal.* Add `src/lib/library/storageAttribution.ts` with a clean IO/pure split: one `snapshotStore.loadDocuments()` pass yields `Map<tileDocumentId, bytes>`, and a pure `attributeSnapshotBytes(projects, bytesById)` returns per-project `{headBytes, versionBytes, metadataBytes, totalBytes}` plus a top-level `unattributedBytes` (records referenced by no project). Derive the id sets from the existing `collectDocumentTileIds` so the accounting and the GC can never disagree again — that shared call is the actual fix. Reimplement `snapshotBytesForRefs` as a thin wrapper over it (keeping its `null`-on-unavailable contract) so ProjectDetail and `automationProjectAnalytics` become correct with no call-site change, and widen the automation result to `{headBytes, versionBytes}` so an agent can say 'history is 80% of this project'. Split 'Size here' into a total with a 'N MB in N saved versions' sub-line. Then give `sortProjects` an optional `sizeBytes: ReadonlyMap<string, number>` argument (falling back to today's metadata figure when absent, so existing callers and browserModel.test.ts:73-80 compile) and have ProjectsSection pass the attribution map from a `useMemo` — which also kills the per-render re-serialization.
+
+*Skeptic.* Split this. The byte-accounting fix — derive the id set from `collectDocumentTileIds` so accounting and GC share one authority, keep the `null`-on-unavailable contract, add the 'N MB in N saved versions' sub-line, widen the automation result — is a straight correctness fix and is closer to S/M. The `sortProjects` change is a different kind of decision and should not ride along: src/ui/projects/browserModel.ts:101-102 documents the current semantics deliberately ('never the async on-device snapshot bytes'), and src/ui/hub/ProjectsSection.tsx:17-19 repeats it in the sort-option comment. Reversing a twice-documented choice, and making a hub sort depend on an async IndexedDB pass, is a design call that needs its own justification — not a footnote on a bug fix. Also correct the perf claim: `projectMetadataBytes` is only invoked in the `case 'size'` branch (browserModel.ts:120), so the unmemoized `visibleProjects` at ProjectsSection.tsx:291 re-serializes the library on every keystroke ONLY when the user has selected Size sort, not by default. As written the claim overstates a real but conditional cost. Ship this before ideas 3 and 4; both are unsound on head-only sums.
+
+*Files:* `src/lib/library/projectDocuments.ts`, `src/lib/library/tileIntegrity.ts`, `src/lib/library/projectStats.ts`, `src/ui/projects/browserModel.ts`, `src/ui/hub/ProjectsSection.tsx`, `src/ui/projects/ProjectDetail.tsx`, `src/ui/automation/automationProjectCommands.ts`, `src/ui/automation/librarySummaries.ts`
+
+**A storage view for the library, against the ceiling that actually blocks saves** · M/high · _revise_
+
+The meter answers a question the user cannot act on. It reports the whole origin's usage/quota from `navigator.storage.estimate()` (src/lib/library/storageUsage.ts:25-43), rendered once, inside one project's detail pane (ProjectDetail.tsx:1502-1524) — so it is only visible when you have already drilled into a project, and it attributes nothing. The origin holds at least nine IndexedDB databases (`gimpshop-library`, `gimpshop-library-tiles`, `gimpshop-tile-checkpoints`, `gimpshop-generated-references`, `gimpshop-agent-run-history`, `gimpshop-spatial-masks`, `gimpshop-automation-jobs`, `gimpshop-automation-memory`, `gimpshop-creative-studio`), two of which carry independent 512 MB budgets (projectDocuments.ts:49, sessionRecovery.ts:129). Worse, the ceiling shown is the wrong one: what actually refuses a save is `MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES` via `assessProjectSnapshotCapacity` (projectDocuments.ts:341-376), read only at save time from ProjectDetail.tsx:467 / ProjectPanel.tsx:170,:191 / useDocumentIO.ts:2692. On a machine with a 20 GB quota the meter can read 3% while the next 'Save version' is `blocked` — the user is told they have space and then refused. `storageMeterMeta` also renders '0 B / 0 B, 0%' when `estimate()` reports zeros, because `clampBytes` (storageUsage.ts:76-78) turns unknown into zero and `ProjectDetail.tsx:800` gates only on `storage !== null`. And nothing in the app ever calls `navigator.storage.persist()`, so this entirely-IndexedDB-resident library sits in the browser's evictable best-effort bucket.
+
+*Proposal.* A Storage view for the library, fed by idea 2's attribution map, reachable from the hub rather than buried in one project: (a) a primary meter of aggregate snapshot bytes against the 512 MB snapshot budget — the number that gates saves — with the origin estimate as a secondary line; (b) a largest-first table of projects with per-project bars and the head/version split, each row clicking through to that project; (c) an explicit residual row, originUsage minus attributedBytes, labelled 'Other GIMPshop data (crash recovery, agent runs, generated references)' so the unexplained remainder is named instead of silently inflating the total; (d) idea 1's 'pending cleanup' row with the drain button; (e) a 'Keep this library on device' control calling `navigator.storage.persist()` with `persisted()` state, since without it the browser may evict the only copy of the user's projects. Hide the origin meter when `quotaBytes <= 0` instead of drawing 0 B / 0 B — make `storageMeterMeta` return `null` for an unusable quota rather than teaching `clampBytes` to lie. Placement: a collapsible 'Storage' disclosure in the Projects section header keeps `HUB_SECTION_METAS` (src/ui/hub/hubModel.ts:27-31) and its roving-focus rail contract untouched, which is cheaper than a fourth rail section.
+
+*Skeptic.* Trim hard before this is worth an L. Three of the five parts are self-justifying and cheap: (a) a meter against the 512 MB snapshot budget — the ceiling that actually refuses the save — with the origin estimate demoted to a secondary line; (e) the `persist()` control, which is the only item here that protects data rather than describing it, and is absent from the entire codebase; and the zero-quota fix. Those are M together. The largest-first attribution table with per-project bars, click-through and a computed residual row is the speculative half, it is strictly downstream of idea 2, and it makes this the third link in a serial chain in a repo whose working agreement is one milestone at a time — defer it to a follow-up rather than blocking the persist() fix behind it. Also drop src/ui/hub/hubModel.ts from the file list: the proposal's own placement argument is that HUB_SECTION_METAS (:27-31) stays untouched, so listing the file contradicts the plan and invites a lane to edit the roving-focus rail contract. Keep the stated constraint that `persist()` is user-initiated only — it prompts in some engines.
+
+*Files:* `src/lib/library/storageUsage.ts`, `src/ui/hub/ProjectsSection.tsx`, `src/ui/hub/hubModel.ts`, `src/ui/projects/ProjectDetail.tsx`, `src/lib/library/projectDocuments.ts`
+
+**No way to reclaim: versions cannot be deleted and projects cannot be acted on in bulk** · XL/high · _revise_
+
+A storage view is only actionable if there is something to press. Today the largest reclaimable class of bytes has no delete path at all: `grep -rn "deleteProjectDocumentVersion|removeVersion|discardVersion|version-delete|forgetVersion" src/` returns zero hits. The version popover (src/ui/projects/ProjectDetail.tsx:1382-1462) shows each version's size (:1424) and offers only 'Open a copy' (:1432) and 'Restore' (:1442); the only way a version ever leaves disk is being pushed out as the 6th by `pushProjectDocumentVersion` (src/lib/library/libraryDb.ts:738). So a user can read '184 MB' off five versions and has no button that removes them. The action that creates them — 'Save version' in `src/ui/panels/ProjectPanel.tsx:92,:329` — quotes no cost either. At the library level there is no multi-select: `ProjectsSection.tsx:94-113` holds sort/color/create/drag state and no selection set, `ProjectCard.tsx` renders no checkbox, and deletion is one project at a time from inside detail (`confirmDelete`, ProjectDetail.tsx:826+). The bulk operations that do exist are all single-project and document-scoped — 'Remove rejects' (ProjectDetail.tsx:1139-1147), `batchExport.ts`'s 'Export all documents (PNG)', and `bulkIngest.ts` on the way in. Cleaning up ten stale projects is ten drill-in/confirm/back cycles.
+
+*Proposal.* Two reclaim primitives plus the selection model they need. (1) `pruneProjectDocumentVersions(projectId, refId, versionIds)` in `libraryDb.ts`, built on the existing `mutateProjectTileReferences` tile-aware path with reason `'version-eviction'`, so dropped version tiles land in the same fenced deletion journal that `deleteProjectWithTileIntegrity` (:891-913) uses — never a direct `deleteProjectDocumentSnapshot`. Expose it as a per-version delete button, a per-document 'Keep only the latest', and a per-project 'Discard all saved versions (N MB)' whose byte figure comes from idea 2's `versionBytes`. (2) Multi-select in the hub grid: a `Set<string>` in ProjectsSection, a checkbox affordance on `ProjectCard`, shift-range and Cmd/Ctrl-click, a selection action bar offering Delete (one confirm quoting total reclaimable bytes), Set color, Discard versions, and Export archive, with a pure `browserModel.ts` helper for range selection over the currently visible (sorted+filtered) order so the behaviour is node-testable. Selection is view state, not persisted, and clears on filter/sort change.
+
+*Skeptic.* L is not honest — this is two features. Split and sequence. (1) `pruneProjectDocumentVersions` on the existing `mutateProjectTileReferences` path with reason 'version-eviction' (libraryDb.ts:646-667 already journals through the fenced route, so this is a genuinely small, correct addition), exposed as per-version delete, 'Keep only the latest', and a per-project 'Discard all saved versions (N MB)'. That is M, it is the largest reclaimable byte class, and it is the thing ideas 1 and 3 need the user to be able to press — ship it first. (2) Hub multi-select with shift-range, Cmd/Ctrl-click, a selection action bar and four bulk actions is L on its own and is the riskiest item in the lane: it rewrites the grid's keyboard and focus model and sits on the `data-project-card` e2e contract (ProjectsSection.tsx:133). Note also that IMP8 established hub view state as deliberately ephemeral (ProjectsSection.tsx:90-95), so a selection model needs to respect that, and PLAN.md:5119-5120 shows this grid has already had additions rejected — it needs its own justification, not a ride on the reclaim primitive. Bulk delete should not land before idea 1's debounced drain, or a 20-project delete lands 20 undrained journals at once.
+
+*Files:* `src/lib/library/libraryDb.ts`, `src/state/libraryStore.ts`, `src/ui/projects/ProjectDetail.tsx`, `src/ui/projects/browserModel.ts`, `src/ui/hub/ProjectsSection.tsx`, `src/ui/projects/ProjectCard.tsx`, `src/ui/panels/ProjectPanel.tsx`
+
+## The cross-cutting finding: the sidecar is invisible outside the Layers panel
+
+This is the one conclusion no single lane could reach, and it is not the one the completeness critic
+proposed — it is what survived after three independent lenses (feasibility, value, safety/privacy)
+were pointed at that proposal and allowed to refute it.
+
+`Layer.ts:984-990` is explicit that a text or shape layer **stays `type: 'raster'`** and carries its
+live content as a detachable sidecar (`text?: TextContent`, `vector?: VectorContent`). Exactly one
+surface in the product reads that sidecar when deciding what a layer *is*: the Layers panel, which
+renders a Type icon at `LayersPanel.tsx:162` and gates five quick actions on `layer.text` at
+`:337-361`. Every other place that resolves "which layer may I write to" tests `type === 'raster'`
+and stops:
+
+| Resolver | Test | Consequence |
+| --- | --- | --- |
+| `src/ui/canvas/hooks/useDrawableTarget.ts:9-12` | `layer?.type === 'raster' && !layer.locked` | Every human pixel gesture — brush, pencil, eraser, smudge, clone, heal, dodge/burn, blur — paints onto live type. |
+| `src/lib/automation/agent/agentRecipeActionExecution.ts:79` | `layer.type === 'raster' ? layer : 'target-incompatible'` | `apply_portable_look` accepts a live text layer as plain pixels. |
+| `src/lib/automation/agent/agentDocumentGraph.ts:47` | `LayerType = 'raster' \| 'group' \| 'adjustment'` | The model cannot tell live type from baked pixels at all. |
+
+What makes the first row worse than a missing guard is the invariant sitting directly underneath it.
+`renderTextLayerPixels` (`editorStore.ts:1209-1224`) calls `clearLayer(layer.id)` and re-uploads the
+**whole** texture from the sidecar — and the comment on the very next line states the rule as a
+deliberate correctness anchor: *"the sidecar and the layer texture may never disagree in a committed
+document."* That invariant is right. Its consequence, unguarded, is that paint applied to a live text
+layer is discarded the moment anyone edits the type — and since the re-render runs in the undo phase
+too, **Ctrl+Z does not bring it back**.
+
+The repo already knows this hazard and refuses it twice, in two different places, for the same reason:
+
+- Replace Contents throws *"Rasterize the text or shape layer before replacing its contents"* —
+  `useDocumentIO.ts:2902-2906`, with the reasoning written out and recorded at `PLAN.md:8501`.
+- Smart Objects refuse brush/pencil/eraser at the gesture, and `useCanvasInteraction.ts:215-224`
+  explains *why* at the gesture rather than in the target resolver: *"returning no target would refuse
+  silently, and Photoshop tells you why and offers the way out."*
+
+So the fix is not new machinery. It is widening a refusal seam that already exists, with copy that
+already ships, to the layer class that is currently the *least* protected raster layer in the editor —
+and `convertToSmartObject` refuses text/vector layers outright (`editorStore.ts:3952-3955`), so the
+user cannot even opt into the guard that does exist.
+
+### What the three lenses changed about it
+
+- **Privacy (holds).** A three-value `contentKind` on the agent wire leaks no glyphs — it is the same
+  shape as the already-allowlisted `effectTypes` closed enum (`agentDocumentGraph.ts:56`, gated by
+  `SAFE_TYPE` at `:29`, re-validated on return at `:455`). But ADR 0004 `:106-110` and
+  `docs/manual/performance-and-privacy.md:481` enumerate what crosses the boundary in authoritative
+  prose and must be **amended, not silently widened**.
+- **Value (halved the claim).** The critic's headline — the model "hallucinates a raster edit" on
+  *"fix the headline typo"* — does not survive contact. There is no text-editing verb at all:
+  `AGENT_TOOL_NAMES` carries one text entry, `gimpshop.add_text_layer`, and
+  `agentCommandParityDecisions.ts:697-702` records the rationale *"the harness only creates text."*
+  The request dead-ends in capability-gap with or without the field. The field buys a **sooner and
+  more legible refusal**, not a correctness fix.
+- **Safety (refuted half of it outright).** The proposed *"this detaches live text and cannot be
+  undone"* warning would describe an impossible event. Only two paths clear a sidecar
+  (`editorStore.ts:4394`, `:4717`); both already warn; the vector one is classified `reversible-edit`
+  with the written rationale *"Undo restores the sidecar."* And `runDocumentCommand` captures whole
+  immutable Documents (`:1768-1778`) over a copy-on-write mutation, so plain Ctrl+Z genuinely restores
+  live type. The agent cannot reach either path anyway — both rasterize commands are `manual-only`
+  (`agentCommandParityDecisions.ts:619`, `:624`).
+
+**Net:** ship the read-side field and the `agentRecipeActionExecution.ts:79` guard; cut the
+AgentDiffViewer banner entirely. Roughly one lane, not the sweep headline the critic made it — but
+paired with the human-paint guard above it, the *theme* is the sweep headline, because it is one
+blind spot expressed in three subsystems.
+
+## Where the sweep corrected itself
+
+Recording these matters more than the rankings do: they are the evidence the verification layers were
+load-bearing rather than ceremonial.
+
+**The critic's challenge to agent rank 9 was itself stale.** The completeness critic argued that
+*"Put the agentic and shipped artifacts under CI"* must be sequenced behind the Agent Run browser
+suite that `PLAN.md:7621` records as red on `main` (2026-08-17) — "unscoped, unowned work". A
+dedicated verifier found that suite has been **green since 2026-08-20**: the shared
+`openAgentRunLedger`/`closeAgentRunLedger` helpers are on `main` at
+`tests/e2e/agent-run.browser.spec.ts:285`, the one spec left red on purpose was settled by
+re-authoring the goal (`:5479` now reads "add a mask from the **active** selection **to the active
+layer**", the exact phrasing `agentExecutionPolicy.ts:1292` demands), and three later milestones
+record the outcome independently — `PLAN.md:9475` (IMP57, 87/87), `:9548` (IMP58), `:9604` (IMP59).
+The prerequisite was scoped, owned, done and recorded four days before the sweep ran.
+
+The same verifier did sustain the challenge's *sizing* objection, and unbundled the item into three
+pieces of very different size:
+
+- **XS — the Windows prefix.** Real, but mis-cited: `playwright.agentic.config.ts:38`, not `:44`. The
+  fix is already a house idiom with written rationale at `playwright.agent.config.ts:29-43`. The same
+  defect survives at `package.json:22,34,35`.
+- **XS — doc drift nobody had noticed.** `docs/agents/e2e-discipline.md:8` asserts "**Five** config
+  files sit at the repo root" and its table omits the agentic suite. Six exist. The document CI treats
+  as the e2e contract does not know about the artifact the item wants gated.
+- **S/M — the CI wiring.** Honest added cost is ~5–8 min: one genuinely new agentic build plus 14
+  serial tests. The `:shipped` half is cheaper than claimed because CI already produces `dist/` and
+  could preview it instead of rebuilding.
+
+**The one outright drop.** Across 129 proposals the skeptics dropped exactly one: a live expiry timer
+on the trust dial. The reasoning is worth keeping — `AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS` is 30
+minutes and a run lasts seconds to minutes, so a countdown would read "Expires in 29 minutes"
+essentially always, and so cannot inform the decision it exists to inform.
+
+**A circularity artifact, noted for honesty.** The `contentKind` value lens observed that the critic's
+paragraph was "verbatim from `.codex/north-star-ux-agent-improvements.md:504`". That is this document:
+the critic's output had already been committed before the cross-cut round ran, so the lens rediscovered
+it as prior art. It is an artifact of the commit order, not independent corroboration, and should not
+be read as two sources agreeing.
+
+## What to ship first
+
+Revised against the verification rounds, not the critic's original list.
+
+1. **Stop the two places the app instructs users to destroy their own data** (UX 4, M). Irreversible
+   loss of uniquely-held data outranks everything else here, and it is a decoupling of dismissal from
+   destruction at `CanvasView.tsx:7447` plus one rewritten tooltip at `autosaveStatus.ts:196-200`. No
+   dependencies. All six e2e specs drive the explicit Discard button, so none of them break.
+2. **`pointerPressure()`** (UX 1, S). Every mouse and non-pressure-touch user paints at half the
+   configured brush size and half the flow, against a cursor ring drawn at full size and a manual that
+   promises the opposite. Independent of item 1 — ship in parallel if two lanes are available.
+3. **The sidecar blind spot, human half first** (S). Widen the existing gesture refusal in
+   `useCanvasInteraction.ts:215-224` to layers carrying `text`/`vector`, reusing the Smart Object
+   toast shape and the Replace Contents wording. Then, as a separate lane, the agent half: the
+   `agentRecipeActionExecution.ts:79` guard and the read-side `contentKind` field — sequenced **after**
+   the `agentProviderTurn.ts:125` instruction fix, whose widened wire-key contract test
+   (`agentProviderTurn.test.ts:311`) is what forces the new field to be taught rather than silently
+   added, and **before** the stored-run-row work, since widening the graph changes `graphDigest`.
+
+The ordering dependency in item 3 is the only real one in the document. Everything else in both
+rankings is independent and can be lane-parallelised under the repo's one-worktree-per-lane rule —
+with one exception worth repeating: the three export proposals all rewrite `ExportDialog.tsx` queue
+state and **must** be one spec, or they will collide on merge.
+
+## Appendix — every surviving proposal, by lane
+
+The 109 survivors of the original 28 lanes, with the skeptic's revised sizing. The two recovered
+lanes and the three gap lanes are written out in full above and are not repeated here. `E/I` is
+effort/impact after revision; `keep` means the skeptic could not improve on the proposal as
+written, `revise` means it survived with a changed scope, framing or size.
+
+### Accessibility beyond the existing audit
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Add a keyboard route to create a Curves control point | S/high | keep | In the Curves widget a new control point can only be created by double-clicking the SVG (`src/ui/panels/properties/ToneWidgets.tsx:222-229`). |
+| Ship a numeric geometric selection dialog (Select ▸ Rectangle/Ellipse…) | M/medium | revise | `docs/manual/accessibility.md:223-225` states plainly that freehand and marquee selections are pointer-only: "you cannot drag out a marquee from the keyboard". |
+| Announce long CPU ops from an always-mounted canvas live region | M/medium | revise | `CanvasView.tsx:7481-7488` renders the heavy-op busy overlay as `{busyLabel ? <div aria-live="polite" role="status">…</div> : null}` — the region is created together with its text, which the repo's own doctrine (`runWorkspace/RunNarrationLiveRegion.tsx:14-20`, restated in `docs/manual/accessibili… |
+| Give the "Agent says" block an on-demand read-out control | S/low | revise | `docs/manual/accessibility.md:443-447` names this gap outright: the streamed "Agent says" text is a labelled `aside`, not a live region, because `runWorkspace/AgentSaysLiveStream.tsx` re-renders on roughly 64 deltas per turn and making it live would be a flood — "there is currently no on-demand w… |
+
+### Adjustments & Properties panel UX
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Give adjustment parameter number fields the DraftNumberInput contract | M/high | keep | `ScalarSliderControl`'s number box commits on every keystroke: `src/ui/panels/properties/ParamControl.tsx:140` calls `onSet(clampFinite(Number(event.currentTarget.value), spec.min, spec.max))` → `setEffectParam` → `runDocumentCommand('Change effect parameter')`. |
+| Give layer-style sliders the preview transaction the effect stack already has | M/high | keep | `LayerStyleSliderControl` (src/ui/panels/PropertiesPanel.tsx:3431-3468) defines `const noop = () => {}` at line 3435 and passes it as both begin and commit to ScrubValue, wires preview={onSet} (line 3450), and gives Slider an onChange={onSet} with no onCommit (line 3457). |
+| Make the Levels black/white input and output points numerically editable | S/low | revise | `DualSlider` (src/ui/panels/properties/ToneWidgets.tsx:385-397) renders the Levels Input and Output stop pairs as two bare Sliders plus a read-only formatNumber(values[0]) / formatNumber(values[1]) span — no ScrubValue, no number field, no double-click-to-reset. |
+
+### Agent Run workspace information architecture
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Give the Watch region the live step log its own summary promises | M/high | keep | The Stream region advertises "Progress, the exact preview, and the live account of each step" (AgentRunStreamRegion.tsx:156, mirrored in docs/manual/agent-run.md:106), but it is structurally handed only `latestTimeline: TimelineEntry / null` (AgentRunStreamRegion.tsx:62) and uses it solely for a … |
+| Build the owed "go to the decision" wayfinder as a sticky region rail | L/medium | revise | `focusHandoff.ts:87-105` records an agreed, never-built affordance verbatim: a handoff that returns `"kept-typing"` "should reveal a persistent, focusable 'go to the decision' control rather than force focus... |
+| Write an interrupted-run row so a killed run still leaves a receipt | L/medium | revise | `AgentRunWorkspace.tsx:6847` gates the whole history append on `if (stage !== 'finished' && stage !== 'stopped') return;` — history is appended exactly once, at the first terminal stage. |
+| Persist one versioned Agent workspace view record instead of two loose keys | S/low | revise | The workspace persists exactly the two least navigational things and forgets everything else. |
+
+### Agent observability and failure forensics
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Give the run loop's local throws a closed failure-code taxonomy | M/medium | keep | `fixedFailureCode` (src/ui/automation/runWorkspace/copy.ts:484-491) returns a real code only for `AgentCompanionFailureError`; every other throw collapses to the single string `local-action-failed`, which the catch at src/ui/automation/AgentRunWorkspace.tsx:5014-5029 then rewrites to `runPhase + … |
+| Persist a durable record for runs that die before their first journal entry | M/high | keep | src/ui/automation/AgentRunWorkspace.tsx:6874-6878 refuses to append a history row when `receipt.journal.length === 0 && receipt.inspections.length === 0`, and src/ui/automation/AgentRunWorkspace.tsx:5586-5589 gates `hasRunReceipt` on the same predicate, which src/ui/automation/runWorkspace/RunRec… |
+| Make the operator timeline honest about its 12-entry cap and carry it durably | M/medium | revise | `addTimeline` (src/ui/automation/AgentRunWorkspace.tsx:1143-1153) keeps only `.slice(-12)` entries, and src/ui/automation/runWorkspace/RunReceiptTail.tsx:148-152 labels the disclosure `count={timeline.length} receipts` — so a 32-turn run that emitted 40 timeline events renders "12 receipts" with … |
+| Let a downloaded receipt JSON be loaded back into the Replay viewer | S/low | revise | Receipt forensics is one-way. |
+
+### Agent perception of the canvas
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Echo the measured region into every inspection read result | M/medium | keep | Every agent turn is a stateless single user message — `runOpenAiAutomationInstruction` rebuilds `input` from one instruction per call (responsesProtocol.ts:1007), so `journal` + `readResults` are the model's entire memory. |
+| Tell the model which parameter produced the graded outcome | M/medium | revise | `outcomeFeedback` ships signed shortfalls and the system instruction tells the model "Use the shortfall sign and size to choose the corrective parameter; never re-guess blindly" (agentProviderTurn.ts:136). |
+| Adopt the A1-F6 vision grid on Agent Run preview parts | XL/medium | revise | Agent Run preview parts are unmarked photographs, so the model must invent document-pixel rects for `inspect_rect` and `request_agent_review.rect` off a ≤1024 px preview using only the numeric mapping in `previewManifest.document` — and grounding is the top agent failure mode this program cites. |
+| Stop teaching the model that documentGraph hides effect params | S/high | keep | IMP43 added `effectParams` to every graph layer — always populated (agentDocumentGraph.ts:344), aligned index-for-index with `effectTypes`, and described in the code as "exactly what a `manage_effect` update needs to match the observed stack" (agentDocumentGraph.ts:59-65). |
+
+### Agent test and verification infrastructure
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Replace substring provider sentinels with a shared provider-traffic ledger | M/medium | revise | The "stays local" fail-closed negatives in the Projects/home-library suites count provider traffic by URL substring: `local-region-cleanup.home-library.spec.ts:196`, `:457` and `:662` increment only when the URL `includes('/__gimpshop/local-ai/')` or lowercases to contain `gemini`, then assert `e… |
+| Gate the six-suite Playwright inventory instead of documenting it by hand | M/medium | revise | Six Playwright configs sit at the repo root, but `docs/agents/e2e-discipline.md:8` still opens with "**Five** config files sit at the repo root" and its suite table omits `playwright.agentic.config.ts` entirely — the doc every agent is told to read before touching e2e is wrong about what suites e… |
+| Give the agentic and shipped artifacts a CI job of their own | S/high | revise | `.github/workflows/ci.yml` runs `npm run test:e2e` and `npm run test:e2e:agent-run`, plus `npm run privacy:inspect:dist` against the standalone `dist/`. |
+| Stamp the proposal's actionId on the Approve control (PLAN's named durable fix) | S/medium | revise | This is the sharpening PLAN.md:7715-7722 explicitly leaves unimplemented. |
+
+### Agent-authoring infrastructure in this repo
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Gate the agent-playbook index the way docs:check gates the src tree | S/low | revise | docs/agents/ holds seven markdown files but AGENTS.md's "## Agent playbooks" section (AGENTS.md:358-380) and README.md:768 each list only six. |
+| Fix the worktree node_modules contradiction and commit `npm run lane:new` | S/medium | revise | CLAUDE.md:28-29 tells the orchestrator to create each lane worktree "with `node_modules` symlinked to the primary checkout". |
+| Write the mutation audit down tool-agnostically and give it a harness | S/medium | revise | CLAUDE.md:33-36 makes mutation auditing the way a lane's test claims get verified — "break the source, require the test to go red, restore byte-identically" — and PLAN.md:9759-9765 records it doing real work in IMP59 R4, where replacing PropertiesPanel's `.filter(effect => effect.enabled)` with a… |
+| Make the .codex spec anatomy a scaffold instead of a memory test | S/low | revise | docs/agents/spec-authoring.md:8-27 defines an eight-part spec anatomy, but across the 144 committed .codex specs only 44 carry a READ FIRST header, 56 an Acceptance section, and 28 a File ownership block. |
+
+### Batch and multi-image orchestration
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Seed a fresh reviewed batch from an interrupted batch's remaining targets | L/high | revise | Any per-target throw marks that item `uncertain` (coordinator.ts:830) and transitions the whole job to `interrupted` (:855). |
+| Render the per-target ledger in the job row, not only as a CSV download | L/medium | revise | The durable per-target ledger is the only record of which photo diverged, and AutomationJobsDialog.tsx:826-827 states outright that it is never rendered: "Target ledger entries are deliberately read only for this explicit handoff. |
+| Expose the adaptive per-image decision that only the integrity checker reads | S/low | revise | Adaptive Batch Treatment gives every photo a *different* result: adaptiveResolver.ts `choose()` (:25-28) maps each photo's own measured opacity onto the envelope bounds, so per-image divergence is the whole point of the feature. |
+| Give the recipe lane the target subset its own validator already accepts | M/high | keep | ProjectAutomationWorkspace.tsx:341 calls `validateProjectAutomationPlan(project, selectedRecipe, variables)` with three arguments, so the recipe lane always falls back to `projectAutomationDocumentRefIds` — every document in the project (projectAutomationModel.ts:478, :355-358), including ones th… |
+
+### Canvas viewport & navigation
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Fix the wheel-zoom pipeline: non-passive listener + deltaMode normalization | M/high | keep | `onWheel` (useCanvasInteraction.ts:5290-5301) computes `Math.exp(-event.deltaY * 0.0015)` from the raw deltaY and calls `event.preventDefault()`. |
+| Keep the framing when the canvas region resizes instead of pinning top-left | S/medium | revise | `setCanvasSize` (src/state/slices/viewportSlice.ts:125-136) only recomputes the viewport when `pendingInitialFit` is set; otherwise it stores the new `canvasSize` and leaves `panX`/`panY` untouched. |
+| Make guide snapping visible and add canvas/selection snap targets | M/medium | revise | `snapLayerOffsetToGuides` (src/lib/guides.ts:212) returns `{ offset, horizontal, vertical }` where the two `LayerGuideSnapMatch` values name the exact guide, the snapped edge ('start'/'center'/'end') and the pixel distance — but the sole call site (useCanvasInteraction.ts:4537-4550) reads only `.… |
+| Let Crop and Transform handles snap to guides, not just layer moves | M/low | revise | Guides exist mainly to plan a crop or align a composite, but both of those tools ignore them completely. |
+
+### Command palette, menus and shortcuts
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Rank the full match set before the palette's 60-row cap | M/medium | keep | `CommandPalette.tsx:103` calls `rankPaletteCommands(commands, query, 60, …)` and then derives everything downstream from that already-truncated array: the group chips (`:104`), the group-scoped list (`:106-109`), the insight strip (`:143`) and the footer (`:142`). |
+| Flag browser-reserved chords instead of publishing keys the tab never receives | S/medium | revise | The app publishes Cmd/Ctrl+N (New document), Shift+Cmd/Ctrl+N (New layer) and Cmd/Ctrl+T (Free transform) in three places — `SHORTCUTS` (`src/lib/keymap.ts:69,86`), the cheat sheet (`KEYBOARD_SHORTCUT_SECTIONS`, `keymap.ts:212,241`), and every menu/palette row — and dispatches them at `keymap.ts:… |
+| Route the last hardcoded chord literals through shortcutDisplayLabel and pin it | S/medium | keep | Every chord label is meant to be platform-derived via `shortcutDisplayLabel` (`src/lib/keymap.ts:60-63`), but four sites bypass it. |
+| Show a palette row's menu route, not just its top-level menu | S/low | revise | `MenuBar.tsx:3427-3463` builds every palette command with `group: menu.label`, and `forEachDropdownLeaf` (`MenuBar.tsx:332-341`) recurses into `item.children` while discarding the submenu labels it walked through. |
+
+### Creative Studio: candidates, council, evaluators
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Give the keyless council tier a local V2 spec author | XL/medium | revise | Every V2 capability DT1/DT3/DT7 shipped is gated behind a provider call that most users never make. |
+| Implement the typography and copy-fit evaluators from the shipped render records | M/medium | revise | `typography` and `copy-fit` are still listed in `DESIGN_EVALUATOR_PENDING_REASONS_V1` (src/lib/automation/studio/evaluators/evaluatorPort.ts:189-194) with the reason "DT1 record: measured line boxes ... |
+| Analyse admitted reference pixels locally instead of discarding them | L/medium | revise | The References stage tells the user the truth and it is a bad truth: "V1 binds their digest and metadata; it does not visually analyze reference pixels" (src/ui/creativeStudio/CreativeStudioRoot.tsx:615). |
+| Put the measured number in the verification record, not just a verdict word | M/medium | keep | The authority model rests on the person seeing "the exact preview and its verification record" before approving, but the record shows five words and no numbers. |
+
+### Design tokens, theming, density and motion
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Tokenize the type scale in rem so a UI text-size / density control becomes possible | XL/medium | revise | Every UI label in the app hard-codes a pixel size as a Tailwind arbitrary value: 2,339 `text-[Npx]` classes across 150 `.tsx` files (944 × `text-[11px]`, 863 × `text-[12px]`, 308 × `text-[10px]`, 146 × `text-[13px]`, plus 26 × 9px and 3 × 8px in `ProjectDetail.tsx:1255` / `CullMode.tsx:673`). |
+| Add a contrast preference (prefers-contrast + in-app override) composed with light/dark | M/medium | keep | `--border` is the app's workhorse boundary — 1,281 `border-border` usages across 141 files — and it measures 1.34:1 against `--bg-panel` on dark and 1.32:1 on light. |
+| Replace the hard-coded black shadow ramp with theme-aware elevation tokens | M/low | revise | Depth is expressed as literal black alpha: 73 `shadow-black/NN` occurrences across 32 files (31 × `/30`, 14 × `/20`, 10 × `/40`, 9 × `/50`, 6 × `/25`, 3 × `/45`), and `AGENTS.md:243-249` codifies the three-tier ramp in exactly that spelling (`shadow-2xl shadow-black/50`, `shadow-xl shadow-black/3… |
+
+### Errors, recovery, autosave and storage limits
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Make the crash-recovery restore dialog non-destructive and per-tab | M/high | keep | In `CanvasView.tsx:7446-7452` the "Restore previous tabs?" Dialog wires `onOpenChange` so that ANY dismissal runs `discardRecoverySessions()` (3713-3717), which calls `clearRecoverySession` on every record. |
+| Report lost-context tabs as unprotected; cite checkpoint age in the reload banner | S/medium | revise | `autosaveRecovery` returns early at `CanvasView.tsx:3481-3485` when `!compositor // compositor.isContextLost()`, and `reportAutosaveOutcome` is only ever called from `sessionRecovery.ts:325`. |
+| Request persistent storage and stop advising users to clear site data | M/medium | revise | Every durable artefact in this 100%-client-side editor lives in best-effort IndexedDB — the seven databases catalogued in `src/lib/hosted/localPrivacy.ts:12-27` plus the deliberately-excluded `gimpshop-library`/`gimpshop-library-tiles`. |
+| Salvage a partially corrupt .gimpshop instead of refusing the whole project | M/medium | revise | `validateManifestAssets` in `src/lib/project/gimpshop.ts:1024-1059` is an all-or-nothing preflight: one missing ZIP entry throws and the entire project is unopenable, surfacing as a single transient toast (`useDocumentIO.ts:1199,1226`). |
+
+### External tool surface: MCP catalog and command ids
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Compile-lock the LLM tool surface to the command manifest | M/medium | revise | `AUTOMATION_COMMAND_MANIFEST` has 30 visible-fallback commands and the MCP catalog emits all 30 mechanically, but the provider-facing surface in `llmToolManifest.ts` is a hand-authored list of 19 tools whose converter (`toolCalls.ts:273-378`) emits only 18 distinct commands. |
+| Publish the pinned editor-command index as a generated artifact | M/medium | revise | `preview-editor-command` and `run-editor-command` are the two highest-value MCP tools, and their schemas (`mcpToolCatalog.ts:295-306`) describe `id` only as "A pinned editor command id" — the word points at `editorCommandCatalogPin.ts`, whose 423 ids are published nowhere. |
+| Show effect class and payload digest on an MCP arrival card | M/high | keep | The whole safety model is "a person loads and runs it there" — the operator in the tab is the gate. |
+| Sweep docs/generated for files no generator writes | S/low | revise | `AGENTS.md:349` and `docs/agents/automation-contracts.md` §3 state the binding rule "Regenerate, don't hand-edit `docs/generated/*` and `automation-agent-kit/*`". |
+
+### First-run, empty states and learning
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Ship the 25-chapter manual in-app behind Help ▸ User Manual | L/high | revise | docs/manual/ is 25 chapters and 15,649 lines of task-shaped learning material that a running user can never reach. |
+| Give Try Sample a flawed photographic document, not a rainbow design mock | M/medium | revise | The only "look around before committing your own photo" path opens a synthetic, fully saturated rainbow gradient plate (src/lib/image/sample.ts:268-278 createBackgroundBitmap, plus procedural blooms/hero-card/markers). |
+| Illustrate the manual from the existing docs-screenshot harness | M/low | revise | The 25-chapter manual that README's "Start here" sends every new user to contains zero images across 15,649 lines. |
+
+### Goal composition and intent capture
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Make the goal preflight follow the planner's real admission ladder | L/high | keep | The composer's verdict and the local planner now disagree in the two cases that matter most. |
+| Turn the ambiguous verdict into one-click disambiguation | S/medium | revise | `matchAgentLocalPlannerGoalV1` returns `{kind:'ambiguous', intentIds}` -- the exact tied intents (`agentLocalPlannerLexicon.ts:592`) -- and clause synthesis returns `{kind:'clause-ambiguous', clauseText, intentIds}`. |
+| Teach the goal preflight the user's own operation policy | M/medium | revise | A user can set an operation class to `block` in `AgentOperationPolicyEditor.tsx`, and `AgentRunWorkspace.tsx:4014-4018` then refuses the matching proposal at validation -- after consent, a turn, and (on the Gemini source) a provider request. |
+| Stop the goal box silently swallowing a pasted brief | M/medium | revise | `GoalComposer.tsx:329` sets `maxLength={2000}` on the textarea, so pasting a longer brief (a client email, a shot list) is truncated by the browser with no signal at all. |
+
+### History, undo and time-travel UX
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Map the history scrub preview onto the document rect, not the whole viewport | S/medium | revise | The IMP26 scrub preview is rendered as `<img className="pointer-events-none absolute inset-0 z-[4] h-full w-full object-contain bg-canvas">` at src/ui/canvas/CanvasView.tsx:6951-6959. |
+| Make named snapshots outrank unbookmarked states in history trimming | M/medium | revise | A history bookmark claims to be the way to "return to a retained timeline state quickly" (HistoryPanel.tsx:568), but it buys the state no protection at all. |
+| Give the history timeline one roving tab stop with arrow-key navigation | M/medium | keep | The timeline renders every row as an independently tabbable `<button>` inside a plain `<div className="max-h-[300px] overflow-y-auto …">` (src/ui/panels/HistoryPanel.tsx:459-483) with no list/listbox role, no roving tabindex, and no key handler. |
+| Unblock the History recipe recorder when one step in the range is un-mintable | S/medium | keep | `mintHistoryRecipeV1` returns `recipe: null` whenever `blockers.length > 0` (src/lib/automation/recipe/historyRecipeRecorder.ts:113-123), and the dialog opens with the range preset to the entire undo stack (`startIndex 0`, `endIndex commands.length - 1`, HistoryRecipeRecorderDialog.tsx:25-35). |
+
+### Layers panel interaction model
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Spring-load collapsed groups and make the drop "inside" zone depth-aware | L/medium | revise | `dropPosition` (src/ui/panels/LayersPanel.tsx:205-214) decides "drop inside this group" with a constant `event.clientX - rect.left > 52`, but the row's own content origin is `paddingLeft: 8 + depth * 14 + (clipToBelow ? 8 : 0)` (LayersPanel.tsx:2236). |
+| Finish the Layers treegrid keyboard contract: Left/Right, Home/End, keyboard reorder | M/high | keep | The list declares `role="treegrid"` with `aria-multiselectable`, `aria-level` and `aria-expanded` (src/ui/panels/LayersPanel.tsx:1799-1805, 2205-2208), but `handleLayerKeyDown` (LayersPanel.tsx:1173-1220) handles exactly three things: ArrowUp, ArrowDown and Cmd/Ctrl+Space. |
+| Fix the layer thumbnail pipeline: per-layer dirty key, aspect, DPR, adjustment glyph | M/medium | revise | The thumbnail effect at src/ui/canvas/CanvasView.tsx:3104-3142 rebuilds every layer's thumbnail whenever `document.revision` changes. |
+| Give agents the drag-into-group move: add a reparent action to manage_layer_stack | L/high | revise | `manage_layer_stack`'s `move` action is sibling-only: the schema admits `direction: 'up' / 'down' / 'top' / 'bottom'` (src/lib/automation/agent/agentLayerStack.ts:35, parsed at :70) and the executor's `move()` helper (:81-88) indexes purely into `siblings` — layers sharing the target's `parentId`. |
+
+### Narrow viewport, touch and stylus
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Normalize pointer pressure by device so a mouse paints the full brush size | M/high | keep | Every paint sample is built as `pressure: event.pressure // 1` at 11 sites in `src/ui/canvas/hooks/useCanvasInteraction.ts` (1429, 1490, 1763, 1797, 2061, 2089, 2123, 2307, 2344, 2424, 2450). |
+| Feed coalesced pointer samples into brush strokes for high-rate stylus input | L/low | revise | `onPointerMove` consumes exactly one sample per event (`useCanvasInteraction.ts:1490, 1797, 2123, 2344, 2450`) and `extendBrushStroke` interpolates dabs along a straight line between the previous and current sample (`src/tools/paint/brush.ts:120-130`). |
+| Let a tap on the narrow Inspector drawer's scrim dismiss it | S/low | revise | `NarrowPanelDockSheet` renders a full-screen scrim at `src/ui/layout/AppShell.tsx:1333-1339` (`fixed inset-0 z-40 bg-black/45`, pointer-events live while open) that has no `onClick` or `onPointerDown`. |
+| Apply coarse-pointer hit targets to the editor chrome, not just the Project Hub | M/medium | revise | The repo already enforces a 40px minimum touch target — but only for the Hub: `tests/e2e/projects-responsive.home-library.spec.ts:52-59` asserts it, and `[@media(pointer:coarse)]` sizing exists in exactly four product files (`ProjectDetail.tsx:895/916/1310/1328`, `CullMode.tsx:490/510/526`, `Proj… |
+
+### Outcome evaluation and the repair loop
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Persist why the repair loop stopped, and stop labelling give-ups "Repaired" | M/medium | revise | In the default Review Every Change posture the six ADR 0026 terminal outcomes only ever reach `addTimeline('repair-' + outcome, ...)` (src/ui/automation/AgentRunWorkspace.tsx:4903-4910). |
+| Fence a byte-identical repair re-attempt before it executes | M/medium | revise | After a proven revert the workspace clears every fence that could recognise a repeat — `rejectedProposalRef.current = null` at AgentRunWorkspace.tsx:4725 and :6219 — and `rejectedProposalRef` only ever fenced *policy-rejected* proposals anyway (its signature is `actionDigest + tool + policy.code`… |
+| Make convergence per-assertion, not one summed scalar | L/medium | revise | `agentOutcomeDistanceBpV1` (agentRepairLoop.ts:145-156) sums the miss of every assertion into one number, and `agentRepairDecisionV1` compares only that scalar against the previous attempt (:225-231). |
+| Detect the moved goalpost when a re-attempt restates its expectation | S/medium | revise | `agentRepairTargetKeyV1` is the canonicalised expectation text, ranges included (agentRepairLedger.ts:71-75, canonicalAgentOutcomeExpectationV1 at agentOutcomeAssertion.ts:307). |
+
+### Paint tool feel and latency
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Normalize pointer pressure per device so a mouse paints the full brush size | S/high | revise | Every paint-family tool builds its `BrushSample` as `pressure: event.pressure // 1` (11 sites, `src/ui/canvas/hooks/useCanvasInteraction.ts:1429,1490,1763,1797,2061,2089,2123,2307,2344,2424,2450`). |
+| Consume getCoalescedEvents so fast pen and 120 Hz strokes keep their real path | L/medium | revise | `onPointerMove` (`src/ui/canvas/hooks/useCanvasInteraction.ts:4402`) feeds exactly one sample per dispatched event into `continuePaint` (`:4490`), and `continuePaint` (`:1474`) both interpolates dabs and does a full `applyStrokeCoverage` GPU region upload (`:1524`) synchronously on each one. |
+| Hoist the per-pixel layer transform out of the stampDab inner loop | S/medium | revise | `stampDab` (`src/tools/paint/brush.ts:254-330`) calls `sourceToDocumentPoint` once per pixel of every dab's bounding box (`:303`), allocating a fresh `{ offset, rotation, size, sourceSize }` geometry literal per pixel, and `sourceToDocumentPoint` itself composes `sourceToLayerPoint` + `layerToDoc… |
+| Make the brush ring show the real tip footprint instead of a lying circle | M/medium | revise | `brushCursorMetrics` only sees `brushHardness`/`brushSize`/`liquifySize` (`src/lib/brushCursor.ts:4,11`) and always returns a circle, but `stampDab` shapes the footprint from the active tip: `radiusX *= tip.width/largestTipEdge; radiusY *= tip.height/largestTipEdge` (`src/tools/paint/brush.ts:261… |
+
+### Perceived performance and big-image handling
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Make the status-bar memory figure agree with the gates that enforce it | M/medium | keep | The "Mem" readout in `StatusBar.tsx:197` (and PerfHud's "Est. |
+| Give document open and save the busy affordance heavy CPU ops already have | L/medium | revise | `deferHeavyWork` (CanvasView.tsx:4803-4858) sets a busy label and double-rAF-yields so the overlay at CanvasView.tsx:7481-7488 paints before a long CPU op — but that machinery is a CanvasView-local `useState` and document IO never touches it. |
+| Surface why the compositor bailed to a full recomposite | S/low | revise | `planIncrementalComposite` returns a closed 7-value `IncrementalBailReason` (compositeDirtyRegion.ts:39-46) explaining exactly why a document cannot use ADR 0016 incremental compositing, and `Compositor.ts:989-996` reads `plan.mode` and throws `plan.reason` away. |
+| Stop charging agent runs a 250 ms spinner yield per heavy op in a hidden tab | M/medium | revise | Every heavy CPU op routes through `deferHeavyWork` (CanvasView.tsx:4803-4858), which yields two animation frames so the busy spinner can paint, with `window.setTimeout(run, 250)` at line 4857 as the fallback "if rAF is paused (backgrounded tab), where the invisible spinner does not matter" (its o… |
+
+### Provider transport, keys and degradation
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Derive Agent Run status copy from the run's real provider, not "Gemini" | M/high | keep | `src/ui/automation/runWorkspace/copy.ts` hard-codes "Gemini"/"Google" in ~20 operator-facing strings that a BYO-key `openai-browser` run reaches. |
+| Give the BYO-key browser turn a client-side deadline | S/medium | keep | Every other provider path enforces a 45 s turn deadline — `agentCompanion.ts:44` (`TURN_TIMEOUT_MS = 45_000`, applied at :502) and `hostedAgentTransport.ts:45,234-237`. |
+| Say the key was rejected instead of "the provider is unavailable" | L/high | revise | `failureCodeForStatus` (`agentBrowserProviderTurn.ts:186-190`) folds 401, 403, 404 and every 5xx into one code, and an offline `fetch` TypeError folds into the same one (:196-199). |
+| Report the real outcome of Save and Forget for a stored provider key | S/medium | revise | `AgentRunIntakeRegion.tsx:381-392` wraps `setProviderKey` in `try { … } catch { setStatusCode('provider-key-rejected'); }`, and that status renders as "A provider key must be a single unbroken value with no spaces or line breaks" (copy.ts:132-133). |
+
+### Run history, replay, compare and diff
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Write the outcome verdict to history — nothing produces one today | M/high | keep | `agentOutcomeRecordV1()` (src/lib/automation/agent/agentOutcomeRecord.ts:138), the converter that turns a live outcome evaluation into the durable record, has no production caller — only agentOutcomeRecord.test.ts and agentRunHistoryStore.test.ts import it. |
+| Compare Runs refuses every run that made a checkpointed edit | S/high | keep | `decodeRun` in src/lib/automation/agent/agentRunComparison.ts:658-670 reads the whole history entry with `readExactDataRecord(entry, { required: [7 names] })` and no `optional` list. |
+| Make the metric comparison measure each run's own effect, not its end level | M/medium | revise | `decodeWholeImageInspection` (src/lib/automation/agent/agentRunComparison.ts:626-651) walks every whole-image reading and keeps only `last`, so `compareInspections` (995-1040) reports two runs' final absolute levels — 'Earlier run 5000 bp · Later run 5200 bp'. |
+| Keep the reusable procedure with the stored run, not the live workspace | M/medium | revise | 'Reuse This Run' — Copy/Download Procedure JSON and Save to Skill Library — renders only inside the live run (src/ui/automation/runWorkspace/AgentRunDecisionRegion.tsx:472-486, gated on `terminalStage && hasRunReceipt`) and reads `acceptedMutationLedger`, in-memory workspace state that AgentRunWo… |
+
+### Run transparency: plan, trace, cost
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Record the provider's own reported token counts as observed run spend | XL/medium | revise | ADR 0025 defines cost budgets as "turns, visual observations, planning rounds, output tokens, and dispatch interval" (docs/adr/0025-cost-budgets-are-not-authority-budgets.md:32-33), but Agent Run never observes what a run actually spent. |
+| Show the approved plan's progress instead of deleting the plan on approval | M/medium | revise | Approving a plan makes it invisible. |
+| Render the in-flight provider wait the burndown already computes | S/low | revise | While a turn is out, the only in-flight signal is an indeterminate spinner (ActivityIndicator, AgentRunStatusPanel.tsx) whose own docstring concedes "a turn's wall-clock is unbounded, so any percentage here would be invented; the honest quantities live next door". |
+| State a finished run's spend where it finished, not only in history | S/medium | keep | The run you just watched tells you less about itself than the same run does once it is filed away. |
+
+### Save, export and format fidelity flows
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Surface the PSD/ORA fidelity warnings instead of counting them | M/medium | revise | `createPhotoshopDocument` and `createOpenRasterArchive` produce a fully structured `PhotoshopWarning[]` / `OpenRasterWarning[]` — each with a stable code, a written message, a `'lossy' / 'compatibility'` severity, and the layer id/name it applies to. |
+| Finish IMP55-B: scaled alpha exports still quantize through canvas2d | L/medium | revise | IMP55-B proved a 2D canvas backing store is premultiplied 8-bit and destroys straight alpha — '25 of 33 straight-alpha samples came back wrong', with error bounded by ≈255/(2α) (PLAN.md:8797-8823). |
+| Measure the whole size queue, not just the selected row | M/medium | revise | The dialog is named Export for Web and can queue up to 8 output sizes, but it holds exactly one `byteSize` (`ExportPreviewState`, ExportDialog.tsx:136) and renders exactly one 'Encoded size' figure (747-755), always for `activeTarget` only. |
+| Read the composite once for the whole export queue and report partial delivery | M/medium | revise | `submitExport` in `src/ui/layout/MenuBar.tsx:3611-3622` awaits `exportCompositeWithMetadata` once per queued target in a plain for-loop, and each call re-enters `runCompositeExport` (`src/ui/canvas/CanvasView.tsx:3751-3815`), which calls `scopedExportPixels` (`src/ui/canvas/exportRegions.ts:68-71… |
+
+### Selection tooling feedback & refinement
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Preview Feather/Grow/Shrink/Border on the canvas, not just in prose | L/medium | revise | Select ▸ Feather/Grow/Shrink/Border open `SelectionAdjustDialog`, whose only feedback is a text sentence from `selectionAdjustSummary` ("1200 x 800 px at x 10, y 10 -> outer guide 1224 x 824 px at x -2, y -2 · Border 12 px"). |
+| Make the status bar tell the truth about where the brush paints in Quick Mask | S/medium | keep | With Quick Mask on, brush/pencil/eraser write the selection mask instead of the layer (src/ui/canvas/hooks/useCanvasInteraction.ts:3912-3919) and every other raster tool is refused (3922-3926). |
+| Fix agent/human Border divergence and pin selection algebra by behaviour | M/medium | revise | `AGENT_COMMAND_PARITY_DECISIONS` asserts `'editor.select.border': { surface: 'manage-selection', op: 'border' }` (src/lib/automation/agent/agentCommandParityDecisions.ts:360) — the same operation by two routes. |
+| Report measured soft-edge coverage instead of a feather scalar that combines erase | S/medium | revise | `Selection.feather` is the single number every selection readout uses to say whether an edge is soft — the canvas HUD (src/ui/canvas/CanvasView.tsx:7533 → selectionHud.ts:42), the status bar (src/lib/statusBar.ts:267,273,277), Edit ▸ Copy Selection Status (selectionHud.ts:65, which prints "Feathe… |
+
+### Toolbar & tool options ergonomics
+
+| Proposal | E/I | Verdict | The defect |
+| --- | --- | --- | --- |
+| Route [ / ] brush-size keys through a registry-declared size channel | S/medium | revise | `src/lib/keymap.ts:788-800` handles `[`/`]` (and Shift+`[`/`]`) by unconditionally writing `brushSize` / `brushHardness`, with no branch on the active tool. |
+| Ship tool presets: named, persisted option snapshots plus Reset Tool | XL/medium | revise | `src/state/slices/workspaceSlice.ts:121` seeds `toolOptions: DEFAULT_TOOL_OPTIONS` on every boot while every neighbouring workspace fact on that same line is restored — `loadAppearance()`, `loadExperienceMode()`, `loadSavedColors()`, `loadPanelDockWidth()`, and `loadCustomTextStylePresets()` in `… |
+| Give each tool a live modifier legend in the options bar | M/medium | revise | `src/ui/canvas/geometry/rectTransform.tsx:14-16` maps `shiftKey` to square and `altKey` to fromCenter, and that call is used by Marquee (`useCanvasInteraction.ts:4044,4572`), Crop (:4211) and Shape (:4685). |
+| Make options-bar overflow visible instead of a silent horizontal scroll | L/medium | revise | The ready-state options bar (`ToolOptionsBar.tsx:249`) is `flex … gap-3 overflow-x-auto` with no responsive rules at all, while the no-document branch 100 lines above it (:159, :162) does hide the "Options" chip below 440px and the shortcut `kbd` below 520px. |
+
+## Reproducing this
+
+The sweep ran as three `Workflow` invocations whose scripts are kept with the session transcript:
+
+- `ux-agent-improvement-sweep` — 30 lanes, each `ideate → verify` as an independent pipeline, then two
+  synthesists and a completeness critic. 61 agents.
+- `ux-agent-sweep-patch` — the two lanes lost to a transport error, re-run on identical prompts.
+- `ux-agent-sweep-gaps` — the three lanes the critic identified as unlaned, plus three
+  perspective-diverse lenses on the cross-cutting proposal and one verifier on the challenged
+  ranked item. 10 agents.
+
+Totals: 75 agents, ~8.5M subagent tokens, ~3,500 tool calls, 129 proposals, 128 survivors, 1 drop.
+
+The structural choice that mattered was making every lane write `surveyNotes` — *what already exists
+here, with paths* — **before** proposing anything, and then handing the result to a skeptic who was
+told to run its own greps rather than trust the author. In a repo with 59 completed improvement
+phases, an ideation pass without that shape produces a list of things that shipped last month.
