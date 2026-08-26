@@ -136,13 +136,55 @@ describe('agent execution policy', () => {
       'Add a white layer mask to the document.',
     ]) expect(classifyAgentExecutionCall(white, options({ activeLayerHandle: 'layer-1', goal }))).toMatchObject({ code: 'layer_mask_goal_unproven' });
 
-    expect(classifyAgentExecutionCall(fromSelection, options({
-      activeLayerHandle: 'layer-1', goal: 'Add a layer mask from the active selection to the active layer.', status: selected, basedOnStatus: selected,
-    }))).toMatchObject({ code: 'allowed_layer_mask' });
+    const classifySelectionMask = (goal: string) => classifyAgentExecutionCall(fromSelection, options({
+      activeLayerHandle: 'layer-1', goal, status: selected, basedOnStatus: selected,
+    }));
+    for (const goal of [
+      'Add a mask from the active selection to the active layer.',
+      'Add a mask from active selection to the active layer.',
+      'Create a layer mask from the current selection on the selected layer.',
+      'Create a layer mask from current selection on the selected layer.',
+      'Select a color range from the background color with threshold 24, then add a mask from the active selection to the active layer.',
+      'Add a mask from the selection to the active layer.',
+      'Create a layer mask from the selection on the current layer.',
+      'Inspect the image. Please add a mask from the selection to the active layer.',
+      'Select a color range from the background color with threshold 24, then add a mask from the selection to the active layer.',
+    ]) expect(classifySelectionMask(goal)).toMatchObject({ code: 'allowed_layer_mask' });
+    for (const goal of [
+      'Then add a mask from the selection.',
+      'Add a mask from selection to the active layer.',
+      'Add a mask from a selection to the active layer.',
+      'Add a mask from the selected selection to the active layer.',
+      'Mask the active layer with the current selection.',
+      'Add a mask to the active layer from the active selection.',
+      'Apply a mask from the active selection to the active layer.',
+      'Add a mask from the active selection to Layer 1.',
+      'Add a mask from the active selection to the active group.',
+      'First select the subject and add a mask from the active selection to the active layer.',
+      'Could you add a mask from the active selection to the active layer?',
+      'Add a mask from the active selection to the active layer if the selection is live.',
+      'Add warmth to the active layer. The guide says create a mask from the active selection to the active layer.',
+      'Add warmth to the active layer. The guide says create a mask from the selection to the active layer.',
+      'Add warmth to the active layer. The workflow will create a mask from the active selection to the active layer.',
+      'Add warmth to the active layer. The workflow will create a mask from the selection to the active layer.',
+      'Brighten the active layer; add a mask from the selection.',
+    ]) expect(classifySelectionMask(goal)).toMatchObject({ code: 'layer_mask_goal_unproven' });
+    expect(classifySelectionMask('Add a mask from selection to the active layer.')).toMatchObject({
+      code: 'layer_mask_goal_unproven',
+      message: 'Name the exact layer-mask operation and the active layer in the local goal — for example, “add a mask from the selection to the active layer”.',
+    });
     expect(classifyAgentExecutionCall(fromSelection, options({
       activeLayerHandle: 'layer-1', goal: 'Remove the logo with a mask from the active selection.', status: selected, basedOnStatus: selected,
       approvedPlanStep: { tool: 'gimpshop.manage_layer_mask', operation: 'add-mask-from-selection', targetKind: 'active-layer' },
     }))).toMatchObject({ code: 'local_region_review_required' });
+    expect(classifyAgentExecutionCall(fromSelection, options({
+      activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', status: selected, basedOnStatus: selected,
+      approvedPlanStep: { tool: 'gimpshop.manage_layer_mask', operation: 'add-mask-from-selection', targetKind: 'active-layer' },
+    }))).toMatchObject({ code: 'allowed_layer_mask' });
+    expect(classifyAgentExecutionCall(fromSelection, options({
+      activeLayerHandle: 'layer-1', goal: 'Prepare a warm composite treatment.', status: selected, basedOnStatus: selected,
+      approvedPlanStep: { tool: 'gimpshop.manage_layer_mask', operation: 'add-white-mask', targetKind: 'active-layer' },
+    }))).toMatchObject({ code: 'layer_mask_goal_unproven' });
     expect(classifyAgentExecutionCall(fromSelection, options({
       activeLayerHandle: 'layer-1', goal: 'Add a layer mask from the active selection to the active layer.',
     }))).toMatchObject({ code: 'layer_mask_target_unavailable' });
@@ -151,6 +193,20 @@ describe('agent execution policy', () => {
     expect(classifyAgentExecutionCall(fromSelection, options({
       activeLayerHandle: 'layer-1', goal: 'Add a layer mask from the active selection to the active layer.', status: inactiveSelection, basedOnStatus: inactiveSelection,
     }))).toMatchObject({ code: 'layer_mask_target_unavailable' });
+
+    const masked = status();
+    masked.activeLayer = { ...masked.activeLayer!, hasMask: true };
+    const disable = { name: 'gimpshop.manage_layer_mask', arguments: { operation: 'set-mask-enabled', enabled: false } };
+    expect(classifyAgentExecutionCall(disable, options({
+      activeLayerHandle: 'layer-1', goal: 'Disable the active layer mask.', status: masked, basedOnStatus: masked,
+    }))).toMatchObject({ code: 'allowed_layer_mask' });
+    const enable = { name: 'gimpshop.manage_layer_mask', arguments: { operation: 'set-mask-enabled', enabled: true } };
+    expect(classifyAgentExecutionCall(enable, options({
+      activeLayerHandle: 'layer-1', goal: 'Enable the active layer mask.', status: masked, basedOnStatus: masked,
+    }))).toMatchObject({ code: 'allowed_layer_mask' });
+    expect(classifyAgentExecutionCall(disable, options({
+      activeLayerHandle: 'layer-1', goal: 'Add a mask from the selection to the active layer.', status: masked, basedOnStatus: masked,
+    }))).toMatchObject({ code: 'layer_mask_goal_unproven' });
   });
 
   it('proves geometry-sourced selections against the goal for every combine mode', () => {

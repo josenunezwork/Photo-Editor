@@ -209,7 +209,7 @@ const MESSAGES: Record<AgentExecutionPolicyCode, string> = {
   selection_target_unavailable: 'This selection operation is not compatible with the current editor state.',
   layer_stack_goal_unproven: 'This layer-stack operation and every supplied value must be explicitly requested in the local goal.',
   layer_stack_target_unavailable: 'This layer-stack target is not compatible with the current editor state.',
-  layer_mask_goal_unproven: 'This layer-mask operation must be explicitly requested in the local goal.',
+  layer_mask_goal_unproven: 'Name the exact layer-mask operation and the active layer in the local goal — for example, “add a mask from the selection to the active layer”.',
   layer_mask_target_unavailable: 'This layer-mask operation is not compatible with the current editor state.',
   raster_transform_goal_unproven: 'Only an explicit horizontal or vertical flip of the active raster layer may run.',
   raster_transform_target_unavailable: 'This raster flip target is not compatible with the current editor state.',
@@ -1309,7 +1309,7 @@ function goalExplicitlyAllowsLayerMask(
   }
   if (action.operation === 'add-mask-from-selection') {
     return hasDirectCommandClause(normalized, ['add', 'create'])
-      && new RegExp(`\\b(?:add|create)\\s+(?:a\\s+)?(?:layer\\s+)?mask\\s+from\\s+(?:the\\s+)?(?:active|current)\\s+selection\\s+(?:to|on)\\s+${target}\\b`, 'u').test(normalized);
+      && new RegExp(`(?:^|[.!?;\\n]+\\s*|\\bthen\\s+)(?:please\\s+)?(?:add|create)\\s+(?:a\\s+)?(?:layer\\s+)?mask\\s+from\\s+(?:(?:the\\s+)?(?:active|current)\\s+selection|the\\s+selection)\\s+(?:to|on)\\s+${target}\\b`, 'u').test(normalized);
   }
   if (action.operation !== 'set-mask-enabled') return false;
   return hasDirectCommandClause(normalized, action.enabled ? ['enable'] : ['disable'])

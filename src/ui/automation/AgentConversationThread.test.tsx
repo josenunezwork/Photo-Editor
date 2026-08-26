@@ -92,6 +92,19 @@ describe('AgentConversationThread', () => {
     expect(screen.queryByRole('textbox', { name: 'Reject with feedback' })).toBeNull();
   });
 
+  it('publishes the exact proposal action id on Approve and omits it without proposal identity', () => {
+    const proposalReview: AgentConversationInputV1 = {
+      ...conversation,
+      state: { phase: 'proposal-review', hydrated: false, actions: { approve: true, revise: true, stop: true, keepResult: false, revert: false, undo: false, continueFreshSegment: false } },
+    };
+    const { rerender } = render(<AgentConversationThread conversation={proposalReview} onApprove={vi.fn()} proposalActionId="proposal-action-7" />);
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect((approve as HTMLButtonElement).dataset.agentProposalActionId).toBe('proposal-action-7');
+
+    rerender(<AgentConversationThread conversation={proposalReview} onApprove={vi.fn()} />);
+    expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).dataset.agentProposalActionId).toBeUndefined();
+  });
+
   it("surfaces the host's enum-driven feedback rejection copy as a status", () => {
     const proposalReview: AgentConversationInputV1 = {
       ...conversation,

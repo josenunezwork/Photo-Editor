@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run’s layer-mask refusal now explains that the local goal must name both the exact operation and the active-layer target, with an accepted example instead of an unexplained “explicitly requested” requirement.
+
+- Agent Run now accepts “add a mask from the selection to the active layer” as the same bounded selection-mask request as “from the active selection”; the mask’s Add/Create command and active-layer target must now belong to that same direct clause, while articleless selection phrases, other mask operations, region-review routing, and live selection/layer checks remain refused or unchanged.
+
 - A provider-free task-success benchmark now defines 12 deterministic image fixtures and 28 closed agent tasks without claiming a score or shipping benchmark code in the app.
 
 - The on-canvas **Liquify** brush ring now updates immediately when its size changes, and pressing **Enter** to commit a **Pen** path now uses the current foreground and background colors instead of colors captured before a swatch change.

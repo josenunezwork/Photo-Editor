@@ -32,6 +32,7 @@ import { scoreLiveAgentReceipt } from './agent-run-live-score';
 const STATUS_PATH = '/__gimpshop/local-ai/agent/status';
 const PLANNING_STATUS_PATH = '/__gimpshop/local-ai/status';
 const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
+const companionProposalActionIdByPage = new WeakMap<Page, string>();
 interface AgentRequest {
   observation: {
     documentGraph?: {
@@ -175,12 +176,14 @@ async function installReadyCompanion(
             narration,
           )
         : await fingerprintAgentProposalV1(parsedProposal);
+    const actionId = 'browser-action-' + request.turn.toString();
+    companionProposalActionIdByPage.set(page, actionId);
     await route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
         proposal: {
           actionDigest,
-          actionId: 'browser-action-' + request.turn.toString(),
+          actionId,
           basedOnObservationDigest: request.observation.observationDigest,
           model: 'gemini-3.6-flash',
           profile: 'agentic-reasoning-v1',
@@ -201,6 +204,12 @@ async function installReadyCompanion(
     });
   });
   return () => turnRequests;
+}
+
+function expectedCompanionProposalActionId(page: Page): string {
+  const actionId = companionProposalActionIdByPage.get(page);
+  if (!actionId) throw new Error('No companion proposal action id was published for this page.');
+  return actionId;
 }
 
 async function prepareAgentRunEditor(
@@ -378,17 +387,18 @@ async function approvePendingAgentProposal(
   await expect(conversation).toBeVisible();
   const approve = conversation.getByRole('button', { name: 'Approve' });
   await expect(approve).toBeVisible();
-  // Bind the exact control *before* it is spent. Counting "no Approve button
-  // remains" cannot express one-use authority here: the workspace renders one
-  // conversation thread at a time from `pendingProposalReview`, and its
-  // container carries the same role and the same accessible name for every
-  // proposal, so a legitimate successor proposal's own freshly mounted Approve
-  // button is indistinguishable from the spent one by locator alone. An
-  // element handle is the identity the DOM does not otherwise publish.
-  const approveNode = await approve.elementHandle();
-  // Never fall back to a default here: a null handle must fail loudly rather
-  // than let the detach proof below pass without ever having held the control.
-  expect(approveNode).not.toBeNull();
+  const actionId = await approve.getAttribute(
+    'data-agent-proposal-action-id',
+  );
+  expect(actionId).toBeTruthy();
+  if (!actionId)
+    throw new Error('Approve did not publish proposal action identity.');
+  // The scripted companion owns the expected turn identity independently of
+  // React. Bind the rendered control to that proposal when this is a companion
+  // run; local-planner runs still fail loudly if identity is absent.
+  const expectedActionId = companionProposalActionIdByPage.get(page);
+  if (expectedActionId)
+    expect(actionId).toBe(expectedActionId);
   const beforeClick = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
     const state = editor.useEditorStore.getState();
@@ -402,13 +412,13 @@ async function approvePendingAgentProposal(
   await approve.click();
   // Execution may immediately replace the proposal card with a result-review
   // card, and a multi-step goal may follow it with the next proposal. The
-  // one-use authority is *this* control being destroyed — the button the human
-  // spent must be gone from the document and cannot be clicked a second time —
-  // not the absence of every Approve control on the surface.
-  await expect
-    .poll(async () => approveNode?.evaluate((element) => element.isConnected))
-    .toBe(false);
-  await approveNode?.dispose();
+  // one-use proof is that the approved proposal identity is no longer exposed
+  // by an Approve control — not the absence of every Approve control.
+  await expect(
+    conversation.locator(
+      `button[data-agent-proposal-action-id="${actionId}"]`,
+    ),
+  ).toHaveCount(0);
 }
 
 async function prepareAndRunAgentGoal(
@@ -5061,9 +5071,13 @@ test('previews an uncommitted proposal capture and stages one exact local option
     exact: true,
     name: 'Agent Run Conversation',
   });
-  await expect(
-    conversation.getByRole('button', { name: 'Approve' }),
-  ).toBeVisible();
+  const approve = conversation.getByRole('button', { name: 'Approve' });
+  await expect(approve).toBeVisible();
+  const proposalActionId = expectedCompanionProposalActionId(page);
+  await expect(approve).toHaveAttribute(
+    'data-agent-proposal-action-id',
+    proposalActionId,
+  );
   const previewSection = workspace.getByRole('region', {
     name: 'Local proposal preview',
   });
@@ -5172,9 +5186,9 @@ test('previews an uncommitted proposal capture and stages one exact local option
     .getByRole('button', { name: /^Use Strong · Contrast 0\.3/ })
     .click();
 
-  // Selection swaps the pending review card to the exact variant proposal —
-  // it applies nothing, and the model's expectation for the original strength
-  // is dropped rather than re-attributed to the human's choice.
+  // Selection swaps the pending review card to the exact variant proposal. It
+  // is still the same consent object, so the original proposal action id stays
+  // bound while the model's expectation is dropped.
   await expect(workspace).toContainText(
     'Staged a different option. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.',
   );
@@ -5182,9 +5196,10 @@ test('previews an uncommitted proposal capture and stages one exact local option
     workspace.getByRole('region', { name: 'Exact proposal review details' }),
   ).toContainText('0.3');
   await expect(workspace.getByTestId('agent-run-expectation')).toHaveCount(0);
-  await expect(
-    conversation.getByRole('button', { name: 'Approve' }),
-  ).toBeVisible();
+  await expect(conversation.getByRole('button', { name: 'Approve' })).toHaveAttribute(
+    'data-agent-proposal-action-id',
+    proposalActionId,
+  );
   expect(await editorMutationState(page)).toEqual(before);
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
@@ -5471,12 +5486,10 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
 
   // Goal 1 — the blank sample document is filled with the background color,
   // so a background-referenced Color Range yields real coverage for the mask.
-  // The mask clause is phrased exactly: 2c180c4 hardened goalExplicitlyAllowsLayerMask
-  // (agentExecutionPolicy.ts) to demand "mask from the active|current selection to|on
-  // the active layer". A looser "from the selection" is refused as layer_mask_goal_unproven,
-  // which is the gate working — the goal must name the selection and the target layer.
+  // ADR 0057 admits the ordinary, bounded noun phrase “the selection” while
+  // keeping the explicit target-layer tail and every state/region gate.
   await workspace.getByRole('textbox', { name: 'Agent Run goal' }).fill(
-    'Select a color range from the background color with threshold 24, then add a mask from the active selection to the active layer.',
+    'Select a color range from the background color with threshold 24, then add a mask from the selection to the active layer.',
   );
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await consent.check();

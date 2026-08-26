@@ -334,6 +334,7 @@ export function AgentRunDecisionRegion({
                     conversation={pendingProposalReview.conversation}
                     feedbackFieldRef={focus.bind('feedbackField')}
                     feedbackNotice={feedbackNotice}
+                    proposalActionId={pendingProposalReview.actionId}
                     onApprove={() =>
                       resolvePendingProposalReview('approve')
                     }

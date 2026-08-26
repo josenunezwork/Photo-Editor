@@ -1623,6 +1623,7 @@ export function AgentRunWorkspace({
 
   const awaitProposalReview = useCallback(
     (
+      actionId: string,
       conversation: AgentConversationInputV1,
       details: ProposalReviewDetails | null,
       expectation: AgentOutcomeExpectationParseV1 | null,
@@ -1645,6 +1646,7 @@ export function AgentRunWorkspace({
         signal.addEventListener('abort', abort, { once: true });
         if (signal.aborted) return abort();
         const pending: PendingProposalReview = Object.freeze({
+          actionId,
           conversation,
           details,
           expectation,
@@ -4168,6 +4170,7 @@ export function AgentRunWorkspace({
         if (!deferredToMilestone && !visualCheckCoveredByPlanConsent && !finishCoveredByCompletedPlan) {
           setStage('paused');
           decision = await awaitProposalReview(
+            response.actionId,
             proposalConversation(runGoal, response.proposal, agentIntent),
             proposalReviewDetails(response.proposal, reviewedPreview.document),
             responseExpectation,
@@ -6499,6 +6502,7 @@ export function AgentRunWorkspace({
       args: selectedVariant.proposal as Record<string, unknown>,
     });
     const next: PendingProposalReview = Object.freeze({
+      actionId: pending.actionId,
       conversation: proposalConversation(
         pending.conversation.goal,
         swapped,

@@ -64,6 +64,12 @@ the operator what would have worked.
   `src/lib/automation/agent/agentLocalPlanner.ts:367`:
   `` const actionId = `local-planner-t${input.turn}-${fingerprint.actionDigest.slice(0, 16)}`; ``
 
+> **DEVIATION (implementation, 2026-08-26):** The generators above produce turn-scoped ids, but
+> `parseAgentTurnResponseV1` only validates an id's shape (`agentRunProtocol.ts:969-979`); it does
+> not compare a response against prior turn ids. Duplicate rejection exists later for a parsed
+> journal (`agentRunProtocol.ts:634-669`). The implementation therefore does not claim that the
+> response protocol itself guarantees within-run uniqueness.
+
 - **`PendingProposalReview` has no id field.** `src/ui/automation/runWorkspace/types.ts:69-87` —
   `conversation`, `details`, `expectation`, `proposal`, `planRelation`, `document`,
   `previewRequest`, `resolve`. No `actionId`.
@@ -249,6 +255,12 @@ renumbering unilaterally — a double-booked ADR number is worse than a delayed 
    live bounded selection and an unlocked mask-free active layer.
 4. That the target clause is **not** relaxed: a mask goal must still name the active layer.
 
+> **DEVIATION (implementation, 2026-08-26):** The authority inventory omitted ADR 0021, which later
+> made `layer-mask-authoring` eligible for a live scoped allowlist and plan deferral. ADR 0057 cites
+> ADR 0021 and states that its review-timing composition and matched-plan grammar bypass are
+> unchanged. The current tree has no 0057 collision; the surrounding allocation prose is stale in
+> saying 0054-0056 are all handed out, because 0054 was released and 0055 is conditional.
+
 ---
 
 ## 3. The decision
@@ -297,6 +309,14 @@ The attribute value is safe to interpolate into a CSS attribute selector without
 `isConnected` / `dispose()` block — keeping it re-imports the reconciliation dependency this change
 exists to remove.
 
+> **DEVIATION (implementation, 2026-08-26):** Reading the id from the button and then checking only
+> that the same value disappears does not prove that the button carried the proposal's expected id;
+> a wrong literal can pass whenever no successor button overlaps the poll. The existing Compare
+> Options spec also stages a variant without approving it, so the prescribed M3 had no observation
+> point. The implementation records the scripted companion's independently known
+> `browser-action-${turn}`, compares the rendered attribute to it, and asserts that Compare Options
+> preserves that exact value. This makes the literal-id and swap mutations deterministically red.
+
 **Do NOT add a cross-call "no id seen twice" ledger.** It looks attractive and it is wrong here:
 `agentLocalPlanner.ts:367` mints ids deterministically from `turn` plus a digest prefix, so two runs
 on the same page can legitimately produce the same id and the ledger would fail a correct app.
@@ -336,6 +356,20 @@ stays `policy-hint-goal-unproven` (a new hint id is an ADR 0031 wire change — 
 ```
 …mask\s+from\s+(?:the\s+)?(?:(?:active|current)\s+)?selection\s+(?:to|on)\s+${target}\b
 ```
+
+> **DEVIATION (implementation, 2026-08-26):** That suggested pattern also accepts articleless
+> `from selection`, contradicting “newly permitted, and nothing else.” The implemented closed
+> source alternation is `(?:(?:the\s+)?(?:active|current)\s+selection|the\s+selection)`: it
+> preserves the four qualified forms, adds only the noun phrase `the selection`, and keeps
+> articleless `selection`, `a selection`, and `selected selection` refused.
+
+> **DEVIATION (implementation, 2026-08-26):** The spec also treated
+> `hasDirectCommandClause` as though it bound the Add/Create verb to the matching mask clause. In
+> source it was an independent whole-goal scan, so an unrelated direct `Add …` could combine with
+> later descriptive prose containing `create a mask …`. The changed selection-mask branch now
+> repeats the existing direct-context prefix on its own regex. This is a tightening: valid start,
+> punctuation, newline, semicolon, `then`, and optional `please` clauses remain accepted, while a
+> descriptive mask mention cannot borrow authority from another clause.
 
 Newly permitted, and nothing else:
 - `Add a mask from the selection to the active layer.`
@@ -453,6 +487,12 @@ serial pass (`npm run lint`, `npm run build`, `npx vitest run <targeted files>`,
 to produce the *mutation script*: the exact edits, and the exact red each must produce, so the
 orchestrator can execute and confirm them mechanically.
 
+> **DEVIATION (implementation, 2026-08-26):** This no-suite rule conflicts with AGENTS.md's binding
+> requirement that a coding agent finish with typecheck and the full serial Vitest suite green. The
+> current lane brief also explicitly requires targeted development tests and one serial final gate
+> sweep, while narrowing Playwright to this one affected spec. The implementation follows those
+> higher-priority current instructions rather than §7's orchestrator-only verification assignment.
+
 **The four required mutations. A new assertion that has never been red is not trusted here.**
 
 - **M1 — constant identity.** Replace `proposalActionId` at the stamp site with a literal
@@ -472,6 +512,12 @@ orchestrator can execute and confirm them mechanically.
   `'Brighten the active layer, and separately add a mask from the selection.'` →
   `layer_mask_goal_unproven`. Restore byte-identically afterwards. This is what proves the tail is
   load-bearing rather than assumed to be.
+
+> **DEVIATION (implementation, 2026-08-26):** The M4 goal above cannot turn red: `add` follows
+> `and separately`, so `hasDirectCommandClause` rejects it even when the target tail is optional.
+> The binding mutation uses `Brighten the active layer; add a mask from the selection.` The
+> semicolon makes `add` a direct command and the earlier clause supplies the unrelated whole-goal
+> target mention, leaving the mandatory mask-clause tail as the only fence under test.
 
 **What this proof does NOT establish — state these as non-claims in the report:**
 

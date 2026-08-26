@@ -67,6 +67,8 @@ export type ProposalPlanRelation = 'none' | 'matched' | 'departed';
 export type AgentToolCallProposalV1 = Extract<AgentProposalV1, { kind: 'tool-call' }>;
 
 export interface PendingProposalReview {
+  /** The turn's action id, carried so review UI can publish consent identity. Local-only. */
+  readonly actionId: string;
   readonly conversation: AgentConversationInputV1;
   readonly details: ProposalReviewDetails | null;
   /** Parsed ADR 0009 outcome expectation for this proposal, when one arrived. */
