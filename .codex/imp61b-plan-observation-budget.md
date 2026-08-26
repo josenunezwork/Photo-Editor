@@ -560,3 +560,12 @@ Each is independently checkable, and each names how.
 > `0.57 kB`. No product source remained changed, so these figures are the current baseline
 > measurement rather than a lane delta. The entry, boot-critical, install-precached, on-demand,
 > shape, WASM, and service-worker precache checks all passed.
+
+> **DEVIATION (implementation, 2026-08-26):** The §2 statement that the derivation is called from
+> “exactly three places” is arithmetically wrong: the locations listed immediately after it are
+> two production calls and five test calls, or seven call expressions excluding the definition.
+> The stated module-and-test blast radius remains correct. The §3 heading “ADR 0022 is not
+> violated; a floor is exceeded” is also imprecise: ADR 0022 §Decision 2 adopted `maxMutations + 1`
+> as an exact formula, so `+2` would amend that decision while continuing to satisfy ADR 0020's
+> reachability floor. This does not by itself require a new authority ADR under ADR 0025's
+> cost-budget classification, but it must not be described as leaving ADR 0022's decision intact.
