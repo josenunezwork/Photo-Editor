@@ -2,9 +2,26 @@
 
 ## Status
 
-**Provisional 2026-08-26 — pending owner confirmation.** The IMP61 round
-provisionally assigned 0056 to this decision. No pre-existing `0056-*` ADR
-occupied the number when this record was created, and [accepted ADR
+**Accepted 2026-08-26** by the orchestrator under delegated authority. The number
+is confirmed: 0047–0053 stay reserved for Frontier M2–M7, 0054 was released by
+IMP61B, and 0055 remains assigned to the IMP61D spec.
+
+**What is accepted here is the refusal, not a retry.** This ADR adds no retry,
+timer, backoff, `Retry-After` parser, or extra dispatch; it records why automatic
+retry stays refused and fixes the *description* of the failure so an operator can
+act on it. The conditions listed below are what a future change must satisfy
+together before the refusal is revisited — they are a gate, not a roadmap, and
+none of them is scheduled.
+
+The orchestrator's own reasoning for accepting the refusal: `rate-limited` is a
+*shared* outcome code covering hosted quota/admission and local companion pacing,
+not only an upstream HTTP 429. A retry keyed to it would therefore retry
+conditions that are not transient at all, while the shipped consent copy promises
+no automatic retry. Making the failure honest is the correct cheap fix; making it
+retry is a consent and budget change that must move as one piece.
+
+The IMP61 round originally assigned 0056 provisionally. No pre-existing `0056-*`
+ADR occupied the number when this record was created, and [accepted ADR
 0057](0057-layer-mask-goal-grammar.md) records 0056 as IMP61E's assignment,
 but this record is not Accepted until the owner confirms it.
 

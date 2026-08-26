@@ -9976,7 +9976,7 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 ## IMP61 — The carry-forward round: land what was stranded, close the silent cliffs (2026-08-26) 🔵
 
-**IMP61A and IMP61F landed; IMP61B was falsified and backed out; lanes C–E are specs only.** This round was opened by a
+**IMP61A, IMP61E and IMP61F landed; IMP61B was falsified and backed out; lanes C and D remain specs only.** This round was opened by a
 documentation-honesty pass that found several load-bearing claims measurably wrong — the lint backlog
 (134 → **33 warnings / 0 errors**), the Vitest counts in `README.md` and `docs/CAPABILITY_MATRIX.md`,
 a `runsAtTurnBudget` note that read as if a wired instrument were dead, and a ✅ on FA7 stage A that
@@ -10035,9 +10035,34 @@ recorded in the spec file, not worked around in the code.
 - ⬜ **IMP61D — decompose `AgentRunWorkspace.tsx`, scanner-first.** Spec
   `.codex/imp61d-workspace-decomposition-scanner-first.md`. IMP30 R1: rewrite the source-text guards
   before any UI code moves.
-- ⬜ **IMP61E — close the three silent provider cliffs.** Spec `.codex/imp61e-provider-cliffs.md`. The
-  tool-declaration cap overflow that drops `propose_plan` unlogged, the 429 that kills a whole run, and
-  the client-side-only deadline.
+- ✅ **IMP61E — the three silent provider-path cliffs.** Spec `.codex/imp61e-provider-cliffs.md`.
+  **Cliff 1 (cap overflow):** a derived CI invariant now asserts `fixed.length + 1 ≤
+  MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1`, and at runtime an armed Plan Mode that cannot fit emits
+  one persistent, **non-terminal** `agent-plan-declaration-capped` receipt (`skipped`, not `rejected`
+  — the run continues under ordinary settings). The generated agent kit now reports
+  `planDeclarationHeadroom`, currently **2**. **Cliff 2 (429):** automatic retry stays **refused**;
+  ADR 0056 (accepted) records the refusal and the conditions a future change must satisfy *together*
+  before it is revisited. The key correction is mine to own: `rate-limited` is a **shared** outcome
+  code also covering hosted quota/admission and local companion pacing, so a 429-keyed retry would
+  retry conditions that are not transient. The copy is now origin-neutral, request-scoped, and
+  promises no further automatic request. **Cliff 3 (deadline):** `docs/AUTOMATION.md` now states
+  plainly that the 45 s deadline is client-side cancellation and local settlement only and cannot
+  establish whether provider generation or billing stopped. **A fourth, unasked-for fix:**
+  `browserProviderArmed` could survive a terminal run and mint a fresh run-bound BYO-key grant without
+  a new checkbox gesture — a consent-lifecycle hole against ADR 0046. Withdrawal now happens inside
+  `setStage` on both `finished` and `stopped`, so it is fail-closed by construction rather than by
+  per-call-site discipline. **Orchestrator verification** (not the lane's claim): narrowing that
+  withdrawal to `finished` only turned the stopped-path test red in `AgentRunWorkspace.test.tsx`
+  (1 of 64); file restored byte-identically, sha256 `365d4513…`. The lane recorded **thirteen** dated
+  spec deviations, including that my claimed pre-M6 cap overflow was wrong. **Recommendation adopted:
+  do not pull the cap raise forward from M6** — M2 reaches 18, M4 reaches exactly 20, M6 is both the
+  first real overflow and the owner of the raise, so keep those changes atomic; the new CI assertion
+  is the signal if an unplanned declaration lands sooner. Gates green: lint 0 errors / 33 warnings,
+  typecheck, build, `docs:check` (93 files), `automation:check`, `automation:artifacts:check`,
+  `agent:parity:check`, `ui:contract:check`, dev boot; Vitest 871 files / 11,139 tests, 1 skip; bundle
+  boot `521.09`/522 kB, install-precache `1117.30`/1118 kB. **Not claimed:** that any provider accepts
+  18–20 declarations, that a downstream consumer cannot build a different list, that provider-side
+  truncation is detectable, or anything about 429 transience or billing.
 - ✅ **IMP61F — proposal identity and bounded layer-mask goal grammar.** Spec
   `.codex/imp61f-proposal-identity-and-grammar.md`. Agent Run now carries each turn's existing
   `actionId` into pending proposal review, preserves it across Compare Options, stamps it **only** on
