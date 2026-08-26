@@ -9876,17 +9876,40 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 ### Lanes
 
-- ⚠️ **FA7 stage A — task-success benchmark.** *(CORRECTED 2026-08-26: this entry previously read
-  `✅ **FA7 stage A — task-success benchmark** *(in progress at time of writing; see below)*.` — a ✅
-  next to "in progress", with a "see below" pointing at a section that **does not exist** anywhere in
-  this file. The claim is not supported by `main`: there is no `src/lib/automation/benchmark/`, no
-  `docs/benchmarks/`, and no `benchmark/` row in `AGENTS.md`'s directory tree on `main`.)* The
-  implementation exists, but on the local branch **`fa7-benchmark`** (`1562264f`, `6f55b08e`,
-  2026-08-21; worktree `~/.gimpshop-worktrees/fa7-benchmark`), **not on `main`**. The lane correctly
-  declined to edit `PLAN.md` per its spec's own rule 2 and handed its paragraph back; the orchestrator
-  never applied it, which is how the unearned ✅ survived. **No gate sweep has been run against that
-  branch.** Whether it lands or is demoted is decided by `.codex/imp61a-fa7-benchmark-landing.md`
-  (IMP61); this entry is deliberately left ⚠️ rather than pre-empting that decision.
+- ✅ **FA7 stage A — task-success benchmark.** *(Landed on `main` 2026-08-26 by IMP61A as a
+  fast-forward, `efbcc33c`/`3ee963c2`/`f6f90086`, so the tree that was gate-swept is byte-identically
+  the tree that shipped.)* The harness can now *measure* an agent edit, not just prove it obeyed its
+  budget. Stage A is the pure half: 12 seeded in-memory RGBA8 fixtures bounded at 128×96, 28 closed
+  tasks across 8 families — **4 of them refusal-honesty rows that a correct agent must decline** — a
+  6-arm predicate union, and a versioned scoreboard grammar, all under
+  `src/lib/automation/benchmark/`. **Predicates delegate to shipped product contracts rather than
+  inventing a benchmark-only DSL**: image outcomes go through the existing `AgentOutcomeExpectationV1`
+  grammar, perceptual change through the existing checkpoint-diff CIEDE2000 sampler, layer/effect
+  claims through the parsed provider-safe document graph; selection coverage is host-supplied and
+  **fails closed when absent**. `AGENT_BENCHMARK_MAX_PLANNED_MUTATIONS_V1` is pinned to the shipped
+  `AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations`, so a task can never be recorded as an agent failure when
+  it is a suite-design error. **What stage A deliberately does NOT include: any score.** No scoreboard
+  row is committed, no test asserts a pass rate, there is no runner script and no npm script (stage B
+  owns the browser harness), no provider or network code (stage D), and no ADR — 0049 stays reserved
+  for stage E, and its number stays provisional under the plan's next-free rule. The directory is
+  forbidden from every source-bearing emitted Rollup chunk by a new whole-dist sourcemap scan in
+  `scripts/check-bundle-budget.ts`, which this round gave its own unit test.
+  **The previous entry here was a bare ✅ next to "(in progress at time of writing)" with a "see
+  below" that pointed at nothing** — the FA7 lane correctly declined to edit `PLAN.md` per its spec's
+  rule 2 and handed its paragraph back, and the orchestrator never applied it. IMP61A removed the
+  authorship step that failed: the spec pre-wrote this paragraph with placeholders, and the lane
+  returned it filled in. Gate evidence, run serially at landing: vitest **871 files / 11,131 tests
+  green, 1 file / 1 test skipped** (the live-provider-gated `agent-run-live-score.test.ts`; 872 files
+  on disk); lint 0 errors / 33 documented warnings, typecheck, build, `docs:check`,
+  `automation:check`, `automation:artifacts:check`, `agent:parity:check`, `ui:contract:check`,
+  `hosted:check` all green; bundle entry `298.10`/340 kB, boot `521.10`/522 kB (0.90 kB headroom),
+  install-precached `1117.43`/1118 kB (0.57 kB headroom), on-demand agent-run `276.92`/300 kB, with
+  the benchmark directory absent from every measured chunk. **Orchestrator verification** (not the
+  lane's own claim): the new shipped-source guard was mutation-audited in both arms — neutralising the
+  offender check and neutralising the empty-inventory fail-closed path each turned
+  `scripts/check-bundle-budget.test.ts` red (1 of 58), and the file was restored byte-identically
+  (sha256 `ecfb5fe4…`). **This entry claims a working instrument and zero measurements. Nothing here
+  says the agent is good at anything.**
 - ✅ **FA1a — the BYO-key dispatch deadline.** Every agentic browser provider turn now carries one
   45-second **whole-turn** deadline (`AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS`), at parity with
   `TURN_TIMEOUT_MS` and `HOSTED_TURN_TIMEOUT_MS`. Expiry settles onto the **existing** closed `timeout`
@@ -9953,22 +9976,27 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 ## IMP61 — The carry-forward round: land what was stranded, close the silent cliffs (2026-08-26) 🔵
 
-**Specs only. Nothing has been implemented against any lane below.** This round was opened by a
+**IMP61A has landed; lanes B–F are specs only.** This round was opened by a
 documentation-honesty pass that found several load-bearing claims measurably wrong — the lint backlog
 (134 → **33 warnings / 0 errors**), the Vitest counts in `README.md` and `docs/CAPABILITY_MATRIX.md`,
 a `runsAtTurnBudget` note that read as if a wired instrument were dead, and a ✅ on FA7 stage A that
 no file on `main` supports. Those corrections are annotated in place above, each stamped
 `CORRECTED 2026-08-26`, so the record of what was previously believed survives alongside the fix.
 
-Six specs are being authored for this round. All six are ⬜: **written or in authoring, none started,
-none verified.** No gate sweep has been run for this round.
+Six specs were authored for this round. **IMP61A is ✅ — implemented by Codex (`gpt-5.6-sol`,
+effort `ultra`) in a dedicated worktree, gate-swept once serially, landed as a fast-forward, and
+independently mutation-audited by the orchestrator.** The remaining five are ⬜: **written, none
+started, none verified.**
 
 ### Lanes
 
-- ⬜ **IMP61A — resolve the stranded FA7 task-success benchmark.** Spec
-  `.codex/imp61a-fa7-benchmark-landing.md`. Land the `fa7-benchmark` branch or honestly demote the
-  claim, and restore truth to the FA7 stage-A entry above — which is marked ⚠️ precisely because this
-  decision is not yet made.
+- ✅ **IMP61A — resolve the stranded FA7 task-success benchmark.** Spec
+  `.codex/imp61a-fa7-benchmark-landing.md`. Owner ruling: **land it**, since demotion is the repair
+  for a false claim over *absent* work and this work was present and complete. Landed 2026-08-26; the
+  FA7 stage-A entry above is now ✅ and checkable line by line. The lane recorded three deviations
+  against the spec in the spec file itself (the shipped-source arm was not untested; six production
+  modules, not seven; the bundle gate cannot run before a build because it reads `dist/`) — reality
+  won each time, which is the outcome the spec-then-falsify rule is for.
 - ⬜ **IMP61B — make the ADR 0026 outcome-repair loop reachable in Plan Mode.** Spec
   `.codex/imp61b-plan-observation-budget.md`. The approved-plan visual-observation budget leaves no
   spare slot, and a passing test currently pins the defect.

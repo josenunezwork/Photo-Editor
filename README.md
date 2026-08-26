@@ -5,7 +5,7 @@
 **A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
 WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-[![Tests](https://img.shields.io/badge/tests-867_Vitest_files-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-872_Vitest_files-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-threshold_gated-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -686,8 +686,9 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **867 Vitest files** (on-disk count, 2026-08-26; last full green run measured **863 files /
-  11,041 passed / 1 skipped** at IMP59, 2026-08-21) cover the pure-function core and integration
+- **872 Vitest files** (on-disk count, 2026-08-26; last full green run measured **871 files /
+  11,131 passed, 1 file / 1 test skipped** at IMP61A, 2026-08-26 — the skip is the live-provider-gated
+  `agent-run-live-score.test.ts`) cover the pure-function core and integration
   contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
