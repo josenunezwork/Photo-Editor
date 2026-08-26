@@ -289,6 +289,14 @@ benchmark source and asserts the error mentions the chunk name and the prefix, a
 empty `allChunkSources` and asserts the *"the shipped-source exclusion cannot run"* error. A
 fail-closed gate with no test is exactly the shape this repo audits by mutation.
 
+> **DEVIATION (implementation, 2026-08-26):** Step 5's zero-coverage premise is false.
+> `src/lib/automation/benchmark/benchmarkTasks.test.ts:198-250` already exercises a shipped
+> benchmark source, a clean chunk, an absent inventory, null and empty sourcemap sources, and the
+> generated CommonJS-helper exception; the same test is present on the pre-rebase branch at
+> `6f55b08e`. The implementation still adds the mandated central bundle-budget `it`, which
+> colocates the guard with `evaluateBundleBudget`'s other entry/boot cases and explicitly covers an
+> empty inventory object, but it does not claim this is the arm's first coverage.
+
 **Step 6 — one `CHANGELOG.md` `[Unreleased]` line.** `AGENTS.md:282-285` requires an entry for
 user-visible change and says it is documented policy, not a hard CI gate. A provider-free internal
 benchmark is borderline, but `PLAN.md:9858-9861` records a lane in the immediately preceding round
@@ -344,6 +352,16 @@ this session.
    `BOOT_GZIP_BUDGET_BYTES = 522 * KB`, `PRECACHED_JS_GZIP_BUDGET_BYTES = 1118 * KB`,
    `ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB`. **If a budget trips, the fix is not to raise a
    constant.** Run this **first** — see §8 risk 2.
+
+> **DEVIATION (implementation, 2026-08-26):** Criterion 2's instruction to run the bundle gate
+> first cannot yield current-tree evidence in this worktree. The command only reads `dist/`, and
+> explicitly says to run the build first when that directory is absent
+> (`scripts/check-bundle-budget.ts:1248-1264`); the existing ignored `dist/` was dated 2026-08-21
+> and predates this 2026-08-26 rebase. The implementation therefore runs `npm run build` once to
+> create the current artifact, then immediately runs the explicit bundle gate, with every command
+> serial. This also resolves the spec's internal order conflict: §7 says bundle first, while §8
+> labels the benchmark tests Risk 1 and the bundle gate Risk 2.
+
 3. **Keyless is proved, not assumed.** `grep -rn 'automation/provider\|fetch(\|apiKey\|process\.env\|import\.meta\.env\|Date\.now\|Math\.random\|new Date' src/lib/automation/benchmark/`
    returns zero hits, and the output is pasted into the report. No billed key, no network, no
    browser, no clock.
@@ -357,6 +375,16 @@ this session.
    benchmark lands under `src/lib/**`, gated at statements 78 / branches 85 / functions 80 /
    lines 78 (`vitest.config.ts:88-93`). `benchmarkTasks.ts` is 473 lines of mostly frozen data —
    report the per-file numbers for all seven production modules.
+
+> **DEVIATION (implementation, 2026-08-26):** The requested seven-module coverage count is an
+> arithmetic error. `src/lib/automation/benchmark/` contains six non-test modules, including its
+> barrel: `benchmarkClaims.ts`, `benchmarkFixtures.ts`, `benchmarkPredicates.ts`,
+> `benchmarkScoreboard.ts`, `benchmarkTasks.ts`, and `index.ts`. The §2 breakdown enumerates those
+> same six while calling them “7 production modules plus a barrel,” and §4 calls the glob “8 files”
+> before listing eleven production and test names. The report therefore gives per-file coverage for
+> all six real production modules; the implementation does not create a seventh module to satisfy
+> the mistaken count.
+
 7. **The new bundle-gate branch has a test.** `scripts/check-bundle-budget.test.ts` contains the
    added `it` from §5 step 5, and `expect([...BOOT_FORBIDDEN_SOURCE_PREFIXES]).toEqual([...])` at
    `:455` is byte-identical to `main`.

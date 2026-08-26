@@ -22,6 +22,7 @@ import {
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
   RAW_WASM_GZIP_BUDGET_BYTES,
   RAW_WASM_RAW_BUDGET_BYTES,
+  SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   SOURCE_PATH_PINS,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
@@ -381,6 +382,32 @@ describe('evaluateBundleBudget', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('Boot chunk vendor-def.js');
     expect(errors[0]).toContain('boot-set shape guard cannot run');
+  });
+
+  it('fails closed when a test-and-harness-only source ships or the all-chunk inventory is empty', () => {
+    const shippedSourcePrefix = SHIPPED_FORBIDDEN_SOURCE_PREFIXES[0];
+    const shippedSourceBudget = {
+      ...budget,
+      forbiddenShippedSourcePrefixes: [shippedSourcePrefix],
+    };
+    const shippedErrors = evaluateBundleBudget(cleanReport({
+      allChunkSources: {
+        'agent-lazy/benchmark-abc.js': [
+          `${shippedSourcePrefix}benchmarkTasks.ts`,
+        ],
+      },
+    }), shippedSourceBudget);
+    expect(shippedErrors).toHaveLength(1);
+    expect(shippedErrors[0]).toContain('agent-lazy/benchmark-abc.js');
+    expect(shippedErrors[0]).toContain(shippedSourcePrefix);
+
+    const missingInventoryErrors = evaluateBundleBudget(
+      cleanReport({ allChunkSources: {} }),
+      shippedSourceBudget,
+    );
+    expect(missingInventoryErrors).toEqual([
+      expect.stringContaining('the shipped-source exclusion cannot run'),
+    ]);
   });
 
   it('fails when a lazy-only cache chunk is modulepreloaded', () => {
