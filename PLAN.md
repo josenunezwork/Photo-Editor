@@ -9976,7 +9976,7 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 ## IMP61 — The carry-forward round: land what was stranded, close the silent cliffs (2026-08-26) 🔵
 
-**IMP61A landed; IMP61B was falsified and backed out; lanes C–F are specs only.** This round was opened by a
+**IMP61A and IMP61F landed; IMP61B was falsified and backed out; lanes C–E are specs only.** This round was opened by a
 documentation-honesty pass that found several load-bearing claims measurably wrong — the lint backlog
 (134 → **33 warnings / 0 errors**), the Vitest counts in `README.md` and `docs/CAPABILITY_MATRIX.md`,
 a `runsAtTurnBudget` note that read as if a wired instrument were dead, and a ✅ on FA7 stage A that
@@ -10038,7 +10038,29 @@ recorded in the spec file, not worked around in the code.
 - ⬜ **IMP61E — close the three silent provider cliffs.** Spec `.codex/imp61e-provider-cliffs.md`. The
   tool-declaration cap overflow that drops `propose_plan` unlogged, the 429 that kills a whole run, and
   the client-side-only deadline.
-- ⬜ **IMP61F — proposal identity and goal grammar.** Spec
-  `.codex/imp61f-proposal-identity-and-grammar.md`. Stamp `data-agent-proposal-action-id` so consent
-  identity comes from the proposal rather than a DOM accident, and resolve the layer-mask goal-grammar
-  mismatch.
+- ✅ **IMP61F — proposal identity and bounded layer-mask goal grammar.** Spec
+  `.codex/imp61f-proposal-identity-and-grammar.md`. Agent Run now carries each turn's existing
+  `actionId` into pending proposal review, preserves it across Compare Options, stamps it **only** on
+  Approve as `data-agent-proposal-action-id`, and binds the browser consent proof to the scripted
+  companion's independently known identity — so consent identity comes from the proposal instead of
+  resting on React happening to unmount the button. **ADR 0057 (accepted) is a narrow widening *and* a
+  real tightening.** It admits exactly one new source phrase (`the selection`) while articleless and
+  indefinite forms stay refused, and it closes a genuine authority hole: `hasDirectCommandClause` and
+  the mask expression were **independent whole-goal scans**, so descriptive prose ("Add warmth… the
+  workflow will create a mask from the active selection to the active layer") could borrow a
+  direct-command clause from an unrelated sentence and pass. Anchoring the mask clause to a
+  direct-context boundary makes the policy strictly tighter on that axis; the mandatory active-layer
+  target, the region/state/Plan-Mode fences, and the white/black/enable/disable branches are all
+  unchanged and pinned. Refusal copy now teaches the accepted form instead of merely refusing. Five
+  deliberate-red mutations produced their intended failures (constant identity, absent attribute,
+  re-minted Compare Options identity, optional target tail, restored loose cross-clause scan).
+  **Orchestrator verification** (not the lane's own claim): reverting the direct-context anchor turned
+  the cross-clause negative red in `agentExecutionPolicy.test.ts` (1 of 54); file restored
+  byte-identically, sha256 `84d8879a…`. Landed by rebase with the source hash unchanged, so the
+  gate-swept source is byte-identically what shipped. Gates green: lint 0 errors / 33 warnings,
+  typecheck, build, `docs:check`, `ui:contract:check`, `agent:parity:check`, `automation:check`,
+  `automation:artifacts:check`, `privacy:inspect:dist`; Vitest 871 files / 11,132 tests with 1
+  pre-existing skip; the affected Playwright spec 59/59 at one worker; bundle boot `521.08`/522 kB
+  (0.92 kB headroom), install-precache `1117.29`/1118 kB (0.71 kB). **Not claimed:** cross-run
+  identity uniqueness — local-planner IDs may legitimately repeat across separate runs — and the
+  grammar proof is bounded to the closed grammar and its tested compositions, not over English.

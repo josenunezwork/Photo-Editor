@@ -2,8 +2,27 @@
 
 ## Status
 
-Provisional. The IMP61 round assigned 0057 to this decision; the number remains
-provisional until the orchestrator confirms it. This ADR is a narrow companion
+**Accepted 2026-08-26.** The IMP61 round assigned 0057 to this decision and the
+orchestrator has confirmed the number: `docs/adr/` was contiguous through 0046,
+0047–0053 stay reserved for the Frontier M2–M7 program, 0054 was released by
+IMP61B, and 0055/0056 are assigned to the IMP61D and IMP61E specs — so 0057 is
+free and does not double-book a sibling.
+
+Confirmed on this evidence, independently of the lane's own report: the change is
+a *narrow widening plus a real tightening*. It admits exactly one new source
+phrase (`the selection`) while articleless and indefinite forms stay refused, and
+it simultaneously closes a genuine authority hole — `hasDirectCommandClause` and
+the mask expression were previously **independent whole-goal scans**, so
+descriptive prose such as "Add warmth… the workflow will create a mask from the
+active selection to the active layer" could borrow a direct-command clause from
+an unrelated sentence and pass. Anchoring the mask clause to a direct-context
+boundary makes the policy strictly tighter on that axis. The orchestrator
+mutation-audited that tightening: reverting the anchor to the former loose
+cross-clause scan turned the cross-clause negative red in
+`agentExecutionPolicy.test.ts` (1 of 54), and the file was restored
+byte-identically (sha256 `84d8879a…`).
+
+This ADR is a narrow companion
 to ADR 0014 (tighten-only policy), ADR 0018 (layer-mask authoring), and ADR 0021
 (plan-scoped step authority, including its amendments to ADRs 0010 and 0013).
 It leaves ADR 0031's closed model-facing feedback vocabulary unchanged.
