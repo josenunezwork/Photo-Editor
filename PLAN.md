@@ -9976,17 +9976,24 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 ## IMP61 — The carry-forward round: land what was stranded, close the silent cliffs (2026-08-26) 🔵
 
-**IMP61A has landed; lanes B–F are specs only.** This round was opened by a
+**IMP61A landed; IMP61B was falsified and backed out; lanes C–F are specs only.** This round was opened by a
 documentation-honesty pass that found several load-bearing claims measurably wrong — the lint backlog
 (134 → **33 warnings / 0 errors**), the Vitest counts in `README.md` and `docs/CAPABILITY_MATRIX.md`,
 a `runsAtTurnBudget` note that read as if a wired instrument were dead, and a ✅ on FA7 stage A that
 no file on `main` supports. Those corrections are annotated in place above, each stamped
 `CORRECTED 2026-08-26`, so the record of what was previously believed survives alongside the fix.
 
-Six specs were authored for this round. **IMP61A is ✅ — implemented by Codex (`gpt-5.6-sol`,
-effort `ultra`) in a dedicated worktree, gate-swept once serially, landed as a fast-forward, and
-independently mutation-audited by the orchestrator.** The remaining five are ⬜: **written, none
-started, none verified.**
+Six specs were authored for this round, each implemented by Codex (`gpt-5.6-sol`, effort `ultra`) in
+a dedicated worktree, one lane at a time, gate-swept once serially. **IMP61A is ✅** — landed as a
+fast-forward and independently mutation-audited by the orchestrator. **IMP61B is ⚠️ — its spec was
+falsified by the implementation and no product change landed**; the lane proved the fix would not
+work and backed it out, which is the outcome the spec-then-falsify rule exists to produce. Its
+replacement folds into IMP61C. The remaining four are ⬜: **written, none started, none verified.**
+
+A note on IMP61B for anyone reading this round as a template: **two of the three lanes so far
+corrected the orchestrator's spec against source, and one of them killed its own premise.** Specs in
+this repo are hypotheses. The rule that makes that safe is that reality wins and the deviation is
+recorded in the spec file, not worked around in the code.
 
 ### Lanes
 
@@ -9997,9 +10004,26 @@ started, none verified.**
   against the spec in the spec file itself (the shipped-source arm was not untested; six production
   modules, not seven; the bundle gate cannot run before a build because it reads `dist/`) — reality
   won each time, which is the outcome the spec-then-falsify rule is for.
-- ⬜ **IMP61B — make the ADR 0026 outcome-repair loop reachable in Plan Mode.** Spec
-  `.codex/imp61b-plan-observation-budget.md`. The approved-plan visual-observation budget leaves no
-  spare slot, and a passing test currently pins the defect.
+- ⚠️ **IMP61B — Plan Mode repair reachability. Spec superseded 2026-08-26; no product change landed.**
+  Spec `.codex/imp61b-plan-observation-budget.md`. The scoped `min(M + 2, 9)` budget edit was built,
+  proven, and then **backed out** — because runtime falsification showed the observation budget was
+  never the binding constraint. `agentRunProtocol.ts:959-966` gross-counts journal rows
+  (`sideEffect === 'mutation' && outcome !== 'skipped'`), so a failed mutation **and its proven
+  revert** count as `M + 1` against a grant of `M`; `parseAgentTurnRequestV1` returns `null` and the
+  run dies **before provider dispatch**. `interactiveRunCheckpoint.ts:328` carries the same net/gross
+  mismatch, and the already-advanced plan cursor normally drops a retry to the ordinary `20/4/12`
+  budget. A spare observation buys nothing against any of that. The lane proved the `+2` arithmetic
+  pin bound in both directions (rejecting `+1`, `+3`, and ceiling `10`), restored both files
+  byte-identically, and declined to commit a green pin whose title would claim reachability the
+  runtime does not have. **That refusal is the deliverable.** Two orchestrator errors are corrected in
+  the spec: ADR 0022:35-37 adopts `maxVisualObservations = maxMutations + 1` as an *exact* formula,
+  not merely ADR 0020's floor, so a change amends ADR 0022; and the "exactly three call sites" count
+  was wrong. Restored-baseline gates green: lint 0 errors / 33 warnings, typecheck, build, bundle
+  boot `521.08`/522 kB (0.92 kB headroom) and install-precached `1117.23`/1118 kB (0.77 kB), 871 test
+  files / 11,131 tests passed with 1 file / 1 test skipped, `docs:check` clean. **The replacement work
+  is checkpoint-and-ledger territory and should be scoped with IMP61C, not as a standalone budget
+  lane** — it must own proven-revert gross/net accounting across the request and checkpoint parsers
+  and plan-cursor identity across a revert *before* anything claims ADR 0026 repair reachability.
 - ⬜ **IMP61C — scale the undo net (Frontier M3).** Spec `.codex/imp61c-undo-net-scale.md`. Past the
   single checkpoint slot and the 8-mutation ledger ceiling, with a durable pre-run snapshot;
   prerequisite for the M5 autonomy tier.

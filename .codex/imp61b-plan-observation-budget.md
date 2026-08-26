@@ -22,6 +22,30 @@ The owner delegated these decisions to the planning session. Both are settled.
    constraint a 16 → 50 raise would dissolve. This change is forward-compatible with that raise and
    strictly better than waiting for it. Land it now.
 
+> **RULING FALSIFIED BY IMPLEMENTATION (orchestrator, 2026-08-26).** Ruling 1 stands — reversing a
+> pin that certifies an unintended defect is still right. **Ruling 2's premise was wrong, and so was
+> this spec's central claim.** The lane built the `+2` change, proved the arithmetic pin bound in
+> both directions, and then falsified the reachability claim it was supposed to deliver: the
+> observation budget was never the binding constraint. `agentRunProtocol.ts:959-966`
+> gross-counts journal rows — `entry.sideEffect === 'mutation' && entry.outcome !== 'skipped'` —
+> so a failed mutation *and its proven revert* count as `M + 1` against a grant of `M`, and
+> `parseAgentTurnRequestV1` returns `null`, killing the run **before provider dispatch**. Buying a
+> spare observation buys nothing. The lane backed the change out rather than commit a green pin whose
+> title would assert reachability the runtime does not have. That was the correct call.
+>
+> Two further corrections to my own text, both verified against source: **ADR 0022 does not merely
+> restate ADR 0020's floor** — `docs/adr/0022:35-37` adopts `maxVisualObservations = maxMutations + 1`
+> as an *exact* formula ("exactly ADR 0020's reachability invariant, scaled"), so a `+2` change
+> **amends ADR 0022** and must be described that way, while preserving ADR 0020's floor. And the
+> "exactly three call sites" count in §2 is wrong; the spec's own list shows two production and five
+> test call expressions.
+>
+> **This spec is superseded, not merely blocked.** A replacement lane must own proven-revert
+> gross/net accounting across `agentRunProtocol.ts` *and* `interactiveRunCheckpoint.ts:328` (same
+> mismatch), plan-cursor identity across a revert, and only then the observation derivation. Because
+> that is checkpoint-and-ledger territory, it should be scoped **with** IMP61C (the undo net) rather
+> than as a standalone budget lane. See the six dated deviation blocks below for the full record.
+
 ## 1. The defect, in the owner's terms
 
 IMP29 and ADR 0026 exist so that Agent Run can notice its own edit missed the goal, undo it under
