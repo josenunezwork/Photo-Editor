@@ -85,6 +85,9 @@ import {
   type AgentRunPlanViewV1,
 } from '@/lib/automation/agent/agentRunPlan';
 import {
+  agentProviderTurnPlanDeclarationFitsV1,
+} from '@/lib/automation/agent/agentProviderTurn';
+import {
   agentPlanPreviewConsentIsLiveV1,
   grantAgentPlanPreviewConsentV1,
   type AgentPlanPreviewConsentGrantV1,
@@ -680,6 +683,16 @@ export function AgentRunWorkspace({
   /** Mirror for callbacks that must read the live stage outside render. */
   const stageRef = useRef<AgentRunStage>('idle');
   const setStage = useCallback((next: AgentRunStage) => {
+    // ADR 0046: arming acknowledges spending a stored browser-provider key on
+    // one run only. A terminal transition withdraws that acknowledgement so a
+    // later run cannot silently mint a fresh grant from the earlier gesture.
+    if (
+      (next === 'finished' || next === 'stopped') &&
+      browserProviderArmedRef.current
+    ) {
+      browserProviderArmedRef.current = false;
+      setBrowserProviderArmed(false);
+    }
     stageRef.current = next;
     setStageState(next);
   }, []);
@@ -759,6 +772,8 @@ export function AgentRunWorkspace({
     documentId: string;
     runId: string;
   }> | null>(null);
+  /** The build-level plan-cap withdrawal is reported at most once per run. */
+  const planDeclarationCappedReportedRef = useRef(false);
   /**
    * The plan branch keeps its OWN no-progress fence. Writing the shared
    * `rejectedProposalRef` here would reset the ordinary proposal fence's count
@@ -2755,6 +2770,7 @@ export function AgentRunWorkspace({
     runSourceRef.current = sourceForRun;
     setRunSourceLive(sourceForRun);
     if (!continuingRun) {
+      planDeclarationCappedReportedRef.current = false;
       runProviderTransportKindRef.current =
         sourceForRun === 'gemini' ? providerTransportKindRef.current : null;
       runHostedTransportRef.current =
@@ -3183,6 +3199,15 @@ export function AgentRunWorkspace({
         !stopRequestedRef.current &&
         turn < activeRunBudgetRef.current.maxTurns
       ) {
+        if (
+          sourceForRun !== 'local-planner' &&
+          planModeArmedRef.current === true &&
+          !planDeclarationCappedReportedRef.current &&
+          !agentProviderTurnPlanDeclarationFitsV1()
+        ) {
+          planDeclarationCappedReportedRef.current = true;
+          addTimeline('agent-plan-declaration-capped', 'skipped');
+        }
         const observedDocument = useEditorStore.getState().document;
         // ADR 0031: enrich the raw host status with harness-computed selection
         // coverage so the provider summary can disclose `coverageBps`.

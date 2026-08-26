@@ -502,6 +502,19 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
 export const MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1 = 20;
 
 /**
+ * True only while the fixed ADR 0032 declaration set leaves room for the
+ * conditional ADR 0013 Plan Mode declaration. This is deliberately derived
+ * from the real catalog and cap: callers can surface the guard, and CI can
+ * fail before a tool addition silently withdraws Plan Mode from a build.
+ */
+export function agentProviderTurnPlanDeclarationFitsV1(): boolean {
+  return (
+    agentProviderTurnToolDefinitionsV1().length + 1 <=
+    MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1
+  );
+}
+
+/**
  * One initial provider response plus at most one taught corrective response.
  * This is the actual dispatch ceiling passed to the shared provider runner;
  * UI transfer copy and generated capability artifacts derive from it.

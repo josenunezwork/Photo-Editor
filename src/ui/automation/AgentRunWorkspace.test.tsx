@@ -42,12 +42,45 @@ import {
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CHECKPOINT_STATUS_COPY } from './runWorkspace/copy';
 
-const companion = vi.hoisted(() => ({
-  getStatus: vi.fn(),
-  requestTurn: vi.fn(),
-}));
+const companion = vi.hoisted(() => {
+  class Failure extends Error {
+    constructor(readonly code: string) {
+      super(code);
+      this.name = 'AgentCompanionFailureError';
+    }
+  }
+  return {
+    Failure,
+    getStatus: vi.fn(),
+    requestTurn: vi.fn(),
+  };
+});
 const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
 const previewCoordinator = vi.hoisted(() => ({ create: vi.fn() }));
+const providerTurn = vi.hoisted(() => ({
+  planDeclarationFits: vi.fn(() => true),
+}));
+const browserProvider = vi.hoisted(() => ({
+  available: vi.fn(() => false),
+  keyStored: vi.fn((_provider: 'gemini' | 'openai') => Promise.resolve(false)),
+  resolve: vi.fn(),
+}));
+
+vi.mock('@/lib/automation/agent/agentProviderTurn', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/automation/agent/agentProviderTurn')
+  >()),
+  agentProviderTurnPlanDeclarationFitsV1: providerTurn.planDeclarationFits,
+}));
+
+vi.mock('./runWorkspace/browserProviderTransport', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('./runWorkspace/browserProviderTransport')
+  >()),
+  agentBrowserProviderTurnAvailable: browserProvider.available,
+  browserProviderKeyStoredV1: browserProvider.keyStored,
+  resolveAgentBrowserProviderTransportV1: browserProvider.resolve,
+}));
 
 vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   ...(await importOriginal<
@@ -55,8 +88,9 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   >()),
   getAgentCompanionStatus: companion.getStatus,
   requestAgentCompanionTurn: companion.requestTurn,
-  AgentCompanionFailureError: class AgentCompanionFailureError extends Error {},
-  isAgentCompanionFailureError: () => false,
+  AgentCompanionFailureError: companion.Failure,
+  isAgentCompanionFailureError: (error: unknown) =>
+    error instanceof companion.Failure,
 }));
 
 vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
@@ -485,6 +519,61 @@ async function prepareAndApprove(
   );
 }
 
+async function runBrowserProviderToTerminal(
+  user: ReturnType<typeof userEvent.setup>,
+  terminal: 'finished' | 'stopped',
+): Promise<HTMLInputElement> {
+  browserProvider.available.mockReturnValue(true);
+  browserProvider.keyStored.mockImplementation((provider) =>
+    Promise.resolve(provider === 'openai'),
+  );
+  const requestTurn =
+    terminal === 'finished'
+      ? vi.fn((request: Parameters<typeof responseFor>[0]) =>
+          Promise.resolve(
+            responseFor(request, {
+              kind: 'finish',
+              outcomeCode: 'no-safe-action',
+            }),
+          ),
+        )
+      : vi.fn(() => Promise.reject(new companion.Failure('rate-limited')));
+  browserProvider.resolve.mockResolvedValue({
+    model: 'browser-test-model',
+    provider: 'openai',
+    remainingTurns: AGENT_RUN_OPERATIONAL_BUDGET.maxTurns,
+    requestTurn,
+  });
+  installDocument();
+  renderWorkspace();
+
+  await user.click(
+    await screen.findByTestId('agent-run-source-openai-browser'),
+  );
+  const arm = (await screen.findByTestId(
+    'agent-browser-provider-arm-input',
+  )) as HTMLInputElement;
+  await user.click(arm);
+  expect(arm.checked).toBe(true);
+  await prepareAndApprove(user, 'Inspect the overall image contrast.');
+  await user.click(
+    screen.getByRole('button', { name: /Ask OpenAI For A Proposal/i }),
+  );
+
+  await waitFor(() => expect(requestTurn).toHaveBeenCalledOnce());
+  if (terminal === 'finished') {
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+  }
+  await waitFor(() =>
+    expect(
+      document
+        .querySelector('[data-agent-run-stage]')
+        ?.getAttribute('data-agent-run-stage'),
+    ).toBe(terminal),
+  );
+  return arm;
+}
+
 describe('Agent Run operational authority', () => {
   afterEach(() => {
     cleanup();
@@ -495,6 +584,13 @@ describe('Agent Run operational authority', () => {
     companion.requestTurn.mockReset();
     localExecution.execute.mockReset();
     previewCoordinator.create.mockReset();
+    providerTurn.planDeclarationFits.mockReset();
+    providerTurn.planDeclarationFits.mockReturnValue(true);
+    browserProvider.available.mockReset();
+    browserProvider.available.mockReturnValue(false);
+    browserProvider.keyStored.mockReset();
+    browserProvider.keyStored.mockResolvedValue(false);
+    browserProvider.resolve.mockReset();
     companion.getStatus.mockResolvedValue({ ready: true });
     useEditorStore.getState().setDocument(null);
     window.gimpshopAutomation = { getStatus: currentStatus } as never;
@@ -648,6 +744,99 @@ describe('Agent Run operational authority', () => {
     expect(document.activeElement).toBe(
       screen.getByRole('heading', { name: 'Decide' }),
     );
+  });
+
+  it('reports a provider plan declaration cap once across a multi-turn run', async () => {
+    const user = userEvent.setup();
+    providerTurn.planDeclarationFits.mockReturnValue(false);
+    installDocument();
+    installCommittedExecutionWithReads();
+    companion.requestTurn
+      .mockImplementationOnce((request) =>
+        Promise.resolve(
+          responseFor(request, {
+            args: { metrics: ['contrast'], scope: 'document' },
+            kind: 'tool-call',
+            tool: 'gimpshop.inspect_image',
+          }),
+        ),
+      )
+      .mockImplementationOnce((request) =>
+        Promise.resolve(
+          responseFor(request, {
+            kind: 'finish',
+            outcomeCode: 'no-safe-action',
+          }),
+        ),
+      );
+    renderWorkspace();
+
+    await user.click(screen.getByTestId('agent-run-plan-mode-toggle'));
+    await prepareAndApprove(user, 'Inspect the overall image contrast.');
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledTimes(2));
+    const timeline = await screen.findByTestId('agent-run-timeline-disclosure');
+    const capMessages = within(timeline).getAllByText(
+      /Plan Mode is unavailable for this build/i,
+    );
+    expect(capMessages).toHaveLength(1);
+    const capReceipt = capMessages[0]?.closest('li');
+    expect(capReceipt).not.toBeNull();
+    expect(
+      within(capReceipt as HTMLLIElement).getByText('Plan Mode Unavailable'),
+    ).toBeTruthy();
+    expect(
+      within(capReceipt as HTMLLIElement).queryByText('Stopped Safely'),
+    ).toBeNull();
+  });
+
+  it('does not report the provider plan declaration cap when Plan Mode is off', async () => {
+    const user = userEvent.setup();
+    providerTurn.planDeclarationFits.mockReturnValue(false);
+    installDocument();
+    companion.requestTurn.mockImplementation((request) =>
+      Promise.resolve(
+        responseFor(request, {
+          kind: 'finish',
+          outcomeCode: 'no-safe-action',
+        }),
+      ),
+    );
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(
+      screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }),
+    );
+
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
+    expect(providerTurn.planDeclarationFits).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(/Plan Mode is unavailable for this build/i),
+    ).toBeNull();
+  });
+
+  it('requires a fresh browser-provider arming gesture after a run finishes', async () => {
+    const user = userEvent.setup();
+    const arm = await runBrowserProviderToTerminal(user, 'finished');
+    await waitFor(() => expect(arm.checked).toBe(false));
+  });
+
+  it('requires a fresh browser-provider arming gesture after a rate-limited run stops', async () => {
+    const user = userEvent.setup();
+    const arm = await runBrowserProviderToTerminal(user, 'stopped');
+
+    expect(
+      document
+        .querySelector('[data-agent-run-status-code]')
+        ?.getAttribute('data-agent-run-status-code'),
+    ).toBe('rate-limited');
+    await waitFor(() => expect(arm.checked).toBe(false));
   });
 
   it('keeps the goal and current next action ahead of collapsed safety settings', async () => {

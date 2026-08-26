@@ -10,6 +10,7 @@ import {
   MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
   agentProviderSystemInstructionsV1,
   agentProviderPlanProposalFromArgumentsV1,
+  agentProviderTurnPlanDeclarationFitsV1,
   agentProviderTurnPlanEligibleV1,
   agentProviderTurnPlanToolDefinitionV1,
   agentProviderTurnToolDefinitionsV1,
@@ -306,6 +307,13 @@ describe('agent provider turn v1', () => {
     expect(MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1).toBe(20);
     expect(fixed.length).toBe(17);
     expect(agentProviderTurnToolDefinitionsForGoalV1('any goal', [], { planEligible: true }).length).toBe(18);
+  });
+
+  it('keeps the plan declaration within the provider declaration cap', () => {
+    expect(
+      agentProviderTurnPlanDeclarationFitsV1(),
+      'The fixed provider declarations plus propose_plan exceed the hard cap; revisit ADR 0032 with Frontier M6 instead of silently dropping Plan Mode.',
+    ).toBe(true);
   });
 
   it('teaches exactly the declared set: every declared tool taught, every taught tool declared', () => {

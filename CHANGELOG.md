@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run now reports when a build's provider-tool cap makes Plan Mode unavailable instead of silently withdrawing it. A rate-limited request now says that the run stopped, that no further request will be made automatically, and that trying again requires a new exact preview. BYO-key browser runs also require a fresh arming gesture after a run finishes or stops instead of carrying the earlier acknowledgement into a new run.
+
 - Agent Run’s layer-mask refusal now explains that the local goal must name both the exact operation and the active-layer target, with an accepted example instead of an unexplained “explicitly requested” requirement.
 
 - Agent Run now accepts “add a mask from the selection to the active layer” as the same bounded selection-mask request as “from the active selection”; the mask’s Add/Create command and active-layer target must now belong to that same direct clause, while articleless selection phrases, other mask operations, region-review routing, and live selection/layer checks remain refused or unchanged.

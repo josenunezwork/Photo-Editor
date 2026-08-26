@@ -145,7 +145,7 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   'provider-unavailable':
     'The document was not changed. Gemini is temporarily unavailable. Wait a moment, then prepare a new exact preview.',
   'rate-limited':
-    'The document was not changed. Gemini is rate-limited right now. Wait a little, then prepare a new exact preview.',
+    'This request did not change the document. It was rate-limited, so the run stopped and no further request will be made automatically. Check the selected provider or service limits, then prepare a new exact preview when you are ready to try again.',
   'stale-response':
     "The document was not changed. Gemini's response no longer matches the preview it was sent, so it was discarded. Prepare a new exact preview.",
   timeout:
@@ -266,6 +266,8 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   // IMP18 lane C — ADR 0013 Plan Mode status copy. Every one of these is a
   // primary outcome of the feature, so none may fall through to the
   // kebab-flattening humanizer at the bottom of `statusMessage`.
+  'agent-plan-declaration-capped':
+    'Plan Mode is unavailable for this build because its plan declaration does not fit the provider tool limit. The run continues under its ordinary review settings and budgets. This fallback did not change the document.',
   'agent-plan-approved':
     'Plan approved. The bounded allowance shown on the card now applies only to those listed reversible steps; they are reviewed together at the milestone, and every change still takes its own checkpoint and exact result review.',
   'agent-plan-declined':
@@ -602,6 +604,8 @@ export function localMutationDetail(
 export function receiptHeading(entry: TimelineEntry): string {
   if (entry.outcome === 'failed') return 'Needs Attention';
   if (entry.outcome === 'rejected') return 'Stopped Safely';
+  if (entry.code === 'agent-plan-declaration-capped')
+    return 'Plan Mode Unavailable';
   if (entry.outcome === 'skipped') return 'Skipped';
   if (entry.code === 'exact-preview-prepared') return 'Preview Ready';
   if (entry.code === 'local-mutation-applied') return 'Applied — Review Result';

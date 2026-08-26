@@ -50,3 +50,40 @@ describe('ADR 0014 operation-policy status copy', () => {
     );
   });
 });
+
+describe('IMP61E provider-cliff status copy', () => {
+  it('gives the plan declaration cap real operator-facing prose', () => {
+    const code = 'agent-plan-declaration-capped';
+    const message = statusMessage(code);
+
+    expect(STATUS_COPY[code]).toBeTruthy();
+    expect(message).not.toBe(code.replace(/[_-]/g, ' '));
+    expect(message).toMatch(/Plan Mode is unavailable for this build/);
+    expect(message).toMatch(/ordinary review settings and budgets/);
+    expect(message).toMatch(/did not change the document/);
+    expect(message).not.toMatch(/one at a time/);
+    expect(message.endsWith('.')).toBe(true);
+    expect(message.length).toBeGreaterThan(code.length);
+  });
+
+  it('makes a rate-limited stop actionable without promising a retry', () => {
+    const message = statusMessage('rate-limited');
+
+    expect(message).toMatch(
+      /^This request did not change the document\. It was rate-limited/,
+    );
+    expect(message).toMatch(/run stopped/);
+    expect(message).toMatch(/no further request will be made automatically/);
+    expect(message).toMatch(/check the selected provider or service limits/i);
+    expect(message).toMatch(
+      /prepare a new exact preview when you are ready to try again/,
+    );
+    expect(message).not.toMatch(/provider is rate-limited/i);
+    expect(message).not.toMatch(
+      /\b(?:right now|temporary|temporarily|transient|wait a little|wait a moment)\b/i,
+    );
+    expect(message).not.toMatch(/(?:continue|resume) (?:this|the) run/i);
+    expect(message).not.toMatch(/will (?:automatically )?retry/i);
+    expect(message.endsWith('.')).toBe(true);
+  });
+});

@@ -513,3 +513,97 @@ typecheck` is `tsc --noEmit` (`:12`); `npm run lint` is `eslint .` (`:13`); `npm
 10. **`agentKit.ts` feeds a generated artifact.** Adding a field there changes
     `automation-agent-kit/*` output. Regenerate with the documented generator and run
     `npm run automation:artifacts:check`; never hand-edit the output (rule 6).
+
+> **DEVIATION (implementation, 2026-08-26):** The ADR inventory no longer ends at 0046. Accepted
+> `docs/adr/0057-layer-mask-goal-grammar.md:5-9` now exists and explicitly records 0056 as IMP61E's
+> assignment. No `docs/adr/0056-*` file existed at lane start, so the number is free, but ADR 0056
+> remains Provisional pending owner confirmation as requested.
+
+> **DEVIATION (implementation, 2026-08-26):** The exact ownership list omitted three files needed
+> by its own acceptance criteria and one required by the binding project contract. Criterion 4
+> cannot have a mounted red/green proof without `src/ui/automation/AgentRunWorkspace.test.tsx`;
+> criterion 6's generator writes `automation-agent-kit/manifest/agent-run-capabilities.json` and
+> refreshes its shared timestamp in `agent-kit-summary.json` and
+> `manifest/gimpshop-automation-tools.json`; and
+> `AGENTS.md` requires a user-visible fix under `[Unreleased]` in `CHANGELOG.md`. Those files are
+> included, with the generated manifest produced only by `npm run automation:agent-kit`.
+
+> **DEVIATION (implementation, 2026-08-26):** The spec named
+> `src/lib/automation/provider/agentBrowserProviderConsent.ts`; the actual module is
+> `src/lib/automation/agent/agentBrowserProviderConsent.ts`. Its pre-dispatch, no-refund grant
+> behavior is confirmed at `:168-200`, and the browser seam consumes it before dispatch at
+> `src/ui/automation/runWorkspace/browserProviderTransport.ts:117-140`.
+
+> **DEVIATION (implementation, 2026-08-26):** The required 429 sentence "The document was not
+> changed" and same-run continuation claim are both false in reachable states. The outer catch can
+> prepare a final local review after earlier receipt-confirmed mutations
+> (`AgentRunWorkspace.tsx:5056-5064`), so only the failed request is known to have made no new
+> change. Although `runIdRef` survives, `canRun` excludes `stage === 'stopped'`
+> (`AgentRunWorkspace.tsx:5664-5675`), and preparing a new exact preview clears the old run identity
+> and counters (`:5195-5238`). The copy therefore says the request made no change and tells the
+> operator to prepare a new exact preview to try again; it does not promise that the same run resumes.
+
+> **DEVIATION (implementation, 2026-08-26):** The hosted cap of three is not currently "two
+> conversational rounds plus one semantic repair." `runAgentProviderTurnV1` supplies
+> `maxRounds: 2` and `maxRepairAttempts: 1` (`agentProviderTurn.ts:941-948`), while both repair paths
+> continue inside that same two-iteration loop (`responsesProtocol.ts:993-1104`); the existing turn
+> tests prove there is no third request. The third hosted slot is headroom. Retry remains refused
+> because it still needs separate displayed attempt budgets, typed eligibility, consent, route
+> parity, and cost controls — not because semantic repair already occupies that slot.
+
+> **DEVIATION (implementation, 2026-08-26):** `AgentRunSettingsDisclosure.tsx:383` is not the
+> browser-provider deadline/retry disclosure the spec assumed. Its transfer block accepts only
+> companion/hosted variants and renders only for a non-null variant (`:107-109,313-316`), while a
+> browser-provider run locks that variant to null (`AgentRunWorkspace.tsx:2730-2737`). Adding the
+> browser billing non-claim there would miss the affected route, while moving it outside the block
+> would show it for the on-device planner. No current browser UI sentence claims billing stopped, so
+> Cliff 3 lands as the explicit `docs/AUTOMATION.md:1233` non-claim only; a future retry ADR must
+> update the real browser consent surfaces in `AgentBrowserProviderControl.tsx` and
+> `AgentRunStreamRegion.tsx`.
+
+> **DEVIATION (implementation, 2026-08-26):** The claimed pre-M6 overflow timing is overstated.
+> M2 reaches 18 fixed declarations and M4 reaches 19 fixed plus the conditional plan declaration,
+> exactly 20 and still legal; M6 is both the first planned overflowing addition and the owner of the
+> cap raise. If M6 lands those changes atomically, no planned pre-fix overflow reaches `main`. The
+> alarm and CI assertion are still warranted because M4 has zero headroom and any uncoordinated
+> addition would otherwise withdraw Plan Mode silently. This evidence supports keeping the cap raise
+> in M6 rather than pulling it forward.
+
+> **DEVIATION (implementation, 2026-08-26):** Preserving the 429 string's hard-coded "Gemini"
+> recipient shape would knowingly make the new failure false for `openai-browser` runs, but even
+> saying "the provider is rate-limited" would remain false. The shared code also covers hosted
+> quota/admission and local companion pacing before provider dispatch. The owned message therefore
+> uses origin-neutral "it was rate-limited" wording, tells the operator to check the selected
+> provider or service limits, and makes no claim that the condition is transient.
+
+> **DEVIATION (implementation, 2026-08-26):** The prescribed `rejected` outcome renders every
+> matching receipt under the terminal heading "Stopped Safely" (`copy.ts:604`), contradicting the
+> required message that the run continues. The cap event is a non-terminal declaration withdrawal,
+> so it uses `skipped` and a code-specific "Plan Mode Unavailable" heading. The mounted test pins
+> both the heading and the absence of "Stopped Safely."
+
+> **DEVIATION (implementation, 2026-08-26):** The prescribed promise that fallback means "every
+> change [is] reviewed one at a time" is false when an ADR 0010 session allowlist is active; the
+> ordinary proposal path evaluates that allowlist independently of Plan Mode. The status instead
+> says the run continues under its ordinary review settings and budgets, and says only that the
+> fallback itself did not change the document.
+
+> **DEVIATION (implementation, 2026-08-26):** The existing BYO-key docs said a failed turn was the
+> operator's "to repeat," which could imply a stopped run remains resumable. It does not: the
+> operator must prepare a new exact preview and start a new run. The deadline/no-retry paragraph now
+> states that reachable recovery path explicitly.
+
+> **DEVIATION (implementation, 2026-08-26):** The adjacent browser-consent lifecycle was less strict
+> than `docs/AUTOMATION.md:1230` claims. The documentation requires a new arming gesture for every
+> run, but the terminal-failure/new-preview path retained `browserProviderArmed`, then revoked and
+> reminted the run-bound grant without another gesture. Because this is a tighten-only authority fix
+> rather than new authority, the terminal `finished`/`stopped` transition now withdraws the arming
+> acknowledgement. Mounted agentic-route tests pin both a normal finish and a direct
+> `rate-limited` stop. Restricting the reset to `finished` was seen red with the stopped run's
+> checkbox still checked; restoring both terminal branches returned it green.
+
+> **DEVIATION (implementation, 2026-08-26):** Criterion 11 names `npm test`, whose script is an
+> unconstrained `vitest run`. Binding `AGENTS.md` session hygiene instead requires the full suite as
+> `npx vitest run --no-file-parallelism`, and the lane brief forbids concurrent heavy work. The final
+> sweep uses that serial command once; it does not run `npm test` a second time merely to satisfy a
+> less strict alias.

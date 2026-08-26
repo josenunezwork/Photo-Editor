@@ -373,7 +373,12 @@ describe('automation agent kit', () => {
       protocolToolNames: string[];
       protocolVersion: string;
       providerFunctionCatalogNames: string[];
-      providerFunctionSelection: { maxDeclarationsPerRequest: number; rasterLayerFlipFunctionNames: string[]; strategy: string };
+      providerFunctionSelection: {
+        maxDeclarationsPerRequest: number;
+        planDeclarationHeadroom: number;
+        rasterLayerFlipFunctionNames: string[];
+        strategy: string;
+      };
       providerFunctionNames: string[];
       providerCapabilitySummary: string;
       remoteProvider: { maxOutputTokensPerRequest: number; maxProviderRequestsPerRun: number; maxProviderRequestsPerUiTurn: number; model: string; thinking: string };
@@ -411,6 +416,9 @@ describe('automation agent kit', () => {
     expect(agentRunManifest.providerFunctionSelection).toEqual({
       strategy: 'fixed-goal-independent',
       maxDeclarationsPerRequest: MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
+      planDeclarationHeadroom:
+        MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1 -
+        (agentProviderTurnToolDefinitionsV1().length + 1),
       rasterLayerFlipFunctionNames: agentProviderTurnToolDefinitionsForGoalV1('Flip the active layer horizontally').map((definition) => definition.name),
     });
     // ADR 0032: the per-goal selection IS the catalog now; the retained flip

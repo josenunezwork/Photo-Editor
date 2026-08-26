@@ -185,6 +185,9 @@ function agentRunCapabilityManifestV1() {
     providerFunctionSelection: Object.freeze({
       strategy: 'fixed-goal-independent',
       maxDeclarationsPerRequest: MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
+      planDeclarationHeadroom:
+        MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1 -
+        (agentProviderTurnToolDefinitionsV1().length + 1),
       rasterLayerFlipFunctionNames,
     }),
     /** @deprecated Use providerFunctionCatalogNames and providerFunctionSelection. */

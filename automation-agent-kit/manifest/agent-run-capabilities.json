@@ -51,6 +51,7 @@
   "providerFunctionSelection": {
     "strategy": "fixed-goal-independent",
     "maxDeclarationsPerRequest": 20,
+    "planDeclarationHeadroom": 2,
     "rasterLayerFlipFunctionNames": [
       "gimpshop_inspect_image",
       "gimpshop_apply_photo_action",
