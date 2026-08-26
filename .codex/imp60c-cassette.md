@@ -446,7 +446,7 @@ Run the full gate sweep from the lane worktree root:
 ```
 npm run lint          # eslint . — zero errors (warnings are the exhaustive-deps backlog)
 npm run typecheck     # tsc --noEmit
-npm run build         # tsc -b && vite build (this also runs the bundle-budget gate)
+npm run build         # tsc -b && vite build ONLY — it does NOT run the bundle gate (corrected 2026-08-26)
 npm run test          # vitest run
 npm run docs:check
 npm run automation:check

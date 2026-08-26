@@ -108,10 +108,10 @@ map every agent state to exactly one treatment:
 | State | Treatment |
 |---|---|
 | Idle / ready | default panel, no accent |
-| Waiting on the operator | accent border, accent text — the only place accent border is used |
+| Waiting on the operator | accent border, label text in `--primary` — the only place accent border is used (corrected 2026-08-26; see the CORRECTION below) |
 | Working | animated indeterminate indicator, no accent border |
 | Succeeded | neutral panel, success text only |
-| Failed / refused | destructive text, destructive left border |
+| Failed / refused | destructive left border and icon, label text in `--primary` (corrected 2026-08-26; see the CORRECTION below) |
 | Reverted / undone | muted panel, strikethrough-free, explicit "undone" label |
 
 **Colour is never the only carrier.** Every state also has a text label and, where one exists, an

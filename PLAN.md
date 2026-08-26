@@ -9056,7 +9056,18 @@ guard clean, WASM and precache gates clean.
 pre-existing cases are real debt, but they are not lint fixes — adding a dependency changes when an
 effect re-fires. The largest clusters are `CanvasView.tsx` (22, nearly all deliberately-omitted
 stable `*Ref` objects) and `useDocumentIO.ts` (33). Promoting the rule to `error` is its own
-milestone. Also deferred to Stage C, each currently disabled-with-reason rather than deleted:
+milestone.
+
+> CORRECTED 2026-08-26: the "134 pre-existing cases" figure above was true when measured and is left
+> in place as the record of what was believed then, but it is **superseded** — IMP59 R2 took the
+> backlog 133 → 33. The measured state as of 2026-08-26 is **33 warnings / 0 errors**;
+> `CanvasView.tsx` and `useDocumentIO.ts` now emit **zero**, and the clusters are
+> `AgentRunWorkspace.tsx` (10), `HistoryPanel.tsx` (3), `FullProjectRequestWorkspace.tsx` (3),
+> `AgentOutputWorkspace.tsx` (3), then a 1–2 long tail. The reduction was achieved via 53 reasoned
+> `eslint-disable-next-line react-hooks/exhaustive-deps` directives, 40 of them in those two files.
+> See "IMP59 R2–R7" below. Do not cite the 134 as current.
+
+Also deferred to Stage C, each currently disabled-with-reason rather than deleted:
 `restoreRuntimeFrames` (78 lines, superseded by `replayCheckpoint`), `thumbnailFragmentShader` in
 `Compositor.ts` (a dead duplicate of the shader `CompositorReadback.ts` actually compiles — confirmed
 dead, and confirmed *not* a defect), and the staged evidence-ladder scaffolding in
@@ -9865,7 +9876,17 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 ### Lanes
 
-- ✅ **FA7 stage A — task-success benchmark** *(in progress at time of writing; see below)*.
+- ⚠️ **FA7 stage A — task-success benchmark.** *(CORRECTED 2026-08-26: this entry previously read
+  `✅ **FA7 stage A — task-success benchmark** *(in progress at time of writing; see below)*.` — a ✅
+  next to "in progress", with a "see below" pointing at a section that **does not exist** anywhere in
+  this file. The claim is not supported by `main`: there is no `src/lib/automation/benchmark/`, no
+  `docs/benchmarks/`, and no `benchmark/` row in `AGENTS.md`'s directory tree on `main`.)* The
+  implementation exists, but on the local branch **`fa7-benchmark`** (`1562264f`, `6f55b08e`,
+  2026-08-21; worktree `~/.gimpshop-worktrees/fa7-benchmark`), **not on `main`**. The lane correctly
+  declined to edit `PLAN.md` per its spec's own rule 2 and handed its paragraph back; the orchestrator
+  never applied it, which is how the unearned ✅ survived. **No gate sweep has been run against that
+  branch.** Whether it lands or is demoted is decided by `.codex/imp61a-fa7-benchmark-landing.md`
+  (IMP61); this entry is deliberately left ⚠️ rather than pre-empting that decision.
 - ✅ **FA1a — the BYO-key dispatch deadline.** Every agentic browser provider turn now carries one
   45-second **whole-turn** deadline (`AGENT_BROWSER_PROVIDER_TURN_TIMEOUT_MS`), at parity with
   `TURN_TIMEOUT_MS` and `HOSTED_TURN_TIMEOUT_MS`. Expiry settles onto the **existing** closed `timeout`
@@ -9911,8 +9932,15 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
   ADR 0008:71 — new-authority territory needing its own ADR and lane. Raising the pixel bound was
   necessary but **not sufficient** for that user; both bounds bite and only one was in scope.
 - **No cost-budget raise.** ADR 0025 permits tuning cost budgets to *verified* provider capacity without
-  a new ADR, but `agentRunInsights.ts:853` already computes `runsAtTurnBudget` and **nobody has read
-  it**. Raising before reading the instrument is what ADR 0025 exists to prevent, and
+  a new ADR, but the instrument has never been *consulted*. It is fully wired:
+  `agentRunInsights.ts:853` computes `runsAtTurnBudget`, and `:990`–`:995` renders it to the operator
+  as a `turn-budget-pressure` observation ("N of M stored runs (X %) used every turn their budget
+  allowed") once the share clears `AGENT_RUN_INSIGHTS_TURN_PRESSURE_SHARE_BP`. The gap is **human,
+  not mechanical**: nobody has yet looked at what that number says on real runs — the value is not
+  dead, so do not "fix" it by wiring it again.
+  *(CORRECTED 2026-08-26: previously read "**nobody has read it**", which reads as an unwired dead
+  value and would send a lane to build what already exists.)*
+  Raising before reading the instrument is what ADR 0025 exists to prevent, and
   `north-star-frontier-agency-plan.md:285-286` commits the flat default to staying byte-identical
   through M5 anyway.
 - **A new finding not in any spec, recorded for the owner:** the tight axis is
@@ -9922,3 +9950,38 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
   Deliberate for ADR 0022, unintended for ADR 0026, which landed later. Pinned as a test, not changed.
 - **Provider-side cancellation is not claimed.** The deadline is client-side cancellation and local
   settlement; it is not proof that provider generation or billing stopped.
+
+## IMP61 — The carry-forward round: land what was stranded, close the silent cliffs (2026-08-26) 🔵
+
+**Specs only. Nothing has been implemented against any lane below.** This round was opened by a
+documentation-honesty pass that found several load-bearing claims measurably wrong — the lint backlog
+(134 → **33 warnings / 0 errors**), the Vitest counts in `README.md` and `docs/CAPABILITY_MATRIX.md`,
+a `runsAtTurnBudget` note that read as if a wired instrument were dead, and a ✅ on FA7 stage A that
+no file on `main` supports. Those corrections are annotated in place above, each stamped
+`CORRECTED 2026-08-26`, so the record of what was previously believed survives alongside the fix.
+
+Six specs are being authored for this round. All six are ⬜: **written or in authoring, none started,
+none verified.** No gate sweep has been run for this round.
+
+### Lanes
+
+- ⬜ **IMP61A — resolve the stranded FA7 task-success benchmark.** Spec
+  `.codex/imp61a-fa7-benchmark-landing.md`. Land the `fa7-benchmark` branch or honestly demote the
+  claim, and restore truth to the FA7 stage-A entry above — which is marked ⚠️ precisely because this
+  decision is not yet made.
+- ⬜ **IMP61B — make the ADR 0026 outcome-repair loop reachable in Plan Mode.** Spec
+  `.codex/imp61b-plan-observation-budget.md`. The approved-plan visual-observation budget leaves no
+  spare slot, and a passing test currently pins the defect.
+- ⬜ **IMP61C — scale the undo net (Frontier M3).** Spec `.codex/imp61c-undo-net-scale.md`. Past the
+  single checkpoint slot and the 8-mutation ledger ceiling, with a durable pre-run snapshot;
+  prerequisite for the M5 autonomy tier.
+- ⬜ **IMP61D — decompose `AgentRunWorkspace.tsx`, scanner-first.** Spec
+  `.codex/imp61d-workspace-decomposition-scanner-first.md`. IMP30 R1: rewrite the source-text guards
+  before any UI code moves.
+- ⬜ **IMP61E — close the three silent provider cliffs.** Spec `.codex/imp61e-provider-cliffs.md`. The
+  tool-declaration cap overflow that drops `propose_plan` unlogged, the 429 that kills a whole run, and
+  the client-side-only deadline.
+- ⬜ **IMP61F — proposal identity and goal grammar.** Spec
+  `.codex/imp61f-proposal-identity-and-grammar.md`. Stamp `data-agent-proposal-action-id` so consent
+  identity comes from the proposal rather than a DOM accident, and resolve the layer-mask goal-grammar
+  mismatch.

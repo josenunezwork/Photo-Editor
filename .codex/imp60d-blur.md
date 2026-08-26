@@ -306,7 +306,7 @@ None assert on the blur bound, and none run if `CanvasView.tsx` is untouched. **
 
 > **DEVIATION (implementation, 2026-08-21):** The spec assumed source-limit-first catch routing was sufficient to preserve an accepted Background mask. In the real state order, `previewResult` called `invalidate()` before entering its `try`, and `invalidate()` calls `discardReviewed()`, which clears the accepted segmentation mask (`LocalRegionCleanupWorkspace.tsx:707-711,785-789`). I built a synchronous natural-dimension preflight before `invalidate()` (`:946-969`), retained the post-transient source fence as a race defense, and restore the captured accepted mask if that later defense fires (`:1343-1350`). One mounted workspace test accepts a Background candidate on a 4608×3456 Source, presses Preview, and proves the mask remains accepted while `withTransientImageDocument` is never called (`LocalRegionCleanupWorkspace.test.ts:175-253`). A second starts at 3×1, crosses the bound inside the transient-document seam, and proves the late defense restores the accepted mask without snapshot or blur work (`:255-367`).
 
-**Commands:** `npm run lint` (0 errors) · `npm run typecheck` · `npm run build` (the bundle budget runs inside it — **check it: `boot` was 521.09/522, ~0.91 kB of headroom, and this lane adds a new module to the graph**) · `npm run ui:contract:check` · `npm run docs:check` · `npx vitest run src/ui/canvas src/ui/automation src/lib/automation/spatial --no-file-parallelism`. Baseline confirmed green before the change: `spatialRegionalGaussianBlur.test.ts` 13 tests, `LocalRegionCleanupWorkspace.test.ts` 4 tests, all passing.
+**Commands:** `npm run lint` (0 errors) · `npm run typecheck` · `npm run build` · `npx vite-node scripts/check-bundle-budget.ts` (the budget gate is this separate command — `npm run build` does NOT run it (corrected 2026-08-26); **check it: `boot` was 521.09/522, ~0.91 kB of headroom, and this lane adds a new module to the graph**) · `npm run ui:contract:check` · `npm run docs:check` · `npx vitest run src/ui/canvas src/ui/automation src/lib/automation/spatial --no-file-parallelism`. Baseline confirmed green before the change: `spatialRegionalGaussianBlur.test.ts` 13 tests, `LocalRegionCleanupWorkspace.test.ts` 4 tests, all passing.
 
 ## ADR and doc obligations
 
@@ -367,7 +367,7 @@ Two lanes correctly refused to start because this list was incomplete. It now al
 
 1. **The `invertStoredSubject` catch swallow (`LocalRegionCleanupWorkspace.tsx:1203-1205`).** The single most likely silent failure. Adding `REGIONAL_BLUR_SOURCE_LIMIT_ERROR` to the `:1206-1213` allowlist alone is *not enough*: whenever an accepted Background mask is in play, the `else if` at `:1203` fires first, clears the mask, and shows the background message. Portrait-mode users — the exact people who hit the bound — would still get a wrong message *and* lose their accepted mask. Step 3e must land, and `LocalRegionCleanupWorkspace.background.test.tsx` is the file that covers it.
 
-2. **The bundle budget.** `boot` sits at 521.09 / 522 kB — ~0.91 kB of headroom, per the IMP59 entry in PLAN.md. Adding `regionalBlurSourceBound.ts` to the graph and a re-export hop in `spatialRegionalGaussianBlur.ts` shifts bytes. `npm run build` runs the gate; if it trips, the fix is *not* to raise a budget — nothing in this lane justifies that.
+2. **The bundle budget.** `boot` sits at 521.09 / 522 kB — ~0.91 kB of headroom, per the IMP59 entry in PLAN.md. Adding `regionalBlurSourceBound.ts` to the graph and a re-export hop in `spatialRegionalGaussianBlur.ts` shifts bytes. `npx vite-node scripts/check-bundle-budget.ts` runs the gate — `npm run build` does not (corrected 2026-08-26); if it trips, the fix is *not* to raise a budget — nothing in this lane justifies that.
 
 3. **Static-importing `src/ui/canvas/spatialRegionalGaussianBlur.ts` into the workspace.** The obvious shortcut, and it is wrong: that 278-line module currently reaches the boot chunk only through `CanvasView`, it is unpinned in `MANUAL_CHUNK_SOURCE_PINS` (`vite.config.ts:204-293`), and pulling it into the lazily-loaded automation chunk either duplicates it or forces a shared chunk. The leaf module in Step 1 exists precisely to avoid this. Equally wrong: re-typing `12_582_912` in the workspace — a second hand-maintained copy of a pinned number is the exact bug IMP59 R6 was run to fix.
 
@@ -398,7 +398,7 @@ Run the full gate sweep from the lane worktree root:
 ```
 npm run lint          # eslint . — zero errors (warnings are the exhaustive-deps backlog)
 npm run typecheck     # tsc --noEmit
-npm run build         # tsc -b && vite build (this also runs the bundle-budget gate)
+npm run build         # tsc -b && vite build ONLY — it does NOT run the bundle gate (corrected 2026-08-26)
 npm run test          # vitest run
 npm run docs:check
 npm run automation:check

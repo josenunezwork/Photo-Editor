@@ -2,7 +2,7 @@
 
 This is the current-use boundary for GIMPshop Web. It is written for people deciding
 whether a workflow is safe to run now, not as a roadmap or compatibility promise.
-Feature counts come from `npm run stats`; the tested baseline is 854 Vitest files / 10,944 tests plus 33 Playwright journeys (231 browser tests).
+Feature counts come from `npm run stats`; the tested baseline is **863 Vitest files / 11,041 passed / 1 skipped, measured at IMP59 (2026-08-21)**, plus **33 Playwright journeys (231 browser tests, same measurement)**. The on-disk Vitest file count as of 2026-08-26 is **867** (verified by `find`); the pass total has not been re-measured since IMP59.
 
 ### How To Read Agent Run Availability And Authority
 
