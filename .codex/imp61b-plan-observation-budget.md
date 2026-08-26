@@ -492,3 +492,71 @@ Each is independently checkable, and each names how.
 7. **Assuming a green suite means the loop is reachable.** See §7's non-claims. The pinned test
    proves the budget admits the attempt; it proves nothing about the ten other guards between the
    operator's click and a committed re-attempt. Report it that way.
+
+> **DEVIATION (implementation, 2026-08-26):** The spec's §2 inventory and §6 criterion 5 said that
+> `agentRunPlan.test.ts:333` was the only existing literal that would move. The first focused run
+> instead failed 2 of 51 tests: the same file also pinned the one-mutation admission fit at
+> `src/lib/automation/agent/agentRunPlan.test.ts:492` and its over-budget refusal threshold at
+> `src/lib/automation/agent/agentRunPlan.test.ts:501-515`. The amended derivation makes the exact
+> fit remainder 3 and the exact refusal threshold `visualsConsumed: 3`, so both assertions and the
+> refusal comment were updated in place. No test was deleted or weakened; the focused failure was
+> the evidence that these were additional load-bearing pins missed by the authoring grep.
+
+> **DEVIATION (implementation, 2026-08-26):** The owner brief and §6 criterion 4 say that one
+> repair attempt costs two turns and that only `N = 8, M ∈ {7, 8}` remains unaffordable. That is
+> true only inside `agentRunPlanBudgetFitV1`'s admission model (`agentRunPlan.ts:354-382`), not in
+> the live repair path. `AgentRunWorkspace.tsx:3295-3296` increments once per provider response,
+> and the post-commit preview and outcome evaluation remain inside that same turn
+> (`AgentRunWorkspace.tsx:4428-4636`). Plan matching advances the cursor before execution
+> (`agentRunPlan.ts:744-762`), while a proven repair revert does not rewind it
+> (`AgentRunWorkspace.tsx:6226-6229`). A retry of the failed step therefore normally loses plan
+> allowance and falls back through `agentRunBudgetForProposalV1` to the ordinary 20 / 4 / 12 grant
+> (`AgentRunWorkspace.tsx:3867-3901,4106-4126`; `agentRunBudget.ts:32-43`). After a refund, failure
+> on the fifth or later mutating step leaves at least four committed mutation units, so the retry
+> is refused by the ordinary mutation preflight (`AgentRunWorkspace.tsx:3920-3955`). The `+2`
+> change still has a real bounded effect: it newly admits the post-revert re-entry preview after a
+> final failed mutation when `M <= 7`, and a complete retry can then proceed under the ordinary
+> fallback when that failure is the first through fourth mutating step. `M = 8` remains clamped;
+> raising the ceiling to 10 would only bridge into the existing authority refusal. I qualified the
+> ADR's turn arithmetic as the pure admission model and recorded this narrower live reachability;
+> cursor rewind and late-plan retry authority remain out of scope and would need a separate design.
+
+> **DEVIATION (implementation, 2026-08-26):** A later request-boundary audit found that even the
+> narrower final-step retry described above cannot reach the provider. `parseAgentTurnRequestV1`
+> counts every non-skipped mutation journal row gross (`agentRunProtocol.ts:959-967`). After the
+> failed `M`th mutation and its proven revert, the outgoing retry journal has `M + 1` mutation rows
+> against the plan grant of `M`, although the live mutation counter was correctly refunded; the
+> request therefore fails self-parse at `AgentRunWorkspace.tsx:3404-3409` and stops through the
+> request-preflight failure path at `AgentRunWorkspace.tsx:5017-5037`. Durable checkpoint parsing
+> has the same net-counter-versus-gross-receipt mismatch at
+> `src/lib/automation/project/jobs/interactiveRunCheckpoint.ts:328-361`. Old `M + 1` already
+> admitted post-revert re-entry before a non-final failure by borrowing future observation slots;
+> `M + 2` would newly admit only the final-failure preview for `M <= 7`, after which this parser
+> refusal still prevents dispatch. The ordinary approved-plan posture also auto-defers a matched
+> mutation (`agentRunPlan.ts:763-773`; `AgentRunWorkspace.tsx:4128-4149`), so its failed outcome
+> follows the milestone auto-revert branch rather than the brief's ordinary “Undo & Try Again”
+> offer (`AgentRunWorkspace.tsx:4642-4734`). Finally, the unconditional formula grants a read-only
+> `M = 0` plan a second observation even though no repair target exists. These facts falsify the
+> claim that the expression change alone makes the ADR 0026 loop reachable; gross/net repair
+> accounting, explicit failed-step identity/cursor behavior, and the read-only grant need a wider
+> authority-and-persistence design before that claim can be pinned green.
+
+> **DEVIATION (implementation, 2026-08-26):** The spec excludes `CHANGELOG.md` on the premise that
+> this is not user-visible, but the active approved-plan budget is rendered as turns, edits, and
+> views in `src/ui/automation/runWorkspace/AgentRunSettingsDisclosure.tsx:155-162,376-383`.
+> `AGENTS.md` and `CHANGELOG.md:11-13` require an `[Unreleased]` entry for a visible behavior-
+> altering fix. Because `CHANGELOG.md` is outside §4 ownership, the brief says AGENTS.md wins and
+> requires the lane to stop, and the runtime audit above shows that the scoped expression change
+> would not achieve the named repair-loop outcome anyway. I therefore backed out the draft source,
+> test, and ADR amendment instead of committing a green but misleading reachability pin. The first
+> deviation block records additional load-bearing tests discovered while exercising that draft;
+> those draft assertion updates were not retained. This branch closes the attempted lane with only
+> these dated spec corrections and requires an owner-authored replacement scope before product
+> implementation resumes.
+
+> **DEVIATION (implementation, 2026-08-26):** The final post-build bundle measurement on the
+> restored baseline reported boot-critical `521.08 / 522.00 kB` (`0.92 kB` headroom) and
+> install-precached `1117.23 / 1118.00 kB` (`0.77 kB` headroom), not the brief's `0.90 kB` and
+> `0.57 kB`. No product source remained changed, so these figures are the current baseline
+> measurement rather than a lane delta. The entry, boot-critical, install-precached, on-demand,
+> shape, WASM, and service-worker precache checks all passed.
