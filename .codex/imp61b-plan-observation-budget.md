@@ -5,6 +5,23 @@ Every `file:line` below was read on `main` at authoring time by the planning ses
 copied from a recon summary. Where a recon claim did not survive that reading it is corrected
 inline and labelled.
 
+## OWNER RULING (2026-08-26) — read before §1
+
+The owner delegated these decisions to the planning session. Both are settled.
+
+1. **Reversing IMP60B's pin is APPROVED.** `PLAN.md:9944-9949` recorded this arithmetic and chose to
+   pin it as a test rather than fix it. That was a *scope* decision — the finding arrived inside a
+   round that was not chartered to change budget derivation — not a ruling that the behaviour is
+   correct. The entry itself calls the outcome "unintended for ADR 0026". A green test that
+   certifies an unintended defect is the most expensive kind of debt this repo carries, because it
+   converts a bug into a guarantee. Fix it, and rewrite the pin in both directions as §5 specifies.
+2. **Proceed despite the possible Frontier-tier overlap.** The concern was that a future tier ADR
+   re-derives this formula with plan turns 16 → 50, making this amendment churn. It does not: the
+   `+2` relation is slope-1 in `M` and independent of the turn budget, and the only shapes where it
+   fails to buy a repair today (N=8, M∈{7,8}) fail because the *turn* budget binds — exactly the
+   constraint a 16 → 50 raise would dissolve. This change is forward-compatible with that raise and
+   strictly better than waiting for it. Land it now.
+
 ## 1. The defect, in the owner's terms
 
 IMP29 and ADR 0026 exist so that Agent Run can notice its own edit missed the goal, undo it under

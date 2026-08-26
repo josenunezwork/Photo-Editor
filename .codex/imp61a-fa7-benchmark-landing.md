@@ -6,6 +6,25 @@ branch `fa7-benchmark` at `6f55b08e`. Nothing here is quoted from a recon summar
 re-read first; the two claims I could not re-derive without running compute are marked UNVERIFIED
 in place.
 
+## OWNER RULING (2026-08-26) — read before §3
+
+The owner delegated these decisions to the planning session. They are settled; do not re-litigate
+them, and do not ask for them to be re-confirmed mid-lane.
+
+1. **PATH A is approved. Land the branch.** Demotion is the correct repair for a false claim over
+   *absent* work; this work is present and complete, so the honest repair is to land it and let the
+   gate sweep say whether it is good. If the sweep goes red on genuine executor drift, §8's abort
+   clause applies and you stop — that is the one path back to PATH B, and it is a measurement
+   outcome, not a judgement call.
+2. **§9's adjudication claim is RATIFIED as owner policy.** The owner adjudicates the *suite*: any
+   task addition, removal or reshape, and any digest repin, is an owner decision recorded in
+   `PLAN.md`. A benchmark whose suite can be edited by the party being measured is not a benchmark,
+   and this is the anti-gaming mechanism that makes the numbers worth having. Treat it as binding
+   from stage C onward.
+3. **This lane runs first and alone.** It is the highest-ranked gap in the harness and it gates the
+   Frontier M5 autonomy tier, which may not be priced until this baseline exists. No sibling IMP61
+   lane starts until this one is verified.
+
 ## Binding lane rules (these override anything below them)
 
 1. **READ FIRST**: `AGENTS.md`, then `docs/agents/spec-authoring.md`, then `.codex/fa7a-benchmark.md`
