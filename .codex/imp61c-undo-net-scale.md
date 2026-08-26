@@ -23,6 +23,45 @@ in **Evidence** by name.
 
 ---
 
+## 0. SCOPE ADDITION (orchestrator, 2026-08-26) — IMP61B's replacement folds into this lane
+
+**Read this before §1. It widens the lane, and it is not optional.**
+
+IMP61B set out to make the ADR 0026 outcome-repair loop reachable inside Plan Mode by granting one
+spare visual observation. It built the change, proved the pin bound in both directions, and then
+**falsified its own premise from the runtime and backed the whole thing out.** The observation budget
+was never the binding constraint. The real blockers are in *this* lane's territory:
+
+1. **Proven-revert gross/net accounting in the request parser.**
+   `src/lib/automation/agent/agentRunProtocol.ts:959-966` counts journal rows as
+   `entry.sideEffect === 'mutation' && entry.outcome !== 'skipped'`. A failed mutation **and its
+   proven revert** therefore count as `M + 1` against a grant of `M`, so `parseAgentTurnRequestV1`
+   returns `null` and the run dies **before provider dispatch**. No budget change can route around
+   this; a revert that the system itself proved is still charged as an edit.
+2. **The same mismatch in durable checkpointing.**
+   `src/lib/automation/project/jobs/interactiveRunCheckpoint.ts:328` carries the identical
+   net-counter-versus-gross-receipt mismatch, so a repaired state cannot be durably checkpointed.
+   This is squarely the undo net: a net that cannot persist the post-revert state is not a net.
+3. **Plan-cursor identity across a revert.** Plan matching advances the cursor before execution and a
+   proven revert does not restore it, so a normal retry loses its plan allowance and falls back to
+   the ordinary `20 / 4 / 12` budget — which, after four committed mutations, refuses another edit.
+
+**Why here and not a standalone lane:** all three are receipt, ledger and checkpoint semantics, which
+is exactly what this spec already owns. Splitting them would mean two lanes editing the same
+accounting in sequence, and the second would invalidate the first's tests.
+
+**What this obligates you to do.** Treat "a proven revert must not be charged as a mutation" as a
+first-class invariant of the net you are building, alongside durability. Extend §4's file-ownership
+list to cover `agentRunProtocol.ts` and `interactiveRunCheckpoint.ts`, and extend §3's authority
+analysis: changing what counts as a mutation against a granted budget is an **authority** change, so
+say plainly whether ADR 0047 covers it or whether it needs its own decision. Do not silently widen the
+count — a revert that stops being charged is a real authority delta and must be argued, not assumed.
+
+**What this does NOT obligate.** You are not restoring ADR 0026 reachability as a claim. Fixing the
+accounting is necessary for it and not sufficient; the observation derivation is a separate, later
+question, and `.codex/imp61b-plan-observation-budget.md` is **superseded**, not a to-do list. Do not
+re-land its `+2` change as part of this lane.
+
 ## 1. The defect, in the owner's terms
 
 The agent's undo net is a **single-slot in-memory token plus an 8-entry ledger, and nothing else**.

@@ -10024,9 +10024,14 @@ recorded in the spec file, not worked around in the code.
   is checkpoint-and-ledger territory and should be scoped with IMP61C, not as a standalone budget
   lane** — it must own proven-revert gross/net accounting across the request and checkpoint parsers
   and plan-cursor identity across a revert *before* anything claims ADR 0026 repair reachability.
-- ⬜ **IMP61C — scale the undo net (Frontier M3).** Spec `.codex/imp61c-undo-net-scale.md`. Past the
-  single checkpoint slot and the 8-mutation ledger ceiling, with a durable pre-run snapshot;
-  prerequisite for the M5 autonomy tier.
+- ⬜ **IMP61C — scale the undo net (Frontier M3), now including IMP61B's replacement.** Spec
+  `.codex/imp61c-undo-net-scale.md`. Past the single checkpoint slot and the 8-mutation ledger
+  ceiling, with a durable pre-run snapshot; prerequisite for the M5 autonomy tier. **Widened
+  2026-08-26 (spec §0)** to own proven-revert gross/net accounting in `agentRunProtocol.ts:959-966`
+  and `interactiveRunCheckpoint.ts:328`, plus plan-cursor identity across a revert — the three real
+  blockers IMP61B found. "A proven revert must not be charged as a mutation" is now a first-class
+  invariant of the net, and because it changes what counts against a granted budget, the lane must
+  say whether ADR 0047 covers it or whether it needs its own decision.
 - ⬜ **IMP61D — decompose `AgentRunWorkspace.tsx`, scanner-first.** Spec
   `.codex/imp61d-workspace-decomposition-scanner-first.md`. IMP30 R1: rewrite the source-text guards
   before any UI code moves.
