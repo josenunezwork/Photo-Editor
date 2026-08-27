@@ -10222,3 +10222,95 @@ seven are provisional in prose, and if the owner declines one, exactly one lane 
 is improved, not proven: two lanes adding dispatch keys still touch one file, and the merge is now
 line-local rather than hunk-overlapping. No Playwright config beyond `test:e2e:agent-run` was run, and
 the billed live config was never run.
+
+## Agent-experience (AX) — Round 0b and Round 1 substrate (2026-08-27)  🔵
+
+Three more lanes landed, each implemented by a Fable subagent in its own worktree and verified by the
+orchestrator. **A session usage limit killed all three mid-flight**; the lane that had been committing
+incrementally lost nothing, the two that had not lost a full session of design work. *"Commit at every
+green milestone" belongs in the opening brief, not the resume* — that is the durable lesson.
+
+### Lanes
+
+- ✅ **AX2 — the region seam.** Spec `.codex/ax2-region-seam.md`. The program's load-bearing lane, and
+  it bought two things. **First**, the ten props all three regions received *byte-identically* now
+  travel as `AgentRunCoreV1` over a context (`runWorkspace/agentRunCoreContext.ts`), **assembled fresh
+  on every workspace render and deliberately never memoised**. That rule is not prose: the lane's M3
+  froze the value with `useMemo(…, [])` and turned the workspace suite red 28 times over. Region props
+  drop **56/49/65 → 46/39/55** and the three interfaces are now exported. **Second**, `REGION_MEMBERSHIP`
+  stopped being one central matrix — each region declares its own markers in
+  `runWorkspace/<Region>.membership.test.ts` over a shared, marker-free scanner
+  (`src/test/agentRunRegionMembership.ts`), so two lanes touching different regions now touch different
+  files. The scanner blanks comment prose (length-preserving, `check-ui-contract.ts` precedent) before
+  the ownership scan, retiring IMP61D's marker-in-a-comment landmine **for this scanner** — proven by
+  the M6-red / M7-green / M7b-red triple, where M7b shows a marker in a *string literal* still counts as
+  code. The lane engaged the repo's React-identity catalogue honestly rather than skipping it: entry 6
+  condemns a mutable object registered once, and this design inverts that shape.
+  **Orchestrator verification** (not the lane's claim): removing the fail-closed `useAgentRunCore`
+  guard turned 1 of 3 context tests red, and `runCore` is structurally a bare object literal with no
+  `useMemo` anywhere near the provider. File restored byte-identically.
+  **An honest process failure, reported rather than hidden:** a first e2e baseline was **discarded as
+  invalid** because the lane edited the tree mid-suite and the dev server HMR'd, producing four phantom
+  failures — the `docs/agents/e2e-discipline.md` rule, confirmed the hard way. Both counted runs (base
+  87/87, tip 87/87) were on the shipped script against a quiet tree.
+- ✅ **AX6 — the Assignment record.** Spec `.codex/ax6-assignment-record.md`, implemented against
+  **ADR 0058**. The object the program was missing now exists: a named, durable, digest-sealed record
+  carrying brief, constraints, success checks, scope, lifecycle and an append-only chain of segment
+  references. **The lane escalated a genuine spec-versus-ADR contradiction rather than picking**: the
+  spec mandated a new IndexedDB database plus a hand-maintained `PRIVATE_DATABASES` append, and ADR 0058
+  decision 4 mandates `localStorage` under a `gimpshop:` key and explicitly rejects that alternative.
+  **The ADR won**, and its argument is not new — it is inherited from the shipped
+  `agentOperationPolicyStore.ts`, which chose the same thing under ADR 0014 because
+  `clearGimpshopStorage` erases every `gimpshop:`-prefixed key with zero edits elsewhere: cleanup
+  cannot be forgotten, whereas a forgotten `PRIVATE_DATABASES` append is a silent privacy hole. The
+  orchestrator added two constraints the ADR did not carry — a bounded, **visible** `QuotaExceededError`
+  path (a silently dropped record is AX3's silent-precache defect in another costume), and
+  *reading never writes*. `executionAuthority: 'none'` is **parse-enforced, not merely typed**: the
+  lane's M1 proved a tampered record with an honestly recomputed digest would otherwise parse.
+  **Orchestrator verification:** independently widening that guard to accept any string turned 1 of 27
+  record tests red; restored byte-identically. Verified live in a real browser — create an Assignment,
+  hard-reload the tab, it survives, and starting a segment drafts the brief into the goal composer with
+  **no run started and no review prompted**. Ships **unmounted** by design, so zero feature bytes.
+- ✅ **AX7 — delegation profiles and the trust track record.** Spec `.codex/ax7-trust-track-record.md`.
+  Round-1 substrate with **no production importer by design**: a strict closed-key codec for named
+  *posture* bundles, a `localStorage` store on the same erase-path reasoning, and a pure per-class
+  rollup over run history. **A profile can never carry a session grant** — mutation-proven from two
+  directions (a grant-spelling injection into the serializer, and a storage touch in the codec's parse
+  path), with `agentOperationAllowlist.test.ts` left **byte-unchanged**. All three claims the lane was
+  told to distrust were confirmed stale or wrong: milestone mode already accepts an allowlist grant,
+  `review-destructive-only` is unreachable by design, and the library carries **five** non-destructive
+  classes, not two — "two" is only the trust dial's UI copy. The lane also **falsified its own spec's**
+  `repairReverted` derivation (the ADR 0026 marker rides only the revert tool's null-class row, so the
+  specced table computes constant zero) and replaced it with the `agentRunLimits.ts` pairing discipline.
+  Bundle delta **zero to the byte**, proven by a same-HEAD A/B. What it will not claim is as valuable as
+  what it will: **there is no per-class kept/undone rate**, because Keep/Undo is not journalled per
+  mutation and a proven rewind truncates its own checkpoints — so it ships a documented run-level lower
+  bound instead of an invented statistic.
+
+### Orchestrator gate sweep on the merged tree
+
+lint **0 errors / 33 warnings** (ceiling held) · typecheck clean · build clean · Vitest **891 files
+(890 passed, 1 skipped) / 11,439 tests (11,438 passed, 1 skipped)** — up from 877 / 11,330 at the end of
+Round 0a and 872 / 11,159 at the program's start · bundle entry `298.09`/340, boot `521.09`/522,
+install-precached `1117.72`/1118 (**0.28 kB**), on-demand Agent Run `281.54`/300 (**18.46 kB of program
+runway left**), non-Agent on-demand `214.27`/220 · `docs:check`, `automation:check`,
+`automation:artifacts:check`, `agent:parity:check`, `ui:contract:check` all clean. **Seven lanes have
+now merged with zero conflicts.**
+
+### Corrections and a closed loop
+
+`agentOperationPolicy.ts` and `agentOperationPolicyStore.ts` both described the operation-class enum as
+**21 values**; `AGENT_OPERATION_CLASS_IDS_V1` has held **23** since ADR 0021. Found by AX7, verified by
+count, corrected. Separately, AX2 flagged `PLAN.md:10068` ("IMP61C Half B still owes provisional ADR
+0047") as contradicting the north star's reservation of 0047–0053 for Frontier M2–M7. **It does not:**
+IMP61C *is* Frontier M3, and 0047 is precisely M3's reserved number, so the two statements agree. No
+change; recorded so the question is not re-opened.
+
+**Not claimed.** Round 0b bought a seam, not a feature — nothing a user can see shipped in any of these
+three lanes, and AX6's strip is deliberately unmounted. **Whether the seam actually makes a Round-2 lane
+cheaper is a claim only Round 2 can settle**, and AX2 declined to make it: parallel-safety is real for
+the three region files and their membership tests, and explicitly *not* claimed for the parent
+`AgentRunWorkspace.tsx`, `runWorkspace/types.ts`, `copy.ts`, or the Receipt/History/Settings/Auxiliary
+props. AX6's segment chain never closes in the shipped app until AX9 wires it. AX7's numbers are proven
+derived, not meaningful — nothing in AX measures edit quality. No `shipped`/`live`/`agentic` Playwright
+config was run, and the billed live config never was.
