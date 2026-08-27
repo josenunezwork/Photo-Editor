@@ -15,6 +15,7 @@ import {
   isLocalSegmentationOnDemandChunkName,
   isProjectMissionOnDemandChunkName,
   designerTeamOnDemandChunkRoot,
+  agentExperienceOnDemandChunkRoot,
 } from './scripts/chunk-policy';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
@@ -156,6 +157,14 @@ function hostedArtifactBoundary() {
         creativeStudio: emittedFiles(resolve(dist, 'creative-studio-lazy')),
         segmentation: emittedFiles(resolve(dist, 'segmentation-lazy')),
         projectMission: emittedFiles(resolve(dist, 'project-mission-lazy')),
+        // Agent Experience (AX3) reserved family roots. Enumerated even while
+        // empty so their on-demand exclusion is PROVEN by the pure manifest
+        // builder's own tests rather than accidental-by-omission (the standard
+        // the agent-lazy comment above states).
+        agentBrief: emittedFiles(resolve(dist, 'agent-brief-lazy')),
+        agentReview: emittedFiles(resolve(dist, 'agent-review-lazy')),
+        agentProject: emittedFiles(resolve(dist, 'agent-project-lazy')),
+        agentLearn: emittedFiles(resolve(dist, 'agent-learn-lazy')),
       };
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
@@ -368,6 +377,13 @@ export default defineConfig(({ command }) => {
           // attribute a move to a lane rather than to "the design work".
           const designerTeamRoot = designerTeamOnDemandChunkRoot(chunk.name);
           if (designerTeamRoot) return `${designerTeamRoot}/[name]-[hash].js`;
+          // Agent Experience (AX3) families each own a root, charged to the
+          // same Agent on-demand fence as agent-lazy, so the auditor can
+          // attribute a move to a family rather than to "the agent work".
+          // Fail-closed: an unknown name gets null and falls through to the
+          // existing guards below.
+          const agentExperienceRoot = agentExperienceOnDemandChunkRoot(chunk.name);
+          if (agentExperienceRoot) return `${agentExperienceRoot}/[name]-[hash].js`;
           return isAgentRunChunk
             ? 'agent-lazy/[name]-[hash].js'
             : isLutPickerChunk

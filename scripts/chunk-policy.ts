@@ -100,6 +100,31 @@ export const DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES = Object.freeze([
 
 export type DesignerTeamOnDemandChunkName = (typeof DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES)[number];
 
+/**
+ * Agent Experience (AX3) first-use roots, one per lane family.
+ *
+ * Reserved before the AX lanes emit anything, so a lane's first heavy module
+ * cannot reach install precache by default — the DT0 precedent, applied to the
+ * Agent Experience program. One root per family (intake / decision / project
+ * scale / learning) so the bundle auditor can attribute a move to a FAMILY
+ * rather than to "the agent work": these roots are charged to the same 300 kB
+ * Agent on-demand fence as `agent-lazy`, and when that fence tightens the
+ * question that actually gets asked is which family spent the kilobyte.
+ *
+ * Exact names only — never a `startsWith('agent-')` heuristic. An `agentRun*`
+ * prefix rule once mislabelled a boot-reachable Jobs graph as Agent-Run-only
+ * and could break offline reload (see AGENT_RUN_ON_DEMAND_CHUNK_NAMES above).
+ */
+export const AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES = Object.freeze([
+  'agent-brief',
+  'agent-review',
+  'agent-project',
+  'agent-learn',
+] as const);
+
+export type AgentExperienceOnDemandChunkName =
+  (typeof AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES)[number];
+
 
 export function isAgentRunOnDemandChunkName(name: string): boolean {
   return (AGENT_RUN_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
@@ -142,6 +167,22 @@ export function isDesignerTeamOnDemandChunkName(name: string): boolean {
  */
 export function designerTeamOnDemandChunkRoot(name: string): string | null {
   return isDesignerTeamOnDemandChunkName(name) ? `${name}-lazy` : null;
+}
+
+export function isAgentExperienceOnDemandChunkName(name: string): boolean {
+  return (AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name);
+}
+
+/**
+ * The emitted directory for an Agent Experience chunk, or null when the name
+ * is not one. Fail-closed by construction, exactly like the Designer Team
+ * mapper above: an unlisted name gets no root and falls through to the
+ * caller's default, where the existing guards see it. The root is derived
+ * from the name (`${name}-lazy`) rather than re-typed, so the chunk name,
+ * emitted directory, and registry entries cannot drift apart.
+ */
+export function agentExperienceOnDemandChunkRoot(name: string): string | null {
+  return isAgentExperienceOnDemandChunkName(name) ? `${name}-lazy` : null;
 }
 
 

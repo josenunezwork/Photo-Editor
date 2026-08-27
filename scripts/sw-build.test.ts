@@ -4,6 +4,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPrecacheManifest,
   deriveCacheVersion,
+  isOnDemandAgentBriefAssetPath,
+  isOnDemandAgentLearnAssetPath,
+  isOnDemandAgentProjectAssetPath,
+  isOnDemandAgentReviewAssetPath,
   isOnDemandAgentRunAssetPath,
   isOnDemandLutPickerAssetPath,
   isOnDemandPixelProvenanceAssetPath,
@@ -146,6 +150,10 @@ describe('buildPrecacheManifest', () => {
         'creative-studio-lazy/workspace-abc123.js',
         'history-recorder-lazy/replay-abc123.js',
         'segmentation-lazy/local-segmentation-abc123.js',
+        'agent-brief-lazy/agent-brief-abc123.js',
+        'agent-review-lazy/agent-review-abc123.js',
+        'agent-project-lazy/agent-project-abc123.js',
+        'agent-learn-lazy/agent-learn-abc123.js',
       ]),
     ) as string[];
     // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
@@ -160,6 +168,12 @@ describe('buildPrecacheManifest', () => {
     expect(list).not.toContain('./creative-studio-lazy/workspace-abc123.js');
     expect(list).not.toContain('./history-recorder-lazy/replay-abc123.js');
     expect(list).not.toContain('./segmentation-lazy/local-segmentation-abc123.js');
+    // Agent Experience (AX3) reserved family roots: filtered by decision from
+    // the day they were reserved, not by omission from the enumeration.
+    expect(list).not.toContain('./agent-brief-lazy/agent-brief-abc123.js');
+    expect(list).not.toContain('./agent-review-lazy/agent-review-abc123.js');
+    expect(list).not.toContain('./agent-project-lazy/agent-project-abc123.js');
+    expect(list).not.toContain('./agent-learn-lazy/agent-learn-abc123.js');
     // A lookalike nested below assets is normal install surface, never an
     // unmeasured optional-root exemption.
     expect(JSON.parse(buildPrecacheManifest(['assets/lut-lazy/lookalike.js']))).toContain('./assets/lut-lazy/lookalike.js');
@@ -204,6 +218,24 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandAgentRunAssetPath('assets/agent-lazy/agent-run-abc.js')).toBe(false);
     expect(isOnDemandAgentRunAssetPath('assets/agent-lazy-shim.js')).toBe(false);
     expect(isOnDemandAgentRunAssetPath('assets/agent-run-abc.js')).toBe(false);
+  });
+
+  it('matches only the reserved Agent Experience family roots (AX3)', () => {
+    expect(isOnDemandAgentBriefAssetPath('agent-brief-lazy/brief-abc123.js')).toBe(true);
+    expect(isOnDemandAgentBriefAssetPath('./agent-brief-lazy/brief-abc123.js')).toBe(true);
+    // Nested lookalikes and sibling names stay ordinary install surface.
+    expect(isOnDemandAgentBriefAssetPath('assets/agent-brief-lazy/x.js')).toBe(false);
+    expect(isOnDemandAgentBriefAssetPath('assets/agent-brief-lazy-shim.js')).toBe(false);
+    expect(isOnDemandAgentBriefAssetPath('agent-lazy/agent-brief-abc.js')).toBe(false);
+    expect(isOnDemandAgentReviewAssetPath('agent-review-lazy/review-abc.js')).toBe(true);
+    expect(isOnDemandAgentReviewAssetPath('assets/agent-review-lazy/x.js')).toBe(false);
+    expect(isOnDemandAgentReviewAssetPath('assets/agent-review-lazy-shim.js')).toBe(false);
+    expect(isOnDemandAgentProjectAssetPath('agent-project-lazy/fanout-abc.js')).toBe(true);
+    expect(isOnDemandAgentProjectAssetPath('assets/agent-project-lazy/x.js')).toBe(false);
+    expect(isOnDemandAgentProjectAssetPath('assets/agent-project-lazy-shim.js')).toBe(false);
+    expect(isOnDemandAgentLearnAssetPath('agent-learn-lazy/ledger-abc.js')).toBe(true);
+    expect(isOnDemandAgentLearnAssetPath('assets/agent-learn-lazy/x.js')).toBe(false);
+    expect(isOnDemandAgentLearnAssetPath('assets/agent-learn-lazy-shim.js')).toBe(false);
   });
 
   it('matches only reviewed picker and provenance path segments', () => {
@@ -270,5 +302,26 @@ describe('standalonePrecachePaths', () => {
     )) as string[];
     expect(list).not.toContain('./project-mission-lazy/ProjectMissionWorkspace-abc.js');
     expect(list).toContain('./assets/project-mission-lazy/lookalike.js');
+  });
+
+  it('enumerates and omits every reserved Agent Experience family root (AX3)', () => {
+    // Enumerated so the exclusion is PROVEN by the pure builder, not
+    // accidental-by-omission; filtered so the proof holds.
+    const list = JSON.parse(standalonePrecachePaths(
+      ['app.js', 'agent-brief-lazy/lookalike.js'], [], [], {
+        agentBrief: ['brief-abc123.js'],
+        agentReview: ['review-abc123.js'],
+        agentProject: ['fanout-abc123.js'],
+        agentLearn: ['ledger-abc123.js'],
+      },
+    )) as string[];
+    expect(list).not.toContain('./agent-brief-lazy/brief-abc123.js');
+    expect(list).not.toContain('./agent-review-lazy/review-abc123.js');
+    expect(list).not.toContain('./agent-project-lazy/fanout-abc123.js');
+    expect(list).not.toContain('./agent-learn-lazy/ledger-abc123.js');
+    expect(list.some((path) => path.includes('agent-brief-lazy/brief'))).toBe(false);
+    // A nested lookalike below assets/ is ordinary install surface.
+    expect(list).toContain('./assets/agent-brief-lazy/lookalike.js');
+    expect(list).toContain('./assets/app.js');
   });
 });

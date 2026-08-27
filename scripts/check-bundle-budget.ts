@@ -440,6 +440,10 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'design-evaluators-lazy',
   'design-substrate-lazy',
   'design-delivery-lazy',
+  'agent-brief-lazy',
+  'agent-review-lazy',
+  'agent-project-lazy',
+  'agent-learn-lazy',
 ] as const;
 
 // Install-precache membership guard for the standalone/PWA artifact.
@@ -489,6 +493,36 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'design-evaluators-lazy/',
   'design-substrate-lazy/',
   'design-delivery-lazy/',
+  // Agent Experience (AX3). Reserved before the lanes emit anything, so a
+  // lane's first heavy module cannot reach install precache by default.
+  // Unlike the Designer Team roots these are charged to the Agent on-demand
+  // fence, not the non-Agent aggregate — see AGENT_ON_DEMAND_JS_ROOTS below.
+  'agent-brief-lazy/',
+  'agent-review-lazy/',
+  'agent-project-lazy/',
+  'agent-learn-lazy/',
+] as const;
+
+/**
+ * Every root charged to the 300 kB Agent on-demand fence, as ONE family with
+ * one budget. The number does not move when a root is added here; the set of
+ * directories summed against it grows, so an AX root's growth can red-gate a
+ * lane that only touched agent-lazy. That contention is by design — it is the
+ * mechanism that forces the Agent Experience program to spend its measured
+ * headroom deliberately instead of first-come-first-served, and the per-root
+ * report below is what lets the failure name the family that spent the bytes.
+ *
+ * The four AX roots are reserved before the lanes emit anything (the DT0
+ * precedent at PRECACHE_ON_DEMAND_PATH_SEGMENTS). Keep this exact and
+ * reviewable: `findUnmeasuredJavaScriptOutputs` rejects any emitted `*-lazy/`
+ * directory that is in neither this list nor the non-Agent one.
+ */
+export const AGENT_ON_DEMAND_JS_ROOTS = [
+  'agent-lazy',
+  'agent-brief-lazy',
+  'agent-review-lazy',
+  'agent-project-lazy',
+  'agent-learn-lazy',
 ] as const;
 
 /**
@@ -538,16 +572,32 @@ export const AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS = [
   'api.anthropic.com',
 ] as const;
 
+// The four reserved AX family roots (AGENT_ON_DEMAND_JS_ROOTS minus
+// agent-lazy itself), as path prefixes, for the model-literal fence below. A
+// chunk emitted at agent-brief-lazy/agent-brief-*.js matches no /AgentRun/i
+// pattern, so without this the reserved roots would sit outside that fence.
+// Derived from the registry rather than re-typed so the spellings cannot
+// drift. agent-lazy/ keeps its existing /AgentRun/i-scoped behaviour: the
+// model identifier is also data for the separate project planning contract,
+// and this tightening must not re-fence that reviewed carve-out.
+const AGENT_EXPERIENCE_RESERVED_ROOT_PREFIXES = AGENT_ON_DEMAND_JS_ROOTS
+  .filter((root) => root !== 'agent-lazy')
+  .map((root) => `${root}/`);
+
 export function evaluateAgentCompanionArtifactAbsence(
   artifacts: Readonly<Record<string, string>>,
 ): string[] {
   const errors: string[] = [];
   for (const [path, source] of Object.entries(artifacts)) {
+    const normalizedPath = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+    const inReservedAgentFamilyRoot = AGENT_EXPERIENCE_RESERVED_ROOT_PREFIXES
+      .some((prefix) => normalizedPath.startsWith(prefix));
     for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS) {
       // The model identifier is also data for the separate, existing project
       // planning contract. It is not a companion route. Fence it where this
-      // lane adds reachability: Agent Run's own lazy artifact.
-      if (literal === AGENT_RUN_MODEL_LITERAL && !/AgentRun/i.test(path)) continue;
+      // lane adds reachability: Agent Run's own lazy artifact — and, since
+      // AX3, every reserved Agent Experience family root.
+      if (literal === AGENT_RUN_MODEL_LITERAL && !/AgentRun/i.test(path) && !inReservedAgentFamilyRoot) continue;
       if (source.includes(literal)) {
         errors.push(
           `Production artifact ${path} contains the dev-only Agent Run companion literal "${literal}". Gate the companion import with __LOCAL_AI_COMPANION__ instead of shipping its provider path.`,
@@ -563,8 +613,16 @@ export interface BundleReport {
   entryChunk: string;
   /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
   chunkGzipBytes: Record<string, number>;
-  /** gzip byte size of every `dist/agent-lazy/*.js` chunk, keyed by file name. */
-  onDemandChunkGzipBytes: Record<string, number>;
+  /**
+   * gzip byte sizes grouped by every Agent-family on-demand root
+   * (AGENT_ON_DEMAND_JS_ROOTS): `agent-lazy` plus the four reserved AX family
+   * roots, keyed root → file name → bytes. The whole family is summed against
+   * the one 300 kB Agent fence; the grouping exists so an over-budget failure
+   * can name WHICH family spent the bytes. Empty roots are retained so a
+   * missing segment is distinguishable from an unmeasured root, mirroring the
+   * non-Agent field below.
+   */
+  onDemandChunkGzipBytes: Record<string, Record<string, number>>;
   /**
    * gzip byte sizes grouped by every reviewed non-Agent first-use root. Empty
    * roots are retained so a missing recorder segment is distinguishable from
@@ -922,11 +980,20 @@ export function evaluateBundleBudget(report: BundleReport, budget: BundleBudget)
       )} budget by ${kb(precachedBytes - budget.precachedGzipBytes)}.`,
     );
   }
-  const onDemandEntries = Object.entries(report.onDemandChunkGzipBytes);
+  const onDemandRootEntries = Object.entries(report.onDemandChunkGzipBytes);
+  const onDemandEntries = onDemandRootEntries
+    .flatMap(([root, rootChunks]) => Object.entries(rootChunks).map(([name, bytes]) => [`${root}/${name}`, bytes] as const));
   const onDemandBytes = onDemandEntries.reduce((sum, [, bytes]) => sum + bytes, 0);
   if (onDemandBytes > budget.onDemandGzipBytes) {
+    // Name the per-root (per-family) breakdown so the failure answers "which
+    // family spent the bytes?" without a second command.
+    const onDemandBreakdown = onDemandRootEntries
+      .map(([root, rootChunks]) => [root, Object.values(rootChunks).reduce((sum, bytes) => sum + bytes, 0)] as const)
+      .filter(([, bytes]) => bytes > 0)
+      .map(([root, bytes]) => `${root} ${kb(bytes)}`)
+      .join(', ');
     errors.push(
-      `On-demand Agent Run JavaScript is ${kb(onDemandBytes)} gzip across ${onDemandEntries.length.toString()} chunks, over the ${kb(
+      `On-demand Agent Run JavaScript is ${kb(onDemandBytes)} gzip across ${onDemandEntries.length.toString()} chunks (${onDemandBreakdown}), over the ${kb(
         budget.onDemandGzipBytes,
       )} budget by ${kb(onDemandBytes - budget.onDemandGzipBytes)}.`,
     );
@@ -1053,7 +1120,11 @@ export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
         .some((child) => child.isDirectory() ? visit(resolve(directory, child.name)) : child.isFile() && child.name.endsWith('.js'));
       return visit(resolve(dist, root));
     });
-  const measuredRoots = new Set(['assets', 'agent-lazy', ...(NON_AGENT_ON_DEMAND_JS_ROOTS as readonly string[])]);
+  const measuredRoots = new Set([
+    'assets',
+    ...(AGENT_ON_DEMAND_JS_ROOTS as readonly string[]),
+    ...(NON_AGENT_ON_DEMAND_JS_ROOTS as readonly string[]),
+  ]);
   const unknownRoots = rootsWithJavaScript.filter((root) => !measuredRoots.has(root));
   const unknownTopLevelFiles = rootEntries
     .filter((entry) => entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js')
@@ -1090,7 +1161,9 @@ function readBundleReport(dist: string): BundleReport {
     return chunks;
   };
   const chunkGzipBytes = readChunkGzipBytes(assetsDir);
-  const onDemandChunkGzipBytes = readChunkGzipBytes(resolve(dist, 'agent-lazy'));
+  const onDemandChunkGzipBytes = Object.fromEntries(
+    AGENT_ON_DEMAND_JS_ROOTS.map((root) => [root, readChunkGzipBytes(resolve(dist, root))]),
+  );
   const nonAgentOnDemandChunkGzipBytes = Object.fromEntries(
     NON_AGENT_ON_DEMAND_JS_ROOTS.map((root) => [root, readChunkGzipBytes(resolve(dist, root))]),
   );
@@ -1141,7 +1214,9 @@ function readBundleReport(dist: string): BundleReport {
     }
   };
   readSources('assets', chunkGzipBytes);
-  readSources('agent-lazy', onDemandChunkGzipBytes);
+  for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
+    readSources(root, onDemandChunkGzipBytes[root] ?? {});
+  }
   for (const root of NON_AGENT_ON_DEMAND_JS_ROOTS) {
     // These roots contain reviewed prebuilt runtime/decoder scripts, not
     // Rollup chunks; their exact artifacts are guarded by the WASM allowlists.
@@ -1298,7 +1373,17 @@ function run(): void {
       ...evaluateProjectMissionLazyArtifact(dist),
     ];
     const precached = Object.values(report.chunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
-    const onDemand = Object.values(report.onDemandChunkGzipBytes).reduce((sum, bytes) => sum + bytes, 0);
+    const onDemandRootTotals = Object.entries(report.onDemandChunkGzipBytes)
+      .map(([root, chunks]) => [root, Object.values(chunks).reduce((sum, bytes) => sum + bytes, 0)] as const);
+    const onDemand = onDemandRootTotals.reduce((sum, [, bytes]) => sum + bytes, 0);
+    // Attribution for the Agent family: name each non-empty root so a PLAN.md
+    // entry can quote one line and still say which family holds the bytes.
+    // With a single non-empty root the sum IS the attribution, so the line
+    // keeps its long-quoted single-figure shape.
+    const nonEmptyOnDemandRoots = onDemandRootTotals.filter(([, bytes]) => bytes > 0);
+    const onDemandDetail = nonEmptyOnDemandRoots.length > 1
+      ? ` [${nonEmptyOnDemandRoots.map(([root, bytes]) => `${root} ${kb(bytes)}`).join(', ')}]`
+      : '';
     const nonAgentOnDemand = Object.values(report.nonAgentOnDemandChunkGzipBytes)
       .flatMap((chunks) => Object.values(chunks))
       .reduce((sum, bytes) => sum + bytes, 0);
@@ -1349,7 +1434,7 @@ function run(): void {
       console.log(
         `Bundle-size budget OK: entry ${report.entryChunk} ${kb(
           report.chunkGzipBytes[report.entryChunk] ?? 0,
-        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand Agent Run ${kb(onDemand)}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
+        )}, boot ${kb(boot)}, install-precached ${kb(precached)}, on-demand Agent Run ${kb(onDemand)}${onDemandDetail}, non-Agent on-demand ${kb(nonAgentOnDemand)} gzip (budgets ${kb(ENTRY_GZIP_BUDGET_BYTES)} / ${kb(
           BOOT_GZIP_BUDGET_BYTES,
         )} / ${kb(PRECACHED_JS_GZIP_BUDGET_BYTES)} / ${kb(ON_DEMAND_JS_GZIP_BUDGET_BYTES)} / ${kb(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES)}); shape guard clean.`,
       );

@@ -74,7 +74,57 @@ directory ban will usually contradict the shipped shape (in IMP13, `src/lib/auto
 core,spatial}` legitimately serve canvas ops from entry). Ban the *evicted graphs*, not the
 directory, and record why each prefix is listed.
 
-## 5. Reporting
+## 5. The AX per-lane byte contract
+
+Binding for every Agent Experience (AX) lane; other programs are welcome to it. The reserved
+machinery lives in AX3's registration points (`scripts/chunk-policy.ts`, `vite.config.ts`,
+`scripts/sw-build.ts`, `scripts/check-bundle-budget.ts`); this section is the contract a lane
+quotes to know how to measure its own cost and which root its bytes belong in.
+
+1. **Measure, twice, and quote the gate.** `npm run build` then
+   `npx vite-node scripts/check-bundle-budget.ts`, before your first edit and after your last
+   (the build does NOT run the gate — there is no npm alias for it). Report all five numbers —
+   entry / boot / install-precached / on-demand Agent Run / non-Agent on-demand — and the delta
+   on each. "I did not add much" is not a measurement.
+2. **The program's arithmetic, stated once.** ~19.6 kB gzip of Agent on-demand headroom across
+   ~30 remaining lanes is **~0.65 kB per lane**. Most AX lanes must be byte-neutral or negative.
+   A lane measuring **more than 2 kB** stops and escalates to the orchestrator before landing; it
+   does not raise a fence, and it does not quietly spend a neighbour's share.
+3. **Choose your root by who fetches the module, never by which lane you are.**
+   - Reached only after the Agent Run workspace is open, and internal to it → `agent-lazy/`.
+   - Reached only after the workspace is open, but belonging to a family → the family root:
+     intake `agent-brief-lazy/`, decision `agent-review-lazy/`, project scale
+     `agent-project-lazy/`, learning `agent-learn-lazy/`. All five roots are ONE family summed
+     against the ONE 300 kB Agent fence (`AGENT_ON_DEMAND_JS_ROOTS`) — your root's growth can
+     red-gate a lane that only touched `agent-lazy`, which is contention by design.
+   - **Rendered by the Project Hub before Agent Run opens** (a queued-brief badge, a review-inbox
+     count, an assignment row) → install-precache-charged, where headroom was measured at
+     **0.26 kB** on 2026-08-27. The default answer is *do not add a module there*: read
+     hub-visible state through storage the precached graph already carries, or fetch the surface
+     behind `await import()` from the gesture that opens it. If neither works, escalate — never
+     raise the fence.
+   - `assets/` for a new heavy or optional surface → never (the AGENTS.md guardrail).
+4. **The static-import boundary is one-directional and load-bearing.** A precached chunk may
+   never statically `import` from an on-demand root; it must `await import()`. On-demand →
+   precached is fine. Enforced by `evaluatePrecacheStaticImportBoundary`; the byte fences and the
+   boot shape guard are both blind to this regression, which is why that guard exists.
+5. **A chunk name is a product contract, not a substring heuristic** (§3 above). Rollup names a
+   shared chunk after any module inside it. Bind your modules to a reserved family by **exact**
+   `MANUAL_CHUNK_SOURCE_PINS` path in `vite.config.ts` at the moment those files exist — never by
+   prefix guesswork, and never before the file exists: `evaluateSourcePathPinExistence` fails a
+   dead pin, which is why AX3 reserved the roots without writing any pin.
+6. **The registration points are AX3's files, not yours.** A lane needing a **new** root — not one
+   of the four — must stop and escalate: reserving one touches `chunk-policy.ts`,
+   `vite.config.ts`, `sw-build.ts`, `check-bundle-budget.ts` and four test files, all exact-list
+   pins that two lanes cannot edit in parallel without conflicting.
+7. **When a fence goes red, the fix order is fixed.** (i) Move the module behind a real first-use
+   gesture. (ii) Delete duplication — the tool-metadata and `recipes.ts` precedents both found
+   bytes shipping twice. (iii) Escalate with the measurement. **Never (iv) raise the number.**
+   Splitting relocates bytes and never shrinks the sum (§3); if a total must grow, that is an
+   owner-level decision with a written measured argument in `check-bundle-budget.ts` itself, not a
+   lane's convenience.
+
+## 6. Reporting
 
 Quote the gate line verbatim (entry / boot / install-precache / on-demand / shape-guard status), give the before→after
 delta per budget, name the boundary you drew and its measured cost, and state explicitly whether

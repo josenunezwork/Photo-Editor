@@ -9,6 +9,7 @@ import {
   APPROVED_LITERT_RUNTIME_ARTIFACTS,
   APPROVED_WASM_ARTIFACTS,
   AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS,
+  AGENT_ON_DEMAND_JS_ROOTS,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
   BOOT_FORBIDDEN_SOURCE_PREFIXES,
   BOOT_GZIP_BUDGET_BYTES,
@@ -112,6 +113,28 @@ describe('evaluateAgentCompanionArtifactAbsence', () => {
     for (const literal of AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS)
       expect(errors.join('\n')).toContain(literal);
   });
+
+  it('fences the model literal inside every reserved AX family root (AX3)', () => {
+    // A chunk at agent-brief-lazy/agent-brief-*.js matches no /AgentRun/i
+    // pattern, so before AX3 the reserved family roots sat outside the
+    // model-literal fence entirely.
+    const modelLiteral = AGENT_COMPANION_FORBIDDEN_ARTIFACT_LITERALS
+      .find((literal) => literal.startsWith('gemini'));
+    if (modelLiteral === undefined) throw new Error('model literal missing from the registry');
+    for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
+      if (root === 'agent-lazy') continue;
+      const errors = evaluateAgentCompanionArtifactAbsence({
+        [`${root}/${root}-abc.js`]: `const model = "${modelLiteral}";`,
+      });
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(modelLiteral);
+    }
+    // Outside the fenced paths the literal remains project-planning data, not
+    // a companion route — the reviewed carve-out is unchanged.
+    expect(evaluateAgentCompanionArtifactAbsence({
+      'assets/projectPlanning-abc.js': `const model = "${modelLiteral}";`,
+    })).toEqual([]);
+  });
 });
 
 describe('findUnmeasuredJavaScriptOutputs', () => {
@@ -123,6 +146,13 @@ describe('findUnmeasuredJavaScriptOutputs', () => {
       writeFileSync(resolve(dist, 'assets', 'index.js'), 'export {};');
       writeFileSync(resolve(dist, 'segmentation-lazy', 'local-segmentation.js'), 'export {};');
       writeFileSync(resolve(dist, 'sw.js'), 'self.addEventListener("fetch", () => {});');
+      expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual([]);
+      // The reserved Agent Experience family roots (AX3) are measured roots
+      // from the day they were reserved, not from the day a lane first emits.
+      for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
+        mkdirSync(resolve(dist, root), { recursive: true });
+        writeFileSync(resolve(dist, root, 'x.js'), 'export {};');
+      }
       expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual([]);
       writeFileSync(resolve(dist, 'unreviewed.js'), 'export {};');
       expect(findUnmeasuredJavaScriptOutputs(dist)).toEqual(['unreviewed.js']);
@@ -251,10 +281,41 @@ describe('evaluateBundleBudget', () => {
 
   it('fails when the Agent Run on-demand segment exceeds its own budget', () => {
     const errors = evaluateBundleBudget(
-      cleanReport({ onDemandChunkGzipBytes: { 'agent-run-abc.js': 301 * KB } }),
+      cleanReport({ onDemandChunkGzipBytes: { 'agent-lazy': { 'agent-run-abc.js': 301 * KB } } }),
       budget,
     );
     expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
+  });
+
+  it('charges a reserved AX family root to the Agent fence, and names the family (AX3)', () => {
+    const errors = evaluateBundleBudget(
+      cleanReport({ onDemandChunkGzipBytes: { 'agent-brief-lazy': { 'agent-brief-abc.js': 301 * KB } } }),
+      budget,
+    );
+    // The 300 kB Agent budget, never the 220 kB non-Agent aggregate — and the
+    // failure text answers "which family?" without a second command.
+    expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
+    expect(errors[0]).toContain('agent-brief-lazy');
+    expect(errors.join('\n')).not.toContain('Non-Agent on-demand JavaScript');
+  });
+
+  it('sums the whole Agent family against the one fence, with a per-family breakdown', () => {
+    const errors = evaluateBundleBudget(
+      cleanReport({
+        onDemandChunkGzipBytes: {
+          'agent-lazy': { 'agent-run-abc.js': 280 * KB },
+          'agent-review-lazy': { 'agent-review-def.js': 21 * KB },
+          'agent-learn-lazy': {},
+        },
+      }),
+      budget,
+    );
+    expect(errors).toEqual([expect.stringContaining('On-demand Agent Run JavaScript')]);
+    expect(errors[0]).toContain('301.00 kB');
+    expect(errors[0]).toContain('agent-lazy 280.00 kB');
+    expect(errors[0]).toContain('agent-review-lazy 21.00 kB');
+    // Empty roots are retained in the report but never named in the failure.
+    expect(errors[0]).not.toContain('agent-learn-lazy');
   });
 
   it('bounds the aggregate of every reviewed non-Agent first-use root', () => {
@@ -503,6 +564,8 @@ describe('evaluateBundleBudget', () => {
       'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy',
       // Designer Team (DT0): one first-use root per lane family.
       'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy',
+      // Agent Experience (AX3): one first-use root per lane family.
+      'agent-brief-lazy', 'agent-review-lazy', 'agent-project-lazy', 'agent-learn-lazy',
     ]);
   });
 });
@@ -745,8 +808,15 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/']);
+    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'project-mission-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/']);
     expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'project-mission-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy']);
+    // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
+    // ONE family against the ONE 300 kB Agent fence; a root here must never
+    // also appear in the non-Agent aggregate above.
+    expect([...AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['agent-lazy', 'agent-brief-lazy', 'agent-review-lazy', 'agent-project-lazy', 'agent-learn-lazy']);
+    for (const root of AGENT_ON_DEMAND_JS_ROOTS) {
+      expect(NON_AGENT_ON_DEMAND_JS_ROOTS).not.toContain(root);
+    }
     expect(NON_AGENT_ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(220 * KB);
     expect([...PRECACHE_ON_DEMAND_EXTENSIONS]).toEqual(['.tflite']);
   });
