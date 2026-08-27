@@ -172,6 +172,11 @@ top-level architecture when directories move.
   compiled into the bundle — stays forbidden in every mode, enforced by a
   build-time key-shape rule that fails `standalone`, `hosted`, and `agentic`
   alike.
+- The Agent Experience (AX) authority envelope is ADRs 0058–0067: 0058, 0060–0062,
+  and 0065–0067 are drafted (each provisional until the owner confirms it), 0059 is
+  deliberately unminted (cost disclosure ships figure-free and inverts no guard
+  test), and 0063/0064 were released unused. A lane implementing one of these ADRs
+  records its deviations in its own `.codex/` spec, never by editing the ADR.
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
@@ -351,7 +356,9 @@ supabase test db      # from a running local Supabase stack
   contract; if one blocks you, the fix is in your change, or you must stop and flag it.
 - **New agent authority requires an ADR first** (export, network, filesystem, spatial,
   cross-document, or any consent-model change) — follow the ADR 0004–0008 pattern:
-  closed grammar, invariant proof, receipt.
+  closed grammar, invariant proof, receipt. An ADR number is taken from its
+  program's ADR schedule, never chosen by scanning `docs/adr/`; restate the
+  assignment in the ADR's Status section and stop if a sibling claims the number.
 - **Regenerate, don't hand-edit** `docs/generated/*` and `automation-agent-kit/*`
   (`npm run automation:manifest && npm run automation:agent-kit`).
 - **One writer per checkout.** Parallel work uses separate git worktrees; never run two
