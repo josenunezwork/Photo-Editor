@@ -167,6 +167,20 @@ Supporting detail:
   outside the lane, whereas an IndexedDB store would require appending a name to the hand-maintained
   `PRIVATE_DATABASES` list at `localPrivacy.ts:19-27`. **This lane inherits that reasoning verbatim**
   (§3.2).
+> **DEVIATION (implementation, 2026-08-27): every `AgentRunWorkspace.tsx` anchor in this spec has
+> drifted — AX0's Round-0a hook extractions landed before this lane ran.** The file is now 7,831
+> lines (was 8,060). Re-derived anchors, verified by reading: the operation-policy load/save/reset
+> cluster moved out of the workspace entirely, into
+> `src/ui/automation/runWorkspace/useAgentOperationPolicy.ts` (`loadAgentOperationPolicyV1` at
+> `:78`; the change/reset handlers live in the same hook, destructured at `AgentRunWorkspace.tsx:854-855`).
+> The trust-mode host mirror is `AgentRunWorkspace.tsx:787` (was `:814`); `planModeArmed` is
+> `:789-796` (was `:815-823`); `addTimeline`'s status side-effect is `:1204-1215` with
+> `setStatusCode` at `:1212` (was `:1234`); `undoReviewedResult` is `:6172-6221` (was `:6338-6389`)
+> with `setStage('stopped')`/`addTimeline('result-undone')` at `:6215-6216`; the one-append-per-run
+> persist effect is `:6932-6993` (was `:7155-7165`) with the entry built at `:6978-6986` (was
+> `:7207-7215`) and the single `store.append` call at `:6989` (was `:7218`). None of these files
+> were edited by this lane; the anchors matter only because §1D's proof rests on them.
+
 - Two small in-tree contradictions found while reading, neither in scope to fix:
   `agentOperationPolicy.ts:4` says "the 21 closed ADR 0010 operation classes" while `:31-37` says
   "(23 of them, per `AGENT_OPERATION_CLASS_IDS_V1`)". The list at
@@ -276,6 +290,22 @@ AX7 owns is the class rollup and the trust-relevant axes; the tool rollup is don
    > lands as a stored `terminalStatus`. The lane must settle this by test before reporting a
    > `humanUndoneRuns` figure, and record a deviation if it comes out the other way.
 
+   > **DEVIATION (implementation, 2026-08-27): the hypothesis is RESOLVED — `result-undone` DOES
+   > land as a stored `terminalStatus` on the default path, and `humanUndoneRuns` ships as a
+   > documented LOWER BOUND.** Verified by reading the current tree: when the run offers the
+   > Keep/Undo result review it sets `setStage(repairClosesRun ? 'stopped' : 'paused')`
+   > (`AgentRunWorkspace.tsx:5203`), and `'paused'` is non-terminal for the persist effect
+   > (`:6932-6933` fires only on `'finished'`/`'stopped'`). So in the default path the human's
+   > Undo click IS the run's first terminal transition: `undoReviewedResult` performs
+   > `setStage('stopped')` + `addTimeline('result-undone')` (`:6215-6216`), `addTimeline` sets the
+   > status code (`:1212`), and the persist effect then stores `terminalStatus: 'result-undone'`
+   > (`:6981`). It does NOT land when `repairClosesRun` already closed the run at `'stopped'`
+   > before the decision (`:5203`) — `pending.persisted` is then already true — and a
+   > deferred-card undo mid-run (`:6700-6701`) sets a status a later terminal overwrites. The
+   > field is therefore kept, named `humanUndoneRuns`, documented in the module header as "stored
+   > rows whose recorded terminal status is `result-undone` — a run-level lower bound on human
+   > undos", and never a per-class rate.
+
    The rewind ledger is the only per-mutation durable trace, and it deletes its own evidence:
    `agentRunRewindLedger.ts:95-104` documents that after a proven rewind `rewoundToIndex` "is by
    construction the number of checkpoints that remain (`truncateAgentRunRewindLedgerV1` keeps exactly
@@ -312,6 +342,13 @@ AX7 owns is the class rollup and the trust-relevant axes; the tool rollup is don
   `npm run automation:artifacts:check` · `npm run agent:parity:check` · `npm run ui:contract:check`.
   Baseline: **871 test files / ~11,158 tests / 1 skip.** Never run `test:e2e:agent-run:live` — it is
   billed.
+
+  > **DEVIATION (implementation, 2026-08-27): the baseline above predates Round 0.** On this
+  > lane's branch point (`e76b46df`, post-AX0/AX1/AX3/AX4 merges) the measured baseline is
+  > **877 test files (876 passed, 1 skipped) / 11,330 tests (11,329 passed, 1 skipped)**, lint
+  > 0 errors / 33 warnings, and the §6.10 expectation becomes 877 + 3 = **880 files**. Bundle
+  > baseline re-measured at this exact HEAD before any change: entry 298.10 / boot 521.11 /
+  > install-precached 1117.70 / Agent Run on-demand 281.38 / non-Agent on-demand 214.28 kB gzip.
 - **Why the gates are inert for this lane, verified:** `check-docs.ts:13-37` compares *directory*
   layout (two levels below `src/`, three under `src/lib/automation`), so new **files** in the
   existing, already-documented `src/lib/automation/agent/` need no doc edit — but a new
@@ -444,6 +481,18 @@ export async function applyAgentDelegationProfileV1(
 ): Promise<AgentDelegationProfileApplicationV1>;
 ```
 
+> **DEVIATION (implementation, 2026-08-27): the suggested `AgentDelegationProfileApplicationV1`
+> shape had no field carrying the mode the caller actually holds after an application, which is
+> the very thing criterion 5 and mutation M1 assert.** An `adoptedTrustMode: AgentTrustModeV1`
+> field was added: `availability.available ? profile.trustMode : previousMode` — pure forwarding
+> of `changeAgentTrustPolicyV1`'s verdict, the same fallback the dial's own host boundary
+> performs (`AgentTrustDial.tsx:227-253`), not a decision of this module's. Two smaller shape
+> deviations: `createAgentDelegationProfileV1`'s input `trustMode` is a plain `string` (the
+> narrowed union remains the OUTPUT type), so the destructive-only refusal is a tested runtime
+> behavior; and the stored per-profile record carries the three structural markers
+> (`durability` / `carriesSessionGrants` / `authorityGranted`) explicitly, with the parser
+> refusing any record that drops or bends one.
+
   It calls `changeAgentTrustPolicyV1(previousMode, profile.trustMode, milestoneEvidence,
   allowlistEvidence)` and `agentOperationPolicyLooseningsV1(currentPolicy, profilePolicy)` and does
   **no** decision of its own. When `trustPolicyChange.availability.available === false`, the mode is
@@ -494,11 +543,54 @@ Per operation class (rolled up via `agentPlanStepOperationClassV1` from `agentRu
 | `appliedShareBp`, `repairRevertedShareBp` | integer basis points, `agentRunInsights.ts:70` convention |
 | `allowlistable` | `AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1.includes(class)` — a **fact**, not a verdict |
 
+> **DEVIATION (implementation, 2026-08-27): the `repairReverted` row of this table is wrong as
+> written and would have computed a constant zero for every class — exactly the §8 risk-6 failure
+> mode, on a different axis than predicted.** The `repair-attempt-reverted` marker may legally
+> ride ONLY the revert tool's own journal row: `recordProvenRepairRevert`
+> (`AgentRunWorkspace.tsx:1276-1289`) journals it as `execution` / `gimpshop.revert_last_agent_change`
+> / `ok` / `mutation`, and the receipt REFUSES the code on any other row —
+> `hasValidSuccessfulSemantics` at `agentRunReceipt.ts:474-491` ("it belongs only to a proven
+> revert") and again at `:508-513`. `gimpshop.revert_last_agent_change` has
+> `stepCapabilityClass: null` (`agentToolSurface.ts:156`), so "of those [class rows],
+> `summaryCode === 'repair-attempt-reverted'`" filters a set that is empty for every named class.
+> What was built instead: per-class `repairReverted` counts **exact attempt/revert pairs**,
+> attributed to the paired ATTEMPT row's class, using the same pairing discipline as the shipped
+> `deriveAgentRunMutationAccountingV1` (`agentRunLimits.ts:76-164`): the candidate is the
+> immediately prior standing proven successful non-revert mutation; non-mutating rows may
+> intervene; another non-skipped mutation clears it; pairing requires the same turn and
+> `candidate.revisionAfter === revert.revisionBefore`. A marker revert that pairs with nothing
+> proves no repair of any class and is counted in a new run-level `unpairedRepairReverts` field
+> (mirroring the accounting's own vocabulary). The revert rows themselves are null-class mutation
+> rows and land in `unclassifiedMutationRows`, per §3.3's counted-never-folded rule. Tests pin a
+> non-zero paired count from realistic rows, non-pairing across an intervening mutation and
+> across a turn boundary, and a plain unmarked revert producing no repair evidence.
+
 Run-level: `runsAnalyzed`, `excludedEntries`, `ignoredBeyondCap`, `unclassifiedMutationRows` (the
 `null`-class rows, counted, never folded), `rewoundRuns` (`rewind.rewoundToIndex !== null`), and
 `humanUndoneRuns` (`terminalStatus === 'result-undone'`) — **subject to the §1D unverified
 hypothesis; if it cannot be proven to land, drop the field and record the deviation rather than
 shipping a figure you cannot defend.**
+
+> **DEVIATION (implementation, 2026-08-27): `rewoundRuns` cannot be derived by importing the
+> rewind-ledger codec — a fail-closed isolation suite this spec did not anticipate forbids the
+> reference.** `agentRunRollback.test.ts:660-728` ("human-gesture isolation › is referenced only
+> by the workspace anchor and its own lane files") sweeps every `src/**/*.ts(x)` for the textual
+> pattern `agentRunRollback|agentRunRewindLedger|RunRollbackControl|RunCheckpointList|
+> runWorkspace/runRollback|planAgentRunRewindV1|executeRunRewind` and pins an exact allowed-owner
+> list (`:674-717`) that no §4 file of this lane may join — even naming the ledger module in a
+> comment turns it red, which the first full-suite run proved
+> (`unexpected rollback reference in src/lib/automation/agent/agentDelegationTrackRecord.test.ts`).
+> The suite is not this lane's to edit, and adding lane files to its allow-list would widen a
+> reference set whose whole point is that the rollback/rewind human-gesture surface has no second
+> entry path. What was built instead: `readRewindProof` in `agentDelegationTrackRecord.ts` — a
+> structural read of the ONE durable fact the record needs, through the shared
+> `readExactDataRecord`/`readDenseDataArray` readers, pinning the exact-key shape, the version
+> string by value, the bounded index, and the documented index-equals-remaining-checkpoints
+> equality, while holding zero references to the guarded surface. Deep per-checkpoint proof
+> remains the history store's decode contract (it refuses rows carrying an unprovable proof); a
+> torn proof (`rewoundToIndex !== checkpoints.length`) reads the whole row as corrupt, pinned by
+> test. This is also the right coupling direction on ADR 0065's own terms: nothing on the
+> track-record side may sit anywhere near an execution port.
 
 Discipline copied wholesale from `agentRunInsights.ts:1-38`: re-validate every field against the
 receipt's own closed grammars rather than trusting the store's opaque-receipt guard; count and
@@ -679,6 +771,16 @@ Record `sha256` of each restored file.
   cannot fail on a shuffled input is not testing determinism.
 - **M8 — a loosening goes silent.** Make `loosenedClasses` always `[]`. **Expected red:** the
   criterion-6 test.
+
+> **DEVIATION (implementation, 2026-08-27): M7's originally drafted fixture was an equivalent
+> mutant, exactly as this section's own escape clause anticipated.** With two equal-`endedAt`
+> entries that BOTH fall outside the retention window, the drop set is identical with or without
+> the id tiebreak, and per-class sums are commutative, so removing the tiebreak stayed green. The
+> fixture was strengthened before the audit ran: three equal-`endedAt` ties now straddle the cap
+> boundary so exactly one survives and the tiebreak alone decides which. Under M7 the reversed
+> input then keeps a different tie and the deep-equality assertion goes red. All eight mutations
+> (M1-M8) produced their named reds and every file was restored byte-identically (sha256-checked
+> against pre-mutation snapshots held outside the repo).
 
 **What this proof does NOT establish — restate every line of this in your report:**
 
