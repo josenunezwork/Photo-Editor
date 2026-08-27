@@ -153,6 +153,26 @@ describe('CreativeStudioRoot Agent Run goal draft', () => {
     expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
   });
 
+  it('says a queued brief is waiting at its position, starts nothing, and keeps the Studio open', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const actions = makeStudioActions();
+    const onPause = vi.fn();
+    offer.mockResolvedValue({ code: 'brief-queued', text: 'Objective: ...', position: 2 });
+    render(<Harness actions={actions}><CreativeStudioRoot active focusRequest={1} onClose={vi.fn()} onPause={onPause} /></Harness>);
+    await reachApprovedDelivery(user);
+
+    await user.click(draftButton());
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('waiting in its brief inbox as position 2'));
+    expect(screen.getByRole('status').textContent).toContain('It starts nothing');
+    // A queued brief does not dismiss the Studio: nothing is readable in the
+    // workspace yet, so the person keeps their place here.
+    expect(onPause).not.toHaveBeenCalled();
+    expect(actions.publishCreativeStudioSelection).not.toHaveBeenCalled();
+    // The approval survives, so Create Editable Document stays live.
+    expect(screen.getByRole('button', { name: 'Create Editable Document' }).hasAttribute('disabled')).toBe(false);
+  });
+
   it.each([
     ['resume-required', 'Agent Run already holds an unsent goal or a live run'],
     ['source-stale', 'Generate and approve fresh local previews'],
