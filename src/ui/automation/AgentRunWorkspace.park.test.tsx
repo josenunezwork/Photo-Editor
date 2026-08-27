@@ -535,6 +535,7 @@ describe('AX9 park and resume', () => {
   });
 
   it('refuses goal text whose digest does not match the checkpoint plan digest', async () => {
+    const user = userEvent.setup();
     installDocument();
     const created = await createAgentAssignmentV1(
       {
@@ -557,6 +558,15 @@ describe('AX9 park and resume', () => {
       expect(document.querySelector('[data-agent-run-stage]')).toBeNull(),
     );
 
+    // Resume WHILE a prepared preview is on screen: the mismatch path takes
+    // no goal-draft detour, so the resume block's own
+    // invalidatePreviewAuthority() is the only thing standing between the
+    // stale preview and the cleared run (the M4 fixture).
+    await prepareAndApprove(user);
+    expect(
+      screen.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
+    ).toBeTruthy();
+
     await act(async () => {
       enqueueInteractiveAgentRunRecovery({
         jobId: 'job-parked',
@@ -568,6 +578,12 @@ describe('AX9 park and resume', () => {
     await screen.findByText(
       CHECKPOINT_STATUS_COPY['checkpoint-resumed-redacted'],
     );
+    expect(
+      screen.queryByRole('img', { name: 'Exact reviewed Agent Run preview' }),
+    ).toBeNull();
+    expect(
+      screen.queryByTestId('agent-run-interactive-s-consent'),
+    ).toBeNull();
     // Flush the digest-match microtasks before asserting nothing landed.
     await act(async () => {
       await Promise.resolve();
