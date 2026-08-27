@@ -18,12 +18,15 @@ const AUTOMATION_ROOT = import.meta.dirname;
 const WORKSPACE_PATH = join(AUTOMATION_ROOT, 'AgentRunWorkspace.tsx');
 const REGION_ROOT = join(AUTOMATION_ROOT, 'runWorkspace');
 
-function productionTsxFiles(root: string): string[] {
+// IMP61D: extractions from the workspace land as `.ts` hooks and pure modules,
+// not only `.tsx` regions. Admit both so a marker moved into a `.ts` file
+// cannot silently leave this scanner's universe.
+function productionSourceFiles(root: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name);
-    if (entry.isDirectory()) files.push(...productionTsxFiles(path));
-    else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx'))
+    if (entry.isDirectory()) files.push(...productionSourceFiles(path));
+    else if (/\.tsx?$/u.test(entry.name) && !/\.test\.tsx?$/u.test(entry.name))
       files.push(path);
   }
   return files.sort();
@@ -31,7 +34,7 @@ function productionTsxFiles(root: string): string[] {
 
 const workspace = readFileSync(WORKSPACE_PATH, 'utf8');
 const productionSources = new Map(
-  productionTsxFiles(REGION_ROOT).map((path) => [
+  productionSourceFiles(REGION_ROOT).map((path) => [
     relative(AUTOMATION_ROOT, path).split(sep).join('/'),
     readFileSync(path, 'utf8'),
   ]),
