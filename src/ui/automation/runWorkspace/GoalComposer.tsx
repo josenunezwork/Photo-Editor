@@ -45,6 +45,12 @@ import { IntakeDisclosure } from './intakeDisclosure';
  * - **starter chips** insert the catalog's own fixed draft text through
  *   `selectAgentCapabilityStarterV1`, which grants nothing and executes
  *   nothing;
+ * - **clarifier chips** (the brief interview, AX10) render beside the two
+ *   `too-vague` reasons that can use one and only ever APPEND a fixed,
+ *   fully visible clause to the operator's text through `onChange`. The
+ *   operator's bytes stay in order; a chip that would cross the goal cap is
+ *   disabled rather than append-and-clip; nothing is sent, spent, stored,
+ *   or consented to;
  * - **recent goals** are read from the existing local-only IndexedDB run
  *   history (`agentRunHistoryStore.ts`), where the user's goal text is already
  *   retained. Nothing new is stored here and no second delete path is added —
@@ -92,6 +98,16 @@ export interface GoalComposerProps {
    * planner that will run it may not support it.
    */
   readonly runSource?: AgentRunSourceV1;
+  /**
+   * Opens the existing capability browser (the workspace's own
+   * `setCapabilityBrowserOpen(true)` handler, the same one the header rail's
+   * Explore control uses). Offered as a secondary action beside the
+   * `outside-agent-run` and `needs-human-step` verdicts, so the refusal is a
+   * redirect to the shipped can/can't surface rather than a wall. When the
+   * workspace does not supply it, nothing renders — an absent prop is a
+   * correct, shippable state, not a stub.
+   */
+  readonly onShowCapabilities?: () => void;
 }
 
 /**
@@ -190,6 +206,145 @@ const DRAFT_STARTERS: readonly AgentCapabilityStarterV1[] = Object.freeze(
   AGENT_CAPABILITY_STARTERS_V1.filter((starter) => Boolean(starter.goal)),
 );
 
+/**
+ * What a non-`agent-run` boundary on the deciding capability row *means*, as
+ * a human next move, keyed on the row's authority. Local fixed copy only —
+ * deliberately NOT imported from `AgentCapabilityBrowser.tsx`, whose
+ * per-capability reasons live behind a deferred Radix dialog; a static import
+ * from here would drag that dialog into the always-mounted intake chunk.
+ * `agent-with-review` is not a boundary, so it says nothing.
+ */
+const DECIDING_AUTHORITY_MEANING: Readonly<
+  Record<AgentGoalPreflightV1['matches'][number]['authority'], string | null>
+> = Object.freeze({
+  'agent-with-review': null,
+  'checked-local':
+    'This runs locally under an exact check before you review it.',
+  'human-gesture-required':
+    'This needs your own gesture — a picker or a download — which the agent cannot make.',
+  'human-target-and-review':
+    'You choose the area or the source; the agent can explain the workflow but cannot pick it.',
+});
+
+/** One clarifier question: a prompt and the exact clauses a tap can append. */
+export interface GoalClarifierQuestionV1 {
+  readonly question: string;
+  /**
+   * Each clause is simultaneously the chip's visible label and the exact
+   * bytes appended to the goal — no summary labels, no expansion, no model.
+   * A clause must never contain a bare negative token (`no`, `not`, `or`,
+   * `if`, `without`, `except`, `unless`, `avoid`, `never`): those are the
+   * words `goalHasDisallowedNegativeConstruction` (agentExecutionPolicy.ts)
+   * refuses outright, so appending one would silently poison the goal for
+   * every downstream tool grammar. The test scans the whole vocabulary.
+   */
+  readonly clauses: readonly string[];
+}
+
+/**
+ * The brief interview: append-only clarifiers for the two `too-vague`
+ * reasons that can actually use one. `goal-too-long` and
+ * `unsupported-goal-text` are deliberately absent — offering to lengthen an
+ * over-long goal is absurd, and appending to text the protocol guard
+ * rejected is worse. The preflight has no slot concept
+ * (`agentGoalPreflight.ts` carries no subject/target/amount decomposition),
+ * so the interview keys on `reason`, the only structured handle the verdict
+ * exposes. Everything is local and pre-consent: chips read the goal string
+ * and this frozen copy, and clicking one runs the workspace's `onChange` and
+ * nothing else — no submit, no provider request, no consent, no storage.
+ *
+ * The `local-planner-ambiguous` clause list restates the operations the
+ * verdict's own guidance enumerates (`agentGoalPreflight.ts`, the
+ * `local-planner-ambiguous` entry). That prose is not exported, so the list
+ * is hard-coded here and can drift with nothing going red; the lane report
+ * records that gap.
+ */
+export const GOAL_CLARIFIER_QUESTIONS_V1: Readonly<
+  Partial<
+    Record<AgentGoalPreflightV1['reason'], readonly GoalClarifierQuestionV1[]>
+  >
+> = Object.freeze({
+  'no-capability-match': Object.freeze([
+    Object.freeze({
+      question: 'What should it apply to?',
+      clauses: Object.freeze([
+        'Apply this to the whole image.',
+        'Apply this to the active layer.',
+        'Apply this to the current selection.',
+      ]),
+    }),
+    Object.freeze({
+      question: 'Which direction?',
+      clauses: Object.freeze([
+        'Make it brighter.',
+        'Make it darker.',
+        'Make it warmer.',
+        'Make it cooler.',
+      ]),
+    }),
+    Object.freeze({
+      question: 'How reversible?',
+      clauses: Object.freeze(['Keep the edit non-destructive.']),
+    }),
+  ]),
+  'local-planner-ambiguous': Object.freeze([
+    Object.freeze({
+      question: 'Which operation?',
+      clauses: Object.freeze([
+        'Adjust the exposure.',
+        'Adjust the contrast.',
+        'Adjust the vibrance.',
+        'Adjust the color temperature.',
+        'Adjust the sharpness.',
+        'Adjust the layer opacity.',
+        'Hide the active layer.',
+        'Show the active layer.',
+        'Set the layer blend mode.',
+      ]),
+    }),
+  ]),
+});
+
+/**
+ * The one whitespace liberty the append takes: trailing whitespace on the
+ * operator's text collapses into the single joining space. Every other byte
+ * stays, in order — never reordered, re-cased, de-duplicated, or truncated.
+ */
+function appendClause(goal: string, clause: string): string {
+  return `${goal.trimEnd()} ${clause}`.trimStart();
+}
+
+/**
+ * Words that carry no signal for the already-present check. Local and tiny
+ * on purpose; this is a chip filter, not a language model.
+ */
+const CLAUSE_FUNCTION_WORDS: ReadonlySet<string> = new Set([
+  'a',
+  'an',
+  'it',
+  'the',
+  'this',
+  'to',
+]);
+
+/**
+ * True when every content word of the clause already appears as a whole word
+ * in the goal — the second tap that would stack `Make it warmer. Make it
+ * warmer.` The check runs against the *live* value rather than the settled
+ * goal, so a double-click inside the debounce window is still caught.
+ */
+function clauseAlreadyInGoal(goal: string, clause: string): boolean {
+  const goalWords = new Set(
+    goal.toLocaleLowerCase('en-US').match(/[\p{L}\p{N}]+/gu) ?? [],
+  );
+  const clauseWords = (
+    clause.toLocaleLowerCase('en-US').match(/[\p{L}\p{N}]+/gu) ?? []
+  ).filter((word) => !CLAUSE_FUNCTION_WORDS.has(word));
+  return (
+    clauseWords.length > 0 && clauseWords.every((word) => goalWords.has(word))
+  );
+}
+
 interface RecentGoal {
   readonly id: string;
   readonly goalText: string;
@@ -214,6 +369,7 @@ export function GoalComposer({
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
   readOnly,
   runSource,
+  onShowCapabilities,
   textareaRef,
   value,
 }: GoalComposerProps) {
@@ -239,6 +395,41 @@ export function GoalComposer({
   const showPreflight = settledGoal.trim().length > 0;
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
   const VerdictIcon = VERDICT_ICONS[preflight.admissibility];
+  // The deciding row is the boundary the person will actually hit; only a
+  // non-`agent-run` one gets its meaning spelled out under the pill list.
+  const decidingMatch = preflight.decidingCapabilityId
+    ? (preflight.matches.find(
+        (match) => match.capabilityId === preflight.decidingCapabilityId,
+      ) ?? null)
+    : null;
+  const boundaryMeaning =
+    decidingMatch && decidingMatch.availability !== 'agent-run'
+      ? DECIDING_AUTHORITY_MEANING[decidingMatch.authority]
+      : null;
+  // The brief interview renders only for a settled, editable goal whose
+  // verdict is `too-vague` for a reason that has clarifiers — exactly
+  // `no-capability-match` and `local-planner-ambiguous`, the only keys of
+  // the frozen vocabulary. Blank goals render nothing, which is what keeps
+  // the 390 × 720 first-screen canary (goal and primary action together)
+  // untouched by construction.
+  const clarifierQuestions =
+    showPreflight && !readOnly && preflight.admissibility === 'too-vague'
+      ? GOAL_CLARIFIER_QUESTIONS_V1[preflight.reason]
+      : undefined;
+  const clarifierClauses =
+    clarifierQuestions?.flatMap((group) => group.clauses) ?? [];
+  const someClauseCrossesCap = clarifierClauses.some(
+    (clause) =>
+      appendClause(value, clause).length > AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP,
+  );
+  const someClauseAlreadyPresent = clarifierClauses.some((clause) =>
+    clauseAlreadyInGoal(value, clause),
+  );
+  const showCapabilitiesRedirect =
+    onShowCapabilities !== undefined &&
+    showPreflight &&
+    (preflight.admissibility === 'outside-agent-run' ||
+      preflight.admissibility === 'needs-human-step');
   // Everything this component renders *about* the field is now announced as
   // the field's description. All three sat beside it and none was associated
   // with it, so to a screen-reader user the highest-traffic input on the
@@ -399,6 +590,14 @@ export function GoalComposer({
                   ))}
                 </ul>
               ) : null}
+              {boundaryMeaning ? (
+                <p
+                  className="mt-2 text-[11px] leading-4 text-muted"
+                  data-testid="agent-run-goal-boundary-meaning"
+                >
+                  {boundaryMeaning}
+                </p>
+              ) : null}
               {preflight.truncatedForAnalysis ? (
                 <p className="mt-2 text-[11px] leading-4 text-muted">
                   Only the first {AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP} characters
@@ -414,6 +613,80 @@ export function GoalComposer({
           </div>
         ) : null}
       </div>
+      {/*
+        Everything below is a SIBLING of the polite live region above, never a
+        child: buttons inside `aria-live` are re-announced on every debounce
+        settle and can move focus out from under a screen-reader user
+        mid-interaction. Neither block joins `aria-describedby` — the ordered
+        chain above the textarea stays byte-identical.
+      */}
+      {showCapabilitiesRedirect ? (
+        <button
+          className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
+          data-testid="agent-run-goal-show-capabilities"
+          onClick={onShowCapabilities}
+          type="button"
+        >
+          Show What It Can Do
+        </button>
+      ) : null}
+      {clarifierQuestions ? (
+        <div
+          className="grid gap-2 rounded border border-border bg-panel p-2"
+          data-testid="agent-run-goal-clarifiers"
+        >
+          <div>
+            <p className="text-[13px] font-medium text-primary">
+              Add a detail?
+            </p>
+            <p className="mt-1 text-[11px] leading-4 text-secondary">
+              Each choice appends its exact words to the end of your goal.
+              Nothing you typed is changed.
+            </p>
+          </div>
+          {clarifierQuestions.map((group) => (
+            <div key={group.question}>
+              <p className="text-[12px] leading-4 text-secondary">
+                {group.question}
+              </p>
+              <ul className="mt-1 flex flex-wrap gap-1">
+                {group.clauses.map((clause) => {
+                  const crossesCap =
+                    appendClause(value, clause).length >
+                    AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
+                  const alreadyPresent = clauseAlreadyInGoal(value, clause);
+                  return (
+                    <li key={clause}>
+                      <button
+                        className="focus-ring min-h-11 rounded border border-border bg-input px-2 py-2 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                        data-clause-already-present={alreadyPresent}
+                        data-clause-crosses-cap={crossesCap}
+                        disabled={crossesCap || alreadyPresent}
+                        onClick={() => onChange(appendClause(value, clause))}
+                        type="button"
+                      >
+                        {clause}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+          {someClauseCrossesCap ? (
+            <p className="text-[11px] leading-4 text-muted">
+              Disabled choices would cross the{' '}
+              {AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP}-character limit; shorten the
+              goal to add them.
+            </p>
+          ) : null}
+          {someClauseAlreadyPresent ? (
+            <p className="text-[11px] leading-4 text-muted">
+              Choices already in your goal are disabled.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
