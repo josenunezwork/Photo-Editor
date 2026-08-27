@@ -17,9 +17,11 @@ import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentRunBudgetHud } from './AgentRunBudgetHud';
 import { AgentRunRegion } from './AgentRunRegion';
 import {
+  AgentRunFailureStory,
   AgentRunPreviewSummary,
   AgentRunPrimaryActionDetail,
 } from './AgentRunStreamPresentation';
+import { agentRunFailureStoryV1 } from './runFailureStory';
 import { AgentRunStatusPanel } from './AgentRunStatusPanel';
 import {
   agentRunProviderRecipientLabelV1,
@@ -366,6 +368,22 @@ export function AgentRunStreamRegion({
           controllerRef.current ||
           runIdRef.current ? (
             <div className="mt-2">
+              {/* AX12: a live run is not a failure, so the story renders only
+                  once the controller is gone. Part 1 is the pinned status
+                  sentence verbatim; the controls are the existing handlers. */}
+              {!controllerRef.current ? (
+                <AgentRunFailureStory
+                  onClear={stopOrClear}
+                  onPrepare={prepareFromButton}
+                  story={agentRunFailureStoryV1({
+                    canRetry: canPrepare,
+                    mutations,
+                    runSource: activeRunSource,
+                    statusCode,
+                    turns: telemetryLive?.turns ?? null,
+                  })}
+                />
+              ) : null}
               <button
                 aria-describedby={
                   rendererRecoveryRequired

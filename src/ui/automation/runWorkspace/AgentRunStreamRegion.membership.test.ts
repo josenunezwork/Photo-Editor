@@ -15,6 +15,7 @@ describe('agent stream region membership', () => {
       '<AgentRunBudgetHud',
       'id="agent-run-connection-status"',
       '<AgentRunStatusPanel',
+      '<AgentRunFailureStory',
     ]);
   });
 
