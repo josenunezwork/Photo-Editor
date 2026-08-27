@@ -196,4 +196,47 @@ describe('agent column regions', () => {
       'data-agent-run-presentation={presentation}',
     );
   });
+
+  it('keeps the run core off the region props — a core fact rides the context, never a prop', () => {
+    // AX2 anti-redrill guard. The ten run-core facts travel to the three
+    // regions over AgentRunCoreContext; re-adding one as a prop re-splits the
+    // seam five files wide, and tsc cannot catch it (an unused-but-supplied
+    // prop is legal). Promotion of an eleventh field into the core is a
+    // workspace-lane change; demotion of one of these ten back to a prop is
+    // this assertion going red.
+    const CORE_FIELDS = [
+      'activeRunSource',
+      'controllerRef',
+      'focus',
+      'pendingPlanReview',
+      'pendingProposalReview',
+      'rendererRecoveryRequired',
+      'runIdRef',
+      'spatialGoal',
+      'stage',
+      'statusCode',
+    ] as const;
+    const REGION_PATHS = [
+      'runWorkspace/AgentRunIntakeRegion.tsx',
+      'runWorkspace/AgentRunStreamRegion.tsx',
+      'runWorkspace/AgentRunDecisionRegion.tsx',
+    ] as const;
+    const intakeMount = workspace.indexOf('<AgentRunIntakeRegion');
+    const receiptMount = workspace.indexOf('<AgentRunReceiptRegion');
+    expect(intakeMount).toBeGreaterThan(0);
+    expect(receiptMount).toBeGreaterThan(intakeMount);
+    const regionMounts = workspace.slice(intakeMount, receiptMount);
+    for (const field of CORE_FIELDS) {
+      for (const path of REGION_PATHS) {
+        expect(
+          sourceFor(path),
+          `${field} must ride the run core, not ${path}'s props`,
+        ).not.toContain(`readonly ${field}:`);
+      }
+      expect(
+        regionMounts,
+        `${field} must not be re-drilled at a region mount`,
+      ).not.toContain(`${field}={${field}}`);
+    }
+  });
 });
