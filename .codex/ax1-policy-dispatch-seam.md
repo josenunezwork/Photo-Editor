@@ -356,6 +356,19 @@ Note `entry?.classify`, not `entry` — a truthiness test on the entry alone wou
 be handed a normalized call it does not build itself (`:1609` must keep returning
 `normalizedCall: null`).
 
+> **DEVIATION (implementation, 2026-08-27): the suggested `entry?.classify` guard makes §7's M4 an
+> equivalent mutant.** Under M4's bare index, `AGENT_EXECUTION_POLICY_DISPATCH_V1['toString']`
+> resolves to the inherited `Object.prototype.toString` function, whose `.classify` is `undefined` —
+> falsy — so `entry?.classify` falls through to the epilogue and returns the same result as the
+> guarded code. No test can go red, and M4's "a green is a stop" fires with no fix available inside
+> the suggested shape. Implemented `if (entry !== null && entry.classify !== null)` instead
+> (`agentExecutionPolicy.ts:1670`): for every input with the own-property guard present it decides
+> identically (own keys carry `classify: fn | null`; non-own names yield `null`), but under the M4
+> mutation the inherited value's `undefined` classify now passes `!== null` and the call throws the
+> predicted `TypeError`, turning the `constructor`/`toString` golden rows red. Confirmed in the M4
+> audit: prototype rows fail with "entry.classify is not a function" and the other epilogue-bound
+> rows with "Cannot read properties of undefined (reading 'classify')".
+
 ### 3.2 The eighteen handlers
 
 Each arm becomes a module-scope `function classify<Tool>Call(tool, call, options)` whose body is
@@ -443,6 +456,18 @@ goal proof), record the row anyway with whatever the old code returns; the point
 `manage_selection` (`:1414`) and `manage_layer_stack` (`:1432-1433`) read
 `useEditorStore.getState()`. The scenario table must set that state deterministically before
 generating and before asserting, exactly as the existing suites do.
+
+> **DEVIATION (implementation, 2026-08-27): the generator could not run from the scratchpad.**
+> vite-node resolves the project's `@/` aliases only for modules inside the project root, and the
+> dev server's `server.fs` allow-list refuses `/@fs/` loads from outside it — running the generator
+> from the scratchpad failed with `ERR_LOAD_URL`. The generator was authored in the scratchpad,
+> copied to an untracked worktree-root path (`.ax1-golden-generator.ts`) to run, and deleted before
+> any commit; it appears in no diff, and its full source is pasted in the lane report as §3.5
+> requires. Additionally, because the generator cannot import the scenario table from the test file
+> (importing a `.test.ts` executes `describe()` outside a runner), the table exists as two
+> byte-identical copies — one in the generator, one in the test — and the emitted golden carries
+> `DISPATCH_PARITY_SCENARIO_DIGEST_V1`, a sha256 of the table's JSON that the suite recomputes from
+> its own copy, so the two copies cannot drift silently.
 
 ### 3.6 Deliberately NOT done
 
@@ -532,6 +557,16 @@ including `PLAN.md`, `AGENTS.md`, `docs/adr/*`, `agentPolicyFeedback.ts`, `agent
    shows its introducing commit, and `git show --stat <refactor-sha>` does **not** list that file.
 8. `agentExecutionPolicy.ts` is shorter than 1,694 lines. *Check:* `wc -l` before and after, both
    numbers in the report. (This is a sanity signal, not a target — do not golf it.)
+
+   > **DEVIATION (implementation, 2026-08-27): the file grew — 1,694 → 1,761 lines (+67).** The
+   > §3.6 prediction that only the `const call = …` lines and `if` wrappers go was half right: the
+   > 16 `const call` lines and the inspect ternary go, but every arm still needs a function
+   > signature and closing brace (matching the wrapper it replaced), and the additions — the
+   > `AgentPolicyBranchFnV1` alias, the documented `AgentPolicyDispatchEntryV1` interface, the
+   > 18-entry frozen table, blank lines between eighteen module-scope functions, and the
+   > prototype-safety comment on the guard — cost about 100 lines against about 35 saved. Not
+   > golfed, per this criterion's own instruction; the merge-conflict surface (one Record literal
+   > line per tool) is the deliverable, not the line count.
 9. Nothing outside §4 changed. *Check:* `git diff --name-only main...HEAD` is a subset of the §4
    list.
 10. Every §7 mutation was performed, produced the named red, and was restored byte-identically.
