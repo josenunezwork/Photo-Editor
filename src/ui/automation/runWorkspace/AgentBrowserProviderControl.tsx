@@ -1,11 +1,13 @@
 import { useState } from 'react';
 
 import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import { projectAgentRunSpendDisclosureV1 } from '@/lib/automation/agent/agentRunSpendDisclosure';
 import {
   MAX_PROVIDER_KEY_CHARS,
   MIN_PROVIDER_KEY_CHARS,
 } from '@/lib/library/providerKeyStore';
 
+import { agentRunProviderRecipientLabelV1 } from './copy';
 import { IntakeDisclosure } from './intakeDisclosure';
 
 /**
@@ -154,24 +156,54 @@ export function AgentBrowserProviderControl({
           );
         })}
         {effectiveSource === null ? null : (
-          <label
-            className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-[12px] leading-4 text-primary has-[:checked]:border-accent-muted has-[:checked]:bg-active"
-            data-testid="agent-browser-provider-arm"
-          >
-            <input
-              checked={armed}
-              className="focus-ring mt-1 shrink-0"
-              data-testid="agent-browser-provider-arm-input"
-              disabled={disabled}
-              onChange={(event) => onArmedChange(event.target.checked)}
-              type="checkbox"
-            />
-            <span className="min-w-0">
-              Send this run to {PROVIDER_LABELS[effectiveSource]} using my stored
-              key, for up to {maxTurns} turns. Each turn sends the displayed goal
-              and bounded observations; every edit still needs my review here.
-            </span>
-          </label>
+          <>
+            <label
+              className="flex min-h-11 cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 text-[12px] leading-4 text-primary has-[:checked]:border-accent-muted has-[:checked]:bg-active"
+              data-testid="agent-browser-provider-arm"
+            >
+              <input
+                checked={armed}
+                className="focus-ring mt-1 shrink-0"
+                data-testid="agent-browser-provider-arm-input"
+                disabled={disabled}
+                onChange={(event) => onArmedChange(event.target.checked)}
+                type="checkbox"
+              />
+              <span className="min-w-0">
+                Send this run to {PROVIDER_LABELS[effectiveSource]} using my
+                stored key, for up to {maxTurns} turns. Each turn sends the
+                displayed goal and bounded observations; every edit still needs
+                my review here.
+              </span>
+            </label>
+            {/*
+             * AX8 — what the arming gesture buys, in the unit the operator is
+             * metered in. A turn is this harness's unit; a settled request is
+             * the provider's. The ceiling and the recipient both derive from
+             * the modules that own them (the recipient via the shared ADR 0046
+             * label, never the file-local picker map), so neither can drift
+             * wrong here silently. Counts only — the app cannot see what the
+             * provider charges, and this sentence says so instead of guessing.
+             */}
+            {(() => {
+              const spend = projectAgentRunSpendDisclosureV1({ maxTurns });
+              const recipient = agentRunProviderRecipientLabelV1(effectiveSource);
+              return (
+                <p
+                  className="rounded border border-border bg-input p-2 text-[11px] leading-4 text-secondary"
+                  data-testid="agent-browser-provider-spend"
+                >
+                  This run can send at most {spend.maxProviderRequests} requests
+                  to {recipient} — up to {spend.maxTurns} turns, and up to{' '}
+                  {spend.maxProviderRequestsPerTurn} requests in a turn when a
+                  reply has to be corrected. Each request can carry the goal, a
+                  bounded observation, and the consented preview images. These
+                  are request counts, never a cost or a price: GIMPshop Web
+                  cannot see what your provider charges for them.
+                </p>
+              );
+            })()}
+          </>
         )}
       </div>
     </IntakeDisclosure>

@@ -191,6 +191,19 @@ projection. **The lane must confirm this at runtime** (build the agentic artifac
 titled "Google Gemini Transfer Details" and says "Gemini requests", which is the wrong recipient for
 an OpenAI run — the exact defect class `providerRecipientCopy.test.ts:11-23` was written to prevent.
 
+> **DEVIATION (implementation, 2026-08-27):** two corrections and one confirmation. (1) The cited
+> computation no longer lives at `AgentRunWorkspace.tsx:5680-5686` — IMP61D E4 extracted it verbatim
+> into the pure `deriveAgentRunWorkspaceStateV1` at
+> `src/ui/automation/runWorkspace/runDerivedState.ts:120-126`. (2) The hypothesis was **CONFIRMED at
+> runtime**: the agentic artifact was built at `8314ae9e`, served on port 4296, a synthetic key
+> stored, and `openai-browser` selected — the arming card rendered ("Send this run to OpenAI … for
+> up to 20 turns"), no "Google Gemini Transfer Details" summary existed anywhere in the DOM, and the
+> `providerVariant === null` branch of `AgentRunSettingsDisclosure.tsx` affirmatively rendered the
+> "Local planner is deterministic and on-device. It makes no network request…" note — which is
+> *stronger* than the hypothesis: the BYO-key operator is not merely denied the request projection,
+> they are shown a no-network claim that is false for their run. That settings-disclosure defect is
+> out of this lane's ownership (§5.5) and is reported as a follow-up for the Round-2 workspace lane.
+
 ### 1.5 What the arming card says instead
 
 `src/ui/automation/runWorkspace/AgentBrowserProviderControl.tsx:156-175` — the whole of the consent
@@ -310,6 +323,16 @@ and both live renderers already pass the source: `AgentRunStatusPanel.tsx:223`
   is inside that scanned root. A comment in it that merely quotes `<GoalComposer` or
   `<AgentRunSourceSelector` turns the suite red. *(The north star says 19 markers; the verified count
   is 18. Recount before relying on either number.)*
+
+  > **DEVIATION (implementation, 2026-08-27):** superseded by AX2 before this lane started. The
+  > monolithic matrix is gone: membership now lives per-region in
+  > `runWorkspace/<Region>.membership.test.ts` files over the shared walker in
+  > `src/test/agentRunRegionMembership.ts`, whose universe is `.ts` **and** `.tsx` (admitting
+  > extracted hooks) and which **blanks comments before scanning** (`blankComments`,
+  > `agentRunRegionMembership.ts:60-77`) — so a marker quoted in a comment no longer reddens the
+  > suite; only code, string literals included, owns a mount. This lane's edits to
+  > `AgentBrowserProviderControl.tsx` add no marker string in code and the five membership suites
+  > stay green untouched.
 - **`runWorkspace/providerRecipientCopy.test.ts:63-85`** scans all production `.tsx` under `src/ui/`
   for five inline-company-name patterns and requires `agentRunProviderRecipientLabelV1(` to appear in
   production source. Its header (`:11-23`) records the exact bug: "an `openai-browser` run asked the
@@ -438,6 +461,14 @@ consent copy quietly false. This mirrors what `AgentRunSettingsDisclosure.tsx:37
 **Deliberately NOT in this shape:** no currency, no token count, no `estimate` field, no price table,
 no `cost` key of any kind. If you find yourself wanting one, that is option (b) and §2.2 applies.
 
+> **DEVIATION (implementation, 2026-08-27):** the shipped shape carries `maxTurns`,
+> `maxProviderRequestsPerTurn`, and `maxProviderRequests` only — `maxVisualObservations` and
+> `maxMutations` were dropped, and the function takes `Readonly<Pick<AgentRunBudgetV1, 'maxTurns'>>`
+> rather than the full budget. Reason: the arming-card sentence (§3.2) uses only the three request
+> numbers, and the control's mount at `AgentRunIntakeRegion.tsx:345-353` passes `maxTurns` alone —
+> threading the full `AgentRunBudgetV1` would require a new prop through a region file this lane
+> does not own. `Pick` keeps the call site at the existing prop with zero region edits.
+
 **Byte budget:** the module plus its call site must add **≤ 0.5 kB gzip** to `agent-lazy/`. Measure
 with `npx vite-node scripts/check-bundle-budget.ts` after `npm run build` and report the exact
 before/after `agent-lazy` figure against 300 kB. If it does not fit, inline the derivation into
@@ -488,6 +519,23 @@ cause", which is honest. A standalone sentence ends with a period (`copy.policy.
 Also add the purely local preflight to the arming card: when the operator has armed a run but no key
 is stored for the selected source, say so *before* they start, rather than after a failed turn. All
 inputs are already props (`storedSources`, `effectiveSource`, `armed`).
+
+> **DEVIATION (implementation, 2026-08-27):** the "armed but no key stored" preflight was **not
+> built, because the state is structurally unreachable**. The source picker offers a BYO-key source
+> only while a key is stored for it (`agent-run.agentic.browser.spec.ts:389-425` pins that no BYO
+> source is offered keyless), and forgetting the key withdraws both the source and the entire arming
+> control (`agent-run.agentic.browser.spec.ts` 'forgets a stored key…' asserts
+> `agent-browser-provider-arm` count 0 after Forget) — `effectiveSource` collapses to `null`, which
+> unmounts the block the preflight would live in. The armed-vs-not gap is already covered: an
+> un-armed BYO run is refused visibly with `#agent-run-prepare-reason` naming the stored key
+> (same spec, 'treats a stored key as storage…'). Dead code for an unreachable state was not added.
+> Separately, `timeout` was added to the BYO-key sibling table beyond the specced minimum two codes:
+> it is the third code `failureCodeForStatus` can produce whose shipped sentence gives
+> companion-specific advice ("Check the companion") that is wrong on a BYO-key run. The remaining
+> wrong-company codes on the BYO path (`invalid-response`, `invalid-plan`, `stale-response`,
+> `provider-turn-requested`, and the `STREAM_STAGE_COPY` stream lines, which all name Gemini
+> inline) are the same defect class but are **not** setup errors; they are reported as a follow-up
+> rather than silently widening this lane's copy surface.
 
 **Deliberately NOT done:** no new entry in `AGENT_COMPANION_FAILURE_CODES`
 (`agentCompanion.ts:69-80`), no change to `failureCodeForStatus`

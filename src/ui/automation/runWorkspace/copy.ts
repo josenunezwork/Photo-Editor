@@ -3,7 +3,10 @@ import {
   isAgentCompanionFailureError,
 } from '@/lib/automation/provider/agentCompanion';
 import type { AgentOperatorFeedbackPolicyCodeV1 } from '@/lib/automation/agent/agentExecutionPolicy';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import {
+  isAgentBrowserProviderSourceV1,
+  type AgentRunSourceV1,
+} from '@/lib/automation/agent/agentLocalPlanner';
 import type {
   AgentProposalV1,
   AgentTurnStreamStageV1,
@@ -524,12 +527,45 @@ const LOCAL_PLANNER_STATUS_COPY: Readonly<Record<string, string>> = Object.freez
     'Stopping. Nothing new will start and any late result is discarded, though an action already running may finish first.',
 });
 
+/**
+ * AX8 — the BYO-key sibling of `LOCAL_PLANNER_STATUS_COPY`, selected only when
+ * the run's source is one of the ADR 0046 browser providers.
+ *
+ * `STATUS_COPY`'s transport-failure sentences were written for the loopback
+ * Gemini companion, and on a BYO-key run every clause of them can be wrong:
+ * the wrong company for an OpenAI run, a "temporarily unavailable" cause that
+ * a mistyped key makes permanent, and "wait" advice that can never help. A
+ * setup error was reading as an agent failure, verbatim, in shipped copy.
+ *
+ * These entries are honest about what the app can and cannot tell. 401, 403,
+ * 404, 5xx, and an offline fetch all collapse onto `provider-unavailable`
+ * (ADR 0046 §3 freezes that taxonomy), so the copy says "the most common
+ * cause" and never claims the key IS wrong. Each entry is a function of the
+ * recipient so one sentence can never name the other company.
+ */
+const BYO_KEY_STATUS_COPY: Readonly<
+  Record<string, (recipient: string) => string>
+> = Object.freeze({
+  'provider-unavailable': (recipient: string) =>
+    `The document was not changed and nothing more will be sent. The request to ${recipient} was refused or did not arrive. The most common cause is the stored key — check that it is the right key for ${recipient} and that it is still active, then Forget it, paste it again, and arm a new run.`,
+  'provider-request-failed': (recipient: string) =>
+    `The document was not changed. ${recipient} did not finish the request, and no further request will be made automatically. Check the stored key and your connection, then prepare a new exact preview to try again.`,
+  timeout: (recipient: string) =>
+    `The document was not changed. ${recipient} did not answer in time, and no further request will be made automatically. Check your connection, then prepare a new exact preview to try again.`,
+});
+
 export function statusMessage(
   code: string,
   options: Readonly<{ runSource?: AgentRunSourceV1 }> = {},
 ): string {
   const localCopy = LOCAL_PLANNER_STATUS_COPY[code];
   if (options.runSource === 'local-planner' && localCopy) return localCopy;
+  const { runSource } = options;
+  if (runSource !== undefined && isAgentBrowserProviderSourceV1(runSource)) {
+    const byoKeyCopy = BYO_KEY_STATUS_COPY[code];
+    if (byoKeyCopy)
+      return byoKeyCopy(agentRunProviderRecipientLabelV1(runSource));
+  }
   if (STATUS_COPY[code]) return STATUS_COPY[code];
   if (
     code === 'agent-completed' ||
