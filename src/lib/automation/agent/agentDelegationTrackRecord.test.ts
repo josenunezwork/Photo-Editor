@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { AGENT_OPERATION_CLASS_IDS_V1 } from './agentOperationAllowlist';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
-import { AGENT_RUN_REWIND_LEDGER_VERSION } from './agentRunRewindLedger';
 import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
 import {
   AGENT_DELEGATION_TRACK_RECORD_VERSION,
@@ -78,8 +77,11 @@ function classRow(record: AgentDelegationTrackRecordV1, operationClass: string) 
   return found;
 }
 
+// The stored rewind-proof shape, spelled by value: importing anything from
+// the rollback/rewind surface would put this file inside its fail-closed
+// isolation suite's reference universe.
 const REWOUND_LEDGER = {
-  version: AGENT_RUN_REWIND_LEDGER_VERSION,
+  version: 'agent-run-rewind-ledger-v1',
   pageSessionId: 'session-aaaaaaaaaaaaaaaa',
   documentId: 'doc-1',
   generation: 0,
@@ -380,6 +382,13 @@ describe('fail-closed reading', () => {
         journal: [row({ summaryCode: 'repair-attempt-reverted' })],
       }),
       entry({ id: 'run-bad-rewind', endedAt: 3_000, rewind: { rewound: true } }),
+      entry({
+        id: 'run-torn-rewind',
+        endedAt: 3_500,
+        // A settled index that is not the surviving-checkpoint count was
+        // edited out of band; the whole row reads as corrupt.
+        rewind: { ...REWOUND_LEDGER, rewoundToIndex: 0 },
+      }),
       entry({ id: 'run-bad-outcome-record', endedAt: 4_000, outcome: { verdict: 'pass' } }),
       entry({
         id: 'run-incoherent-ok-mutation',
@@ -388,7 +397,7 @@ describe('fail-closed reading', () => {
         journal: [row({ tool: 'gimpshop.get_status' })],
       }),
     ]);
-    expect(record.excludedEntries).toBe(6);
+    expect(record.excludedEntries).toBe(7);
     expect(record.runsAnalyzed).toBe(1);
     expect(classRow(record, 'non-destructive-effects').mutationAttempts).toBe(1);
     expect(classRow(record, 'inspect-document').mutationAttempts).toBe(0);
@@ -438,8 +447,11 @@ describe('determinism', () => {
   });
 
   it('over-cap eviction is order-independent because the id tiebreak decides equal endedAt', () => {
+    // Three ties straddle the cap boundary: exactly one survives, and WHICH
+    // one is decided by the id tiebreak alone. Without the tiebreak, input
+    // order would pick the survivor and reversal would change the counts.
     const entries = [
-      ...Array.from({ length: 50 }, (_, index) =>
+      ...Array.from({ length: 49 }, (_, index) =>
         entry({ id: 'run-late-' + index.toString().padStart(2, '0'), endedAt: 9_000 }),
       ),
       entry({ id: 'run-tie-a', endedAt: 1_000, journal: [row()] }),
@@ -450,13 +462,22 @@ describe('determinism', () => {
           row({ tool: 'gimpshop.manage_selection', revisionBefore: 3, revisionAfter: 4 }),
         ],
       }),
+      entry({
+        id: 'run-tie-c',
+        endedAt: 1_000,
+        journal: [
+          row({ tool: 'gimpshop.resize_canvas', revisionBefore: 5, revisionAfter: 6 }),
+        ],
+      }),
     ];
     const forward = buildAgentDelegationTrackRecordV1(entries);
     const reversed = buildAgentDelegationTrackRecordV1([...entries].reverse());
     expect(reversed).toEqual(forward);
     expect(forward.ignoredBeyondCap).toBe(2);
-    // run-tie-a sorts before run-tie-b, so both ties fall outside the window.
+    // run-tie-a and run-tie-b sort first and fall outside the window; the
+    // id tiebreak keeps run-tie-c regardless of input order.
     expect(classRow(forward, 'non-destructive-effects').mutationAttempts).toBe(0);
     expect(classRow(forward, 'selection-algebra').mutationAttempts).toBe(0);
+    expect(classRow(forward, 'canvas-size').mutationAttempts).toBe(1);
   });
 });

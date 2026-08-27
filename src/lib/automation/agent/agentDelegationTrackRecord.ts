@@ -22,10 +22,10 @@
  * ranking.
  *
  * ## Honesty boundary — what the ledger cannot say
- * - The human **Keep/Undo decision is not journalled per mutation**, and the
- *   rewind ledger deletes its own checkpoints on a proven rewind
- *   (`agentRunRewindLedger.ts`), so **no per-class kept/undone rate exists**
- *   and none is invented here. `humanUndoneRuns` is a run-level LOWER BOUND:
+ * - The human **Keep/Undo decision is not journalled per mutation**, and a
+ *   proven rewind truncates its own stored checkpoint list down to the
+ *   surviving prefix, so **no per-class kept/undone rate exists** and none is
+ *   invented here. `humanUndoneRuns` is a run-level LOWER BOUND:
  *   it counts stored rows whose recorded `terminalStatus` is
  *   `result-undone`, which lands only when the human Undo was the run's
  *   first terminal transition (`AgentRunWorkspace.tsx` persists one row per
@@ -70,6 +70,11 @@ import {
   type AgentRunHistoryEntryV1,
 } from './agentRunHistoryStore';
 import { agentPlanStepOperationClassV1 } from './agentRunPlan';
+// Deliberately NOT imported: the rewind-ledger codec and every other module of
+// the rollback/rewind human-gesture surface. A fail-closed isolation suite
+// pins that surface's reference set to its own lane files, and this module has
+// no business near an execution port anyway — it validates the ONE durable
+// fact it reads (below) structurally, through the shared exact-data readers.
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_RUN_STATUS_CODE_PATTERN,
@@ -82,7 +87,6 @@ import {
   type AgentJournalSummaryCodeV1,
 } from './agentRunProtocol';
 import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
-import { parseAgentRunRewindLedgerV1 } from './agentRunRewindLedger';
 import { AGENT_TOOL_NAMES, AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
 
 export const AGENT_DELEGATION_TRACK_RECORD_VERSION =
@@ -204,6 +208,43 @@ const MAX_REVISION = 2 ** 31 - 1;
 
 /** The terminal status the human-Undo path records (`result-undone`). */
 const HUMAN_UNDONE_TERMINAL_STATUS = 'result-undone';
+
+/** The stored rewind proof's version string, pinned by value. */
+const REWIND_PROOF_VERSION = 'agent-run-rewind-ledger-v1';
+
+/**
+ * Structural read of the ONE fact this module takes from a stored rewind
+ * proof: whether it records a settled rewind. The exact-key shape, the
+ * version pin, the bounded index, and the documented index-equals-remaining-
+ * checkpoints equality are all re-checked; the deep per-checkpoint grammar is
+ * the history store's decode contract (it refuses rows carrying an unprovable
+ * proof) and belongs to the execution surface this module deliberately never
+ * references. Returns `null` when the field is not exactly the documented
+ * shape — the caller then reads the whole row as corrupt.
+ */
+function readRewindProof(value: unknown): { readonly rewound: boolean } | null {
+  const record = readExactDataRecord(value, {
+    required: [
+      'version',
+      'pageSessionId',
+      'documentId',
+      'generation',
+      'checkpoints',
+      'undoDepthAfterFirstMutation',
+      'rewoundToIndex',
+    ],
+  });
+  if (!record || record.version !== REWIND_PROOF_VERSION) return null;
+  const checkpoints = readDenseDataArray(record.checkpoints, MAX_AGENT_MUTATIONS);
+  if (!checkpoints || checkpoints.length === 0) return null;
+  const rewoundToIndex = record.rewoundToIndex;
+  if (rewoundToIndex === null) return { rewound: false };
+  if (integer(rewoundToIndex, 0, MAX_AGENT_MUTATIONS) === null) return null;
+  // A rewound proof holds exactly the checkpoints that remain, so the settled
+  // index IS their count; any other pair was edited out of band.
+  if (rewoundToIndex !== checkpoints.length) return null;
+  return { rewound: true };
+}
 
 /* -------------------------------------------------------------------------
  * Fail-closed entry reader
@@ -394,9 +435,9 @@ function readEntry(value: unknown): DecodedRunV1 | null {
     // never as a weaker row.
     let rewound = false;
     if (Object.prototype.hasOwnProperty.call(entry, 'rewind')) {
-      const rewind = parseAgentRunRewindLedgerV1(entry.rewind);
-      if (!rewind) return null;
-      rewound = rewind.rewoundToIndex !== null;
+      const proof = readRewindProof(entry.rewind);
+      if (!proof) return null;
+      rewound = proof.rewound;
     }
     if (Object.prototype.hasOwnProperty.call(entry, 'outcome')) {
       // Validated for provenance only; the verdict is deliberately never

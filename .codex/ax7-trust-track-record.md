@@ -571,6 +571,27 @@ Run-level: `runsAnalyzed`, `excludedEntries`, `ignoredBeyondCap`, `unclassifiedM
 hypothesis; if it cannot be proven to land, drop the field and record the deviation rather than
 shipping a figure you cannot defend.**
 
+> **DEVIATION (implementation, 2026-08-27): `rewoundRuns` cannot be derived by importing the
+> rewind-ledger codec — a fail-closed isolation suite this spec did not anticipate forbids the
+> reference.** `agentRunRollback.test.ts:660-728` ("human-gesture isolation › is referenced only
+> by the workspace anchor and its own lane files") sweeps every `src/**/*.ts(x)` for the textual
+> pattern `agentRunRollback|agentRunRewindLedger|RunRollbackControl|RunCheckpointList|
+> runWorkspace/runRollback|planAgentRunRewindV1|executeRunRewind` and pins an exact allowed-owner
+> list (`:674-717`) that no §4 file of this lane may join — even naming the ledger module in a
+> comment turns it red, which the first full-suite run proved
+> (`unexpected rollback reference in src/lib/automation/agent/agentDelegationTrackRecord.test.ts`).
+> The suite is not this lane's to edit, and adding lane files to its allow-list would widen a
+> reference set whose whole point is that the rollback/rewind human-gesture surface has no second
+> entry path. What was built instead: `readRewindProof` in `agentDelegationTrackRecord.ts` — a
+> structural read of the ONE durable fact the record needs, through the shared
+> `readExactDataRecord`/`readDenseDataArray` readers, pinning the exact-key shape, the version
+> string by value, the bounded index, and the documented index-equals-remaining-checkpoints
+> equality, while holding zero references to the guarded surface. Deep per-checkpoint proof
+> remains the history store's decode contract (it refuses rows carrying an unprovable proof); a
+> torn proof (`rewoundToIndex !== checkpoints.length`) reads the whole row as corrupt, pinned by
+> test. This is also the right coupling direction on ADR 0065's own terms: nothing on the
+> track-record side may sit anywhere near an execution port.
+
 Discipline copied wholesale from `agentRunInsights.ts:1-38`: re-validate every field against the
 receipt's own closed grammars rather than trusting the store's opaque-receipt guard; count and
 exclude undecodable entries instead of repairing them; order oldest→newest by `endedAt` with an `id`
