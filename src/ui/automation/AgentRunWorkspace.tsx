@@ -197,7 +197,6 @@ import {
   type AgentConversationInputV1,
 } from '@/lib/automation/agent/agentConversation';
 import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/agentCapabilityStarters';
-import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
   createProposalPreviewCoordinator,
@@ -223,11 +222,7 @@ import {
   type AgentRunHistoryStore,
 } from '@/lib/automation/agent/agentRunHistoryStore';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
-import {
-  createActiveLayerOpacityCandidateSession,
-  type ActiveLayerOpacityCandidateSession,
-} from '@/app/parameterCandidateCoordinator';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { type ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs';
 import {
   buildInteractiveRunCheckpointV1,
@@ -372,6 +367,7 @@ import {
 } from '@/lib/automation/agent/agentRunProcedureRecorder';
 import { useAgentOperationPolicy } from './runWorkspace/useAgentOperationPolicy';
 import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
+import { useParameterCandidates } from './runWorkspace/useParameterCandidates';
 import {
   agentRunReceiptModelFor,
   useAgentRunReceipt,
@@ -6756,80 +6752,17 @@ export function AgentRunWorkspace({
     }
   };
 
-  const outputRuntime = useMemo<AgentOutputCoordinatorRuntime | null>(() => {
-    if (!actions) return null;
-    // Deliberately read both stores at authority time. Rendered tab closures
-    // can be stale during a tab switch or an undo ABA transition.
-    const liveTabs = () => useDocumentTabsStore.getState();
-    const tabFor = (document: EditorDocument) =>
-      liveTabs().tabs.find(
-        (tab) => tab.session?.document?.id === document.id,
-      ) ?? null;
-    const toTarget = (document: EditorDocument) => {
-      const tab = tabFor(document);
-      return tab
-        ? {
-            label: tab.title,
-            witness: {
-              document,
-              documentId: document.id,
-              revision: document.revision,
-              generation: agentRunDocumentGeneration(document),
-            },
-          }
-        : null;
-    };
-    return {
-      actions,
-      currentTarget: () => {
-        const editor = useEditorStore.getState().document;
-        const tabs = liveTabs();
-        const tab = tabs.tabs.find(
-          (candidate) => candidate.id === tabs.activeTabId,
-        );
-        // The tab route is presentation state and can lag one React tick
-        // behind a checked Canvas commit. The current editor object remains
-        // the authority; require only the stable tab/document identity here.
-        if (!editor || tab?.session?.document?.id !== editor.id) return null;
-        return toTarget(editor);
-      },
-      openTabs: () =>
-        liveTabs().tabs.flatMap((tab) =>
-          tab.session?.document
-            ? [toTarget(tab.session.document)].filter(
-                (value): value is NonNullable<typeof value> => value !== null,
-              )
-            : [],
-        ),
-    };
-  }, [actions]);
-
-  const generateCandidates = useCallback(async () => {
-    if (!actions || candidateSession || candidateGenerating) return;
-    const generation = ++candidateGenerationRef.current;
-    setCandidateGenerating(true);
-    try {
-      const session = await createActiveLayerOpacityCandidateSession(
-        {
-          actions,
-          readGeneration: () => {
-            const document = useEditorStore.getState().document;
-            return document ? agentRunDocumentGeneration(document) : -1;
-          },
-        },
-        { values: [0.7, 0.8, 0.9, 1] },
-      );
-      if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCandidateSession(session);
-      else session.discard();
-    } catch {
-      if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY['candidates-unavailable']);
-    } finally {
-      if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCandidateGenerating(false);
-    }
-  }, [actions, candidateGenerating, candidateSession]);
+  /** The output runtime and opacity candidate generator (IMP61D E3). */
+  const { generateCandidates, outputRuntime } = useParameterCandidates({
+    actions,
+    candidateGenerating,
+    candidateGenerationRef,
+    candidateSession,
+    mountedRef,
+    setCandidateGenerating,
+    setCandidateSession,
+    setCheckpointStatus,
+  });
 
   const saveInteractiveCheckpoint = useCallback(async () => {
     // Never checkpoint a live transport/executor or a pending proposal: those
