@@ -772,6 +772,16 @@ Record `sha256` of each restored file.
 - **M8 — a loosening goes silent.** Make `loosenedClasses` always `[]`. **Expected red:** the
   criterion-6 test.
 
+> **DEVIATION (implementation, 2026-08-27): M7's originally drafted fixture was an equivalent
+> mutant, exactly as this section's own escape clause anticipated.** With two equal-`endedAt`
+> entries that BOTH fall outside the retention window, the drop set is identical with or without
+> the id tiebreak, and per-class sums are commutative, so removing the tiebreak stayed green. The
+> fixture was strengthened before the audit ran: three equal-`endedAt` ties now straddle the cap
+> boundary so exactly one survives and the tiebreak alone decides which. Under M7 the reversed
+> input then keeps a different tie and the deep-equality assertion goes red. All eight mutations
+> (M1-M8) produced their named reds and every file was restored byte-identically (sha256-checked
+> against pre-mutation snapshots held outside the repo).
+
 **What this proof does NOT establish — restate every line of this in your report:**
 
 - It does not show that any operator's experience improves. Nothing is wired; no UI renders; no
