@@ -107,6 +107,39 @@ Measured at IMP61C Half A landing (`PLAN.md:10060-10063`):
 > — with the gate still GREEN, 0.04 kB to spare.** A module reached install precache silently under a
 > fully green gate. That is the failure mode the four reserved roots close.
 
+### 3.1b The roots buy attribution, not headroom — and the runway is the program's real limit
+
+**All five `agent-*-lazy/` roots sum against the one 300 kB fence.** AX3 said so in its own
+non-claims; AX11 and AX12 each re-derived it independently while looking for a way to buy room. There
+is no way to buy room by splitting. Write this into every later lane brief so it stops being
+rediscovered.
+
+**Measured spend so far:** 280.40 at the program's start → 284.36 after Rounds 0–1 → roughly 288.9
+projected after Round 2's four lanes. That leaves **~11 kB for the ~22 lanes of Rounds 3–6**, and the
+`~0.65 kB per lane` planning average is now a genuine constraint rather than a slogan.
+
+**Three rules follow, binding on Rounds 3–6.**
+
+1. **The 2 kB line is a stop-and-escalate trigger, not a cap.** It exists to bring the number to the
+   orchestrator. Three lanes have now hit it; all three were right to stop, and two were accepted as
+   measured. A lane that silently trims to stay under it has done the wrong thing.
+2. **Never buy runway with honesty or legibility.** Two lanes offered to cut a truthful sentence
+   (~0.1 kB) or review copy (~0.5 kB) to come in under the line; both cuts were **refused**. The
+   acceptable trim is *dead bytes* — AX11's Refine card was deferred because it renders nothing until
+   AX9 wires it, which costs the program nothing.
+3. **Default to lib-only or unmounted.** AX6 and AX7 both shipped substantial substrate at **zero**
+   feature bytes by not mounting a surface, and AX7 proved a zero-byte delta with a same-HEAD A/B. A
+   Round 3–6 lane that needs mounted UI must say why its surface cannot wait for the lane that
+   consumes it.
+
+**If the runway runs out, the answer is not a quiet fence raise.** `check-bundle-budget.ts` states the
+on-demand budget is "an aggregate (rather than a feature-size exemption)", and `AGENTS.md` names
+raising a fence to fit a feature as the anti-pattern. The repo *has* repriced budgets before — boot
+520→521 in IMP53, precache 1116→1118 for the `recipes.ts` decomposition — but each time with a
+measured written justification and as its own deliberate act. **That is an owner decision, not a
+lane's and not the orchestrator's**, and it should be brought to the owner with numbers before Round 6
+rather than discovered as a red gate inside it.
+
 **The whole program has ~19.6 kB gzip of agent-chunk runway.** Thirty-plus features do not fit.
 `ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB` (`check-bundle-budget.ts:188`) covers exactly one root,
 `agent-lazy`; every other `*-lazy/` root is charged to the shared 220 kB
