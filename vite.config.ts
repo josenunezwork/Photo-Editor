@@ -302,6 +302,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agentSelectionCoverageCompute' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agentImageInspectionSample' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentCheckpointDiff' },
+  // AX5: the whole `agentBrief*` sibling family (record, inbox, pump, copy —
+  // and any later Round-3 sibling) binds to the `agent-brief` root AX3
+  // reserved, so a first UI import can never mint an install-precached
+  // `assets/` chunk. AX3 could not write this pin itself: the budget gate
+  // fails a dead pin, and these files did not exist until this lane.
+  { chunk: 'agent-brief', match: 'prefix', path: 'src/lib/automation/agent/agentBrief' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/keymap.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
@@ -469,6 +475,11 @@ export default defineConfig(({ command }) => {
           // day a UI surface imports them the bytes land in the reserved root
           // instead of silently minting an install-precached `assets/` chunk.
           if (manualChunkForPinnedSource(id) === 'design-delivery') return 'design-delivery';
+          // Agent Experience AX5. The brief record, inbox, pump, and copy are
+          // explicit first-use work reached only from an Agent Run handoff
+          // gesture; the reserved `agent-brief` root (chunk-policy.ts) keeps
+          // them out of install precache and charged to the Agent fence.
+          if (manualChunkForPinnedSource(id) === 'agent-brief') return 'agent-brief';
           // `src/lib/export/pdfProduction.ts` deliberately stays OUT of that
           // list: `pdf.ts` imports it statically, so naming it here would make
           // the ordinary PDF export path reach into a boot-forbidden on-demand

@@ -47,9 +47,35 @@ describe('creativeStudioAgentRunHandoff', () => {
     for (const altered of [{ artifact: { ...evidence.artifact, materializationDigest: h('e') } }, { decision: { ...evidence.decision, previewDigest: h('e') } }, { evidencePack: { ...evidence.evidencePack, digest: h('e') } }, { evidencePack: await rehashedEvidence({ brandDigest: h('e') }) }, { evidencePack: await rehashedEvidence({ referenceDigest: h('e') }) }, { receipt: { ...evidence.receipt, materializerVersion: 'wrong' } }, { receipt: { ...evidence.receipt, outcome: 'published' } }]) await expect(handoffCreativeStudioDecisionToAgentRunV1({ ...evidence, ...altered }, { readCurrentSource: () => witness(), isAgentRunLocked: () => false, publishDraft })).resolves.not.toMatchObject({ code: 'draft-published' });
   });
 
-  it('does not overwrite a pending or mounted component-local composer draft', async () => {
-    const evidence = await fixture(); const publishDraft = vi.fn(); const original = useAgentWorkspaceGoalDraftStore.getState();
-    try { useAgentWorkspaceGoalDraftStore.setState({ pending: { goalText: 'Existing unsent draft', seq: 1 }, composerOccupied: false }); await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft })).resolves.toEqual({ code: 'resume-required' }); useAgentWorkspaceGoalDraftStore.setState({ pending: null, composerOccupied: true }); await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft })).resolves.toEqual({ code: 'resume-required' }); expect(publishDraft).not.toHaveBeenCalled(); } finally { useAgentWorkspaceGoalDraftStore.setState({ pending: original.pending, composerOccupied: original.composerOccupied }); }
+  it('queues a brief instead of overwriting a pending or mounted composer draft, and never publishes', async () => {
+    // AX5: every locked case queues; the mailbox draft is never overwritten
+    // and the composer text is never replaced. Queueing starts nothing — the
+    // only calls here are the seam's, and publishDraft stays untouched.
+    const evidence = await fixture(); const publishDraft = vi.fn(); const queueBrief = vi.fn((_input: Readonly<{ origin: 'creative-studio'; goalText: string }>) => Object.freeze({ ok: true as const, position: 2 })); const original = useAgentWorkspaceGoalDraftStore.getState(); const workspaceOriginal = useAgentWorkspaceStore.getState();
+    try {
+      useAgentWorkspaceGoalDraftStore.setState({ pending: { goalText: 'Existing unsent draft', seq: 1 }, composerOccupied: false });
+      await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft, queueBrief })).resolves.toMatchObject({ code: 'brief-queued', position: 2 });
+      useAgentWorkspaceGoalDraftStore.setState({ pending: null, composerOccupied: true });
+      await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft, queueBrief })).resolves.toMatchObject({ code: 'brief-queued', position: 2 });
+      useAgentWorkspaceGoalDraftStore.setState({ pending: null, composerOccupied: false });
+      useAgentWorkspaceStore.setState({ liveRunGuard: true });
+      await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft, queueBrief })).resolves.toMatchObject({ code: 'brief-queued', position: 2 });
+      expect(publishDraft).not.toHaveBeenCalled();
+      expect(queueBrief).toHaveBeenCalledTimes(3);
+      expect(queueBrief.mock.calls[0]![0]).toMatchObject({ origin: 'creative-studio' });
+      expect(queueBrief.mock.calls[0]![0].goalText).toContain('Objective: Introduce a quiet spring collection');
+    } finally { useAgentWorkspaceGoalDraftStore.setState({ pending: original.pending, composerOccupied: original.composerOccupied }); useAgentWorkspaceStore.setState({ liveRunGuard: workspaceOriginal.liveRunGuard }); }
+  });
+
+  it("keeps resume-required's original meaning for the case the inbox cannot accept", async () => {
+    const evidence = await fixture(); const publishDraft = vi.fn(); const queueBrief = vi.fn(() => Object.freeze({ ok: false as const })); const original = useAgentWorkspaceGoalDraftStore.getState();
+    try {
+      useAgentWorkspaceGoalDraftStore.setState({ pending: { goalText: 'Existing unsent draft', seq: 1 }, composerOccupied: false });
+      await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft, queueBrief })).resolves.toEqual({ code: 'resume-required' });
+      // A throwing queue seam also fails closed to the same refusal.
+      await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft, queueBrief: () => { throw new Error('storage gone'); } })).resolves.toEqual({ code: 'resume-required' });
+      expect(publishDraft).not.toHaveBeenCalled();
+    } finally { useAgentWorkspaceGoalDraftStore.setState({ pending: original.pending, composerOccupied: original.composerOccupied }); }
   });
 
   it('rejects source, generation, source-history, and replacement-epoch drift during the async evidence digest', async () => {
@@ -68,5 +94,17 @@ describe('creativeStudioAgentRunHandoff', () => {
     for (const unsafe of ['See ./hidden\u200b/path.pdf', 'Use source.heic', 'Load campaign.cube', 'Open assets/private-source', 'Fetch s3://private-bucket/source.raw', 'Use /private/source', String.raw`Open \\server\share`, 'Read urn:uuid:123e4567-e89b-12d3-a456-426614174000', 'Reference 123e4567-e89b-12d3-a456-426614174000', 'ID 01ARZ3NDEKTSV4RRFFQ69G5FAV', 'UklGRABCD1234567890123456789', 'payload = iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB']) expect(compileCreativeStudioAgentRunDraftV1({ brief: { ...evidence.brief, objective: unsafe }, direction: evidence.direction })).toBeNull(); await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), isAgentRunLocked: () => false, publishDraft, openWorkspace: () => { throw new Error('focus unavailable'); } })).resolves.toMatchObject({ code: 'draft-published-open-failed' }); expect(publishDraft).toHaveBeenCalledTimes(1);
   });
 
-  it('has no static Agent Run workspace or provider dependency', () => { const sourceText = readFileSync(fileURLToPath(new URL('./creativeStudioAgentRunHandoff.ts', import.meta.url)), 'utf8'); expect(sourceText).not.toContain('ui/automation/AgentRunWorkspace'); expect(sourceText).not.toContain('automation/agent/'); expect(sourceText).not.toMatch(/from ['"][^'"]*provider[^'"]*['"]/u); });
+  it('has no static Agent Run workspace or provider dependency', () => {
+    const sourceText = readFileSync(fileURLToPath(new URL('./creativeStudioAgentRunHandoff.ts', import.meta.url)), 'utf8');
+    expect(sourceText).not.toContain('ui/automation/AgentRunWorkspace');
+    // AX5 converted the blanket `automation/agent/` ban to what it always
+    // meant: no STATIC link. The one allowed reference is the on-gesture
+    // dynamic import of the brief pump — pinned to exactly one occurrence,
+    // in `await import(...)` form, so a hoisted `import ... from` would fail
+    // both assertions below.
+    expect(sourceText).not.toMatch(/from ['"][^'"]*automation\/agent\/[^'"]*['"]/u);
+    expect(sourceText.match(/automation\/agent\//gu)?.length).toBe(1);
+    expect(sourceText).toContain("await import('@/lib/automation/agent/agentBriefPump')");
+    expect(sourceText).not.toMatch(/from ['"][^'"]*provider[^'"]*['"]/u);
+  });
 });

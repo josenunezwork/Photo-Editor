@@ -23,6 +23,11 @@ import { digestCreativeStudioArtifactV1, type StudioDigest, type StudioRuntimeSo
 import { STUDIO_EVIDENCE_V1, type StudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 import { useAgentWorkspaceGoalDraftStore } from '@/lib/agentWorkspaceGoalDraft';
 import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import {
+  clearAgentBriefInboxV1,
+  readAgentBriefInboxV1,
+} from '@/lib/automation/agent/agentBriefInbox';
+import { armAgentBriefPumpV1 } from '@/lib/automation/agent/agentBriefPump';
 import { useEditorStore } from '@/state/editorStore';
 import { offerCreativeStudioSelectionToAgentRunV1 } from './creativeStudioAgentRunHandoff';
 import {
@@ -176,6 +181,59 @@ describe('Creative Studio → Agent Run draft offer (wired gesture)', () => {
       expect(consumeCreativeStudioSelectedIntentV1(intent)).not.toBeNull();
       releaseCreativeStudioReviewV1(handle);
     });
+  });
+
+  it('queues a durable brief while a run is live, starts nothing, and drains when the run ends', async () => {
+    // AX5, the whole invariant on the real production path: no seams, the
+    // actual dynamic import, the actual pump, and the actual inbox — against
+    // a stubbed ambient localStorage (this suite runs in Node).
+    const values = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      get length() { return values.size; },
+      clear: () => values.clear(),
+      getItem: (key: string) => values.get(key) ?? null,
+      key: (index: number) => [...values.keys()][index] ?? null,
+      removeItem: (key: string) => { values.delete(key); },
+      setItem: (key: string, value: string) => { values.set(key, value); },
+    } as Storage);
+    try {
+      await withCleanAgentState(async () => {
+        const { intent, handle } = await approvedIntent();
+        const editorBefore = useEditorStore.getState();
+        useAgentWorkspaceStore.setState({ liveRunGuard: true });
+
+        const result = await offerCreativeStudioSelectionToAgentRunV1(intent);
+
+        if (result.code !== 'brief-queued') throw new Error(`expected brief-queued, got ${result.code}`);
+        expect(result.position).toBe(1);
+        // Queued, not drafted: the mailbox slot and the workspace are untouched.
+        expect(useAgentWorkspaceGoalDraftStore.getState().pending).toBeNull();
+        expect(useAgentWorkspaceStore.getState().open).toBe(false);
+        // Durable: the brief sits in the persisted inbox with the exact text.
+        const queuedBriefs = readAgentBriefInboxV1();
+        expect(queuedBriefs).toHaveLength(1);
+        expect(queuedBriefs[0]!.origin).toBe('creative-studio');
+        expect(queuedBriefs[0]!.goalText).toBe(result.text);
+        // Started nothing: no run, plan, or document state moved.
+        expect(useEditorStore.getState().document).toBe(editorBefore.document);
+        expect(useEditorStore.getState().history).toBe(editorBefore.history);
+        // The run ends. The armed pump promotes the head into the mailbox as
+        // an ordinary UNCONSUMED draft — still nothing started or opened, and
+        // every consent gate is still ahead of the text.
+        useAgentWorkspaceStore.setState({ liveRunGuard: false });
+        expect(useAgentWorkspaceGoalDraftStore.getState().pending?.goalText).toBe(result.text);
+        expect(readAgentBriefInboxV1()).toHaveLength(0);
+        expect(useAgentWorkspaceStore.getState().open).toBe(false);
+        expect(useAgentWorkspaceStore.getState().liveRunGuard).toBe(false);
+        // The approval is still not spent.
+        expect(consumeCreativeStudioSelectedIntentV1(intent)).not.toBeNull();
+        releaseCreativeStudioReviewV1(handle);
+      });
+    } finally {
+      armAgentBriefPumpV1()();
+      clearAgentBriefInboxV1();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('never carries a digest, id, preview, or brand policy into the drafted text', async () => {

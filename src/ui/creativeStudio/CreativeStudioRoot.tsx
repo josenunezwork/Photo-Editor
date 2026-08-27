@@ -130,12 +130,13 @@ function publicationFailureCopy(code: string, intentRetained: boolean): string {
  * Delivery-stage copy for the Agent Run *draft* offer. Every branch says what
  * did or did not happen; none of them implies that anything started running.
  */
-function agentRunDraftCopy(code: CreativeStudioAgentRunHandoffResultV1['code']): string {
-  if (code === 'draft-published') return 'Agent Run opened with this direction drafted as its goal. Nothing has started — read the goal there and start it yourself.';
-  if (code === 'draft-published-open-failed') return 'This direction is waiting in the Agent Run goal box, but Agent Run could not be opened. Open it to read the goal. Nothing has started.';
-  if (code === 'resume-required') return 'Agent Run already holds an unsent goal or a live run. Finish or clear it there, then offer this direction again.';
-  if (code === 'source-stale') return 'The document changed. Generate and approve fresh local previews before drafting an Agent Run goal.';
-  if (code === 'evidence-missing') return 'This approval could no longer be verified, so nothing was drafted. Generate and approve fresh local previews.';
+function agentRunDraftCopy(result: CreativeStudioAgentRunHandoffResultV1): string {
+  if (result.code === 'draft-published') return 'Agent Run opened with this direction drafted as its goal. Nothing has started — read the goal there and start it yourself.';
+  if (result.code === 'draft-published-open-failed') return 'This direction is waiting in the Agent Run goal box, but Agent Run could not be opened. Open it to read the goal. Nothing has started.';
+  if (result.code === 'brief-queued') return `Agent Run is busy, so this direction is waiting in its brief inbox as position ${result.position}. It starts nothing; open Agent Run when you are ready.`;
+  if (result.code === 'resume-required') return 'Agent Run already holds an unsent goal or a live run. Finish or clear it there, then offer this direction again.';
+  if (result.code === 'source-stale') return 'The document changed. Generate and approve fresh local previews before drafting an Agent Run goal.';
+  if (result.code === 'evidence-missing') return 'This approval could no longer be verified, so nothing was drafted. Generate and approve fresh local previews.';
   return 'Creative Studio will not forward this brief as a goal: it contains a file name, path, identifier, or similar detail. Nothing was drafted.';
 }
 
@@ -415,7 +416,7 @@ export function CreativeStudioRoot({ active, focusRequest, onClose, onPause, onP
     try { result = await offerCreativeStudioSelectionToAgentRunV1(intent); }
     catch { result = Object.freeze({ code: 'invalid-input' as const }); }
     setAgentRunDraftPending(false);
-    setStatus(agentRunDraftCopy(result.code));
+    setStatus(agentRunDraftCopy(result));
     if (result.code === 'draft-published') {
       // Creative Studio covers the whole shell and makes the Agent Run column
       // inert, so a drafted goal is unreadable until this workspace yields.

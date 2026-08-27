@@ -50,11 +50,16 @@ export interface CreativeStudioAgentRunHandoffRuntimeV1 {
   /** Test-only seams retain the production order: publish once, then focus once. */
   readonly publishDraft?: (text: string) => void;
   readonly openWorkspace?: () => void;
+  /** Test seam for the AX5 brief queue; production dynamic-imports the pump. */
+  readonly queueBrief?: (
+    input: Readonly<{ readonly origin: 'creative-studio'; readonly goalText: string }>,
+  ) => Readonly<{ readonly ok: true; readonly position: number }> | Readonly<{ readonly ok: false }>;
 }
 
 export type CreativeStudioAgentRunHandoffResultV1 =
   | Readonly<{ readonly code: 'draft-published'; readonly text: string }>
   | Readonly<{ readonly code: 'draft-published-open-failed'; readonly text: string }>
+  | Readonly<{ readonly code: 'brief-queued'; readonly text: string; readonly position: number }>
   | Readonly<{ readonly code: 'invalid-input' | 'source-stale' | 'evidence-missing' | 'resume-required' }>;
 
 const FORBIDDEN_AUTHORITY_TEXT = /\b(?:reference|ref)[ _-]?(?:id|[a-f0-9]{6,})\b|\b(?:token|consent|approval|authority|credential|provider|api[ _-]?key|secret)\b/iu;
@@ -192,7 +197,20 @@ export async function handoffCreativeStudioDecisionToAgentRunV1(
   try { currentAfter = readCurrentSource(readSource()); } catch { return Object.freeze({ code: 'source-stale' }); }
   if (!currentAfter || !sameWitness(current, currentAfter)) return Object.freeze({ code: 'source-stale' });
   try {
-    if (defaultLocked() || (runtime.isAgentRunLocked?.() ?? false)) return Object.freeze({ code: 'resume-required' });
+    if (defaultLocked() || (runtime.isAgentRunLocked?.() ?? false)) {
+      // AX5: a busy Agent Run queues the verified direction as a brief
+      // instead of refusing it outright. Queueing is durable drafting only —
+      // the brief-inbox/pump contract starts nothing — and `resume-required`
+      // keeps its original meaning for the case the inbox cannot accept
+      // (full, unreadable, or storage unavailable). The import is dynamic on
+      // purpose: this module must never link the on-demand agent-brief graph
+      // into its own chunk (the `check-command-palette-boundary` lesson).
+      const queueBrief = runtime.queueBrief
+        ?? (await import('@/lib/automation/agent/agentBriefPump')).queueAgentBriefV1;
+      const queued = queueBrief({ origin: 'creative-studio', goalText: text });
+      if (queued.ok) return Object.freeze({ code: 'brief-queued', text, position: queued.position });
+      return Object.freeze({ code: 'resume-required' });
+    }
   } catch { return Object.freeze({ code: 'resume-required' }); }
   try {
     (runtime.publishDraft ?? publishAgentWorkspaceGoalDraft)(text);
