@@ -881,6 +881,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - **Agent Run now names turn exhaustion on both final-review terminal paths.** When a bounded run uses its last turn while preparing a final local review—or cannot prepare that review—the receipt now says that the turn allowance ended. A successfully prepared final preview still owns the live status banner, so the next review action remains clear. No turn, edit, visual, or wire limit changed.
 
+- A durable, local-only **Assignment** record now exists beneath the surface: a named brief with constraints, success checks, and a chain of per-run segment references, stored under a `gimpshop:`-prefixed key that Erase Local Data already covers. It carries no execution authority — every segment re-prepares and re-reviews from zero — and no interface surfaces it yet; the Project Hub strip and workspace wiring land in follow-up lanes.
+
 ## [0.0.0] — Initial shipped state
 
 The first fully assembled build of the editor. Summarized from the milestone
