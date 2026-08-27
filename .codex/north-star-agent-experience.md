@@ -86,9 +86,26 @@ Measured at IMP61C Half A landing (`PLAN.md:10060-10063`):
 
 | budget | measured | limit | headroom |
 | --- | --- | --- | --- |
-| Agent Run on-demand (`agent-lazy/`) | 280.40 kB | 300 kB | **19.6 kB gzip** |
-| install-precached | 1117.30 kB | 1118 kB | **0.34 kB** — the tightest in the repo |
-| boot-critical | 521.09 kB | 522 kB | 0.92 kB |
+| Agent Run on-demand (the `agent-*-lazy/` family) | 280.40 kB | 300 kB | **19.6 kB gzip** |
+| install-precached | **1117.74 kB** | 1118 kB | **0.26 kB** — the tightest in the repo |
+| boot-critical | 521.10 kB | 522 kB | 0.90 kB |
+| non-Agent on-demand | **214.28 kB** | 220 kB | 5.72 kB |
+
+> **MEASURED 2026-08-27 by AX3, superseding the PLAN-quoted figures above.** Install-precache headroom
+> is **0.26 kB, not 0.34** — tighter than this document originally claimed. The non-Agent figure is
+> 214.28/220; my brief said it was recorded nowhere, which AX3 corrected — it is at `PLAN.md:9831`,
+> `:9622`, `:9236`, but went unquoted for the whole IMP61 round. Resume recording it.
+>
+> **The same-HEAD rule, and it binds every lane.** `__BUILD_SHA__` is stamped into the bundle, so
+> moving HEAD churns hashes and drifts every gzip figure by ~0.1 kB on every axis. AX3 measured a
+> post-commit rebuild at `298.08 / 521.08 / 1117.62 / 280.39 / 214.26` against an identical
+> pre-commit `298.10 / 521.10 / 1117.74 / 280.40 / 214.28`. **A lane's before/after must be measured
+> at one HEAD**, or sha-stamp noise masquerades as feature cost.
+>
+> **AX3's counterfactual is the reason the reservation exists.** Routing a probe module the old way
+> put it in `dist/assets/`, into the precache manifest, and pushed install-precache to **1117.96/1118
+> — with the gate still GREEN, 0.04 kB to spare.** A module reached install precache silently under a
+> fully green gate. That is the failure mode the four reserved roots close.
 
 **The whole program has ~19.6 kB gzip of agent-chunk runway.** Thirty-plus features do not fit.
 `ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB` (`check-bundle-budget.ts:188`) covers exactly one root,
@@ -158,7 +175,7 @@ test or stall.
 
 | feature | the position that blocks it | site |
 | --- | --- | --- |
-| Dollar/token cost figures | ADR 0025 "budget kind, never a figure", enforced by two guard tests | `agentRunBurndown.test.ts:496-516` (regex at `:508`, numeric pin at `:515` — **CORRECTED 2026-08-27** from `:507,516` by AX4); `AgentRunCompareDialog.test.tsx:349` |
+| Dollar/token cost figures | **CORRECTED 2026-08-27 by AX4 — I mischaracterised this.** ADR 0025 contains **no "never a figure" rule**; its Decision is a *classification* (cost vs authority budgets, with "output tokens" named as a legal cost axis). The no-figure rule exists only as a **test comment** (`agentRunBurndown.test.ts:509-511`) — a serialization-scope decision, not an ADR. Figures may already exist; the shipped boundary is that nothing *reads them back to decide* anything (`designCouncilBoard.ts:110-114`). | `agentRunBurndown.test.ts:496-516` (regex `:508`, numeric pin `:515` — also corrected from `:507,516`); `AgentRunCompareDialog.test.tsx:349` |
 | Auto-revert in the default posture | "deleting a human decision point is new agent authority that needs its own ADR" | `AgentRunWorkspace.tsx:5135-5144` |
 | Per-document interactive review | `proofRule: 'canary-target-milestones'` is the authority boundary | `agentAuthorityProfile.ts:7,47` |
 | Histogram/chroma outcome assertions | "diagnosis surfaces, not outcome targets" | `agentOutcomeAssertion.ts:90-93` |

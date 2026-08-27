@@ -10129,3 +10129,96 @@ recorded in the spec file, not worked around in the code.
   (0.92 kB headroom), install-precache `1117.29`/1118 kB (0.71 kB). **Not claimed:** cross-run
   identity uniqueness — local-planner IDs may legitimately repeat across separate runs — and the
   grammar proof is bounded to the closed grammar and its tested compositions, not over English.
+
+## Agent-experience (AX) program — Round 0a: the runway (2026-08-27)  🔵
+
+**Program spec:** `.codex/north-star-agent-experience.md`. Owner-directed: make *giving the agent a
+project* work. The diagnosis is that **the run is the wrong unit for delegation** — a run binds one
+document, lives in component state, dies with the panel, and cross-document work is a separate
+frozen-recipe system the interactive agent never touches. Thirty-three lane specs
+(`.codex/ax1..ax33-*.md`, ~22k lines) were authored in the IMP61F template and then audited; this
+entry records the four Round-0a lanes that landed. Implementation was by Fable subagents, one git
+worktree per lane, verified and merged by the orchestrator.
+
+**Round 0 is not optional and it splits.** The conflict audit found AX0 and AX2 both claiming
+`AgentRunWorkspace.tsx` — the file that may have only one owner per round. Round 0a is AX0 alone on
+the workspace plus AX1/AX3/AX4 (disjoint files); **Round 0b is AX2**, rebased, and AX2 alone decides
+whether Rounds 2–6 run parallel or serial.
+
+### Lanes
+
+- ✅ **AX0 — `AgentRunWorkspace.tsx` decomposition, scanners first.** Spec
+  `.codex/imp61d-workspace-decomposition-scanner-first.md` (written for IMP61, unstarted until now).
+  Stage 1 rewrote the source-text scanners **before** any component code moved, as its own commits:
+  the region-membership and provider-recipient walkers now admit `.ts`, not only `.tsx`, and the
+  rewind-port occurrence counts became a cross-file sum. Stage 2 then extracted `useAgentRunReceipt`,
+  `useAgentOperationPolicy` and the run-source/stage derivations. **Orchestrator verification** (not
+  the lane's claim): planting the marker `<RunCheckpointList` into the extracted
+  `runWorkspace/useAgentRunReceipt.ts` turns the exact-owner assertion red (1 of 8) — the `.ts`
+  admission genuinely guards extracted logic. **Recorded honestly: reverting the walker to `.tsx`-only
+  is an *equivalent mutant today***, because no membership marker currently lives in a `.ts` file; the
+  admission protects future extractions rather than a present one. File restored byte-identically.
+- ✅ **AX1 — execution-policy dispatch seam.** Spec `.codex/ax1-policy-dispatch-seam.md`. No ADR: a
+  behaviour-preserving refactor moves authority in neither direction. `classifyAgentExecutionCall`'s
+  sixteen-arm `if (canonicalName === …)` chain became a frozen, exhaustively-typed
+  `AGENT_EXECUTION_POLICY_DISPATCH_V1` keyed by canonical tool name, so a future lane adding a policy
+  branch adds one Record line instead of a hunk in a 289-line shared function. The previously **dead**
+  `executionPolicyBranch` tag (declared on all eighteen tools, read by nothing) now has a consumer
+  that fails on drift — but it is deliberately **not** the dispatch key, because `validate_recipe` and
+  `apply_recipe` share a tag and not a policy. Proven by a 132-row golden generated from the
+  *unmodified* chain and committed **before** the refactor (`git show --stat` proves the refactor
+  commit does not touch it); `agentExecutionPolicy.test.ts` is byte-identical to its base. The lane's
+  load-bearing deviation: **the spec's own suggested `entry?.classify` guard would have made the
+  prototype-pollution mutation an equivalent mutant**, so it implemented a falsifiable shape instead.
+  **Orchestrator verification:** independently weakening that guard (`!== null` → `!== undefined`)
+  turned 8 of 137 parity tests red; file restored byte-identically, sha256 `7cc5fa73…`.
+  Honest cost: the file **grew** 1,694 → 1,761 lines — the seam is the deliverable, not the line count.
+- ✅ **AX2 — deferred to Round 0b.** Not started; must rebase onto post-AX0 `main` and **re-derive**
+  the `REGION_MEMBERSHIP` line numbers rather than trusting the spec, since AX0's extractions shift them.
+- ✅ **AX3 — bundle runway.** Spec `.codex/ax3-bundle-runway.md`. Reserved four on-demand chunk roots
+  before any lane emits a byte — `agent-brief-lazy/`, `agent-review-lazy/`, `agent-project-lazy/`,
+  `agent-learn-lazy/` — the DT0 precedent applied to the Agent budget, all four summed with
+  `agent-lazy` against the **unchanged** 300 kB fence as one family, so the gate now names which
+  family spent a kilobyte. **No budget constant moved.** The lane's strongest evidence is its
+  counterfactual: routing a probe module the old way put it in `dist/assets/` **and into the precache
+  manifest** at install-precached `1117.96`/1118 kB — **with the gate still green, 0.04 kB to spare**.
+  A module reached install precache silently under a fully green gate; that is the failure mode the
+  reservation closes. The per-lane byte contract landed as `docs/agents/bundle-audit.md` §5.
+  Two measured corrections to the program doc: install-precache headroom is **0.26 kB**, not 0.34; and
+  because `__BUILD_SHA__` is stamped into the bundle, **a lane's before/after must be measured at one
+  HEAD** or sha churn drifts every axis by ~0.1 kB and masquerades as feature cost.
+- ✅ **AX4 — the authority round (docs only, no product code).** Spec `.codex/ax4-authority-round.md`.
+  Seven ADRs drafted in one pass so six later lanes share one consent doctrine — *narrowed, counted,
+  revocable, never deleted* — instead of inventing it in parallel: **0058** the Assignment (durable
+  record above the run, `executionAuthority: 'none'` by type, resume re-prepares and re-consents),
+  **0060** per-document interactive review (fourth *additive* profile; `project-l` byte-identical),
+  **0061** segment-scoped preview consent (a **counted** allowance — ADR 0023's plan grant is
+  uncounted), **0062** pre-authorized repair in the default posture (the ADR that ADR 0026's
+  reachability section demanded), **0065** durable trust graduation (what persists is a **track
+  record, never a grant**), **0066** the centaur turn, **0067** numeric verification evidence.
+  **0063 and 0064 were released unused** — AX14 and AX10 each reached their own authority section and
+  declined their number with arguments this session accepted. **0059 was deliberately not written:**
+  the lane re-verified AX8's count-only recommendation against source and found **ADR 0025 contains no
+  "never a figure" rule at all** — that rule lives only in a test comment
+  (`agentRunBurndown.test.ts:509-511`), a serialization-scope decision. An unspent number is the
+  better outcome. `AGENTS.md` gained the AX-envelope bullet and a guardrail clause that an ADR number
+  comes from its program's schedule, never from scanning `docs/adr/`.
+
+### Orchestrator gate sweep on the merged tree
+
+lint **0 errors / 33 warnings** (ceiling held) · typecheck clean · build clean · Vitest **877 files
+(876 passed, 1 skipped) / 11,330 tests (11,329 passed, 1 skipped)** — up from 872 / 11,159 · bundle
+entry `298.09`/340, boot `521.09`/522, install-precached `1117.67`/1118 (**0.33 kB**), on-demand Agent
+Run `281.38`/300 (**18.62 kB of program runway left, down from 19.60**), non-Agent on-demand
+`214.27`/220 · `docs:check`, `automation:check`, `automation:artifacts:check`, `agent:parity:check`,
+`ui:contract:check` all clean. Four lanes merged with **zero conflicts** — the file-ownership
+discipline held.
+
+**Not claimed.** No AX *feature* shipped in Round 0a — this round bought seams, roots, and doctrine,
+nothing a user can see. AX1's parity is proven over its 132 enumerated scenarios, not over all inputs
+and emphatically not over all goal text. AX3 bought attribution, not headroom: four empty rooms under
+one 300 kB ceiling still leave ~18.6 kB for ~29 remaining lanes. **No ADR is owner-accepted** — all
+seven are provisional in prose, and if the owner declines one, exactly one lane stalls. Parallel-safety
+is improved, not proven: two lanes adding dispatch keys still touch one file, and the merge is now
+line-local rather than hunk-overlapping. No Playwright config beyond `test:e2e:agent-run` was run, and
+the billed live config was never run.
