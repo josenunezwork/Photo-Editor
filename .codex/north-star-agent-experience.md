@@ -127,10 +127,18 @@ projected after Round 2's four lanes. That leaves **~11 kB for the ~22 lanes of 
    (~0.1 kB) or review copy (~0.5 kB) to come in under the line; both cuts were **refused**. The
    acceptable trim is *dead bytes* — AX11's Refine card was deferred because it renders nothing until
    AX9 wires it, which costs the program nothing.
-3. **Default to lib-only or unmounted.** AX6 and AX7 both shipped substantial substrate at **zero**
-   feature bytes by not mounting a surface, and AX7 proved a zero-byte delta with a same-HEAD A/B. A
-   Round 3–6 lane that needs mounted UI must say why its surface cannot wait for the lane that
-   consumes it.
+3. **Default to lib-only or unmounted — but know what that actually buys.**
+   **CORRECTED 2026-08-27 by AX9, and this correction matters more than the rule it fixes.** AX6 and
+   AX7 both reported **zero** feature bytes, and both were telling the truth: nothing imported them, so
+   Rollup shook them out and no gate counted them. **Unmounted is not free — it is deferred.** The
+   moment AX9 wired AX6's handoff, ~3.1 kB of Assignment record/store/bridge entered the bundle for the
+   first time and landed on *AX9's* measurement, not AX6's. Its own code was ~0.7 kB, inside the
+   planning share.
+   Two consequences. **For accounting:** a lane's delta may be mostly a *previous* lane's feature
+   arriving, so read a bundle escalation for attribution before judging the lane. **For planning:**
+   the runway must be forecast against unmounted substrate already on disk, not just against what has
+   been measured. Shipping unmounted is still right — it keeps a half-built surface off the graph and
+   lets the consuming lane decide the root — but it moves the bill, it does not cancel it.
 
 **If the runway runs out, the answer is not a quiet fence raise.** `check-bundle-budget.ts` states the
 on-demand budget is "an aggregate (rather than a feature-size exemption)", and `AGENTS.md` names
