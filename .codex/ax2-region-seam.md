@@ -770,3 +770,46 @@ Your closing summary must contain, concretely:
 9. Anything you deliberately did not do, and why. **A lane that lands §3.1 + §3.3 cleanly and stops
    before §3.4 with the membership split unstarted is a success**; a half-split membership suite is
    not. Say which you did.
+
+---
+
+> **DEVIATION (implementation, 2026-08-27): post-AX0 line drift, re-derived before editing.**
+> `AgentRunWorkspace.tsx` is **7,831 lines** at this lane's branch point (e76b46df), not 8,060; AX0's
+> extractions moved every anchor below the state block. As found by grep before the first edit:
+> `return (` at `:7527`; the `<section>` root at `:7528`; the ten-space class-C ternary pair at
+> `:7532`/`:7533` (spec said `:7761`/`:7762`); the interactive-s conditional at `:7588` (spec `:7817`);
+> the region mounts at `:7607` (Intake), `:7665` (Stream), `:7716` (Decision) (spec `:7836`/`:7894`/
+> `:7945`); and the two `eslint-disable` comments at `:5281` and `:5887` — they drifted a third time,
+> past both IMP61D's `:5049`/`:5745` and this spec's corrected `:5303`/`:6001`. Neither was touched.
+> The ten-prop table and the 56/49/65 counts survived contact exactly; after migration the interfaces
+> hold 46/39/55 fields as predicted.
+
+> **DEVIATION (implementation, 2026-08-27): `expectOwnedMounts` grew a `markers` parameter, and the
+> primary-action owner override moved to the Intake membership file.** §3.4 orders the shared scanner
+> (`src/test/agentRunRegionMembership.ts`) to be marker-free, but the original `expectOwnedMounts`
+> special-cases the literal `'data-agent-run-primary-action'` to swap in `PRIMARY_ACTION_OWNERS`.
+> Keeping that special case in the shared module would have quoted a marker there. The helper is now
+> `expectOwnedMounts(expectedPath, markers)` where a marker is either a string (owner = the declaring
+> region) or `{ needle, owners }`; `AgentRunIntakeRegion.membership.test.ts` declares the
+> primary-action marker with the explicit three-owner list imported from the shared module. Assertion
+> semantics and both message strings (`… belongs in …`, `… has unexpected production owners`) are
+> preserved character-for-character.
+
+> **DEVIATION (implementation, 2026-08-27): §4 gained `src/lib/automation/agent/agentRunRollback.test.ts`,
+> append-only, by orchestrator authorization.** S4's human-gesture-isolation walker takes every
+> `.ts`/`.tsx` under `src/` with **no test exclusion** (`agentRunRollback.test.ts:664-671`), and its
+> matcher includes `RunRollbackControl|RunCheckpointList` — so the new
+> `AgentRunDecisionRegion.membership.test.ts`, which must quote both markers, trips the allowlist as an
+> "unexpected rollback reference". The spec missed this reader. The orchestrator verified the trap and
+> authorized a single append-only entry with an IMP61D-AC-5-style justification (the exact precedent is
+> the regions suite's own entry in that allowlist). Nothing else in the file changed; both directions
+> are mutation-proven (entry removed → red naming the file; a stranger file quoting a marker → red).
+
+> **DEVIATION (implementation, 2026-08-27): the §3.5 anti-redrill call-site check is scoped to the
+> region-mount slice, not the whole parent.** `stage={stage}`, `statusCode={statusCode}`,
+> `activeRunSource={activeRunSource}` and `focus={focus}` legitimately remain at non-region call sites
+> (`AgentRunPreRunChrome`, `AgentRunWorkspaceOverlays`, `AgentRunReceiptRegion`,
+> `AgentRunHistoryRegion`, `AgentRunAuxiliaryRegions`) — those surfaces are outside the seam by §3.2.
+> The guard therefore slices the workspace source from `<AgentRunIntakeRegion` to
+> `<AgentRunReceiptRegion` (both anchors asserted present) and forbids `field={field}` inside that
+> slice only, alongside the interface half over the three region files.

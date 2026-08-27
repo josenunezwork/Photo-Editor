@@ -714,6 +714,13 @@ describe('human-gesture isolation', () => {
       // presses nothing, and cannot reach the workspace's single rewind port.
       'src/lib/automation/agent/agentRunHistoryStore.ts',
       'src/lib/automation/agent/agentRunHistoryStore.test.ts',
+      // AX2 — the Decision region's co-located membership declaration. Like
+      // the regions suite above, it reads the region modules as *text* to
+      // assert which file owns each mount; it never imports the component,
+      // never mounts it, and holds no port. Naming the two rollback controls
+      // is the whole point: it is what pins them to the DECISION region
+      // rather than somewhere a person could hit one without meaning to.
+      'src/ui/automation/runWorkspace/AgentRunDecisionRegion.membership.test.ts',
     ]);
     const referencing = sourceFiles(SRC_ROOT)
       .filter((path) =>
