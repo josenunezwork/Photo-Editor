@@ -210,7 +210,6 @@ import {
 } from '@/app/proposalPreviewCoordinator';
 import {
   createAgentRunTelemetry,
-  type AgentRunTelemetryLiveViewV1,
   type AgentRunTelemetryRecorder,
 } from '@/lib/automation/agent/agentRunTelemetry';
 import {
@@ -308,14 +307,9 @@ import {
   type TimelineEntry,
   type TimelineOutcome,
 } from './runWorkspace/types';
-// The model id lives only in the provider registry; spelling it here would
-// break the single-source invariant (scripts/gemini-model-literal.test.ts).
-// The import folds away with the __LOCAL_AI_COMPANION__ branch in a build.
-import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
-  AGENT_LOCAL_PLANNER_VERSION,
   isAgentBrowserProviderSourceV1,
   planLocalTurn,
   resolveAgentRunSourceV1,
@@ -378,6 +372,10 @@ import {
 } from '@/lib/automation/agent/agentRunProcedureRecorder';
 import { useAgentOperationPolicy } from './runWorkspace/useAgentOperationPolicy';
 import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
+import {
+  agentRunReceiptModelFor,
+  useAgentRunReceipt,
+} from './runWorkspace/useAgentRunReceipt';
 import { AgentRunPreRunChrome } from './runWorkspace/AgentRunPreRunChrome';
 import { AgentRunWorkspaceOverlays } from './runWorkspace/AgentRunWorkspaceOverlays';
 import { AgentRunIntakeRegion } from './runWorkspace/AgentRunIntakeRegion';
@@ -396,16 +394,6 @@ import { AgentRunAuxiliaryRegions } from './runWorkspace/AgentRunAuxiliaryRegion
 const loadAgentCompanion = __LOCAL_AI_COMPANION__
   ? () => import('@/lib/automation/provider/agentCompanion')
   : null;
-/**
- * The model id a receipt names, per run source. A provider run — dev companion
- * OR the ADR 0029 hosted transport — always stamps the fixed provider model,
- * because both transports refuse any envelope naming another model; a keyless
- * run names the stable local planner id. Before the hosted wiring this could
- * fold on the compile-time flag alone (a production build had no provider
- * path); a hosted production run made that fold dishonest.
- */
-const agentRunReceiptModelFor = (source: AgentRunSourceV1): string =>
-  source === 'local-planner' ? AGENT_LOCAL_PLANNER_VERSION : GEMINI_AGENT_RUN_MODEL;
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -5785,69 +5773,35 @@ export function AgentRunWorkspace({
       previewGeneration: renderedPreview?.generation ?? null,
     },
   );
-  // The journal and read-result refs are reassigned immutably, and every
-  // reassignment is accompanied by a state update, so the identities read
-  // here are valid memo inputs: the receipt is rebuilt only when its inputs
-  // change instead of on every render (streaming re-renders ~64×/turn).
-  const rawJournalPrefix = cumulativeRawJournalRef.current;
-  const rawJournalSegment = journalRef.current;
-  const readResults = readResultsRef.current;
-  const fullRawJournal = useMemo(
-    () => combinedRawJournal(rawJournalPrefix, rawJournalSegment),
-    [rawJournalPrefix, rawJournalSegment],
-  );
-  const runReceipt = useMemo(
-    () =>
-      buildAgentRunReceiptV1({
-        // IMP15 lane E — the receipt names the planner that actually ran:
-        // the stable local id for local runs, never a Gemini model id.
-        model: agentRunReceiptModelFor(runSourceLive),
-        profile: AGENT_RUN_PROFILE,
-        budget: activeRunBudgetRef.current,
-        counts: { turns, mutations, visualObservations: visuals },
-        terminal: { stage: receiptStage, status: statusCode },
-        journal: fullRawJournal,
-        readResults,
-        // ADR 0024 amendment: a partitioned run's receipt carries the clauses
-        // its plan did NOT serve, so "partially done" never reads as "done".
-        ...(runUnservedClauses && runUnservedClauses.length > 0
-          ? { unservedClauses: runUnservedClauses }
-          : {}),
-      }),
-    [
-      fullRawJournal,
-      mutations,
-      readResults,
-      receiptStage,
-      runSourceLive,
-      runUnservedClauses,
-      statusCode,
-      turns,
-      visuals,
-    ],
-  );
-  const hasRunReceipt = Boolean(
-    runReceipt &&
-    (runReceipt.journal.length > 0 || runReceipt.inspections.length > 0),
-  );
-  // Live telemetry view for the budget meter and the journal latency line.
-  // observeJournal has replacement semantics, so refreshing it inside this
-  // memo is idempotent; the recorder lives in a ref and never re-renders by
-  // itself, and the projection recomputes only when its inputs change. (The
-  // recorder is created at run start; `stage` covers that transition.)
-  const telemetryLive: AgentRunTelemetryLiveViewV1 | null = useMemo(() => {
-    const telemetryRecorder = telemetryRef.current;
-    if (!telemetryRecorder) return null;
-    telemetryRecorder.observeJournal(fullRawJournal);
-    return telemetryRecorder.liveView();
-  }, [fullRawJournal, stage, statusCode, turns]);
+  /** The receipt/telemetry projections over the run journal (IMP61D E2). */
+  const {
+    budgetMeterVisible,
+    fullRawJournal,
+    hasRunReceipt,
+    runReceipt,
+    telemetryLive,
+  } = useAgentRunReceipt({
+    activeRunBudgetRef,
+    cumulativeRawJournalRef,
+    journalRef,
+    mutations,
+    readResultsRef,
+    receiptStage,
+    runIdRef,
+    runSourceLive,
+    runUnservedClauses,
+    stage,
+    statusCode,
+    telemetryRef,
+    terminalStage,
+    turns,
+    visuals,
+  });
   /** Fresh elapsed read for the meter's self-ticking child. */
   const readTelemetryElapsedMs = useCallback(
     () => telemetryRef.current?.liveView().elapsedMs ?? 0,
     [],
   );
-  const budgetMeterVisible =
-    telemetryLive !== null && runIdRef.current !== null && !terminalStage;
   const hasGoal = goal.trim().length > 0;
   const planPreviewConsentLive =
     previewConsentScope === 'plan' && planPreviewConsentIsLive();

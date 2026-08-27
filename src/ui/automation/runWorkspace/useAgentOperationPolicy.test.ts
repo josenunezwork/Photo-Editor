@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRef } from 'react';
 
 import { AGENT_OPERATION_CLASS_IDS_V1 } from '@/lib/automation/agent/agentOperationAllowlist';
 import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
@@ -10,11 +9,9 @@ import { AGENT_OPERATION_POLICY_STORAGE_KEY } from '@/lib/automation/agent/agent
 
 import { useAgentOperationPolicy } from './useAgentOperationPolicy';
 
-const allowlistRef = () => {
-  const ref = createRef<AgentOperationAllowlistStateV1 | null>();
-  ref.current = null;
-  return ref as { current: AgentOperationAllowlistStateV1 | null };
-};
+const allowlistRef = (): { current: AgentOperationAllowlistStateV1 | null } => ({
+  current: null,
+});
 
 const tightenedPolicy = () => {
   const base = createDefaultAgentOperationPolicyV1();
