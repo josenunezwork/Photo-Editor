@@ -637,6 +637,19 @@ trusted here** — perform every mutation below, record the exact failing text, 
   > retention, so the resumed composer stays empty and the redacted status renders instead of the
   > with-goal status.
 
+  > **DEVIATION (implementation, 2026-08-27): where a run can really be parked.** The e2e proved
+  > the shared predicate does real work: at the applied-result pause and at the proposal-review
+  > pause the live turn still owns the run (Stop is live), the checkpoint writer would refuse, and
+  > the confirm honestly shows only its two doors plus the Stop-first clause. The boundary where
+  > Park is offered end-to-end is the consent checkpoint after an applied edit — the exact state
+  > the safe-boundary auto-save already provably covers (the "creates a fresh consent checkpoint"
+  > spec) — so the extended e2e drives the run there before parking, rather than parking the
+  > `:1710`-spec's own applied-result pause. Separately, extending this spec surfaced and fixed a
+  > latent shipped defect in the shell's modal focus walk: modern Chrome renders a closed
+  > `<details>`' content with `content-visibility: hidden`, whose skipped children still report
+  > client rects, so the walk's `last` disagreed with native Tab order and focus could escape the
+  > sheet; `checkVisibility()` now backs the rects filter.
+
 **What this proof does NOT establish — state these as non-claims in the report:**
 
 - It does not prove any browser shows the unload prompt. jsdom cannot; Playwright suppresses it. The
