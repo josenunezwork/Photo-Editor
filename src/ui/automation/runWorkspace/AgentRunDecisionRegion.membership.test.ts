@@ -20,6 +20,10 @@ describe('agent decision region membership', () => {
       '<RunRollbackControl',
       '<RunCheckpointList',
       '<SaveRunAsProcedure',
+      // AX11 — the advisory confidence chip and the post-run Refine card
+      // both mount in Decision and nowhere else.
+      '<ProposalConfidenceChip',
+      '<RunRefineCard',
     ]);
   });
 });

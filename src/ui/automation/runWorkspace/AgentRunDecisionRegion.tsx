@@ -35,10 +35,14 @@ import {
   AgentPlanningExampleOptIn,
   LocalRegionReviewCaptureControls,
   LocalRegionReviewIntroduction,
+  ProposalConfidenceChip,
   ProposalExpectationNotice,
   ProposalReviewDetailsBody,
   RevertedAttemptShortfall,
+  RunRefineCard,
 } from './AgentRunDecisionPresentation';
+import { deriveProposalConfidenceV1 } from './proposalConfidence';
+import type { RunRefineSeedV1 } from './runRefineSeed';
 import { AgentRunRegion } from './AgentRunRegion';
 import { OutcomeVerdictBadge } from './OutcomeVerdictBadge';
 import { PlanReviewCard } from './PlanReviewCard';
@@ -101,6 +105,15 @@ export interface AgentRunDecisionRegionProps {
   readonly libraryProjects: LibraryProject[];
   readonly localReviewReason: string | null;
   readonly mutations: number;
+  /**
+   * AX11 post-run Refine, OPTIONAL by contention rule, not typing preference:
+   * a required prop would force an edit at the workspace call site, which is
+   * the workspace lane's file this round. Absent, the Refine card does not
+   * render. The seed is a draft payload only — the consumer must route its
+   * verbatim goal through the workspace's ordinary goal-edit path, where a
+   * fresh exact preview and consent still follow.
+   */
+  readonly onRefine?: (seed: RunRefineSeedV1) => void;
   readonly onRewind: (
     plan: AvailableRunRollbackPlan,
     targetCheckpointIndex: number,
@@ -126,6 +139,13 @@ export interface AgentRunDecisionRegionProps {
     height: number;
   }> | null;
   readonly proposalPreviewNotice: string | null;
+  /**
+   * The operator's prior goal, verbatim, for the Refine seed. OPTIONAL for
+   * the same contention rule as `onRefine` (the run core deliberately does
+   * not carry goal text, and widening it is a workspace-lane change). Absent,
+   * the Refine card does not render.
+   */
+  readonly refineGoalText?: string;
   readonly rememberKeptResult: boolean;
   readonly renderedResultConversation: AgentConversationInputV1 | null;
   readonly renderedSelectRectAdvisory: AgentSelectRectAdvisoryBindingV2 | null;
@@ -180,6 +200,7 @@ export function AgentRunDecisionRegion({
   libraryProjects,
   localReviewReason,
   mutations,
+  onRefine,
   onRewind,
   onRollback,
   openAutomateProjectForMintedRecipe,
@@ -192,6 +213,7 @@ export function AgentRunDecisionRegion({
   proposalPreviewBusy,
   proposalPreviewImage,
   proposalPreviewNotice,
+  refineGoalText,
   rememberKeptResult,
   renderedResultConversation,
   renderedSelectRectAdvisory,
@@ -308,6 +330,26 @@ export function AgentRunDecisionRegion({
                   />
                 </AgentRunDeferredSurface>
               ) : null}
+              <ProposalConfidenceChip
+                confidence={deriveProposalConfidenceV1({
+                  planRelation: pendingProposalReview.planRelation,
+                  expectationOk:
+                    pendingProposalReview.expectation?.ok === true,
+                  shortfallEntries: repairShortfall.length,
+                  deferredVerdicts: deferredResults
+                    .map((card) => card.verdict?.verdict)
+                    .filter(
+                      (verdict): verdict is 'pass' | 'fail' | 'unverifiable' =>
+                        verdict !== undefined,
+                    ),
+                  keptThisKindBefore: proposalOutcomeMemory !== null,
+                  // Both are outside this region (intake-side preflight; a
+                  // workspace ref with no prop) and stay null until the
+                  // workspace lane supplies them. Never inferred locally.
+                  preflightScore: null,
+                  repeatedPolicyRejections: null,
+                })}
+              />
               <StepExplanationCard
                 allowlist={allowlistStateRef.current}
                 documentId={pendingProposalReview.document.id}
@@ -486,6 +528,17 @@ export function AgentRunDecisionRegion({
             visible
           />
         </AgentRunDeferredSurface>
+      ) : null}
+      {terminalStage && hasRunReceipt && deferredResults.length === 0 ? (
+        // The card gates itself further on `onRefine`, the verbatim goal, and
+        // a non-empty, non-overflowed ledger; at AX11 landing both optional
+        // props are unsupplied, so this renders nothing until the workspace
+        // lane wires them.
+        <RunRefineCard
+          goal={refineGoalText}
+          ledger={acceptedMutationLedger}
+          onRefine={onRefine}
+        />
       ) : null}
     </AgentRunRegion>
   );

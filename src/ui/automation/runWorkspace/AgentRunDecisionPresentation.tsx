@@ -3,6 +3,7 @@ import {
   type AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
+import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/agentRunProcedureRecorder';
 import type { LibraryProject } from '@/lib/library/types';
 
 import {
@@ -10,6 +11,12 @@ import {
   humanizeAgentOutcomeMetric,
 } from '../agentProposalHumanization';
 import { expectationSummaryLine } from './OutcomeVerdictBadge';
+import {
+  PROPOSAL_CONFIDENCE_BAND_COPY_V1,
+  PROPOSAL_CONFIDENCE_REASON_COPY_V1,
+  type ProposalConfidenceV1,
+} from './proposalConfidence';
+import { buildRunRefineSeedV1, type RunRefineSeedV1 } from './runRefineSeed';
 import type { ProposalReviewDetails } from './types';
 
 export interface ProposalReviewDetailsBodyProps {
@@ -317,5 +324,115 @@ export function LocalRegionReviewCaptureControls({
         workflow.
       </p>
     </>
+  );
+}
+
+export interface ProposalConfidenceChipProps {
+  readonly confidence: ProposalConfidenceV1;
+}
+
+/**
+ * AX11 — the confidence chip: the derived band plus its fixed reason copy,
+ * rendered as one quiet advisory line above the step explanation.
+ *
+ * Advisory structurally and visually. The record carries `advisoryOnly: true`,
+ * the copy is a guess by construction (see `proposalConfidence.ts`), and the
+ * chip renders in the expectation notice's quiet secondary treatment on the
+ * owner-decided salience rule for advisory verdicts: promoting an advisory
+ * badge through visual hierarchy would grant it de facto authority. A `thin`
+ * band therefore changes nothing about the Approve/Revise buttons — no
+ * emphasis, no order, no default. No figure ever appears here; the reason
+ * copy is pinned digit-free by test.
+ */
+export function ProposalConfidenceChip({
+  confidence,
+}: ProposalConfidenceChipProps) {
+  return (
+    <p
+      className="mt-2 rounded border border-border bg-input p-2 text-[11px] leading-4 text-secondary"
+      data-band={confidence.band}
+      data-testid="agent-run-proposal-confidence"
+    >
+      <span className="font-medium text-primary">
+        {PROPOSAL_CONFIDENCE_BAND_COPY_V1[confidence.band]}
+      </span>{' '}
+      —{' '}
+      {confidence.reasons
+        .map((reason) => PROPOSAL_CONFIDENCE_REASON_COPY_V1[reason])
+        .join('; ')}
+      . A guess from local evidence only; it approves nothing and blocks
+      nothing.
+    </p>
+  );
+}
+
+export interface RunRefineCardProps {
+  /** The operator's prior goal, verbatim. Absent → the card does not render. */
+  readonly goal?: string | null;
+  readonly ledger: AgentAcceptedMutationLedgerV1;
+  /** Absent → the card does not render (the wiring is the workspace lane's). */
+  readonly onRefine?: (seed: RunRefineSeedV1) => void;
+}
+
+/**
+ * AX11 — the post-run Refine card: one button that emits a `RunRefineSeedV1`
+ * draft payload through `onRefine`, beside a structured list of the kept
+ * edits' exact bounded values.
+ *
+ * The card gates itself on everything the seed's honesty needs: an `onRefine`
+ * consumer, the verbatim prior goal, and a non-empty, non-overflowed
+ * accepted-mutation ledger (`buildRunRefineSeedV1` returns `null` otherwise —
+ * the ledger is destroyed by the first deferred undo, and an overflowed
+ * ledger must not pose as the run's kept values). Pressing Refine starts
+ * nothing: it seeds a new goal DRAFT, and a fresh exact preview and consent
+ * still follow, exactly as the continuation seed already promises.
+ */
+export function RunRefineCard({ goal, ledger, onRefine }: RunRefineCardProps) {
+  if (!onRefine || goal == null) return null;
+  const seed = buildRunRefineSeedV1(goal, ledger);
+  if (!seed) return null;
+  return (
+    <section
+      aria-label="Refine this run"
+      className="mt-3 rounded border border-border bg-panel p-3"
+      data-testid="agent-run-refine"
+    >
+      <h3 className="text-[13px] font-medium text-primary">Refine This Run</h3>
+      <p className="mt-1 text-[12px] leading-5 text-secondary">
+        Draft a follow-up that carries your previous goal word for word, with
+        the kept edits&rsquo; exact values listed beside it — say what should
+        change instead of retyping what already worked. This only seeds a new
+        goal draft: a follow-up is a new run with a fresh budget, and you will
+        review a new exact preview and consent again before anything changes.
+      </p>
+      {seed.kept.length > 0 ? (
+        <ul
+          aria-label="Kept edits and their exact values"
+          className="mt-2 space-y-1"
+        >
+          {seed.kept.map((kept, index) => (
+            <li
+              className="rounded border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-secondary"
+              key={`${kept.tool}-${index}`}
+            >
+              <span className="font-medium text-primary">{kept.label}</span>
+              {kept.values.length > 0
+                ? ' · ' +
+                  kept.values
+                    .map((value) => `${value.label} ${value.value}`)
+                    .join(' · ')
+                : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <button
+        className="focus-ring mt-3 min-h-11 w-full rounded border border-border bg-panel px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+        onClick={() => onRefine(seed)}
+        type="button"
+      >
+        Refine This Run…
+      </button>
+    </section>
   );
 }
