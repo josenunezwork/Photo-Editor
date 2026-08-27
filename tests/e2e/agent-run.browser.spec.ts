@@ -1854,6 +1854,78 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
   await expect(sheet).toHaveCount(0);
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
+
+  // AX9 — the third door, end to end. Park a fresh paused run from the same
+  // confirm, find it waiting in Jobs, continue it, and get exactly the goal
+  // sentence back as a draft: stage idle, no preview, no consent.
+  const parkedGoal =
+    'Apply a brightness contrast adjustment to the whole photo, gently.';
+  await page
+    .getByRole('button', { exact: true, name: 'Open Agent Run' })
+    .click();
+  await expect(sheet).toBeVisible();
+  await prepareAndRunAgentGoal(page, workspace, parkedGoal);
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+
+  await closeButton.click();
+  await expect(confirm).toBeVisible();
+  // The two pinned cost clauses survive on the three-door body verbatim.
+  await expect(confirm).toContainText(
+    'discards this run, its receipts, and its journal',
+  );
+  await expect(confirm).toContainText('stay undoable in History');
+  await confirm.getByRole('button', { name: 'Park Run & Close' }).click();
+  await expect(sheet).toHaveCount(0);
+
+  // The parked run waits in Jobs under waiting-on-you words, newest first.
+  await page.setViewportSize({ height: 900, width: 1280 });
+  await page.getByRole('button', { name: /Open automation jobs/u }).click();
+  const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
+  await expect(jobs).toBeVisible();
+  await expect(
+    jobs.getByText(/Waiting on you\. This run stopped at a safe point/).first(),
+  ).toBeVisible();
+  const continueParked = jobs
+    .getByRole('button', { name: 'Open Recovery in Agent Run' })
+    .first();
+  await expect(continueParked).toBeVisible();
+  await continueParked.click();
+  await expect(jobs).toHaveCount(0);
+
+  // Mounting the workspace drains the recovery locator: the parked goal
+  // comes back as a draft and nothing else does.
+  await page
+    .getByRole('button', { exact: true, name: 'Open Agent Run' })
+    .click();
+  const reopened = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await expect(reopened).toBeVisible();
+  await expect(
+    reopened.getByRole('textbox', { name: 'Agent Run goal' }),
+  ).toHaveValue(parkedGoal);
+  await expect(reopened).toContainText(
+    'Only your own goal text, saved on this device',
+  );
+  // Idle posture, stated twice: no nonterminal stage attribute anywhere (the
+  // idle status panel may legitimately be hidden once the companion probe
+  // settles), and the primary action is back to square one.
+  await expect(
+    reopened.locator('[data-agent-run-stage]:not([data-agent-run-stage="idle"])'),
+  ).toHaveCount(0);
+  await expect(primaryAgentAction(reopened)).toHaveAccessibleName(
+    'Prepare Exact Preview',
+  );
+  await expect(
+    reopened.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
+  ).toHaveCount(0);
+  await expect(
+    reopened.getByTestId('agent-run-interactive-s-consent'),
+  ).toHaveCount(0);
+  browserErrors.assertClean();
 });
 
 test('rejects a same-ID same-revision document replacement after exact preview review', async ({

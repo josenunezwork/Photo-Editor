@@ -1507,6 +1507,31 @@ The disclosure is deliberately figure-free, and the absence of a money figure is
 
 A transport failure on a BYO-key run is framed the same honest way — as a setup question, not an agent failure. `provider-unavailable`, `provider-request-failed`, and `timeout` render source-scoped copy that names the provider that actually refused the request and points at the stored key as **the most common cause**, with a Forget-and-repaste path. The copy never claims the key *is* wrong, because it cannot know: a 401, 403, 404, 5xx, and an offline fetch all collapse onto the same closed failure code (ADR 0046 §3 keeps that taxonomy frozen — the reframing is presentation keyed on the locally known run source, exactly like the local planner's own status copy). Companion and local-planner runs keep their shipped sentences byte-for-byte.
 
+### Park And Resume (Close Guards And Goal Redraft)
+
+Leaving a live run is guarded at both doors. Closing the Agent workspace panel raises the existing
+cost-stating confirm, which now offers **Park Run & Close** beside Keep Working and Close & Discard
+Run whenever a safe-boundary checkpoint can actually be written — availability comes from the same
+predicate the checkpoint writer refuses on, so the door is never offered where the save would be
+declined, and a failed park leaves the workspace open rather than closing over the failure. Closing
+or reloading the **tab** over a nonterminal run registers a run-scoped `beforeunload` prompt,
+separate from the document's dirty-state prompt; it is deliberately prompt-only (no custom text,
+which browsers ignore, and no write, which the unload window cannot await — the safe-boundary
+auto-save has already covered every boundary).
+
+Parking is a save, not a grant ([ADR 0058](adr/0058-agent-assignment-record.md)): it writes the same
+`interactive-agent-run-v1` checkpoint the auto-save writes, with `executionAuthority: 'none'`
+unchanged, plus one local Assignment record retaining the operator's own goal text (local-only,
+never uploaded, deletable, covered by Erase Local Data). In Jobs, parked and auto-saved checkpoints
+are deliberately indistinguishable — the Jobs graph may not read the agent graph (ADR 0024) — and
+the row's copy is written to be true of both: a run of yours stopped at a safe point and is waiting
+on you. An explicit resume still clears the run and restores zero authority; the one addition is
+that when a stored Assignment brief's digest exactly matches the checkpoint's own plan digest, that
+goal text is drafted back into the composer through the ordinary one-shot goal-draft mailbox. A
+draft is not a run: the stage stays idle, nothing is prepared or consented, a mismatched or
+superseded sentence is never restored, and continuing still requires a fresh exact preview and fresh
+consent before any edit.
+
 ## Browser Boundaries
 
 Automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
