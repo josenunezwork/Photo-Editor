@@ -8,7 +8,6 @@ import {
 import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
 import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
 import type { AgentOutcomeEvaluationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 import {
   MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET,
   type AgentRepairFailureContextEntryV1,
@@ -25,12 +24,12 @@ import type { LibraryProject } from '@/lib/library/types';
 
 import type {
   AgentRepairOfferV1,
-  AgentRunFocusTarget,
   PendingPlanReview,
   ProposalOptionComparison,
 } from '../AgentRunWorkspace';
 import type { AgentSelectRectAdvisoryBindingV2 } from '../agentSelectRectAdvisoryBinding';
 import { AgentRepairOfferCard } from './AgentRepairOfferCard';
+import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import {
   AgentPlanningExampleOptIn,
@@ -50,11 +49,8 @@ import type { RunCheckpointOfferV1 } from './RunCheckpointList';
 import type { RunRollbackWorkspaceContext } from './runRollback';
 import { StepExplanationCard } from './StepExplanationCard';
 import { statusMessage } from './copy';
-import type { FocusHandoffs } from './focusHandoff';
 import type {
-  AgentRunStage,
   DeferredMilestoneResult,
-  PendingProposalReview,
   ProposalDecision,
   ResultDiffPresentation,
 } from './types';
@@ -85,21 +81,18 @@ const ApplyRunToProject = lazy(async () => ({
   default: (await import('./ApplyRunToProject')).ApplyRunToProject,
 }));
 
-interface AgentRunDecisionRegionProps {
+export interface AgentRunDecisionRegionProps {
   readonly acceptRepairOffer: () => void;
   readonly acceptedMutationLedger: AgentAcceptedMutationLedgerV1;
-  readonly activeRunSource: AgentRunSourceV1;
   readonly addCurrentToProjectAndOpen: (
     projectId: string | null,
   ) => Promise<void>;
   readonly allowlistStateRef: MutableRefObject<AgentOperationAllowlistStateV1 | null>;
   readonly compareProposalOptions: () => Promise<void>;
-  readonly controllerRef: MutableRefObject<AbortController | null>;
   readonly declineRepairOffer: () => void;
   readonly deferredResults: readonly DeferredMilestoneResult[];
   readonly discardProposalOptions: () => void;
   readonly feedbackNotice: string | null;
-  readonly focus: FocusHandoffs<AgentRunFocusTarget>;
   readonly handoffBusy: boolean;
   readonly handoffProjectId: string;
   readonly hasRunReceipt: boolean;
@@ -119,9 +112,7 @@ interface AgentRunDecisionRegionProps {
     projectId: string | null,
   ) => Promise<void>;
   readonly openProcedureSetup: () => void;
-  readonly pendingPlanReview: PendingPlanReview | null;
   readonly pendingPlanSharePreviewsRef: MutableRefObject<boolean>;
-  readonly pendingProposalReview: PendingProposalReview | null;
   readonly planUnservedClausesRef: MutableRefObject<
     readonly { text: string; reason: string }[] | null
   >;
@@ -138,7 +129,6 @@ interface AgentRunDecisionRegionProps {
   readonly rememberKeptResult: boolean;
   readonly renderedResultConversation: AgentConversationInputV1 | null;
   readonly renderedSelectRectAdvisory: AgentSelectRectAdvisoryBindingV2 | null;
-  readonly rendererRecoveryRequired: boolean;
   readonly repairOffer: AgentRepairOfferV1 | null;
   readonly repairShortfall: readonly AgentRepairFailureContextEntryV1[];
   readonly resolvePendingPlanReview: (
@@ -153,7 +143,6 @@ interface AgentRunDecisionRegionProps {
   readonly rewindRehydrationRefusal: AgentRunRollbackRefusalCodeV1 | null;
   readonly rollbackContext: RunRollbackWorkspaceContext | null;
   readonly rollbackPlan: AgentRunRollbackPlanV1;
-  readonly runIdRef: MutableRefObject<string | null>;
   readonly selectStrengthVariant: (
     variant: ProposalStrengthVariantEntryV1,
   ) => void;
@@ -164,9 +153,6 @@ interface AgentRunDecisionRegionProps {
   >;
   readonly setRememberKeptResult: (remember: boolean) => void;
   readonly showLocalRegionReview: boolean;
-  readonly spatialGoal: boolean;
-  readonly stage: AgentRunStage;
-  readonly statusCode: string;
   readonly stopOrClear: () => void;
   readonly stopRequestedRef: MutableRefObject<boolean>;
   readonly submitOperatorFeedback: (text: string) => void;
@@ -179,16 +165,13 @@ interface AgentRunDecisionRegionProps {
 export function AgentRunDecisionRegion({
   acceptRepairOffer,
   acceptedMutationLedger,
-  activeRunSource,
   addCurrentToProjectAndOpen,
   allowlistStateRef,
   compareProposalOptions,
-  controllerRef,
   declineRepairOffer,
   deferredResults,
   discardProposalOptions,
   feedbackNotice,
-  focus,
   handoffBusy,
   handoffProjectId,
   hasRunReceipt,
@@ -201,9 +184,7 @@ export function AgentRunDecisionRegion({
   onRollback,
   openAutomateProjectForMintedRecipe,
   openProcedureSetup,
-  pendingPlanReview,
   pendingPlanSharePreviewsRef,
-  pendingProposalReview,
   planUnservedClausesRef,
   previewPendingProposal,
   proposalOptionComparison,
@@ -214,7 +195,6 @@ export function AgentRunDecisionRegion({
   rememberKeptResult,
   renderedResultConversation,
   renderedSelectRectAdvisory,
-  rendererRecoveryRequired,
   repairOffer,
   repairShortfall,
   resolvePendingPlanReview,
@@ -225,16 +205,12 @@ export function AgentRunDecisionRegion({
   rewindRehydrationRefusal,
   rollbackContext,
   rollbackPlan,
-  runIdRef,
   selectStrengthVariant,
   selectedProjectUsesCloudBackup,
   setHandoffProjectId,
   setPendingPlanReview,
   setRememberKeptResult,
   showLocalRegionReview,
-  spatialGoal,
-  stage,
-  statusCode,
   stopOrClear,
   stopRequestedRef,
   submitOperatorFeedback,
@@ -243,6 +219,18 @@ export function AgentRunDecisionRegion({
   undoDeferredResult,
   undoReviewedResult,
 }: AgentRunDecisionRegionProps) {
+  const {
+    activeRunSource,
+    controllerRef,
+    focus,
+    pendingPlanReview,
+    pendingProposalReview,
+    rendererRecoveryRequired,
+    runIdRef,
+    spatialGoal,
+    stage,
+    statusCode,
+  } = useAgentRunCore();
   return (
     <AgentRunRegion
       region="decision"

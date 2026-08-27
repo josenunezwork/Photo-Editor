@@ -5,7 +5,6 @@ import { Pause, Play, Square } from 'lucide-react';
 import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 import type { AgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import type {
   AgentRunBudgetV1,
@@ -13,11 +12,8 @@ import type {
 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
 
-import type {
-  AgentRunFocusTarget,
-  PendingPlanReview,
-} from '../AgentRunWorkspace';
 import { agentPreviewConsentPartsSentenceV1 } from './agentPreviewConsent';
+import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentRunBudgetHud } from './AgentRunBudgetHud';
 import { AgentRunRegion } from './AgentRunRegion';
 import {
@@ -29,22 +25,18 @@ import {
   agentRunProviderRecipientLabelV1,
   statusMessage,
 } from './copy';
-import type { FocusHandoffs } from './focusHandoff';
 import { RunContinuationCard } from './RunContinuationCard';
 import type {
   CompanionState,
-  PendingProposalReview,
   PreparedPreview,
   PreviewTransferState,
   TimelineEntry,
-  AgentRunStage,
 } from './types';
 import type { AgentVerifyPreviewPartInputV1 } from './verifyPreviewParts';
 import { isAgentBrowserProviderSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
-interface AgentRunStreamRegionProps {
+export interface AgentRunStreamRegionProps {
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
-  readonly activeRunSource: AgentRunSourceV1;
   readonly availableContinuationSeed: AgentRunContinuationSeedV1 | null;
   readonly beforePreviewPartRef: MutableRefObject<AgentVerifyPreviewPartInputV1 | null>;
   readonly budgetMeterVisible: boolean;
@@ -56,16 +48,12 @@ interface AgentRunStreamRegionProps {
   readonly consentGenerationRef: MutableRefObject<number | null>;
   readonly consentProfileRef: MutableRefObject<AgentAuthorityProfileId | null>;
   readonly consented: boolean;
-  readonly controllerRef: MutableRefObject<AbortController | null>;
   readonly diffHeatmapPartRef: MutableRefObject<AgentVerifyPreviewPartInputV1 | null>;
-  readonly focus: FocusHandoffs<AgentRunFocusTarget>;
   readonly latestTimeline: TimelineEntry | null;
   readonly localAiCompanionEnabled: boolean;
   readonly mutations: number;
   readonly pause: () => void;
   readonly pausePending: boolean;
-  readonly pendingPlanReview: PendingPlanReview | null;
-  readonly pendingProposalReview: PendingProposalReview | null;
   readonly pendingReviewCropRectRef: MutableRefObject<AgentDocumentPixelRectV2 | null>;
   readonly planConsentGenerationRef: MutableRefObject<number | null>;
   readonly prepareFromButton: () => void;
@@ -81,15 +69,10 @@ interface AgentRunStreamRegionProps {
   readonly readTelemetryElapsedMs: () => number;
   readonly renderedPreview: PreparedPreview | null;
   readonly renderedResultConversation: AgentConversationInputV1 | null;
-  readonly rendererRecoveryRequired: boolean;
   readonly revokePlanPreviewConsent: () => void;
   readonly run: () => Promise<void>;
-  readonly runIdRef: MutableRefObject<string | null>;
   readonly setConsented: (consented: boolean) => void;
-  readonly spatialGoal: boolean;
-  readonly stage: AgentRunStage;
   readonly startContinuation: () => void;
-  readonly statusCode: string;
   readonly stopOrClear: () => void;
   readonly stopRequestedRef: MutableRefObject<boolean>;
   readonly streamStage: AgentTurnStreamStageV1 | null;
@@ -101,7 +84,6 @@ interface AgentRunStreamRegionProps {
 
 export function AgentRunStreamRegion({
   activeRunBudget,
-  activeRunSource,
   availableContinuationSeed,
   beforePreviewPartRef,
   budgetMeterVisible,
@@ -113,16 +95,12 @@ export function AgentRunStreamRegion({
   consentGenerationRef,
   consentProfileRef,
   consented,
-  controllerRef,
   diffHeatmapPartRef,
-  focus,
   latestTimeline,
   localAiCompanionEnabled,
   mutations,
   pause,
   pausePending,
-  pendingPlanReview,
-  pendingProposalReview,
   pendingReviewCropRectRef,
   planConsentGenerationRef,
   prepareFromButton,
@@ -135,21 +113,28 @@ export function AgentRunStreamRegion({
   readTelemetryElapsedMs,
   renderedPreview,
   renderedResultConversation,
-  rendererRecoveryRequired,
   revokePlanPreviewConsent,
   run,
-  runIdRef,
   setConsented,
-  spatialGoal,
-  stage,
   startContinuation,
-  statusCode,
   stopOrClear,
   stopRequestedRef,
   streamStage,
   subscribeAgentSaysLive,
   telemetryLive,
 }: AgentRunStreamRegionProps) {
+  const {
+    activeRunSource,
+    controllerRef,
+    focus,
+    pendingPlanReview,
+    pendingProposalReview,
+    rendererRecoveryRequired,
+    runIdRef,
+    spatialGoal,
+    stage,
+    statusCode,
+  } = useAgentRunCore();
   return (
     <AgentRunRegion
       region="stream"

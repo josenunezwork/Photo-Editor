@@ -17,12 +17,9 @@ import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
-import type {
-  AgentRunFocusTarget,
-  AgentRunWorkspaceHistoryStore,
-  PendingPlanReview,
-} from '../AgentRunWorkspace';
+import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
 import { AgentBrowserProviderControl } from './AgentBrowserProviderControl';
+import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentCandidateComparisonPanel } from './AgentCandidateComparisonPanel';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import { AgentExportRequestCard } from './AgentExportRequestCard';
@@ -41,22 +38,16 @@ import {
   CHECKPOINT_STATUS_COPY,
   candidateOpacityAppliedMessage,
 } from './copy';
-import type { FocusHandoffs } from './focusHandoff';
 import { GoalComposer, GoalComposerHelpers } from './GoalComposer';
 import { PlanModeToggle } from './PlanReviewCard';
-import type {
-  AgentRunStage,
-  PendingProposalReview,
-  PreparedPreview,
-} from './types';
+import type { PreparedPreview } from './types';
 
 const AgentOutputWorkspace = lazy(async () => ({
   default: (await import('../AgentOutputWorkspace')).AgentOutputWorkspace,
 }));
 
-interface AgentRunIntakeRegionProps {
+export interface AgentRunIntakeRegionProps {
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
-  readonly activeRunSource: AgentRunSourceV1;
   readonly agentExportRequest: AgentExportRequestV1 | null;
   readonly browserProviderArmed: boolean;
   readonly canPrepare: boolean;
@@ -65,9 +56,7 @@ interface AgentRunIntakeRegionProps {
   readonly candidateSession: ActiveLayerOpacityCandidateSession | null;
   readonly companionReady: boolean;
   readonly continuationSeed: AgentRunContinuationSeedV1 | null;
-  readonly controllerRef: MutableRefObject<AbortController | null>;
   readonly draftRunSource: AgentRunSourceV1;
-  readonly focus: FocusHandoffs<AgentRunFocusTarget>;
   readonly generateCandidates: () => Promise<void>;
   readonly goal: string;
   readonly goalLocked: boolean;
@@ -76,8 +65,6 @@ interface AgentRunIntakeRegionProps {
   readonly localPlannerNotice: string | null;
   readonly now: () => number;
   readonly outputRuntime: AgentOutputCoordinatorRuntime | null;
-  readonly pendingPlanReview: PendingPlanReview | null;
-  readonly pendingProposalReview: PendingProposalReview | null;
   readonly planModeArmed: boolean;
   readonly planModeArmedRef: MutableRefObject<boolean>;
   readonly planPreviewConsentLive: boolean;
@@ -88,10 +75,8 @@ interface AgentRunIntakeRegionProps {
   readonly providerTransportKind: 'companion' | 'hosted' | null;
   readonly refreshStoredBrowserProviders: () => Promise<void>;
   readonly renderedPreview: PreparedPreview | null;
-  readonly rendererRecoveryRequired: boolean;
   readonly revokePlanPreviewConsent: () => void;
   readonly run: () => Promise<void>;
-  readonly runIdRef: MutableRefObject<string | null>;
   readonly runSourceChoice: AgentRunSourceChoiceV1;
   readonly runSourceLive: AgentRunSourceV1;
   readonly runSourceReady: boolean;
@@ -108,18 +93,14 @@ interface AgentRunIntakeRegionProps {
   readonly setRunSourceChoice: (choice: AgentRunSourceV1) => void;
   readonly setStartersOpen: (open: boolean) => void;
   readonly setStatusCode: (code: string) => void;
-  readonly spatialGoal: boolean;
-  readonly stage: AgentRunStage;
   readonly starterRoute: AgentCapabilityStarterRouteV1 | null | undefined;
   readonly startersOpen: boolean;
-  readonly statusCode: string;
   readonly storedBrowserProviders: readonly AgentBrowserProviderSourceV1[];
   readonly updateGoal: (nextGoal: string) => void;
 }
 
 export function AgentRunIntakeRegion({
   activeRunBudget,
-  activeRunSource,
   agentExportRequest,
   browserProviderArmed,
   canPrepare,
@@ -128,9 +109,7 @@ export function AgentRunIntakeRegion({
   candidateSession,
   companionReady,
   continuationSeed,
-  controllerRef,
   draftRunSource,
-  focus,
   generateCandidates,
   goal,
   goalLocked,
@@ -139,8 +118,6 @@ export function AgentRunIntakeRegion({
   localPlannerNotice,
   now,
   outputRuntime,
-  pendingPlanReview,
-  pendingProposalReview,
   planModeArmed,
   planModeArmedRef,
   planPreviewConsentLive,
@@ -151,10 +128,8 @@ export function AgentRunIntakeRegion({
   providerTransportKind,
   refreshStoredBrowserProviders,
   renderedPreview,
-  rendererRecoveryRequired,
   revokePlanPreviewConsent,
   run,
-  runIdRef,
   runSourceChoice,
   runSourceLive,
   runSourceReady,
@@ -167,14 +142,23 @@ export function AgentRunIntakeRegion({
   setRunSourceChoice,
   setStartersOpen,
   setStatusCode,
-  spatialGoal,
-  stage,
   starterRoute,
   startersOpen,
-  statusCode,
   storedBrowserProviders,
   updateGoal,
 }: AgentRunIntakeRegionProps) {
+  const {
+    activeRunSource,
+    controllerRef,
+    focus,
+    pendingPlanReview,
+    pendingProposalReview,
+    rendererRecoveryRequired,
+    runIdRef,
+    spatialGoal,
+    stage,
+    statusCode,
+  } = useAgentRunCore();
   return (
     <AgentRunRegion
       region="intake"
