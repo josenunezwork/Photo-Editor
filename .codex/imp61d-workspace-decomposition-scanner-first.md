@@ -294,6 +294,26 @@ without adding covered functions, which is the IMP59 §1 hazard. This round note
 > JSX mounts stay pinned to the parent alone (the mount never moves); the checkpoint-0 adapter body
 > `executeRunRewind(plan, 0)` is pinned to the union, because E5 moves that body into the hook.
 
+> **DEVIATION (implementation, 2026-08-27): AC-4's "keeping the totals 2 and 4" is arithmetically
+> impossible for E5, and E5 was deliberately not attempted.** S4's landed rewrite sums
+> `executeRunRollback`/`executeRunRewind` occurrences over the parent plus
+> `runWorkspace/useRunRewind.ts` and keeps the totals 2 and 4, exactly as AC-4 orders. But S4 also
+> pins the literal `onRewind={executeRunRewind}` **in the parent**, so after extraction the parent
+> must keep a binding named `executeRunRewind` (destructure + JSX wiring = 2 occurrences), while the
+> hook must contain the definition, the checkpoint-0 adapter body, the adapter's dependency entry,
+> and — per AC-11's mandatory `…V1` interface pattern — an interface field and a return-object
+> mention. Minimum achievable totals are therefore 6 `executeRunRewind` / 5 `executeRunRollback`,
+> against the pinned 4 / 2. Changing the pinned totals in the E5 commit would interleave a scanner
+> rewrite with the code move it guards (rule 7), and stopping cleanly is the outcome §10.6 names a
+> success, so E1–E4 landed and E5 did not. The landed S4 is *not* wasted: with `useRunRewind.ts`
+> absent it degenerates to exactly the original single-file counts (a missing file contributes zero
+> occurrences), and it fails closed against any future E5 — an extraction turns the sum red until a
+> successor round re-specs the counts scanner-first, which is the right direction for this guard to
+> fail. That successor spec should either raise the cross-file totals to the audited
+> post-extraction numbers or pin exact per-file counts; either way, mutation-prove per AC-9(e).
+
+## 3. Authority
+
 **No new ADR is required, provided stage 1 is done as specified.** Reasons, checked rather than
 assumed:
 
