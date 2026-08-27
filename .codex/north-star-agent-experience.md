@@ -385,6 +385,35 @@ source, and one killed its own premise and backed its work out** — which is th
 exists to produce. Specs in this repo are hypotheses; reality wins, and the deviation is recorded in
 the spec, not worked around in the code.
 
+### 8b. When a lane spec contradicts its ADR, the ADR wins
+
+**All 33 lane specs were written before AX4 drafted the ADRs**, so a spec can carry a design its own
+governing ADR later rejected. This is a structural feature of the program's ordering, not a mistake to
+be surprised by — and it will happen again.
+
+**The rule: the ADR governs; §3 of a lane spec is explicitly labelled *suggested* and is deviatable.**
+A lane that finds the contradiction must **stop and escalate** rather than pick, and then record the
+resolution as a dated deviation blockquote in its own spec — including any §4 file-ownership entries
+that the resolution makes unnecessary, so the orchestrator can see why a file list shrank.
+
+First instance, 2026-08-27 (AX6): the spec mandated a new IndexedDB database plus a hand-maintained
+`PRIVATE_DATABASES` append; **ADR 0058 decision 4 mandates `localStorage` under a `gimpshop:` key and
+explicitly rejects the IndexedDB alternative.** The ADR is right, and its argument is not new — it is
+inherited verbatim from the shipped `agentOperationPolicyStore.ts:1-14`, which chose localStorage under
+ADR 0014 for exactly this reason: `clearGimpshopStorage` erases every `gimpshop:`-prefixed key with
+zero edits elsewhere, so **cleanup cannot be forgotten**, whereas a forgotten `PRIVATE_DATABASES`
+append is a silent privacy hole. Fail-safe beats fail-forgetful for local-only data. (`AGENTS.md:420`'s
+"IndexedDB-only" line does not bar this: it sits in the *upload* guardrail and scopes to library
+projects, history, FSA handles, and local recovery.) AX5's and AX7's specs already inherit the same
+reasoning, so AX6's was the outlier.
+
+**Two constraints the ADR itself does not carry, added by the orchestrator and binding on every lane
+that stores in localStorage:** it throws `QuotaExceededError`, so bound the record count (the
+run-history LRU caps at 50), bound the text fields, and make the quota path **fail closed and
+visible** — a silently dropped record is the same class of defect as AX3's module reaching install
+precache under a green gate. And **reading never writes**: a malformed stored value stays on disk for
+the operator to inspect, per `agentOperationPolicyStore.ts:12-14`.
+
 ## 9. Out of scope, permanently
 
 - **A backend, a server, Electron, or native deps.** Every AX feature is client-side. Scheduling is
