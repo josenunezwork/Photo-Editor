@@ -48,6 +48,7 @@ import {
   automationToolCallToAgentCommand,
   type AutomationToolCall,
 } from '../recipe/toolCalls';
+import type { AgentToolExecutionPolicyBranchV1 } from './agentToolSurface';
 import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './agentAuthorityProfile';
 
 /** V1 remains permanently bound to Interactive S and its existing review gate. */
@@ -1332,6 +1333,317 @@ function containsRegionalTerm(value: unknown, depth = 0): boolean {
   });
 }
 
+type AgentPolicyBranchFnV1 = (
+  tool: AgentToolNameV1,
+  call: AutomationToolCall,
+  options: AgentExecutionPolicyOptions,
+) => AgentExecutionPolicyResult;
+
+interface AgentPolicyDispatchEntryV1 {
+  /** Mirrors this tool's `agentToolSurface` label. Names a branch; grants nothing. */
+  readonly branch: AgentToolExecutionPolicyBranchV1;
+  /**
+   * `null` means: this tool has no pre-converter branch and is decided by the
+   * converter epilogue of `classifyAgentExecutionCall`. Exactly one tool is
+   * `null` — `gimpshop.get_status` — and that is a decision, not an omission:
+   * the epilogue runs the call through `automationToolCallToAgentCommand`
+   * (`providerToolCallSafetyErrors` included), applies `hasProviderAuthority`
+   * to the converted arguments, and answers `allowed_read` with the *converted*
+   * call as `normalizedCall`. Dispatching it before the converter would drop
+   * both safety passes and change the normalized call object.
+   */
+  readonly classify: AgentPolicyBranchFnV1 | null;
+}
+
+function classifySetLayerPropertiesCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const properties = parseAgentSetLayerPropertiesV1(call.arguments);
+  if (!properties
+    || (!approvedPlanStepMatches(options, tool, undefined, 'active-layer')
+      && !goalExplicitlyAllowsLayerProperties(options.goal, properties, options.activeLayerHandle))) {
+    return result('rejected', properties ? 'layer_goal_unproven' : 'malformed_call', call);
+  }
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  return result('reversible-recipe-auto-executable', 'allowed_reversible_recipe', call);
+}
+
+function classifyInspectImageCall(_tool: AgentToolNameV1, call: AutomationToolCall, _options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  // Inspection is never spatial authority: a selection is a bounded read
+  // scope only, and no goal language can turn it into a treatment.
+  return parseAgentImageInspectionRequestV1(call.arguments)
+    ? result('read-only-auto-executable', 'allowed_image_inspection', call)
+    : result('rejected', 'malformed_call', call);
+}
+
+function classifyInspectRectCall(_tool: AgentToolNameV1, call: AutomationToolCall, _options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  // Inspection is never spatial authority: a selection is a bounded read
+  // scope only, and no goal language can turn it into a treatment.
+  return parseAgentRectInspectionRequestV2(call.arguments)
+    ? result('read-only-auto-executable', 'allowed_image_inspection', call)
+    : result('rejected', 'malformed_call', call);
+}
+
+function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  const effect = parseAgentManageEffectV1(call.arguments);
+  if (!effect) return result('rejected', 'malformed_call', call);
+  // ADR 0021 §Decision 3: a matched approved plan step IS the operator's
+  // explicit local treatment choice, so the goal-derived spatial guard does
+  // not re-fire for it. The plan's own selection/mask steps are the local
+  // region mechanism the guard exists to force. Unplanned calls keep the
+  // guard exactly as before.
+  const planProvesEffect = approvedPlanStepMatches(
+    options,
+    tool,
+    effect.op,
+    effect.target === 'layer' ? 'active-layer' : 'document',
+  );
+  if (!planProvesEffect && visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
+    return result('capability-gap', 'effect_target_unavailable', call);
+  }
+  if (effect.target === 'layer' && !planProvesEffect && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
+  if (!planProvesEffect && !goalExplicitlyAllowsEffect(options.goal, effect, options.activeLayerHandle, options.status, options.observedEffectStates)) {
+    if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
+    return result('rejected', 'effect_goal_unproven', call);
+  }
+  return result('reversible-recipe-auto-executable', 'allowed_effect', call);
+}
+
+function classifyManageSelectionCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const selection = parseAgentManageSelectionV1(call.arguments);
+  if (!selection) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  // Loading a parked selection needs no live selection to refine; every other
+  // refinement operates on one.
+  if (selection.operation === 'color-range' && selection.reference === 'last-picked' && !useEditorStore.getState().lastPickedColor) return result('capability-gap', 'selection_target_unavailable', call);
+  if (selection.operation !== 'select-all' && selection.operation !== 'clear' && selection.operation !== 'color-range' && selection.operation !== 'selection-from-geometry'
+    && selection.operation !== 'load-saved-selection' && !options.status.selection?.active) {
+    return result('capability-gap', 'selection_target_unavailable', call);
+  }
+  return (approvedPlanStepMatches(options, tool, selection.operation, 'document')
+    || goalExplicitlyAllowsSelection(options.goal, selection))
+    ? result('reversible-recipe-auto-executable', 'allowed_selection', call)
+    : result('rejected', 'selection_goal_unproven', call);
+}
+
+function classifyManageLayerStackCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const layerAction = parseAgentManageLayerStackV1(call.arguments);
+  if (!layerAction) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  const liveDocument = useEditorStore.getState().document;
+  if ((layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') && (!liveDocument || !agentLayerAuthoringByteAdmittedV1(liveDocument, useEditorStore.getState().history.estimatedMemoryBytes, layerAction))) return result('capability-gap', 'layer_stack_target_unavailable', call);
+  if (layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') return goalExplicitlyAllowsLayerAuthoring(options.goal, layerAction) ? result('reversible-recipe-auto-executable', 'allowed_layer_stack', call) : result('rejected', 'layer_stack_goal_unproven', call);
+  if (!options.status.activeLayer || layerAction.layer !== options.activeLayerHandle || (options.status.activeLayer.locked && layerAction.action !== 'set-lock')) {
+    return result('capability-gap', 'layer_stack_target_unavailable', call);
+  }
+  if (goalExplicitlyAllowsLayerStack(options.goal, layerAction, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_layer_stack', call);
+  if (layerAction.action === 'apply-style-preset' && goalRequestsVisualTreatmentReview(options.goal, layerAction.presetId.replace(/-/gu, ' '), ['apply'])) return result('local-region-review-required', 'local_region_review_required', call);
+  return result('rejected', 'layer_stack_goal_unproven', call);
+}
+
+function classifyManageLayerMaskCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  // Selection-derived masks are a local spatial treatment.  The deny-only
+  // preflight deliberately runs before plan proof: an approved plan cannot
+  // turn a region-removal goal into provider-selected mask semantics.
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const action = parseAgentManageLayerMaskV1(call.arguments);
+  if (!action) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call); if (fence) return fence;
+  const layer = options.status.activeLayer;
+  if (!layer || layer.locked || (action.operation !== 'set-mask-enabled' && layer.hasMask)
+    || (action.operation === 'add-mask-from-selection' && (!options.status.selection?.active || !options.status.selection.bounds))
+    || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
+  const planProvesMask = approvedPlanStepMatches(options, tool, action.operation, 'active-layer');
+  if (!planProvesMask && !goalExplicitlyAllowsLayerMask(options.goal, action, options.activeLayerHandle, options.status)) {
+    return result('rejected', 'layer_mask_goal_unproven', call);
+  }
+  return result('reversible-recipe-auto-executable', 'allowed_layer_mask', call);
+}
+
+function classifyRequestExportCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (!parseAgentExportRequestV1(call.arguments)) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  return result('read-only-auto-executable', 'allowed_export_request', call);
+}
+
+function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const adjustment = parseAgentAddAdjustmentV1(call.arguments);
+  if (!adjustment) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
+  const planProvesAdjustment = approvedPlanStepMatches(
+    options,
+    tool,
+    adjustment.op,
+    adjustment.target === 'layer' ? 'active-layer' : 'document',
+  );
+  if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(options.goal, adjustment, options.activeLayerHandle, options.status)) {
+    if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
+    return result('rejected', 'adjustment_goal_unproven', call);
+  }
+  if (adjustment.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked
+    || (options.status.activeLayer.type !== 'raster' && options.status.activeLayer.type !== 'group'))) {
+    return result('capability-gap', 'adjustment_target_unavailable', call);
+  }
+  return result('reversible-recipe-auto-executable', 'allowed_adjustment', call);
+}
+
+function classifyTransformRasterLayerCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const transform = parseAgentRasterTransformV1(call.arguments);
+  if (!transform) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  if (!options.status.activeLayer || options.status.activeLayer.type !== 'raster' || options.status.activeLayer.locked || transform.layer !== options.activeLayerHandle) {
+    return result('capability-gap', 'raster_transform_target_unavailable', call);
+  }
+  if (goalExplicitlyAllowsRasterFlip(options.goal, transform, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_raster_transform', call);
+  if (goalRequestsVisualTreatmentReview(options.goal, transform.operation === 'flip-horizontal' ? 'horizontal' : 'vertical', ['flip', 'mirror'])) return result('local-region-review-required', 'local_region_review_required', call);
+  return result('rejected', 'raster_transform_goal_unproven', call);
+}
+
+function classifyTransformLayerCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const transform = parseAgentLayerTransformV1(call.arguments);
+  if (!transform) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  if ('target' in transform && transform.target === 'selection' && !options.status.selection) {
+    return result('capability-gap', 'transform_target_unavailable', call);
+  }
+  if (!goalExplicitlyAllowsTransform(options.goal, transform, options.activeLayerHandle, options.status)) {
+    return result('rejected', 'transform_goal_unproven', call);
+  }
+  return result('reversible-recipe-auto-executable', 'allowed_layer_transform', call);
+}
+
+function classifyRevertLastAgentChangeCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const keys = Object.keys(call.arguments);
+  if (keys.length !== 0) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  return goalExplicitlyAllowsRevertLastAgentChange(options.goal)
+    ? result('reversible-recipe-auto-executable', 'allowed_revert_last_agent_change', call)
+    : result('rejected', 'revert_goal_unproven', call);
+}
+
+function classifyResizeCanvasCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const action = parseAgentResizeCanvasV1(call.arguments);
+  if (!action) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  return ('operation' in action
+    ? goalExplicitlyAllowsDocumentGeometry(options.goal, action.operation)
+    : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null))
+    ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
+    : result('rejected', 'recipe_action_goal_unproven', call);
+}
+
+function classifyApplyPortableLookCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const action = parseAgentApplyPortableLookV1(call.arguments);
+  if (!action) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
+  if (goalExplicitlyAllowsPortableLook(options.goal, action, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_recipe_action', call);
+  if (goalRequestsVisualTreatmentReview(options.goal, action.presetId.replace(/-/gu, ' '), ['apply', 'use', 'add'])) return result('local-region-review-required', 'local_region_review_required', call);
+  return result('rejected', 'recipe_action_goal_unproven', call);
+}
+
+function classifyAddTextLayerCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const action = parseAgentAddTextLayerV1(call.arguments);
+  if (!action) return result('rejected', 'malformed_call', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
+  return (approvedPlanStepMatches(options, tool, undefined, 'document')
+    || goalExplicitlyAllowsText(options.goal, action, options.activeLayerHandle, options.status))
+    ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
+    : result('rejected', 'recipe_action_goal_unproven', call);
+}
+
+// Agent Run recipes are a closed protocol envelope. Handle them before the
+// generic tool-call converter, whose reporting JSON is not an authority
+// boundary and must never observe this provider-controlled object.
+function classifyValidateRecipeCall(_tool: AgentToolNameV1, call: AutomationToolCall, _options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  const photoAction = extractAgentPhotoActionFromArgumentsV1(call.arguments);
+  return photoAction
+    ? result('read-only-auto-executable', 'allowed_read', call, photoAction)
+    : result('rejected', 'recipe_invalid', call);
+}
+
+function classifyApplyRecipeCall(_tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
+  if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
+  if (visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
+  const fence = checkDocumentFence(options, call);
+  if (fence) return fence;
+  const photoAction = extractAgentPhotoActionFromArgumentsV1(call.arguments);
+  if (!photoAction) return result('rejected', 'recipe_invalid', call);
+  if (goalRequestsPhotoActionOutsideWholeImageScope(options.goal, photoAction.recipe)) {
+    return result('local-region-review-required', 'local_region_review_required', call);
+  }
+  const disposition = recipeDisposition(photoAction.recipe, call);
+  if (disposition) return disposition;
+  if (!provesWholeImagePhotoActionScope(options.status)) return result('capability-gap', 'whole_image_scope_unavailable', call);
+  if (!goalExplicitlyAllowsGlobalPhotoAction(options.goal, photoAction.recipe)) return result('rejected', 'recipe_goal_unproven', call);
+  return result('reversible-recipe-auto-executable', 'allowed_reversible_recipe', call, photoAction);
+}
+
+/**
+ * Exported for `agentExecutionPolicy.dispatchParity.test.ts` only. Nothing on
+ * an execution path may index this table other than `classifyAgentExecutionCall`.
+ */
+export const AGENT_EXECUTION_POLICY_DISPATCH_V1:
+  Readonly<Record<AgentToolNameV1, AgentPolicyDispatchEntryV1>> = Object.freeze({
+  'gimpshop.get_status': { branch: 'get-status', classify: null },
+  'gimpshop.inspect_image': { branch: 'inspect-image-or-rect', classify: classifyInspectImageCall },
+  'gimpshop.inspect_rect': { branch: 'inspect-image-or-rect', classify: classifyInspectRectCall },
+  'gimpshop.validate_recipe': { branch: 'apply-or-validate-recipe', classify: classifyValidateRecipeCall },
+  'gimpshop.apply_recipe': { branch: 'apply-or-validate-recipe', classify: classifyApplyRecipeCall },
+  'gimpshop.set_layer_properties': { branch: 'set-layer-properties', classify: classifySetLayerPropertiesCall },
+  'gimpshop.add_adjustment': { branch: 'add-adjustment', classify: classifyAddAdjustmentCall },
+  'gimpshop.transform_layer': { branch: 'transform-layer', classify: classifyTransformLayerCall },
+  'gimpshop.revert_last_agent_change': { branch: 'revert-last-agent-change', classify: classifyRevertLastAgentChangeCall },
+  'gimpshop.resize_canvas': { branch: 'resize-canvas', classify: classifyResizeCanvasCall },
+  'gimpshop.apply_portable_look': { branch: 'apply-portable-look', classify: classifyApplyPortableLookCall },
+  'gimpshop.add_text_layer': { branch: 'add-text-layer', classify: classifyAddTextLayerCall },
+  'gimpshop.manage_effect': { branch: 'manage-effect', classify: classifyManageEffectCall },
+  'gimpshop.manage_selection': { branch: 'manage-selection', classify: classifyManageSelectionCall },
+  'gimpshop.manage_layer_stack': { branch: 'manage-layer-stack', classify: classifyManageLayerStackCall },
+  'gimpshop.manage_layer_mask': { branch: 'manage-layer-mask', classify: classifyManageLayerMaskCall },
+  'gimpshop.transform_raster_layer': { branch: 'transform-raster-layer', classify: classifyTransformRasterLayerCall },
+  'gimpshop.request_export': { branch: 'request-export', classify: classifyRequestExportCall },
+});
+
 /** Classifies one provider call without invoking browser, UI, or editor code. */
 export function classifyAgentExecutionCall(value: unknown, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
   const parsed = automationToolCallFromUnknown(value);
@@ -1347,261 +1659,16 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
   if (canonicalName === 'gimpshop.complete' || parsed.toolCall.name === 'gimpshop_complete') {
     return result('completion', 'completion', { ...parsed.toolCall, name: 'gimpshop.complete' });
   }
-  if (canonicalName === 'gimpshop.set_layer_properties') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const properties = parseAgentSetLayerPropertiesV1(call.arguments);
-    if (!properties
-      || (!approvedPlanStepMatches(options, canonicalName, undefined, 'active-layer')
-        && !goalExplicitlyAllowsLayerProperties(options.goal, properties, options.activeLayerHandle))) {
-      return result('rejected', properties ? 'layer_goal_unproven' : 'malformed_call', call);
-    }
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    return result('reversible-recipe-auto-executable', 'allowed_reversible_recipe', call);
-  }
-  if (canonicalName === 'gimpshop.inspect_image' || canonicalName === 'gimpshop.inspect_rect') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    // Inspection is never spatial authority: a selection is a bounded read
-    // scope only, and no goal language can turn it into a treatment.
-    return (canonicalName === 'gimpshop.inspect_rect'
-      ? parseAgentRectInspectionRequestV2(call.arguments)
-      : parseAgentImageInspectionRequestV1(call.arguments))
-      ? result('read-only-auto-executable', 'allowed_image_inspection', call)
-      : result('rejected', 'malformed_call', call);
-  }
-  if (canonicalName === 'gimpshop.manage_effect') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    const effect = parseAgentManageEffectV1(call.arguments);
-    if (!effect) return result('rejected', 'malformed_call', call);
-    // ADR 0021 §Decision 3: a matched approved plan step IS the operator's
-    // explicit local treatment choice, so the goal-derived spatial guard does
-    // not re-fire for it. The plan's own selection/mask steps are the local
-    // region mechanism the guard exists to force. Unplanned calls keep the
-    // guard exactly as before.
-    const planProvesEffect = approvedPlanStepMatches(
-      options,
-      canonicalName,
-      effect.op,
-      effect.target === 'layer' ? 'active-layer' : 'document',
-    );
-    if (!planProvesEffect && visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
-      return result('capability-gap', 'effect_target_unavailable', call);
-    }
-    if (effect.target === 'layer' && !planProvesEffect && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
-    if (!planProvesEffect && !goalExplicitlyAllowsEffect(options.goal, effect, options.activeLayerHandle, options.status, options.observedEffectStates)) {
-      if (effect.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, effect.op.replace(/-/gu, ' '), ['add', 'apply', 'use', 'set', 'change', 'adjust', 'remove', 'delete', 'turn', 'enable', 'disable'])) return result('local-region-review-required', 'local_region_review_required', call);
-      return result('rejected', 'effect_goal_unproven', call);
-    }
-    return result('reversible-recipe-auto-executable', 'allowed_effect', call);
-  }
-  if (canonicalName === 'gimpshop.manage_selection') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const selection = parseAgentManageSelectionV1(call.arguments);
-    if (!selection) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    // Loading a parked selection needs no live selection to refine; every other
-    // refinement operates on one.
-    if (selection.operation === 'color-range' && selection.reference === 'last-picked' && !useEditorStore.getState().lastPickedColor) return result('capability-gap', 'selection_target_unavailable', call);
-    if (selection.operation !== 'select-all' && selection.operation !== 'clear' && selection.operation !== 'color-range' && selection.operation !== 'selection-from-geometry'
-      && selection.operation !== 'load-saved-selection' && !options.status.selection?.active) {
-      return result('capability-gap', 'selection_target_unavailable', call);
-    }
-    return (approvedPlanStepMatches(options, canonicalName, selection.operation, 'document')
-      || goalExplicitlyAllowsSelection(options.goal, selection))
-      ? result('reversible-recipe-auto-executable', 'allowed_selection', call)
-      : result('rejected', 'selection_goal_unproven', call);
-  }
-  if (canonicalName === 'gimpshop.manage_layer_stack') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const layerAction = parseAgentManageLayerStackV1(call.arguments);
-    if (!layerAction) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    const liveDocument = useEditorStore.getState().document;
-    if ((layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') && (!liveDocument || !agentLayerAuthoringByteAdmittedV1(liveDocument, useEditorStore.getState().history.estimatedMemoryBytes, layerAction))) return result('capability-gap', 'layer_stack_target_unavailable', call);
-    if (layerAction.action === 'add-layer' || layerAction.action === 'add-adjustment-layer') return goalExplicitlyAllowsLayerAuthoring(options.goal, layerAction) ? result('reversible-recipe-auto-executable', 'allowed_layer_stack', call) : result('rejected', 'layer_stack_goal_unproven', call);
-    if (!options.status.activeLayer || layerAction.layer !== options.activeLayerHandle || (options.status.activeLayer.locked && layerAction.action !== 'set-lock')) {
-      return result('capability-gap', 'layer_stack_target_unavailable', call);
-    }
-    if (goalExplicitlyAllowsLayerStack(options.goal, layerAction, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_layer_stack', call);
-    if (layerAction.action === 'apply-style-preset' && goalRequestsVisualTreatmentReview(options.goal, layerAction.presetId.replace(/-/gu, ' '), ['apply'])) return result('local-region-review-required', 'local_region_review_required', call);
-    return result('rejected', 'layer_stack_goal_unproven', call);
-  }
-  if (canonicalName === 'gimpshop.manage_layer_mask') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    // Selection-derived masks are a local spatial treatment.  The deny-only
-    // preflight deliberately runs before plan proof: an approved plan cannot
-    // turn a region-removal goal into provider-selected mask semantics.
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const action = parseAgentManageLayerMaskV1(call.arguments);
-    if (!action) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call); if (fence) return fence;
-    const layer = options.status.activeLayer;
-    if (!layer || layer.locked || (action.operation !== 'set-mask-enabled' && layer.hasMask)
-      || (action.operation === 'add-mask-from-selection' && (!options.status.selection?.active || !options.status.selection.bounds))
-      || (action.operation === 'set-mask-enabled' && !layer.hasMask)) return result('capability-gap', 'layer_mask_target_unavailable', call);
-    const planProvesMask = approvedPlanStepMatches(options, canonicalName, action.operation, 'active-layer');
-    if (!planProvesMask && !goalExplicitlyAllowsLayerMask(options.goal, action, options.activeLayerHandle, options.status)) {
-      return result('rejected', 'layer_mask_goal_unproven', call);
-    }
-    return result('reversible-recipe-auto-executable', 'allowed_layer_mask', call);
-  }
-  if (canonicalName === 'gimpshop.request_export') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (!parseAgentExportRequestV1(call.arguments)) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    return result('read-only-auto-executable', 'allowed_export_request', call);
-  }
-  if (canonicalName === 'gimpshop.add_adjustment') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const adjustment = parseAgentAddAdjustmentV1(call.arguments);
-    if (!adjustment) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
-    const planProvesAdjustment = approvedPlanStepMatches(
-      options,
-      canonicalName,
-      adjustment.op,
-      adjustment.target === 'layer' ? 'active-layer' : 'document',
-    );
-    if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(options.goal, adjustment, options.activeLayerHandle, options.status)) {
-      if (adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
-      return result('rejected', 'adjustment_goal_unproven', call);
-    }
-    if (adjustment.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked
-      || (options.status.activeLayer.type !== 'raster' && options.status.activeLayer.type !== 'group'))) {
-      return result('capability-gap', 'adjustment_target_unavailable', call);
-    }
-    return result('reversible-recipe-auto-executable', 'allowed_adjustment', call);
-  }
-  if (canonicalName === 'gimpshop.transform_raster_layer') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const transform = parseAgentRasterTransformV1(call.arguments);
-    if (!transform) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    if (!options.status.activeLayer || options.status.activeLayer.type !== 'raster' || options.status.activeLayer.locked || transform.layer !== options.activeLayerHandle) {
-      return result('capability-gap', 'raster_transform_target_unavailable', call);
-    }
-    if (goalExplicitlyAllowsRasterFlip(options.goal, transform, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_raster_transform', call);
-    if (goalRequestsVisualTreatmentReview(options.goal, transform.operation === 'flip-horizontal' ? 'horizontal' : 'vertical', ['flip', 'mirror'])) return result('local-region-review-required', 'local_region_review_required', call);
-    return result('rejected', 'raster_transform_goal_unproven', call);
-  }
-  if (canonicalName === 'gimpshop.transform_layer') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const transform = parseAgentLayerTransformV1(call.arguments);
-    if (!transform) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    if ('target' in transform && transform.target === 'selection' && !options.status.selection) {
-      return result('capability-gap', 'transform_target_unavailable', call);
-    }
-    if (!goalExplicitlyAllowsTransform(options.goal, transform, options.activeLayerHandle, options.status)) {
-      return result('rejected', 'transform_goal_unproven', call);
-    }
-    return result('reversible-recipe-auto-executable', 'allowed_layer_transform', call);
-  }
-  if (canonicalName === 'gimpshop.revert_last_agent_change') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const keys = Object.keys(call.arguments);
-    if (keys.length !== 0) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    return goalExplicitlyAllowsRevertLastAgentChange(options.goal)
-      ? result('reversible-recipe-auto-executable', 'allowed_revert_last_agent_change', call)
-      : result('rejected', 'revert_goal_unproven', call);
-  }
-  if (canonicalName === 'gimpshop.resize_canvas') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const action = parseAgentResizeCanvasV1(call.arguments);
-    if (!action) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    return ('operation' in action
-      ? goalExplicitlyAllowsDocumentGeometry(options.goal, action.operation)
-      : goalExplicitlyAllowsResize(options.goal, action, options.status.selection !== null))
-      ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
-      : result('rejected', 'recipe_action_goal_unproven', call);
-  }
-  if (canonicalName === 'gimpshop.apply_portable_look') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const action = parseAgentApplyPortableLookV1(call.arguments);
-    if (!action) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
-    if (goalExplicitlyAllowsPortableLook(options.goal, action, options.activeLayerHandle, options.status)) return result('reversible-recipe-auto-executable', 'allowed_recipe_action', call);
-    if (goalRequestsVisualTreatmentReview(options.goal, action.presetId.replace(/-/gu, ' '), ['apply', 'use', 'add'])) return result('local-region-review-required', 'local_region_review_required', call);
-    return result('rejected', 'recipe_action_goal_unproven', call);
-  }
-  if (canonicalName === 'gimpshop.add_text_layer') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (goalRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const action = parseAgentAddTextLayerV1(call.arguments);
-    if (!action) return result('rejected', 'malformed_call', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    if (!hasCompatibleActiveRaster(options.status, options.activeLayerHandle)) return result('capability-gap', 'recipe_action_target_unavailable', call);
-    return (approvedPlanStepMatches(options, canonicalName, undefined, 'document')
-      || goalExplicitlyAllowsText(options.goal, action, options.activeLayerHandle, options.status))
-      ? result('reversible-recipe-auto-executable', 'allowed_recipe_action', call)
-      : result('rejected', 'recipe_action_goal_unproven', call);
-  }
-  // Agent Run recipes are a closed protocol envelope. Handle them before the
-  // generic tool-call converter, whose reporting JSON is not an authority
-  // boundary and must never observe this provider-controlled object.
-  if (canonicalName === 'gimpshop.validate_recipe') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    const photoAction = extractAgentPhotoActionFromArgumentsV1(call.arguments);
-    return photoAction
-      ? result('read-only-auto-executable', 'allowed_read', call, photoAction)
-      : result('rejected', 'recipe_invalid', call);
-  }
-  if (canonicalName === 'gimpshop.apply_recipe') {
-    const call = { ...parsed.toolCall, name: canonicalName };
-    if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
-    if (visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
-    const fence = checkDocumentFence(options, call);
-    if (fence) return fence;
-    const photoAction = extractAgentPhotoActionFromArgumentsV1(call.arguments);
-    if (!photoAction) return result('rejected', 'recipe_invalid', call);
-    if (goalRequestsPhotoActionOutsideWholeImageScope(options.goal, photoAction.recipe)) {
-      return result('local-region-review-required', 'local_region_review_required', call);
-    }
-    const disposition = recipeDisposition(photoAction.recipe, call);
-    if (disposition) return disposition;
-    if (!provesWholeImagePhotoActionScope(options.status)) return result('capability-gap', 'whole_image_scope_unavailable', call);
-    if (!goalExplicitlyAllowsGlobalPhotoAction(options.goal, photoAction.recipe)) return result('rejected', 'recipe_goal_unproven', call);
-    return result('reversible-recipe-auto-executable', 'allowed_reversible_recipe', call, photoAction);
+  // Fifteen of the eighteen canonical names are raw provider text — only the
+  // three manifest names are normalized by automationCanonicalToolName — so the
+  // Record lookup must be prototype-safe: a bare index would make
+  // AGENT_EXECUTION_POLICY_DISPATCH_V1['toString'] a truthy inherited value.
+  // Mirror the agentProviderTurn.ts own-property guard.
+  const entry = Object.prototype.hasOwnProperty.call(AGENT_EXECUTION_POLICY_DISPATCH_V1, canonicalName)
+    ? AGENT_EXECUTION_POLICY_DISPATCH_V1[canonicalName as AgentToolNameV1]
+    : null;
+  if (entry !== null && entry.classify !== null) {
+    return entry.classify(canonicalName as AgentToolNameV1, { ...parsed.toolCall, name: canonicalName }, options);
   }
   const converted = automationToolCallToAgentCommand(parsed.toolCall);
   if (!converted.result) {

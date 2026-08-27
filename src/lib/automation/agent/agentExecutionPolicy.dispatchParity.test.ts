@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_EXECUTION_POLICY_DISPATCH_V1,
   classifyAgentExecutionCall,
   type AgentExecutionPolicyOptions,
 } from './agentExecutionPolicy';
@@ -10,6 +11,8 @@ import {
   DISPATCH_PARITY_GOLDEN_V1,
   DISPATCH_PARITY_SCENARIO_DIGEST_V1,
 } from './agentExecutionPolicy.dispatchParity.golden';
+import { AGENT_TOOL_NAMES } from './agentToolNames';
+import { AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
 import type { AutomationEditorStatus } from '../recipe/status';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -256,4 +259,34 @@ describe('agent execution policy dispatch parity (AX1)', () => {
       expect(jsonProjection(classifyAgentExecutionCall(scenario.value, dispatchParityOptions(scenario))), scenario.id).toStrictEqual(expected);
     });
   }
+});
+
+describe('agent execution policy dispatch registry (AX1)', () => {
+  it('keys the dispatch table by exactly the eighteen agent tool names', () => {
+    expect(Object.keys(AGENT_EXECUTION_POLICY_DISPATCH_V1).sort()).toStrictEqual([...AGENT_TOOL_NAMES].sort());
+  });
+
+  it('mirrors every executionPolicyBranch label on the tool surface', () => {
+    for (const tool of AGENT_TOOL_NAMES) {
+      expect(AGENT_EXECUTION_POLICY_DISPATCH_V1[tool].branch, tool).toBe(AGENT_TOOL_SURFACE_V1[tool].executionPolicyBranch);
+    }
+  });
+
+  it('keeps gimpshop.get_status as the single converter-epilogue tool', () => {
+    const epilogueTools = AGENT_TOOL_NAMES.filter((tool) => AGENT_EXECUTION_POLICY_DISPATCH_V1[tool].classify === null);
+    expect(epilogueTools).toStrictEqual(['gimpshop.get_status']);
+  });
+
+  it('shares a branch label across exactly the two documented tool pairs', () => {
+    const toolsByBranch = new Map<string, string[]>();
+    for (const tool of AGENT_TOOL_NAMES) {
+      const branch = AGENT_EXECUTION_POLICY_DISPATCH_V1[tool].branch;
+      toolsByBranch.set(branch, [...(toolsByBranch.get(branch) ?? []), tool]);
+    }
+    const shared = [...toolsByBranch.entries()].filter(([, tools]) => tools.length > 1);
+    expect(new Map(shared)).toStrictEqual(new Map([
+      ['inspect-image-or-rect', ['gimpshop.inspect_image', 'gimpshop.inspect_rect']],
+      ['apply-or-validate-recipe', ['gimpshop.validate_recipe', 'gimpshop.apply_recipe']],
+    ]));
+  });
 });
