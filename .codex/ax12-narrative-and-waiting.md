@@ -738,9 +738,12 @@ paragraph.
 > the same honesty pins over the new codes, and every non-BYO source is pinned byte-identical to the
 > shipped copy.
 
-> **DEVIATION (output shape, 2026-08-27): the digest carries three fields beyond §3.1's list.**
-> `firstTurn`/`latestTurn` (the disclosure's turn-span count label and the watermark advance need
-> them) and `latestFailureCode: string | null` — the §3.1 input `timeline` used exactly as §8.4
-> directs, "only for its status codes": the newest failed receipt past the watermark, rendered in
-> the tail through the pinned `statusMessage` table, never through a sentence invented in the
-> digest.
+> **DEVIATION (output shape + bundle cut, 2026-08-27): the digest gained `firstTurn`/`latestTurn`
+> and lost its `timeline` input.** The two turn fields are additions the disclosure's turn-span
+> count label and the watermark advance need. A `latestFailureCode` projection of the §3.1
+> `timeline` input (its status codes only, per §8.4) was built, tested, and then **cut when the
+> first measurement landed at +2.11 kB gzip against the agent budget** — over the round's 2.0 kB
+> stop-line. §3.3's own fallback order names the digest's per-code sentence as the first cut, and
+> it was also the digest's only per-code sentence (it duplicated the timeline rows rendered
+> directly beneath the digest). With it gone, `timeline` had no remaining use, so the input
+> narrowed to `watermarkTurn`/`journal`/`journalCapacity` rather than carrying a dead parameter.

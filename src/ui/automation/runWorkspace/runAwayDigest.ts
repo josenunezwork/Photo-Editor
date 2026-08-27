@@ -1,7 +1,5 @@
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 
-import type { TimelineEntry } from './types';
-
 /**
  * AX12 — the away digest: a catch-up over the run's own bounded journal.
  *
@@ -29,8 +27,6 @@ export interface AgentRunAwayDigestInputV1 {
   /** The newest journal turn already seen; `0` means "seen nothing". */
   readonly watermarkTurn: number;
   readonly journal: readonly AgentJournalEntryV1[];
-  /** Used only for its status codes — the newest failure receipt, if any. */
-  readonly timeline: readonly TimelineEntry[];
   /** The journal's cap, so the truncation claim tracks the real constant. */
   readonly journalCapacity: number;
 }
@@ -51,12 +47,6 @@ export interface AgentRunAwayDigestV1 {
   readonly observations: number;
   /** Proven reverted repair attempts (`repair-attempt-reverted`). */
   readonly reverted: number;
-  /**
-   * The newest failed timeline receipt past the watermark, as its status
-   * code — rendered through the pinned `statusMessage` table, never as a
-   * sentence invented here.
-   */
-  readonly latestFailureCode: string | null;
   /** One closed sentence per non-zero count, truncation notice last. */
   readonly lines: readonly string[];
   /** True when the bounded journal is at capacity and has dropped steps. */
@@ -93,12 +83,6 @@ export function agentRunAwayDigestV1(
     if (entry.outcome === 'rejected') rejectedSteps += 1;
     if (entry.sideEffect === 'visual-observation') observations += 1;
     if (entry.summaryCode === 'repair-attempt-reverted') reverted += 1;
-  }
-
-  let latestFailureCode: string | null = null;
-  for (const entry of input.timeline) {
-    if (entry.outcome === 'failed' && entry.turn > input.watermarkTurn)
-      latestFailureCode = entry.code;
   }
 
   const truncated = input.journal.length >= input.journalCapacity;
@@ -146,7 +130,6 @@ export function agentRunAwayDigestV1(
     rejectedSteps,
     observations,
     reverted,
-    latestFailureCode,
     lines,
     truncated,
   });

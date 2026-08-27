@@ -327,26 +327,6 @@ describe('RunReceiptTail evidence disclosures', () => {
     expect(digest.textContent).toContain('1 edit applied to the document.');
   });
 
-  it('surfaces the newest failure receipt through the pinned status copy', () => {
-    const journal = [mutation(1, 'attempt-1', 3, 4)];
-    render(
-      <RunReceiptTail
-        copyBusy={false}
-        feedback={null}
-        hasReceipt={false}
-        journal={journal}
-        onCopy={vi.fn()}
-        onDownload={vi.fn()}
-        receipt={null}
-        telemetry={null}
-        timeline={[{ code: 'rate-limited', outcome: 'failed', turn: 1 }]}
-      />,
-    );
-    expect(
-      screen.getByTestId('agent-run-away-digest').textContent,
-    ).toContain('It was rate-limited, so the run stopped');
-  });
-
   it('keeps local-run timeline receipts free of provider-transfer claims', () => {
     render(
       <RunReceiptTail

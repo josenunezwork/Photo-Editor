@@ -64,7 +64,6 @@ export function RunReceiptTail({
   const digest = agentRunAwayDigestV1({
     journal,
     journalCapacity: MAX_AGENT_JOURNAL_ENTRIES,
-    timeline,
     watermarkTurn: awaySeenTurn,
   });
   const digestLatestTurnRef = useRef(0);
@@ -160,11 +159,6 @@ export function RunReceiptTail({
                 <li key={line}>{line}</li>
               ))}
             </ul>
-            {digest.latestFailureCode ? (
-              <p className="mt-2 text-[11px] leading-4 text-primary">
-                {statusMessage(digest.latestFailureCode, { runSource })}
-              </p>
-            ) : null}
           </LedgerDisclosure>
         </div>
       ) : null}

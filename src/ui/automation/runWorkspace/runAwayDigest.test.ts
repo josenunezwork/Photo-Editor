@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 import { agentRunAwayDigestV1 } from './runAwayDigest';
-import type { TimelineEntry } from './types';
 
 function entry(
   turn: number,
@@ -28,14 +27,12 @@ function digest(
   journal: readonly AgentJournalEntryV1[],
   overrides: Partial<{
     watermarkTurn: number;
-    timeline: readonly TimelineEntry[];
     journalCapacity: number;
   }> = {},
 ) {
   return agentRunAwayDigestV1({
     journal,
     journalCapacity: overrides.journalCapacity ?? 48,
-    timeline: overrides.timeline ?? [],
     watermarkTurn: overrides.watermarkTurn ?? 0,
   });
 }
@@ -136,30 +133,3 @@ describe('agentRunAwayDigestV1 — the truncation claim', () => {
   });
 });
 
-describe('agentRunAwayDigestV1 — the timeline is status codes only', () => {
-  it('surfaces the newest failed receipt code past the watermark', () => {
-    const timeline: readonly TimelineEntry[] = [
-      { code: 'local-mutation-applied', outcome: 'ok', turn: 1 },
-      { code: 'timeout', outcome: 'failed', turn: 2 },
-      { code: 'rate-limited', outcome: 'failed', turn: 3 },
-    ];
-    expect(digest([entry(1), entry(3)], { timeline })?.latestFailureCode).toBe(
-      'rate-limited',
-    );
-    // A failure at or before the watermark was already seen.
-    expect(
-      digest([entry(1), entry(2), entry(3), entry(4)], {
-        timeline,
-        watermarkTurn: 3,
-      })?.latestFailureCode,
-    ).toBeNull();
-  });
-
-  it('reports no failure code when nothing failed', () => {
-    expect(
-      digest([entry(1)], {
-        timeline: [{ code: 'local-mutation-applied', outcome: 'ok', turn: 1 }],
-      })?.latestFailureCode,
-    ).toBeNull();
-  });
-});
