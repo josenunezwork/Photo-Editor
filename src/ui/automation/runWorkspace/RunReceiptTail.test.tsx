@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -153,7 +153,11 @@ describe('RunReceiptTail repair accounting (ADR 0026)', () => {
       mutation(2, 'attempt-2', 3, 4),
     ];
     renderTail(receiptFor(journal, 1), journal);
-    const rows = screen
+    // Scoped to the raw journal's own named list: the AX12 digest above it
+    // renders counts as list items too, and this pin is about the journal.
+    const rows = within(
+      screen.getByRole('list', { name: 'Full bounded Agent Run journal' }),
+    )
       .getAllByRole('listitem')
       .map((item) => item.textContent ?? '');
     expect(rows).toHaveLength(3);
@@ -235,6 +239,112 @@ describe('RunReceiptTail evidence disclosures', () => {
     expect(
       screen.getByRole('list', { name: 'Agent Run receipts' }),
     ).toBeTruthy();
+  });
+
+  it('renders the away digest collapsed above the step journal, counting only what it holds', async () => {
+    const journal = [
+      mutation(1, 'attempt-1', 3, 4),
+      mutation(2, 'attempt-2', 4, 5),
+    ];
+    renderTail(receiptFor(journal, 2), journal);
+    const digest = screen.getByTestId(
+      'agent-run-away-digest',
+    ) as HTMLDetailsElement;
+    // A catch-up, not evidence: collapsed by default, unlike the two
+    // default-open evidence disclosures.
+    expect(digest.open).toBe(false);
+    expect(digest.textContent).toContain('While you were away');
+    expect(digest.textContent).toContain('Turns 1–2');
+    const user = userEvent.setup();
+    await user.click(screen.getByText('While you were away'));
+    expect(digest.open).toBe(true);
+    expect(digest.textContent).toContain('2 edits applied to the document.');
+    expect(digest.textContent).toContain('since you last read this catch-up');
+    // The digest renders above the step journal it summarises.
+    const stepJournal = screen.getByTestId('agent-run-journal-disclosure');
+    expect(
+      digest.compareDocumentPosition(stepJournal) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('states the most-recent-48 bound exactly when the journal is at capacity', () => {
+    const full = Array.from({ length: 48 }, (_, index) =>
+      mutation(index + 1, `attempt-${index + 1}`, index + 3, index + 4),
+    );
+    renderTail(null, full);
+    expect(
+      screen.getByTestId('agent-run-away-digest').textContent,
+    ).toContain('most recent 48 steps');
+    cleanup();
+    const small = [mutation(1, 'attempt-1', 3, 4), mutation(2, 'attempt-2', 4, 5), mutation(3, 'attempt-3', 5, 6)];
+    renderTail(null, small);
+    expect(
+      screen.getByTestId('agent-run-away-digest').textContent,
+    ).not.toContain('most recent 48');
+  });
+
+  it('renders no digest at all when nothing happened past the watermark', async () => {
+    // Empty journal: nothing to catch up on.
+    renderTail(null, []);
+    expect(screen.queryByTestId('agent-run-away-digest')).toBeNull();
+    cleanup();
+    // Reading the catch-up and closing it advances the watermark, so the
+    // digest disappears until something new happens — and returns for it.
+    const journal = [mutation(1, 'attempt-1', 3, 4)];
+    const { rerender } = render(
+      <RunReceiptTail
+        copyBusy={false}
+        feedback={null}
+        hasReceipt={false}
+        journal={journal}
+        onCopy={vi.fn()}
+        onDownload={vi.fn()}
+        receipt={null}
+        telemetry={null}
+        timeline={[]}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByText('While you were away'));
+    await user.click(screen.getByText('While you were away'));
+    expect(screen.queryByTestId('agent-run-away-digest')).toBeNull();
+    rerender(
+      <RunReceiptTail
+        copyBusy={false}
+        feedback={null}
+        hasReceipt={false}
+        journal={[...journal, mutation(2, 'attempt-2', 4, 5)]}
+        onCopy={vi.fn()}
+        onDownload={vi.fn()}
+        receipt={null}
+        telemetry={null}
+        timeline={[]}
+      />,
+    );
+    const digest = screen.getByTestId('agent-run-away-digest');
+    expect(digest.textContent).toContain('Turn 2');
+    expect(digest.textContent).toContain('1 edit applied to the document.');
+  });
+
+  it('surfaces the newest failure receipt through the pinned status copy', () => {
+    const journal = [mutation(1, 'attempt-1', 3, 4)];
+    render(
+      <RunReceiptTail
+        copyBusy={false}
+        feedback={null}
+        hasReceipt={false}
+        journal={journal}
+        onCopy={vi.fn()}
+        onDownload={vi.fn()}
+        receipt={null}
+        telemetry={null}
+        timeline={[{ code: 'rate-limited', outcome: 'failed', turn: 1 }]}
+      />,
+    );
+    expect(
+      screen.getByTestId('agent-run-away-digest').textContent,
+    ).toContain('It was rate-limited, so the run stopped');
   });
 
   it('keeps local-run timeline receipts free of provider-transfer claims', () => {
