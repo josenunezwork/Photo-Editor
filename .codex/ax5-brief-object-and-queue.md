@@ -126,6 +126,15 @@ constraint on this lane's design.**
 > `src/ui/panels/AutomationPanel.tsx:1991` calls only `openAgentWorkspace()`; it carries no goal
 > text and therefore cannot bounce. The mailbox has two producers and one consumer.
 
+> **DEVIATION (implementation, 2026-08-27): "two producers" was itself falsified by a lane that
+> landed after this spec was written.** AX6's Assignment segment bridge is a third producer:
+> `src/app/agentAssignmentSegmentBridge.ts:102` publishes via
+> `(runtime.publishDraft ?? publishAgentWorkspaceGoalDraft)(record.brief)`, and it carries a third
+> bounce — `:86` refuses with `composer-occupied` when the composer holds text (it deliberately
+> checks only occupancy, not `pending` or `liveRunGuard`). That file is AX6's, not this lane's;
+> rewiring its refusal through the brief inbox is recorded as a handoff in the AX5 report, not done
+> here.
+
 ### 1C — The two real bounces
 
 **Bounce 1 — Creative Studio, `creativeStudioAgentRunHandoff.ts:85-89` and `:194-196`:**
@@ -471,6 +480,17 @@ enqueue** — so the pump exists only once someone has actually queued something
 on-demand chunk. It must be idempotent across repeat calls and must not re-enter (guard with a
 module-level `promoting` flag; `publish` triggers the subscription synchronously).
 
+> **DEVIATION (implementation, 2026-08-27): "called at the end of a successful enqueue" cannot be
+> the inbox's job — inbox→pump would close an import cycle (the pump imports the inbox).** Instead
+> the pump exports the one producer entry point, `queueAgentBriefV1(input, options)`
+> (`agentBriefPump.ts:104-113`): enqueue via the inbox, arm on success, return the inbox's result
+> unchanged. Both producers call only the pump module. Two smaller refinements: `arm` makes one
+> immediate promotion attempt so a brief queued while the gates happen to be clear does not wait
+> for a store change that may never come, and the inbox API takes an options object
+> (`{ storage?, now?, id? }` — the `agentAssignmentStore` seam idiom) so the frozen-clock and
+> quota tests are honest. Result codes gained `'inbox-unreadable'` (a write refused over a
+> malformed stored document, which is never clobbered) and remove gained `'brief-not-found'`.
+
 **The promotion is a draft handoff and nothing more.** Restate `agentWorkspaceGoalDraft.ts:12-18` in
 this module's header. The workspace consumer at `AgentRunWorkspace.tsx:5992-6003` is unchanged and
 unaware: it sees a `seq` bump exactly as it does today from the palette.
@@ -518,6 +538,29 @@ started; it will land in the goal field when this run is finished and the compos
 `copy.checkpoint.policy.test.ts` requires the new key to be *rendered* by a production `.tsx`
 (§1F) — referencing it from the region file satisfies that. **Do not** quote `<RunHistoryDisclosure`
 or any other `REGION_MEMBERSHIP` marker in a comment you add.
+
+> **DEVIATION (implementation, 2026-08-27): no `CHECKPOINT_STATUS_COPY` key was added — the
+> orchestrator overruled this subsection at brief time** (north-star §10, the AX5 × AX8 `copy.ts`
+> conflict: AX8 ships a source-text scanner over that file this round, and `copy.ts` is
+> boot-adjacent against ~0.3 kB of install-precache headroom). The queued-goal sentence lives in a
+> new lane-owned module `src/lib/automation/agent/agentBriefCopy.ts`
+> (`AGENT_BRIEF_QUEUE_COPY['goal-queued-while-run-live']`), pinned to the `agent-brief` chunk,
+> dynamically imported by `AgentRunHistoryRegion.tsx:44-46`, and pinned as non-dead copy by
+> `agentBriefCopy.test.ts`. The existing `'goal-locked-by-live-run'` sentence stays live as the
+> enqueue-failure fallback (`AgentRunHistoryRegion.tsx:50-59`), the same retention §3.6 gives
+> `resume-required`. §4's file list gains `agentBriefCopy.ts`, its test, and
+> `AgentRunHistoryRegion.test.tsx` (new behaviour test for the region callback), and drops
+> `runWorkspace/copy.ts` — this lane never touched it.
+
+> **DEVIATION (implementation, 2026-08-27): §1F's `REGION_MEMBERSHIP` description is stale —
+> AX2 restructured it under this lane.** The central matrix in
+> `AgentRunWorkspace.regions.test.ts:43-68` is gone; each region declares its markers in its own
+> `runWorkspace/<Region>.membership.test.ts` over the shared scanner
+> `src/test/agentRunRegionMembership.ts`, whose `blankComments` (`:71-81`) erases block and
+> whole-line comments before the ownership scan. A marker quoted in a comment therefore no longer
+> reddens the suite even inside `runWorkspace/` — and M8's edge case (a marker in a comment in
+> `agentBrief.ts`, outside the walked universe) is doubly green. The rule this lane still honoured:
+> no marker strings in code it added.
 
 ### 3.7 Where the queue UI lands — and why it is not in this lane
 
@@ -751,6 +794,22 @@ the exact edit, run the named command, quote the failure, then restore **byte-id
 9. **Byte-cap interaction with the goal cap.** Eight briefs × 2 000 chars is 16 kB of text before
    any structure, against a 24 kB document cap. A full inbox of maximum-length briefs will hit the
    byte cap before the entry cap. Decide which error wins, test it, and say which in the report.
+
+> **DEVIATION (implementation, 2026-08-27): the arithmetic above is wrong — measured, eight plain
+> 2 000-char briefs serialize to ~17 kB with all structure, under the 24 kB cap, so the ENTRY cap
+> wins for ordinary text.** The byte cap wins only for escape-heavy or multi-byte goals (JSON
+> escaping doubles a `"` or `\` and UTF-8 triples most CJK), which is exactly why it exists. Both
+> refusals return `inbox-full`; `agentBriefInbox.test.ts` pins both orders ("the entry cap wins for
+> plain maximum-length briefs; the byte cap never lets a document over 24 kB").
+
+> **DEVIATION (implementation, 2026-08-27): a fail-closed guard this spec never mentioned had to be
+> converted, not weakened.** `creativeStudioAgentRunHandoff.test.ts` pinned
+> `expect(sourceText).not.toContain('automation/agent/')` over the handoff source — written when
+> "no agent dependency" and "no agent import" were the same thing. §3.6's dynamic import is the
+> distinction arriving. The assertion now enforces what its name always claimed ("no static Agent
+> Run workspace or provider dependency"): no `from '…automation/agent/…'` static form, exactly one
+> occurrence of the path, and that occurrence in `await import(...)` form — strictly tighter than a
+> blanket ban minus the one sanctioned reference.
 
 ## 9. Report
 
