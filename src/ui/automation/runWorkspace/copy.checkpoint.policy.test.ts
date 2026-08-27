@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,24 +26,38 @@ const WORKSPACE_SOURCE = readFileSync(
   'utf8',
 );
 
-const productionTsxSources = (root: string): string[] => {
-  const sources: string[] = [];
+// IMP61D: workspace logic extracts into `.ts` hooks and pure modules, so both
+// halves of this guard must see `.ts` as well as `.tsx` — a call site moved
+// into a `.ts` hook must not read as dead copy, and a literal hardcoded there
+// must not become invisible.
+const productionSourceEntries = (
+  root: string,
+): { path: string; source: string }[] => {
+  const sources: { path: string; source: string }[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const path = join(root, entry.name);
-    if (entry.isDirectory()) sources.push(...productionTsxSources(path));
-    else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx'))
-      sources.push(readFileSync(path, 'utf8'));
+    if (entry.isDirectory()) sources.push(...productionSourceEntries(path));
+    else if (/\.tsx?$/u.test(entry.name) && !/\.test\.tsx?$/u.test(entry.name))
+      sources.push({
+        path: relative(import.meta.dirname, path),
+        source: readFileSync(path, 'utf8'),
+      });
   }
   return sources;
 };
 
 // Dead-copy reachability follows presentation code out of the parent. The
-// single-file inline-literal policy below intentionally remains scoped to the
-// workspace state machine, where those setters are owned.
-const AGENT_RUN_PRESENTATION_SOURCE = [
-  WORKSPACE_SOURCE,
-  ...productionTsxSources(import.meta.dirname),
-].join('\n');
+// inline-literal policy below scans the same union: since IMP61D the
+// checkpoint/receipt status setters are owned by the workspace state machine
+// *and* the modules extracted from it, so a hardcoded sentence anywhere in
+// that union is the defect returning.
+const AGENT_RUN_PRESENTATION_SOURCES = [
+  { path: '../AgentRunWorkspace.tsx', source: WORKSPACE_SOURCE },
+  ...productionSourceEntries(import.meta.dirname),
+];
+const AGENT_RUN_PRESENTATION_SOURCE = AGENT_RUN_PRESENTATION_SOURCES.map(
+  ({ source }) => source,
+).join('\n');
 
 const CHECKPOINT_STATUS_CODES = Object.keys(
   CHECKPOINT_STATUS_COPY,
@@ -73,17 +87,19 @@ describe('checkpoint status copy table', () => {
       ).toBe(true);
   });
 
-  it('keeps the workspace free of inline status sentences', () => {
+  it('keeps Agent Run presentation code free of inline status sentences', () => {
     // Both setters take a table value or a helper that returns one. A string
-    // literal here is the defect returning, whichever form it takes.
-    const inlineLiteral =
-      /set(?:CheckpointStatus|ReceiptFeedback)\(\s*["'`]/.exec(
-        WORKSPACE_SOURCE,
-      );
-    expect(
-      inlineLiteral?.[0] ?? null,
-      'a status sentence was hardcoded back into AgentRunWorkspace.tsx',
-    ).toBeNull();
+    // literal here is the defect returning, whichever form it takes — and
+    // since IMP61D the setters travel into extracted modules, so every file
+    // in the presentation union is scanned, each named on failure.
+    for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
+      const inlineLiteral =
+        /set(?:CheckpointStatus|ReceiptFeedback)\(\s*["'`]/.exec(source);
+      expect(
+        inlineLiteral?.[0] ?? null,
+        `a status sentence was hardcoded back into ${path}`,
+      ).toBeNull();
+    }
   });
 
   it('writes each code a distinct, complete sentence', () => {

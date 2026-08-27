@@ -95,19 +95,8 @@ import {
   type AgentPreviewConsentScopeV1,
 } from './runWorkspace/agentPreviewConsent';
 import {
-  agentOperationPolicySummaryV1,
-  createDefaultAgentOperationPolicyV1,
-  defaultAgentOperationPolicyResolutionV1,
   evaluateAgentOperationPolicyV1,
-  type AgentOperationPolicyClassMapV1,
-  type AgentOperationPolicyResolutionV1,
-  type AgentOperationPolicyV1,
 } from '@/lib/automation/agent/agentOperationPolicy';
-import {
-  clearAgentOperationPolicyV1,
-  loadAgentOperationPolicyV1,
-  saveAgentOperationPolicyV1,
-} from '@/lib/automation/agent/agentOperationPolicyStore';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import {
   stageAgentLocalRegionHandoffV1,
@@ -208,7 +197,6 @@ import {
   type AgentConversationInputV1,
 } from '@/lib/automation/agent/agentConversation';
 import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/agentCapabilityStarters';
-import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
   createProposalPreviewCoordinator,
@@ -221,7 +209,6 @@ import {
 } from '@/app/proposalPreviewCoordinator';
 import {
   createAgentRunTelemetry,
-  type AgentRunTelemetryLiveViewV1,
   type AgentRunTelemetryRecorder,
 } from '@/lib/automation/agent/agentRunTelemetry';
 import {
@@ -235,11 +222,7 @@ import {
   type AgentRunHistoryStore,
 } from '@/lib/automation/agent/agentRunHistoryStore';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
-import {
-  createActiveLayerOpacityCandidateSession,
-  type ActiveLayerOpacityCandidateSession,
-} from '@/app/parameterCandidateCoordinator';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { type ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs';
 import {
   buildInteractiveRunCheckpointV1,
@@ -266,8 +249,6 @@ import {
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
   RECEIPT_FEEDBACK_COPY,
-  agentRunProviderRecipientLabelV1,
-  agentRunProviderShortLabelV1,
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
@@ -319,14 +300,9 @@ import {
   type TimelineEntry,
   type TimelineOutcome,
 } from './runWorkspace/types';
-// The model id lives only in the provider registry; spelling it here would
-// break the single-source invariant (scripts/gemini-model-literal.test.ts).
-// The import folds away with the __LOCAL_AI_COMPANION__ branch in a build.
-import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
-  AGENT_LOCAL_PLANNER_VERSION,
   isAgentBrowserProviderSourceV1,
   planLocalTurn,
   resolveAgentRunSourceV1,
@@ -387,7 +363,14 @@ import {
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
 } from '@/lib/automation/agent/agentRunProcedureRecorder';
+import { useAgentOperationPolicy } from './runWorkspace/useAgentOperationPolicy';
 import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
+import { useParameterCandidates } from './runWorkspace/useParameterCandidates';
+import { deriveAgentRunWorkspaceStateV1 } from './runWorkspace/runDerivedState';
+import {
+  agentRunReceiptModelFor,
+  useAgentRunReceipt,
+} from './runWorkspace/useAgentRunReceipt';
 import { AgentRunPreRunChrome } from './runWorkspace/AgentRunPreRunChrome';
 import { AgentRunWorkspaceOverlays } from './runWorkspace/AgentRunWorkspaceOverlays';
 import { AgentRunIntakeRegion } from './runWorkspace/AgentRunIntakeRegion';
@@ -406,16 +389,6 @@ import { AgentRunAuxiliaryRegions } from './runWorkspace/AgentRunAuxiliaryRegion
 const loadAgentCompanion = __LOCAL_AI_COMPANION__
   ? () => import('@/lib/automation/provider/agentCompanion')
   : null;
-/**
- * The model id a receipt names, per run source. A provider run — dev companion
- * OR the ADR 0029 hosted transport — always stamps the fixed provider model,
- * because both transports refuse any envelope naming another model; a keyless
- * run names the stable local planner id. Before the hosted wiring this could
- * fold on the compile-time flag alone (a production build had no provider
- * path); a hosted production run made that fold dishonest.
- */
-const agentRunReceiptModelFor = (source: AgentRunSourceV1): string =>
-  source === 'local-planner' ? AGENT_LOCAL_PLANNER_VERSION : GEMINI_AGENT_RUN_MODEL;
 
 /**
  * The read/append surface the workspace needs from the run-history ledger.
@@ -873,13 +846,18 @@ export function AgentRunWorkspace({
   /** Card-local, default-false checkbox state; never persisted or provider-visible. */
   const pendingPlanSharePreviewsRef = useRef(false);
   /**
-   * ADR 0014 tighten-only operation policy, read once from local storage. It
-   * only ever removes a deferral or refuses a class; it never grants anything,
-   * and it is never placed in a provider request.
+   * ADR 0014 tighten-only operation policy — state, ref mirror, display
+   * projections, and the explicit-gesture editor handlers (IMP61D E1).
    */
-  const [operationPolicy, setOperationPolicy] =
-    useState<AgentOperationPolicyResolutionV1>(loadAgentOperationPolicyV1);
-  const operationPolicyRef = useRef(operationPolicy);
+  const {
+    handleAllowlistChange,
+    handleOperationPolicyChange,
+    handleOperationPolicyReset,
+    operationPolicy,
+    operationPolicyRef,
+    operationPolicyStates,
+    operationPolicySummary,
+  } = useAgentOperationPolicy({ allowlistStateRef });
   /** A classified, consent-proven feedback turn staged by the review surface. */
   /** One-shot swap staged by an explicit strength-variant choice (this review only). */
   const approvedProposalOverrideRef = useRef<AgentToolCallProposalV1 | null>(
@@ -5643,97 +5621,39 @@ export function AgentRunWorkspace({
     }
   };
 
-  const terminalStage =
-    stage === 'idle' || stage === 'finished' || stage === 'stopped';
-  const receiptStage = terminalStage
-    ? stage
-    : stage === 'paused'
-      ? 'paused'
-      : 'active';
-  const companionReady = companionState === 'ready';
-  const activeRunSource: AgentRunSourceV1 =
-    runIdRef.current !== null || controllerRef.current
-      ? runSourceRef.current
-      : effectiveRunSource;
   /**
-   * ADR 0046 — the company this run's bytes actually reach, for every sentence
-   * that has to name one. Derived from the active source rather than written
-   * inline, because with two possible recipients an inline name is a consent
-   * surface that can be wrong.
+   * The scalar run-source and stage derivations (IMP61D E4). Ref-held
+   * run-locked facts are sampled here, in the same render pass that always
+   * read them, and handed to the pure module as one explicit snapshot.
    */
-  const providerRecipientLabel =
-    agentRunProviderRecipientLabelV1(activeRunSource);
-  /** The same recipient in compact form, for buttons and status chrome. */
-  const providerShortLabel = agentRunProviderShortLabelV1(activeRunSource);
-  /**
-   * ADR 0046 — the run is armed for this source but the operator has not yet
-   * approved spending the key on it. `run()` refuses in this state, so the
-   * primary action must be visibly disabled with a stated reason: an enabled
-   * button whose click does nothing reads as broken, and a consent gate the
-   * person cannot see is not a consent gate.
-   */
-  const browserProviderNeedsArming =
-    isAgentBrowserProviderSourceV1(activeRunSource) &&
-    runIdRef.current === null &&
-    !controllerRef.current &&
-    !browserProviderArmed;
-  const activeProviderVariant: 'companion' | 'hosted' | null =
-    activeRunSource === 'local-planner'
-      ? null
-      : runIdRef.current !== null || controllerRef.current
-        ? runProviderTransportKindRef.current
-        : providerTransportKind ??
-          (localAiCompanionEnabled ? 'companion' : null);
-  /**
-   * ADR 0046 — a BYO-key source has no companion and no hosted gate, so it must
-   * not be measured against one. Its readiness is a key stored in this artifact
-   * for a fresh run, and the binding this run already locked for a live one.
-   *
-   * This deliberately mirrors `sourceForRunReady` inside `run()` minus the
-   * arming gesture: arming authorizes *spending* the key and is checked at
-   * dispatch, while preparing an exact preview sends nothing and must not be
-   * gated on consent the operator has not been asked for yet.
-   */
-  const browserProviderSourceReady =
-    isAgentBrowserProviderSourceV1(activeRunSource) &&
-    (runIdRef.current !== null || controllerRef.current
-      ? runBrowserTransportRef.current !== null
-      : storedBrowserProviders.includes(activeRunSource));
-  // IMP15 lane E — the local planner needs no companion. Provider readiness
-  // is bound to the exact route selected for a fresh run or locked by the
-  // current one; another newly available transport cannot revive stale
-  // consent or make a historical route appear runnable.
-  const runSourceReady =
-    activeRunSource === 'local-planner' ||
-    browserProviderSourceReady ||
-    (companionReady &&
-      activeProviderVariant !== null &&
-      providerTransportKind === activeProviderVariant);
-  const goalLocked =
-    runIdRef.current !== null &&
-    stage !== 'idle' &&
-    stage !== 'finished' &&
-    stage !== 'stopped';
-  // Drafting and discovery describe the source a draft would use now. While a
-  // run is live that is its exact locked source; after a terminal failure it
-  // is the newly resolved next-run source, not the historical route retained
-  // in Settings and the receipt.
-  const draftRunSource = goalLocked ? activeRunSource : effectiveRunSource;
-  const activeCapabilityLayer =
-    currentDocument?.layers.find(
-      (layer) => layer.id === currentDocument.activeLayerId,
-    ) ?? null;
-  /**
-   * ADR 0014 display projections. Both are content-free: counts and closed
-   * enum values only, and neither is ever sent anywhere.
-   */
-  const operationPolicySummary = agentOperationPolicySummaryV1(
-    operationPolicy.status === 'ready'
-      ? operationPolicy.policy
-      : createDefaultAgentOperationPolicyV1(),
-  );
-  const operationPolicyStates: AgentOperationPolicyClassMapV1 | undefined =
-    operationPolicy.status === 'ready' ? operationPolicy.policy.classes : undefined;
+  const {
+    activeCapabilityLayer,
+    activeProviderVariant,
+    activeRunSource,
+    browserProviderNeedsArming,
+    companionReady,
+    draftRunSource,
+    goalLocked,
+    providerRecipientLabel,
+    providerShortLabel,
+    receiptStage,
+    runSourceReady,
+    terminalStage,
+  } = deriveAgentRunWorkspaceStateV1({
+    browserProviderArmed,
+    browserTransportBound: runBrowserTransportRef.current !== null,
+    companionState,
+    controllerLive: controllerRef.current !== null,
+    currentDocument,
+    effectiveRunSource,
+    localAiCompanionEnabled,
+    lockedProviderTransportKind: runProviderTransportKindRef.current,
+    lockedRunSource: runSourceRef.current,
+    providerTransportKind,
+    runId: runIdRef.current,
+    stage,
+    storedBrowserProviders,
+  });
   const capabilityBrowserContext = {
     hasDocument: Boolean(currentDocument),
     hasEditableLayer:
@@ -5801,69 +5721,35 @@ export function AgentRunWorkspace({
       previewGeneration: renderedPreview?.generation ?? null,
     },
   );
-  // The journal and read-result refs are reassigned immutably, and every
-  // reassignment is accompanied by a state update, so the identities read
-  // here are valid memo inputs: the receipt is rebuilt only when its inputs
-  // change instead of on every render (streaming re-renders ~64×/turn).
-  const rawJournalPrefix = cumulativeRawJournalRef.current;
-  const rawJournalSegment = journalRef.current;
-  const readResults = readResultsRef.current;
-  const fullRawJournal = useMemo(
-    () => combinedRawJournal(rawJournalPrefix, rawJournalSegment),
-    [rawJournalPrefix, rawJournalSegment],
-  );
-  const runReceipt = useMemo(
-    () =>
-      buildAgentRunReceiptV1({
-        // IMP15 lane E — the receipt names the planner that actually ran:
-        // the stable local id for local runs, never a Gemini model id.
-        model: agentRunReceiptModelFor(runSourceLive),
-        profile: AGENT_RUN_PROFILE,
-        budget: activeRunBudgetRef.current,
-        counts: { turns, mutations, visualObservations: visuals },
-        terminal: { stage: receiptStage, status: statusCode },
-        journal: fullRawJournal,
-        readResults,
-        // ADR 0024 amendment: a partitioned run's receipt carries the clauses
-        // its plan did NOT serve, so "partially done" never reads as "done".
-        ...(runUnservedClauses && runUnservedClauses.length > 0
-          ? { unservedClauses: runUnservedClauses }
-          : {}),
-      }),
-    [
-      fullRawJournal,
-      mutations,
-      readResults,
-      receiptStage,
-      runSourceLive,
-      runUnservedClauses,
-      statusCode,
-      turns,
-      visuals,
-    ],
-  );
-  const hasRunReceipt = Boolean(
-    runReceipt &&
-    (runReceipt.journal.length > 0 || runReceipt.inspections.length > 0),
-  );
-  // Live telemetry view for the budget meter and the journal latency line.
-  // observeJournal has replacement semantics, so refreshing it inside this
-  // memo is idempotent; the recorder lives in a ref and never re-renders by
-  // itself, and the projection recomputes only when its inputs change. (The
-  // recorder is created at run start; `stage` covers that transition.)
-  const telemetryLive: AgentRunTelemetryLiveViewV1 | null = useMemo(() => {
-    const telemetryRecorder = telemetryRef.current;
-    if (!telemetryRecorder) return null;
-    telemetryRecorder.observeJournal(fullRawJournal);
-    return telemetryRecorder.liveView();
-  }, [fullRawJournal, stage, statusCode, turns]);
+  /** The receipt/telemetry projections over the run journal (IMP61D E2). */
+  const {
+    budgetMeterVisible,
+    fullRawJournal,
+    hasRunReceipt,
+    runReceipt,
+    telemetryLive,
+  } = useAgentRunReceipt({
+    activeRunBudgetRef,
+    cumulativeRawJournalRef,
+    journalRef,
+    mutations,
+    readResultsRef,
+    receiptStage,
+    runIdRef,
+    runSourceLive,
+    runUnservedClauses,
+    stage,
+    statusCode,
+    telemetryRef,
+    terminalStage,
+    turns,
+    visuals,
+  });
   /** Fresh elapsed read for the meter's self-ticking child. */
   const readTelemetryElapsedMs = useCallback(
     () => telemetryRef.current?.liveView().elapsedMs ?? 0,
     [],
   );
-  const budgetMeterVisible =
-    telemetryLive !== null && runIdRef.current !== null && !terminalStage;
   const hasGoal = goal.trim().length > 0;
   const planPreviewConsentLive =
     previewConsentScope === 'plan' && planPreviewConsentIsLive();
@@ -6087,58 +5973,6 @@ export function AgentRunWorkspace({
     () => selectWorkspaceTab('procedure'),
     [selectWorkspaceTab],
   );
-  const handleAllowlistChange = useCallback(
-    (state: AgentOperationAllowlistStateV1) => {
-      // ADR 0010: mirror the session allowlist so proposal review timing can
-      // consult it; never persisted, never authority.
-      allowlistStateRef.current = state;
-    },
-    [],
-  );
-  /**
-   * ADR 0014: the operation policy changes only through an explicit human
-   * gesture in the policy editor. Persisting is best-effort — a failed write
-   * returns a code to the editor and never throws into a render.
-   *
-   * An `unreadable` resolution is a fail-closed state, so it survives a write
-   * that did not land: the write is attempted FIRST and the degraded resolution
-   * is only cleared once the stored document was actually replaced. Flipping to
-   * `ready` on a failed write would hand back ADR 0010 milestone deferral for
-   * every class, and retire the forced-review notice, on the strength of an
-   * operator gesture that repaired nothing.
-   */
-  const handleOperationPolicyChange = useCallback(
-    (policy: AgentOperationPolicyV1) => {
-      const write = saveAgentOperationPolicyV1(policy);
-      if (!write.ok && operationPolicyRef.current.status === 'unreadable')
-        return write;
-      const resolution: AgentOperationPolicyResolutionV1 = Object.freeze({
-        origin: 'stored' as const,
-        policy,
-        status: 'ready' as const,
-      });
-      operationPolicyRef.current = resolution;
-      setOperationPolicy(resolution);
-      return write;
-    },
-    [],
-  );
-  /**
-   * ADR 0014 Reset to Catalog Defaults: the one path that overwrites an
-   * unreadable stored document, and it removes the key rather than writing an
-   * all-`allow` one, so "no policy" stays literally absent. A removal that
-   * failed left the unreadable document on disk, so it leaves the degraded
-   * resolution standing for the same reason as above.
-   */
-  const handleOperationPolicyReset = useCallback(() => {
-    const write = clearAgentOperationPolicyV1();
-    if (!write.ok && operationPolicyRef.current.status === 'unreadable')
-      return write;
-    const resolution = defaultAgentOperationPolicyResolutionV1();
-    operationPolicyRef.current = resolution;
-    setOperationPolicy(resolution);
-    return write;
-  }, []);
   const handleTrustPolicyChange = useCallback(
     (change: AgentTrustPolicyChangeV1) => {
       trustDialModeRef.current = change.availability.available
@@ -6870,80 +6704,17 @@ export function AgentRunWorkspace({
     }
   };
 
-  const outputRuntime = useMemo<AgentOutputCoordinatorRuntime | null>(() => {
-    if (!actions) return null;
-    // Deliberately read both stores at authority time. Rendered tab closures
-    // can be stale during a tab switch or an undo ABA transition.
-    const liveTabs = () => useDocumentTabsStore.getState();
-    const tabFor = (document: EditorDocument) =>
-      liveTabs().tabs.find(
-        (tab) => tab.session?.document?.id === document.id,
-      ) ?? null;
-    const toTarget = (document: EditorDocument) => {
-      const tab = tabFor(document);
-      return tab
-        ? {
-            label: tab.title,
-            witness: {
-              document,
-              documentId: document.id,
-              revision: document.revision,
-              generation: agentRunDocumentGeneration(document),
-            },
-          }
-        : null;
-    };
-    return {
-      actions,
-      currentTarget: () => {
-        const editor = useEditorStore.getState().document;
-        const tabs = liveTabs();
-        const tab = tabs.tabs.find(
-          (candidate) => candidate.id === tabs.activeTabId,
-        );
-        // The tab route is presentation state and can lag one React tick
-        // behind a checked Canvas commit. The current editor object remains
-        // the authority; require only the stable tab/document identity here.
-        if (!editor || tab?.session?.document?.id !== editor.id) return null;
-        return toTarget(editor);
-      },
-      openTabs: () =>
-        liveTabs().tabs.flatMap((tab) =>
-          tab.session?.document
-            ? [toTarget(tab.session.document)].filter(
-                (value): value is NonNullable<typeof value> => value !== null,
-              )
-            : [],
-        ),
-    };
-  }, [actions]);
-
-  const generateCandidates = useCallback(async () => {
-    if (!actions || candidateSession || candidateGenerating) return;
-    const generation = ++candidateGenerationRef.current;
-    setCandidateGenerating(true);
-    try {
-      const session = await createActiveLayerOpacityCandidateSession(
-        {
-          actions,
-          readGeneration: () => {
-            const document = useEditorStore.getState().document;
-            return document ? agentRunDocumentGeneration(document) : -1;
-          },
-        },
-        { values: [0.7, 0.8, 0.9, 1] },
-      );
-      if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCandidateSession(session);
-      else session.discard();
-    } catch {
-      if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCheckpointStatus(CHECKPOINT_STATUS_COPY['candidates-unavailable']);
-    } finally {
-      if (mountedRef.current && generation === candidateGenerationRef.current)
-        setCandidateGenerating(false);
-    }
-  }, [actions, candidateGenerating, candidateSession]);
+  /** The output runtime and opacity candidate generator (IMP61D E3). */
+  const { generateCandidates, outputRuntime } = useParameterCandidates({
+    actions,
+    candidateGenerating,
+    candidateGenerationRef,
+    candidateSession,
+    mountedRef,
+    setCandidateGenerating,
+    setCandidateSession,
+    setCheckpointStatus,
+  });
 
   const saveInteractiveCheckpoint = useCallback(async () => {
     // Never checkpoint a live transport/executor or a pending proposal: those
