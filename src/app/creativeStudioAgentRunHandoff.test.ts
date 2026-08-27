@@ -51,7 +51,7 @@ describe('creativeStudioAgentRunHandoff', () => {
     // AX5: every locked case queues; the mailbox draft is never overwritten
     // and the composer text is never replaced. Queueing starts nothing — the
     // only calls here are the seam's, and publishDraft stays untouched.
-    const evidence = await fixture(); const publishDraft = vi.fn(); const queueBrief = vi.fn(() => Object.freeze({ ok: true as const, position: 2 })); const original = useAgentWorkspaceGoalDraftStore.getState(); const workspaceOriginal = useAgentWorkspaceStore.getState();
+    const evidence = await fixture(); const publishDraft = vi.fn(); const queueBrief = vi.fn((_input: Readonly<{ origin: 'creative-studio'; goalText: string }>) => Object.freeze({ ok: true as const, position: 2 })); const original = useAgentWorkspaceGoalDraftStore.getState(); const workspaceOriginal = useAgentWorkspaceStore.getState();
     try {
       useAgentWorkspaceGoalDraftStore.setState({ pending: { goalText: 'Existing unsent draft', seq: 1 }, composerOccupied: false });
       await expect(handoffCreativeStudioDecisionToAgentRunV1(evidence, { readCurrentSource: () => witness(), publishDraft, queueBrief })).resolves.toMatchObject({ code: 'brief-queued', position: 2 });
@@ -63,7 +63,7 @@ describe('creativeStudioAgentRunHandoff', () => {
       expect(publishDraft).not.toHaveBeenCalled();
       expect(queueBrief).toHaveBeenCalledTimes(3);
       expect(queueBrief.mock.calls[0]![0]).toMatchObject({ origin: 'creative-studio' });
-      expect((queueBrief.mock.calls[0]![0] as { goalText: string }).goalText).toContain('Objective: Introduce a quiet spring collection');
+      expect(queueBrief.mock.calls[0]![0].goalText).toContain('Objective: Introduce a quiet spring collection');
     } finally { useAgentWorkspaceGoalDraftStore.setState({ pending: original.pending, composerOccupied: original.composerOccupied }); useAgentWorkspaceStore.setState({ liveRunGuard: workspaceOriginal.liveRunGuard }); }
   });
 
