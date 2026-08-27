@@ -249,8 +249,6 @@ import {
   OPERATOR_FEEDBACK_COPY,
   PROPOSAL_PREVIEW_COPY,
   RECEIPT_FEEDBACK_COPY,
-  agentRunProviderRecipientLabelV1,
-  agentRunProviderShortLabelV1,
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
@@ -368,6 +366,7 @@ import {
 import { useAgentOperationPolicy } from './runWorkspace/useAgentOperationPolicy';
 import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
 import { useParameterCandidates } from './runWorkspace/useParameterCandidates';
+import { deriveAgentRunWorkspaceStateV1 } from './runWorkspace/runDerivedState';
 import {
   agentRunReceiptModelFor,
   useAgentRunReceipt,
@@ -5622,86 +5621,39 @@ export function AgentRunWorkspace({
     }
   };
 
-  const terminalStage =
-    stage === 'idle' || stage === 'finished' || stage === 'stopped';
-  const receiptStage = terminalStage
-    ? stage
-    : stage === 'paused'
-      ? 'paused'
-      : 'active';
-  const companionReady = companionState === 'ready';
-  const activeRunSource: AgentRunSourceV1 =
-    runIdRef.current !== null || controllerRef.current
-      ? runSourceRef.current
-      : effectiveRunSource;
   /**
-   * ADR 0046 — the company this run's bytes actually reach, for every sentence
-   * that has to name one. Derived from the active source rather than written
-   * inline, because with two possible recipients an inline name is a consent
-   * surface that can be wrong.
+   * The scalar run-source and stage derivations (IMP61D E4). Ref-held
+   * run-locked facts are sampled here, in the same render pass that always
+   * read them, and handed to the pure module as one explicit snapshot.
    */
-  const providerRecipientLabel =
-    agentRunProviderRecipientLabelV1(activeRunSource);
-  /** The same recipient in compact form, for buttons and status chrome. */
-  const providerShortLabel = agentRunProviderShortLabelV1(activeRunSource);
-  /**
-   * ADR 0046 — the run is armed for this source but the operator has not yet
-   * approved spending the key on it. `run()` refuses in this state, so the
-   * primary action must be visibly disabled with a stated reason: an enabled
-   * button whose click does nothing reads as broken, and a consent gate the
-   * person cannot see is not a consent gate.
-   */
-  const browserProviderNeedsArming =
-    isAgentBrowserProviderSourceV1(activeRunSource) &&
-    runIdRef.current === null &&
-    !controllerRef.current &&
-    !browserProviderArmed;
-  const activeProviderVariant: 'companion' | 'hosted' | null =
-    activeRunSource === 'local-planner'
-      ? null
-      : runIdRef.current !== null || controllerRef.current
-        ? runProviderTransportKindRef.current
-        : providerTransportKind ??
-          (localAiCompanionEnabled ? 'companion' : null);
-  /**
-   * ADR 0046 — a BYO-key source has no companion and no hosted gate, so it must
-   * not be measured against one. Its readiness is a key stored in this artifact
-   * for a fresh run, and the binding this run already locked for a live one.
-   *
-   * This deliberately mirrors `sourceForRunReady` inside `run()` minus the
-   * arming gesture: arming authorizes *spending* the key and is checked at
-   * dispatch, while preparing an exact preview sends nothing and must not be
-   * gated on consent the operator has not been asked for yet.
-   */
-  const browserProviderSourceReady =
-    isAgentBrowserProviderSourceV1(activeRunSource) &&
-    (runIdRef.current !== null || controllerRef.current
-      ? runBrowserTransportRef.current !== null
-      : storedBrowserProviders.includes(activeRunSource));
-  // IMP15 lane E — the local planner needs no companion. Provider readiness
-  // is bound to the exact route selected for a fresh run or locked by the
-  // current one; another newly available transport cannot revive stale
-  // consent or make a historical route appear runnable.
-  const runSourceReady =
-    activeRunSource === 'local-planner' ||
-    browserProviderSourceReady ||
-    (companionReady &&
-      activeProviderVariant !== null &&
-      providerTransportKind === activeProviderVariant);
-  const goalLocked =
-    runIdRef.current !== null &&
-    stage !== 'idle' &&
-    stage !== 'finished' &&
-    stage !== 'stopped';
-  // Drafting and discovery describe the source a draft would use now. While a
-  // run is live that is its exact locked source; after a terminal failure it
-  // is the newly resolved next-run source, not the historical route retained
-  // in Settings and the receipt.
-  const draftRunSource = goalLocked ? activeRunSource : effectiveRunSource;
-  const activeCapabilityLayer =
-    currentDocument?.layers.find(
-      (layer) => layer.id === currentDocument.activeLayerId,
-    ) ?? null;
+  const {
+    activeCapabilityLayer,
+    activeProviderVariant,
+    activeRunSource,
+    browserProviderNeedsArming,
+    companionReady,
+    draftRunSource,
+    goalLocked,
+    providerRecipientLabel,
+    providerShortLabel,
+    receiptStage,
+    runSourceReady,
+    terminalStage,
+  } = deriveAgentRunWorkspaceStateV1({
+    browserProviderArmed,
+    browserTransportBound: runBrowserTransportRef.current !== null,
+    companionState,
+    controllerLive: controllerRef.current !== null,
+    currentDocument,
+    effectiveRunSource,
+    localAiCompanionEnabled,
+    lockedProviderTransportKind: runProviderTransportKindRef.current,
+    lockedRunSource: runSourceRef.current,
+    providerTransportKind,
+    runId: runIdRef.current,
+    stage,
+    storedBrowserProviders,
+  });
   const capabilityBrowserContext = {
     hasDocument: Boolean(currentDocument),
     hasEditableLayer:
