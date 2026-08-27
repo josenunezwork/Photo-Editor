@@ -92,6 +92,26 @@ describe('enqueueAgentBriefV1', () => {
     expect(new Set(briefs.map((brief) => brief.queuedAt)).size).toBe(1);
     expect(briefs.map((brief) => brief.goalText)).toEqual(['Alpha', 'Beta', 'Gamma']);
     expect(briefs.map((brief) => brief.sequence)).toEqual([1, 2, 3]);
+
+    // A frozen clock alone cannot separate sequence-order from clock-order —
+    // a STABLE sort by queuedAt is order-preserving on equal keys. A clock
+    // running backwards (NTP correction, a bad seam) can: FIFO must follow
+    // enqueue order even when a later brief carries an earlier timestamp.
+    const backwards = memoryStorage();
+    let tick = 3;
+    for (const goalText of ['Earliest enqueued', 'Middle', 'Latest enqueued']) {
+      expect(
+        enqueueAgentBriefV1(
+          { origin: 'workspace', goalText },
+          { ...options(backwards), now: () => (tick -= 1) },
+        ).ok,
+      ).toBe(true);
+    }
+    expect(readAgentBriefInboxV1(backwards).map((brief) => brief.goalText)).toEqual([
+      'Earliest enqueued',
+      'Middle',
+      'Latest enqueued',
+    ]);
   });
 
   it('assigns max(sequence)+1 so removal of the head never re-issues an order', () => {
