@@ -215,6 +215,18 @@ gaps, both recorded here so a later lane can take them:
   string `<GoalComposer` or `<GoalComposerHelpers` — **including inside a comment** — into
   `GoalComposer.tsx` turns `:138` red. `<AgentRunSourceSelector`, `<PlanModeToggle`, and
   `data-agent-run-primary-action` are the same trap. §7 M5 proves the lane knows it.
+
+  > **DEVIATION (implementation, 2026-08-27): AX2 rebuilt this guard between spec and
+  > implementation, and the comment half of the trap is gone by design.** The intake marker list now
+  > lives in `runWorkspace/AgentRunIntakeRegion.membership.test.ts:19-27` over the shared scanner
+  > `src/test/agentRunRegionMembership.ts`; `expectOwnedMounts` is at `:118-141` of that scanner and
+  > the walker admits `.ts` as well as `.tsx` (`:31-40`). Crucially, `blankComments` (`:66-70`)
+  > blanks block-comment interiors and whole-line `//` comments **before** the ownership scan, so a
+  > marker quoted in a comment no longer reddens anything — M5 as written above runs green. Executed
+  > instead: M5-comment (`/* M5 probe: <GoalComposerHelpers */`) stayed green as AX2 intends, and
+  > M5-code (the same marker in a string literal) went red with
+  > `<GoalComposer has unexpected production owners` from `agentRunRegionMembership.ts:136`. Code —
+  > string literals included — is still fully guarded.
 - **Bundle.** Agent Run on-demand is 280.40 / 300 kB gzip — **~19.6 kB for the whole AX program** —
   with `ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB` at `scripts/check-bundle-budget.ts:188` (boot 522
   at `:186`, install-precache 1118 at `:187`, non-agent on-demand 220 at `:197`). `GoalComposer.tsx`
@@ -311,6 +323,14 @@ and run nothing else: no `onSubmit`, no focus steal, no disclosure toggle.
   appear as whole words in the settled goal is omitted, so a second click cannot stack
   `Make it warmer. Make it warmer.` A disabled chip is acceptable in place of omission; say which you
   chose and why.
+
+  > **DEVIATION (implementation, 2026-08-27): disabled, not omitted, and checked against the LIVE
+  > value, not the settled goal.** Disabled keeps the row layout stable and lets a visible line say
+  > why ("Choices already in your goal are disabled."). And the settled goal is the wrong operand for
+  > exactly the stacking case this rule targets: after a first click the settled goal lags the value
+  > by the debounce, so a second click inside that window would stack if the check read
+  > `settledGoal`. The shipped check (`clauseAlreadyInGoal`, `GoalComposer.tsx:336-347`) reads the
+  > live `value`; a test pins the double-click case under a frozen (60 s) debounce.
 
 Clause sets (*suggested*, and the implementer should sharpen the wording):
 
@@ -460,6 +480,15 @@ Anything else is out of bounds — explicitly including `AgentRunWorkspace.tsx`,
 14. A `CHANGELOG.md` `[Unreleased]` entry exists, worded as operator-visible behaviour and making no
     capability promise.
 
+> **DEVIATION (implementation, 2026-08-27), two small ones.** (1) The pre-existing counter test
+> "shows no warning one character below the cap" (`GoalComposer.test.tsx:550-556`) asserted
+> `queryByText(/character limit/u)` — a regex broad enough to also match the clarifier block's new
+> cap status line, which legitimately renders for a 1999-character no-capability-match goal. The
+> query is now pinned to the cap notice's own copy (`/reached the 2000-character limit/u`); the
+> test's subject — the cap warning must not render below the cap — is unchanged and still fails if
+> that notice renders early. (2) Criterion 13's baseline was stale at spec time: the post-Round-1
+> tree measures **897 test files / 11,505 tests (1 skipped)**, not 871/~11,158.
+
 ## 7. Verification
 
 Mutation script. **A new assertion that has never been red is not trusted here.** For each: make the
@@ -485,6 +514,18 @@ first mutation and after the last restore; they must match.
   `preflight.admissibility === 'too-vague'` condition so the block renders for every verdict.
   *Expected red:* criterion 1's `likely-supported` and `unsafe-shape` cases **and** criterion 5's
   blank-goal case. If only one goes red, say which, and treat the other as unproven.
+
+  > **DEVIATION (implementation, 2026-08-27): M4 as written is an equivalent mutant, and it
+  > survived — 60/60 green.** The vocabulary is keyed on `reason`
+  > (`GOAL_CLARIFIER_QUESTIONS_V1`, `GoalComposer.tsx:262`), and both clarifier reasons map to
+  > `too-vague` in `REASON_ADMISSIBILITY`, so deleting only the admissibility comparison changes no
+  > behaviour: the Record lookup is a second, stronger guard. Per the layered-guard rule the
+  > mutation was re-run neutralising every layer at once
+  > (`GOAL_CLARIFIER_QUESTIONS_V1[preflight.reason] ?? GOAL_CLARIFIER_QUESTIONS_V1['no-capability-match']`,
+  > with the `showPreflight`/`readOnly`/admissibility gates removed): **6 tests went red** —
+  > likely-supported, unsafe-shape, boundary, over-long, blank/whitespace, and read-only. The
+  > admissibility check stays in the shipped code as defence in depth, but the reason-keyed lookup
+  > is the assertion-bearing guard.
 - **M5 — the region-membership trap.** Add the literal text `<GoalComposerHelpers` inside an ordinary
   comment in `GoalComposer.tsx`.
   *Command:* `npx vitest run src/ui/automation/AgentRunWorkspace.regions.test.ts`
