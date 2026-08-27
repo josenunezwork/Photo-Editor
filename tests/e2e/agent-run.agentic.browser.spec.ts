@@ -298,6 +298,7 @@ async function routeProviderOrigin(
   page: Page,
   dispatches: ProviderDispatch[],
   body: unknown,
+  status = 200,
 ): Promise<void> {
   await page.route(`${OPENAI_ORIGIN}/**`, async (route: Route) => {
     const request = route.request();
@@ -311,7 +312,7 @@ async function routeProviderOrigin(
       body: typeof body === 'string' ? body : JSON.stringify(body),
       contentType: 'application/json',
       headers: { 'access-control-allow-origin': '*' },
-      status: 200,
+      status,
     });
   });
 }
@@ -595,6 +596,80 @@ test('fails closed onto the ordinary refusal path when the provider returns a ma
     })
     .toBe('invalid-plan');
   await expect(workspace.locator("[data-agent-run-stage='stopped']")).toHaveCount(1);
+});
+
+test('states the run request ceiling on the arming card before anything is sent (AX8)', async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const workspace = await openWorkspace(page);
+  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
+  await chooseRunSource(workspace, 'openai-browser');
+
+  // The spend statement renders with the source selection itself — before any
+  // preview, consent, arming, or request. The default grant is 20 turns at 2
+  // requests per turn: the same 40-request arithmetic docs/AUTOMATION.md
+  // publishes, now stated where the operator decides to spend their key.
+  const spend = workspace.getByTestId('agent-browser-provider-spend');
+  await expect(spend).toBeVisible();
+  await expect(spend).toContainText('at most 40 requests to OpenAI');
+  await expect(spend).toContainText('never a cost or a price');
+  // Guard B's currency pin, held at the artifact boundary too: counts are the
+  // whole disclosure, and no money figure appears anywhere on the workspace.
+  await expect(workspace.getByText(/[$€£]/u)).toHaveCount(0);
+  errors.assertClean();
+});
+
+test('reframes a refused request as a setup error naming the real recipient (AX8)', async ({
+  page,
+}) => {
+  const dispatches: ProviderDispatch[] = [];
+  // 401 is what a mistyped or revoked key actually produces. It collapses onto
+  // `provider-unavailable` (ADR 0046 §3's closed taxonomy stays closed) — the
+  // COPY, not a new code, is what must read as a setup question. The body is
+  // sentinel provider prose that must never surface in the UI.
+  await routeProviderOrigin(
+    page,
+    dispatches,
+    { error: { message: 'sentinel provider prose that must never surface' } },
+    401,
+  );
+  const workspace = await openWorkspace(page);
+  await storeProviderKey(workspace, 'openai-browser', SYNTHETIC_PROVIDER_KEY);
+  await chooseRunSource(workspace, 'openai-browser');
+  await prepareAndConsent(workspace, PROVIDER_GOAL);
+  await armRun(workspace);
+  await waitForQuietGround(workspace);
+  await primaryAction(workspace).click();
+
+  await expect
+    .poll(() => dispatches.length, {
+      message: 'The armed run never reached the provider origin.',
+      timeout: 60_000,
+    })
+    .toBeGreaterThan(0);
+  const status = workspace.locator('[data-agent-run-status-code]');
+  await expect
+    .poll(async () => status.first().getAttribute('data-agent-run-status-code'), {
+      message: 'A refused key did not fail closed onto provider-unavailable.',
+      timeout: 60_000,
+    })
+    .toBe('provider-unavailable');
+
+  // The BYO-key setup framing, on screen: the recipient that actually refused
+  // the bytes, and the stored key named as the most common cause…
+  await expect(status.first()).toContainText(
+    'The request to OpenAI was refused or did not arrive',
+  );
+  await expect(status.first()).toContainText('stored key');
+  // …and none of the companion-era clauses that are wrong here: not the other
+  // company, not a transience claim, not wait-and-retry advice.
+  await expect(status.first()).not.toContainText('Gemini');
+  await expect(status.first()).not.toContainText('Wait a moment');
+  // Provider error prose is discarded at the normalizer boundary (ADR 0046 §3).
+  await expect(workspace).not.toContainText(
+    'sentinel provider prose that must never surface',
+  );
 });
 
 test('forgets a stored key, withdrawing the source from the selector', async ({ page }) => {
