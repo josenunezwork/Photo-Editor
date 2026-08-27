@@ -11,9 +11,11 @@ import type { AgentRunKeyStageV1 } from './agentRunKeymap';
 import {
   AGENT_RUN_NARRATION_COPY_V1,
   AGENT_RUN_NARRATION_VERSION,
+  agentRunAttentionReasonV1,
   agentRunNarrationBudgetPressureFromBurndownV1,
   agentRunNarrationEventV1,
   nextAgentRunNarrationV1,
+  type AgentRunAttentionReasonV1,
   type AgentRunNarrationBudgetPressureV1,
   type AgentRunNarrationContinuationV1,
   type AgentRunNarrationEventV1,
@@ -381,5 +383,101 @@ describe('agentRunNarrationEventV1 — surfaces that are waiting on the operator
         ),
       );
     }
+  });
+});
+
+describe('agentRunAttentionReasonV1 (AX12)', () => {
+  /**
+   * The pairing the whole feature rests on: exactly these events mean the run
+   * is waiting on the operator, and each has one reason. Everything else —
+   * working stages, bare terminal stages, verdicts, budget escalation — is
+   * not attention.
+   */
+  const PAIRED_REASONS: Readonly<
+    Partial<Record<AgentRunNarrationEventV1, AgentRunAttentionReasonV1>>
+  > = {
+    'plan-review-ready': 'plan-review',
+    'milestone-review-ready': 'milestone-review',
+    'repair-offer-ready': 'repair-offer',
+    'continuation-budget-reached': 'continuation',
+    'continuation-input-needed': 'continuation',
+    'proposal-ready': 'proposal-review',
+    'stage-awaiting-consent': 'preview-consent',
+  };
+
+  it('agrees with the narration event over every snapshot in a broad input matrix', () => {
+    // Run BOTH derivations over the same inputs: every input whose narration
+    // event is one of the paired waiting events must yield exactly the paired
+    // reason, and every other input must yield null. This is the pin that
+    // keeps a future badge and the announcement from ever disagreeing.
+    const booleans = [false, true] as const;
+    let waiting = 0;
+    let notWaiting = 0;
+    for (const stage of ALL_STAGES)
+      for (const planReviewPending of booleans)
+        for (const milestoneReviewPending of booleans)
+          for (const repairOfferPending of booleans)
+            for (const proposalPending of booleans)
+              for (const continuation of [
+                null,
+                'budget-exhausted',
+                'input-needed',
+              ] as const)
+                for (const verdict of [null, 'fail'] as const) {
+                  const snapshot = input({
+                    continuation,
+                    milestoneReviewPending,
+                    planReviewPending,
+                    proposalPending,
+                    repairOfferPending,
+                    stage,
+                    verdict,
+                  });
+                  const event = agentRunNarrationEventV1(snapshot);
+                  const expected =
+                    event === null ? null : PAIRED_REASONS[event] ?? null;
+                  expect(agentRunAttentionReasonV1(snapshot)).toBe(expected);
+                  if (expected === null) notWaiting += 1;
+                  else waiting += 1;
+                }
+    // The matrix genuinely exercises both sides of the predicate.
+    expect(waiting).toBeGreaterThan(0);
+    expect(notWaiting).toBeGreaterThan(0);
+  });
+
+  it('keeps the narration precedence: plan review outranks a pending proposal', () => {
+    // The drift this pins down: a hand-rolled re-derivation that consults
+    // proposalPending first would answer 'proposal-review' here while the
+    // narration announces the plan gate.
+    const snapshot = input({
+      planReviewPending: true,
+      proposalPending: true,
+      stage: 'requesting',
+    });
+    expect(agentRunNarrationEventV1(snapshot)).toBe('plan-review-ready');
+    expect(agentRunAttentionReasonV1(snapshot)).toBe('plan-review');
+  });
+
+  it('maps the consent gate stage to preview-consent', () => {
+    expect(agentRunAttentionReasonV1(input({ stage: 'awaiting-consent' }))).toBe(
+      'preview-consent',
+    );
+  });
+
+  it('treats paused, finished, and stopped alone as not attention', () => {
+    for (const stage of ['paused', 'finished', 'stopped'] as const) {
+      expect(agentRunAttentionReasonV1(input({ stage }))).toBeNull();
+    }
+  });
+
+  it('fails closed to null on an unrecognized stage', () => {
+    expect(
+      agentRunAttentionReasonV1(
+        input({
+          planReviewPending: true,
+          stage: 'teleported' as unknown as AgentRunKeyStageV1,
+        }),
+      ),
+    ).toBeNull();
   });
 });

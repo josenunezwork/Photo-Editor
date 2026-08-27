@@ -229,3 +229,59 @@ describe('RunNarrationLiveRegion', () => {
     expect(screen.queryByText(/agent says/i)).toBeNull();
   });
 });
+
+describe('RunNarrationLiveRegion attention stamp (AX12)', () => {
+  it('stamps the attention reason while a review gate is waiting on the operator', () => {
+    render(
+      <RunNarrationLiveRegion
+        planReviewPending
+        proposalPending={false}
+        stage="executing"
+      />,
+    );
+    expect(region().dataset.agentRunAttention).toBe('plan-review');
+  });
+
+  it('stamps preview-consent on the consent gate and proposal-review on an arrived proposal', () => {
+    render(
+      <RunNarrationLiveRegion proposalPending={false} stage="awaiting-consent" />,
+    );
+    expect(region().dataset.agentRunAttention).toBe('preview-consent');
+    cleanup();
+    render(<RunNarrationLiveRegion proposalPending stage="requesting" />);
+    expect(region().dataset.agentRunAttention).toBe('proposal-review');
+  });
+
+  it('stamps nothing while the run is working or merely terminal', () => {
+    for (const stage of ['executing', 'paused', 'finished', 'stopped'] as const) {
+      render(<RunNarrationLiveRegion proposalPending={false} stage={stage} />);
+      expect(region().dataset.agentRunAttention).toBeUndefined();
+      cleanup();
+    }
+  });
+
+  it('tracks the live snapshot rather than the deduplicated announcement', () => {
+    // The announcement machinery deliberately holds its last message; the
+    // attention stamp must not — a cleared gate clears the stamp on the very
+    // next render even though the narration text is unchanged.
+    const { rerender } = render(
+      <RunNarrationLiveRegion
+        planReviewPending
+        proposalPending={false}
+        stage="executing"
+      />,
+    );
+    expect(region().dataset.agentRunAttention).toBe('plan-review');
+    const announced = region().textContent;
+    rerender(
+      <RunNarrationLiveRegion
+        planReviewPending={false}
+        proposalPending={false}
+        stage={'teleported' as unknown as AgentRunKeyStageV1}
+      />,
+    );
+    // Nothing announceable: the text holds, the stamp does not.
+    expect(region().textContent).toBe(announced);
+    expect(region().dataset.agentRunAttention).toBeUndefined();
+  });
+});

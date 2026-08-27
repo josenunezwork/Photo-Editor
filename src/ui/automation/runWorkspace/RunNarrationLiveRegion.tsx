@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import {
+  agentRunAttentionReasonV1,
   nextAgentRunNarrationV1,
   type AgentRunNarrationBudgetPressureV1,
   type AgentRunNarrationContinuationV1,
@@ -90,10 +91,29 @@ export function RunNarrationLiveRegion({
     verdict,
   ]);
 
+  // AX12: the attention stamp tracks the *current* snapshot, so it is computed
+  // in render rather than stored beside the deduplicated announcement — an
+  // announcement is a transition, but "waiting on you" is a state. It reads
+  // the identical `AgentRunNarrationInputV1` snapshot the effect narrates, and
+  // derives through the same event derivation, so the stamp and the
+  // announcement can never disagree about whether the run is waiting.
+  const attention = agentRunAttentionReasonV1({
+    budgetPressure,
+    continuation,
+    milestoneReviewPending,
+    planReviewPending,
+    proposalPending,
+    repairOfferPending,
+    runSource,
+    stage,
+    verdict,
+  });
+
   return (
     <p
       aria-live="polite"
       className="sr-only"
+      data-agent-run-attention={attention ?? undefined}
       data-agent-run-narration={narration?.event ?? undefined}
       role="status"
     >

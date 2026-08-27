@@ -247,6 +247,63 @@ export function agentRunNarrationEventV1(
 }
 
 /**
+ * AX12 — why this run is waiting on the operator, as a closed union.
+ *
+ * This is the seam an out-of-panel waiting signal imports (a dock badge, or
+ * AX18's review inbox); AX12 itself ships no consumer beyond a DOM stamp.
+ * Like everything else in this module it carries zero authority: a reason
+ * cannot approve, consent, stop, or move a budget, and it is never persisted
+ * or sent anywhere.
+ */
+export type AgentRunAttentionReasonV1 =
+  | 'plan-review'
+  | 'proposal-review'
+  | 'milestone-review'
+  | 'repair-offer'
+  | 'preview-consent'
+  | 'continuation';
+
+/**
+ * The narration events that mean "the run cannot move until you act", each
+ * paired with its reason. An indexed lookup rather than an exhaustive record
+ * on purpose: most events — every working stage, every verdict, the budget
+ * escalations, and the bare terminal stages — are *not* attention, and the
+ * absence of a pairing is the fail-closed `null`.
+ */
+const ATTENTION_REASON_BY_EVENT: Readonly<
+  Partial<Record<AgentRunNarrationEventV1, AgentRunAttentionReasonV1>>
+> = Object.freeze({
+  'plan-review-ready': 'plan-review',
+  'milestone-review-ready': 'milestone-review',
+  'repair-offer-ready': 'repair-offer',
+  'continuation-budget-reached': 'continuation',
+  'continuation-input-needed': 'continuation',
+  'proposal-ready': 'proposal-review',
+  'stage-awaiting-consent': 'preview-consent',
+});
+
+/**
+ * The attention reason for one snapshot, or `null` when the run is not
+ * waiting on the operator.
+ *
+ * Derived **through** `agentRunNarrationEventV1` over the same closed input,
+ * which is the anti-drift device: the badge a future consumer draws and the
+ * announcement the live region makes are two projections of one derivation
+ * and can never disagree about whether the run is waiting. Precedence is
+ * therefore exactly the narration's — plan → milestone → repair →
+ * continuation → proposal — with `stage === 'awaiting-consent'` surfacing as
+ * `'preview-consent'`. `'paused'`, `'finished'`, and `'stopped'` alone are
+ * not attention, and an unrecognized stage fails closed to `null`.
+ */
+export function agentRunAttentionReasonV1(
+  input: AgentRunNarrationInputV1,
+): AgentRunAttentionReasonV1 | null {
+  const event = agentRunNarrationEventV1(input);
+  if (event === null) return null;
+  return ATTENTION_REASON_BY_EVENT[event] ?? null;
+}
+
+/**
  * The frozen view-model for one snapshot, deduplicated against what was last
  * announced. Returns `null` when nothing is announceable **or** when the
  * snapshot would repeat `previous` — identical consecutive messages are never
