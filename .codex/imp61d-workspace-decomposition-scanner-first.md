@@ -312,6 +312,24 @@ without adding covered functions, which is the IMP59 §1 hazard. This round note
 > fail. That successor spec should either raise the cross-file totals to the audited
 > post-extraction numbers or pin exact per-file counts; either way, mutation-prove per AC-9(e).
 
+> **DEVIATION (implementation, 2026-08-27): mechanical dep-array additions under parameterisation,
+> per §9.10.** `react-hooks/exhaustive-deps` cannot recognise a hook *parameter* as a ref or a
+> `useState` setter, so the extracted hooks list those stable identities explicitly; every added
+> name is identity-stable, so no memo or callback recomputes differently. E1
+> `handleAllowlistChange`: `[]` → `[allowlistStateRef]`. E2 `runReceipt`: + `activeRunBudgetRef`;
+> `telemetryLive`: + `telemetryRef`. E3 `generateCandidates`:
+> + `candidateGenerationRef, mountedRef, setCandidateGenerating, setCandidateSession,
+> setCheckpointStatus`. E4 moved no hooks. Each addition carries an in-source comment naming this
+> reason. Three smaller notes: (1) `agentRunReceiptModelFor` moved to `useAgentRunReceipt.ts` with
+> its docblock and is exported back to the parent, whose history-persist path also builds the
+> receipt shape — the spec's E2 sketch missed that second caller; (2) the parent does not
+> destructure `browserProviderSourceReady` from E4's result (the original binding was consumed only
+> inside the extracted block, by `runSourceReady`); the module still computes and returns it, and
+> its test asserts it; (3) the base parent's warning count is now measured: exactly **10**
+> (§2.8's carried claim was true), of which 9 remain in the parent and 1 — the `telemetryLive`
+> "unnecessary dependencies" warning — relocated verbatim into `useAgentRunReceipt.ts:164`.
+> Repo-wide lint is unchanged at 0 errors / 33 warnings.
+
 ## 3. Authority
 
 **No new ADR is required, provided stage 1 is done as specified.** Reasons, checked rather than
