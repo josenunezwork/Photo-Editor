@@ -273,7 +273,26 @@ without adding covered functions, which is the IMP59 §1 hazard. This round note
   (`terminalStage` at `:5390` not `:5391`; `providerRecipientLabel` at `:5408`). All line citations
   in §5 below are the ones this author read; re-verify before editing, per rule 4.
 
-## 3. Authority
+> **DEVIATION (implementation, 2026-08-27): line-number and count drift, measured before stage 1.**
+> `AgentRunWorkspace.tsx` is **8,060 lines**, not 7,741 (`wc -l`). The two `eslint-disable` comments
+> are at `:5303` and `:6001`, not `:5049`/`:5745`. The port occurrences sit at `:7556` (definition),
+> `:7707-7708` (adapter + dependency entry), `:7966-7967` (wiring). `REGION_MEMBERSHIP` holds **18**
+> marker strings (5 intake + 3 stream + 8 decision + 1 receipt + 1 history), not 19 — §2.2's table
+> already said "19"; the corrected count is confirmed by `.codex/north-star-agent-experience.md`
+> §3.3. S4's `allowed` set holds **16** entries at `agentRunRollback.test.ts:674-709`, not 17 at
+> `:673-720`, and the occurrence-count assertion is at `:731-749`. None of these changes what was
+> built; they are recorded so the next reader stops trusting the stale numbers.
+
+> **DEVIATION (implementation, 2026-08-27): S4's cross-file sum was written in stage 1 against a
+> module that does not exist yet.** AC-4 says the sum runs over "the parent plus every named
+> extraction module"; at stage-1 time `runWorkspace/useRunRewind.ts` is not yet created, so the
+> rewritten assertion names it explicitly and reads a missing file as the empty string (zero
+> occurrences — losing the port anywhere still fails the sum). The allowlist gained
+> `useRunRewind.ts` and its sibling `useRunRewind.test.ts` in the same stage-1 commit, append-only
+> with written justifications, so stage 2's E5 needs no scanner edit at all — preserving rule 7's
+> "never interleaved" with a diff a reviewer can check. Of AC-4's three `toContain` pins, the two
+> JSX mounts stay pinned to the parent alone (the mount never moves); the checkpoint-0 adapter body
+> `executeRunRewind(plan, 0)` is pinned to the union, because E5 moves that body into the hook.
 
 **No new ADR is required, provided stage 1 is done as specified.** Reasons, checked rather than
 assumed:
