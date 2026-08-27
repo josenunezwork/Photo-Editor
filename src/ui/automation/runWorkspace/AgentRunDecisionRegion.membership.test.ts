@@ -1,0 +1,25 @@
+import { describe, it } from 'vitest';
+
+import { expectOwnedMounts } from '../../../test/agentRunRegionMembership';
+
+/*
+ * AX2 — the Decision region's membership, declared beside the region it
+ * describes. A lane adding a mount to Decision edits the region module and
+ * this file, and no other region's lane. The shared scanner asserts each
+ * marker's owner set over the whole `runWorkspace/` + parent universe, so
+ * co-location narrows who edits the declaration, never what the guard sees.
+ */
+describe('agent decision region membership', () => {
+  it('keeps reviewed decisions and recovery in the decision module', () => {
+    expectOwnedMounts('runWorkspace/AgentRunDecisionRegion.tsx', [
+      '{pendingPlanReview ? (',
+      '{pendingProposalReview ? (',
+      '<AgentConversationThread',
+      '<DeferredMilestoneReview',
+      '<AgentRepairOfferCard',
+      '<RunRollbackControl',
+      '<RunCheckpointList',
+      '<SaveRunAsProcedure',
+    ]);
+  });
+});
