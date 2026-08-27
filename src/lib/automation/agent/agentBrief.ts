@@ -32,7 +32,29 @@
  * `await import(...)`.
  */
 import { readDenseDataArray, readExactDataRecord } from '../core/exactData';
-import { AGENT_RUN_ID_PATTERN, safeAgentRunGoalTextV1 } from './agentRunProtocol';
+
+/*
+ * ## Deliberately duplicated, deliberately protocol-import-free
+ * These two guards mirror `agentRunProtocol.ts`'s `AGENT_RUN_ID_PATTERN` and
+ * `safeAgentRunGoalTextV1` byte for byte, and `agentBrief.test.ts` pins them
+ * to the originals. They are NOT imported because chunk physics forbids it:
+ * `agent-brief-lazy/` is a second on-demand root, and a module statically
+ * shared by two lazy roots is hoisted by Rollup into an install-precached
+ * `assets/` chunk — measured at +15.39 kB gzip against 0.30 kB of headroom
+ * when this module imported the protocol. The precedent is the goal-draft
+ * mailbox's own duplicated char cap (`agentWorkspaceGoalDraft.ts`), kept out
+ * of the boot graph for the same class of reason.
+ */
+/** Mirrors `AGENT_RUN_ID_PATTERN` (`agentRunProtocol.ts`); pinned by test. */
+export const AGENT_BRIEF_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
+/** Mirrors `agentRunProtocol.ts`'s `GOAL_FORBIDDEN`; pinned by test. */
+const GOAL_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+
+/** Mirrors `safeAgentRunGoalTextV1` (`agentRunProtocol.ts`); pinned by test. */
+export function safeAgentBriefGoalTextV1(value: unknown, min: number, max: number): string | null {
+  if (typeof value !== 'string' || value.length < min || value.length > max || GOAL_FORBIDDEN.test(value) || value !== value.normalize('NFKC')) return null;
+  return value;
+}
 
 export const AGENT_BRIEF_SCHEMA_VERSION = 1;
 /** Mirrors `AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP` / the composer `maxLength`. */
@@ -77,7 +99,7 @@ export interface AgentBriefV1 {
   /** FIFO order, assigned inside the enqueue write, strictly increasing. */
   readonly sequence: number;
   readonly origin: AgentBriefOriginV1;
-  /** `safeAgentRunGoalTextV1(value, 1, AGENT_BRIEF_GOAL_CHAR_CAP)`. */
+  /** `safeAgentBriefGoalTextV1(value, 1, AGENT_BRIEF_GOAL_CHAR_CAP)`. */
   readonly goalText: string;
   readonly attachments?: readonly AgentBriefAttachmentRefV1[];
   readonly regions?: readonly AgentBriefRegionRefV1[];
@@ -107,7 +129,7 @@ function parseAttachments(value: unknown): readonly AgentBriefAttachmentRefV1[] 
   for (const entry of list) {
     const record = readExactDataRecord(entry, { required: ['kind', 'ref'] });
     const kind = record && enumValue(record.kind, ATTACHMENT_KINDS);
-    const ref = record && typeof record.ref === 'string' && AGENT_RUN_ID_PATTERN.test(record.ref)
+    const ref = record && typeof record.ref === 'string' && AGENT_BRIEF_ID_PATTERN.test(record.ref)
       ? record.ref
       : null;
     if (!kind || ref === null) return null;
@@ -151,13 +173,13 @@ export function parseAgentBriefV1(value: unknown): AgentBriefV1 | null {
     optional: ['attachments', 'regions', 'scope'],
   });
   if (!record || record.schemaVersion !== AGENT_BRIEF_SCHEMA_VERSION) return null;
-  const id = typeof record.id === 'string' && AGENT_RUN_ID_PATTERN.test(record.id)
+  const id = typeof record.id === 'string' && AGENT_BRIEF_ID_PATTERN.test(record.id)
     ? record.id
     : null;
   const queuedAt = boundedInt(record.queuedAt, 0, Number.MAX_SAFE_INTEGER);
   const sequence = boundedInt(record.sequence, 1, Number.MAX_SAFE_INTEGER);
   const origin = enumValue(record.origin, AGENT_BRIEF_ORIGINS_V1);
-  const goalText = safeAgentRunGoalTextV1(record.goalText, 1, AGENT_BRIEF_GOAL_CHAR_CAP);
+  const goalText = safeAgentBriefGoalTextV1(record.goalText, 1, AGENT_BRIEF_GOAL_CHAR_CAP);
   if (id === null || queuedAt === null || sequence === null || !origin || goalText === null) {
     return null;
   }

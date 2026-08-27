@@ -2,15 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AGENT_BRIEF_GOAL_CHAR_CAP,
+  AGENT_BRIEF_ID_PATTERN,
   AGENT_BRIEF_LIST_VERSION,
   AGENT_BRIEF_SCHEMA_VERSION,
   MAX_AGENT_BRIEF_ATTACHMENTS,
   MAX_AGENT_BRIEF_REGIONS,
   parseAgentBriefListTextV1,
   parseAgentBriefV1,
+  safeAgentBriefGoalTextV1,
   serializeAgentBriefListV1,
   type AgentBriefV1,
 } from './agentBrief';
+import { AGENT_RUN_ID_PATTERN, safeAgentRunGoalTextV1 } from './agentRunProtocol';
 import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP } from '@/lib/agentWorkspaceGoalDraft';
 
 function baseBrief(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -42,6 +45,33 @@ describe('parseAgentBriefV1', () => {
 
   it('pins the goal cap to the boot-eager mailbox literal it mirrors', () => {
     expect(AGENT_BRIEF_GOAL_CHAR_CAP).toBe(AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP);
+  });
+
+  it('pins the duplicated guards byte-identical to the protocol originals', () => {
+    // The duplication is a chunk-physics decision (see the module header): a
+    // module statically shared by two lazy roots mints an install-precached
+    // assets chunk. This test is what keeps the copies from drifting — the
+    // protocol import is legal HERE because tests are never bundled.
+    expect(AGENT_BRIEF_ID_PATTERN.source).toBe(AGENT_RUN_ID_PATTERN.source);
+    expect(AGENT_BRIEF_ID_PATTERN.flags).toBe(AGENT_RUN_ID_PATTERN.flags);
+    for (const candidate of [
+      'plain goal',
+      'tab\tnewline\nand cr\r stay legal',
+      'nul \u0000',
+      'bidi \u202e',
+      'zwsp \u200b',
+      'soft-hyphen \u00ad',
+      'bom \ufeff',
+      'del \u007f',
+      'not-nfkc \ufb01',
+      'a'.repeat(2_000),
+      'a'.repeat(2_001),
+      '',
+    ]) {
+      expect(safeAgentBriefGoalTextV1(candidate, 1, 2_000)).toBe(
+        safeAgentRunGoalTextV1(candidate, 1, 2_000),
+      );
+    }
   });
 
   // Criterion 4, case 1: rejects an unknown own key.

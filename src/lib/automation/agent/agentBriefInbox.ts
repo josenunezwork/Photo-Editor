@@ -53,11 +53,11 @@ import {
   AGENT_BRIEF_GOAL_CHAR_CAP,
   AGENT_BRIEF_ORIGINS_V1,
   AGENT_BRIEF_SCHEMA_VERSION,
+  safeAgentBriefGoalTextV1,
   type AgentBriefOriginV1,
   type AgentBriefV1,
 } from './agentBrief';
 import { readExactDataRecord } from '../core/exactData';
-import { safeAgentRunGoalTextV1 } from './agentRunProtocol';
 
 /** `gimpshop:camelCase`, matching `agentOperationPolicyStore.ts` / `agentAssignmentStore.ts`. */
 export const AGENT_BRIEF_INBOX_STORAGE_KEY = 'gimpshop:agentBriefInbox';
@@ -200,7 +200,7 @@ export function enqueueAgentBriefV1(
       ? AGENT_BRIEF_ORIGINS_V1.find((candidate) => candidate === record.origin) ?? null
       : null;
     const goalText = record && typeof record.goalText === 'string'
-      ? safeAgentRunGoalTextV1(record.goalText.trim(), 1, AGENT_BRIEF_GOAL_CHAR_CAP)
+      ? safeAgentBriefGoalTextV1(record.goalText.trim(), 1, AGENT_BRIEF_GOAL_CHAR_CAP)
       : null;
     if (!origin || goalText === null) return freeze({ ok: false as const, code: 'brief-invalid' as const });
     const document = readDocument(options.storage);
