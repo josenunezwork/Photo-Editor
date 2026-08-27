@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
@@ -11,7 +12,9 @@ import {
   type ChunkPolicyModuleInfo,
   type GetChunkPolicyModuleInfo,
   isEagerReachable,
+  agentExperienceOnDemandChunkRoot,
   designerTeamOnDemandChunkRoot,
+  isAgentExperienceOnDemandChunkName,
   isDesignerTeamOnDemandChunkName,
   isAgentRunOnDemandChunkName,
   isCreativeStudioOnDemandChunkName,
@@ -237,6 +240,7 @@ describe('Designer Team on-demand roots', () => {
 
   it('does not collide with another feature reserved name', () => {
     const others = new Set<string>([
+      ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
       ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
       ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
@@ -245,5 +249,47 @@ describe('Designer Team on-demand roots', () => {
       ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
     ]);
     for (const name of DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
+  });
+});
+
+describe('Agent Experience on-demand roots', () => {
+  it('names one root per lane family', () => {
+    expect([...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES]).toEqual([
+      'agent-brief', 'agent-review', 'agent-project', 'agent-learn',
+    ]);
+  });
+
+  it('maps each name to its own emitted directory', () => {
+    for (const name of AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES) {
+      expect(isAgentExperienceOnDemandChunkName(name)).toBe(true);
+      expect(agentExperienceOnDemandChunkRoot(name)).toBe(`${name}-lazy`);
+    }
+  });
+
+  it('fails closed for a name it does not own', () => {
+    // A near-miss must NOT get a root: falling through to the caller's default
+    // is what lets the existing precache and boot guards see it.
+    expect(isAgentExperienceOnDemandChunkName('agent-brief-extra')).toBe(false);
+    expect(agentExperienceOnDemandChunkRoot('agent-brief-extra')).toBeNull();
+    // The Agent Run workspace's own chunk stays owned by its exact-name
+    // registry and the agent-lazy/ root, never an AX family root.
+    expect(isAgentExperienceOnDemandChunkName('agent-run')).toBe(false);
+    expect(agentExperienceOnDemandChunkRoot('agent-run')).toBeNull();
+    expect(agentExperienceOnDemandChunkRoot('agent')).toBeNull();
+    expect(agentExperienceOnDemandChunkRoot('design-grammar')).toBeNull();
+    expect(agentExperienceOnDemandChunkRoot('')).toBeNull();
+  });
+
+  it('does not collide with another feature reserved name', () => {
+    const others = new Set<string>([
+      ...AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
+      ...CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
+      ...DESIGNER_TEAM_ON_DEMAND_CHUNK_NAMES,
+      ...LUT_PICKER_ON_DEMAND_CHUNK_NAMES,
+      ...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES,
+      ...PIXEL_PROVENANCE_ON_DEMAND_CHUNK_NAMES,
+      ...PROJECT_MISSION_ON_DEMAND_CHUNK_NAMES,
+    ]);
+    for (const name of AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES) expect(others.has(name)).toBe(false);
   });
 });

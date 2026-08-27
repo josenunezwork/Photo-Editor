@@ -90,6 +90,13 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
     if (isOnDemandHistoryRecorderAssetPath(normalized)) continue;
     if (isOnDemandCreativeStudioAssetPath(normalized)) continue;
     if (isOnDemandProjectMissionAssetPath(normalized)) continue;
+    // Agent Experience (AX3) family roots, reserved before the lanes emit
+    // anything so a lane's first heavy module cannot reach install precache
+    // by default. Same policy as agent-lazy/: runtime-cached on first use.
+    if (isOnDemandAgentBriefAssetPath(normalized)) continue;
+    if (isOnDemandAgentReviewAssetPath(normalized)) continue;
+    if (isOnDemandAgentProjectAssetPath(normalized)) continue;
+    if (isOnDemandAgentLearnAssetPath(normalized)) continue;
     assets.add(`./${normalized}`);
   }
   const list = ['./', './index.html', ...[...assets].sort()];
@@ -179,6 +186,26 @@ export function isOnDemandProjectMissionAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
   return normalized.startsWith('project-mission-lazy/');
 }
+/** AX intake family (brief/queue/attachments): runtime-cached on first use. */
+export function isOnDemandAgentBriefAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('agent-brief-lazy/');
+}
+/** AX decision family (review surfaces/inbox): runtime-cached on first use. */
+export function isOnDemandAgentReviewAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('agent-review-lazy/');
+}
+/** AX project-scale family (fan-out/segments): runtime-cached on first use. */
+export function isOnDemandAgentProjectAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('agent-project-lazy/');
+}
+/** AX learning family (taste/demonstration): runtime-cached on first use. */
+export function isOnDemandAgentLearnAssetPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');
+  return normalized.startsWith('agent-learn-lazy/');
+}
 /**
  * Return a deterministic precache manifest source list for the standalone
  * worker. Vite emits hashed imports (including the local .tflite model) under
@@ -197,7 +224,7 @@ export function standalonePrecachePaths(
   assetPaths: readonly string[],
   liteRtWasmPaths: readonly string[],
   agentRunPaths: readonly string[] = [],
-  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[] }> = {},
+  optionalRoots: Readonly<{ lut?: readonly string[]; provenance?: readonly string[]; performance?: readonly string[]; cull?: readonly string[]; historyRecorder?: readonly string[]; creativeStudio?: readonly string[]; segmentation?: readonly string[]; projectMission?: readonly string[]; agentBrief?: readonly string[]; agentReview?: readonly string[]; agentProject?: readonly string[]; agentLearn?: readonly string[] }> = {},
 ): string {
   return buildPrecacheManifest([
     ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
@@ -211,5 +238,9 @@ export function standalonePrecachePaths(
     ...(optionalRoots.creativeStudio ?? []).map((path) => `creative-studio-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.segmentation ?? []).map((path) => `segmentation-lazy/${path.replace(/^\.?\/+/, '')}`),
     ...(optionalRoots.projectMission ?? []).map((path) => `project-mission-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.agentBrief ?? []).map((path) => `agent-brief-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.agentReview ?? []).map((path) => `agent-review-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.agentProject ?? []).map((path) => `agent-project-lazy/${path.replace(/^\.?\/+/, '')}`),
+    ...(optionalRoots.agentLearn ?? []).map((path) => `agent-learn-lazy/${path.replace(/^\.?\/+/, '')}`),
   ]);
 }
