@@ -159,7 +159,15 @@ function visibleAgentWorkspaceFocusables(root: HTMLElement): HTMLElement[] {
   ).filter(
     (element) =>
       !element.closest('[inert], [aria-hidden="true"]') &&
-      (!rootHasLayout || element.getClientRects().length > 0),
+      (!rootHasLayout || element.getClientRects().length > 0) &&
+      // AX9. Chrome renders a closed <details>' content as
+      // `content-visibility: hidden`, whose skipped children still report
+      // client rects — so a rects-only walk counts controls the browser will
+      // never Tab to, the walk's `last` disagrees with native order, and the
+      // modal wrap lets focus escape past the real last control.
+      // `checkVisibility` sees skipped content; absent (jsdom), rects decide.
+      (typeof element.checkVisibility !== 'function' ||
+        element.checkVisibility()),
   );
 }
 
