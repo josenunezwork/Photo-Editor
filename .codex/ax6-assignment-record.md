@@ -59,6 +59,18 @@ segment re-prepares and re-consents from zero.
 
 ## 1. Evidence
 
+> **DEVIATION (implementation, 2026-08-27): global line drift from AX0's hook extractions.**
+> `AgentRunWorkspace.tsx` is 7,831 lines at this lane's branch point, not 8,060. Re-derived
+> anchors for every claim this lane actually used: the run-binding goal digest is
+> `:3004-3013` (was `:3026-3036`), domain `gimpshop/interactive-run-goal/v1` at `:3013`;
+> the resume handler's "Hydrate only bounded redacted progress" comment is `:7032-7033`
+> and its `setStatusCode('run-cleared')` is `:7086` (was `:7261-7262` / `:7317`); the
+> run-history append effect is `:6932-7005` with `store.append(entry)` inside
+> `void Promise.resolve().then(...)` at `:6989` (was `:7161-7222` / `:7218`).
+> `interactiveRunCheckpoint.ts:90` and `:465` were re-verified and are unchanged. The
+> baseline suite counts in §6/§7 (871 files / ~11,158 tests) are superseded by the
+> orchestrator's measured branch-point baseline: **877 files / 11,330 tests / 1 skip**.
+
 ### 1A — The checkpoint substrate that already exists
 
 `src/lib/automation/project/jobs/interactiveRunCheckpoint.ts` (591 lines) is the durable
@@ -345,6 +357,22 @@ justification, recorded as a blockquote in this file.
 
 ### 3.1 The record — `AgentAssignmentRecordV1`
 
+> **DEVIATION (implementation, 2026-08-27): the field is `executionAuthority: 'none'`, not
+> `authority: 'none'`.** ADR 0058 decision 2 requires "a literal `executionAuthority: 'none'`
+> member" mirroring `interactiveRunCheckpoint.ts:90`, and §2 makes the ADR controlling. The
+> parse guard is `agentAssignmentRecord.ts:222-228` and the parsed value flows into the body
+> so the guard is a single point of refusal, not shadowed by the digest seal.
+
+> **DEVIATION (implementation, 2026-08-27): `assertDurableAutomationMetadataSafe` is not
+> used.** It lives only in `src/lib/automation/project/jobs/types.ts`, and §3.7's boundary
+> test (this spec's own) forbids these modules importing from `project/jobs/*` — the spec
+> self-contradicts. Built instead: the history-store posture (`agentRunHistoryStore.ts`),
+> which is what §1E named as the precedent — every string passes
+> `safeAgentRunGoalTextV1`/closed grammars, every record passes `readExactDataRecord`
+> exact-key parsing, and the whole body canonicalizes under a byte budget
+> (`agentAssignmentRecord.ts:122-127`). The bearer-token surface the jobs helper adds is
+> unreachable here: no field admits free text outside the goal grammar.
+
 New module `src/lib/automation/agent/agentAssignmentRecord.ts`. Closed, versioned, bounded,
 digest-sealed; parsed by `readExactDataRecord` with a frozen required-key list, exactly as
 `interactiveRunCheckpoint.ts:163-183` does. Suggested body:
@@ -416,6 +444,16 @@ form and state, as an enforceable list:
 
 ### 3.3 Lifecycle and segments
 
+> **DEVIATION (implementation, 2026-08-27): the "segment ends non-terminally → parked"
+> trigger is not implemented in this lane.** Classifying workspace terminal status codes as
+> terminal-vs-non-terminal requires the workspace's status vocabulary, which lives in the
+> `AgentRunWorkspace` graph this lane may not import. Shipped behaviour: a witnessed close
+> (`recordAgentAssignmentSegmentOutcome`) leaves the lifecycle `active`; `parked` is reached
+> by the operator gesture (`setAgentAssignmentLifecycleV1`), which also sweeps a pending
+> segment closed as `segment-unwitnessed`. The `active → parked` row stays in the table and
+> in `canAgentAssignmentLifecycleTransitionV1`; wiring an automatic park on a non-terminal
+> segment end is part of the AX9 handoff.
+
 `draft → active → parked → closed`. Suggested transition table (pure function, unit-tested):
 
 | from | to | trigger |
@@ -461,6 +499,22 @@ task. Editing a live brief is AX10/AX15 territory (§5).
 
 ### 3.4 The store
 
+> **DEVIATION (implementation, 2026-08-27): `localStorage` under `gimpshop:agentAssignments`,
+> not a new IndexedDB database — ADR 0058 decision 4 wins, orchestrator-ruled on escalation.**
+> The ADR explicitly rejects "a new IndexedDB database" because a `PRIVATE_DATABASES` append
+> can be forgotten, while `clearGimpshopStorage` (`localPrivacy.ts:29-40`) erases every
+> `gimpshop:`-prefixed key with zero edits elsewhere; `agentOperationPolicyStore.ts:1-14`
+> made the same choice under ADR 0014. Consequences: the `localPrivacy.ts` and
+> `localPrivacy.test.ts` entries are **dropped from §4** (no edit is needed for the erase
+> path to cover the store); the IDB envelope, `byUpdatedAt` index, and DB-version items
+> below do not apply; mutation M4 is replaced by M4' (see §7). Two orchestrator-added
+> constraints are implemented and tested: the quota path fails closed and visible
+> (`write-failed`, never silent), and reading never writes (a malformed value stays on
+> disk; only the explicit `clearAllAgentAssignmentsV1` overwrites it). Everything else in
+> this section — the cap of 50 with closed-only eviction, the result-union shape, CAS by
+> `recordDigest`, fail-closed `unavailable` — ships as specced, transposed onto
+> `localStorage`.
+
 New module `src/lib/automation/agent/agentAssignmentStore.ts`, structurally a sibling of
 `agentRunHistoryStore.ts`:
 
@@ -483,6 +537,19 @@ New module `src/lib/automation/agent/agentAssignmentStore.ts`, structurally a si
   (`database.ts:849-861`) transposed; do not import a coordinator.
 
 ### 3.5 The Project Hub entry point
+
+> **DEVIATION (implementation, 2026-08-27): branch 2 taken — the strip ships unmounted and
+> `ProjectHub.tsx` is untouched.** AX3's root exists (`agent-project-lazy` at
+> `check-bundle-budget.ts:445,502,524` and the emitted-files probe at `vite.config.ts:166`),
+> but **no `MANUAL_CHUNK_SOURCE_PINS` entry maps any source to the `agent-project` chunk
+> name** (`grep -n "agent-project" vite.config.ts` hits only line 166), so a `lazy()` mount
+> would emit `AssignmentsStrip-*.js` into `assets/` and charge the 0.33 kB install-precache
+> fence. Writing the pin is a `vite.config.ts` edit — AX3's file, out of bounds here (the
+> AX3×AX5 seam precedent: the lane that owns the modules writes the pin, but only when its
+> spec grants it that file; this one does not). `AssignmentsStrip.tsx` + test ship anyway
+> (zero emitted bytes — nothing in any entry graph imports them), so the follow-up is two
+> small edits: the `agent-project` source pins in `vite.config.ts`, and the
+> `lazy()`/`Suspense` mount beside `ContinueStrip` in `ProjectHub.tsx`.
 
 **Suggested: a lazily-mounted `AssignmentsStrip`, sibling of `ContinueStrip` — not a fourth nav
 section.** §1G is the argument: a fourth section means editing `hubModel.ts`, inverting a pinned
@@ -707,6 +774,15 @@ assertion text, then **restore byte-identically** and re-run to green.
   (`localPrivacy.ts:19-27`). *Expected red:* the ordered-array assertion in `localPrivacy.test.ts`
   (the shipped one at `:90-98` is the model). This is the mutation that proves the privacy claim is
   enforced rather than asserted in prose.
+
+> **DEVIATION (implementation, 2026-08-27): M4 is replaced by M4' under the §3.4 storage
+> deviation** (no `PRIVATE_DATABASES` entry exists to delete). **M4':** strip the
+> `gimpshop:` prefix from `AGENT_ASSIGNMENT_STORAGE_KEY` in `agentAssignmentStore.ts`.
+> *Expected red, twice:* the literal-prefix pin in `agentAssignmentStore.test.ts`
+> ("stores under a 'gimpshop:'-prefixed key") **and** the behavioural erase test ("is
+> erased by eraseLocalWorkspaceData"), which seeds a fake `window.localStorage` with the
+> key and requires `eraseLocalWorkspaceData()` to remove it via the prefix mechanism —
+> the assertion that survives a refactor of `isGimpshopKey`.
 - **M5 — authority import.** Add an unused
   `import { AGENT_TOOL_NAMES } from './agentToolNames';` — or, better, an import from
   `agentExecutionPolicy` — to `agentAssignmentRecord.ts`. *Expected red:*
