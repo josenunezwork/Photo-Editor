@@ -1,5 +1,7 @@
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
+import { formatDurationMs } from './runDurationFormat';
+import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { PreparedPreview } from './types';
 
 export interface AgentRunPreviewSummaryProps {
@@ -25,6 +27,54 @@ export function AgentRunPreviewSummary({
         . Inspect the full canvas at 100% for fine artifacts.
       </p>
     </>
+  );
+}
+
+export interface AgentRunWaitEstimateProps {
+  readonly estimate: AgentRunWaitEstimateV1 | null;
+}
+
+/**
+ * AX12 — how long this turn has waited, beside what waiting has cost before.
+ *
+ * Honesty constraints, all deliberate: every figure is a duration measured on
+ * this device in this session ("in this session" is rendered, not implied);
+ * there is no countdown, no percentage, and no future tense, because the app
+ * cannot observe provider-side progress; and the deadline sentence carries
+ * `docs/AUTOMATION.md`'s full meaning — the 45-second limit is client-side
+ * cancellation and local settlement only, so it is stated as stopping this
+ * browser's waiting, never as stopping provider work or billing. A first turn
+ * has no samples and gets no invented number: only its own elapsed figure.
+ */
+export function AgentRunWaitEstimate({ estimate }: AgentRunWaitEstimateProps) {
+  if (!estimate) return null;
+  return (
+    <p
+      className="numeric mt-1 text-[10px] leading-4 text-muted"
+      data-testid="agent-run-wait-estimate"
+    >
+      {estimate.typicalMs === null ? (
+        <>
+          {formatDurationMs(estimate.inFlightMs)} so far. This session has no
+          earlier turn to compare it with.
+        </>
+      ) : (
+        <>
+          Usually about {formatDurationMs(estimate.typicalMs)} in this session
+          ({estimate.sampleCount}{' '}
+          {estimate.sampleCount === 1 ? 'turn' : 'turns'} so far).{' '}
+          {formatDurationMs(estimate.inFlightMs)} on this one.
+          {estimate.kind === 'longer-than-typical' ? (
+            <>
+              {' '}
+              This turn stops on this device if nothing arrives within its
+              45-second limit. That stops this browser waiting; it cannot stop
+              work already started at the provider.
+            </>
+          ) : null}
+        </>
+      )}
+    </p>
   );
 }
 

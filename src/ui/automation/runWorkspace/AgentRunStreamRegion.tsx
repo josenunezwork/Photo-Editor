@@ -26,6 +26,7 @@ import {
   statusMessage,
 } from './copy';
 import { RunContinuationCard } from './RunContinuationCard';
+import { agentRunWaitEstimateV1 } from './runWaitEstimate';
 import type {
   CompanionState,
   PreparedPreview,
@@ -473,6 +474,14 @@ export function AgentRunStreamRegion({
         statusCode={statusCode}
         streamStage={streamStage}
         subscribeAgentSaysLive={subscribeAgentSaysLive}
+        waitEstimate={
+          telemetryLive
+            ? agentRunWaitEstimateV1(
+                telemetryLive.provider,
+                telemetryLive.providerRequestInFlightMs,
+              )
+            : null
+        }
       />
     </AgentRunRegion>
   );

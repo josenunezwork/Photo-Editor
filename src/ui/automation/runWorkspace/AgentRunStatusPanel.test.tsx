@@ -6,6 +6,8 @@ import { AGENT_TURN_STREAM_STAGES } from '@/lib/automation/agent/agentRunProtoco
 
 import { AgentRunStatusPanel } from './AgentRunStatusPanel';
 import { STREAM_STAGE_COPY, statusMessage } from './copy';
+import { agentRunWaitEstimateV1 } from './runWaitEstimate';
+import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { AgentRunStage, TimelineOutcome } from './types';
 
 afterEach(cleanup);
@@ -41,6 +43,7 @@ function renderPanel(
     readonly stage?: AgentRunStage;
     readonly statusCode?: string;
     readonly streamStage?: (typeof AGENT_TURN_STREAM_STAGES)[number] | null;
+    readonly waitEstimate?: AgentRunWaitEstimateV1 | null;
   } = {},
 ) {
   return render(
@@ -52,6 +55,7 @@ function renderPanel(
       statusCode={overrides.statusCode ?? STATUS_CODE}
       streamStage={overrides.streamStage ?? null}
       subscribeAgentSaysLive={() => () => {}}
+      waitEstimate={overrides.waitEstimate ?? null}
     />,
   );
 }
@@ -228,5 +232,114 @@ describe('AgentRunStatusPanel turn progress', () => {
     expect(panel().querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(
       0,
     );
+  });
+});
+
+describe('AgentRunStatusPanel wait estimate (AX12)', () => {
+  // Built through the real derivation on purpose: these renders are the
+  // surface half of the module's honesty proof, so a module that starts
+  // inventing numbers turns them red without any test edit.
+  function latency(recentLatenciesMs: readonly number[]) {
+    return {
+      requestCount: recentLatenciesMs.length,
+      totalLatencyMs: recentLatenciesMs.reduce((sum, ms) => sum + ms, 0),
+      maxLatencyMs: recentLatenciesMs.reduce((max, ms) => Math.max(max, ms), 0),
+      lastLatencyMs: recentLatenciesMs[recentLatenciesMs.length - 1] ?? null,
+      recentLatenciesMs,
+    };
+  }
+  const TYPICAL = agentRunWaitEstimateV1(latency([1_000, 1_000, 1_000]), 1_500);
+  const LONGER = agentRunWaitEstimateV1(latency([1_000, 1_000, 1_000]), 5_000);
+  const FIRST_TURN = agentRunWaitEstimateV1(latency([]), 3_000);
+
+  function waitText(): string | null {
+    return (
+      document.querySelector('[data-testid="agent-run-wait-estimate"]')
+        ?.textContent ?? null
+    );
+  }
+
+  it('renders the measured figure only while a request is streaming', () => {
+    renderPanel({
+      stage: 'requesting',
+      streamStage: 'request-sent',
+      waitEstimate: TYPICAL,
+    });
+    expect(waitText()).toContain('Usually about 1s in this session');
+    expect(waitText()).toContain('(3 turns so far)');
+    expect(waitText()).toContain('2s on this one');
+    cleanup();
+    // Same estimate, non-streaming stage: nothing renders.
+    renderPanel({
+      stage: 'executing',
+      streamStage: 'validating',
+      waitEstimate: TYPICAL,
+    });
+    expect(waitText()).toBeNull();
+    cleanup();
+    // Streaming stage but no stream progress yet: nothing renders.
+    renderPanel({ stage: 'requesting', streamStage: null, waitEstimate: TYPICAL });
+    expect(waitText()).toBeNull();
+  });
+
+  it('renders only the elapsed figure on a first turn with no samples', () => {
+    renderPanel({
+      stage: 'requesting',
+      streamStage: 'request-sent',
+      waitEstimate: FIRST_TURN,
+    });
+    // The whole sentence, pinned: one measured figure and no invented one.
+    expect(waitText()).toBe(
+      '3s so far. This session has no earlier turn to compare it with.',
+    );
+    expect(waitText()).not.toContain('Usually about');
+  });
+
+  it('never renders a countdown, a percentage, or a future-tense estimate', () => {
+    for (const waitEstimate of [TYPICAL, LONGER, FIRST_TURN]) {
+      renderPanel({
+        stage: 'requesting',
+        streamStage: 'provider-response',
+        waitEstimate,
+      });
+      const text = waitText() ?? '';
+      expect(text).not.toMatch(/\d+\s*%/);
+      expect(text).not.toMatch(
+        /\b(?:left|remaining|should (?:be )?(?:done|finish))\b/i,
+      );
+      cleanup();
+    }
+  });
+
+  it('states the deadline with both halves of its meaning once a wait runs long', () => {
+    renderPanel({
+      stage: 'requesting',
+      streamStage: 'provider-response',
+      waitEstimate: LONGER,
+    });
+    const text = waitText() ?? '';
+    // docs/AUTOMATION.md: the 45-second deadline is client-side cancellation
+    // and local settlement only. Naming the limit without the second half
+    // would claim a power the app does not have.
+    expect(text).toMatch(/45-second/);
+    expect(text).toMatch(/cannot stop work already started at the provider/i);
+    cleanup();
+    // A wait inside the typical band does not raise the deadline at all.
+    renderPanel({
+      stage: 'requesting',
+      streamStage: 'provider-response',
+      waitEstimate: TYPICAL,
+    });
+    expect(waitText()).not.toMatch(/45-second/);
+  });
+
+  it('labels every comparison as this session’s and counts its samples', () => {
+    renderPanel({
+      stage: 'requesting',
+      streamStage: 'request-sent',
+      waitEstimate: LONGER,
+    });
+    expect(waitText()).toContain('in this session');
+    expect(waitText()).toContain('(3 turns so far)');
   });
 });

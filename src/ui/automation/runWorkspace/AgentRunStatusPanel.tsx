@@ -5,7 +5,9 @@ import {
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
 import { AgentSaysLiveStream } from './AgentSaysLiveStream';
+import { AgentRunWaitEstimate } from './AgentRunStreamPresentation';
 import { STREAM_STAGE_COPY, statusMessage } from './copy';
+import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { AgentRunStage, TimelineOutcome } from './types';
 
 /**
@@ -162,6 +164,14 @@ type AgentRunStatusPanelProps = Readonly<{
   statusCode: string;
   streamStage: AgentTurnStreamStageV1 | null;
   subscribeAgentSaysLive: (listener: (text: string | null) => void) => () => void;
+  /**
+   * AX12: the measured wait estimate for the request in flight, or null.
+   * Rendered only inside the `streaming` branch — a figure about the current
+   * request has no meaning anywhere else — and it never touches the
+   * indeterminate ring, which stays indeterminate on purpose (see
+   * `ActivityIndicator` above).
+   */
+  waitEstimate: AgentRunWaitEstimateV1 | null;
 }>;
 
 /** Live Agent Run state, excluding Local Region Review's separate local workflow. */
@@ -173,6 +183,7 @@ export function AgentRunStatusPanel({
   statusCode,
   streamStage,
   subscribeAgentSaysLive,
+  waitEstimate,
 }: AgentRunStatusPanelProps) {
   if (
     spatialGoal ||
@@ -223,7 +234,10 @@ export function AgentRunStatusPanel({
               : statusMessage(statusCode, { runSource })}
           </p>
           {streaming && streamStage ? (
-            <StreamStageTicks streamStage={streamStage} />
+            <>
+              <StreamStageTicks streamStage={streamStage} />
+              <AgentRunWaitEstimate estimate={waitEstimate} />
+            </>
           ) : null}
         </div>
       </div>
