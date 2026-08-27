@@ -701,6 +701,14 @@ describe('human-gesture isolation', () => {
       // no port, exports no provider tool, and receives the workspace's one
       // rollback/rewind pair only as explicit props at the original mount.
       'src/ui/automation/runWorkspace/AgentRunDecisionRegion.tsx',
+      // IMP61D — the rewind cluster's authorised extraction target. The hook
+      // holds the single `executeRunRewind` port definition and its
+      // checkpoint-0 adapter after extraction; it owns no second port, exports
+      // no provider tool, and the cross-file occurrence sum below keeps
+      // proving no second entry path exists in the parent or here. Its
+      // sibling test exercises the hook through the same single port.
+      'src/ui/automation/runWorkspace/useRunRewind.ts',
+      'src/ui/automation/runWorkspace/useRunRewind.test.ts',
       // The local-only history DB persists the rewind ledger. It imports the
       // codec's TYPE and its opaque-shape guard; it holds no execution port,
       // presses nothing, and cannot reach the workspace's single rewind port.
@@ -729,22 +737,41 @@ describe('human-gesture isolation', () => {
   });
 
   it('wires the port to the control alone inside the workspace', () => {
-    const workspace = readFileSync(
-      join(SRC_ROOT, 'ui/automation/AgentRunWorkspace.tsx'),
-      'utf8',
-    );
+    // IMP61D: the rewind cluster is authorised to extract into
+    // `runWorkspace/useRunRewind.ts`, so the counts below are a *sum* over the
+    // parent plus that one named module. Retargeting them at a single file
+    // would prove only that the names appear somewhere; the exact sum is what
+    // keeps a second entry path from reappearing in either file. A missing
+    // file contributes zero occurrences, so losing the port anywhere still
+    // fails the sum.
+    const PORT_UNIVERSE = [
+      'ui/automation/AgentRunWorkspace.tsx',
+      'ui/automation/runWorkspace/useRunRewind.ts',
+    ];
+    const sources = PORT_UNIVERSE.map((path) => {
+      try {
+        return readFileSync(join(SRC_ROOT, path), 'utf8');
+      } catch {
+        return '';
+      }
+    });
+    const union = sources.join('\n');
+    const workspace = sources[0];
     // One definition, one wiring site — the same meaning the IMP15 lane A
     // count carried. `executeRunRollback` is the checkpoint-0 adapter over the
-    // single `executeRunRewind` port, so both keep an exact count.
-    const rollbackOccurrences = workspace.match(/executeRunRollback/g) ?? [];
+    // single `executeRunRewind` port, so both keep an exact count, now summed
+    // across the port universe.
+    const rollbackOccurrences = union.match(/executeRunRollback/g) ?? [];
     expect(rollbackOccurrences).toHaveLength(2);
+    // The mounts stay in the parent's JSX wherever the definitions live.
     expect(workspace).toContain('onRollback={executeRunRollback}');
     // Four, with the same meaning: one definition, one checkpoint-0 adapter
     // body plus its dependency entry, and one wiring site. No second entry
-    // path into the port exists.
-    const rewindOccurrences = workspace.match(/executeRunRewind/g) ?? [];
+    // path into the port exists in either file of the universe.
+    const rewindOccurrences = union.match(/executeRunRewind/g) ?? [];
     expect(rewindOccurrences).toHaveLength(4);
     expect(workspace).toContain('onRewind={executeRunRewind}');
-    expect(workspace).toContain('executeRunRewind(plan, 0)');
+    // The checkpoint-0 adapter body lives with the port definition.
+    expect(union).toContain('executeRunRewind(plan, 0)');
   });
 });
