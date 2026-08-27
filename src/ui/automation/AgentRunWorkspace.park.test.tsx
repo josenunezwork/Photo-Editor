@@ -584,6 +584,14 @@ describe('AX9 park and resume', () => {
     expect(
       screen.queryByTestId('agent-run-interactive-s-consent'),
     ).toBeNull();
+    // On this path no draft lands, so no goal edit ever re-clears the stage:
+    // the resume block's own setStage('idle') is the only thing that makes
+    // the cleared run idle (the M3 fixture).
+    expect(
+      document
+        .querySelector('[data-agent-run-stage]')
+        ?.getAttribute('data-agent-run-stage'),
+    ).toBe('idle');
     // Flush the digest-match microtasks before asserting nothing landed.
     await act(async () => {
       await Promise.resolve();
