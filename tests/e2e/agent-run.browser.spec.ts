@@ -1855,21 +1855,53 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 
-  // AX9 — the third door, end to end. Park a fresh paused run from the same
-  // confirm, find it waiting in Jobs, continue it, and get exactly the goal
-  // sentence back as a draft: stage idle, no preview, no consent.
-  const parkedGoal =
-    'Apply a brightness contrast adjustment to the whole photo, gently.';
-  await page
-    .getByRole('button', { exact: true, name: 'Open Agent Run' })
+  // AX9 — the third door, end to end. Drive a fresh run to the consent
+  // checkpoint after an applied edit — the boundary the safe-boundary
+  // auto-save provably covers (see the "creates a fresh consent checkpoint"
+  // spec below) and therefore the boundary where the shared writer predicate
+  // lets Park be offered. Park it from the same confirm, find it waiting in
+  // Jobs, continue it, and get exactly the goal sentence back as a draft:
+  // idle posture, no preview, no consent. (At the applied-result and
+  // proposal-review pauses the live turn still owns the run, so the writer
+  // refuses and Park is honestly not offered there.)
+  await installReadyCompanion(page, (turn) => {
+    if (turn === 1 || turn === 2) {
+      return {
+        args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] },
+        kind: 'tool-call',
+        tool: 'gimpshop.apply_recipe',
+      };
+    }
+    return { kind: 'finish', outcomeCode: 'completed' };
+  });
+  const parkedGoal = 'Reduce noise across the whole photo.';
+  await openAgentRun(page, 'AX9 park and resume proof');
+  const parkedSheet = page.locator('[data-agent-workspace-sheet="open"]');
+  const parkedWorkspace = parkedSheet.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await parkedWorkspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill(parkedGoal);
+  await parkedWorkspace
+    .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
-  await expect(sheet).toBeVisible();
-  await prepareAndRunAgentGoal(page, workspace, parkedGoal);
+  await parkedWorkspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(parkedWorkspace);
+  await primaryAgentAction(parkedWorkspace).click();
+  await approvePendingAgentProposal(page, parkedWorkspace);
   await expect(
-    workspace.locator('[data-agent-run-stage="paused"]'),
+    parkedWorkspace.getByRole('button', { name: 'Review & Continue' }),
   ).toBeVisible();
+  // The auto-save signal: this pause is a real safe boundary, so Park can be.
+  await expect(parkedWorkspace).toContainText(
+    "The recovery checkpoint in Jobs now covers this run's progress",
+  );
 
-  await closeButton.click();
+  await parkedSheet
+    .getByRole('button', { name: 'Close the Agent workspace' })
+    .click();
   await expect(confirm).toBeVisible();
   // The two pinned cost clauses survive on the three-door body verbatim.
   await expect(confirm).toContainText(
@@ -1877,7 +1909,7 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
   );
   await expect(confirm).toContainText('stay undoable in History');
   await confirm.getByRole('button', { name: 'Park Run & Close' }).click();
-  await expect(sheet).toHaveCount(0);
+  await expect(parkedSheet).toHaveCount(0);
 
   // The parked run waits in Jobs under waiting-on-you words, newest first.
   await page.setViewportSize({ height: 900, width: 1280 });
