@@ -883,6 +883,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - A durable, local-only **Assignment** record now exists beneath the surface: a named brief with constraints, success checks, and a chain of per-run segment references, stored under a `gimpshop:`-prefixed key that Erase Local Data already covers. It carries no execution authority — every segment re-prepares and re-reviews from zero — and no interface surfaces it yet; the Project Hub strip and workspace wiring land in follow-up lanes.
 
+- The BYO-key arming card now states what arming buys in the provider's own unit: the run's request ceiling (turns times the per-turn request cap), the recipient it goes to, and — in so many words — that these are request counts, never a cost or a price, because GIMPshop Web cannot see what a provider charges. A BYO-key run that fails at the transport now also reads as a setup question instead of an agent failure: it names the provider that actually refused the request and points at the stored key as the most common cause, rather than calling Gemini "temporarily unavailable" on an OpenAI run and advising a wait that could never help.
+
 ## [0.0.0] — Initial shipped state
 
 The first fully assembled build of the editor. Summarized from the milestone
