@@ -1,7 +1,7 @@
 /**
  * ADR 0014 tighten-only agent operation policy.
  *
- * A local preference assigning each of the 21 closed ADR 0010 operation
+ * A local preference assigning each of the 23 closed ADR 0010 operation
  * classes one of `allow` / `ask` / `block`. Every value it can hold moves a
  * class toward MORE human review than the no-policy baseline; there is no
  * value, and no branch below, that can produce less. `allow` means *no policy

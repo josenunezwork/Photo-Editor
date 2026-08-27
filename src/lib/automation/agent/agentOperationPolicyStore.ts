@@ -7,7 +7,7 @@
  * starting `gimpshop:` or `gimpshop.`, so Erase Local Data covers this policy
  * with zero edits to a file outside this lane. An IndexedDB store would
  * instead require appending a name to the hand-maintained `PRIVATE_DATABASES`
- * list. The document is 21 enum values; it does not need a database.
+ * list. The document is 23 enum values; it does not need a database.
  *
  * Reading NEVER writes. A malformed stored value stays on disk so the operator
  * can inspect or export it; only an explicit human edit or Reset to Catalog
