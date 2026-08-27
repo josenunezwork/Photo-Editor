@@ -38,7 +38,7 @@ const STATUS_CODE = 'agent-completed';
 function renderPanel(
   overrides: {
     readonly latestOutcome?: TimelineOutcome;
-    readonly runSource?: 'gemini' | 'local-planner';
+    readonly runSource?: 'gemini' | 'local-planner' | 'openai-browser';
     readonly spatialGoal?: boolean;
     readonly stage?: AgentRunStage;
     readonly statusCode?: string;
@@ -194,6 +194,18 @@ describe('AgentRunStatusPanel separates working from waiting', () => {
 });
 
 describe('AgentRunStatusPanel turn progress', () => {
+  it('names the company the bytes actually go to while an OpenAI turn streams', () => {
+    // AX12: the stream sentence is source-scoped, so a BYO-key OpenAI run
+    // never reads that its request went to Gemini.
+    renderPanel({
+      runSource: 'openai-browser',
+      stage: 'requesting',
+      streamStage: 'request-sent',
+    });
+    expect(screen.getByText('Request sent to OpenAI…')).toBeTruthy();
+    expect(panel().textContent).not.toContain('Gemini');
+  });
+
   it('shows the closed stream copy and one tick per wire stage while requesting', () => {
     renderPanel({ stage: 'requesting', streamStage: 'request-sent' });
     expect(screen.getByText(STREAM_STAGE_COPY['request-sent'])).toBeTruthy();

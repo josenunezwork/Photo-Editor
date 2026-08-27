@@ -6,7 +6,7 @@ import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner'
 
 import { AgentSaysLiveStream } from './AgentSaysLiveStream';
 import { AgentRunWaitEstimate } from './AgentRunStreamPresentation';
-import { STREAM_STAGE_COPY, statusMessage } from './copy';
+import { statusMessage, streamStageMessage } from './copy';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
 import type { AgentRunStage, TimelineOutcome } from './types';
 
@@ -230,7 +230,7 @@ export function AgentRunStatusPanel({
           </span>
           <p className="mt-1 break-words text-[12px] leading-5">
             {streaming && streamStage
-              ? STREAM_STAGE_COPY[streamStage]
+              ? streamStageMessage(streamStage, { runSource })
               : statusMessage(statusCode, { runSource })}
           </p>
           {streaming && streamStage ? (
