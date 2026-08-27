@@ -63,6 +63,7 @@ import {
   agentOutcomeDistanceBpV1,
   agentRepairDecisionV1,
   agentRepairFailureContextV1,
+  MAX_AGENT_REFUNDED_ATTEMPTS,
   type AgentRepairDecisionV1,
   type AgentRepairFailureContextEntryV1,
 } from '@/lib/automation/agent/agentRepairLoop';
@@ -114,6 +115,8 @@ import {
 } from '@/lib/automation/agent/agentLocalRegionHandoff';
 import { executeAgentLocalToolV1 } from '@/lib/automation/agent/agentLocalToolExecution';
 import {
+  captureAgentMutationCheckpoint,
+  revertAgentMutationCheckpoint,
   verifyAgentMutationCheckpointTransition,
   type AgentMutationCheckpoint,
 } from '@/lib/automation/agent/agentMutationCheckpoint';
@@ -165,6 +168,7 @@ import {
 } from '@/lib/clipboardText';
 import { downloadBlob } from '@/lib/export/encode';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -240,6 +244,7 @@ import { automationJobsDatabase } from '@/lib/automation/project/jobs';
 import {
   buildInteractiveRunCheckpointV1,
   buildInteractiveRunJournalProjectionV1,
+  deriveInteractiveRunMutationAccountingV1,
   type InteractiveRunJournalProjectionV1,
 } from '@/lib/automation/project/jobs/interactiveRunCheckpoint';
 import {
@@ -476,6 +481,65 @@ export interface AgentRepairOfferV1 {
   readonly targetKey: string;
   readonly turn: number;
 }
+
+/**
+ * Exact in-memory plan objects surrounding one matched mutation proposal.
+ * Restoring this after a proven repair revert is not a generic cursor rewind:
+ * object identity, run/document binding, and action identity must all survive.
+ */
+export interface AgentRepairPlanCursorCheckpointV1 {
+  readonly actionId: string;
+  readonly before: AgentRunPlanStateV1;
+  readonly after: AgentRunPlanStateV1;
+  readonly documentId: string;
+  readonly runId: string;
+}
+
+/**
+ * Returns the one exact pre-attempt plan object that may be restored after a
+ * proven repair revert. Structural equality is deliberately insufficient:
+ * only the exact post-advance object for this action can surrender its cursor.
+ */
+export function restoreAgentRepairPlanCursorV1(input: {
+  readonly actionId: string;
+  readonly checkpoint: AgentRepairPlanCursorCheckpointV1 | null;
+  readonly current: AgentRunPlanStateV1 | null;
+  readonly predecessor: EditorDocument;
+  readonly runId: string | null;
+}): AgentRunPlanStateV1 | null | undefined {
+  const checkpoint = input.checkpoint;
+  if (checkpoint === null) return undefined;
+  if (
+    checkpoint.actionId !== input.actionId ||
+    checkpoint.documentId !== input.predecessor.id ||
+    checkpoint.runId !== input.runId ||
+    input.current !== checkpoint.after ||
+    checkpoint.before.status !== 'approved' ||
+    checkpoint.before.budget === null ||
+    checkpoint.before.documentId !== checkpoint.documentId ||
+    checkpoint.after.documentId !== checkpoint.documentId ||
+    checkpoint.before.runId !== checkpoint.runId ||
+    checkpoint.after.runId !== checkpoint.runId ||
+    checkpoint.before.steps !== checkpoint.after.steps ||
+    checkpoint.before.budget !== checkpoint.after.budget ||
+    checkpoint.after.cursor !== checkpoint.before.cursor + 1
+  )
+    return null;
+  return checkpoint.before;
+}
+
+// jsdom fixtures explicitly pass `executionAvailable` while lacking Web
+// Locks. Keep their checkpoint/content proof real, but replace only the lock
+// transport in test artifacts. Vite folds this branch out of shipped builds.
+const TEST_ONLY_AGENT_REPAIR_EXECUTION_GATE:
+  | Pick<AutomationExecutionGate, 'runExclusive'>
+  | undefined =
+  import.meta.env.MODE === 'test'
+    ? Object.freeze({
+        runExclusive: async <T,>(work: () => Promise<T> | T): Promise<T> =>
+          work(),
+      })
+    : undefined;
 
 export interface PendingPlanReview {
   readonly view: AgentRunPlanViewV1;
@@ -1001,10 +1065,14 @@ export function AgentRunWorkspace({
     readonly InteractiveRunJournalProjectionV1[]
   >([]);
   const resultEligibilityRef = useRef<{
+    readonly actionId: string;
+    readonly checkpoint: AgentMutationCheckpoint;
     readonly document: EditorDocument;
+    readonly predecessor: EditorDocument;
     readonly revision: number;
     readonly generation: number;
     readonly command: object;
+    readonly planCursor: AgentRepairPlanCursorCheckpointV1 | null;
     readonly tool: string;
     readonly visualEvidence: boolean;
     used: boolean;
@@ -1215,6 +1283,43 @@ export function AgentRunWorkspace({
     return next;
   }, []);
 
+  /**
+   * Commits the audit/accounting consequence of one opaque proven repair
+   * revert before any later retry or plan-cursor decision. A successful
+   * revert never disappears merely because the run must subsequently stop.
+   */
+  const recordProvenRepairRevert = useCallback(
+    (input: {
+      readonly actionId: string;
+      readonly ledger: AgentRepairLedgerV1;
+      readonly revisionAfter: number;
+      readonly revisionBefore: number;
+      readonly turn: number;
+    }): boolean => {
+      journalRef.current = appendJournal(
+        journalRef.current,
+        input.turn,
+        'repair-revert-' + input.turn.toString() + '-' + input.actionId,
+        'execution',
+        'gimpshop.revert_last_agent_change',
+        'ok',
+        'mutation',
+        input.revisionBefore,
+        input.revisionAfter,
+        'repair-attempt-reverted',
+        null,
+      );
+      const refunded =
+        input.ledger.refundedThisRun() < MAX_AGENT_REFUNDED_ATTEMPTS;
+      if (refunded) {
+        input.ledger.noteRefund();
+        refundOneMutation();
+      }
+      return refunded;
+    },
+    [refundOneMutation],
+  );
+
   /** The single owner of the repair offer's ref/state mirror pair. */
   const commitRepairOffer = useCallback((next: AgentRepairOfferV1 | null) => {
     repairOfferRef.current = next;
@@ -1251,6 +1356,29 @@ export function AgentRunWorkspace({
     planConsentGenerationRef.current = null;
     setPreviewConsentScope('generation');
   }, []);
+
+  const restoreRepairPlanCursor = useCallback(
+    (
+      checkpoint: AgentRepairPlanCursorCheckpointV1 | null,
+      actionId: string,
+      predecessor: EditorDocument,
+    ): boolean => {
+      const restored = restoreAgentRepairPlanCursorV1({
+        actionId,
+        checkpoint,
+        current: planStateRef.current,
+        predecessor,
+        runId: runIdRef.current,
+      });
+      if (restored === null) return false;
+      if (restored === undefined) return true;
+      planStateRef.current = restored;
+      activeRunBudgetRef.current = restored.budget!;
+      setActiveRunBudget(restored.budget!);
+      return true;
+    },
+    [],
+  );
 
   const planPreviewConsentIsLive = useCallback(() => {
     const documentId = useEditorStore.getState().document?.id ?? '';
@@ -2454,6 +2582,12 @@ export function AgentRunWorkspace({
         acceptedSuccessorRef.current = successor;
         runDocumentRef.current = successor;
       };
+      // Capture the exact pre-execution history in this owner too. The local
+      // executor normally returns the same opaque checkpoint, but rebuilding
+      // it here means the repair driver never has to trust an unchecked token
+      // supplied across its call boundary (and the capture simply fails if a
+      // reentrant history change occurred before publication).
+      const stateBeforeExecution = useEditorStore.getState();
       const result = await executeAgentLocalToolV1({
         actionDigest,
         actions,
@@ -2550,8 +2684,35 @@ export function AgentRunWorkspace({
         return 'stop';
       }
       if (result.kind === 'committed') {
-        if (!result.priorCheckpointConsumed)
-          mutationCheckpointRef.current = result.checkpoint;
+        if (!result.priorCheckpointConsumed) {
+          const committedState = useEditorStore.getState();
+          const expectedCommand =
+            committedState.history.undoStack[
+              committedState.history.undoStack.length - 1
+            ];
+          const recaptured =
+            acceptedSuccessor && expectedCommand
+              ? captureAgentMutationCheckpoint({
+                  beforeDocument: observedDocument,
+                  afterDocument: acceptedSuccessor,
+                  beforeHistory: stateBeforeExecution.history,
+                  state: committedState,
+                  expectedCommand,
+                  actionDigest,
+                })
+              : null;
+          mutationCheckpointRef.current =
+            recaptured?.ok === true
+              ? recaptured.checkpoint
+              : verifyAgentMutationCheckpointTransition(
+                    result.checkpoint,
+                    observedDocument,
+                    acceptedSuccessor ?? observedDocument,
+                    committedState.history,
+                  )
+                ? result.checkpoint
+                : null;
+        }
         // ADR 0031 (D6a): a committed edit invalidates old reads as CURRENT
         // facts, but preserves them as the pre-mutation baseline half of a
         // before/after pair instead of destroying them.
@@ -4417,6 +4578,25 @@ export function AgentRunWorkspace({
           });
           diffHeatmapPartRef.current = null;
         }
+        const repairPlanCursor: AgentRepairPlanCursorCheckpointV1 | null =
+          approvedProposal === response.proposal &&
+          approvedPlanStep !== undefined &&
+          livePlan !== null &&
+          planEvaluation.state !== null &&
+          planEvaluation.teardownCode === null &&
+          (planEvaluation.outcome === 'plan-step-matched' ||
+            planEvaluation.outcome === 'plan-completed') &&
+          planStateRef.current === planEvaluation.state &&
+          approvedPlanStep === livePlan.steps[livePlan.cursor] &&
+          runIdRef.current !== null
+            ? Object.freeze({
+                actionId: response.actionId,
+                before: livePlan,
+                after: planEvaluation.state,
+                documentId: observedDocument.id,
+                runId: runIdRef.current,
+              })
+            : null;
         const next = await executeProposal(
           approvedProposal,
           response.actionId,
@@ -4669,61 +4849,95 @@ export function AgentRunWorkspace({
             let repairClosesRun = false;
             if (deferredToMilestone && outcomeEvaluation?.verdict === 'fail') {
               // ADR 0010 + assertions: in milestone-deferred mode a failed
-              // expectation forces the existing checked Undo path and surfaces
-              // the review card — fail-closed toward human attention.
-              const live = useEditorStore.getState();
+              // expectation forces the existing OPAQUE checkpoint Undo path.
+              // Revision arithmetic and a redo label are not content proof.
               let undone = false;
+              let revertedRevision: number | null = null;
+              const repairCheckpoint = mutationCheckpointRef.current;
               if (
-                latestCommand &&
                 mutation &&
                 committedDocument !== null &&
-                live.document === committedDocument &&
+                repairCheckpoint !== null &&
+                useEditorStore.getState().document === committedDocument &&
                 committedDocument.revision === mutation.revisionAfter &&
-                live.history.undoStack[live.history.undoStack.length - 1] ===
-                  latestCommand
+                controllerRef.current === controller &&
+                !controller.signal.aborted &&
+                !stopRequestedRef.current
               ) {
-                live.undo();
-                const after = useEditorStore.getState();
-                undone =
-                  after.document !== null &&
-                  after.document.revision === mutation.revisionAfter - 1 &&
-                  after.history.redoStack[
-                    after.history.redoStack.length - 1
-                  ] === latestCommand;
+                mutationCheckpointRef.current = null;
+                const reverted = await revertAgentMutationCheckpoint(
+                  repairCheckpoint,
+                  {
+                    assertActive: () =>
+                      controllerRef.current === controller &&
+                      !controller.signal.aborted &&
+                      !stopRequestedRef.current &&
+                      runDocumentRef.current === committedDocument,
+                    getState: () => useEditorStore.getState(),
+                    executionGate: TEST_ONLY_AGENT_REPAIR_EXECUTION_GATE,
+                    signal: controller.signal,
+                    onCheckedDocumentSuccessor: (successor) => {
+                      runDocumentRef.current = successor;
+                    },
+                  },
+                );
+                undone = reverted.outcome === 'reverted';
+                revertedRevision =
+                  reverted.outcome === 'reverted'
+                    ? reverted.revisionAfter
+                    : null;
               }
               // ADR 0026 milestone posture. The auto-undo above already
               // happened — extending it to undo → refund → re-attempt takes
               // nothing away from the operator, because in this posture they
               // had delegated the per-edit Keep/Undo decision already.
               const milestoneDecision = decideRepair(undone ? 'proven' : 'failed');
+              let repairRevertRecorded = false;
               if (
                 undone &&
+                repairLedger &&
+                mutation &&
+                revertedRevision !== null
+              ) {
+                // Audit/account first. A later terminal decision or exact-plan
+                // refusal cannot make a system-proven revert disappear.
+                recordProvenRepairRevert({
+                  actionId: response.actionId,
+                  ledger: repairLedger,
+                  revisionAfter: revertedRevision,
+                  revisionBefore: mutation.revisionAfter,
+                  turn,
+                });
+                repairRevertRecorded = true;
+              }
+              if (
+                repairRevertRecorded &&
                 milestoneDecision?.kind === 'retry' &&
                 repairTargetKey &&
                 repairLedger &&
-                mutation
+                mutation &&
+                revertedRevision !== null
               ) {
-                // The revert is proven, so the refund's justification holds:
-                // the document is byte-identical to its pre-attempt state.
-                // Journal it first — a refund never erases the record, and
-                // this entry IS the evidence the refund rests on. The receipt
-                // parser admits `repair-attempt-reverted` only on an ok
-                // mutation by the revert tool whose revision went down by one.
-                journalRef.current = appendJournal(
-                  journalRef.current,
-                  turn,
-                  'repair-revert-' + turn.toString() + '-' + response.actionId,
-                  'execution',
-                  'gimpshop.revert_last_agent_change',
-                  'ok',
-                  'mutation',
-                  mutation.revisionAfter,
-                  mutation.revisionAfter - 1,
-                  'repair-attempt-reverted',
-                  null,
-                );
-                repairLedger.noteRefund();
-                refundOneMutation();
+                const predecessor = useEditorStore.getState().document;
+                if (
+                  predecessor === null ||
+                  !restoreRepairPlanCursor(
+                    repairPlanCursor,
+                    response.actionId,
+                    predecessor,
+                  )
+                ) {
+                  detachRunAuthority({
+                    runDocument: predecessor,
+                    resetInteractionFlags: false,
+                  });
+                  addTimeline('agent-plan-cursor-moved', 'failed', turn);
+                  setCheckpointStatus(
+                    statusMessage('agent-plan-cursor-moved'),
+                  );
+                  setStage('stopped');
+                  return;
+                }
                 repairLedger.noteDistance(repairTargetKey, repairDistanceBp);
                 // The failure context has a call site here and is deliberately
                 // NOT threaded into the next turn's request: the closed
@@ -4735,7 +4949,7 @@ export function AgentRunWorkspace({
                 // every checkpoint artifact that described the reverted state,
                 // re-bind the run to the reverted document, and clear consent
                 // so the next attempt needs its own reviewed preview.
-                runDocumentRef.current = useEditorStore.getState().document;
+                runDocumentRef.current = predecessor;
                 mutationCheckpointRef.current = null;
                 checkpointDiffResultsRef.current = Object.freeze([]);
                 pendingCheckpointDiffRef.current = false;
@@ -4884,18 +5098,30 @@ export function AgentRunWorkspace({
               setStage('paused');
               return;
             }
+            const resultCheckpoint = mutationCheckpointRef.current;
             if (
               latestCommand &&
               mutation &&
               committedDocument !== null &&
               committedDocument === useEditorStore.getState().document &&
-              committedDocument.revision === mutation.revisionAfter
+              committedDocument.revision === mutation.revisionAfter &&
+              verifyAgentMutationCheckpointTransition(
+                resultCheckpoint,
+                observedDocument,
+                committedDocument,
+                useEditorStore.getState().history,
+              ) &&
+              resultCheckpoint !== null
             ) {
               resultEligibilityRef.current = {
+                actionId: response.actionId,
+                checkpoint: resultCheckpoint,
                 document: committedDocument,
+                predecessor: observedDocument,
                 revision: committedDocument.revision,
                 generation: agentRunDocumentGeneration(committedDocument),
                 command: latestCommand,
+                planCursor: repairPlanCursor,
                 tool: mutation.tool,
                 visualEvidence: agentJournalHasPostMutationVisualEvidenceV1(
                   combinedRawJournal(
@@ -5093,6 +5319,8 @@ export function AgentRunWorkspace({
     preview,
     previewAuthorityMatches,
     publishAgentSaysLive,
+    recordProvenRepairRevert,
+    restoreRepairPlanCursor,
     turns,
     visuals,
   ]);
@@ -6170,7 +6398,7 @@ export function AgentRunWorkspace({
    * consent so the next attempt has to prepare and consent to its own preview.
    * A retry is not a standing authorization.
    */
-  const acceptRepairOffer = useCallback(() => {
+  const acceptRepairOffer = useCallback(async () => {
     const offer = repairOfferRef.current;
     const ledger = repairLedgerRef.current;
     const eligibility = resultEligibilityRef.current;
@@ -6185,6 +6413,7 @@ export function AgentRunWorkspace({
       live.document.revision !== eligibility.revision ||
       agentRunDocumentGeneration(live.document) !== eligibility.generation ||
       latest !== eligibility.command ||
+      mutationCheckpointRef.current !== eligibility.checkpoint ||
       controllerRef.current ||
       executionOwnerRef.current !== null
     ) {
@@ -6196,14 +6425,30 @@ export function AgentRunWorkspace({
       return;
     }
     eligibility.used = true;
-    live.undo();
+    mutationCheckpointRef.current = null;
+    const reverted = await revertAgentMutationCheckpoint(
+      eligibility.checkpoint,
+      {
+        assertActive: () =>
+          resultEligibilityRef.current === eligibility &&
+          eligibility.used &&
+          repairOfferRef.current === offer &&
+          runDocumentRef.current === eligibility.document &&
+          controllerRef.current === null &&
+          executionOwnerRef.current === null,
+        getState: () => useEditorStore.getState(),
+        executionGate: TEST_ONLY_AGENT_REPAIR_EXECUTION_GATE,
+        onCheckedDocumentSuccessor: (successor) => {
+          runDocumentRef.current = successor;
+        },
+      },
+    );
     const after = useEditorStore.getState();
     const predecessor = after.document;
     const proven =
+      reverted.outcome === 'reverted' &&
       predecessor !== null &&
-      predecessor.revision === eligibility.revision - 1 &&
-      after.history.redoStack[after.history.redoStack.length - 1] ===
-        eligibility.command;
+      predecessor.revision === reverted.revisionAfter;
     resultEligibilityRef.current = null;
     commitRepairOffer(null);
     setResultConversation(null);
@@ -6213,28 +6458,44 @@ export function AgentRunWorkspace({
       // The revert could not be proven, so nothing is refunded and no further
       // attempt is made. The document may not be where the run believes it is.
       detachRunAuthority({ runDocument: null, resetInteractionFlags: true });
-      setCheckpointStatus(CHECKPOINT_STATUS_COPY['revert-unverified']);
+      setCheckpointStatus(
+        reverted.outcome === 'not-reverted' &&
+          (reverted.reason === 'undo-threw-or-state-uncertain' ||
+            reverted.reason === 'undo-postcondition-failed')
+          ? CHECKPOINT_STATUS_COPY['revert-unverified']
+          : CHECKPOINT_STATUS_COPY['repair-revert-refused'],
+      );
       addTimeline('repair-revert-failed', 'failed', offer.turn);
       setStage('stopped');
       return;
     }
-    // Journal before refunding: this entry is the evidence the refunded unit
-    // rests on, and a refund never erases a record.
-    journalRef.current = appendJournal(
-      journalRef.current,
-      offer.turn,
-      'repair-revert-' + offer.turn.toString() + '-offer',
-      'execution',
-      'gimpshop.revert_last_agent_change',
-      'ok',
-      'mutation',
-      eligibility.revision,
-      eligibility.revision - 1,
-      'repair-attempt-reverted',
-      null,
-    );
-    ledger.noteRefund();
-    refundOneMutation();
+    // Commit the exact revert evidence and capped refund before asking whether
+    // the approved plan cursor can be restored. Plan authority may fail
+    // closed; already-proven document history may not disappear with it.
+    recordProvenRepairRevert({
+      actionId: 'offer',
+      ledger,
+      revisionAfter: reverted.revisionAfter,
+      revisionBefore: eligibility.revision,
+      turn: offer.turn,
+    });
+    if (
+      !restoreRepairPlanCursor(
+        eligibility.planCursor,
+        eligibility.actionId,
+        predecessor,
+      )
+    ) {
+      // The edit itself is proven gone, but reviving anything except the exact
+      // plan object that advanced for this action would manufacture plan
+      // allowance. Keep that plan closed while retaining the exact revert
+      // evidence and the ADR 0026 refund already committed above.
+      detachRunAuthority({ runDocument: predecessor, resetInteractionFlags: true });
+      setCheckpointStatus(statusMessage('agent-plan-cursor-moved'));
+      addTimeline('agent-plan-cursor-moved', 'failed', offer.turn);
+      setStage('stopped');
+      return;
+    }
     ledger.noteDistance(offer.targetKey, offer.distanceBp);
     commitRepairShortfall(offer.shortfall);
     runDocumentRef.current = predecessor;
@@ -6261,7 +6522,8 @@ export function AgentRunWorkspace({
     commitRepairShortfall,
     detachRunAuthority,
     invalidatePreviewAuthority,
-    refundOneMutation,
+    recordProvenRepairRevert,
+    restoreRepairPlanCursor,
   ]);
 
   /** Declines the offer. Nothing is undone; the ordinary review card stays. */
@@ -6752,6 +7014,20 @@ export function AgentRunWorkspace({
           (entry): entry is NonNullable<typeof entry> => entry !== null,
         ),
       ]);
+      const mutationAccounting = deriveInteractiveRunMutationAccountingV1(
+        journal,
+      );
+      const uncertainMutation = journal.some(
+        (entry) =>
+          entry.sideEffect === 'mutation' &&
+          entry.settlement === 'outcome-uncertain',
+      );
+      if (
+        !mutationAccounting ||
+        (!uncertainMutation &&
+          mutationAccounting.mutationAuthorityCurrent !== mutations)
+      )
+        throw new Error('unsafe-mutation-accounting');
       const checkpoint = await buildInteractiveRunCheckpointV1({
         digests: {
           plan: bindings.goal,
@@ -6762,7 +7038,12 @@ export function AgentRunWorkspace({
         cursor: { nextTurn: turns + 1, nextPlanStep: 0 },
         counters: {
           turns,
-          mutationAuthorityConsumed: mutations,
+          // Durable monotonic high-water mark. The current net is derived from
+          // the journal on hydrate and for every provider/receipt boundary.
+          mutationAuthorityConsumed:
+            uncertainMutation
+              ? mutations
+              : mutationAccounting.mutationAuthorityPeak,
           visualObservations: visuals,
           externalEffectsInitiated: 0,
         },
@@ -7009,11 +7290,20 @@ export function AgentRunWorkspace({
           // so they must never survive into a different run.
           resetRepairState();
           setTurns(loaded.run.checkpoint.counters.turns);
-          mutationsRef.current =
-            loaded.run.checkpoint.counters.mutationAuthorityConsumed;
-          setMutations(
-            loaded.run.checkpoint.counters.mutationAuthorityConsumed,
-          );
+          const mutationAccounting =
+            deriveInteractiveRunMutationAccountingV1(
+              loaded.run.checkpoint.journal,
+            );
+          // The checkpoint parser already required this derivation. Keep the
+          // fallback conservative in case an in-memory implementation is
+          // swapped underneath this callback during a test or hot update.
+          const currentMutationAuthority =
+            loaded.run.checkpoint.reload.uncertainQuarantine ||
+            !mutationAccounting
+              ? loaded.run.checkpoint.counters.mutationAuthorityConsumed
+              : mutationAccounting.mutationAuthorityCurrent;
+          mutationsRef.current = currentMutationAuthority;
+          setMutations(currentMutationAuthority);
           setVisuals(loaded.run.checkpoint.counters.visualObservations);
           runIdRef.current = null;
           runGoalRef.current = null;

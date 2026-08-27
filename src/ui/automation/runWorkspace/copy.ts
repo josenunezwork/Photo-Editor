@@ -268,6 +268,10 @@ export const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   // kebab-flattening humanizer at the bottom of `statusMessage`.
   'agent-plan-declaration-capped':
     'Plan Mode is unavailable for this build because its plan declaration does not fit the provider tool limit. The run continues under its ordinary review settings and budgets. This fallback did not change the document.',
+  // This is a fail-closed plan-identity guard after a proven repair revert,
+  // not a seventh ADR 0026 repair decision outcome.
+  'agent-plan-cursor-moved':
+    'The edit was proven undone and its edit allowance was returned, but the approved plan changed before its exact step could be restored. The plan was not revived, and the run is closed.',
   'agent-plan-approved':
     'Plan approved. The bounded allowance shown on the card now applies only to those listed reversible steps; they are reviewed together at the milestone, and every change still takes its own checkpoint and exact result review.',
   'agent-plan-declined':
@@ -369,6 +373,7 @@ export type CheckpointStatusCodeV1 =
   | 'result-kept-example-save-failed'
   | 'revert-unavailable-history-moved'
   | 'revert-unverified'
+  | 'repair-revert-refused'
   | 'repair-attempt-undone'
   | 'deferred-undo-unavailable-history-moved'
   | 'deferred-result-undone'
@@ -424,6 +429,8 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
   // read as a process complaint rather than a fact about the image.
   'revert-unverified':
     'Undo ran, but the editor could not prove the document is exactly as it was, so what is on screen now is uncertain. Open History and check the last few steps before you continue.',
+  'repair-revert-refused':
+    'Nothing was undone. The exact one-use checkpoint proof for this repair was no longer available, so no edit allowance was returned and the run is closed.',
   'repair-attempt-undone':
     "The edit was undone, and the revert was checked against History. The run's edit allowance was returned and the run is still open — prepare a fresh exact preview and consent to let it try a different approach.",
   'deferred-undo-unavailable-history-moved':

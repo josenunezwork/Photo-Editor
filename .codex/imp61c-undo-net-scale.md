@@ -693,3 +693,99 @@ and the workspace compares stage strings directly in dozens of places. An explic
 the budget (they are reverting a large run). Mitigation: the counter-snapshot must be budgeted for
 *before* the destructive restore begins, and the offer must refuse rather than restore-without-recourse
 if it does not fit.
+
+---
+
+## Implementation deviations
+
+> **DEVIATION (implementation, 2026-08-26):** The spec assumed Half B's durable pre-run snapshot
+> could be implemented behind the files assigned in §4 while `CanvasView.tsx` remained read-only.
+> The automation canvas port exposes review/inspection operations but no exact whole-document source
+> capture or atomic restore (`canvasPort.ts:223-253`), recovery deliberately remaps the document and
+> every layer identity (`CanvasView.tsx:652-680`, used by recovery at `:3584-3590`), and `Document`
+> has no durable lineage field (`Document.ts:20-37`). After reload there is therefore no admissible
+> proof that runtime document B descends from snapshot document A. Implementing AC-5 through AC-11
+> would require editing the explicitly read-only Canvas/recovery boundary. Per the lane's stop rule
+> and authorised split outcome, this delivery implements Half A only and leaves Half B, ADR 0047,
+> snapshot storage, snapshot restore, snapshot GC, and the 32-entry revert net to a follow-on lane
+> with Canvas/state ownership.
+
+> **DEVIATION (implementation, 2026-08-26):** §0 identified the checkpoint parser's gross/net
+> inequality but omitted the next durable constraint: the Jobs database also requires
+> `mutationAuthorityConsumed` never to decrease (`database.ts:456-473`). Replacing gross with the
+> current net would therefore still reject attempt → proven revert. The implementation stores the
+> exact effective prefix peak in the existing durable counter and derives current effective use
+> separately from the complete validated journal. This keeps the database monotonic without a
+> schema or database-code change.
+
+> **DEVIATION (implementation, 2026-08-26):** The spec treated the existing
+> `repair-attempt-reverted` producer as system proof. At baseline `3ae66254`, both repair paths called
+> native Undo directly and accepted revision arithmetic plus redo-command identity
+> (`AgentRunWorkspace.tsx:4670-4692` and `:6173-6206` at that commit). Those checks do not prove the
+> exact predecessor content and cannot justify an authority refund. Both paths now consume the
+> existing opaque `AgentMutationCheckpoint`, emit the marker only from its successful revert receipt,
+> and refuse or close with coded local copy when that one-use proof is unavailable.
+
+> **DEVIATION (implementation, 2026-08-26):** Exact journal derivation cannot reconstruct an
+> abnormal mutation's conservative authority burn. The workspace intentionally exhausts remaining
+> authority after a reentrant mutation, while the durable journal has only one uncertain row. Settled
+> checkpoints therefore require exact derived peak equality; quarantined uncertain checkpoints keep
+> their caller-witnessed conservative floor and hydration restores that floor. Deriving uncertainty
+> down to one would silently weaken the existing fail-closed response.
+
+> **DEVIATION (implementation, 2026-08-26):** §0's three changes are necessary but still do not make
+> ADR 0026 universally reachable. The provider-free local planner continues to gross-count every
+> non-skipped mutation and retains a reverted mutation as committed (`agentLocalPlanner.ts:464-476`),
+> and exact native-History rewind still rejects any journal containing a revert as
+> `journal-not-contiguous` (`agentRunRollback.ts:367-378`). Both files are outside this Half A write
+> boundary. This delivery claims remote-request, receipt, workspace repair-proof, exact in-memory
+> plan-cursor, and durable-checkpoint accounting only; it does not claim local-planner reachability,
+> repaired-run exact rewind, IMP61B observation reachability, or M5 readiness.
+
+> **DEVIATION (implementation, 2026-08-26):** The new ADR required by §3 governs the snapshot
+> restore consent downgrade, the non-authority 32-entry net, and M5's snapshot prerequisite. None of
+> those decisions ship in this Half A split. The accounting relief instead implements the already
+> accepted ADR 0026 decision plus §0's mandatory distinction: every exact attempt paired with a
+> system-produced, opaque-checkpoint revert marker exempts that revert row, while only the first eight
+> pairs also refund the failed attempt. Minting provisional ADR 0047 for a snapshot design that was
+> not delivered would falsely imply that the new consent surface exists, so no ADR 0047 file is
+> created in this lane.
+
+> **DEVIATION (implementation, 2026-08-26):** §0 treated durable checkpoint admission as the repaired
+> run's blocking persistence problem, but the existing explicit-resume UI has a separate baseline
+> reachability defect: hydration intentionally restores no goal text, while editing the blank goal
+> clears the hydrated bindings, checkpoint link, persisted journal, and restored counters before the
+> `resumingHydrated` branch can run (`AgentRunWorkspace.tsx:2924-2978`, `:5896-5936`, and
+> `:7228-7279` at the implementation tip). This Half A delivery proves repaired checkpoint
+> build/parse/database persistence; it does not claim browser-reachable execution resume. When that
+> wider workflow is repaired, it must also define an accounting segment boundary or retain the prior
+> refund count: a fresh live refund cap cannot be combined safely with the old journal under one
+> capped derivation.
+
+> **DEVIATION (implementation, 2026-08-26):** The bounded live journal retains only its newest 48
+> rows. If old settled mutation evidence slides out, the suffix can no longer reproduce the live
+> current/peak counters. The workspace then refuses checkpoint construction with coded unsafe
+> accounting rather than lowering authority, but no scalable truncation/segment proof is added here.
+> That limitation is another reason this Half A split does not claim the 32-entry durable net.
+
+> **DEVIATION (implementation, 2026-08-26):** §0 described the gross/net readers but not a producer
+> ordering defect. The milestone path could prove an automatic revert and then omit it from the
+> journal whenever the repair decision was terminal; both repair paths could also prove the revert
+> and exit before journaling when exact plan-cursor restoration refused. That made real document
+> history disappear from the append-only audit record. The workspace now records every opaque-proven
+> repair revert immediately, returns the failed attempt's unit only while ADR 0026's eight-refund cap
+> has room, and only then decides whether the exact plan object may be restored or the run must close.
+
+> **DEVIATION (implementation, 2026-08-26):** §4's stale parenthetical limits
+> `agentRunProtocol.ts` to re-exporting a constant, but the later mandatory §0 addition and the owner's
+> extended lane brief explicitly grant full ownership and require replacing its gross journal count at
+> the request trust boundary. The implementation follows those later instructions: the parser derives
+> exact paired relief, charges ambiguous or operator-asserted reverts, rejects malformed repair markers,
+> and enforces both current use and the effective prefix peak before provider dispatch.
+
+> **DEVIATION (implementation, 2026-08-26):** §4 names the workspace implementation and its rewind
+> integration test but omits the already-colocated `AgentRunWorkspace.repair.test.tsx`. Source review
+> found that terminal and plan-cursor refusal branches could prove a revert and then exit before the
+> append-only audit/refund step. The mounted terminal regression belongs to the existing repair suite
+> and was required to satisfy the owner's deliberate-red evidence rule: reinstating retry-only recording
+> makes it fail with one marker instead of two. This test-only scope correction adds no product authority.

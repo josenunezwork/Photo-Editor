@@ -12,10 +12,12 @@ import {
 // precache. The leaf and the tool table below are the same single sources of
 // truth the hub itself reads.
 import {
+  deriveAgentRunMutationAccountingV1,
   MAX_AGENT_JOURNAL_ENTRIES,
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
+  type AgentRunMutationAccountingRowV1,
 } from '../../agent/agentRunLimits';
 import { AGENT_TOOL_NAMES } from '../../agent/agentToolNames';
 import { assertDurableAutomationMetadataSafe } from './types';
@@ -148,6 +150,15 @@ const OPERATION_CODES: readonly string[] = Object.freeze([
   'local-region-review',
   'checkpoint',
 ]);
+const NON_MUTATING_AGENT_OPERATION_CODES = Object.freeze([
+  'gimpshop.get_status',
+  'gimpshop.inspect_image',
+  'gimpshop.inspect_rect',
+  'gimpshop.validate_recipe',
+  'gimpshop.request_export',
+]);
+const REVERT_OPERATION_CODE = 'gimpshop.revert_last_agent_change';
+const REPAIR_MARKER = 'repair-attempt-reverted';
 
 const RECEIPT_KEYS = Object.freeze([
   'sequence', 'turn', 'kind', 'operationCode', 'outcome', 'sideEffect',
@@ -325,11 +336,60 @@ async function checkpointProofDigest(
   });
 }
 
+/**
+ * Derives both the current net and the durable prefix peak from the redacted
+ * append-only journal. The persisted counter intentionally stores the peak so
+ * database updates remain monotonic; live authority must use `Current`.
+ */
+export function deriveInteractiveRunMutationAccountingV1(
+  journal: readonly InteractiveRunJournalProjectionV1[],
+) {
+  const normalized: AgentRunMutationAccountingRowV1[] = [];
+  for (let index = 0; index < journal.length; index += 1) {
+    const entry = journal[index]!;
+    const mutation = entry.sideEffect === 'mutation';
+    const revert = entry.operationCode === REVERT_OPERATION_CODE;
+    const repairMarker = entry.summaryCode === REPAIR_MARKER;
+    const operationMutates =
+      member(entry.operationCode, AGENT_TOOL_NAMES) !== null &&
+      member(entry.operationCode, NON_MUTATING_AGENT_OPERATION_CODES) === null;
+    const validRevision = revert
+      ? entry.revisionAfter === entry.revisionBefore - 1 ||
+        entry.revisionAfter === entry.revisionBefore + 1
+      : entry.revisionAfter === entry.revisionBefore + 1;
+    Object.defineProperty(normalized, normalized.length, {
+      configurable: true,
+      enumerable: true,
+      value: {
+        mutation,
+        skipped: entry.outcome === 'skipped',
+        provenSuccessfulMutation:
+          mutation &&
+          operationMutates &&
+          entry.kind === 'execution' &&
+          entry.outcome === 'ok' &&
+          entry.errorCode === null &&
+          entry.settlement === 'proven-settled' &&
+          validRevision &&
+          (repairMarker ? revert : entry.summaryCode === 'executed'),
+        revert,
+        repairMarker,
+        uncertain:
+          mutation && entry.settlement === 'outcome-uncertain',
+        turn: entry.turn,
+        revisionBefore: entry.revisionBefore,
+        revisionAfter: entry.revisionAfter,
+      },
+      writable: true,
+    });
+  }
+  return deriveAgentRunMutationAccountingV1(normalized);
+}
+
 function validateJournalAndCounts(body: ParsedCheckpointBody): boolean {
   let priorTurn = 0;
   let priorMutationRevision: number | null = null;
-  let provenMutations = 0;
-  let mutationReceipts = 0;
+  let mutationRows = 0;
   let successfulVisuals = 0;
   let externalReceipts = 0;
   let uncertainIndex = -1;
@@ -338,11 +398,10 @@ function validateJournalAndCounts(body: ParsedCheckpointBody): boolean {
     if (entry.sequence !== index || entry.turn < priorTurn || entry.turn > body.counters.turns) return false;
     priorTurn = entry.turn;
     if (entry.sideEffect === 'mutation') {
-      mutationReceipts += 1;
+      mutationRows += 1;
       if (entry.settlement === 'proven-settled' && entry.outcome === 'ok') {
         if (priorMutationRevision !== null && entry.revisionBefore !== priorMutationRevision) return false;
         priorMutationRevision = entry.revisionAfter;
-        provenMutations += 1;
       }
     }
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') successfulVisuals += 1;
@@ -352,20 +411,26 @@ function validateJournalAndCounts(body: ParsedCheckpointBody): boolean {
       uncertainIndex = index;
     }
   }
+  const mutationAccounting = deriveInteractiveRunMutationAccountingV1(
+    body.journal,
+  );
+  if (!mutationAccounting) return false;
   if (uncertainIndex !== -1 && uncertainIndex !== body.journal.length - 1) return false;
   if (body.cursor.nextJournalSequence !== body.journal.length
     || body.cursor.nextTurn < body.counters.turns
-    || body.counters.provenMutations !== provenMutations
-    || body.counters.mutationAuthorityConsumed < mutationReceipts
+    || body.counters.provenMutations !== mutationAccounting.provenMutationReceipts
+    || (uncertainIndex === -1
+      ? body.counters.mutationAuthorityConsumed !== mutationAccounting.mutationAuthorityPeak
+      : body.counters.mutationAuthorityConsumed < mutationAccounting.mutationAuthorityPeak)
     || body.counters.visualObservations < successfulVisuals
     || body.counters.externalEffectsInitiated < externalReceipts) return false;
   const uncertain = uncertainIndex !== -1;
   if (body.reload.uncertainQuarantine !== uncertain) return false;
   if (uncertain && body.reload.phase !== 'recovery-required') return false;
   if (uncertain !== (body.mutationSettlement.proofClass === 'mutation-outcome-uncertain')) return false;
-  if (!uncertain && mutationReceipts === 0 && body.mutationSettlement.proofClass !== 'no-mutation-recorded') return false;
-  if (!uncertain && mutationReceipts > 0 && body.mutationSettlement.proofClass !== 'revision-chain-proven') return false;
-  return body.mutationSettlement.settledMutations === provenMutations;
+  if (!uncertain && mutationRows === 0 && body.mutationSettlement.proofClass !== 'no-mutation-recorded') return false;
+  if (!uncertain && mutationRows > 0 && body.mutationSettlement.proofClass !== 'revision-chain-proven') return false;
+  return body.mutationSettlement.settledMutations === mutationAccounting.provenMutationReceipts;
 }
 
 async function parseCheckpointBody(value: unknown): Promise<ParsedCheckpointBody | null> {
@@ -384,11 +449,11 @@ async function parseCheckpointBody(value: unknown): Promise<ParsedCheckpointBody
   const nextJournalSequence = integer(rawCursor.nextJournalSequence, 0, MAX_AGENT_JOURNAL_ENTRIES);
   const turns = integer(rawCounters.turns, 0, MAX_AGENT_TURNS);
   const mutationAuthorityConsumed = integer(rawCounters.mutationAuthorityConsumed, 0, MAX_AGENT_MUTATIONS);
-  const provenMutations = integer(rawCounters.provenMutations, 0, MAX_AGENT_MUTATIONS);
+  const provenMutations = integer(rawCounters.provenMutations, 0, MAX_AGENT_JOURNAL_ENTRIES);
   const visualObservations = integer(rawCounters.visualObservations, 0, MAX_AGENT_VISUAL_OBSERVATIONS);
   const externalEffectsInitiated = integer(rawCounters.externalEffectsInitiated, 0, MAX_INTERACTIVE_RUN_EXTERNAL_EFFECTS);
   const proofClass = member(rawSettlement.proofClass, ['no-mutation-recorded', 'revision-chain-proven', 'mutation-outcome-uncertain'] as const);
-  const settledMutations = integer(rawSettlement.settledMutations, 0, MAX_AGENT_MUTATIONS);
+  const settledMutations = integer(rawSettlement.settledMutations, 0, MAX_AGENT_JOURNAL_ENTRIES);
   const lastKnownRevision = rawSettlement.lastKnownRevision === null ? null : integer(rawSettlement.lastKnownRevision, 0, 2 ** 31 - 1);
   const proofDigest = rawSettlement.proofDigest === null ? null : hash(rawSettlement.proofDigest);
   const phase = member(rawReload.phase, RELOAD_PHASES);
@@ -450,11 +515,13 @@ export async function buildInteractiveRunCheckpointV1(
       if (!parsed) return null;
       parsedJournal.push(parsed);
     }
-    let provenMutations = 0;
+    const mutationAccounting = deriveInteractiveRunMutationAccountingV1(
+      parsedJournal,
+    );
+    if (!mutationAccounting) return null;
     let uncertain = false;
     for (let index = 0; index < parsedJournal.length; index += 1) {
       const entry = parsedJournal[index]!;
-      if (entry.sideEffect === 'mutation' && entry.outcome === 'ok' && entry.settlement === 'proven-settled') provenMutations += 1;
       if (entry.settlement === 'outcome-uncertain') uncertain = true;
     }
     const proofDigest = await checkpointProofDigest(parsedJournal);
@@ -468,13 +535,13 @@ export async function buildInteractiveRunCheckpointV1(
       counters: {
         turns: counters.turns,
         mutationAuthorityConsumed: counters.mutationAuthorityConsumed,
-        provenMutations,
+        provenMutations: mutationAccounting.provenMutationReceipts,
         visualObservations: counters.visualObservations,
         externalEffectsInitiated: counters.externalEffectsInitiated,
       },
       mutationSettlement: {
         proofClass: uncertain ? 'mutation-outcome-uncertain' : mutationReceiptCount > 0 ? 'revision-chain-proven' : 'no-mutation-recorded',
-        settledMutations: provenMutations,
+        settledMutations: mutationAccounting.provenMutationReceipts,
         lastKnownRevision: lastEntry?.revisionAfter ?? null,
         proofDigest,
       },

@@ -11,6 +11,7 @@ import {
   type AgentJournalEntryV1,
   type AgentRunBudgetV1,
 } from './agentRunProtocol';
+import { deriveAgentRunMutationAccountingV1 } from './agentRunLimits';
 
 export const AGENT_RUN_RECEIPT_VERSION = 'agent-run-receipt-v1' as const;
 export const AGENT_RUN_RECEIPT_FILENAME =
@@ -32,7 +33,9 @@ export interface AgentRunReceiptV1 {
      * ADR 0026. Attempts that failed their outcome assertions and were proven
      * undone. Derived from the journal, never carried on the wire, so a
      * refunded budget can never quietly shrink the record it was refunded
-     * against. One refunded authority unit per reverted attempt.
+     * against. The two counts differ once the eight-attempt refund cap binds:
+     * an exact system-proven revert remains exempt, but its failed attempt is
+     * no longer refunded.
      */
     attemptsReverted: number;
     mutationAuthorityRefunded: number;
@@ -162,8 +165,12 @@ const READ_TOOLS = new Set([
   'gimpshop.inspect_rect',
   'gimpshop.validate_recipe',
 ]);
+const NON_MUTATION_TOOLS = new Set<string>([
+  ...READ_TOOLS,
+  'gimpshop.request_export',
+]);
 const MUTATION_TOOLS = new Set<string>(
-  AGENT_TOOL_NAMES.filter((tool) => !READ_TOOLS.has(tool)),
+  AGENT_TOOL_NAMES.filter((tool) => !NON_MUTATION_TOOLS.has(tool)),
 );
 
 function ownDataRecord(value: unknown): Record<string, unknown> | null {
@@ -601,28 +608,39 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     (highest, entry) => Math.max(highest, entry.receipt.turn),
     0,
   );
-  const mutationReceipts = parsedJournal.filter(
-    (entry) => entry.receipt.sideEffect === 'mutation',
-  ).length;
-  // ADR 0026. A repair attempt that was proven undone leaves TWO mutation
-  // entries in the journal — the attempt and its revert — while consuming no
-  // net authority, because the refund returns the unit the attempt took. The
-  // strict `mutationReceipts > mutations` rejection below predates refunding
-  // and would reject every repaired run without this allowance. Receipts
-  // written before ADR 0026 contain no such entries, so they are unaffected.
-  //
-  // The allowance admits only an entry that is itself proof of a completed
-  // revert. `hasValidSuccessfulSemantics` rejects any other entry carrying the
-  // code, but this predicate has to stand on its own: the comparison below runs
-  // before that loop, so a count taken on `summaryCode` alone would already
-  // have widened the mutation ceiling by the time the entry was rejected.
-  const repairReverts = parsedJournal.filter(
-    (entry) =>
-      entry.receipt.summaryCode === 'repair-attempt-reverted' &&
-      entry.receipt.outcome === 'ok' &&
-      entry.receipt.sideEffect === 'mutation' &&
-      entry.receipt.tool === REVERT_TOOL,
-  ).length;
+  // ADR 0026 relief is derived from exact attempt/revert PAIRS. A marker by
+  // itself — including a leading marker in a truncated/continuation journal —
+  // proves no attempt in this record and therefore refunds nothing.
+  const mutationAccounting = deriveAgentRunMutationAccountingV1(
+    parsedJournal.map(({ receipt: entry }) => {
+      const mutation = entry.sideEffect === 'mutation';
+      const revert = entry.tool === REVERT_TOOL;
+      const repairMarker = entry.summaryCode === 'repair-attempt-reverted';
+      const validRevision = revert
+        ? entry.revisionAfter === entry.revisionBefore - 1 ||
+          entry.revisionAfter === entry.revisionBefore + 1
+        : entry.revisionAfter === entry.revisionBefore + 1;
+      return {
+        mutation,
+        skipped: entry.outcome === 'skipped',
+        provenSuccessfulMutation:
+          mutation &&
+          MUTATION_TOOLS.has(entry.tool) &&
+          entry.kind === 'execution' &&
+          entry.outcome === 'ok' &&
+          entry.errorCode === null &&
+          validRevision &&
+          (repairMarker ? revert : entry.summaryCode === 'executed'),
+        revert,
+        repairMarker,
+        uncertain: false,
+        turn: entry.turn,
+        revisionBefore: entry.revisionBefore,
+        revisionAfter: entry.revisionAfter,
+      };
+    }),
+  );
+  if (!mutationAccounting) return null;
   const visualReceipts = parsedJournal.filter(
     (entry) =>
       entry.receipt.outcome === 'ok' &&
@@ -630,7 +648,8 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
   ).length;
   if (
     highestJournalTurn > turns ||
-    mutationReceipts - repairReverts * 2 > mutations ||
+    mutationAccounting.mutationAuthorityCurrent > mutations ||
+    mutationAccounting.mutationAuthorityPeak > parsedBudget.maxMutations ||
     visualReceipts > visualObservations ||
     !hasCoherentTerminal(terminal.stage as ReceiptStage, terminal.status)
   )
@@ -687,15 +706,11 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     budget: parsedBudget,
     counts: immutable({
       turns,
-      provenMutations: parsedJournal.filter(
-        (entry) =>
-          entry.receipt.outcome === 'ok' &&
-          entry.receipt.sideEffect === 'mutation',
-      ).length,
+      provenMutations: mutationAccounting.provenMutationReceipts,
       mutationAuthorityConsumed: mutations,
       visualObservations,
-      attemptsReverted: repairReverts,
-      mutationAuthorityRefunded: repairReverts,
+      attemptsReverted: mutationAccounting.provenRepairReverts,
+      mutationAuthorityRefunded: mutationAccounting.repairRefunds,
     }),
     terminal: immutable({
       stage: terminal.stage as ReceiptStage,
@@ -734,8 +749,10 @@ export function agentRunReceiptJsonV1(receipt: AgentRunReceiptV1): string {
  * The three numbers ADR 0026 says a receipt should read: "3 attempts,
  * 2 reverted, 1 committed". `counts.provenMutations` is none of them — it
  * counts every proven mutation *including the reverts themselves*, so that
- * same run reports 5 there, and `counts.attemptsReverted` is a refund count,
- * not a survival count. Nothing derived the committed number at all.
+ * same run reports 5 there. `counts.attemptsReverted` counts exact repair
+ * pairs, while `mutationAuthorityRefunded` is separately capped. Neither is a
+ * complete survival count because an ordinary operator revert also removes an
+ * edit. Nothing derived the committed number at all.
  *
  * `attempts === reverted + committed` by construction here.
  */

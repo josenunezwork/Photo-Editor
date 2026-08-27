@@ -17,6 +17,7 @@ import {
   agentRunHistoryCommandId,
 } from '@/app/agentRunDocumentWitness';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
+import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/agentRunPlan';
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
 import { AGENT_RUN_ROLLBACK_REFUSAL_COPY } from '@/lib/automation/agent/agentRunRollback';
 import { createAgentRunTelemetry } from '@/lib/automation/agent/agentRunTelemetry';
@@ -76,7 +77,11 @@ vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
     ),
 }));
 
-import { AgentRunWorkspace } from './AgentRunWorkspace';
+import {
+  AgentRunWorkspace,
+  restoreAgentRepairPlanCursorV1,
+  type AgentRepairPlanCursorCheckpointV1,
+} from './AgentRunWorkspace';
 
 const PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
@@ -207,6 +212,49 @@ function installDocument(): Document {
   const document = createBlankDocument(32, 32, 'Mounted Agent Run');
   useEditorStore.getState().setDocument(document);
   return document;
+}
+
+function repairPlanCursorFixture(document: Document): {
+  readonly after: AgentRunPlanStateV1;
+  readonly before: AgentRunPlanStateV1;
+  readonly checkpoint: AgentRepairPlanCursorCheckpointV1;
+} {
+  const steps = Object.freeze([
+    Object.freeze({
+      targetKind: 'active-layer' as const,
+      tool: 'gimpshop.set_layer_properties' as const,
+    }),
+  ]);
+  const before: AgentRunPlanStateV1 = Object.freeze({
+    version: 'agent-run-plan-v1',
+    status: 'approved',
+    steps,
+    cursor: 0,
+    documentId: document.id,
+    runId: 'repair-plan-run',
+    proposedAtMs: 1,
+    approvedAtMs: 2,
+    teardownCode: null,
+    durability: 'in-memory-session-only',
+    authorityGranted: false,
+    budget: AGENT_RUN_OPERATIONAL_BUDGET,
+  });
+  const after: AgentRunPlanStateV1 = Object.freeze({
+    ...before,
+    status: 'completed',
+    cursor: 1,
+  });
+  return {
+    before,
+    after,
+    checkpoint: Object.freeze({
+      actionId: 'repair-action',
+      before,
+      after,
+      documentId: document.id,
+      runId: 'repair-plan-run',
+    }),
+  };
 }
 
 function renderWorkspace(
@@ -645,4 +693,63 @@ describe('Agent Run checkpoint rewind wiring', () => {
     );
     expect(historyStore.setRewindLedger).toHaveBeenCalledOnce();
   }, 30000);
+});
+
+describe('Agent Run repair plan-cursor identity', () => {
+  it('restores only the exact post-advance plan object for the reverted action', () => {
+    const document = createBlankDocument(32, 32, 'Plan predecessor');
+    const fixture = repairPlanCursorFixture(document);
+    expect(
+      restoreAgentRepairPlanCursorV1({
+        actionId: 'repair-action',
+        checkpoint: fixture.checkpoint,
+        current: fixture.after,
+        predecessor: document,
+        runId: 'repair-plan-run',
+      }),
+    ).toBe(fixture.before);
+
+    // A structurally equal clone is not the plan object that actually spent
+    // the step. Accepting it would resurrect plan allowance after replacement.
+    expect(
+      restoreAgentRepairPlanCursorV1({
+        actionId: 'repair-action',
+        checkpoint: fixture.checkpoint,
+        current: Object.freeze({ ...fixture.after }),
+        predecessor: document,
+        runId: 'repair-plan-run',
+      }),
+    ).toBeNull();
+    expect(
+      restoreAgentRepairPlanCursorV1({
+        actionId: 'different-action',
+        checkpoint: fixture.checkpoint,
+        current: fixture.after,
+        predecessor: document,
+        runId: 'repair-plan-run',
+      }),
+    ).toBeNull();
+    expect(
+      restoreAgentRepairPlanCursorV1({
+        actionId: 'repair-action',
+        checkpoint: fixture.checkpoint,
+        current: fixture.after,
+        predecessor: document,
+        runId: 'different-run',
+      }),
+    ).toBeNull();
+  });
+
+  it('does nothing when the reverted proposal did not consume a plan step', () => {
+    const document = createBlankDocument(32, 32, 'Ordinary predecessor');
+    expect(
+      restoreAgentRepairPlanCursorV1({
+        actionId: 'ordinary-action',
+        checkpoint: null,
+        current: null,
+        predecessor: document,
+        runId: 'ordinary-run',
+      }),
+    ).toBeUndefined();
+  });
 });

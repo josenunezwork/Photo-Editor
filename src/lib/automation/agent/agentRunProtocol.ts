@@ -73,10 +73,12 @@ import {
 
 export { AGENT_TOOL_NAMES, type AgentToolNameV1 } from './agentToolSurface';
 import {
+  deriveAgentRunMutationAccountingV1,
   MAX_AGENT_JOURNAL_ENTRIES,
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
+  type AgentRunMutationAccountingRowV1,
 } from './agentRunLimits';
 // The reflection primordials and the wire canonicalizer live in the
 // `./agentProtocolJson` leaf so the reviewed-procedure contracts can digest a
@@ -105,6 +107,7 @@ export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
  * without the leaf's importers dragging this hub's parser graph with them.
  */
 export {
+  MAX_AGENT_ACCOUNTED_REPAIR_REFUNDS,
   MAX_AGENT_JOURNAL_ENTRIES,
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
@@ -670,6 +673,61 @@ function parseJournal(value: unknown): readonly AgentJournalEntryV1[] | null {
   }
   return freeze(parsed);
 }
+
+/**
+ * Normalizes the wire journal into the dependency-free ADR 0026 accounting
+ * grammar. A repair marker is proof-bearing local vocabulary: the shared
+ * helper rejects it unless the row is an exact successful mutation by the
+ * revert tool, and grants relief only when it pairs with the latest exact
+ * successful attempt.
+ */
+function agentJournalMutationAccountingV1(
+  journal: readonly AgentJournalEntryV1[],
+) {
+  const normalized: AgentRunMutationAccountingRowV1[] = [];
+  for (let index = 0; index < journal.length; index += 1) {
+    const entry = journal[index]!;
+    const revert = entry.tool === 'gimpshop.revert_last_agent_change';
+    const parsedTool = entry.tool === 'none'
+      ? null
+      : enumValue(entry.tool, AGENT_TOOL_NAMES);
+    const operationMutates =
+      parsedTool !== null &&
+      agentToolSurfaceV1(parsedTool).sideEffect === 'mutation';
+    const validRevision = revert
+      ? entry.revisionAfter === entry.revisionBefore - 1 ||
+        entry.revisionAfter === entry.revisionBefore + 1
+      : entry.revisionAfter === entry.revisionBefore + 1;
+    const repairMarker = entry.summaryCode === 'repair-attempt-reverted';
+    const declaredMutation = entry.sideEffect === 'mutation';
+    const exactSuccessfulToolMutation =
+      operationMutates &&
+      entry.kind === 'execution' &&
+      entry.outcome === 'ok' &&
+      entry.errorCode === null &&
+      validRevision &&
+      (repairMarker
+        ? revert
+        : entry.summaryCode === 'executed');
+    appendArrayItem(normalized, {
+      // A successful mutating tool cannot evade the budget by claiming a
+      // non-mutation side effect. Charge that contradiction conservatively;
+      // a repair marker still requires the exact declared mutation shape
+      // below and is rejected rather than interpreted.
+      mutation: declaredMutation || exactSuccessfulToolMutation,
+      skipped: entry.outcome === 'skipped',
+      provenSuccessfulMutation:
+        declaredMutation && exactSuccessfulToolMutation,
+      revert,
+      repairMarker,
+      uncertain: false,
+      turn: entry.turn,
+      revisionBefore: entry.revisionBefore,
+      revisionAfter: entry.revisionAfter,
+    });
+  }
+  return deriveAgentRunMutationAccountingV1(normalized);
+}
 function parseAgentRunContinuationContextV1(value: unknown): AgentRunContinuationContextV1 | null {
   const record = exact(value, ['version', 'finalRevision', 'mutations']);
   if (!record || record.version !== 'agent-run-continuation-v2' || !(record.finalRevision === null || int(record.finalRevision, 0, 2 ** 31 - 1) !== null) || !denseDataArray(record.mutations, MAX_AGENT_MUTATIONS)) return null;
@@ -956,15 +1014,15 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
     && observation.previewManifest.parts.some((part) => part.role === 'before' || part.role === 'diff' || part.role === 'crop')
     && previewParts === undefined) return null;
   if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns || (continuation !== undefined && (turn !== 1 || journal.length !== 0))) return null;
-  let mutations = 0;
+  const mutationAccounting = agentJournalMutationAccountingV1(journal);
+  if (!mutationAccounting) return null;
   let visuals = 0;
   for (let index = 0; index < journal.length; index += 1) {
     const entry = journal[index];
     if (!entry || entry.turn >= turn) return null;
-    if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') mutations += 1;
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
   }
-  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), ...(outcomeFeedback ? { outcomeFeedback } : {}), ...(policyFeedback ? { policyFeedback } : {}), ...(baselineReadResults ? { baselineReadResults } : {}), ...(previewParts ? { previewParts } : {}), allowRemoteContent: true });
+  return mutationAccounting.mutationAuthorityCurrent > budget.maxMutations || mutationAccounting.mutationAuthorityPeak > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, ...(continuation ? { continuation } : {}), ...(operatorFeedback ? { operatorFeedback } : {}), ...(outcomeFeedback ? { outcomeFeedback } : {}), ...(policyFeedback ? { policyFeedback } : {}), ...(baselineReadResults ? { baselineReadResults } : {}), ...(previewParts ? { previewParts } : {}), allowRemoteContent: true });
 }
 export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string, bounds?: { width: number; height: number }): AgentTurnResponseV1 | null {
   const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','intent','expectation','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;

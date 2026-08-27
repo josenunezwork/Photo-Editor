@@ -1,9 +1,12 @@
+import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
+import { AutomationJobsDatabase } from './database';
 import {
   INTERACTIVE_RUN_CHECKPOINT_VERSION,
   MAX_INTERACTIVE_RUN_CHECKPOINT_BYTES,
   buildInteractiveRunCheckpointV1,
   buildInteractiveRunJournalProjectionV1,
+  deriveInteractiveRunMutationAccountingV1,
   parseInteractiveRunCheckpointV1,
   serializeInteractiveRunCheckpointV1,
   type BuildInteractiveRunJournalProjectionV1Input,
@@ -54,6 +57,42 @@ async function checkpoint(
   });
 }
 
+async function repairedJournal(
+  pairCount = 1,
+  resourceRestorePair = -1,
+): Promise<readonly InteractiveRunJournalProjectionV1[]> {
+  const journal: InteractiveRunJournalProjectionV1[] = [];
+  let revision = 4;
+  for (let index = 0; index < pairCount; index += 1) {
+    journal.push(
+      await receipt({
+        sequence: journal.length,
+        operationCode: 'gimpshop.set_layer_properties',
+        sideEffect: 'mutation',
+        revisionBefore: revision,
+        revisionAfter: revision + 1,
+        summaryCode: 'executed',
+        settlement: 'proven-settled',
+      }),
+    );
+    const revisionAfter =
+      index === resourceRestorePair ? revision + 2 : revision;
+    journal.push(
+      await receipt({
+        sequence: journal.length,
+        operationCode: 'gimpshop.revert_last_agent_change',
+        sideEffect: 'mutation',
+        revisionBefore: revision + 1,
+        revisionAfter,
+        summaryCode: 'repair-attempt-reverted',
+        settlement: 'proven-settled',
+      }),
+    );
+    revision = revisionAfter;
+  }
+  return journal;
+}
+
 describe('durable interactive Agent Run checkpoint', () => {
   it('builds and parses a frozen, identity-free checkpoint with four binding digests', async () => {
     const inspect = await receipt();
@@ -92,7 +131,10 @@ describe('durable interactive Agent Run checkpoint', () => {
     });
     const quarantined = await checkpoint([uncertainMutation], {
       reloadPhase: 'recovery-required',
-      counters: { turns: 1, mutationAuthorityConsumed: 1, visualObservations: 0, externalEffectsInitiated: 0 },
+      // The journal proves only one uncertain row. The runtime may have burned
+      // the whole live grant after a reentrant commit, so preserve that
+      // conservative floor rather than deriving it downward.
+      counters: { turns: 1, mutationAuthorityConsumed: 4, visualObservations: 0, externalEffectsInitiated: 0 },
     });
     expect(quarantined).toMatchObject({
       mutationSettlement: { proofClass: 'mutation-outcome-uncertain', settledMutations: 0 },
@@ -100,7 +142,7 @@ describe('durable interactive Agent Run checkpoint', () => {
     });
     await expect(checkpoint([uncertainMutation], {
       reloadPhase: 'needs-source-reopen',
-      counters: { turns: 1, mutationAuthorityConsumed: 1, visualObservations: 0, externalEffectsInitiated: 0 },
+      counters: { turns: 1, mutationAuthorityConsumed: 4, visualObservations: 0, externalEffectsInitiated: 0 },
     })).resolves.toBeNull();
 
     const external = await receipt({
@@ -214,5 +256,243 @@ describe('durable interactive Agent Run checkpoint', () => {
       journal: [],
     })).resolves.toBeNull();
     expect(new TextEncoder().encode(serializeInteractiveRunCheckpointV1(valid!)).byteLength).toBeLessThan(MAX_INTERACTIVE_RUN_CHECKPOINT_BYTES);
+  });
+
+  it('stores the exact prefix peak while deriving a repaired current use of zero', async () => {
+    const journal = await repairedJournal();
+    const accounting = deriveInteractiveRunMutationAccountingV1(journal);
+    expect(accounting).toMatchObject({
+      mutationReceipts: 2,
+      provenMutationReceipts: 2,
+      repairRefunds: 1,
+      mutationAuthorityCurrent: 0,
+      mutationAuthorityPeak: 1,
+    });
+    const value = await checkpoint(journal, {
+      counters: {
+        turns: 1,
+        mutationAuthorityConsumed: 1,
+        visualObservations: 0,
+        externalEffectsInitiated: 0,
+      },
+    });
+    expect(value).toMatchObject({
+      counters: { mutationAuthorityConsumed: 1, provenMutations: 2 },
+      mutationSettlement: { settledMutations: 2 },
+    });
+  });
+
+  it('derives durable repair accounting without ambient array helpers', async () => {
+    const journal = await repairedJournal();
+    const originals = new Map<PropertyKey, PropertyDescriptor | undefined>();
+    const poison = (key: PropertyKey) => {
+      originals.set(key, Object.getOwnPropertyDescriptor(Array.prototype, key));
+      Object.defineProperty(Array.prototype, key, {
+        configurable: true,
+        value: () => { throw new Error(`must not call Array.${String(key)}`); },
+        writable: true,
+      });
+    };
+    let accounting: ReturnType<typeof deriveInteractiveRunMutationAccountingV1> = null;
+    try {
+      poison('map');
+      poison('includes');
+      accounting = deriveInteractiveRunMutationAccountingV1(journal);
+    } finally {
+      for (const [key, descriptor] of originals) {
+        if (descriptor) Object.defineProperty(Array.prototype, key, descriptor);
+        else Reflect.deleteProperty(Array.prototype, key);
+      }
+    }
+    expect(accounting).toMatchObject({
+      mutationAuthorityCurrent: 0,
+      mutationAuthorityPeak: 1,
+    });
+  });
+
+  it('rejects both deflated and inflated settled peak assertions', async () => {
+    const journal = await repairedJournal();
+    for (const mutationAuthorityConsumed of [0, 2]) {
+      await expect(
+        checkpoint(journal, {
+          counters: {
+            turns: 1,
+            mutationAuthorityConsumed,
+            visualObservations: 0,
+            externalEffectsInitiated: 0,
+          },
+        }),
+      ).resolves.toBeNull();
+    }
+  });
+
+  it('charges ordinary and orphan reverts but rejects malformed repair markers', async () => {
+    const attempt = await receipt({
+      operationCode: 'gimpshop.set_layer_properties',
+      sideEffect: 'mutation',
+      revisionAfter: 5,
+      settlement: 'proven-settled',
+    });
+    const operatorRevert = await receipt({
+      sequence: 1,
+      operationCode: 'gimpshop.revert_last_agent_change',
+      sideEffect: 'mutation',
+      revisionBefore: 5,
+      revisionAfter: 4,
+      summaryCode: 'executed',
+      settlement: 'proven-settled',
+    });
+    await expect(
+      checkpoint([attempt, operatorRevert], {
+        counters: {
+          turns: 1,
+          mutationAuthorityConsumed: 1,
+          visualObservations: 0,
+          externalEffectsInitiated: 0,
+        },
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      checkpoint([attempt, operatorRevert], {
+        counters: {
+          turns: 1,
+          mutationAuthorityConsumed: 2,
+          visualObservations: 0,
+          externalEffectsInitiated: 0,
+        },
+      }),
+    ).resolves.not.toBeNull();
+
+    const orphan = await receipt({
+      operationCode: 'gimpshop.revert_last_agent_change',
+      sideEffect: 'mutation',
+      revisionBefore: 4,
+      revisionAfter: 3,
+      summaryCode: 'repair-attempt-reverted',
+      settlement: 'proven-settled',
+    });
+    expect(deriveInteractiveRunMutationAccountingV1([orphan])).toMatchObject({
+      repairRefunds: 0,
+      unpairedRepairReverts: 1,
+      mutationAuthorityCurrent: 1,
+    });
+    await expect(
+      checkpoint([orphan], {
+        counters: {
+          turns: 1,
+          mutationAuthorityConsumed: 1,
+          visualObservations: 0,
+          externalEffectsInitiated: 0,
+        },
+      }),
+    ).resolves.not.toBeNull();
+
+    const wrongTool = await receipt({
+      operationCode: 'gimpshop.set_layer_properties',
+      sideEffect: 'mutation',
+      revisionAfter: 5,
+      summaryCode: 'repair-attempt-reverted',
+      settlement: 'proven-settled',
+    });
+    await expect(checkpoint([wrongTool])).resolves.toBeNull();
+  });
+
+  it('admits forward resource restoration only as an exact repair pair', async () => {
+    const journal = await repairedJournal(1, 0);
+    expect(deriveInteractiveRunMutationAccountingV1(journal)).toMatchObject({
+      repairRefunds: 1,
+      mutationAuthorityCurrent: 0,
+      mutationAuthorityPeak: 1,
+    });
+    await expect(
+      checkpoint(journal, {
+        counters: {
+          turns: 1,
+          mutationAuthorityConsumed: 1,
+          visualObservations: 0,
+          externalEffectsInitiated: 0,
+        },
+      }),
+    ).resolves.not.toBeNull();
+  });
+
+  it('keeps gross proven evidence beyond eight while preserving net authority', async () => {
+    const journal = await repairedJournal(5);
+    const value = await checkpoint(journal, {
+      counters: {
+        turns: 1,
+        mutationAuthorityConsumed: 1,
+        visualObservations: 0,
+        externalEffectsInitiated: 0,
+      },
+    });
+    expect(value).toMatchObject({
+      counters: { provenMutations: 10, mutationAuthorityConsumed: 1 },
+      mutationSettlement: { settledMutations: 10 },
+    });
+  });
+
+  it('exempts every proven revert but refunds only eight failed attempts', async () => {
+    const eight = await repairedJournal(8);
+    const nine = await repairedJournal(9);
+    expect(deriveInteractiveRunMutationAccountingV1(eight)).toMatchObject({
+      provenRepairReverts: 8,
+      repairRefunds: 8,
+      mutationAuthorityCurrent: 0,
+      mutationAuthorityPeak: 1,
+    });
+    expect(deriveInteractiveRunMutationAccountingV1(nine)).toMatchObject({
+      provenRepairReverts: 9,
+      repairRefunds: 8,
+      mutationAuthorityCurrent: 1,
+      mutationAuthorityPeak: 1,
+    });
+    await expect(
+      checkpoint(nine, {
+        counters: {
+          turns: 1,
+          mutationAuthorityConsumed: 1,
+          visualObservations: 0,
+          externalEffectsInitiated: 0,
+        },
+      }),
+    ).resolves.not.toBeNull();
+  });
+
+  it('updates the durable database monotonically after a proven repair', async () => {
+    const repaired = await repairedJournal();
+    const attempted = await checkpoint([repaired[0]!], {
+      counters: {
+        turns: 1,
+        mutationAuthorityConsumed: 1,
+        visualObservations: 0,
+        externalEffectsInitiated: 0,
+      },
+    });
+    const reverted = await checkpoint(repaired, {
+      counters: {
+        turns: 1,
+        mutationAuthorityConsumed: 1,
+        visualObservations: 0,
+        externalEffectsInitiated: 0,
+      },
+    });
+    expect(attempted).not.toBeNull();
+    expect(reverted).not.toBeNull();
+    const database = new AutomationJobsDatabase({
+      databaseName: `imp61c-repair-${Math.random().toString(36).slice(2)}`,
+      indexedDb: new IDBFactory(),
+      now: () => 1_000,
+    });
+    const created = await database.createInteractiveRunJob(attempted!);
+    expect(created.status).toBe('created');
+    if (created.status !== 'created') throw new Error('Expected created job.');
+    await expect(
+      database.updateInteractiveRunCheckpoint(
+        created.run.job.id,
+        attempted!.checkpointDigest,
+        reverted!,
+      ),
+    ).resolves.toMatchObject({ status: 'updated' });
   });
 });

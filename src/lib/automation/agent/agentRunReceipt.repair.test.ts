@@ -5,6 +5,12 @@ import {
   agentRunReceiptMarkdownV1,
   buildAgentRunReceiptV1,
 } from './agentRunReceipt';
+import { MAX_AGENT_REFUNDED_ATTEMPTS } from './agentRepairLoop';
+import {
+  AGENT_RUN_PROTOCOL_VERSION,
+  MAX_AGENT_ACCOUNTED_REPAIR_REFUNDS,
+  parseAgentTurnRequestV1,
+} from './agentRunProtocol';
 
 const digest = 'a'.repeat(64);
 
@@ -315,14 +321,24 @@ describe('Agent Run receipt edit accounting (ADR 0026)', () => {
     // A continuation segment undoing the previous segment's edit. Subtracting
     // two per revert would report -1 committed edits for a run that committed
     // one.
+    // The orphan marker is charged, so claiming only one consumed unit is a
+    // fail-closed mismatch rather than a marker-only refund.
+    expect(
+      buildAgentRunReceiptV1(
+        run([revert(1, 'revert-1', 3, 2), mutation(2, 'attempt-1', 2, 3)], {
+          turns: 2,
+          mutations: 1,
+        }),
+      ),
+    ).toBeNull();
     const receipt = buildAgentRunReceiptV1(
       run([revert(1, 'revert-1', 3, 2), mutation(2, 'attempt-1', 2, 3)], {
         turns: 2,
-        mutations: 1,
+        mutations: 2,
       }),
     );
     expect(receipt).not.toBeNull();
-    expect(receipt!.counts.attemptsReverted).toBe(1);
+    expect(receipt!.counts.attemptsReverted).toBe(0);
     expect(agentRunEditAccountingV1(receipt!)).toEqual({
       attempts: 1,
       reverted: 0,
@@ -356,5 +372,198 @@ describe('Agent Run receipt edit accounting (ADR 0026)', () => {
       reverted: 0,
       committed: 1,
     });
+  });
+});
+
+const protocolObservation = {
+  localBinding: {
+    documentId: 'local-doc-1',
+    revision: 3,
+    width: 640,
+    height: 480,
+  },
+  observationDigest: digest,
+  commandCatalogGeneration: 'b'.repeat(64),
+  summary: {
+    document: { width: 640, height: 480, revision: 3 },
+    activeLayer: {
+      type: 'raster',
+      visible: true,
+      locked: false,
+      effectCount: 0,
+      maskCount: 0,
+      styleCount: 0,
+    },
+    selection: null,
+    structure: { layerCount: 1, groupCount: 0, visibleLayerCount: 1 },
+  },
+};
+
+function protocolRequest(
+  journal: readonly unknown[],
+  maxMutations: number,
+  turn = 2,
+) {
+  return {
+    version: AGENT_RUN_PROTOCOL_VERSION,
+    runId: 'run-repair-accounting',
+    turn,
+    goal: 'Repair the measured edit.',
+    budget: {
+      maxTurns: 20,
+      maxMutations,
+      maxVisualObservations: 12,
+    },
+    observation: protocolObservation,
+    journal,
+    allowRemoteContent: true,
+  };
+}
+
+function repairPairs(count: number): readonly unknown[] {
+  const journal: unknown[] = [];
+  const revision = 3;
+  for (let index = 0; index < count; index += 1) {
+    journal.push(
+      mutation(1, `attempt-${index.toString()}`, revision, revision + 1),
+      revert(
+        1,
+        `revert-${index.toString()}`,
+        revision + 1,
+        revision,
+      ),
+    );
+  }
+  return journal;
+}
+
+describe('Agent Run request repair accounting (ADR 0026)', () => {
+  it('compile-pins the journal relief cap to the accepted live repair cap', () => {
+    expect(MAX_AGENT_ACCOUNTED_REPAIR_REFUNDS).toBe(
+      MAX_AGENT_REFUNDED_ATTEMPTS,
+    );
+  });
+
+  it('admits an exact same-turn repair pair at the mutation ceiling', () => {
+    expect(
+      parseAgentTurnRequestV1(protocolRequest(repairPairs(1), 1)),
+    ).not.toBeNull();
+  });
+
+  it('derives repair accounting without trusting ambient Array.map', () => {
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, 'map');
+    let parsed: ReturnType<typeof parseAgentTurnRequestV1> = null;
+    try {
+      Object.defineProperty(Array.prototype, 'map', {
+        configurable: true,
+        value: () => { throw new Error('must not call Array.map'); },
+        writable: true,
+      });
+      parsed = parseAgentTurnRequestV1(protocolRequest(repairPairs(1), 1));
+    } finally {
+      if (original) Object.defineProperty(Array.prototype, 'map', original);
+      else Reflect.deleteProperty(Array.prototype, 'map');
+    }
+    expect(parsed).not.toBeNull();
+  });
+
+  it('charges operator reverts, orphan markers, and cross-turn repair claims', () => {
+    const attempt = mutation(1, 'attempt', 3, 4);
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest([attempt, revert(1, 'operator-revert', 4, 3, 'executed')], 1),
+      ),
+    ).toBeNull();
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest([revert(1, 'orphan-revert', 3, 2)], 0),
+      ),
+    ).toBeNull();
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest([attempt, revert(2, 'late-revert', 4, 3)], 1, 3),
+      ),
+    ).toBeNull();
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest([attempt, revert(1, 'wrong-revision', 5, 4)], 1),
+      ),
+    ).toBeNull();
+  });
+
+  it('rejects a repair marker on the wrong tool or failed execution', () => {
+    const wrongTool = {
+      ...mutation(1, 'wrong-tool', 3, 4),
+      summaryCode: 'repair-attempt-reverted',
+    };
+    const failed = {
+      ...revert(1, 'failed-revert', 4, 3),
+      outcome: 'failed',
+      errorCode: 'execution-failed',
+    };
+    expect(
+      parseAgentTurnRequestV1(protocolRequest([wrongTool], 1)),
+    ).toBeNull();
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest([mutation(1, 'attempt', 3, 4), failed], 1),
+      ),
+    ).toBeNull();
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest(
+          [{ ...mutation(1, 'mislabelled-attempt', 3, 4), sideEffect: 'none' }],
+          0,
+        ),
+      ),
+    ).toBeNull();
+  });
+
+  it('rejects a prefix that exceeded its grant before a later repair', () => {
+    const journal = [
+      mutation(1, 'standing', 3, 4),
+      mutation(2, 'attempt', 4, 5),
+      revert(2, 'repair', 5, 4),
+    ];
+    expect(
+      parseAgentTurnRequestV1(protocolRequest(journal, 1, 3)),
+    ).toBeNull();
+    expect(
+      parseAgentTurnRequestV1(protocolRequest(journal, 2, 3)),
+    ).not.toBeNull();
+  });
+
+  it('admits the opaque-checkpoint resource-restore revision shape', () => {
+    const journal = [
+      mutation(1, 'resource-attempt', 3, 4),
+      revert(1, 'resource-revert', 4, 5),
+    ];
+    expect(
+      parseAgentTurnRequestV1(protocolRequest(journal, 1)),
+    ).not.toBeNull();
+  });
+
+  it('exempts every exact revert but refunds only eight failed attempts', () => {
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest(repairPairs(MAX_AGENT_REFUNDED_ATTEMPTS), 1),
+      ),
+    ).not.toBeNull();
+    expect(
+      parseAgentTurnRequestV1(
+        protocolRequest(repairPairs(MAX_AGENT_REFUNDED_ATTEMPTS + 1), 1),
+      ),
+    ).not.toBeNull();
+
+    const receipt = buildAgentRunReceiptV1(
+      run(repairPairs(MAX_AGENT_REFUNDED_ATTEMPTS + 1), {
+        turns: 1,
+        mutations: 1,
+      }),
+    );
+    expect(receipt).not.toBeNull();
+    expect(receipt!.counts.attemptsReverted).toBe(9);
+    expect(receipt!.counts.mutationAuthorityRefunded).toBe(8);
+    expect(receipt!.counts.mutationAuthorityConsumed).toBe(1);
   });
 });

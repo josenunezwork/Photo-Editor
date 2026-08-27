@@ -183,6 +183,31 @@ function inspectingCanvasActions(afterP50: number): CanvasActions {
   return actions;
 }
 
+/** Numeric inspection stub that repeats the same before/after miss. */
+function repeatingInspectionCanvasActions(afterP50: number): CanvasActions {
+  const actions = canvasActions() as CanvasActions & {
+    inspectImage: ReturnType<typeof vi.fn>;
+  };
+  let reads = 0;
+  actions.inspectImage = vi.fn(async () => {
+    reads += 1;
+    return {
+      digest: 'b'.repeat(64),
+      metrics: {
+        'luminance-percentiles': {
+          p01: 100,
+          p50: reads % 2 === 1 ? 1000 : afterP50,
+          p99: 9000,
+        },
+      },
+      sampleCount: 4096,
+      scope: 'document' as const,
+      version: 'agent-image-inspection-v1' as const,
+    };
+  });
+  return actions;
+}
+
 /**
  * A checked commit exactly like a local executor: publish the successor and
  * its undoable command, identify the successor, return the committed receipt.
@@ -275,9 +300,11 @@ async function prepareAndApprove(
   }) as HTMLButtonElement;
   await waitFor(() => expect(prepare.disabled).toBe(false));
   await user.click(prepare);
-  await user.click(
-    await screen.findByTestId('agent-run-interactive-s-consent'),
-  );
+  const consent = (await screen.findByTestId(
+    'agent-run-interactive-s-consent',
+  )) as HTMLInputElement;
+  await user.click(consent);
+  await waitFor(() => expect(consent.checked).toBe(true));
 }
 
 /** Drives one full immediate-review mutation segment to its result pause. */
@@ -323,9 +350,11 @@ async function consentAndContinue(user: ReturnType<typeof userEvent.setup>) {
     await waitFor(() => expect(prepare.disabled).toBe(false));
     await user.click(prepare);
   }
-  await user.click(
-    await screen.findByTestId('agent-run-interactive-s-consent'),
-  );
+  const consent = (await screen.findByTestId(
+    'agent-run-interactive-s-consent',
+  )) as HTMLInputElement;
+  await user.click(consent);
+  await waitFor(() => expect(consent.checked).toBe(true));
   const run = screen.getByRole('button', {
     name: /Review & Continue/,
   }) as HTMLButtonElement;
@@ -441,6 +470,86 @@ describe('ADR 0026 repair loop — milestone-deferred posture', () => {
     ).toBeTruthy();
     expect(localExecution.execute).toHaveBeenCalledTimes(2);
   }, 25000);
+
+  it('records and refunds a proven terminal revert before closing a non-converging loop', async () => {
+    const user = userEvent.setup();
+    const original = installDocument();
+    installCommittedExecution();
+    let dispatches = 0;
+    companion.requestTurn.mockImplementation(
+      (request: Parameters<typeof responseFor>[0]) => {
+        dispatches += 1;
+        return Promise.resolve(
+          responseFor(
+            request,
+            LAYER_OPACITY_PROPOSAL,
+            dispatches >= 2
+              ? {
+                  actionDigest: dispatches.toString(16).padStart(64, '0'),
+                  expectation: EXPECTATION_LUMINANCE_INCREASE,
+                }
+              : {},
+          ),
+        );
+      },
+    );
+    renderWorkspace(repeatingInspectionCanvasActions(2000));
+
+    await runOneReviewedMutation(user);
+    await grantLayerPropertiesAndSelectMilestones(user);
+    await consentAndContinue(user);
+    await waitFor(() =>
+      expect(
+        journalRows().filter((row) =>
+          row.includes('repair-attempt-reverted'),
+        ),
+      ).toHaveLength(1),
+    );
+    await waitFor(() => expect(runStage()).toBe('paused'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull(),
+    );
+
+    // The proven revert is itself a mutation row, so the inspect → act → verify
+    // fence spends one fresh visual-review turn before another mutation is
+    // eligible. Consent to that bounded observation, then to the next attempt.
+    await consentAndContinue(user);
+    await waitFor(
+      () => expect(companion.requestTurn).toHaveBeenCalledTimes(3),
+      { timeout: 6000 },
+    );
+    await waitFor(() => expect(runStage()).toBe('awaiting-consent'));
+    expect(localExecution.execute).toHaveBeenCalledTimes(2);
+
+    // The next attempt misses by the same distance. The repair decision is
+    // terminal, but its already-proven revert must still reach the append-only
+    // journal and return the failed attempt's unit before the run closes.
+    await consentAndContinue(user);
+    await waitFor(
+      () => expect(companion.requestTurn).toHaveBeenCalledTimes(4),
+      { timeout: 6000 },
+    );
+    await waitFor(
+      () => expect(localExecution.execute).toHaveBeenCalledTimes(3),
+      { timeout: 6000 },
+    );
+    await waitFor(() => expect(runStage()).toBe('stopped'), {
+      timeout: 6000,
+    });
+    await waitFor(() =>
+      expect(
+        journalRows().filter((row) =>
+          row.includes('repair-attempt-reverted'),
+        ),
+      ).toHaveLength(2),
+    );
+    await waitFor(() => expect(editsCounterText()).toBe('Edits 1/4'));
+    expect(useEditorStore.getState().document?.revision).toBe(
+      original.revision + 1,
+    );
+    expect(runStage()).toBe('stopped');
+    expect(localExecution.execute).toHaveBeenCalledTimes(3);
+  }, 30000);
 
   it('reports repair-revert-failed, refunds nothing, and closes the run when the undo cannot be proven', async () => {
     const user = userEvent.setup();
