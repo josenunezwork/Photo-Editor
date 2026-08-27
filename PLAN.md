@@ -9976,7 +9976,7 @@ afterwards. `PLAN.md` was written by the orchestrator alone, per `docs/agents/sp
 
 ## IMP61 — The carry-forward round: land what was stranded, close the silent cliffs (2026-08-26) 🔵
 
-**IMP61A, IMP61E and IMP61F landed; IMP61B was falsified and backed out; lanes C and D remain specs only.** This round was opened by a
+**IMP61A, IMP61E and IMP61F landed; IMP61C landed Half A and split Half B; IMP61B was falsified and backed out; only IMP61D remains unstarted.** This round was opened by a
 documentation-honesty pass that found several load-bearing claims measurably wrong — the lint backlog
 (134 → **33 warnings / 0 errors**), the Vitest counts in `README.md` and `docs/CAPABILITY_MATRIX.md`,
 a `runsAtTurnBudget` note that read as if a wired instrument were dead, and a ✅ on FA7 stage A that
@@ -10024,14 +10024,54 @@ recorded in the spec file, not worked around in the code.
   is checkpoint-and-ledger territory and should be scoped with IMP61C, not as a standalone budget
   lane** — it must own proven-revert gross/net accounting across the request and checkpoint parsers
   and plan-cursor identity across a revert *before* anything claims ADR 0026 repair reachability.
-- ⬜ **IMP61C — scale the undo net (Frontier M3), now including IMP61B's replacement.** Spec
-  `.codex/imp61c-undo-net-scale.md`. Past the single checkpoint slot and the 8-mutation ledger
-  ceiling, with a durable pre-run snapshot; prerequisite for the M5 autonomy tier. **Widened
-  2026-08-26 (spec §0)** to own proven-revert gross/net accounting in `agentRunProtocol.ts:959-966`
-  and `interactiveRunCheckpoint.ts:328`, plus plan-cursor identity across a revert — the three real
-  blockers IMP61B found. "A proven revert must not be charged as a mutation" is now a first-class
-  invariant of the net, and because it changes what counts against a granted budget, the lane must
-  say whether ADR 0047 covers it or whether it needs its own decision.
+- 🔵 **IMP61C — Frontier M3 run-level undo net. Half A ✅ landed; Half B ⬜ remains.** Spec
+  `.codex/imp61c-undo-net-scale.md`, widened 2026-08-26 by spec §0 to absorb IMP61B's replacement.
+  The lane **split on evidence**, which was authorised in its brief and is the right call.
+  **Half A (landed, `2296aca1`) — proven-revert accounting.** Provider requests, receipts, live repair
+  paths and durable Jobs checkpoints now share one strict accounting derivation
+  (`deriveAgentRunMutationAccountingV1`, `agentRunLimits.ts`). An exact system-proven repair revert is
+  exempt from mutation authority; the first eight paired failed attempts also get their unit back;
+  **ordinary, operator-requested, asserted, failed, malformed, orphaned, cross-turn, wrong-revision,
+  wrong-tool and unpaired reverts get no relief.** Provider dispatch enforces both current use *and*
+  the historical prefix peak, so a later revert cannot erase an earlier budget violation. Durable
+  checkpoints store the monotonic peak. Live repair refunds now require the existing opaque one-use
+  mutation checkpoint rather than revision arithmetic plus redo-label identity, and a reverted Plan
+  step restores only its **exact pre-advance plan object** — a structural clone, changed
+  action/run/document binding, or a moved cursor closes the plan fail-closed.
+  **Authority: no new ADR, and ADR 0047 was deliberately NOT minted.** ADR 0026 already decides this —
+  `0026:44-55` authorises refunding a mutation-authority unit "under proof and under a cap", with
+  `MAX_AGENT_REFUNDED_ATTEMPTS = 8`. Half A makes that existing decision consistent at four boundaries
+  that disagreed; it adds no command class, budget, or consent change. 0047 stays reserved for the
+  snapshot consent downgrade that did not ship — the lane refused to burn a reserved number on
+  undelivered authority, which is the correct instinct.
+  **Orchestrator verification** (not the lane's claim): removing the system-produced repair-marker
+  requirement from the pairing condition — so any aligned revert would earn relief — turned 3 of 38
+  accounting tests red, including the case where an **operator-requested** revert wrongly earned it.
+  File restored byte-identically, sha256 `5242d872…`. The lane itself ran 17 deliberate-red mutations
+  and, unusually, **listed seven guards it did not prove** (mounted plan-cursor mismatch, repair-token
+  refusal, workspace↔database save/hydrate integration, the 48-row journal truncation refusal, real
+  Web Lock contention, real GPU resource restoration, browser-reachable checkpoint resume). Treat
+  those as the known edge of the proof.
+  **A late authority review found a post-gate ordering defect** — terminal and plan-refusal branches
+  could omit already-proven reverts from the audit — so the full sweep was re-run rather than trusting
+  the earlier green. Gates: lint 0 errors / 33 warnings, typecheck, build, `docs:check`, the affected
+  Playwright case at one worker; Vitest 871 files / **11,158** tests, 1 skip.
+  ⚠️ **Bundle watch:** install-precache measured `1117.66`/1118 kB — **0.34 kB of headroom, now the
+  tightest budget in the repo** (boot unchanged at `521.09`/522, Agent on-demand `280.40`/300). The
+  next lane touching the eager or precached path must measure before assuming room, and the fix if it
+  trips is to keep the module off the graph, not to raise the budget.
+  **Half B (⬜) — the durable net**, deferred with reasons that are themselves a finding: the current
+  Automation Canvas port has neither exact whole-document source capture nor atomic installation,
+  recovery remaps document and layer identities, and `Document` has no durable lineage field, so a
+  byte-exact same-document restore cannot be proven without either editing the read-only
+  Canvas/recovery boundary or recreating the autosave hazard. It still owes provisional ADR 0047, a
+  Canvas-owned capture/atomic-restore port, a durable lineage witness surviving recovery, per-layer
+  first-touch IndexedDB copy-on-write (256 MiB per run / 512 MiB aggregate), snapshot GC and
+  counter-snapshot downgrade protection, the 32-entry non-authority rewind net with coded no-offer
+  reasons, and a scalable answer to the 48-row journal boundary. Storage arithmetic stands: a
+  4000×3000 RGBA8 layer is 48 MB, eight layers 384 MB before masks, float16 double that.
+  **Not claimed:** ADR 0026 repair reachability. Fixing the accounting is necessary and not
+  sufficient, and nothing here says the repair loop now runs end to end.
 - ⬜ **IMP61D — decompose `AgentRunWorkspace.tsx`, scanner-first.** Spec
   `.codex/imp61d-workspace-decomposition-scanner-first.md`. IMP30 R1: rewrite the source-text guards
   before any UI code moves.
