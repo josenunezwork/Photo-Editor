@@ -10314,3 +10314,62 @@ the three region files and their membership tests, and explicitly *not* claimed 
 props. AX6's segment chain never closes in the shipped app until AX9 wires it. AX7's numbers are proven
 derived, not meaningful — nothing in AX measures edit quality. No `shipped`/`live`/`agentic` Playwright
 config was run, and the billed live config never was.
+
+## Agent-experience (AX) — Round 1 complete (2026-08-27)  🔵
+
+- ✅ **AX5 — the brief object and the brief inbox.** Spec `.codex/ax5-brief-object-and-queue.md`. A
+  handoff into a busy Agent Run now **queues instead of bouncing**: a closed versioned `AgentBriefV1`
+  codec (with reserved `attachments`/`regions`/`scope` shapes for AX13/AX14/AX16), a bounded FIFO under
+  `gimpshop:agentBriefInbox` that **refuses when full rather than evicting**, and a pump that promotes
+  the head only when the pending draft, composer occupancy and live-run gates are **all** clear —
+  peek-publish-then-remove, so a failed publish is recoverable rather than lost. Creative Studio's
+  Delivery bounce and Run History's "Use as New Goal" both queue now.
+  **Two measurements are the lane's real value.** Its spec instructed it to import `agentRunProtocol`
+  for the shared guards; doing so **hoisted the protocol cluster into install-precache at 1133.09/1118
+  — a live red gate, +15.39 kB.** It duplicated two small guards instead, test-pinned byte-identical to
+  their originals. And deleting the chunk pin (M7) put the modules into precached `assets/` at
+  **1120.07/1118**, over budget — ~2.4 kB is the measured cost of forgetting a pin. This is also the
+  **AX3↔AX5 seam closing from both sides**: AX3 reserved the root everywhere but could not write the
+  pin (a dead pin fails the gate); AX5 wrote the one pin. Both reports state their half.
+  **Orchestrator verification:** removing the live-run gate from the pump turned 3 of 10 tests red;
+  restored byte-identically.
+  **Known gap, by design and stated plainly:** no surface lists the queue yet, and the pump arms only
+  after a same-session enqueue — a brief queued and then reloaded into sits until then. AX9/AX18 own it.
+- ✅ **AX8 — run cost disclosure, and the number that was not written.** Spec
+  `.codex/ax8-cost-disclosure.md`. Shipped **option (c): counts, never currency**, and **ADR 0059 was
+  not minted** — the lane independently re-verified that `grep -in "figure"` over ADR 0025 returns
+  *nothing*, and that the "never a figure" rule exists only as a test comment at
+  `agentRunBurndown.test.ts:509-511`. The BYO-key arming card now states what arming buys in the
+  provider's own unit — at most `maxTurns × MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1` requests, the
+  recipient by name, and the compare dialog's exact words, *"never a cost or a price"*.
+  **The hard gate paid off twice.** The lane was told to confirm at runtime that `activeProviderVariant`
+  is null for BYO-key before writing copy. It is — and the check found something worse than predicted:
+  the settings panel affirmatively tells a BYO-key operator that the run *"makes no network request"*
+  on a run that will hit `api.openai.com`. Reported, not fixed (a Round-2 workspace lane owns it).
+  A turn-1 key failure also no longer reads as an agent failure: source-scoped BYO copy replaces
+  *"Gemini is temporarily unavailable. Wait a moment"* on an OpenAI run, with **zero workspace edits**.
+  A live "test this key" probe was **escalated, not built** — it is a third gesture beyond ADR 0046's
+  two and needs that ADR amended.
+  **Orchestrator verification:** injecting a `$` into the arming card turned the extended currency guard
+  red; and `git diff 102fb644` over both original guard tests is **empty** — they were extended, never
+  weakened. Restored byte-identically.
+
+**Bundle ruling (orchestrator).** AX5 measured +2.65 kB on the Agent family and **escalated before
+landing**, exactly as `docs/agents/bundle-audit.md` §5.2 requires of a lane over 2 kB. **Accepted**, on
+four grounds: boot and install-precache deltas are **0.00** (the two tightest budgets are untouched);
+the 2.31 kB sits in the dedicated on-demand `agent-brief-lazy/` root and is confirmed absent from the
+precache manifest; it is *foundational* — AX13/AX14/AX15/AX16 consume `AgentBriefV1` instead of each
+inventing one, so the cost amortises across four lanes; and the lane proved the cheaper-looking
+alternative was 6× worse. **Consequence for every later lane: runway is now 15.64 kB across ~24
+remaining lanes — about 0.65 kB each. A brief-consuming lane that builds a parallel structure instead
+of reusing this one will be sent back.**
+
+### Orchestrator gate sweep
+
+lint **0 errors / 33 warnings** · typecheck · build · Vitest **897 files / 11,505 tests (11,504 passed,
+1 skipped)** — from 872 / 11,159 at the program's start · bundle entry `298.08`/340, boot `521.08`/522,
+install-precached `1117.67`/1118, on-demand Agent Run `284.36`/300 **[agent-lazy 282.05,
+agent-brief-lazy 2.31]** — AX3's per-family attribution now visible in the gate line — non-Agent
+`214.70`/220 · docs/automation/artifacts/parity/ui-contract all clean. **Nine lanes merged**; the only
+conflict in the program so far was one `CHANGELOG.md` append, resolved by concatenation exactly as §10
+predicted.
