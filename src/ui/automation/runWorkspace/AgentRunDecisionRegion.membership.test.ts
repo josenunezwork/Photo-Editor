@@ -20,10 +20,11 @@ describe('agent decision region membership', () => {
       '<RunRollbackControl',
       '<RunCheckpointList',
       '<SaveRunAsProcedure',
-      // AX11 — the advisory confidence chip and the post-run Refine card
-      // both mount in Decision and nowhere else.
+      // AX11 — the advisory confidence chip mounts in Decision and nowhere
+      // else. The post-run Refine card is deliberately unmounted (owner
+      // decision: zero bytes until the workspace lane wires it); when its
+      // mount lands here, add its marker beside this one.
       '<ProposalConfidenceChip',
-      '<RunRefineCard',
     ]);
   });
 });

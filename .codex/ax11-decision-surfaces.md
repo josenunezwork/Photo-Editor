@@ -667,3 +667,17 @@ describe Refine as a shipped user-visible feature.
 > plan-derived budget round) — and committed as `45372f78`, comment only, no behavior change. The
 > other §5.9 correction (the duplicated block-reason sentence at `AgentRunWorkspace.tsx:5903-5904`)
 > remains a handoff to AX9 as specced.
+
+> **DEVIATION (implementation, 2026-08-27, second pass): the Refine card MOUNT was removed before
+> landing, by orchestrator decision on the byte escalation.** The lane's measured cost was +2.41 kB
+> gzip in `agent-lazy` (284.38 → 286.79/300 all-in), above the program's 2 kB stop-and-escalate line
+> though inside this spec's own 2–3.5 kB expectation; the orchestrator took the option that removes
+> the one surface that could not execute — the `RunRefineCard` mount rendered `null` unconditionally
+> at this landing because both of its optional props were unsupplied. What remains shipped:
+> `runRefineSeed.ts`, the `RunRefineCard` component in `AgentRunDecisionPresentation.tsx`, and all
+> their tests — the component is an unreferenced pure export until the workspace lane mounts it, so
+> it tree-shakes out of the emitted chunk (verified by the post-change budget measurement). The §3.4
+> optional props (`onRefine`, `refineGoalText`) were removed with the mount; the AX9 handoff in the
+> lane report carries the exact region mount block and call-site line to re-add together. Splitting
+> into `agent-review-lazy` was considered and correctly refused: all five agent roots sum against the
+> one 300 kB fence, so a family root buys attribution, never headroom (AX3's own non-claim).
