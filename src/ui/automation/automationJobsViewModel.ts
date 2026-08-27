@@ -68,10 +68,15 @@ export function interactiveAgentRunJobPresentation(
       showGenericRunnerControls: false,
     });
   }
+  // AX9: waiting-on-you words, not operations-desk words. A checkpoint written
+  // by the deliberate Park door and one written by the automatic safe-boundary
+  // save are indistinguishable here by design (the Jobs graph may not read the
+  // agent graph, ADR 0024), so the sentence is written to be true of both:
+  // a run of yours stopped at a safe point and is waiting for you.
   return Object.freeze({
     isInteractiveAgentRun: true,
     recoveryCopy:
-      'Interactive Agent Run · local recovery checkpoint. Open recovery in Agent Run to recheck the current document with fresh review; no background runner can replay it.',
+      'Waiting on you. This run stopped at a safe point and is parked here as a local recovery checkpoint. Open it in Agent Run to pick it up with a fresh preview and your consent; no background runner can replay it.',
     canContinue: job.status === 'paused',
     showGenericRunnerControls: false,
   });

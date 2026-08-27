@@ -43,7 +43,13 @@ import {
 } from '@/lib/focusLayer';
 import { AgentRunWorkspace } from '@/ui/automation/AgentRunWorkspace';
 import { useAgentRunLedgerHost } from '@/ui/automation/runWorkspace/AgentRunRegion';
-import { ConfirmDialog, IconButton, Tooltip } from '@/ui/primitives';
+import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
+import {
+  CONFIRM_DIALOG_ACCESSIBILITY,
+  CONFIRM_DIALOG_BUSY_LABEL,
+  confirmationErrorMessage,
+} from '@/ui/primitives/ConfirmDialog';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 /**
  * The first thing a person should be able to touch when the workspace opens is
@@ -378,6 +384,122 @@ function containAgentWorkspaceModalKeyDown(
   requestClose();
 }
 
+/**
+ * AX9. The close confirm's three doors, in words. Both bodies keep the two
+ * clauses the unit and e2e proofs pin verbatim — "discards this run, its
+ * receipts, and its journal" and "stay undoable in History" — and neither
+ * promises anything about the provider.
+ */
+const CLOSE_WORKSPACE_TITLE = 'Close the Agent Workspace?';
+const CLOSE_WORKSPACE_BODY_WITH_PARK =
+  'A run is still live in this workspace. Park Run & Close saves a local recovery checkpoint to Jobs first, so you can pick it up later; Close & Discard Run discards this run, its receipts, and its journal. Either way, edits the run already applied are kept and stay undoable in History.';
+const CLOSE_WORKSPACE_BODY_WITHOUT_PARK =
+  'A run is still live in this workspace. Closing it discards this run, its receipts, and its journal. Edits the run already applied are kept and stay undoable in History. The run is mid-action with no safe point to save, so Stop it first if you want to park it for later.';
+const PARK_FAILED_MESSAGE =
+  'The recovery checkpoint could not be saved, so nothing was closed. The run is still here — try again, or Stop it first.';
+
+/**
+ * AX9. A shell-local three-door close confirm, deliberately NOT an extension
+ * of the shared `ConfirmDialog` primitive: `src/ui/primitives/` is
+ * boot-critical and install-precached with almost no byte headroom, while
+ * this shell lives in the on-demand agent graph — so the third door pays
+ * against the agent budget instead (the §3A fallback of the AX9 spec). The
+ * a11y contract and busy label are imported from the primitive, never
+ * retyped. A failed park leaves the dialog open with a recovery message; the
+ * workspace is never closed on a failed park.
+ */
+function CloseWorkspaceConfirmDialog({
+  onClose,
+  onOpenChange,
+  open,
+  parkAndClose,
+  parkOffered,
+}: {
+  readonly onClose: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly parkAndClose: () => Promise<void>;
+  readonly parkOffered: boolean;
+}) {
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const [busyAction, setBusyAction] = useState<'park' | 'discard' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const busy = busyAction !== null;
+
+  const attempt = async (
+    action: 'park' | 'discard',
+    perform: () => void | Promise<void>,
+  ) => {
+    if (busy) return;
+    setBusyAction(action);
+    setError(null);
+    try {
+      await perform();
+      onOpenChange(false);
+    } catch (attemptError) {
+      setError(confirmationErrorMessage(attemptError));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <Dialog
+      description={
+        parkOffered
+          ? CLOSE_WORKSPACE_BODY_WITH_PARK
+          : CLOSE_WORKSPACE_BODY_WITHOUT_PARK
+      }
+      descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+      dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
+      initialFocusRef={cancelButtonRef}
+      onOpenChange={onOpenChange}
+      open={open}
+      role={CONFIRM_DIALOG_ACCESSIBILITY.role}
+      showCloseButton={CONFIRM_DIALOG_ACCESSIBILITY.showCloseButton}
+      title={CLOSE_WORKSPACE_TITLE}
+    >
+      <div aria-busy={busy} className={DIALOG_FOOTER_CLASS + ' mt-4'}>
+        {error ? (
+          <p
+            className="mr-auto rounded border border-danger bg-danger-surface px-2 py-1 text-[11px] leading-4 text-primary"
+            role="alert"
+          >
+            {error}
+          </p>
+        ) : null}
+        <button
+          className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={busy}
+          onClick={() => onOpenChange(false)}
+          ref={cancelButtonRef}
+          type="button"
+        >
+          Keep Working
+        </button>
+        {parkOffered ? (
+          <button
+            className="focus-ring min-h-11 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            disabled={busy}
+            onClick={() => void attempt('park', parkAndClose)}
+            type="button"
+          >
+            {busyAction === 'park' ? CONFIRM_DIALOG_BUSY_LABEL : 'Park Run & Close'}
+          </button>
+        ) : null}
+        <button
+          className="focus-ring-danger min-h-11 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover"
+          disabled={busy}
+          onClick={() => void attempt('discard', onClose)}
+          type="button"
+        >
+          {busyAction === 'discard' ? CONFIRM_DIALOG_BUSY_LABEL : 'Close & Discard Run'}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 export interface AgentWorkspaceShellProps {
   /** False while Hub or Zen keeps the live workspace mounted but hidden. */
   readonly active?: boolean;
@@ -403,6 +525,8 @@ export function AgentWorkspaceShell({
   const toggleLedger = useAgentWorkspaceStore((state) => state.toggleLedger);
   const focusRequest = useAgentWorkspaceStore((state) => state.focusRequest);
   const liveRunGuard = useAgentWorkspaceStore((state) => state.liveRunGuard);
+  const parkable = useAgentWorkspaceStore((state) => state.parkable);
+  const parkRun = useAgentWorkspaceStore((state) => state.parkRun);
   const [confirmingClose, setConfirmingClose] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -436,6 +560,17 @@ export function AgentWorkspaceShell({
 
     onClose();
   }, [liveRunGuard, onClose]);
+
+  // AX9. Park first, close only after the park provably settled. A failed or
+  // unavailable park throws so the confirm dialog stays open with a recovery
+  // message — closing on a failed park is the exact silent-discard bug the
+  // close guard exists to prevent, reintroduced in a nicer wrapper.
+  const parkAndClose = useCallback(async () => {
+    if (!parkRun) throw new Error(PARK_FAILED_MESSAGE);
+    const parked = await parkRun();
+    if (parked !== 'parked') throw new Error(PARK_FAILED_MESSAGE);
+    onClose();
+  }, [onClose, parkRun]);
 
   useEffect(() => {
     if (!modalActive) return;
@@ -535,14 +670,12 @@ export function AgentWorkspaceShell({
             <X aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </Tooltip>
-        <ConfirmDialog
-          body="A run is still live in this workspace. Closing it discards this run, its receipts, and its journal. Edits the run already applied are kept and stay undoable in History."
-          cancelLabel="Keep Working"
-          confirmLabel="Close & Discard Run"
-          onConfirm={onClose}
+        <CloseWorkspaceConfirmDialog
+          onClose={onClose}
           onOpenChange={setConfirmingClose}
           open={confirmingClose}
-          title="Close the Agent Workspace?"
+          parkAndClose={parkAndClose}
+          parkOffered={parkRun !== null && parkable}
         />
       </header>
       <div

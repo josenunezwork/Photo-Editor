@@ -26,6 +26,8 @@ beforeEach(() => {
     ledgerHost: null,
     ledgerOpen: false,
     open: false,
+    parkable: false,
+    parkRun: null,
     width: AGENT_WORKSPACE_DEFAULT_WIDTH,
   });
 });
@@ -80,6 +82,28 @@ describe('agent workspace ledger drawer', () => {
     useAgentWorkspaceStore.getState().toggleLedger();
     expect(useAgentWorkspaceStore.getState().ledgerOpen).toBe(false);
     expect(localStorage.getItem('gimpshop:agentWorkspaceLedgerOpen')).toBe('false');
+  });
+});
+
+describe('agent workspace park channel', () => {
+  it('starts with no parked-run channel: nothing to call and nothing offered', () => {
+    expect(useAgentWorkspaceStore.getState().parkRun).toBeNull();
+    expect(useAgentWorkspaceStore.getState().parkable).toBe(false);
+  });
+
+  it('publishes and clears the park callback and its availability independently', async () => {
+    const parkRun = async () => 'parked' as const;
+    useAgentWorkspaceStore.getState().setParkRun(parkRun);
+    useAgentWorkspaceStore.getState().setParkable(true);
+    expect(useAgentWorkspaceStore.getState().parkRun).toBe(parkRun);
+    expect(useAgentWorkspaceStore.getState().parkable).toBe(true);
+    await expect(useAgentWorkspaceStore.getState().parkRun?.()).resolves.toBe('parked');
+
+    // The workspace's unmount cleanup path: both fall back to inert.
+    useAgentWorkspaceStore.getState().setParkRun(null);
+    useAgentWorkspaceStore.getState().setParkable(false);
+    expect(useAgentWorkspaceStore.getState().parkRun).toBeNull();
+    expect(useAgentWorkspaceStore.getState().parkable).toBe(false);
   });
 });
 

@@ -369,6 +369,7 @@ export type CheckpointStatusCodeV1 =
   | 'checkpoint-save-failed'
   | 'checkpoint-resume-blocked-by-live-run'
   | 'checkpoint-resumed-redacted'
+  | 'checkpoint-resumed-with-goal'
   | 'keep-result-ineligible'
   | 'result-kept-memory-off'
   | 'result-kept-example-saved'
@@ -415,6 +416,11 @@ export const CHECKPOINT_STATUS_COPY: Readonly<
     'The checkpoint was not opened and nothing changed. A run is still going in this tab, and only one may hold the document at a time. Stop it, wait for it to settle, then continue the checkpoint from Jobs.',
   'checkpoint-resumed-redacted':
     "Your document was not changed. Only the interrupted run's redacted progress was loaded — no goal text, no proposal, and no permission to change anything came back with it. Re-enter the matching goal and prepare a new exact source preview to carry on.",
+  // AX9: the rehydrating sibling of the sentence above. The run itself still
+  // does not come back — only the person's own locally saved goal text does,
+  // as a draft, and the fresh preview and consent stand exactly as before.
+  'checkpoint-resumed-with-goal':
+    'Your document was not changed, and the run itself did not come back — no proposal, and no permission to change anything. Only your own goal text, saved on this device, was drafted back into the goal box so you do not have to retype it. Prepare a new exact source preview and give consent again to carry on.',
   'keep-result-ineligible':
     'Your document was not changed. It has moved on since that result, so the result can no longer be kept as a local outcome example and nothing was saved.',
   'result-kept-memory-off':
