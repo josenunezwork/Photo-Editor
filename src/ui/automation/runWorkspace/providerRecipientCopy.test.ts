@@ -45,17 +45,20 @@ describe('agentRunProviderRecipientLabelV1', () => {
 
 describe('the workspace consent copy derives its recipient', () => {
   const srcRoot = resolve(import.meta.dirname, '..', '..', '..');
-  const productionTsxFiles = (root: string): string[] => {
+  // IMP61D: consent sentences can be assembled in `.ts` hooks and helpers as
+  // well as `.tsx` presentation. Admit both, or an offender sentence written
+  // into an extracted `.ts` module is invisible to this pin.
+  const productionSourceFiles = (root: string): string[] => {
     const files: string[] = [];
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       const path = join(root, entry.name);
-      if (entry.isDirectory()) files.push(...productionTsxFiles(path));
-      else if (entry.name.endsWith('.tsx') && !entry.name.endsWith('.test.tsx'))
+      if (entry.isDirectory()) files.push(...productionSourceFiles(path));
+      else if (/\.tsx?$/u.test(entry.name) && !/\.test\.tsx?$/u.test(entry.name))
         files.push(path);
     }
     return files.sort();
   };
-  const productionSources = productionTsxFiles(srcRoot).map((path) => ({
+  const productionSources = productionSourceFiles(srcRoot).map((path) => ({
     path,
     source: readFileSync(path, 'utf8'),
   }));
