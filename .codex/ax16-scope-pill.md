@@ -206,6 +206,15 @@ schema, no criteria synthesis.
   `documentRefIds`, and no pilot** — so it can drive the *pill's sentence* but cannot drive §3.4's
   pre-arm on its own. §3.2 splits accordingly.
 
+> **DEVIATION (implementation, 2026-08-28): §3.2's assumption that AX5's reserved scope slot can
+> carry this lane's handoff is false in the landed tree.** `EnqueueAgentBriefInputV1` accepts only
+> `origin` and `goalText` (`src/lib/automation/agent/agentBriefInbox.ts:69-72`), its exact-record
+> gate refuses extra keys (`:193-205`), and the pump publishes only `head.goalText` before removing
+> the brief (`src/lib/automation/agent/agentBriefPump.ts:55-69`). `AgentBriefV1.scope` exists only
+> in the record parser (`agentBrief.ts:87-106,157-162`). Built instead: a frozen, presentation-only
+> scope binding local to the Agent Run chunk; producing, correlating, and transporting it through
+> the brief inbox remain deferred to the entry-point lane, so AX5's scope slot stays unfilled.
+
 ### 1F — Contention and routing facts you must design around.
 
 - `AgentRunIntakeRegionProps` at `runWorkspace/AgentRunIntakeRegion.tsx:57` is **not exported**
@@ -217,6 +226,18 @@ schema, no criteria synthesis.
   to the ownership universe. **Second-order trap (north star §3.4): a new module that merely quotes
   one of those 18 marker strings in a comment turns the suite red.** Do not write
   `// sits beside <GoalComposer` anywhere.
+
+> **DEVIATION (implementation, 2026-08-28): §1F's intake-seam and marker-site claims are stale
+> after AX2.** `AgentRunIntakeRegionProps` is exported at
+> `src/ui/automation/runWorkspace/AgentRunIntakeRegion.tsx:53`, but adding the optional mount also
+> requires its structural marker declaration.
+> AX2 also moved Intake marker ownership into
+> `src/ui/automation/runWorkspace/AgentRunIntakeRegion.membership.test.ts:9-26`, which is outside
+> AX16's file ownership. Built instead, per the lane's isolation fallback: the pill is a fully
+> tested optional-prop component with no live mount, while the existing terminal card accepts a
+> separate optional scope prop that current callers omit. Both membership suites and
+> `AgentRunIntakeRegion.tsx` remain byte-identical; a later workspace-owned lane must add the Intake
+> mount and update the co-located marker declaration together.
 - **Routing: `runWorkspace/` is pinned to `agent-run`.** `vite.config.ts:242-243`:
   `{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/Agent' }` and
   `{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/runWorkspace/' }`, emitted to
@@ -232,6 +253,31 @@ schema, no criteria synthesis.
 - Fences (`scripts/check-bundle-budget.ts:186-197`): boot `522 kB` (measured 521.09, **0.92 kB**),
   precache `1118 kB` (measured 1117.30, **0.34 kB**), Agent on-demand `300 kB` (measured 280.40,
   **19.6 kB**), non-Agent on-demand `220 kB`.
+
+> **DEVIATION (implementation, 2026-08-28): the original bundle and suite baselines predate this
+> branch point.** The binding branch is `f89c6e5c`; a clean same-HEAD build measured entry
+> `298.14/340`, boot `521.25/522`, install-precached `1117.94/1120`, Agent on-demand
+> `316.06/355`, and non-Agent on-demand `214.72/220` kB. The orchestrator's current suite baseline
+> is 941 files / 12,090 tests (12,089 passed, 1 skipped), not 871 / approximately 11,158. AX16 uses
+> the user's revised allocation of 0.00 kB boot and 0.00 kB install-precache and remeasures the
+> final pair at one HEAD.
+
+> **DEVIATION (implementation, 2026-08-28): the sketched full-scope interface cannot perform the
+> brief correlation its own prose requires, and its 1,000-ref ceiling cannot fit AX5's live count
+> slot.** Section 3.2 says the full scope is correlated by `AgentBriefV1.id`, but the shown
+> `AgentBriefScopeV1` has no brief id. The isolated handoff therefore replaces publication-only
+> `seq` with a local-only `briefId` and caps its frozen ref list at 999, matching
+> `AgentBriefScopeRefV1.documentCount`
+> (`agentBrief.ts:87-90`). Neither the correlation id nor the selected refs enter goal text, a
+> provider request, a receipt, a project record, or a batch plan.
+
+> **DEVIATION (implementation, 2026-08-28): the binding amendment makes the original producer and
+> batch-enforcement acceptance paths unreachable in this lane.** No owned production path can
+> supply a scope, prove project-order normalization or pilot previewability, or pass frozen ids
+> into Project Automation. The hub E2E, selection module, Project Automation target test, and
+> mutations M1, M2, and M6 are deferred rather than simulated. AX16 ships only optional Agent-side
+> consumers; current callers omit their scope props, and the terminal card performs a fresh target
+> review without narrowing any batch.
 
 ---
 
