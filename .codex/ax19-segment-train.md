@@ -762,3 +762,19 @@ re-mints; and (10) the sentence "the per-segment net mutation ceiling is unchang
 > (`AgentRunWorkspace.tsx` is 8,027 lines at `777a2d84`; e.g. `runUnservedClauses` `:859`,
 > `updateGoal` `:5891`, the fresh-run reset `:3098-3109`, the wire attach `:3616-3618`, the
 > pre-send re-parse `:3640`).
+
+> **DEVIATION (implementation, 2026-08-27, bundle): §3.1's pin was measured and then withdrawn; the
+> module ships UNPINNED — the spec's own sanctioned fallback.** Two findings, both measured at
+> `777a2d84` with `npm run build` + the gate. (1) With the pin and the module importing
+> `agentLocalPlanner` values, the second chunk family sharing the planner hoisted it into a shared
+> precached `assets/agentLocalPlanner-*.js`: install-precache 1117.77 → 1146.68 kB (**+28.68, gate
+> red**) — the catalogued precache failure mode. Fixed by stating the run-source vocabulary locally
+> (type-only planner import; the unit suite pins the vocabulary to
+> `AGENT_LOCAL_PLANNER_SOURCE`/`AGENT_BROWSER_PROVIDER_SOURCES_V1`, so drift reddens a test).
+> (2) With the dependency-free module still pinned, the gate was green but the extra chunk's
+> preload-edge strings cost install-precache +0.11 kB (1117.88) and the Agent family +1.07 kB —
+> against a stated 0.13 kB precache headroom shared with three more Round-4 lanes. Unpinned, the
+> module folds into its importers' `agent-run` chunk: install-precache 1117.80 (+0.03), Agent
+> family +0.88 kB total. The lane brief's "do not touch install-precache" outweighs attribution, so
+> unpinned shipped; `vite.config.ts` ends byte-identical to `main`, and the reserved
+> `agent-project` root and its pre-landed dispatch arm stay inert for AX17/AX20/AX21.

@@ -1,10 +1,6 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 
-import {
-  AGENT_LOCAL_PLANNER_SOURCE,
-  isAgentBrowserProviderSourceV1,
-  type AgentRunSourceV1,
-} from './agentLocalPlanner';
+import type { AgentRunSourceV1 } from './agentLocalPlanner';
 
 /**
  * AX19 — the segment handoff: what a budget-cliff continuation may carry.
@@ -33,6 +29,25 @@ export const MAX_AGENT_SEGMENT_TRAIN_UNSERVED_CLAUSES = 8;
 export const MAX_AGENT_SEGMENT_TRAIN_CLAUSE_CHARS = 280;
 const MAX_BINDING_KEY_CHARS = 64;
 const MAX_ASSIGNMENT_ID_CHARS = 128;
+
+/**
+ * The closed run-source vocabulary, stated locally so this module never takes
+ * a value dependency on `agentLocalPlanner`. That module is otherwise
+ * exclusive to the `agent-run` chunk family, and a second chunk family
+ * importing it (measured with an `agent-project` pin on this file) hoists the
+ * whole local planner into a shared install-precached chunk — the catalogued
+ * precache failure mode. The module therefore also ships deliberately
+ * UNPINNED, folding into its importers' `agent-run` chunk; keeping it free of
+ * planner value imports is what keeps a future pin safe. The test suite pins
+ * this list to the planner module's own vocabulary, so drift is a red test,
+ * not a silent fork.
+ */
+const AGENT_SEGMENT_TRAIN_RUN_SOURCES: readonly AgentRunSourceV1[] = [
+  'gemini',
+  'local-planner',
+  'openai-browser',
+  'gemini-browser',
+];
 
 export interface AgentSegmentUnservedClauseV1 {
   readonly text: string;
@@ -68,10 +83,8 @@ export interface AgentSegmentHandoffInputV1 {
 
 function validRunSource(value: unknown): value is AgentRunSourceV1 {
   return (
-    value === 'gemini' ||
-    value === AGENT_LOCAL_PLANNER_SOURCE ||
-    (typeof value === 'string' &&
-      isAgentBrowserProviderSourceV1(value as AgentRunSourceV1))
+    typeof value === 'string' &&
+    AGENT_SEGMENT_TRAIN_RUN_SOURCES.includes(value as AgentRunSourceV1)
   );
 }
 

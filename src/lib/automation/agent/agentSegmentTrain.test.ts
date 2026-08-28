@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENT_BROWSER_PROVIDER_SOURCES_V1,
+  AGENT_LOCAL_PLANNER_SOURCE,
+  type AgentRunSourceV1,
+} from './agentLocalPlanner';
+import {
   agentRunContinuationContextFromSeedV1,
   parseAgentRunContinuationSeedV1,
 } from './agentRunContinuation';
@@ -31,6 +36,27 @@ const VALID_INPUT: AgentSegmentHandoffInputV1 = {
 describe('agentSegmentTrain build', () => {
   it('pins the clause bound to the protocol intent bound', () => {
     expect(MAX_AGENT_SEGMENT_TRAIN_CLAUSE_CHARS).toBe(MAX_AGENT_INTENT_CHARS);
+  });
+
+  it('pins the local run-source vocabulary to the planner module', () => {
+    // The module states the vocabulary locally (a value import of the planner
+    // would hoist it into a shared precached chunk); this test is the drift
+    // guard. Every source the planner module can produce must build, and the
+    // unresolved selector value must not.
+    const plannerVocabulary: readonly AgentRunSourceV1[] = [
+      'gemini',
+      AGENT_LOCAL_PLANNER_SOURCE,
+      ...AGENT_BROWSER_PROVIDER_SOURCES_V1,
+    ];
+    for (const source of plannerVocabulary) {
+      expect(
+        buildAgentSegmentHandoffV1({ ...VALID_INPUT, runSource: source }),
+        source,
+      ).not.toBeNull();
+    }
+    expect(
+      buildAgentSegmentHandoffV1({ ...VALID_INPUT, runSource: 'auto' as never }),
+    ).toBeNull();
   });
 
   it('carries source, binding key, plan gesture, remainder, and assignment', () => {
