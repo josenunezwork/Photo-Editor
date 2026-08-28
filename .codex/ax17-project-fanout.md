@@ -361,6 +361,15 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > `scripts/check-bundle-budget.ts:188-197`, not 300; and the current region correction is eighteen
 > markers across five files, not §1's nineteen / three. No stale anchor was used for a product edit.
 
+> **DEVIATION (implementation, 2026-08-28): local `main` advanced concurrently after the fixed-head
+> preflight.** This worktree and local `main` both began at `c878e98e` with 0/0 divergence. After the
+> baseline gates and AX17 blocker commit, another worktree moved `main` to `7fabbbc5` by merging AX23;
+> AX17 then showed 10 commits behind / 1 ahead. Every bundle pair and gate result in this record was
+> produced against the fixed `c878e98e` product tree. The workspace, region files, and provider-tool
+> declarations are byte-identical to that captured branch point, not to the later moving `main` ref.
+> Resume must rebase onto the then-current `main`, recheck the fourth-profile prerequisite and file
+> ownership, and rerun the full battery before making product claims.
+
 > **DEVIATION (implementation, 2026-08-28): non-modal coexistence is desktop-only.** Agent Run uses
 > the column/sheet split at `AppShell.tsx:427-443` with a 899 px breakpoint
 > (`agentWorkspaceLayout.ts:39`); while the narrow sheet is active, sibling isolation at
