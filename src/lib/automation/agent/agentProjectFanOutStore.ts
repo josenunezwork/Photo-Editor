@@ -10,10 +10,12 @@
  * and is never repaired into an empty or successful traversal.
  */
 import {
+  canonicalStableJson,
   createAutomationIdbEnvelope,
   idbRequestResult,
   readExactDataRecord,
   type AutomationIdbEnvelope,
+  type CanonicalJsonBudget,
 } from '../core/index';
 import {
   AGENT_PROJECT_FANOUT_ID_PATTERN,
@@ -93,6 +95,14 @@ export interface AgentProjectFanOutStorePortV1 {
 }
 
 class CorruptFanOutRowError extends Error {}
+class ConcurrentFanOutRowError extends Error {}
+
+const ROW_COMPARE_BUDGET: CanonicalJsonBudget = Object.freeze({
+  maxDepth: 5,
+  maxNodes: 1_024,
+  maxStringCodeUnits: 64 * 1_024,
+  maxUtf8Bytes: 128 * 1_024,
+});
 
 function freeze<T>(value: T): T {
   return Object.freeze(value);
@@ -128,6 +138,15 @@ function rawRecordMetadata(value: unknown): Readonly<{
     updatedAt: record.updatedAt,
     recordDigest: record.recordDigest,
   });
+}
+
+function rawRecordMatchesParsed(value: unknown, parsed: AgentProjectFanOutRecordV1): boolean {
+  try {
+    return canonicalStableJson(value, ROW_COMPARE_BUDGET)
+      === canonicalStableJson(parsed, ROW_COMPARE_BUDGET);
+  } catch {
+    return false;
+  }
 }
 
 export class AgentProjectFanOutStore implements AgentProjectFanOutStorePortV1 {
@@ -208,15 +227,28 @@ export class AgentProjectFanOutStore implements AgentProjectFanOutStorePortV1 {
   async create(recordInput: AgentProjectFanOutRecordV1): Promise<AgentProjectFanOutStoreCreateResultV1> {
     const record = await parseAgentProjectFanOutRecordV1(recordInput);
     if (!record || fanOutLedgerProblem(record) !== null) return freeze({ status: 'invalid' as const });
+    const preflight = await this.list();
+    if (preflight.status === 'unavailable' || preflight.status === 'corrupt') return preflight;
+    const verifiedById = new Map(preflight.records.map((candidate) => [candidate.id, candidate]));
     try {
       return await this.transact('readwrite', async (store) => {
         const existing = await idbRequestResult(store.get(record.id), 'Project fan-out duplicate check failed.');
         if (existing !== undefined) return freeze({ status: 'duplicate' as const });
         const rawRows = await idbRequestResult(store.getAll(), 'Project fan-out capacity check failed.');
+        if (rawRows.length !== verifiedById.size) {
+          throw new ConcurrentFanOutRowError('Project fan-out storage changed during the capacity check.');
+        }
         const rows = rawRows.map((row) => {
           const metadata = rawRecordMetadata(row);
           if (!metadata) throw new CorruptFanOutRowError('Stored project fan-out ledger is malformed.');
-          return metadata;
+          const verified = verifiedById.get(metadata.id);
+          if (!verified || metadata.recordDigest !== verified.recordDigest) {
+            throw new ConcurrentFanOutRowError('Project fan-out storage changed during the capacity check.');
+          }
+          if (!rawRecordMatchesParsed(row, verified)) {
+            throw new CorruptFanOutRowError('Stored project fan-out ledger is malformed.');
+          }
+          return verified;
         });
         const evictedIds: string[] = [];
         while (rows.length >= MAX_AGENT_PROJECT_FANOUTS) {
@@ -245,6 +277,7 @@ export class AgentProjectFanOutStore implements AgentProjectFanOutStorePortV1 {
       if (error instanceof CorruptFanOutRowError) {
         return freeze({ status: 'corrupt' as const, reason: error.message });
       }
+      if (error instanceof ConcurrentFanOutRowError) return unavailable(error);
       return unavailable(error);
     }
   }
@@ -269,6 +302,9 @@ export class AgentProjectFanOutStore implements AgentProjectFanOutStorePortV1 {
         const metadata = rawRecordMetadata(raw);
         if (!metadata) throw new CorruptFanOutRowError('Stored project fan-out record is invalid.');
         if (metadata.recordDigest !== input.expectedRecordDigest) return freeze({ status: 'conflict' as const });
+        if (!rawRecordMatchesParsed(raw, loaded.record)) {
+          throw new CorruptFanOutRowError('Stored project fan-out record is invalid.');
+        }
         await idbRequestResult(store.put(next), 'Project fan-out CAS write failed.');
         return freeze({ status: 'updated' as const, record: next });
       });

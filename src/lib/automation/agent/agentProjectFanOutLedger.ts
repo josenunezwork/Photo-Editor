@@ -23,6 +23,7 @@ import {
 } from './agentProjectFanOutPlan';
 
 export const MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS = 200;
+export const MAX_AGENT_PROJECT_FANOUT_LEDGER_STRING_CODE_UNITS = 16 * 1_024;
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 export const AGENT_PROJECT_FANOUT_ID_PATTERN = new RegExp(`^fanout-${UUID}$`);
@@ -31,6 +32,7 @@ const MAX_TIME_MS = 8.64e15;
 
 export type AgentProjectFanOutItemStatusV1 =
   | 'pending'
+  | 'reserved'
   | 'open'
   | 'running'
   | 'awaiting-review'
@@ -73,19 +75,21 @@ const RECORD_KEYS = Object.freeze([
 ]);
 const RECORD_WITHOUT_DIGEST_KEYS = Object.freeze(RECORD_KEYS.slice(0, -1));
 const ITEM_STATUSES = Object.freeze<AgentProjectFanOutItemStatusV1[]>([
-  'pending', 'open', 'running', 'awaiting-review', 'reviewed', 'skipped', 'uncertain',
+  'pending', 'reserved', 'open', 'running', 'awaiting-review', 'reviewed', 'skipped', 'uncertain',
 ]);
 const CANARY_DECISIONS = Object.freeze<AgentProjectFanOutCanaryDecisionV1[]>([
   'pending', 'accepted', 'rejected',
 ]);
 const LIFECYCLES = Object.freeze<AgentProjectFanOutLifecycleV1[]>(['active', 'parked', 'closed']);
 const TERMINAL_STATUSES = new Set<AgentProjectFanOutItemStatusV1>(['reviewed', 'skipped']);
-const LIVE_STATUSES = new Set<AgentProjectFanOutItemStatusV1>(['open', 'running', 'awaiting-review']);
+const LIVE_STATUSES = new Set<AgentProjectFanOutItemStatusV1>([
+  'reserved', 'open', 'running', 'awaiting-review',
+]);
 
 const LEDGER_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 5,
   maxNodes: 512,
-  maxStringCodeUnits: 8_192,
+  maxStringCodeUnits: MAX_AGENT_PROJECT_FANOUT_LEDGER_STRING_CODE_UNITS,
   maxUtf8Bytes: MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES,
 });
 
@@ -173,19 +177,22 @@ function parseItem(value: unknown): AgentProjectFanOutItemV1 | null {
 function itemFieldsAreValid(item: AgentProjectFanOutItemV1): boolean {
   switch (item.status) {
     case 'pending':
+    case 'reserved':
       return item.openedAt === null && item.endedAt === null && item.runKey === null
         && item.terminalStatus === null && item.skipReason === null;
     case 'open':
     case 'running':
-    case 'uncertain':
       return item.openedAt !== null && item.endedAt === null && item.runKey === null
+        && item.terminalStatus === null && item.skipReason === null;
+    case 'uncertain':
+      return item.endedAt === null && item.runKey === null
         && item.terminalStatus === null && item.skipReason === null;
     case 'awaiting-review':
     case 'reviewed':
       return item.openedAt !== null && item.endedAt !== null && item.runKey !== null
         && item.terminalStatus !== null && item.skipReason === null;
     case 'skipped':
-      return item.openedAt !== null && item.endedAt !== null && item.runKey === null
+      return item.endedAt !== null && item.runKey === null
         && item.terminalStatus === null && item.skipReason !== null;
   }
 }
@@ -222,7 +229,7 @@ export function fanOutLedgerProblem(record: AgentProjectFanOutRecordV1): string 
   }
   if (live.length === 1 && live[0]!.ordinal !== completed) return problems.livePosition;
   if (uncertain.length === 1 && uncertain[0]!.ordinal !== completed) return problems.uncertainPosition;
-  if (record.canaryDecision === 'pending'
+  if (record.canaryDecision !== 'accepted'
     && record.items.some((item) => item.ordinal > 0 && item.status !== 'pending')) return problems.canaryGate;
   if (record.canaryDecision === 'accepted' && record.items[0]?.status !== 'reviewed') {
     return problems.canaryAcceptedEarly;
@@ -415,13 +422,26 @@ function targetAtCursor(record: AgentProjectFanOutRecordV1, ordinal: number): Ag
   return ordinal === currentOrdinal(record) ? record.items[ordinal] ?? null : null;
 }
 
-export async function markAgentProjectFanOutTargetOpenV1(
+export async function reserveAgentProjectFanOutTargetV1(
   record: AgentProjectFanOutRecordV1,
-  input: Readonly<{ readonly ordinal: number; readonly openedAt: number }>,
+  input: Readonly<{ readonly ordinal: number; readonly reservedAt: number }>,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
   if (record.lifecycle !== 'active' || !item || item.status !== 'pending') return failure('target-not-current');
   if (input.ordinal > 0 && record.canaryDecision !== 'accepted') return failure('invalid-transition');
+  return replaceItem(record, input.ordinal, {
+    ...itemAsPlain(item),
+    status: 'reserved',
+  }, input.reservedAt);
+}
+
+/** Records a confirmed document-open result after the durable reservation. */
+export async function confirmAgentProjectFanOutTargetOpenedV1(
+  record: AgentProjectFanOutRecordV1,
+  input: Readonly<{ readonly ordinal: number; readonly openedAt: number }>,
+): Promise<AgentProjectFanOutRecordBuildResultV1> {
+  const item = targetAtCursor(record, input.ordinal);
+  if (!item || item.status !== 'reserved') return failure('target-not-current');
   return replaceItem(record, input.ordinal, {
     ...itemAsPlain(item),
     status: 'open',
@@ -463,8 +483,26 @@ export async function markAgentProjectFanOutTargetUncertainV1(
   input: Readonly<{ readonly ordinal: number; readonly updatedAt: number }>,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
-  if (!item || (item.status !== 'open' && item.status !== 'running')) return failure('target-not-current');
+  if (!item || (item.status !== 'reserved' && item.status !== 'open' && item.status !== 'running')) {
+    return failure('target-not-current');
+  }
   return replaceItem(record, input.ordinal, { ...itemAsPlain(item), status: 'uncertain' }, input.updatedAt);
+}
+
+/**
+ * Cold-start-only reconciliation. A new controller cannot know whether a
+ * reserved/open/running side effect completed, so it narrows the row to the
+ * existing operator-resolved uncertainty posture without replaying anything.
+ */
+export async function quarantineAgentProjectFanOutAfterReloadV1(
+  record: AgentProjectFanOutRecordV1,
+  updatedAt: number,
+): Promise<AgentProjectFanOutRecordBuildResultV1> {
+  const item = targetAtCursor(record, currentOrdinal(record));
+  if (!item || (item.status !== 'reserved' && item.status !== 'open' && item.status !== 'running')) {
+    return failure('target-not-current');
+  }
+  return replaceItem(record, item.ordinal, { ...itemAsPlain(item), status: 'uncertain' }, updatedAt);
 }
 
 export async function acceptAgentProjectFanOutCanaryV1(
@@ -513,12 +551,10 @@ export async function skipAgentProjectFanOutTargetV1(
   if (!item || !reason || item.status === 'reviewed' || item.status === 'skipped') {
     return failure('target-not-current');
   }
-  const openedAt = item.openedAt ?? input.endedAt;
   return replaceItem(record, input.ordinal, {
     ...itemAsPlain(item),
     status: 'skipped',
-    openedAt,
-    endedAt: Math.max(input.endedAt, openedAt),
+    endedAt: Math.max(input.endedAt, item.openedAt ?? 0),
     runKey: null,
     terminalStatus: null,
     skipReason: reason,
@@ -594,7 +630,8 @@ function lifecycleAdvances(from: AgentProjectFanOutLifecycleV1, to: AgentProject
 function statusAdvances(from: AgentProjectFanOutItemStatusV1, to: AgentProjectFanOutItemStatusV1): boolean {
   if (from === to) return true;
   switch (from) {
-    case 'pending': return to === 'open' || to === 'skipped';
+    case 'pending': return to === 'reserved' || to === 'skipped';
+    case 'reserved': return to === 'open' || to === 'skipped' || to === 'uncertain';
     case 'open': return to === 'running' || to === 'awaiting-review' || to === 'skipped' || to === 'uncertain';
     case 'running': return to === 'awaiting-review' || to === 'skipped' || to === 'uncertain';
     case 'awaiting-review': return to === 'reviewed' || to === 'skipped';

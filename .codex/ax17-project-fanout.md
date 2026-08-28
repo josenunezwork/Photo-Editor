@@ -415,7 +415,7 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > grammar therefore uses an `awaiting-review` row after a witnessed outcome and a distinct
 > `reviewed` terminal state. Accepting/rejecting the canary is invalid before that first result is
 > reviewable, and recording an outcome alone never advances the terminal prefix. Persisted
-> `open`, `running`, and `uncertain` rows remain reload-quarantined; no fresh conductor repeats their
+> `reserved`, `open`, `running`, and `uncertain` rows remain reload-quarantined; no fresh conductor repeats their
 > side effects.
 
 > **DEVIATION (implementation design, 2026-08-28): the durable Jobs helper remains behind the
@@ -426,6 +426,35 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > `inspectPortableStringSafety`, and canonicalizes/digest-seals the whole record under the byte
 > budget. No raw exception, provider output, file name, credential, pixel, handle, or opaque payload
 > is persisted, and no second generic security scanner is introduced.
+
+> **DEVIATION (implementation hardening, 2026-08-28): durable reservation and confirmed document
+> open are separate V1 states.** §3.5 called the write-ahead row `open` and set `openedAt` before the
+> opener ran, which made a refused snapshot or lost acknowledgement look like proof that the photo
+> opened. The isolated ledger now records `pending -> reserved -> open`: `reserved` keeps
+> `openedAt: null`, and only a result-bearing open port that names the exact expected
+> `documentRefId` may set it. A refused or unmaterializable target is skipped with `openedAt: null`;
+> a thrown, mismatched, or unpersistable acknowledgement narrows to `uncertain` and publishes no
+> draft. The existing Canvas file opener still returns `Promise<void>`, so the future mounting lane
+> must supply a truthful result-bearing adapter; AX17 does not claim that live adapter or edit the
+> Canvas seam while the substrate is dormant.
+
+> **DEVIATION (implementation hardening, 2026-08-28): reload quarantine is an explicit cold-start
+> seam, not an ordinary load side effect.** The conductor exports a no-authority helper that
+> compare-and-swap narrows `reserved`, `open`, or `running` to `uncertain` without opening a
+> document, publishing a draft, focusing a workspace, or starting a run. It is deliberately not
+> called by the unmounted panel or normal store reads: a React remount or second tab is not proof
+> that the original foreground owner died. A future host must invoke it once at page-lifetime
+> initialization before rendering recovery controls. Until then the source remains dormant, and no
+> cross-tab liveness or Web Lock claim is made.
+
+> **DEVIATION (implementation hardening, 2026-08-28): the plan and ledger use separate measured
+> serialization ceilings.** The suggested 16 KiB plan ceiling remains unchanged, while the ledger
+> record ceiling is 32 KiB with a 16,384-code-unit sub-budget. The old shared 16 KiB / 8,192-unit
+> limits admitted a 24-target plan but could strand a valid traversal while recording only its
+> eighth maximum-length outcome. Adversarial tests now complete all 24 reviewed targets at the
+> accepted id/run/status bounds and, separately, one reviewed canary plus 23 maximum-length safe
+> multibyte skip reasons, then serialize and parse the final record under the new ceiling. Records
+> remain bounded and are rejected rather than truncated.
 
 ---
 

@@ -17,6 +17,7 @@ function item(ordinal: number, status: AgentProjectFanOutItemStatusV1): AgentPro
   const base = { ordinal, documentRefId: `doc-${ordinal + 1}` };
   switch (status) {
     case 'pending':
+    case 'reserved':
       return { ...base, status, openedAt: null, endedAt: null, runKey: null, terminalStatus: null, skipReason: null };
     case 'open':
     case 'running':
@@ -257,6 +258,22 @@ describe('ProjectFanOutPanel', () => {
     });
   });
 
+  it.each(['reserved', 'open', 'running'] as const)(
+    'keeps a %s target non-actionable until cold-start recovery or a run outcome',
+    (status) => {
+      render(
+        <ProjectFanOutPanel
+          record={record([item(0, status), item(1, 'pending')])}
+          titleForDocumentRefId={liveTitle}
+          onDecision={vi.fn()}
+        />,
+      );
+      expect(screen.queryAllByRole('button')).toHaveLength(0);
+      expect(screen.queryByText('Reviewed — continue')).toBeNull();
+      if (status === 'reserved') expect(screen.getByText('Open not confirmed')).not.toBeNull();
+    },
+  );
+
   it('keeps a closed record visible as a read-only stop receipt', () => {
     render(
       <ProjectFanOutPanel
@@ -275,6 +292,27 @@ describe('ProjectFanOutPanel', () => {
     expect(screen.getByText('Run result:', { exact: false })).not.toBeNull();
   });
 
+  it('counts a refused unopened canary separately from a durable reservation', () => {
+    const refused = {
+      ...item(0, 'skipped'),
+      openedAt: null,
+      skipReason: 'snapshot-open-refused',
+    } satisfies AgentProjectFanOutItemV1;
+    render(
+      <ProjectFanOutPanel
+        record={record([refused, item(1, 'pending')], {
+          canaryDecision: 'rejected',
+          lifecycle: 'closed',
+        })}
+        titleForDocumentRefId={liveTitle}
+        onDecision={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toBe(
+      'Fan-out stopped before the first test photo opened. 2 photos were never opened.',
+    );
+  });
+
   it.each([
     [
       'pending',
@@ -290,6 +328,11 @@ describe('ProjectFanOutPanel', () => {
       'uncertain',
       [item(0, 'reviewed'), item(1, 'uncertain'), item(2, 'pending')],
       'Fan-out stopped with photo 2 in an uncertain open state. 1 photo was never opened.',
+    ],
+    [
+      'reserved',
+      [item(0, 'reviewed'), item(1, 'reserved'), item(2, 'pending')],
+      'Fan-out stopped with photo 2 reserved but not confirmed open. 1 photo was never opened.',
     ],
   ] as const)('renders an honest read-only receipt when stopped from %s', (_label, items, expected) => {
     render(

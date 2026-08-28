@@ -1,12 +1,13 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createAgentAssignmentRecordV1 } from './agentAssignmentRecord';
 import {
   acceptAgentProjectFanOutCanaryV1,
+  confirmAgentProjectFanOutTargetOpenedV1,
   createAgentProjectFanOutRecordV1,
-  markAgentProjectFanOutTargetOpenV1,
   recordAgentProjectFanOutTargetOutcomeV1,
+  reserveAgentProjectFanOutTargetV1,
   stopAgentProjectFanOutV1,
   type AgentProjectFanOutRecordV1,
 } from './agentProjectFanOutLedger';
@@ -85,7 +86,9 @@ async function recordFixture(ordinal: number, closed = false): Promise<AgentProj
 
 async function acceptedRecord(ordinal: number): Promise<AgentProjectFanOutRecordV1> {
   const record = await recordFixture(ordinal);
-  const opened = await markAgentProjectFanOutTargetOpenV1(record, { ordinal: 0, openedAt: NOW + 20 });
+  const reserved = await reserveAgentProjectFanOutTargetV1(record, { ordinal: 0, reservedAt: NOW + 19 });
+  if (!reserved.ok) throw new Error(reserved.code);
+  const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, { ordinal: 0, openedAt: NOW + 20 });
   if (!opened.ok) throw new Error(opened.code);
   const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
     ordinal: 0,
@@ -148,17 +151,17 @@ describe('agent project fan-out store', () => {
   it('uses optimistic digest CAS for a monotone update', async () => {
     const record = await recordFixture(2);
     expect((await store.create(record)).status).toBe('stored');
-    const opened = await markAgentProjectFanOutTargetOpenV1(record, { ordinal: 0, openedAt: NOW + 20 });
-    if (!opened.ok) throw new Error(opened.code);
+    const reserved = await reserveAgentProjectFanOutTargetV1(record, { ordinal: 0, reservedAt: NOW + 20 });
+    if (!reserved.ok) throw new Error(reserved.code);
     await expect(store.update({
       id: record.id,
       expectedRecordDigest: record.recordDigest,
-      next: opened.record,
-    })).resolves.toEqual({ status: 'updated', record: opened.record });
+      next: reserved.record,
+    })).resolves.toEqual({ status: 'updated', record: reserved.record });
     await expect(store.update({
       id: record.id,
       expectedRecordDigest: record.recordDigest,
-      next: opened.record,
+      next: reserved.record,
     })).resolves.toEqual({ status: 'conflict' });
   });
 
@@ -197,6 +200,70 @@ describe('agent project fan-out store', () => {
     if (listed.status !== 'listed') throw new Error(listed.status);
     expect(listed.records).toHaveLength(MAX_AGENT_PROJECT_FANOUTS);
     expect(listed.records.every((record) => record.lifecycle === 'active')).toBe(true);
+  });
+
+  it('refuses capacity eviction when a live row has an unauthenticated closed lifecycle', async () => {
+    const records: AgentProjectFanOutRecordV1[] = [];
+    for (let ordinal = 1; ordinal <= MAX_AGENT_PROJECT_FANOUTS; ordinal += 1) {
+      const record = await recordFixture(ordinal);
+      records.push(record);
+      expect((await store.create(record)).status).toBe('stored');
+    }
+    const tampered = { ...records[0]!, lifecycle: 'closed' };
+    await putRawRow(factory, tampered);
+    const replacement = await recordFixture(MAX_AGENT_PROJECT_FANOUTS + 1);
+    await expect(store.create(replacement)).resolves.toEqual({
+      status: 'corrupt',
+      reason: 'Stored project fan-out ledger is malformed.',
+    });
+    await expect(store.load(tampered.id)).resolves.toEqual({
+      status: 'corrupt',
+      reason: 'Stored project fan-out record is invalid.',
+    });
+    await expect(store.load(replacement.id)).resolves.toEqual({ status: 'not-found' });
+  });
+
+  it('does not repair a corrupt current row during a CAS update', async () => {
+    const record = await recordFixture(22);
+    expect((await store.create(record)).status).toBe('stored');
+    const reserved = await reserveAgentProjectFanOutTargetV1(record, { ordinal: 0, reservedAt: NOW + 20 });
+    if (!reserved.ok) throw new Error(reserved.code);
+    await putRawRow(factory, {
+      ...record,
+      plan: { ...record.plan, projectId: 'project-tampered-without-resealing' },
+    });
+    await expect(store.update({
+      id: record.id,
+      expectedRecordDigest: record.recordDigest,
+      next: reserved.record,
+    })).resolves.toEqual({
+      status: 'corrupt',
+      reason: 'Stored project fan-out record is invalid.',
+    });
+    await expect(store.load(record.id)).resolves.toEqual({
+      status: 'corrupt',
+      reason: 'Stored project fan-out record is invalid.',
+    });
+  });
+
+  it('writes nothing when the validated capacity snapshot changes', async () => {
+    const first = await recordFixture(23);
+    const concurrent = await recordFixture(24);
+    const replacement = await recordFixture(25);
+    expect((await store.create(first)).status).toBe('stored');
+    const realList = store.list.bind(store);
+    vi.spyOn(store, 'list').mockImplementationOnce(async () => {
+      const snapshot = await realList();
+      await putRawRow(factory, concurrent);
+      return snapshot;
+    });
+    await expect(store.create(replacement)).resolves.toEqual({
+      status: 'unavailable',
+      reason: 'Project fan-out storage changed during the capacity check.',
+    });
+    expect((await store.load(first.id)).status).toBe('loaded');
+    expect((await store.load(concurrent.id)).status).toBe('loaded');
+    await expect(store.load(replacement.id)).resolves.toEqual({ status: 'not-found' });
   });
 
   it('surfaces malformed rows instead of treating them as an empty ledger', async () => {

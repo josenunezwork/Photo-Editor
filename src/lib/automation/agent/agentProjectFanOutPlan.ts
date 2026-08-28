@@ -30,7 +30,8 @@ import { AGENT_RUN_ID_PATTERN } from './agentRunProtocol';
 export const AGENT_PROJECT_FANOUT_VERSION = 'agent-project-fanout-v1' as const;
 export const AGENT_PROJECT_FANOUT_PROFILE_ID_V1 = 'project-review-l' as const;
 export const MAX_AGENT_PROJECT_FANOUT_TARGETS = 24;
-export const MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES = 16 * 1_024;
+export const MAX_AGENT_PROJECT_FANOUT_PLAN_BYTES = 16 * 1_024;
+export const MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES = 32 * 1_024;
 
 const HASH = /^[a-f0-9]{64}$/;
 const MAX_TIME_MS = 8.64e15;
@@ -69,7 +70,7 @@ const PLAN_BUDGET: CanonicalJsonBudget = Object.freeze({
   maxDepth: 3,
   maxNodes: 96,
   maxStringCodeUnits: 4_096,
-  maxUtf8Bytes: MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES,
+  maxUtf8Bytes: MAX_AGENT_PROJECT_FANOUT_PLAN_BYTES,
 });
 
 type AgentProjectFanOutPlanBodyV1 = Omit<AgentProjectFanOutPlanV1, 'planDigest'>;

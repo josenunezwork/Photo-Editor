@@ -12,10 +12,11 @@ import {
 } from '@/lib/automation/agent/agentAssignmentRecord';
 import {
   acceptAgentProjectFanOutCanaryV1,
-  markAgentProjectFanOutTargetOpenV1,
+  confirmAgentProjectFanOutTargetOpenedV1,
   markAgentProjectFanOutTargetRunningV1,
-  markAgentProjectFanOutTargetUncertainV1,
   recordAgentProjectFanOutTargetOutcomeV1,
+  rejectAgentProjectFanOutCanaryV1,
+  reserveAgentProjectFanOutTargetV1,
   type AgentProjectFanOutRecordV1,
 } from '@/lib/automation/agent/agentProjectFanOutLedger';
 import {
@@ -27,6 +28,7 @@ import {
   advanceProjectFanOut,
   clearProjectFanOutConductorForTests,
   consumeBoundProjectFanOutTarget,
+  quarantineProjectFanOutAfterReload,
   recordProjectFanOutTargetOutcome,
   startProjectFanOut,
   type ProjectFanOutOpenDepsV1,
@@ -36,6 +38,10 @@ const NOW = 1_775_300_000_000;
 const ASSIGNMENT_ID = 'assignment-00000000-0000-4000-8000-000000000317';
 const FANOUT_ID = 'fanout-00000000-0000-4000-8000-000000000317';
 const BRIEF = 'Review each portrait with the same restrained tonal treatment';
+
+function openedResult(documentRefId = 'doc-a') {
+  return { opened: true as const, documentRefId };
+}
 
 function snapshotRef(id: string): LibraryDocumentRef {
   return {
@@ -85,9 +91,11 @@ interface StartedFixture {
   readonly store: AgentProjectFanOutStore;
 }
 
-async function startedFixture(ids: readonly string[] = ['doc-a', 'doc-b']): Promise<StartedFixture> {
+async function startedFixture(
+  ids: readonly string[] = ['doc-a', 'doc-b'],
+  sourceProject: LibraryProject = project(ids),
+): Promise<StartedFixture> {
   const sourceAssignment = await assignment();
-  const sourceProject = project(ids);
   const targetStore = store();
   const result = await startProjectFanOut({
     assignmentId: sourceAssignment.id,
@@ -113,9 +121,9 @@ function openDeps(
     listAssignments: async () => ({ status: 'ready', assignments: [fixture.assignment] }),
     getProject: async () => fixture.project,
     now: () => NOW + 10,
-    canAddDocumentTab: true,
-    openFileByMode: vi.fn(async () => undefined),
-    openLibrarySnapshotInTab: vi.fn(async () => ({ opened: true as const })),
+    canAddDocumentTab: () => true,
+    openFileByMode: vi.fn(async () => openedResult(fixture.project.documents[0]!.id)),
+    openLibrarySnapshotInTab: vi.fn(async () => openedResult(fixture.project.documents[0]!.id)),
     resolveDocumentFile: vi.fn(async () => null),
     publishDraft: vi.fn(),
     openWorkspace: vi.fn(),
@@ -137,6 +145,17 @@ async function putTransition(
     next,
   });
   if (result.status !== 'updated') throw new Error(result.status);
+}
+
+async function reserveAndConfirm(
+  record: AgentProjectFanOutRecordV1,
+  ordinal: number,
+): Promise<AgentProjectFanOutRecordV1> {
+  const reserved = await reserveAgentProjectFanOutTargetV1(record, { ordinal, reservedAt: NOW + 1 });
+  if (!reserved.ok) throw new Error(reserved.code);
+  const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, { ordinal, openedAt: NOW + 2 });
+  if (!opened.ok) throw new Error(opened.code);
+  return opened.record;
 }
 
 beforeEach(() => {
@@ -183,7 +202,7 @@ describe('project fan-out conductor', () => {
     })).resolves.toMatchObject({ code: 'assignment-brief-unstable' });
   });
 
-  it('persists the open reservation before opening and publishes the Assignment brief byte-identically', async () => {
+  it('persists reserved before opening and confirmed open before drafting the byte-identical brief', async () => {
     const fixture = await startedFixture();
     const events: string[] = [];
     const targetStore: AgentProjectFanOutStorePortV1 = {
@@ -200,13 +219,15 @@ describe('project fan-out conductor', () => {
       store: targetStore,
       openLibrarySnapshotInTab: vi.fn(async () => {
         events.push('open:snapshot');
-        return { opened: true as const };
+        return openedResult();
       }),
       publishDraft,
     }));
 
     expect(result).toEqual({ code: 'target-open', ordinal: 0, documentRefId: 'doc-a' });
-    expect(events).toEqual([`persist:open`, 'open:snapshot', `draft:${fixture.assignment.brief}`]);
+    expect(events).toEqual([
+      'persist:reserved', 'open:snapshot', 'persist:open', `draft:${fixture.assignment.brief}`,
+    ]);
     expect(publishDraft).toHaveBeenCalledWith(fixture.assignment.brief);
     expect(consumeBoundProjectFanOutTarget()).toEqual({ fanOutId: FANOUT_ID, ordinal: 0 });
     expect(consumeBoundProjectFanOutTarget()).toBeNull();
@@ -235,8 +256,26 @@ describe('project fan-out conductor', () => {
     const loaded = await fixture.store.load(FANOUT_ID);
     expect(loaded.status).toBe('loaded');
     if (loaded.status === 'loaded') {
-      expect(loaded.record.items[0]).toMatchObject({ status: 'skipped', skipReason: 'snapshot-open-refused' });
+      expect(loaded.record.items[0]).toMatchObject({
+        status: 'skipped', openedAt: null, skipReason: 'snapshot-open-refused',
+      });
       expect(loaded.record.lifecycle).toBe('closed');
+    }
+  });
+
+  it('quarantines a mismatched open confirmation without drafting', async () => {
+    const fixture = await startedFixture();
+    const publishDraft = vi.fn();
+    const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+      openLibrarySnapshotInTab: async () => openedResult('doc-b'),
+      publishDraft,
+    }));
+    expect(result.code).toBe('target-open-uncertain');
+    expect(publishDraft).not.toHaveBeenCalled();
+    const loaded = await fixture.store.load(FANOUT_ID);
+    expect(loaded.status).toBe('loaded');
+    if (loaded.status === 'loaded') {
+      expect(loaded.record.items[0]).toMatchObject({ status: 'uncertain', openedAt: null });
     }
   });
 
@@ -248,7 +287,7 @@ describe('project fan-out conductor', () => {
       publishDraft,
     }))).resolves.toMatchObject({ code: 'target-open-uncertain' });
     clearProjectFanOutConductorForTests();
-    const openAgain = vi.fn(async () => ({ opened: true as const }));
+    const openAgain = vi.fn(async () => openedResult());
     await expect(advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
       openLibrarySnapshotInTab: openAgain,
       publishDraft,
@@ -259,9 +298,8 @@ describe('project fan-out conductor', () => {
 
   it('refuses ordinal one when a completed canary lacks the explicit acceptance decision', async () => {
     const fixture = await startedFixture();
-    const opened = await markAgentProjectFanOutTargetOpenV1(fixture.record, { ordinal: 0, openedAt: NOW + 2 });
-    if (!opened.ok) throw new Error(opened.code);
-    const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
+    const opened = await reserveAndConfirm(fixture.record, 0);
+    const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened, {
       ordinal: 0,
       runKey: 'run-canary',
       terminalStatus: 'finished',
@@ -280,7 +318,7 @@ describe('project fan-out conductor', () => {
       create: (record) => fixture.store.create(record),
       update: async () => ({ status: 'conflict' }),
     };
-    const openDocument = vi.fn(async () => ({ opened: true as const }));
+    const openDocument = vi.fn(async () => openedResult());
     const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
       store: guardedStore,
       openLibrarySnapshotInTab: openDocument,
@@ -289,38 +327,48 @@ describe('project fan-out conductor', () => {
     expect(openDocument).not.toHaveBeenCalled();
   });
 
-  it.each(['open', 'running', 'uncertain'] as const)(
+  it.each(['reserved', 'open', 'running'] as const)(
     'reload-quarantines a persisted %s row before document or draft effects',
     async (status) => {
       const fixture = await startedFixture();
-      const opened = await markAgentProjectFanOutTargetOpenV1(fixture.record, { ordinal: 0, openedAt: NOW + 2 });
-      if (!opened.ok) throw new Error(opened.code);
-      await putTransition(fixture.store, fixture.record, opened.record);
-      let seeded = opened.record;
+      const reserved = await reserveAgentProjectFanOutTargetV1(fixture.record, {
+        ordinal: 0,
+        reservedAt: NOW + 1,
+      });
+      if (!reserved.ok) throw new Error(reserved.code);
+      await putTransition(fixture.store, fixture.record, reserved.record);
+      let seeded = reserved.record;
+      if (status !== 'reserved') {
+        const opened = await confirmAgentProjectFanOutTargetOpenedV1(seeded, { ordinal: 0, openedAt: NOW + 2 });
+        if (!opened.ok) throw new Error(opened.code);
+        await putTransition(fixture.store, seeded, opened.record);
+        seeded = opened.record;
+      }
       if (status === 'running') {
         const running = await markAgentProjectFanOutTargetRunningV1(seeded, { ordinal: 0, updatedAt: NOW + 3 });
         if (!running.ok) throw new Error(running.code);
+        await putTransition(fixture.store, seeded, running.record);
         seeded = running.record;
       }
-      if (status === 'uncertain') {
-        const uncertain = await markAgentProjectFanOutTargetUncertainV1(seeded, { ordinal: 0, updatedAt: NOW + 3 });
-        if (!uncertain.ok) throw new Error(uncertain.code);
-        seeded = uncertain.record;
-      }
-      if (seeded !== opened.record) await putTransition(fixture.store, opened.record, seeded);
       clearProjectFanOutConductorForTests();
-      const openDocument = vi.fn(async () => ({ opened: true as const }));
+      const openDocument = vi.fn(async () => openedResult());
       const publishDraft = vi.fn();
+      await expect(quarantineProjectFanOutAfterReload(FANOUT_ID, {
+        store: fixture.store,
+        now: () => NOW + 4,
+      })).resolves.toEqual({ code: 'fanout-quarantined', ordinal: 0 });
+      const quarantined = await fixture.store.load(FANOUT_ID);
+      expect(quarantined.status).toBe('loaded');
+      if (quarantined.status === 'loaded') {
+        expect(quarantined.record.items[0]).toMatchObject({
+          status: 'uncertain', openedAt: status === 'reserved' ? null : NOW + 2,
+        });
+      }
       const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
         openLibrarySnapshotInTab: openDocument,
         publishDraft,
       }));
-      const expected = status === 'open'
-        ? 'open-target-blocks-advance'
-        : status === 'running'
-          ? 'running-target-blocks-advance'
-          : 'uncertain-target-blocks-advance';
-      expect(result.code).toBe(expected);
+      expect(result.code).toBe('uncertain-target-blocks-advance');
       expect(openDocument).not.toHaveBeenCalled();
       expect(publishDraft).not.toHaveBeenCalled();
     },
@@ -332,7 +380,7 @@ describe('project fan-out conductor', () => {
       ...fixture.project,
       documents: [snapshotRef('doc-a')],
     };
-    const openDocument = vi.fn(async () => ({ opened: true as const }));
+    const openDocument = vi.fn(async () => openedResult());
     const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
       getProject: async () => changedProject,
       openLibrarySnapshotInTab: openDocument,
@@ -343,9 +391,9 @@ describe('project fan-out conductor', () => {
 
   it('refuses tab capacity before reserving or opening a target', async () => {
     const fixture = await startedFixture();
-    const openDocument = vi.fn(async () => ({ opened: true as const }));
+    const openDocument = vi.fn(async () => openedResult());
     const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
-      canAddDocumentTab: false,
+      canAddDocumentTab: () => false,
       openLibrarySnapshotInTab: openDocument,
     }));
     expect(result.code).toBe('tab-capacity');
@@ -357,7 +405,7 @@ describe('project fan-out conductor', () => {
 
   it('refuses a live run before changing the active document', async () => {
     const fixture = await startedFixture();
-    const openDocument = vi.fn(async () => ({ opened: true as const }));
+    const openDocument = vi.fn(async () => openedResult());
     const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
       hasLiveRun: () => true,
       openLibrarySnapshotInTab: openDocument,
@@ -371,7 +419,7 @@ describe('project fan-out conductor', () => {
     ['occupied composer', { isComposerOccupied: () => true }],
   ] as const)('refuses an existing %s before changing the active document', async (_label, guard) => {
     const fixture = await startedFixture();
-    const openDocument = vi.fn(async () => ({ opened: true as const }));
+    const openDocument = vi.fn(async () => openedResult());
     const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
       ...guard,
       openLibrarySnapshotInTab: openDocument,
@@ -380,10 +428,96 @@ describe('project fan-out conductor', () => {
     expect(openDocument).not.toHaveBeenCalled();
   });
 
+  it.each(['live run', 'pending draft', 'occupied composer'] as const)(
+    'does not open when a %s appears while the reservation CAS is pending',
+    async (lockKind) => {
+      const fixture = await startedFixture();
+      let locked = false;
+      let updates = 0;
+      const guardedStore: AgentProjectFanOutStorePortV1 = {
+        load: (id) => fixture.store.load(id),
+        list: () => fixture.store.list(),
+        create: (record) => fixture.store.create(record),
+        update: async (input) => {
+          const result = await fixture.store.update(input);
+          if (updates === 0) locked = true;
+          updates += 1;
+          return result;
+        },
+      };
+      const openDocument = vi.fn(async () => openedResult());
+      const publishDraft = vi.fn();
+      const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+        store: guardedStore,
+        hasLiveRun: () => lockKind === 'live run' && locked,
+        hasPendingDraft: () => lockKind === 'pending draft' && locked,
+        isComposerOccupied: () => lockKind === 'occupied composer' && locked,
+        openLibrarySnapshotInTab: openDocument,
+        publishDraft,
+      }));
+      expect(result.code).toBe('resume-required');
+      expect(openDocument).not.toHaveBeenCalled();
+      expect(publishDraft).not.toHaveBeenCalled();
+      const loaded = await fixture.store.load(FANOUT_ID);
+      expect(loaded.status).toBe('loaded');
+      if (loaded.status === 'loaded') {
+        expect(loaded.record.items[0]).toMatchObject({ status: 'uncertain', openedAt: null });
+      }
+    },
+  );
+
+  it('does not open when tab capacity is consumed while the reservation CAS is pending', async () => {
+    const fixture = await startedFixture();
+    let capacityChecks = 0;
+    const openDocument = vi.fn(async () => openedResult());
+    const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+      canAddDocumentTab: () => {
+        capacityChecks += 1;
+        return capacityChecks === 1;
+      },
+      openLibrarySnapshotInTab: openDocument,
+    }));
+    expect(result.code).toBe('tab-capacity');
+    expect(openDocument).not.toHaveBeenCalled();
+    const loaded = await fixture.store.load(FANOUT_ID);
+    expect(loaded.status).toBe('loaded');
+    if (loaded.status === 'loaded') {
+      expect(loaded.record.items[0]).toMatchObject({ status: 'uncertain', openedAt: null });
+    }
+  });
+
+  it('rechecks the run guard after handle resolution and before reservation or open', async () => {
+    const handleProject: LibraryProject = {
+      ...project(['doc-a']),
+      documents: [{
+        ...snapshotRef('doc-a'),
+        source: { kind: 'handle', handle: {} as FileSystemFileHandle },
+      }],
+    };
+    const fixture = await startedFixture(['doc-a'], handleProject);
+    let locked = false;
+    const file = {} as File;
+    const openFileByMode = vi.fn(async () => openedResult());
+    const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+      resolveDocumentFile: vi.fn(async () => {
+        locked = true;
+        return file;
+      }),
+      hasLiveRun: () => locked,
+      openFileByMode,
+    }));
+    expect(result.code).toBe('resume-required');
+    expect(openFileByMode).not.toHaveBeenCalled();
+    const loaded = await fixture.store.load(FANOUT_ID);
+    expect(loaded).toMatchObject({
+      status: 'loaded', record: { items: [{ status: 'pending', openedAt: null }] },
+    });
+  });
+
   it('refuses a changed Assignment digest before opening', async () => {
     const fixture = await startedFixture();
     const changed = await assignment({ brief: 'A different operator-authored goal' });
-    const openDocument = vi.fn(async () => ({ opened: true as const }));
+    const openDocument = vi.fn(async () => openedResult());
     const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
       listAssignments: async () => ({ status: 'ready', assignments: [changed] }),
       openLibrarySnapshotInTab: openDocument,
@@ -394,7 +528,7 @@ describe('project fan-out conductor', () => {
 
   it('surfaces a reservation CAS conflict before opening', async () => {
     const fixture = await startedFixture();
-    const openDocument = vi.fn(async () => ({ opened: true as const }));
+    const openDocument = vi.fn(async () => openedResult());
     const conflictStore: AgentProjectFanOutStorePortV1 = {
       load: (id) => fixture.store.load(id),
       list: () => fixture.store.list(),
@@ -407,6 +541,60 @@ describe('project fan-out conductor', () => {
     }));
     expect(result.code).toBe('fanout-conflict');
     expect(openDocument).not.toHaveBeenCalled();
+  });
+
+  it('publishes nothing when confirmed-open persistence conflicts', async () => {
+    const fixture = await startedFixture();
+    let updates = 0;
+    const conflictOnConfirmation: AgentProjectFanOutStorePortV1 = {
+      load: (id) => fixture.store.load(id),
+      list: () => fixture.store.list(),
+      create: (record) => fixture.store.create(record),
+      update: async (input) => {
+        updates += 1;
+        if (updates === 2) return { status: 'conflict' as const };
+        return fixture.store.update(input);
+      },
+    };
+    const publishDraft = vi.fn();
+    const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+      store: conflictOnConfirmation,
+      publishDraft,
+    }));
+    expect(result.code).toBe('target-open-uncertain');
+    expect(publishDraft).not.toHaveBeenCalled();
+    expect(consumeBoundProjectFanOutTarget()).toBeNull();
+  });
+
+  it('a rejected canary keeps every later target closed to traversal', async () => {
+    const fixture = await startedFixture();
+    const reserved = await reserveAgentProjectFanOutTargetV1(fixture.record, { ordinal: 0, reservedAt: NOW + 1 });
+    if (!reserved.ok) throw new Error(reserved.code);
+    await putTransition(fixture.store, fixture.record, reserved.record);
+    const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, { ordinal: 0, openedAt: NOW + 2 });
+    if (!opened.ok) throw new Error(opened.code);
+    await putTransition(fixture.store, reserved.record, opened.record);
+    const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
+      ordinal: 0,
+      runKey: 'run-canary',
+      terminalStatus: 'finished',
+      endedAt: NOW + 3,
+    });
+    if (!witnessed.ok) throw new Error(witnessed.code);
+    await putTransition(fixture.store, opened.record, witnessed.record);
+    const rejected = await rejectAgentProjectFanOutCanaryV1(witnessed.record, NOW + 4);
+    if (!rejected.ok) throw new Error(rejected.code);
+    await putTransition(fixture.store, witnessed.record, rejected.record);
+    const openDocument = vi.fn(async () => openedResult('doc-b'));
+    const publishDraft = vi.fn();
+    const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+      openLibrarySnapshotInTab: openDocument,
+      publishDraft,
+    }));
+    expect(result.code).toBe('fanout-closed');
+    expect(openDocument).not.toHaveBeenCalled();
+    expect(publishDraft).not.toHaveBeenCalled();
+    expect(rejected.record.items.slice(1).every((target) => target.status === 'pending')).toBe(true);
   });
 
   it('records a terminal witness best-effort without treating it as human review', async () => {

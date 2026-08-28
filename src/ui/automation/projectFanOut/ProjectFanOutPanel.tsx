@@ -41,6 +41,7 @@ export interface ProjectFanOutPanelProps {
 
 const STATUS_LABELS: Readonly<Record<AgentProjectFanOutItemStatusV1, string>> = Object.freeze({
   pending: 'Waiting',
+  reserved: 'Open not confirmed',
   open: 'Photo open',
   running: 'Run in progress',
   'awaiting-review': 'Awaiting review',
@@ -51,6 +52,7 @@ const STATUS_LABELS: Readonly<Record<AgentProjectFanOutItemStatusV1, string>> = 
 
 const STATUS_CLASSES: Readonly<Record<AgentProjectFanOutItemStatusV1, string>> = Object.freeze({
   pending: 'border-border bg-input',
+  reserved: 'border-warn bg-warn-surface',
   open: 'border-accent bg-panel-raised',
   running: 'border-accent bg-panel-raised',
   'awaiting-review': 'border-warn bg-warn-surface',
@@ -68,12 +70,29 @@ function countSentence(count: number): string {
 
 function closedSummary(record: AgentProjectFanOutRecordV1, completed: number): string {
   if (completed === record.items.length) return 'Fan-out complete. Every photo has an explicit reviewed or skipped decision.';
-  const unopened = record.items.filter((item) => item.openedAt === null).length;
+  const unopened = record.items.filter((item) => item.status === 'pending'
+    || (item.status === 'skipped' && item.openedAt === null)).length;
   const unopenedLabel = unopened === 1 ? 'photo was' : 'photos were';
   if (record.canaryDecision === 'rejected') {
+    if (record.items[0]?.status === 'skipped' && record.items[0].openedAt === null) {
+      return `Fan-out stopped before the first test photo opened. ${unopened} ${unopenedLabel} never opened.`;
+    }
     return `Fan-out stopped after the first test photo was rejected. ${unopened} ${unopenedLabel} never opened.`;
   }
-  const unresolved = record.items.find((item) => item.status === 'awaiting-review' || item.status === 'uncertain');
+  const unresolved = record.items.find((item) => item.status === 'reserved'
+    || item.status === 'open'
+    || item.status === 'running'
+    || item.status === 'awaiting-review'
+    || item.status === 'uncertain');
+  if (unresolved?.status === 'reserved') {
+    return `Fan-out stopped with photo ${unresolved.ordinal + 1} reserved but not confirmed open. ${unopened} ${unopenedLabel} never opened.`;
+  }
+  if (unresolved?.status === 'open') {
+    return `Fan-out stopped with photo ${unresolved.ordinal + 1} open. ${unopened} ${unopenedLabel} never opened.`;
+  }
+  if (unresolved?.status === 'running') {
+    return `Fan-out stopped while photo ${unresolved.ordinal + 1} had a run in progress. ${unopened} ${unopenedLabel} never opened.`;
+  }
   if (unresolved?.status === 'awaiting-review') {
     return `Fan-out stopped with an unreviewed result on photo ${unresolved.ordinal + 1}. ${unopened} ${unopenedLabel} never opened.`;
   }

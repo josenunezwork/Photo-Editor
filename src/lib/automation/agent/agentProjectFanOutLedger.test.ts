@@ -6,17 +6,21 @@ import { createAgentProjectFanOutPlanV1, MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES }
 import {
   AGENT_PROJECT_FANOUT_ID_PATTERN,
   AGENT_PROJECT_FANOUT_LEDGER_PROBLEMS_V1,
+  MAX_AGENT_PROJECT_FANOUT_LEDGER_STRING_CODE_UNITS,
+  MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS,
   acceptAgentProjectFanOutCanaryV1,
   completedAgentProjectFanOutTargetsV1,
+  confirmAgentProjectFanOutTargetOpenedV1,
   createAgentProjectFanOutRecordV1,
   fanOutLedgerProblem,
-  markAgentProjectFanOutTargetOpenV1,
   markAgentProjectFanOutTargetRunningV1,
   markAgentProjectFanOutTargetUncertainV1,
   parseAgentProjectFanOutRecordV1,
   projectFanOutPendingDecisions,
+  quarantineAgentProjectFanOutAfterReloadV1,
   recordAgentProjectFanOutTargetOutcomeV1,
   rejectAgentProjectFanOutCanaryV1,
+  reserveAgentProjectFanOutTargetV1,
   reviewAgentProjectFanOutTargetV1,
   serializeAgentProjectFanOutRecordV1,
   skipAgentProjectFanOutTargetV1,
@@ -73,6 +77,40 @@ async function recordFixture(ids: readonly string[] = ['doc-a', 'doc-b', 'doc-c'
   return record.record;
 }
 
+function maxLengthId(prefix: string, ordinal: number): string {
+  const stem = `${prefix}${ordinal.toString(36).padStart(2, '0')}`;
+  return `${stem}${'x'.repeat(96 - stem.length)}`;
+}
+
+async function maximumRecordFixture(): Promise<AgentProjectFanOutRecordV1> {
+  const projectId = `p${'x'.repeat(95)}`;
+  const ids = Array.from({ length: 24 }, (_, ordinal) => maxLengthId('d', ordinal));
+  const sourceAssignment = await createAgentAssignmentRecordV1({
+    title: 'Maximum fan-out',
+    brief: 'Review every accepted target without changing the goal',
+    constraints: [],
+    successChecks: [],
+    scope: { kind: 'project', projectId },
+  }, { now: NOW, id: ASSIGNMENT_ID });
+  if (!sourceAssignment.ok) throw new Error(sourceAssignment.code);
+  const sourceProject: LibraryProject = {
+    id: projectId,
+    name: 'Maximum fan-out',
+    createdAt: NOW - 200,
+    updatedAt: NOW - 100,
+    documents: ids.map(documentRef),
+  };
+  const plan = await createAgentProjectFanOutPlanV1({
+    assignment: sourceAssignment.record,
+    project: sourceProject,
+    documentRefIds: ids,
+  }, { createdAt: NOW + 1 });
+  if (!plan.ok) throw new Error(plan.code);
+  const record = await createAgentProjectFanOutRecordV1(plan.plan, { now: NOW + 2, id: FANOUT_ID });
+  if (!record.ok) throw new Error(record.code);
+  return record.record;
+}
+
 function item(
   ordinal: number,
   status: AgentProjectFanOutItemV1['status'],
@@ -83,6 +121,7 @@ function item(
   };
   switch (status) {
     case 'pending':
+    case 'reserved':
       return { ...base, status, openedAt: null, endedAt: null, runKey: null, terminalStatus: null, skipReason: null };
     case 'open':
     case 'running':
@@ -124,9 +163,8 @@ async function openAndWitness(
   record: AgentProjectFanOutRecordV1,
   ordinal: number,
 ): Promise<AgentProjectFanOutRecordV1> {
-  const opened = await markAgentProjectFanOutTargetOpenV1(record, { ordinal, openedAt: NOW + 10 + ordinal });
-  if (!opened.ok) throw new Error(opened.code);
-  const outcome = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
+  const opened = await reserveAndConfirm(record, ordinal, NOW + 10 + ordinal);
+  const outcome = await recordAgentProjectFanOutTargetOutcomeV1(opened, {
     ordinal,
     runKey: `run-${ordinal}`,
     terminalStatus: 'finished',
@@ -134,6 +172,18 @@ async function openAndWitness(
   });
   if (!outcome.ok) throw new Error(outcome.code);
   return outcome.record;
+}
+
+async function reserveAndConfirm(
+  record: AgentProjectFanOutRecordV1,
+  ordinal: number,
+  openedAt: number,
+): Promise<AgentProjectFanOutRecordV1> {
+  const reserved = await reserveAgentProjectFanOutTargetV1(record, { ordinal, reservedAt: openedAt - 1 });
+  if (!reserved.ok) throw new Error(reserved.code);
+  const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, { ordinal, openedAt });
+  if (!opened.ok) throw new Error(opened.code);
+  return opened.record;
 }
 
 async function acceptedCanary(record: AgentProjectFanOutRecordV1): Promise<AgentProjectFanOutRecordV1> {
@@ -149,7 +199,7 @@ async function resealRecordBody(body: Record<string, unknown>): Promise<Record<s
     recordDigest: await digestCanonicalJson(body, {
       maxDepth: 5,
       maxNodes: 512,
-      maxStringCodeUnits: 8_192,
+      maxStringCodeUnits: MAX_AGENT_PROJECT_FANOUT_LEDGER_STRING_CODE_UNITS,
       maxUtf8Bytes: MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES,
     }, { domain: 'gimpshop/agent-project-fanout-record/v1' }),
   };
@@ -218,6 +268,19 @@ describe('agent project fan-out ledger', () => {
     expect(fanOutLedgerProblem(malformed)).toBe(AGENT_PROJECT_FANOUT_LEDGER_PROBLEMS_V1.canaryGate);
   });
 
+  it.each(['open', 'skipped', 'awaiting-review', 'uncertain'] as const)(
+    'clause 5 rejects %s activity after a rejected canary',
+    async (laterStatus) => {
+      const record = await recordFixture(['doc-a', 'doc-b']);
+      const malformed = withLedger(record, [
+        item(0, 'skipped'), item(1, laterStatus),
+      ], { canaryDecision: 'rejected', lifecycle: 'closed' });
+      expect(fanOutLedgerProblem(malformed)).toBe(AGENT_PROJECT_FANOUT_LEDGER_PROBLEMS_V1.canaryGate);
+      const { recordDigest: _recordDigest, ...body } = malformed;
+      await expect(parseAgentProjectFanOutRecordV1(await resealRecordBody(body))).resolves.toBeNull();
+    },
+  );
+
   it('clause 6 rejects fields that do not match status discipline', async () => {
     const record = await recordFixture();
     const malformed = [...record.items];
@@ -285,12 +348,11 @@ describe('agent project fan-out ledger', () => {
   });
 
   it('quarantines uncertainty and requires an explicit skip or stop', async () => {
-    const opened = await markAgentProjectFanOutTargetOpenV1(await recordFixture(), { ordinal: 0, openedAt: NOW + 10 });
-    if (!opened.ok) throw new Error(opened.code);
-    const uncertain = await markAgentProjectFanOutTargetUncertainV1(opened.record, { ordinal: 0, updatedAt: NOW + 11 });
+    const opened = await reserveAndConfirm(await recordFixture(), 0, NOW + 10);
+    const uncertain = await markAgentProjectFanOutTargetUncertainV1(opened, { ordinal: 0, updatedAt: NOW + 11 });
     expect(uncertain.ok).toBe(true);
     if (!uncertain.ok) return;
-    await expect(markAgentProjectFanOutTargetOpenV1(uncertain.record, { ordinal: 0, openedAt: NOW + 12 }))
+    await expect(reserveAgentProjectFanOutTargetV1(uncertain.record, { ordinal: 0, reservedAt: NOW + 12 }))
       .resolves.toMatchObject({ ok: false, code: 'target-not-current' });
     const skipped = await skipAgentProjectFanOutTargetV1(uncertain.record, {
       ordinal: 0,
@@ -300,6 +362,35 @@ describe('agent project fan-out ledger', () => {
     expect(skipped.ok).toBe(true);
     if (skipped.ok) expect(skipped.record.lifecycle).toBe('closed');
   });
+
+  it.each(['reserved', 'open', 'running'] as const)(
+    'cold-start reconciliation converts %s to uncertain without advancing',
+    async (status) => {
+      const record = await recordFixture();
+      const reserved = await reserveAgentProjectFanOutTargetV1(record, { ordinal: 0, reservedAt: NOW + 9 });
+      if (!reserved.ok) throw new Error(reserved.code);
+      let live = reserved.record;
+      if (status !== 'reserved') {
+        const opened = await confirmAgentProjectFanOutTargetOpenedV1(live, { ordinal: 0, openedAt: NOW + 10 });
+        if (!opened.ok) throw new Error(opened.code);
+        live = opened.record;
+      }
+      if (status === 'running') {
+        const running = await markAgentProjectFanOutTargetRunningV1(live, { ordinal: 0, updatedAt: NOW + 11 });
+        if (!running.ok) throw new Error(running.code);
+        live = running.record;
+      }
+      const reconciled = await quarantineAgentProjectFanOutAfterReloadV1(live, NOW + 12);
+      expect(reconciled.ok).toBe(true);
+      if (!reconciled.ok) return;
+      expect(reconciled.record.items[0]).toMatchObject({
+        status: 'uncertain',
+        openedAt: status === 'reserved' ? null : NOW + 10,
+      });
+      expect(completedAgentProjectFanOutTargetsV1(reconciled.record)).toBe(0);
+      expect(validateAgentProjectFanOutTransitionV1(live, reconciled.record)).toBe('ok');
+    },
+  );
 
   it('rejects unsafe or untrimmed persisted skip reasons', async () => {
     const record = await recordFixture();
@@ -318,15 +409,14 @@ describe('agent project fan-out ledger', () => {
       ...accepted.items.slice(1),
     ]);
     expect(validateAgentProjectFanOutTransitionV1(accepted, rewritten)).toBe('invalid-transition');
-    const running = await markAgentProjectFanOutTargetOpenV1(accepted, { ordinal: 1, openedAt: NOW + 50 });
-    expect(running.ok).toBe(true);
-    if (running.ok) expect(validateAgentProjectFanOutTransitionV1(accepted, running.record)).toBe('ok');
+    const reserved = await reserveAgentProjectFanOutTargetV1(accepted, { ordinal: 1, reservedAt: NOW + 49 });
+    expect(reserved.ok).toBe(true);
+    if (reserved.ok) expect(validateAgentProjectFanOutTransitionV1(accepted, reserved.record)).toBe('ok');
   });
 
   it('supports the dormant running-state grammar while keeping it nonterminal', async () => {
-    const opened = await markAgentProjectFanOutTargetOpenV1(await recordFixture(), { ordinal: 0, openedAt: NOW + 10 });
-    if (!opened.ok) throw new Error(opened.code);
-    const running = await markAgentProjectFanOutTargetRunningV1(opened.record, { ordinal: 0, updatedAt: NOW + 11 });
+    const opened = await reserveAndConfirm(await recordFixture(), 0, NOW + 10);
+    const running = await markAgentProjectFanOutTargetRunningV1(opened, { ordinal: 0, updatedAt: NOW + 11 });
     expect(running.ok).toBe(true);
     if (running.ok) {
       expect(running.record.items[0]?.status).toBe('running');
@@ -335,13 +425,75 @@ describe('agent project fan-out ledger', () => {
   });
 
   it('retains an honest read-only stop boundary', async () => {
-    const opened = await markAgentProjectFanOutTargetOpenV1(await recordFixture(), { ordinal: 0, openedAt: NOW + 10 });
-    if (!opened.ok) throw new Error(opened.code);
-    const stopped = await stopAgentProjectFanOutV1(opened.record, NOW + 11);
+    const opened = await reserveAndConfirm(await recordFixture(), 0, NOW + 10);
+    const stopped = await stopAgentProjectFanOutV1(opened, NOW + 11);
     expect(stopped.ok).toBe(true);
     if (!stopped.ok) return;
     expect(stopped.record.lifecycle).toBe('closed');
     expect(stopped.record.items.map((entry) => entry.status)).toEqual(['open', 'pending', 'pending', 'pending']);
+  });
+
+  it('completes all 24 reviewed targets at maximum accepted id and witness lengths', async () => {
+    let current = await maximumRecordFixture();
+    for (let ordinal = 0; ordinal < current.items.length; ordinal += 1) {
+      const baseTime = NOW + 100 + ordinal * 4;
+      const reserved = await reserveAgentProjectFanOutTargetV1(current, { ordinal, reservedAt: baseTime });
+      if (!reserved.ok) throw new Error(`${ordinal}:${reserved.code}`);
+      const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, {
+        ordinal,
+        openedAt: baseTime + 1,
+      });
+      if (!opened.ok) throw new Error(`${ordinal}:${opened.code}`);
+      const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
+        ordinal,
+        runKey: maxLengthId('r', ordinal),
+        terminalStatus: 's'.repeat(64),
+        endedAt: baseTime + 2,
+      });
+      if (!witnessed.ok) throw new Error(`${ordinal}:${witnessed.code}`);
+      const reviewed = ordinal === 0
+        ? await acceptAgentProjectFanOutCanaryV1(witnessed.record, baseTime + 3)
+        : await reviewAgentProjectFanOutTargetV1(witnessed.record, { ordinal, reviewedAt: baseTime + 3 });
+      if (!reviewed.ok) throw new Error(`${ordinal}:${reviewed.code}`);
+      current = reviewed.record;
+    }
+    const serialized = serializeAgentProjectFanOutRecordV1(current);
+    expect(completedAgentProjectFanOutTargetsV1(current)).toBe(24);
+    expect(fanOutLedgerProblem(current)).toBeNull();
+    expect(new TextEncoder().encode(serialized).byteLength).toBeLessThanOrEqual(MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES);
+    await expect(parseAgentProjectFanOutRecordV1(JSON.parse(serialized))).resolves.toEqual(current);
+  });
+
+  it('keeps 23 maximum multibyte skip reasons reachable after a reviewed canary', async () => {
+    let current = await maximumRecordFixture();
+    const reserved = await reserveAgentProjectFanOutTargetV1(current, { ordinal: 0, reservedAt: NOW + 100 });
+    if (!reserved.ok) throw new Error(reserved.code);
+    const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, { ordinal: 0, openedAt: NOW + 101 });
+    if (!opened.ok) throw new Error(opened.code);
+    const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
+      ordinal: 0,
+      runKey: maxLengthId('r', 0),
+      terminalStatus: 's'.repeat(64),
+      endedAt: NOW + 102,
+    });
+    if (!witnessed.ok) throw new Error(witnessed.code);
+    const accepted = await acceptAgentProjectFanOutCanaryV1(witnessed.record, NOW + 103);
+    if (!accepted.ok) throw new Error(accepted.code);
+    current = accepted.record;
+    for (let ordinal = 1; ordinal < current.items.length; ordinal += 1) {
+      const skipped = await skipAgentProjectFanOutTargetV1(current, {
+        ordinal,
+        reason: '世'.repeat(MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS),
+        endedAt: NOW + 103 + ordinal,
+      });
+      if (!skipped.ok) throw new Error(`${ordinal}:${skipped.code}`);
+      current = skipped.record;
+    }
+    const serialized = serializeAgentProjectFanOutRecordV1(current);
+    expect(completedAgentProjectFanOutTargetsV1(current)).toBe(24);
+    expect(fanOutLedgerProblem(current)).toBeNull();
+    expect(new TextEncoder().encode(serialized).byteLength).toBeLessThanOrEqual(MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES);
+    await expect(parseAgentProjectFanOutRecordV1(JSON.parse(serialized))).resolves.toEqual(current);
   });
 
   it('rejects exact-key drift, digest tampering, and a re-sealed authority value other than none', async () => {

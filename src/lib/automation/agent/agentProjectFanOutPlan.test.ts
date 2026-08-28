@@ -10,6 +10,7 @@ import { AGENT_AUTHORITY_PROFILES } from './agentAuthorityProfile';
 import {
   AGENT_PROJECT_FANOUT_PROFILE_ID_V1,
   AGENT_PROJECT_FANOUT_VERSION,
+  MAX_AGENT_PROJECT_FANOUT_PLAN_BYTES,
   MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES,
   MAX_AGENT_PROJECT_FANOUT_TARGETS,
   agentProjectFanOutAssignmentProblemV1,
@@ -85,7 +86,7 @@ async function resealPlanBody(body: Record<string, unknown>): Promise<Record<str
       maxDepth: 3,
       maxNodes: 96,
       maxStringCodeUnits: 4_096,
-      maxUtf8Bytes: MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES,
+      maxUtf8Bytes: MAX_AGENT_PROJECT_FANOUT_PLAN_BYTES,
     }, { domain: 'gimpshop/agent-project-fanout/v1' }),
   };
 }
@@ -94,6 +95,8 @@ describe('agent project fan-out plan', () => {
   it('cross-locks the traversal literal to ADR 0060’s canonical profile without production authority imports', () => {
     expect(AGENT_PROJECT_FANOUT_PROFILE_ID_V1).toBe('project-review-l');
     expect(MAX_AGENT_PROJECT_FANOUT_TARGETS).toBe(24);
+    expect(MAX_AGENT_PROJECT_FANOUT_PLAN_BYTES).toBe(16 * 1_024);
+    expect(MAX_AGENT_PROJECT_FANOUT_RECORD_BYTES).toBe(32 * 1_024);
     expect(AGENT_AUTHORITY_PROFILES[AGENT_PROJECT_FANOUT_PROFILE_ID_V1]).toEqual({
       version: 'agent-authority-profile-v1',
       id: 'project-review-l',

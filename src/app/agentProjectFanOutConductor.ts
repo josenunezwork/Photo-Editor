@@ -4,7 +4,7 @@
  * This dormant conductor starts no Agent Run and grants no authority. Its only
  * agent-side effects are publishing an ordinary goal draft and focusing the
  * existing Agent workspace. Each target is opened only after a durable CAS
- * reservation, and any persisted open/running/uncertain row blocks replay
+ * reservation, and any persisted reserved/open/running/uncertain row blocks replay
  * after reload until a human explicitly resolves it.
  */
 import {
@@ -15,11 +15,13 @@ import { openAgentWorkspace, useAgentWorkspaceStore } from '@/lib/agentWorkspace
 import { listAgentAssignmentsV1, type AgentAssignmentListResultV1 } from '@/lib/automation/agent/agentAssignmentStore';
 import {
   completedAgentProjectFanOutTargetsV1,
+  confirmAgentProjectFanOutTargetOpenedV1,
   createAgentProjectFanOutRecordV1,
   fanOutLedgerProblem,
-  markAgentProjectFanOutTargetOpenV1,
   markAgentProjectFanOutTargetUncertainV1,
+  quarantineAgentProjectFanOutAfterReloadV1,
   recordAgentProjectFanOutTargetOutcomeV1,
+  reserveAgentProjectFanOutTargetV1,
   skipAgentProjectFanOutTargetV1,
   type AgentProjectFanOutRecordV1,
 } from '@/lib/automation/agent/agentProjectFanOutLedger';
@@ -71,6 +73,7 @@ export type ProjectFanOutAdvanceResultV1 =
         | 'fanout-parked'
         | 'fanout-complete'
         | 'ledger-unsafe'
+        | 'reserved-target-blocks-advance'
         | 'open-target-blocks-advance'
         | 'running-target-blocks-advance'
         | 'target-review-required'
@@ -101,17 +104,19 @@ export interface ProjectFanOutStartDepsV1 {
   readonly fanOutId?: string;
 }
 
-export type ProjectFanOutSnapshotOpenResultV1 =
-  | Readonly<{ readonly opened: true }>
+export type ProjectFanOutDocumentOpenResultV1 =
+  | Readonly<{ readonly opened: true; readonly documentRefId: string }>
   | Readonly<{ readonly opened: false; readonly reason: string }>;
 
 export interface ProjectFanOutOpenDepsV1 extends ProjectFanOutStartDepsV1 {
-  readonly canAddDocumentTab: boolean | (() => boolean);
-  readonly openFileByMode: (file: File, mode: 'open') => Promise<void>;
+  /** A live getter: every awaited boundary invalidates a captured capacity value. */
+  readonly canAddDocumentTab: () => boolean;
+  /** A future host adapter must confirm the exact Library target; void fulfillment is insufficient. */
+  readonly openFileByMode: (file: File, mode: 'open') => Promise<ProjectFanOutDocumentOpenResultV1>;
   readonly openLibrarySnapshotInTab: (
     tileDocumentId: string,
     title: string,
-  ) => Promise<ProjectFanOutSnapshotOpenResultV1>;
+  ) => Promise<ProjectFanOutDocumentOpenResultV1>;
   readonly resolveDocumentFile: (documentRef: LibraryDocumentRef) => Promise<File | null>;
   readonly touchProjectOpened?: (projectId: string, documentRefId: string) => Promise<unknown> | unknown;
   readonly publishDraft?: (brief: string) => void;
@@ -124,6 +129,20 @@ export interface ProjectFanOutOpenDepsV1 extends ProjectFanOutStartDepsV1 {
 export interface ProjectFanOutOutcomeDepsV1 {
   readonly store?: AgentProjectFanOutStorePortV1;
 }
+
+export type ProjectFanOutReloadResultV1 =
+  | Readonly<{ readonly code: 'fanout-quarantined'; readonly ordinal: number }>
+  | Readonly<{ readonly code: 'no-recovery-required' }>
+  | Readonly<{
+      readonly code:
+        | 'fanout-not-found'
+        | 'fanout-store-unavailable'
+        | 'fanout-store-corrupt'
+        | 'ledger-unsafe'
+        | 'fanout-conflict'
+        | 'ledger-update-refused';
+      readonly reason?: string;
+    }>;
 
 let bound: AgentProjectFanOutTargetBindingV1 | null = null;
 
@@ -188,9 +207,7 @@ function runSurfaceLocked(deps: ProjectFanOutOpenDepsV1): boolean {
 
 function tabCapacityAvailable(deps: ProjectFanOutOpenDepsV1): boolean {
   try {
-    return typeof deps.canAddDocumentTab === 'function'
-      ? deps.canAddDocumentTab()
-      : deps.canAddDocumentTab;
+    return deps.canAddDocumentTab();
   } catch {
     return false;
   }
@@ -204,7 +221,7 @@ function assignmentLoadProblem(
   return null;
 }
 
-function mapStoreUpdateFailure(result: AgentProjectFanOutStoreUpdateResultV1): ProjectFanOutAdvanceResultV1 {
+function mapStoreUpdateFailure(result: AgentProjectFanOutStoreUpdateResultV1): ProjectFanOutAdvanceFailureV1 {
   if (result.status === 'conflict') return advanceFailure('fanout-conflict');
   if (result.status === 'unavailable') return advanceFailure('fanout-store-unavailable', result.reason);
   if (result.status === 'corrupt') return advanceFailure('fanout-store-corrupt', result.reason);
@@ -264,28 +281,40 @@ async function persistSkip(
   ordinal: number,
   reason: string,
   deps: ProjectFanOutOpenDepsV1,
-): Promise<void> {
+): Promise<ProjectFanOutAdvanceFailureV1 | null> {
   const next = await skipAgentProjectFanOutTargetV1(record, { ordinal, reason, endedAt: currentTime(deps) });
-  if (!next.ok) return;
-  await storeFor(deps).update({
+  if (!next.ok) return advanceFailure('ledger-update-refused', next.problem);
+  const stored = await storeFor(deps).update({
     id: record.id,
     expectedRecordDigest: record.recordDigest,
     next: next.record,
   });
+  return stored.status === 'updated' ? null : mapStoreUpdateFailure(stored);
 }
 
 async function persistUncertain(
   record: AgentProjectFanOutRecordV1,
   ordinal: number,
   deps: ProjectFanOutOpenDepsV1,
-): Promise<void> {
+): Promise<ProjectFanOutAdvanceFailureV1 | null> {
   const next = await markAgentProjectFanOutTargetUncertainV1(record, { ordinal, updatedAt: currentTime(deps) });
-  if (!next.ok) return;
-  await storeFor(deps).update({
+  if (!next.ok) return advanceFailure('ledger-update-refused', next.problem);
+  const stored = await storeFor(deps).update({
     id: record.id,
     expectedRecordDigest: record.recordDigest,
     next: next.record,
   });
+  return stored.status === 'updated' ? null : mapStoreUpdateFailure(stored);
+}
+
+async function refuseAfterReservation(
+  record: AgentProjectFanOutRecordV1,
+  ordinal: number,
+  refusal: ProjectFanOutAdvanceFailureV1,
+  deps: ProjectFanOutOpenDepsV1,
+): Promise<ProjectFanOutAdvanceFailureV1> {
+  const persistenceFailure = await persistUncertain(record, ordinal, deps);
+  return persistenceFailure ?? refusal;
 }
 
 function touchOpenedProject(projectId: string, documentRefId: string, deps: ProjectFanOutOpenDepsV1): void {
@@ -294,6 +323,59 @@ function touchOpenedProject(projectId: string, documentRefId: string, deps: Proj
     void Promise.resolve(deps.touchProjectOpened(projectId, documentRefId)).catch(() => undefined);
   } catch {
     // Analytics linkage is best-effort and never changes traversal currency.
+  }
+}
+
+/**
+ * Cold-start-only recovery seam for the future mounted controller. It performs
+ * one narrowing CAS and no document, draft, workspace, run, or provider side
+ * effect. Ordinary loads and React remounts must not call it.
+ */
+export async function quarantineProjectFanOutAfterReload(
+  fanOutId: string,
+  deps: ProjectFanOutStartDepsV1 = {},
+): Promise<ProjectFanOutReloadResultV1> {
+  try {
+    const store = storeFor(deps);
+    const loaded = await store.load(fanOutId);
+    if (loaded.status === 'not-found') return freeze({ code: 'fanout-not-found' as const });
+    if (loaded.status === 'unavailable') {
+      return freeze({ code: 'fanout-store-unavailable' as const, reason: loaded.reason });
+    }
+    if (loaded.status === 'corrupt') {
+      return freeze({ code: 'fanout-store-corrupt' as const, reason: loaded.reason });
+    }
+    const problem = fanOutLedgerProblem(loaded.record);
+    if (problem) return freeze({ code: 'ledger-unsafe' as const, reason: problem });
+    const ordinal = completedAgentProjectFanOutTargetsV1(loaded.record);
+    const item = loaded.record.items[ordinal];
+    if (!item || (item.status !== 'reserved' && item.status !== 'open' && item.status !== 'running')) {
+      return freeze({ code: 'no-recovery-required' as const });
+    }
+    const quarantined = await quarantineAgentProjectFanOutAfterReloadV1(
+      loaded.record,
+      currentTime(deps),
+    );
+    if (!quarantined.ok) return freeze({ code: 'ledger-update-refused' as const, reason: quarantined.problem });
+    const stored = await store.update({
+      id: loaded.record.id,
+      expectedRecordDigest: loaded.record.recordDigest,
+      next: quarantined.record,
+    });
+    if (stored.status === 'updated') return freeze({ code: 'fanout-quarantined' as const, ordinal });
+    if (stored.status === 'conflict') return freeze({ code: 'fanout-conflict' as const });
+    if (stored.status === 'unavailable') {
+      return freeze({ code: 'fanout-store-unavailable' as const, reason: stored.reason });
+    }
+    if (stored.status === 'corrupt') {
+      return freeze({ code: 'fanout-store-corrupt' as const, reason: stored.reason });
+    }
+    return freeze({ code: 'ledger-update-refused' as const });
+  } catch (error) {
+    return freeze({
+      code: 'ledger-update-refused' as const,
+      ...(error instanceof Error && error.message ? { reason: error.message } : {}),
+    });
   }
 }
 
@@ -314,6 +396,7 @@ export async function advanceProjectFanOut(
     const ordinal = completedAgentProjectFanOutTargetsV1(record);
     if (ordinal >= record.items.length) return advanceFailure('fanout-complete');
     const item = record.items[ordinal]!;
+    if (item.status === 'reserved') return advanceFailure('reserved-target-blocks-advance');
     if (item.status === 'open') return advanceFailure('open-target-blocks-advance');
     if (item.status === 'running') return advanceFailure('running-target-blocks-advance');
     if (item.status === 'awaiting-review') return advanceFailure('target-review-required');
@@ -335,73 +418,136 @@ export async function advanceProjectFanOut(
     }
     const documentRef = project.documents.find((candidate) => candidate.id === item.documentRefId);
     if (!documentRef) return advanceFailure('project-changed');
+
+    let resolvedFile: File | null = null;
+    if (documentRef.source.kind === 'placeholder') {
+      const persistenceFailure = await persistSkip(record, ordinal, 'document-unavailable', deps);
+      return persistenceFailure ?? advanceFailure('target-unavailable');
+    }
+    if (documentRef.source.kind === 'handle') {
+      try {
+        resolvedFile = await deps.resolveDocumentFile(documentRef);
+      } catch {
+        const persistenceFailure = await persistSkip(record, ordinal, 'document-unavailable', deps);
+        return persistenceFailure ?? advanceFailure('target-unavailable');
+      }
+      if (!resolvedFile) {
+        const persistenceFailure = await persistSkip(record, ordinal, 'document-unavailable', deps);
+        return persistenceFailure ?? advanceFailure('target-unavailable');
+      }
+    }
     if (!tabCapacityAvailable(deps)) return advanceFailure('tab-capacity');
     if (runSurfaceLocked(deps)) return advanceFailure('resume-required');
 
-    const opened = await markAgentProjectFanOutTargetOpenV1(record, {
+    const reservation = await reserveAgentProjectFanOutTargetV1(record, {
       ordinal,
-      openedAt: currentTime(deps),
+      reservedAt: currentTime(deps),
     });
-    if (!opened.ok) return advanceFailure('ledger-update-refused', opened.problem);
+    if (!reservation.ok) return advanceFailure('ledger-update-refused', reservation.problem);
     const reserved = await storeFor(deps).update({
       id: record.id,
       expectedRecordDigest: record.recordDigest,
-      next: opened.record,
+      next: reservation.record,
     });
     if (reserved.status !== 'updated') return mapStoreUpdateFailure(reserved);
     const reservedRecord = reserved.record;
 
-    let confirmedOpen = false;
-    if (documentRef.source.kind === 'placeholder') {
-      await persistSkip(reservedRecord, ordinal, 'document-unavailable', deps);
-      return advanceFailure('target-unavailable');
+    // Assignment/project reads are awaited scheduling boundaries. Repeat them
+    // after the reservation so the final capacity/lock check immediately
+    // precedes the only document-open call.
+    const finalAssignments = await assignmentReader(deps)();
+    const finalAssignmentLoadFailure = assignmentLoadProblem(finalAssignments);
+    if (finalAssignmentLoadFailure) {
+      return refuseAfterReservation(
+        reservedRecord,
+        ordinal,
+        advanceFailure(finalAssignmentLoadFailure.code, finalAssignmentLoadFailure.reason),
+        deps,
+      );
     }
-    if (documentRef.source.kind === 'snapshot') {
-      let result: ProjectFanOutSnapshotOpenResultV1;
-      try {
-        result = await deps.openLibrarySnapshotInTab(documentRef.source.tileDocumentId, documentRef.title);
-      } catch {
-        await persistUncertain(reservedRecord, ordinal, deps);
-        return advanceFailure('target-open-uncertain');
-      }
-      if (!result.opened) {
-        await persistSkip(reservedRecord, ordinal, 'snapshot-open-refused', deps);
-        return advanceFailure('target-unavailable', result.reason);
-      }
-      confirmedOpen = true;
-    } else {
-      let file: File | null;
-      try {
-        file = await deps.resolveDocumentFile(documentRef);
-      } catch {
-        await persistSkip(reservedRecord, ordinal, 'document-unavailable', deps);
-        return advanceFailure('target-unavailable');
-      }
-      if (!file) {
-        await persistSkip(reservedRecord, ordinal, 'document-unavailable', deps);
-        return advanceFailure('target-unavailable');
-      }
-      try {
-        await deps.openFileByMode(file, 'open');
-      } catch {
-        await persistUncertain(reservedRecord, ordinal, deps);
-        return advanceFailure('target-open-uncertain');
-      }
-      confirmedOpen = true;
+    if (finalAssignments.status !== 'ready') {
+      return refuseAfterReservation(
+        reservedRecord,
+        ordinal,
+        advanceFailure('assignment-store-unreadable'),
+        deps,
+      );
     }
-    if (!confirmedOpen) return advanceFailure('target-unavailable');
-    touchOpenedProject(project.id, documentRef.id, deps);
+    const finalAssignment = finalAssignments.assignments
+      .find((candidate) => candidate.id === record.plan.assignmentId) ?? null;
+    const finalAssignmentProblem = await agentProjectFanOutAssignmentProblemV1(record.plan, finalAssignment);
+    if (finalAssignmentProblem) {
+      const code = finalAssignmentProblem === 'assignment-missing'
+        ? 'assignment-not-found'
+        : finalAssignmentProblem;
+      return refuseAfterReservation(reservedRecord, ordinal, advanceFailure(code), deps);
+    }
+    const finalProject = await projectReader(deps)(record.plan.projectId);
+    if (agentProjectFanOutProjectProblemV1(record.plan, finalProject) !== null || !finalProject) {
+      return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('project-changed'), deps);
+    }
+    const finalDocumentRef = finalProject.documents.find((candidate) => candidate.id === item.documentRefId);
+    if (!finalDocumentRef || finalDocumentRef.source.kind !== documentRef.source.kind) {
+      return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('project-changed'), deps);
+    }
+    if (!tabCapacityAvailable(deps)) {
+      return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('tab-capacity'), deps);
+    }
+    if (runSurfaceLocked(deps)) {
+      return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('resume-required'), deps);
+    }
+
+    let openResult: ProjectFanOutDocumentOpenResultV1;
+    try {
+      openResult = finalDocumentRef.source.kind === 'snapshot'
+        ? await deps.openLibrarySnapshotInTab(finalDocumentRef.source.tileDocumentId, finalDocumentRef.title)
+        : await deps.openFileByMode(resolvedFile!, 'open');
+    } catch {
+      await persistUncertain(reservedRecord, ordinal, deps);
+      return advanceFailure('target-open-uncertain');
+    }
+    if (!openResult.opened) {
+      const reasonCode = finalDocumentRef.source.kind === 'snapshot'
+        ? 'snapshot-open-refused'
+        : 'document-open-refused';
+      const persistenceFailure = await persistSkip(reservedRecord, ordinal, reasonCode, deps);
+      return persistenceFailure ?? advanceFailure('target-unavailable', openResult.reason);
+    }
+    if (openResult.documentRefId !== finalDocumentRef.id) {
+      await persistUncertain(reservedRecord, ordinal, deps);
+      return advanceFailure('target-open-uncertain');
+    }
+
+    const confirmed = await confirmAgentProjectFanOutTargetOpenedV1(reservedRecord, {
+      ordinal,
+      openedAt: currentTime(deps),
+    });
+    if (!confirmed.ok) {
+      await persistUncertain(reservedRecord, ordinal, deps);
+      return advanceFailure('target-open-uncertain');
+    }
+    const storedConfirmation = await storeFor(deps).update({
+      id: record.id,
+      expectedRecordDigest: reservedRecord.recordDigest,
+      next: confirmed.record,
+    });
+    if (storedConfirmation.status !== 'updated') {
+      await persistUncertain(reservedRecord, ordinal, deps);
+      return advanceFailure('target-open-uncertain');
+    }
+    const confirmedRecord = storedConfirmation.record;
+    touchOpenedProject(finalProject.id, finalDocumentRef.id, deps);
 
     // An awaited document open is a scheduling boundary. Re-check all three
     // locks before the draft can overwrite or collide with a newly-live run.
     if (runSurfaceLocked(deps)) {
-      await persistUncertain(reservedRecord, ordinal, deps);
+      await persistUncertain(confirmedRecord, ordinal, deps);
       return advanceFailure('resume-required');
     }
     try {
-      (deps.publishDraft ?? publishAgentWorkspaceGoalDraft)(assignment!.brief);
+      (deps.publishDraft ?? publishAgentWorkspaceGoalDraft)(finalAssignment!.brief);
     } catch {
-      await persistUncertain(reservedRecord, ordinal, deps);
+      await persistUncertain(confirmedRecord, ordinal, deps);
       return advanceFailure('target-open-uncertain');
     }
     bound = freeze({ fanOutId: record.id, ordinal });
@@ -410,7 +556,7 @@ export async function advanceProjectFanOut(
     } catch {
       // The exact draft and foreground binding already exist; focus is best-effort.
     }
-    return freeze({ code: 'target-open' as const, ordinal, documentRefId: documentRef.id });
+    return freeze({ code: 'target-open' as const, ordinal, documentRefId: finalDocumentRef.id });
   } catch (error) {
     return advanceFailure('ledger-update-refused', error instanceof Error ? error.message : undefined);
   }
