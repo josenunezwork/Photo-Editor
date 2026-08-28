@@ -26,6 +26,8 @@ import type {
   LibraryDocumentSource,
   LibraryDocumentVersion,
   LibraryProject,
+  LibraryProjectBriefV1,
+  LibraryProjectDecisionV1,
   LibraryProjectSyncMeta,
   ProjectColorTag,
   RecentAsset,
@@ -68,6 +70,16 @@ export const MAX_LIBRARY_THUMBNAIL_BYTES = 48 * 1024;
 export const MAX_LIBRARY_PROJECT_BYTES = 4 * 1024 * 1024;
 /** Hard cap on a project's free-form `notes` field. */
 export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
+/** Hard cap on the standing brief's objective. */
+export const MAX_PROJECT_BRIEF_OBJECTIVE_CHARS = 400;
+/** Hard cap on each standing-brief list entry. */
+export const MAX_PROJECT_BRIEF_LINE_CHARS = 240;
+/** Hard cap on entries in each standing-brief list. */
+export const MAX_PROJECT_BRIEF_LINES = 6;
+/** Hard cap on one settled-decision note. */
+export const MAX_PROJECT_DECISION_NOTE_CHARS = 160;
+/** Hard cap on settled decisions retained per project. */
+export const MAX_LIBRARY_PROJECT_DECISIONS = 24;
 /** Residency cap for the recent-asset side-table. */
 export const MAX_RECENT_ASSETS = 24;
 /** Hard cap on retained per-document versions (oldest-`savedAt` LRU evicted). */
@@ -264,6 +276,38 @@ function assertProjectStorable(project: LibraryProject): void {
 
   if (project.colorTag !== undefined && !PROJECT_COLOR_TAGS.has(project.colorTag)) {
     throw new Error(`Library project color tag "${String(project.colorTag)}" is not one of the eight allowed swatches.`);
+  }
+
+  if (project.brief && typeof project.brief === 'object') {
+    if (typeof project.brief.objective === 'string'
+      && project.brief.objective.length > MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) {
+      throw new Error(`Library project brief objective exceeds the ${MAX_PROJECT_BRIEF_OBJECTIVE_CHARS}-character cap.`);
+    }
+    for (const lines of [project.brief.keep, project.brief.avoid, project.brief.successChecks]) {
+      if (Array.isArray(lines) && lines.length > MAX_PROJECT_BRIEF_LINES) {
+        throw new Error(`Library project brief list exceeds the ${MAX_PROJECT_BRIEF_LINES}-line cap.`);
+      }
+      if (Array.isArray(lines)
+        && lines.some((line: unknown) => typeof line === 'string' && line.length > MAX_PROJECT_BRIEF_LINE_CHARS)) {
+        throw new Error(`Library project brief line exceeds the ${MAX_PROJECT_BRIEF_LINE_CHARS}-character cap.`);
+      }
+    }
+  }
+
+  if (Array.isArray(project.decisions)) {
+    if (project.decisions.length > MAX_LIBRARY_PROJECT_DECISIONS) {
+      throw new Error(`Library project decision ledger exceeds the ${MAX_LIBRARY_PROJECT_DECISIONS}-entry cap.`);
+    }
+    for (const decision of project.decisions) {
+      if (!decision || typeof decision !== 'object') continue;
+      const candidate = decision as Partial<LibraryProjectDecisionV1>;
+      if (typeof candidate.note === 'string' && candidate.note.length > MAX_PROJECT_DECISION_NOTE_CHARS) {
+        throw new Error(`Library project decision note exceeds the ${MAX_PROJECT_DECISION_NOTE_CHARS}-character cap.`);
+      }
+      if (candidate.verdict !== undefined && candidate.verdict !== 'kept' && candidate.verdict !== 'undone') {
+        throw new Error('Library project decision verdict must be “kept” or “undone”.');
+      }
+    }
   }
 
   if (!isNonEmptyString(project.id) || isReservedLibraryProjectId(project.id) || !isLibraryProject(project)) {
@@ -1370,6 +1414,40 @@ function isLibraryProjectSyncMeta(value: unknown): value is LibraryProjectSyncMe
       || (typeof meta.replacedRemoteAt === 'number' && Number.isFinite(meta.replacedRemoteAt)));
 }
 
+function isLibraryProjectBrief(value: unknown): value is LibraryProjectBriefV1 | undefined {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object') return false;
+
+  const brief = value as Partial<LibraryProjectBriefV1>;
+  const lists = [brief.keep, brief.avoid, brief.successChecks];
+  return typeof brief.objective === 'string'
+    && brief.objective.length <= MAX_PROJECT_BRIEF_OBJECTIVE_CHARS
+    && lists.every((lines) => Array.isArray(lines)
+      && lines.length <= MAX_PROJECT_BRIEF_LINES
+      && lines.every((line) => typeof line === 'string' && line.length <= MAX_PROJECT_BRIEF_LINE_CHARS))
+    && typeof brief.updatedAt === 'number'
+    && Number.isFinite(brief.updatedAt);
+}
+
+function isLibraryProjectDecision(value: unknown): value is LibraryProjectDecisionV1 {
+  if (!value || typeof value !== 'object') return false;
+
+  const decision = value as Partial<LibraryProjectDecisionV1>;
+  return isNonEmptyString(decision.id)
+    && typeof decision.at === 'number'
+    && Number.isFinite(decision.at)
+    && (decision.verdict === 'kept' || decision.verdict === 'undone')
+    && typeof decision.note === 'string'
+    && decision.note.length <= MAX_PROJECT_DECISION_NOTE_CHARS;
+}
+
+function isLibraryProjectDecisions(value: unknown): value is readonly LibraryProjectDecisionV1[] | undefined {
+  return value === undefined
+    || (Array.isArray(value)
+      && value.length <= MAX_LIBRARY_PROJECT_DECISIONS
+      && value.every(isLibraryProjectDecision));
+}
+
 function isLibraryProject(value: unknown): value is LibraryProject {
   if (!value || typeof value !== 'object') {
     return false;
@@ -1387,6 +1465,8 @@ function isLibraryProject(value: unknown): value is LibraryProject {
     && project.documents.every(isLibraryDocumentRef)
     // Optional IMP7 fields: absent on v1 records, well-typed when present.
     && (project.notes === undefined || typeof project.notes === 'string')
+    && isLibraryProjectBrief(project.brief)
+    && isLibraryProjectDecisions(project.decisions)
     && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAGS.has(project.colorTag)))
     && isOptionalFiniteNumber(project.lastOpenedAt)
     && isOptionalFiniteNumber(project.openCount)

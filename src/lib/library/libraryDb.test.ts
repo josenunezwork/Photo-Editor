@@ -2,8 +2,13 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  MAX_LIBRARY_PROJECT_DECISIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
   MAX_LIBRARY_THUMBNAIL_BYTES,
+  MAX_PROJECT_BRIEF_LINE_CHARS,
+  MAX_PROJECT_BRIEF_LINES,
+  MAX_PROJECT_BRIEF_OBJECTIVE_CHARS,
+  MAX_PROJECT_DECISION_NOTE_CHARS,
   MAX_RECENT_ASSETS,
   appendProjectDocument,
   claimTileDeletion,
@@ -31,7 +36,13 @@ import {
   saveRecentAsset,
 } from './libraryDb';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
-import type { LibraryProject, LibraryProjectSyncMeta, RecentAsset } from './types';
+import type {
+  LibraryProject,
+  LibraryProjectBriefV1,
+  LibraryProjectDecisionV1,
+  LibraryProjectSyncMeta,
+  RecentAsset,
+} from './types';
 
 function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
   return {
@@ -51,6 +62,27 @@ function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
         addedAt: 1_500,
       },
     ],
+    ...overrides,
+  };
+}
+
+function makeBrief(overrides: Partial<LibraryProjectBriefV1> = {}): LibraryProjectBriefV1 {
+  return {
+    objective: 'Deliver a warm editorial campaign.',
+    keep: ['Natural skin texture'],
+    avoid: ['Clipped highlight detail'],
+    successChecks: ['Hero frames share one grade'],
+    updatedAt: 3_000,
+    ...overrides,
+  };
+}
+
+function makeDecision(overrides: Partial<LibraryProjectDecisionV1> = {}): LibraryProjectDecisionV1 {
+  return {
+    id: 'decision-1',
+    at: 3_100,
+    verdict: 'kept',
+    note: 'Warm grade settled at the client review.',
     ...overrides,
   };
 }
@@ -276,6 +308,8 @@ describe('libraryDb projects', () => {
     const loaded = await loadProject('legacy');
     expect(loaded).toEqual(legacy);
     expect(loaded?.notes).toBeUndefined();
+    expect(loaded?.brief).toBeUndefined();
+    expect(loaded?.decisions).toBeUndefined();
     expect(loaded?.colorTag).toBeUndefined();
     expect(loaded?.lastOpenedAt).toBeUndefined();
     expect(loaded?.openCount).toBeUndefined();
@@ -284,6 +318,80 @@ describe('libraryDb projects', () => {
     expect(doc?.lastOpenedAt).toBeUndefined();
     expect(doc?.revisionAtAdd).toBeUndefined();
     expect(doc?.storageBytes).toBeUndefined();
+  });
+
+  it('round-trips a standing brief and settled-decision ledger', async () => {
+    const project = makeProject({
+      id: 'briefed',
+      brief: makeBrief(),
+      decisions: [
+        makeDecision(),
+        makeDecision({ id: 'decision-2', at: 3_200, verdict: 'undone', note: 'Cooler proof was reverted.' }),
+      ],
+    });
+
+    await saveProject(project);
+
+    expect(await loadProject(project.id)).toEqual(project);
+  });
+
+  it('rejects standing-brief and decision-ledger cap violations with distinct messages', async () => {
+    await expect(saveProject(makeProject({
+      brief: makeBrief({ objective: 'x'.repeat(MAX_PROJECT_BRIEF_OBJECTIVE_CHARS + 1) }),
+    }))).rejects.toThrow(/brief objective exceeds/);
+
+    await expect(saveProject(makeProject({
+      brief: makeBrief({ keep: Array.from({ length: MAX_PROJECT_BRIEF_LINES + 1 }, () => 'Keep') }),
+    }))).rejects.toThrow(/brief list exceeds/);
+
+    await expect(saveProject(makeProject({
+      brief: makeBrief({ avoid: ['x'.repeat(MAX_PROJECT_BRIEF_LINE_CHARS + 1)] }),
+    }))).rejects.toThrow(/brief line exceeds/);
+
+    await expect(saveProject(makeProject({
+      decisions: [makeDecision({ note: 'x'.repeat(MAX_PROJECT_DECISION_NOTE_CHARS + 1) })],
+    }))).rejects.toThrow(/decision note exceeds/);
+
+    await expect(saveProject(makeProject({
+      decisions: [makeDecision({ verdict: 'maybe' as never })],
+    }))).rejects.toThrow(/decision verdict must be/);
+
+    await expect(saveProject(makeProject({
+      decisions: Array.from(
+        { length: MAX_LIBRARY_PROJECT_DECISIONS + 1 },
+        (_unused, index) => makeDecision({ id: `decision-${index.toString()}` }),
+      ),
+    }))).rejects.toThrow(/decision ledger exceeds/);
+
+    expect(await loadProjects()).toEqual([]);
+  });
+
+  it('rejects a malformed standing brief on write and drops a corrupt raw record on load', async () => {
+    const malformed = {
+      ...makeProject({ id: 'bad-brief' }),
+      brief: { ...makeBrief(), objective: 42 },
+    };
+
+    await expect(saveProject(malformed as unknown as LibraryProject))
+      .rejects.toThrow('Cannot store a malformed library project.');
+    await expect(saveProject({
+      ...makeProject({ id: 'null-brief' }),
+      brief: null,
+    } as unknown as LibraryProject)).rejects.toThrow('Cannot store a malformed library project.');
+    await putRaw('projects', malformed);
+    expect(await loadProject(malformed.id)).toBeNull();
+  });
+
+  it('rejects a malformed settled decision on write and drops a corrupt raw record on load', async () => {
+    const malformed = {
+      ...makeProject({ id: 'bad-decision' }),
+      decisions: [{ ...makeDecision(), at: 'today' }],
+    };
+
+    await expect(saveProject(malformed as unknown as LibraryProject))
+      .rejects.toThrow('Cannot store a malformed library project.');
+    await putRaw('projects', malformed);
+    expect(await loadProject(malformed.id)).toBeNull();
   });
 
   it('round-trips notes, color, analytics counters, sync meta and placeholder sources', async () => {
