@@ -72,6 +72,18 @@ import {
   createAgentRepairLedgerV1,
   type AgentRepairLedgerV1,
 } from '@/lib/automation/agent/agentRepairLedger';
+// ADR 0062 (AX25 handoff H1-H3) — the pre-authorized-repair grant, minted
+// from the opt-in checkbox at approve time and consumed at outcome time to
+// decide whether the default posture's revert is auto-performed or falls
+// through to today's offer. This module holds no authority of its own; see
+// docs/adr/0062-preauthorized-repair-default-posture.md.
+import {
+  AGENT_PREAUTHORIZED_REPAIR_REVERT_ACTION_ID,
+  agentPreauthorizedRepairConsumeV1,
+  mintAgentPreauthorizedRepairGrantV1,
+  type AgentPreauthorizedRepairGrantV1,
+  type AgentRepairRetryOriginV1,
+} from '@/lib/automation/agent/agentPreauthorizedRepair';
 import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
 import {
   admitAgentRunPlanV1,
@@ -477,6 +489,8 @@ export interface ProposalOptionComparison {
 export interface AgentRepairOfferV1 {
   readonly attemptsUsed: number;
   readonly distanceBp: number | null;
+  /** AX25 handoff H2 — the prior attempt's distance; null means no earlier attempt. */
+  readonly previousDistanceBp: number | null;
   readonly shortfall: readonly AgentRepairFailureContextEntryV1[];
   readonly targetKey: string;
   readonly turn: number;
@@ -1165,6 +1179,23 @@ export function AgentRunWorkspace({
   const [repairShortfall, setRepairShortfall] = useState<
     readonly AgentRepairFailureContextEntryV1[]
   >([]);
+  /**
+   * ADR 0062 (AX25 handoff H1-H3). `preauthorizeRepairChecked` is the
+   * opt-in's own display state, reset to false on every new pending
+   * proposal review; the ref mirror is read synchronously inside the run
+   * loop at approve time, exactly like `pendingPlanSharePreviewsRef`.
+   * `preauthorizedRepairGrantRef` holds the one-use grant minted from it;
+   * `repairOriginRef` records how the operator asked for a retry now
+   * pending review, so the auto-preview predicate can answer honestly.
+   * Both refs are cleared by `resetRepairState` — never persisted, never
+   * spent by any other run.
+   */
+  const preauthorizeRepairCheckedRef = useRef(false);
+  const [preauthorizeRepairChecked, setPreauthorizeRepairChecked] =
+    useState(false);
+  const preauthorizedRepairGrantRef =
+    useRef<AgentPreauthorizedRepairGrantV1 | null>(null);
+  const repairOriginRef = useRef<AgentRepairRetryOriginV1 | null>(null);
   if (!outcomeMemoryDatabaseRef.current)
     outcomeMemoryDatabaseRef.current = outcomeMemory ?? new AutomationMemoryDatabase();
 
@@ -1429,6 +1460,11 @@ export function AgentRunWorkspace({
     repairLedgerRef.current?.reset();
     commitRepairOffer(null);
     commitRepairShortfall([]);
+    // ADR 0062: a pre-authorization grant and the retry-origin marker are
+    // run-scoped exactly like everything else here — neither may survive
+    // into a different run.
+    preauthorizedRepairGrantRef.current = null;
+    repairOriginRef.current = null;
   }, [commitRepairOffer, commitRepairShortfall]);
 
   const consumeRemainingMutationAuthority = useCallback(() => {
@@ -1943,10 +1979,20 @@ export function AgentRunWorkspace({
           resolve: finish,
         });
         pendingProposalReviewRef.current = pending;
+        // ADR 0062: the opt-in is card-local and default-unchecked, exactly
+        // like the plan card's share-previews checkbox above.
+        preauthorizeRepairCheckedRef.current = false;
+        setPreauthorizeRepairChecked(false);
         setPendingProposalReview(pending);
       }),
     [],
   );
+
+  /** ADR 0062 — the opt-in's onChange; consumed at approve time, below. */
+  const onPreauthorizeRepairChange = useCallback((checked: boolean) => {
+    preauthorizeRepairCheckedRef.current = checked;
+    setPreauthorizeRepairChecked(checked);
+  }, []);
 
   const clearRunForDocumentChange = useCallback(() => {
     revokePreviewConsentGrants();
@@ -4635,6 +4681,32 @@ export function AgentRunWorkspace({
             ? overrideProposal
             : response.proposal;
         const proposalWasSwapped = approvedProposal !== response.proposal;
+        // ADR 0062 (AX25 handoff H3): mint the pre-authorization grant, if
+        // the operator opted in on this exact reviewed proposal, using the
+        // same six identity fields `agentPreauthorizedRepairConsumeV1` will
+        // check at outcome time below. A swapped strength variant or a
+        // non-mutating proposal drops the expectation exactly like
+        // `expectationForEvaluation` does later — there is nothing to
+        // converge toward, so no grant is minted. One grant per proposal;
+        // the checkbox itself is consumed here and cannot be re-read.
+        preauthorizedRepairGrantRef.current =
+          preauthorizeRepairCheckedRef.current &&
+          !proposalWasSwapped &&
+          responseExpectation?.ok === true &&
+          proposalConsumesMutationV1(approvedProposal)
+            ? mintAgentPreauthorizedRepairGrantV1({
+                actionId: response.actionId,
+                documentId: observedDocument.id,
+                expectationKey: agentRepairTargetKeyV1(
+                  responseExpectation.expectation,
+                ),
+                generation: agentRunDocumentGeneration(observedDocument),
+                revision: observedDocument.revision,
+                runId: runIdRef.current ?? '',
+              })
+            : null;
+        preauthorizeRepairCheckedRef.current = false;
+        setPreauthorizeRepairChecked(false);
         // A plan approved the exact proposal that advanced its cursor, not a
         // locally derived value chosen later from Compare Options. Treating
         // that choice as though it retained the original plan step would let
@@ -5032,12 +5104,48 @@ export function AgentRunWorkspace({
                     revert,
                   })
                 : null;
+            // ADR 0062 (AX25 handoff H3): consume the held pre-authorization
+            // grant, if any, against this exact outcome's identity. Every
+            // mismatch is a distinct closed refusal and falls through
+            // unchanged to today's offer below — a refused pre-authorization
+            // degrades to the ordinary ask, never to silence. The consumption
+            // is skipped (stays `null`) under the milestone posture itself,
+            // which already auto-reverts for a different, older reason.
+            const preauthorizedConsumption =
+              !deferredToMilestone &&
+              repairTargetKey &&
+              outcomeEvaluation?.verdict === 'fail'
+                ? agentPreauthorizedRepairConsumeV1(
+                    preauthorizedRepairGrantRef.current,
+                    {
+                      actionId: response.actionId,
+                      deferredToMilestone,
+                      documentId: observedDocument.id,
+                      expectationKey: repairTargetKey,
+                      generation: agentRunDocumentGeneration(observedDocument),
+                      retryEligible: repairRetryEligible,
+                      revision: observedDocument.revision,
+                      runId: runIdRef.current ?? '',
+                    },
+                  )
+                : null;
+            const autoRevertTriggered =
+              preauthorizedConsumption === 'auto-revert';
             // A terminal repair outcome in the milestone posture leaves the
             // document somewhere the run cannot vouch for (`revert-failed`) or
             // out of attempts; either way the run stops rather than pausing
             // for a continuation it has already decided against.
             let repairClosesRun = false;
-            if (deferredToMilestone && outcomeEvaluation?.verdict === 'fail') {
+            if (
+              (deferredToMilestone || autoRevertTriggered) &&
+              outcomeEvaluation?.verdict === 'fail'
+            ) {
+              // ADR 0062: this exact path is also how a preauthorized
+              // default-posture retry auto-reverts — the milestone branch's
+              // proven revert, refund, and plan-cursor-restore mechanics are
+              // identical either way. The only difference is which decision
+              // authorized it, which the journal records by actionId below.
+              if (autoRevertTriggered) repairOriginRef.current = 'preauthorized';
               // ADR 0010 + assertions: in milestone-deferred mode a failed
               // expectation forces the existing OPAQUE checkpoint Undo path.
               // Revision arithmetic and a redo label are not content proof.
@@ -5092,7 +5200,9 @@ export function AgentRunWorkspace({
                 // Audit/account first. A later terminal decision or exact-plan
                 // refusal cannot make a system-proven revert disappear.
                 recordProvenRepairRevert({
-                  actionId: response.actionId,
+                  actionId: autoRevertTriggered
+                    ? AGENT_PREAUTHORIZED_REPAIR_REVERT_ACTION_ID
+                    : response.actionId,
                   ledger: repairLedger,
                   revisionAfter: revertedRevision,
                   revisionBefore: mutation.revisionAfter,
@@ -5334,6 +5444,12 @@ export function AgentRunWorkspace({
             // — it is a question, not a claim, and it refunds nothing.
             if (
               !deferredToMilestone &&
+              // ADR 0062: a preauthorized auto-revert that was attempted but
+              // could not be proven already fell through the widened branch
+              // above with its own terminal/stopped handling. It must never
+              // ALSO reach the ordinary offer — that would double-process one
+              // outcome as two distinct repair decisions.
+              !autoRevertTriggered &&
               outcomeEvaluation?.verdict === 'fail' &&
               repairTargetKey &&
               resultEligibilityRef.current
@@ -5344,6 +5460,9 @@ export function AgentRunWorkspace({
                   Object.freeze({
                     attemptsUsed: repairAttemptsUsed,
                     distanceBp: repairDistanceBp,
+                    previousDistanceBp:
+                      repairLedger?.previousDistanceBp(repairTargetKey) ??
+                      null,
                     shortfall: repairShortfall,
                     targetKey: repairTargetKey,
                     turn,
@@ -6019,6 +6138,31 @@ export function AgentRunWorkspace({
     [consented, currentPreviewSourceBinding, revokeSegmentPreviewConsent, visuals],
   );
   /**
+   * ADR 0062 (AX25 handoff H3) — the opt-in's two gate props, recomputed
+   * pre-approval from the pending proposal so a destructive or external
+   * command never sees the control even by mistake. `deferredToMilestone`
+   * here is a conservative read of the trust dial rather than the turn
+   * loop's fully composed value (ADR 0013 plan relief, ADR 0014 policy, and
+   * the proposal's own operation class all narrow it further inside the
+   * loop) — safe because it can only ever be too cautious: a checked box
+   * whose later, more precise evaluation turns out to be milestone-deferred
+   * still refuses to mint a grant (`proposalConsumesMutationV1` /
+   * `responseExpectation` gate the actual mint), and a consumed grant that
+   * somehow reached a milestone-deferred outcome would read
+   * `posture-mismatch` and fall through to the unaffected offer.
+   */
+  const preauthorizeRepairDeferredToMilestone =
+    trustDialModeRef.current === 'review-at-milestones';
+  const preauthorizeRepairRetryEligible = Boolean(
+    pendingProposalReview &&
+      proposalConsumesMutationV1(pendingProposalReview.proposal) &&
+      isAllowlistableOperationClassV1(
+        pendingProposalReview.proposal.kind === 'tool-call'
+          ? AGENT_STEP_TOOL_CLASS_V1[pendingProposalReview.proposal.tool]
+          : null,
+      ),
+  );
+  /**
    * ADR 0010 milestone gate: every deferred mutation still needs its exact
    * Keep/Undo review before this run can finish into a new one.
    */
@@ -6666,6 +6810,11 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority();
     setCheckpointStatus(CHECKPOINT_STATUS_COPY['repair-attempt-undone']);
     addTimeline('repair-attempt-reverted', 'ok', offer.turn);
+    // ADR 0062 (AX25 handoff H1): the operator's own click asked for this
+    // retry, exactly like a preauthorization grant asks for one in advance.
+    // Recording which one it was lets the auto-preview predicate answer
+    // honestly once it is wired to read this.
+    repairOriginRef.current = 'offer-accepted';
     setStage('paused');
   }, [
     addTimeline,
@@ -8197,6 +8346,7 @@ export function AgentRunWorkspace({
               libraryProjects={libraryProjects}
               localReviewReason={localReviewReason}
               mutations={mutations}
+              onPreauthorizeRepairChange={onPreauthorizeRepairChange}
               onRewind={executeRunRewind}
               onRollback={executeRunRollback}
               openAutomateProjectForMintedRecipe={
@@ -8205,6 +8355,13 @@ export function AgentRunWorkspace({
               openProcedureSetup={openProcedureSetup}
               pendingPlanSharePreviewsRef={pendingPlanSharePreviewsRef}
               planUnservedClausesRef={planUnservedClausesRef}
+              preauthorizeRepairChecked={preauthorizeRepairChecked}
+              preauthorizeRepairDeferredToMilestone={
+                preauthorizeRepairDeferredToMilestone
+              }
+              preauthorizeRepairRetryEligible={
+                preauthorizeRepairRetryEligible
+              }
               previewPendingProposal={previewPendingProposal}
               proposalOptionComparison={proposalOptionComparison}
               proposalOutcomeMemory={proposalOutcomeMemory}

@@ -433,6 +433,7 @@ export function AgentRunDecisionRegion({
           maxAttempts={MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET}
           onKeepReviewing={declineRepairOffer}
           onUndoAndRetry={acceptRepairOffer}
+          previousDistanceBp={repairOffer.previousDistanceBp}
           shortfall={repairOffer.shortfall}
         />
       ) : null}
