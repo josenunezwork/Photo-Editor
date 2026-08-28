@@ -532,7 +532,7 @@ describe('evaluateBundleBudget', () => {
     // land. Changing this literal must stay a deliberate edit with a
     // measurement behind it, which is the whole point of pinning it here —
     // and this test doing its job is how the IMP55 reprice got caught.
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1120 * KB);
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1122 * KB);
     // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
     // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
     // which is already-written unmounted code whose weight arrives with its

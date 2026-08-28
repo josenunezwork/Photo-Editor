@@ -183,7 +183,31 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // pointed at the specific module it needs, and `recipes.surfacePin.test.ts`
 // (831 kB of pinned schemas, capability tables, rendered markdown and exact
 // validation errors) went through the split byte-identical.
-export const BOOT_GZIP_BUDGET_BYTES = 522 * KB;
+// Repriced 522 -> 524 kB by the owner during the Agent-experience (AX) program,
+// against a measured 521.25 kB (0.75 kB headroom). Boot is the budget this file
+// defends hardest and the reasons above stand, so the argument is recorded in the
+// same measured form:
+//   * What forced it: `assets/toolRegistry-*.js` is BOTH a modulepreload and an
+//     install-precached chunk (verified in `dist/index.html` and
+//     `dist/precache-manifest.json`), so a byte added there is charged twice. AX28's
+//     demonstration compiler must mint its witness synchronously at command commit
+//     inside `editorStore.ts`, which lands in exactly that chunk. Its forecast band
+//     is +0.63 to +0.89 kB, so at the expected figure BOOT goes red at 522.14 while
+//     PRECACHE, with 1.65 kB free, would still have passed. The prior amendment
+//     called install-precache "the real and larger overrun"; that is true of
+//     magnitude and false of which fence breaks first.
+//   * AX15a (the standing project brief) is built, verified, and measured at
+//     +0.79 kB boot. It is held back deliberately, but a 0.75 kB fence cannot even
+//     hold the decision open.
+//   * What it costs a user: 2 kB gzip more before first paint, once, then cached.
+//     On a slow connection that is tens of milliseconds; it is not free and it is
+//     not a rounding error either.
+// Alternatives measured and rejected: cutting AX28 to ~3 mint sites (~0.45 kB) still
+// overran the old fence and drops supersession, which is the feature's load-bearing
+// piece -- paying a real capability cost to save bytes we can afford; and there is no
+// lazy boundary to hide the synchronous mint behind, which is what makes this a
+// budget decision rather than a chunking one.
+export const BOOT_GZIP_BUDGET_BYTES = 524 * KB;
 // Repriced again, 1118 -> 1120 kB, against a measured 1117.97 kB (0.03 kB headroom) partway
 // through the Agent-experience (AX) program. Nothing here is one lane's fault: AX13's shared
 // `icons` chunk growth (+0.09 kB, an unrelated new icon import), the ADR 0060 fourth authority
@@ -199,7 +223,12 @@ export const BOOT_GZIP_BUDGET_BYTES = 522 * KB;
 // force each remaining lane to prove a 0.00 kB precache delta — already tried for AX13 and AX17,
 // and it makes an ordinary icon import or a type-union literal an escalation-worthy event, which
 // is a worse trade than two kilobytes of one-time install cost across the whole program.
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1120 * KB;
+// Repriced 1120 -> 1122 kB in the same owner decision, against a measured 1118.35 kB.
+// The AX28 witness bytes land in the dual-membership `toolRegistry` chunk described
+// above, so they are charged here as well as to boot; raising boot alone would move
+// the red line here instead of removing it. This keeps the two fences moving together
+// for the one chunk that belongs to both.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1122 * KB;
 // The Agent-experience (AX) program repriced ON_DEMAND from 300 to 355 kB.
 // The measured argument, per the rule above:
 //
