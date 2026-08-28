@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -10,6 +13,7 @@ import { createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 
 import {
   GOAL_CAP_NOTICE_ID,
@@ -24,6 +28,12 @@ import {
 } from './GoalComposer';
 import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+
+const providerBoundary = vi.hoisted(() => ({ requestTurn: vi.fn() }));
+
+vi.mock('@/lib/automation/agent/agentProviderTurn', () => ({
+  runAgentProviderTurnV1: providerBoundary.requestTurn,
+}));
 
 afterEach(cleanup);
 
@@ -95,7 +105,7 @@ function Harness({
   // action, its drafting helpers below it. The two are asserted together here
   // because they share one draft handler.
   return (
-    <>
+    <CanvasActionsProvider>
       <GoalComposer
         canSubmit={canSubmit}
         continuationSeed={activeContinuationSeed}
@@ -116,7 +126,7 @@ function Harness({
         onChange={change}
         readOnly={readOnly}
       />
-    </>
+    </CanvasActionsProvider>
   );
 }
 
@@ -361,6 +371,72 @@ describe('Goal composer — preflight badge', () => {
     expect(screen.getByTestId('agent-run-goal-preflight').textContent).toBe('');
     await userEvent.type(goalInput(), '   ');
     expect(screen.getByTestId('agent-run-goal-preflight').textContent).toBe('');
+  });
+});
+
+describe('Goal composer — lazy on-device storyboard mount', () => {
+  beforeEach(() => providerBoundary.requestTurn.mockReset());
+
+  it('keeps the storyboard behind a dynamic-only production import', () => {
+    const source = readFileSync(
+      resolve(
+        process.cwd(),
+        'src/ui/automation/runWorkspace/GoalComposer.tsx',
+      ),
+      'utf8',
+    );
+
+    expect(source).toContain("import('./ghost/AgentGhostStoryboard')");
+    expect(source).not.toMatch(
+      /from ['"]\.\/ghost\/AgentGhostStoryboard['"]/u,
+    );
+  });
+
+  it('loads below a settled local-planner plan match without moving focus', async () => {
+    render(
+      <Harness
+        initialValue="Give this a warm vintage look."
+        runSource="local-planner"
+      />,
+    );
+    const input = goalInput();
+    input.focus();
+
+    expect(await screen.findByText('On-device preview')).toBeTruthy();
+    expect(document.activeElement).toBe(input);
+    expect(
+      screen.getByTestId('agent-ghost-storyboard').closest(
+        '[aria-live="polite"]',
+      ),
+    ).toBeNull();
+    expect(providerBoundary.requestTurn).not.toHaveBeenCalled();
+  });
+
+  it('does not load on the provider path for the same goal', async () => {
+    render(
+      <Harness
+        initialValue="Give this a warm vintage look."
+        runSource="gemini"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('agent-run-goal-preflight').textContent,
+      ).not.toBe(''),
+    );
+    expect(screen.queryByTestId('agent-ghost-storyboard')).toBeNull();
+  });
+
+  it('loads for the local planner negated-plan reason so its refusal can stay verbatim', async () => {
+    render(
+      <Harness
+        initialValue="Give this a warm vintage look, but not on the background."
+        runSource="local-planner"
+      />,
+    );
+
+    expect(await screen.findByText('On-device preview')).toBeTruthy();
   });
 });
 

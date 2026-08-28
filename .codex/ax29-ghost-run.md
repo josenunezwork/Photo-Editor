@@ -107,6 +107,11 @@ the five are entirely `gimpshop.manage_effect`.** The exception is `isolate-and-
 whose steps at `:475`, `:481`, `:492` are `gimpshop.manage_selection` and
 `gimpshop.manage_layer_mask`. That single recipe is the reason §3.4 exists.
 
+> **DEVIATION (implementation, 2026-08-28):** The live lexicon contains 15 single-intent rows,
+> not 14 (`agentLocalPlannerLexicon.ts:237-406`), plus the five composite recipes at `:441-583`.
+> AC-7 therefore measures all 20 shipped example goals. The implementation and report do not
+> preserve the stale fourteen-intent count as a quality claim.
+
 **Refusal behaviour.** `agentLocalPlannerRefusalCopy.ts` is **8 lines** and exports exactly one
 constant, `AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1` — the shared sentence for a
 negated-constraint goal, deliberately dependency-free "so the lightweight preflight surface [does not
@@ -222,6 +227,12 @@ preflight is advisory").
 **So the preflight already knows a composite matched. It just never says which steps.** That is the
 gap Half A fills, and it fills it at zero additional matching cost.
 
+> **DEVIATION (implementation, 2026-08-28):** The branch point is now `f89c6e5c`, and
+> `GoalComposer.tsx` is 1,102 lines rather than 713. Its settled-goal debounce moved to
+> `GoalComposer.tsx:409-421`, the preflight memo to `:423-427`, and the submit chord to
+> `:573-583`. The implementation mounts at those live seams; none of the old numeric positions is
+> used as an integration contract.
+
 ### 1F — How an approved plan mints its allowance (the channel the ghost must not bypass)
 
 The whole channel is in `AgentRunWorkspace.tsx`, and the ghost must route through it unchanged:
@@ -248,6 +259,12 @@ exists (`vite.config.ts:204-297`; the array opens at `:204`). AX3 §3.5 point 2 
 ceiling: **> 2 kB gzip on the Agent on-demand fence and you stop and escalate.** Because the ghost's
 modules live in `agent-learn-lazy/`, the number that matters for that ceiling is the *residual* left
 in `agent-lazy` — the dynamic-import call site and its small state — plus the whole-repo aggregate.
+
+> **DEVIATION (verification, 2026-08-28):** AC-11's 871-file / roughly 11,158-test baseline predates
+> this branch by several lanes. The binding orchestrator baseline at `f89c6e5c` is 941 files / 12,090
+> tests (12,089 passed, one skipped). Final `npx vitest run --no-file-parallelism` reports 945 files /
+> 12,119 tests (12,118 passed, one skipped), so the lane reports the live +4-file / +29-test delta
+> instead of comparing against the stale planning snapshot.
 
 ## 2. Authority
 
@@ -319,6 +336,22 @@ honest one-row storyboard beats one the run will not reproduce.
 store writes. The synthetic `runId` derives from the goal (stable slug + the goal's own digest
 prefix), so identical goals produce identical ghosts — that is what makes §7 M1 possible.
 
+> **DEVIATION (implementation, 2026-08-28):** The live composer has no `planModeArmed` input, while
+> the run still passes the operator's real checkbox at `AgentRunWorkspace.tsx:3917`. Passing
+> `planArmed: true` here would therefore show a two-row single-intent plan that the default unarmed
+> run does not offer. The ghost passes `false`: composite offers remain whole because ADR 0013's
+> amendment makes them un-gated, while a simple goal honestly storyboards only the ordinary first
+> proposal the unarmed run will reproduce.
+
+> **DEVIATION (implementation, 2026-08-28):** A turn-1 `plan-proposal` contains only the closed plan
+> descriptions (`agentLocalPlanner.ts:694-704`); the executable fixed `args` remain in the matched
+> recipe (`agentLocalPlannerLexicon.ts:443-583`). The staging pseudocode below therefore cannot map
+> the envelope's `steps` directly through `proposalPreviewableRequest`. Half A correlates the
+> parsed plan rows with the uniquely matched frozen recipe and emits separate, parser-validated
+> local staging proposals. The prepended read-only `inspect_image` row stays visible in the
+> storyboard but is not treated as a pixel-changing stage; otherwise every ADR 0027 plan would be
+> rejected before its first actual edit.
+
 ### 3.3 Half A's cancellation: a generation token, not an `AbortSignal`
 
 The only await is a digest; a
@@ -326,7 +359,24 @@ controller per keystroke is more machinery than the work. Increment a monotonic 
 settle, capture it, discard the resolved ghost if it moved. *Suggested* — deviate if an
 `AbortController` is cleaner, but never leave a stale storyboard under a newer goal (AC-3).
 
+> **DEVIATION (implementation, 2026-08-28):** Goal-only cancellation is insufficient after a
+> completed render: changing the open document could leave the old document's thumbnail visible
+> under the same goal. The panel now subscribes to the live document and replans on a stable
+> object-publication generation plus document id and revision, while deliberately freezing that
+> witness during its own disposable isolation (`AgentGhostStoryboard.tsx:86-97,224-245`). The
+> regression cases cover a new id, a same-id/same-revision replacement object, and opening a
+> document from the empty state (`AgentGhostStoryboard.test.tsx:328-414`).
+
 ### 3.4 Half B — `agentGhostStage.ts` (the expensive half)
+
+> **DEVIATION (implementation, 2026-08-28):** The real canvas gateway republishes its proxy
+> identity when derived tab/render state changes (`useAgentCanvasGateway.ts:91-108`). The first
+> browser run proved that a controller memoized directly on that identity is cancelled during its
+> own disposable document branch, and that focusing the button before React clears `disabled` is
+> ineffective. The panel now keeps one controller over a live actions ref and retries focus until
+> the restored button is both non-inert and focusable (`AgentGhostStoryboard.tsx:85-102,209-215`).
+> The browser test is the regression proof: it exercises the republishing gateway, sees the
+> isolation guard open and clear, renders the image, and requires focus to return to the trigger.
 
 `stageAgentGhostPlanV1(runtime, steps, options): Promise<AgentGhostStageOutcomeV1>`.
 
@@ -379,6 +429,15 @@ branch unwind and must still prove restoration before resolving — the coordina
 posture (`proposalPreviewCoordinator.ts:1005-1010`: "the live branch still restores before its (now
 `cancelled`) outcome resolves"). **Never** resolve `cancelled` before the restoration proof.
 
+> **DEVIATION (implementation, 2026-08-28):** `executeProposalOnBranch` remains private at
+> `proposalPreviewCoordinator.ts:680-700`, and exporting it would require an out-of-scope edit.
+> Importing `proposalPreviewableRequest` or coordinator values from a `src/lib` ghost module would
+> also reverse AGENTS.md's UI-neutral automation dependency. The stage module therefore calls the
+> same three checked executors directly; its UI adapter injects the existing
+> `proposalPreviewableRequest` mapper and the coordinator's three capture bounds. This preserves
+> the closed-family and byte-limit sources without a `lib -> ui/app` dependency or a coordinator
+> edit.
+
 ### 3.5 Approval routes through the existing channel, and the thumbnail rides a digest
 
 The ghost does **not** pre-approve, does not mint a plan state, and does not seed an allowance. The
@@ -389,12 +448,29 @@ storyboard panel offers exactly three things, and the third is copy, not a contr
 - **Ghost preview** — Half B, local, uncommitted.
 - One sentence explaining that approving happens on the plan card, not here.
 
+> **DEVIATION (implementation, 2026-08-28):** `GoalComposer.onSubmit` is the workspace's current
+> primary pipeline action, not a direct-run command (`GoalComposer.tsx:88-98`). For a fresh goal,
+> `AgentRunIntakeRegion.tsx:269-294` routes it through **Prepare Exact Preview** before any run may
+> start. Labelling that callback “Start this run” would overstate its authority. The storyboard
+> calls the same unchanged callback with the truthful label “Continue with Exact Preview”; the
+> workspace remains the sole owner of every later review, consent, and start transition.
+
 The thumbnail is carried forward by **identity, never by trust**: the ghost stores its
 `actionDigest` (from the same `fingerprintAgentResponseCorrelationV2` the run will compute,
 `agentLocalPlanner.ts:363-367`) beside the bytes in a module-scoped handoff. A later consumer may
 display it **only** when the live run's turn-1 plan-proposal digest is byte-equal. **This lane does
 not build that consumer** — it lives in the workspace, which this lane may not touch (§5). AX29 ships
 the handoff export and its test; wiring is a follow-up the report must name.
+
+> **DEVIATION (implementation, 2026-08-28):** `actionDigest` is only a fingerprint of the plan
+> proposal (`agentRunProtocol.ts:1087-1118`); it does not bind the goal, document, generation,
+> concrete staging arguments, or planner version. Digest-only reuse would therefore allow an
+> unrelated but structurally identical plan to inherit stale pixels. The handoff uses a compound
+> identity (`actionDigest`, `goalDigest`, `documentId`, `revision`, `generation`, `plannerVersion`,
+> and the digest of parser-validated staged acts). M1 consequently proves that a time-varying run
+> id breaks deep determinism while the proposal-only `actionDigest` correctly remains stable; the
+> spec's requested unequal-`actionDigest` assertion cannot be true without changing the accepted
+> correlation protocol outside this lane.
 
 ### 3.6 Where the bytes live
 
@@ -404,6 +480,36 @@ reaches the panel with `await import()` — **never** a static import, or the ch
 thing that would notice. The import fires on the first settled goal whose preflight reason is
 `local-planner-plan-match` or `local-planner-match` (`agentGoalPreflight.ts:98-99`) — i.e. the
 composer already knows, for free, whether the ghost has anything to say.
+
+> **DEVIATION (implementation, 2026-08-28):** The two suggested preflight reasons omit the
+> authoritative refusal required by AC-9: a negated fixed plan reports
+> `local-planner-negated-plan`, and mixed/ambiguous local goals have other local-planner reasons.
+> The dynamic import therefore also admits the exact
+> `local-planner-negated-plan` reason, alongside the two suggested match reasons, so
+> `planLocalTurn` can render its own refusal verbatim. Other local-planner reasons, provider goals,
+> and blank goals do not request the ghost chunk.
+
+> **DEVIATION (implementation, 2026-08-28):** `MANUAL_CHUNK_SOURCE_PINS` is explicitly a registry
+> of production sources (`vite.config.ts:204-213`), and its dead-pin gate rejects files absent from
+> the production Rollup graph. The spec's "six new source files" wording cannot include the three
+> Vitest files. Only the three new production modules receive exact `agent-learn` rows, ordered
+> before the existing generic `runWorkspace/` pin; tests remain test-runner inputs, not bundle
+> roots.
+
+> **DEVIATION (implementation, 2026-08-28):** The spec assumes the lazy segment resolves. A rejected
+> Vite request otherwise produced no panel, no explanation, and an unhandled promise rejection.
+> The mount now catches the request and renders a quiet status until a different settled goal
+> retries it (`GoalComposer.tsx:450-472,751-764`); the browser test aborts the module request and
+> proves the fallback, preserved goal focus, and absence of a page error
+> (`ghost-agent-run.browser.spec.ts:238-262`).
+
+> **DEVIATION (implementation, 2026-08-28):** M9 falsified the claim that the shared bundle gate
+> enforces this exact dynamic-only edge. A value-used static import emitted Rollup's
+> `Circular chunk: agent-learn -> agent-run -> agent-learn` warning, but the bundle audit stayed
+> green and retained a non-empty `agent-learn-lazy` root. The in-scope source test at
+> `GoalComposer.test.tsx:380-393` now fails on that mutation and passes only for the dynamic import.
+> The final report keeps the named bundle-mutation proof gap explicit rather than treating the
+> supplementary source lock as evidence that the shared shape gate went red.
 
 ### 3.7 Value honesty — how the UI frames a weak planner
 
@@ -464,6 +570,11 @@ The e2e filename is chosen so the existing config needs no edit: `playwright.age
 matches `/(?:agent-run|…)\.browser\.spec\.ts/` **unanchored**, so `ghost-agent-run.browser.spec.ts`
 is picked up. Verify that before writing the file; if it is wrong, report it rather than editing the
 config (it is shared).
+
+> **DEVIATION (implementation, 2026-08-28):** This user-visible lane requires an Unreleased
+> changelog entry under the repository policy, but `CHANGELOG.md` is absent from this lane's
+> exhaustive ownership list above. The lane therefore makes no out-of-scope changelog edit; the
+> integration owner must add that entry before release.
 
 ## 5. Out of scope — with reasons
 
@@ -536,6 +647,15 @@ config (it is shared).
     `Give this a warm vintage look.`, observe the storyboard appear without the field losing focus,
     press Ghost preview, and confirm: the isolation notice appears and clears, the thumbnail renders,
     the document revision is unchanged, and the undo stack is unchanged.
+
+> **DEVIATION (verification, 2026-08-28):** AC-11's full Agent Run browser gate is not green at the
+> branch point: the 390×720 first-screen case at `agent-run.browser.spec.ts:1146-1219` expects the
+> primary action to fit at scroll offset zero, but receives `false`. Final AX29 runs report 90/91
+> passing with that one failure, and an isolated `f89c6e5c` worktree reproduces the identical
+> assertion before AX29 exists. The test's blank Gemini goal mounts no ghost UI, and making this lane
+> dormant does not repair the baseline. Fixing the existing layout or assertion requires an edit to
+> the explicitly out-of-scope `agent-run.browser.spec.ts` or its owning workspace/layout files, so
+> this lane leaves the failure attributed and does not weaken the gate.
 
 ## 7. Verification — the mutation script
 

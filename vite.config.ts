@@ -296,6 +296,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   { chunk: 'pixel-provenance', match: 'exact', path: 'src/lib/pixelProvenance.ts' },
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/PixelProvenanceInspector.tsx' },
+  // AX29: GoalComposer reaches this provider-free planning and reversible
+  // preview surface only through its settled-goal dynamic import. Exact pins
+  // must precede the generic runWorkspace prefix below.
+  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostPlan.ts' },
+  { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostStage.ts' },
+  { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/runWorkspace/ghost/AgentGhostStoryboard.tsx' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/Agent' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/runWorkspace/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
