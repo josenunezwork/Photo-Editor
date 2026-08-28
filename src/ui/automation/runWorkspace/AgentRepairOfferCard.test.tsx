@@ -149,4 +149,85 @@ describe('AgentRepairOfferCard', () => {
       expect(button.className).toContain('min-h-11');
     }
   });
+
+  // AX25 — the retry outlook block. The corrective does not exist at offer
+  // time (the next provider turn authors it), so the block phrases only the
+  // trend, the direction each missed metric will be pushed, and the
+  // convergence stop-rule; it never predicts a value.
+  it('renders a distance figure only when the aggregate is a number, never a fabricated 0', () => {
+    renderCard({ distanceBp: 500, shortfall: [] });
+    expect(
+      screen.getByTestId('agent-run-repair-outlook-distance').textContent,
+    ).toBe('Measured 500 bp outside the expected band overall.');
+    cleanup();
+    renderCard({ distanceBp: null, shortfall: [] });
+    expect(screen.queryByText(/bp/)).toBeNull();
+    expect(
+      screen.queryByTestId('agent-run-repair-outlook-distance'),
+    ).toBeNull();
+  });
+
+  it('says there is no earlier measurement when no previous distance was supplied', () => {
+    // `previousDistanceBp` arrives only once the workspace threads it; until
+    // then (and on a genuine first attempt) the null must read as absence.
+    renderCard({ distanceBp: 500 });
+    expect(
+      screen.getByText(
+        'There is no earlier measurement to compare this attempt against.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('names the trend against the previous attempt when both distances are measured', () => {
+    renderCard({ distanceBp: 150, previousDistanceBp: 400 });
+    expect(
+      screen.getByText(
+        'This attempt measured closer to its target than the one before it.',
+      ),
+    ).toBeTruthy();
+    cleanup();
+    renderCard({ distanceBp: 400, previousDistanceBp: 400 });
+    expect(
+      screen.getByText(
+        'This attempt measured no closer to its target than the one before it.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('renders one sign-correct instruction line per shortfall entry', () => {
+    // The undershoot (shortfallBp: 150) must raise; the overshoot
+    // (shortfallBp: -500) must lower. Both wrong-sign renders must fail.
+    renderCard({ shortfall: [OVERSHOOT, UNDERSHOOT] });
+    const outlook = screen.getByTestId('agent-run-repair-outlook');
+    expect(outlook.textContent).toContain(
+      'the planner will be asked to lower median brightness.',
+    );
+    expect(outlook.textContent).toContain(
+      'the planner will be asked to raise non-transparent area.',
+    );
+  });
+
+  it('states the convergence stop-rule so "will this loop forever?" is answered', () => {
+    renderCard();
+    expect(
+      screen.getByText(
+        /If the next attempt does not get closer, the run stops rather than trying again\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('keeps the two decision buttons as the last two focusable elements', () => {
+    // The outlook block may make the destructive click easier to recognize,
+    // never easier to reach: it adds no focusable control, and DOM order
+    // keeps Undo & Try Again then Keep Reviewing at the tail.
+    renderCard({ distanceBp: 500, previousDistanceBp: 400 });
+    const card = screen.getByTestId('agent-run-repair-offer');
+    const focusables = [
+      ...card.querySelectorAll('button, summary, a[href], input, select'),
+    ];
+    expect(focusables.slice(-2).map((el) => el.textContent)).toEqual([
+      'Undo & Try Again',
+      'Keep Reviewing',
+    ]);
+  });
 });

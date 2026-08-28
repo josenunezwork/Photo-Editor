@@ -8,6 +8,7 @@ import {
   type AgentAcceptedMutationLedgerV1,
 } from '@/lib/automation/agent/agentRunProcedureRecorder';
 import {
+  AgentRepairPreauthorizationOptIn,
   ProposalConfidenceChip,
   RunRefineCard,
 } from './AgentRunDecisionPresentation';
@@ -170,5 +171,88 @@ describe('RunRefineCard seed emission', () => {
     expect(
       screen.getByTestId('agent-run-refine').textContent,
     ).toContain('review a new exact preview and consent again');
+  });
+});
+
+describe('AgentRepairPreauthorizationOptIn', () => {
+  const OFFERABLE = {
+    checked: false,
+    deferredToMilestone: false,
+    expectationPresent: true,
+    retryEligible: true,
+  } as const;
+
+  it('renders nothing when no consumer is wired', () => {
+    // The workspace lane supplies `onPreauthorizeRepairChange`; until then
+    // the control ships dark rather than emitting into nothing.
+    render(<AgentRepairPreauthorizationOptIn {...OFFERABLE} />);
+    expect(
+      screen.queryByTestId('agent-run-repair-preauthorization'),
+    ).toBeNull();
+  });
+
+  it('renders nothing when the offerable predicate refuses', () => {
+    // One render per refused conjunct, through the shared predicate — the
+    // component must call `agentPreauthorizedRepairOfferableV1`, not
+    // duplicate it. No displayed prediction → no checkbox (ADR 0062's
+    // grant-time condition); a non-retry-eligible (destructive/external)
+    // step never sees the control; the milestone posture needs no grant.
+    for (const overrides of [
+      { expectationPresent: false },
+      { retryEligible: false },
+      { deferredToMilestone: true },
+    ] as const) {
+      const { unmount } = render(
+        <AgentRepairPreauthorizationOptIn
+          {...OFFERABLE}
+          {...overrides}
+          onPreauthorizeRepairChange={() => undefined}
+        />,
+      );
+      expect(
+        screen.queryByTestId('agent-run-repair-preauthorization'),
+      ).toBeNull();
+      unmount();
+    }
+  });
+
+  it('renders an unticked opt-in whose copy promises review and no standing permission', () => {
+    render(
+      <AgentRepairPreauthorizationOptIn
+        {...OFFERABLE}
+        onPreauthorizeRepairChange={() => undefined}
+      />,
+    );
+    const control = screen.getByTestId('agent-run-repair-preauthorization');
+    const checkbox = control.querySelector('input[type="checkbox"]');
+    expect(checkbox).toBeTruthy();
+    expect((checkbox as HTMLInputElement).checked).toBe(false);
+    // The three binding copy clauses: conditional on the DISPLAYED
+    // prediction, the retry still reviewed, never standing.
+    expect(control.textContent).toContain('misses the prediction above');
+    expect(control.textContent).toContain(
+      'still comes back to you for review',
+    );
+    expect(control.textContent).toContain(
+      'Applies to this one proposal only and never carries over',
+    );
+    expect(control.textContent).toContain('Optional and off by default');
+  });
+
+  it('routes the checkbox change to the consumer without resolving anything', () => {
+    const onPreauthorizeRepairChange = vi.fn<(checked: boolean) => void>();
+    render(
+      <AgentRepairPreauthorizationOptIn
+        {...OFFERABLE}
+        onPreauthorizeRepairChange={onPreauthorizeRepairChange}
+      />,
+    );
+    expect(onPreauthorizeRepairChange).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen
+        .getByTestId('agent-run-repair-preauthorization')
+        .querySelector('input[type="checkbox"]')!,
+    );
+    expect(onPreauthorizeRepairChange).toHaveBeenCalledExactlyOnceWith(true);
   });
 });

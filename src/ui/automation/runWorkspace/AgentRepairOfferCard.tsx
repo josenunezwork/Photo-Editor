@@ -5,6 +5,23 @@ import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
 } from '../agentProposalHumanization';
+import { repairOutlookV1, type RepairTrendV1 } from './repairOutlook';
+
+/**
+ * AX25 — closed trend copy for the retry outlook. Two nulls render as
+ * absence, never as zero: a null previous distance is "no earlier attempt",
+ * a null distance is "unmeasurable", and neither may masquerade as a
+ * measured 0 bp.
+ */
+const REPAIR_TREND_COPY: Readonly<Record<RepairTrendV1, string>> = {
+  'first-attempt':
+    'There is no earlier measurement to compare this attempt against.',
+  closer: 'This attempt measured closer to its target than the one before it.',
+  'no-closer':
+    'This attempt measured no closer to its target than the one before it.',
+  unmeasured:
+    'The distance between this attempt and its target could not be measured.',
+};
 
 /**
  * The default-posture (Review Every Change) half of ADR 0026.
@@ -41,17 +58,30 @@ import {
  */
 export function AgentRepairOfferCard({
   attemptsUsed,
+  distanceBp = null,
   maxAttempts,
   onKeepReviewing,
   onUndoAndRetry,
+  previousDistanceBp = null,
   shortfall,
 }: {
   readonly attemptsUsed: number;
+  /** AX25: aggregate miss for this attempt; null renders no figure at all. */
+  readonly distanceBp?: number | null;
   readonly maxAttempts: number;
   readonly onKeepReviewing: () => void;
   readonly onUndoAndRetry: () => void;
+  /** AX25: the prior attempt's distance; null means no earlier attempt. */
+  readonly previousDistanceBp?: number | null;
   readonly shortfall: readonly AgentRepairFailureContextEntryV1[];
 }) {
+  const outlook = repairOutlookV1({
+    attemptsUsed,
+    maxAttempts,
+    distanceBp,
+    previousDistanceBp,
+    shortfall,
+  });
   return (
     <section
       aria-labelledby="agent-run-repair-offer-title"
@@ -134,6 +164,45 @@ export function AgentRepairOfferCard({
           </details>
         </>
       ) : null}
+      {/* AX25 — the retry outlook: trend, remaining room, the direction the
+          next turn will be asked to move each missed metric, and the
+          convergence stop-rule the loop already enforces. Presentation only:
+          the corrective value does not exist yet at offer time (the next
+          provider turn authors it), so no number is predicted here, and the
+          block sits above the buttons without touching their DOM or focus
+          order — easier to recognize, never easier to reach. */}
+      <div
+        className="mt-2 rounded border border-border bg-panel-raised px-2 py-2"
+        data-testid="agent-run-repair-outlook"
+      >
+        <p className="text-[11px] leading-4 text-secondary">
+          {REPAIR_TREND_COPY[outlook.trend]}
+        </p>
+        {typeof outlook.distanceBp === 'number' ? (
+          <p
+            className="numeric mt-1 text-[11px] leading-4 text-muted"
+            data-testid="agent-run-repair-outlook-distance"
+          >
+            Measured {outlook.distanceBp} bp outside the expected band overall.
+          </p>
+        ) : null}
+        {outlook.corrections.map((correction) => (
+          <p
+            className="mt-1 text-[11px] leading-4 text-secondary"
+            key={correction.metric}
+          >
+            If you undo, the planner will be asked to{' '}
+            <span className="font-medium text-primary">
+              {correction.direction}
+            </span>{' '}
+            {humanizeAgentOutcomeMetric(correction.metric)}.
+          </p>
+        ))}
+        <p className="mt-1 text-[11px] leading-4 text-muted">
+          If the next attempt does not get closer, the run stops rather than
+          trying again.
+        </p>
+      </div>
       <div className="mt-3 grid gap-2">
         <button
           className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"

@@ -33,6 +33,7 @@ import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import {
   AgentPlanningExampleOptIn,
+  AgentRepairPreauthorizationOptIn,
   LocalRegionReviewCaptureControls,
   LocalRegionReviewIntroduction,
   ProposalConfidenceChip,
@@ -103,6 +104,12 @@ export interface AgentRunDecisionRegionProps {
   readonly libraryProjects: LibraryProject[];
   readonly localReviewReason: string | null;
   readonly mutations: number;
+  /**
+   * AX25 / ADR 0062 — the pre-authorization seam, all four optional so the
+   * workspace compiles unchanged until its lane wires them. Absent handler →
+   * the opt-in renders nothing; the two gate props default fail-closed.
+   */
+  readonly onPreauthorizeRepairChange?: (checked: boolean) => void;
   readonly onRewind: (
     plan: AvailableRunRollbackPlan,
     targetCheckpointIndex: number,
@@ -118,6 +125,9 @@ export interface AgentRunDecisionRegionProps {
   readonly planUnservedClausesRef: MutableRefObject<
     readonly { text: string; reason: string }[] | null
   >;
+  readonly preauthorizeRepairChecked?: boolean;
+  readonly preauthorizeRepairDeferredToMilestone?: boolean;
+  readonly preauthorizeRepairRetryEligible?: boolean;
   readonly previewPendingProposal: () => Promise<void>;
   readonly proposalOptionComparison: ProposalOptionComparison | null;
   readonly proposalOutcomeMemory: ProposalOutcomeMemoryPresentationV1 | null;
@@ -182,12 +192,16 @@ export function AgentRunDecisionRegion({
   libraryProjects,
   localReviewReason,
   mutations,
+  onPreauthorizeRepairChange,
   onRewind,
   onRollback,
   openAutomateProjectForMintedRecipe,
   openProcedureSetup,
   pendingPlanSharePreviewsRef,
   planUnservedClausesRef,
+  preauthorizeRepairChecked,
+  preauthorizeRepairDeferredToMilestone,
+  preauthorizeRepairRetryEligible,
   previewPendingProposal,
   proposalOptionComparison,
   proposalOutcomeMemory,
@@ -280,9 +294,22 @@ export function AgentRunDecisionRegion({
           ) : null}
           <ProposalOutcomeMemoryNote presentation={proposalOutcomeMemory} />
           {pendingProposalReview.expectation ? (
-            <ProposalExpectationNotice
-              expectation={pendingProposalReview.expectation}
-            />
+            <>
+              <ProposalExpectationNotice
+                expectation={pendingProposalReview.expectation}
+              />
+              {/* AX25 / ADR 0062 — the pre-authorization opt-in sits right
+                  beside the displayed prediction it is conditioned on. It
+                  renders nothing until the workspace lane wires
+                  `onPreauthorizeRepairChange` and the two gate props. */}
+              <AgentRepairPreauthorizationOptIn
+                checked={preauthorizeRepairChecked ?? false}
+                deferredToMilestone={preauthorizeRepairDeferredToMilestone ?? true}
+                expectationPresent={true}
+                onPreauthorizeRepairChange={onPreauthorizeRepairChange}
+                retryEligible={preauthorizeRepairRetryEligible ?? false}
+              />
+            </>
           ) : null}
           {proposalOptionComparison ? (
             <AgentRunDeferredSurface>
@@ -402,6 +429,7 @@ export function AgentRunDecisionRegion({
       {repairOffer && !controllerRef.current ? (
         <AgentRepairOfferCard
           attemptsUsed={repairOffer.attemptsUsed}
+          distanceBp={repairOffer.distanceBp}
           maxAttempts={MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET}
           onKeepReviewing={declineRepairOffer}
           onUndoAndRetry={acceptRepairOffer}
