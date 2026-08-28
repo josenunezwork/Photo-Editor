@@ -380,6 +380,25 @@ first committed scoreboard row for the deterministic local planner.**
   even when another witness is missing), else `unverifiable` if any is `predicate-unverifiable` /
   `evidence-missing`, else `pass`. `not-run` is reserved for tasks that never executed
   (`benchmarkScoreboard.ts:125` requires `observedMutations === 0`) — none, under this harness.
+> **DEVIATION (implementation, 2026-08-27): committing `scoreboard.v1.json` reddens a pin
+> outside §4.** `benchmarkScoreboard.test.ts:148-150` pins the documentation directory to exactly
+> `['README.md', 'schema.md']` — a file this spec's §4 does not own and its §1A did not cite. The
+> same test's very next loop (`:153-158`) parses every `.json` file in that directory through the
+> fail-closed scoreboard parser, a branch that was dead under the two-file pin and was plainly
+> written for the row's arrival. Resolution: extended the exact-set pin to
+> `['README.md', 'schema.md', 'scoreboard.v1.json']` with a dated comment. The pin remains exact
+> and fail-closed (any further file still reddens it), and the previously dead JSON-validation
+> branch is now live, independently parsing the committed artifact. No assertion was deleted or
+> loosened; flagged for the orchestrator's audit as an out-of-§4 edit of one expected-value line.
+
+> **DEVIATION (implementation, 2026-08-27): the §3.3 harness extraction was declined, as the spec
+> itself pre-authorises.** `benchmarkTaskBinding.test.ts`'s shared helper `executePlannerCall`
+> carries an in-harness `expect(code).toBe('committed')` (`:265`); extracting it into a non-test
+> `benchmarkTaskExecution.ts` could not leave that assertion behaviourally identical (a production
+> module cannot import vitest's `expect`). Per §3.3's own rule and Risk 5, the harness is
+> duplicated into `benchmarkBaselineRow.test.ts` (~200 lines) and `benchmarkTaskExecution.ts` is
+> not created. `benchmarkTaskBinding.test.ts` is untouched.
+
 - New test `benchmarkBaselineRow.test.ts` executes the 28 tasks and asserts
   `canonicalAgentTaskSuccessScoreboardV1(board)` is **byte-identical** to the committed
   `docs/benchmarks/agent-task-success/scoreboard.v1.json`, read with `readFileSync` — never

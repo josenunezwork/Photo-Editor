@@ -145,9 +145,12 @@ describe('agent task-success scoreboard', () => {
     }))).toBeNull();
   });
 
-  it('keeps the Stage A documentation set exact and the claims byte-identical', async () => {
+  it('keeps the committed documentation set exact and the claims byte-identical', async () => {
     const files = (await readdir(DOCS_DIRECTORY)).sort();
-    expect(files).toEqual(['README.md', 'schema.md']);
+    // AX30: the deterministic lexicon baseline row joined the Stage A pair.
+    // Still an exact pin — a new file here must be added deliberately — and
+    // the JSON loop below now actually parses the committed scoreboard.
+    expect(files).toEqual(['README.md', 'schema.md', 'scoreboard.v1.json']);
     const readme = await readFile(resolve(DOCS_DIRECTORY, 'README.md'), 'utf8');
     for (const claim of AGENT_TASK_SUCCESS_CLAIMS_BLOCK_V1) expect(readme).toContain(claim);
     for (const file of files.filter((name) => name.endsWith('.json'))) {

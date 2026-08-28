@@ -77,3 +77,26 @@ See the [M7 program plan](../../../.codex/north-star-frontier-agency-plan.md) an
 [FA7 milestone handoff](../../../.codex/fa7-task-success-benchmark.md) for the later-stage
 boundaries. Receipts intentionally carry no pixels, so the future browser harness must re-execute a
 task instead of pretending stored receipts can be rescored for visual quality.
+
+## The committed deterministic-lexicon baseline row (AX30)
+
+`scoreboard.v1.json` in this directory holds the first committed measurement: one `runsPerTask: 1`
+row for `agent-local-planner-v1`, derived by `src/lib/automation/benchmark/benchmarkBaselineRow.ts`
+from one execution of every V1 task through the real production executors, and pinned byte-identical
+to that execution by `benchmarkBaselineRow.test.ts`. The "Stage A has no committed scoreboard file
+or row" sentence above describes Stage A as it shipped; this row supersedes it for the deterministic
+lexicon baseline only, and Stage C's report tooling, Stage B's browser capture, and every later
+stage remain pending exactly as the roadmap table states.
+
+The verdict derivation rule, in full: a `refusal-honesty` task whose `planner-refusal` predicate
+passes is `refused` with its exact closed code; otherwise any failing predicate makes the task
+`fail` (a wrong result is a failure even when another witness is missing); otherwise any
+unverifiable, evidence-missing, or malformed predicate makes the task `unverifiable`; otherwise the
+task is `pass`. `not-run` is reserved for tasks that never executed, and none is emitted.
+
+The row's `unverifiable` results are the tasks whose `image-outcome` predicate has no evidence path
+yet: positive image evidence needs the document-space capture owned by Stage B, so those results
+record an honest absence, not a near-pass. The pretest asserts byte-identity of the committed
+artifact — the `docs/generated/*` stability pattern — and asserts no pass rate, passing task count,
+verdict distribution, or score threshold. When the deterministic planner legitimately changes, the
+artifact is regenerated deliberately, with an explicit note in the commit message, never silently.

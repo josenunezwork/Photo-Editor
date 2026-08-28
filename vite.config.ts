@@ -308,6 +308,14 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `assets/` chunk. AX3 could not write this pin itself: the budget gate
   // fails a dead pin, and these files did not exist until this lane.
   { chunk: 'agent-brief', match: 'prefix', path: 'src/lib/automation/agent/agentBrief' },
+  // AX30: the edit-critic module binds to the `agent-learn` root AX3 reserved,
+  // ahead of its badge wiring. The module ships unmounted today, so this pin is
+  // inert until a first import — at which point it routes the critic to the
+  // learning family instead of letting the importer's chunk (or, worse, a
+  // precached chunk under green byte gates — the measured M8 failure mode)
+  // absorb it silently. AX3 could not write this pin: the budget gate fails a
+  // dead pin, and this file did not exist until this lane.
+  { chunk: 'agent-learn', match: 'prefix', path: 'src/lib/automation/agent/agentEditCritic' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/keymap.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
@@ -480,6 +488,14 @@ export default defineConfig(({ command }) => {
           // gesture; the reserved `agent-brief` root (chunk-policy.ts) keeps
           // them out of install precache and charged to the Agent fence.
           if (manualChunkForPinnedSource(id) === 'agent-brief') return 'agent-brief';
+          // Agent Experience AX30. The edit critic is explicit first-use work
+          // reached only from the Agent Run review surface once its badge
+          // wiring lands; the reserved `agent-learn` root (chunk-policy.ts)
+          // keeps it out of install precache and charged to the Agent fence.
+          // Inert while the module ships unmounted — and measured to matter:
+          // without it, a static boot-graph import of the critic passed every
+          // byte gate green while reaching install precache.
+          if (manualChunkForPinnedSource(id) === 'agent-learn') return 'agent-learn';
           // `src/lib/export/pdfProduction.ts` deliberately stays OUT of that
           // list: `pdf.ts` imports it statically, so naming it here would make
           // the ordinary PDF export path reach into a boot-forbidden on-demand
