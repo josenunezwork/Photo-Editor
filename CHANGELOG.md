@@ -227,6 +227,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - **Keyless Agent Run canary** — the deterministic local planner now supports Plan Mode and has a credential-free canary covering its closed plan, observation, proposal, review, and completed-terminal path. It proves local harness wiring only, not provider availability, image quality, cost, or deployment.
 - **Bounded Agent Run core photo effects** — Agent Run can now propose Color Balance, Hue-Saturation, and Levels through fixed registry-derived vectors and maps; procedural seeds and variable-length Curves remain local-only.
+- **Agent Run review at phone widths** — the milestone review's Keep Edit / Undo Edit pair, its before/after image pairs, and the conversation milestone pair now stack whenever the Agent Run panel itself is narrower than 480px instead of forcing a cramped two-up (previously they rendered ~154px-wide consent buttons even in the 380px desktop column), the wipe divider's 44px handle is no longer half-clipped when parked at either edge of the comparison, and both collapsed **Measurement details** disclosures are now full-height touch targets. Decisions still require a press on a labelled button — no swipe or gesture ever keeps, undoes, or approves anything.
 
 ### Added
 

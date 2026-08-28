@@ -584,3 +584,74 @@ exact `PLAN.md` paragraph to apply, in the `## Agent-experience AX33 — <title>
 
 Do not claim any suite is green that you did not run, and do not claim the surface "works on mobile"
 — claim exactly what §7's non-claims allow.
+
+## Implementation deviations (2026-08-27)
+
+> **DEVIATION (implementation, 2026-08-27): the §1B/§3.2 anchors moved under AX11's batch bar.**
+> The three viewport grids and roots are at `DeferredMilestoneReview.tsx:276` (image fallback),
+> `:313` (the Keep Edit / Undo Edit consent pair) and root `:137-140` — not `:79`/`:116`/`:42`.
+> `AgentConversationThread.tsx:66`/`:75` matched. All three converted as specced; the guard's
+> `it.each` has four entries plus per-file `cq-inline`-root and `cq-grid-pair`-count pins.
+
+> **DEVIATION (implementation, 2026-08-27): `AgentRunWorkspace.regions.test.ts` no longer exists.**
+> AX2 split membership into per-region `runWorkspace/<Region>.membership.test.ts` suites over the
+> shared scanner `src/test/agentRunRegionMembership.ts`, and since IMP61D that scanner walks every
+> **non-test `.ts` AND `.tsx`** under `runWorkspace/` (spec §1G said `.tsx`-only, so "a `.ts` file"
+> is no longer what keeps the guard outside the universe — being a **`.test.ts`** file is). AC-5's
+> second check ran `AgentRunDecisionRegion.membership.test.ts` instead: green.
+
+> **DEVIATION (implementation, 2026-08-27): §3.5 clause 2's exact strings died with AX11.**
+> `onClick={() => onKeep(card)}` no longer exists — presses route through `singleKeep`/`singleUndo`
+> (which also cancel an in-flight batch undo), and `onUndo(` legitimately fires outside any JSX
+> handler in the batch-undo effect (`DeferredMilestoneReview.tsx:87-107`). Built instead, strictly
+> stronger: `touchConsentInvariant.test.ts` asserts the ONLY JSX event-handler attribute in
+> `DeferredMilestoneReview.tsx` is `onClick=` (a per-file allowed-vocabulary assertion covers all
+> six surfaces), plus the four press bindings `singleKeep(card)`/`singleUndo(card)`/
+> `keepAllPassed`/`confirmBatchUndo`.
+
+> **DEVIATION (implementation, 2026-08-27): the §2.4 written-position anchor moved.** The "deleting
+> a human decision point is new agent authority that needs its own ADR" comment sits at
+> `AgentRunWorkspace.tsx:5186` (was `:5135-5144`).
+
+> **DEVIATION (implementation, 2026-08-27): §3.7 step 4's `boundingBox().width` cannot see
+> clipping.** `getBoundingClientRect` (which `boundingBox()` wraps) ignores ancestor `overflow`,
+> so the spec's own assertion would have passed with the handle half-buried and M2 would have been
+> an equivalent mutant. The e2e spec measures a **clip-aware visible box** (the handle's rect
+> intersected with every `overflow != visible` ancestor rect) and asserts ≥43.5px at 0% and 100%.
+> M2 was re-run against this measurement and goes red ("visible handle width at 0% is 23.0px" —
+> the 1px stage border accounts for the delta from the paper-predicted 22), so §1E.1's clipping
+> hypothesis is confirmed as a measurement, not a paper argument.
+
+> **DEVIATION (implementation, 2026-08-27): §3.7 step 2 measures label wrappers for check
+> controls.** A raw `input[type=checkbox]` box is ~16px by design; the shipped convention the
+> audit cites (§5 `:666-668`) is that the `min-h-11` `<label>` wrapper is the target. The sweep
+> measures `closest('label')` for checkbox/radio inputs and the control itself otherwise.
+
+> **DEVIATION (implementation, 2026-08-27): §1A's "nothing opens Agent Run below 720px" is
+> stale.** `agent-run.browser.spec.ts` now drives eight 390px-viewport passes (`:1149`, `:1440`,
+> `:1535`, `:2322`, `:5251`, `:5760`, `:5855`, `:6239` at HEAD `777a2d84`) — the narrow-viewport
+> canary the round brief names. Still true at spec time: none used touch emulation, none went
+> below 390, and none reached the milestone triage list; `touch-agent-run.browser.spec.ts` is the
+> first to do all three.
+
+> **DEVIATION (implementation, 2026-08-27): §3.3 built with one edit to the shared stage helper.**
+> `overlayStage` (onion-skin + heatmap) kept its markup but no longer binds `stageRef`; wipe
+> renders its own two-layer wrapper (unclipped outer wrapper carrying `stageRef` and the sibling
+> 44px handle; inner `overflow-hidden` stage keeping the rasters in the rounded frame). The
+> `:180-181` direct-child comment was rewritten, not deleted; no `left` clamp; `wipeFromClientX`
+> unchanged (the wrapper has zero padding/border, same width as the stage).
+
+> **DEVIATION (implementation, 2026-08-27): §3.5's guard gained a fourth describe.** The two
+> "Measurement details" disclosures render only in repair/fail states the touch spec does not
+> drive (M5 would have been un-reddable in e2e, exactly as §7 anticipated), so
+> `touchConsentInvariant.test.ts` also pins both summaries' `min-h-11 content-center` class
+> strings at source level. AC-4 is therefore proven by grep AND a fail-closed unit pin.
+
+> **DEVIATION (implementation, 2026-08-27): §3.6.2 declined, with the measurement.** The
+> coarse-pointer `gap-3` variant was built once on a throwaway diff, measured, and reverted
+> byte-identically (sha256 `5f85f79b…377c` before and after). Measured with the probe: boot
+> 521.14 → 521.12, agent-lazy 291.04 → 291.06 — the new ~70-raw-byte CSS media rule is **inside
+> the ±0.02–0.03 kB gzip content-hash noise floor**, so its true boot cost cannot be distinguished
+> from zero by this gate, but it is structurally a new boot-charged CSS rule against 0.86 kB of
+> boot headroom, bought for 4px of spacing between controls the sweep already measures at ≥44px.
+> Declined per the round forecast; the sweep's measured minimum stands in the lane report.

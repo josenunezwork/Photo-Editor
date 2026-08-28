@@ -38,6 +38,16 @@ const DIFF_VIEWER = withoutComments(readFileSync(join(HERE, 'AgentDiffViewer.tsx
 const CONTACT_SHEET = withoutComments(
   readFileSync(join(HERE, 'AgentCandidateContactSheet.tsx'), 'utf8'),
 );
+// AX33: the two decision-bearing surfaces whose evidence pairs and Keep/Undo
+// consent pair used the banned viewport idiom until 2026-08-27. Both render
+// inside the same 380–640px column (or the ~323px sheet at a 375px viewport),
+// so the defect class in the header applied to them verbatim.
+const DEFERRED_REVIEW = withoutComments(
+  readFileSync(join(HERE, 'runWorkspace/DeferredMilestoneReview.tsx'), 'utf8'),
+);
+const CONVERSATION_THREAD = withoutComments(
+  readFileSync(join(HERE, 'AgentConversationThread.tsx'), 'utf8'),
+);
 
 /** The `grid-template-columns` value a class receives at one container width. */
 function containerRule(className: string, minWidthPx: number): string {
@@ -91,6 +101,8 @@ describe('the fixed components stay container-driven', () => {
   it.each([
     ['AgentDiffViewer.tsx', DIFF_VIEWER],
     ['AgentCandidateContactSheet.tsx', CONTACT_SHEET],
+    ['runWorkspace/DeferredMilestoneReview.tsx', DEFERRED_REVIEW],
+    ['AgentConversationThread.tsx', CONVERSATION_THREAD],
   ])('%s never reintroduces a viewport-breakpoint column grid', (_name, source) => {
     expect(source).not.toMatch(/(?:sm|md|lg|xl|2xl):grid-cols/);
   });
@@ -104,5 +116,19 @@ describe('the fixed components stay container-driven', () => {
     expect(CONTACT_SHEET.match(/className="cq-inline /g)).toHaveLength(2);
     expect(CONTACT_SHEET.match(/cq-grid-thumbs/g)).toHaveLength(1);
     expect(CONTACT_SHEET.match(/cq-grid-options/g)).toHaveLength(1);
+  });
+
+  it('DeferredMilestoneReview marks its root cq-inline and both pairs cq-grid-pair', () => {
+    // One container (the section root), two pair grids: the image fallback
+    // two-up and the Keep Edit / Undo Edit consent pair. Without `cq-inline`
+    // on the root the @container rule silently never matches and both grids
+    // stay single-column at every width.
+    expect(DEFERRED_REVIEW).toMatch(/className="cq-inline [^"]*"/);
+    expect(DEFERRED_REVIEW.match(/cq-grid-pair/g)).toHaveLength(2);
+  });
+
+  it('AgentConversationThread marks its root cq-inline and its milestone pair cq-grid-pair', () => {
+    expect(CONVERSATION_THREAD).toMatch(/className="cq-inline [^"]*"/);
+    expect(CONVERSATION_THREAD.match(/cq-grid-pair/g)).toHaveLength(1);
   });
 });

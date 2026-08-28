@@ -153,7 +153,7 @@ export function RevertedAttemptShortfall({
         ))}
       </ul>
       <details className="mt-1 rounded border border-border bg-panel px-2 py-1">
-        <summary className="focus-ring cursor-pointer text-[10px] leading-4 text-secondary">
+        <summary className="focus-ring min-h-11 cursor-pointer content-center text-[10px] leading-4 text-secondary">
           Measurement details
         </summary>
         <ul

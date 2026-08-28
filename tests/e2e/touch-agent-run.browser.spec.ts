@@ -1,0 +1,596 @@
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+
+import {
+  AGENT_RUN_DEFAULT_BUDGET_V1,
+  fingerprintAgentProposalV1,
+  parseAgentProposalV1,
+} from '../../src/lib/automation/agent/agentRunProtocol';
+import { fingerprintAgentResponseCorrelationV2 } from '../../src/lib/automation/provider/agentCompanion';
+import {
+  assertNoViewportOverflow,
+  collectBrowserErrors,
+  openFreshEditor,
+  openLayeredSample,
+} from './helpers';
+
+/**
+ * AX33 — the first touch-emulating proof of the Agent Run REVIEW surfaces.
+ *
+ * Everything below runs at 375x812 CSS px with `hasTouch`/`isMobile`, copying
+ * the one shipped precedent (`projects-responsive.home-library.spec.ts`) so
+ * the coarse-pointer media state is active in the browser rather than only
+ * inferred from class names. The file name deliberately ends in
+ * `agent-run.browser.spec.ts` so `playwright.agent.config.ts`'s unanchored
+ * `testMatch` collects it without a config edit (the `mcp-inbox.` precedent).
+ *
+ * What this file does NOT claim: emulated touch is not a phone (no real
+ * digitizer, no software keyboard, no iOS Safari), and the target sweep
+ * measures only the states this spec drives.
+ */
+
+const STATUS_PATH = '/__gimpshop/local-ai/agent/status';
+const PLANNING_STATUS_PATH = '/__gimpshop/local-ai/status';
+const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
+
+/** Deterministic pass: any observed non-null value lies inside [0, 10000]. */
+const EXPECTATION_ALWAYS_PASS = JSON.stringify({
+  version: 'agent-outcome-expectation-v1',
+  scope: 'whole-image',
+  assertions: [
+    { metric: 'luminance-p50', comparator: 'within', rangeBp: [0, 10_000] },
+  ],
+});
+
+const AGENT_CONSENT = `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to ${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()} turns and ${AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations.toString()} edits. Review is required after every edit.`;
+const AGENT_EDIT_ACKNOWLEDGEMENT =
+  'I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.';
+
+interface AgentRequest {
+  readonly observation: { readonly observationDigest: string };
+  readonly runId: string;
+  readonly turn: number;
+}
+
+const companionProposalActionIdByPage = new WeakMap<Page, string>();
+
+/**
+ * Local copy of the scripted companion installer. The canonical helper is a
+ * non-exported function inside `agent-run.browser.spec.ts`, which this lane
+ * does not own; this copy keeps only what the touch proof needs (narration
+ * envelope support for the passing expectation; no select_rect branch).
+ */
+async function installReadyCompanion(
+  page: Page,
+  proposalForTurn: (turn: number) => Record<string, unknown>,
+): Promise<() => number> {
+  let turnRequests = 0;
+  await page.route('**' + STATUS_PATH, async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        model: 'gemini-3.6-flash',
+        profile: 'agentic-reasoning-v1',
+        ready: true,
+      }),
+      status: 200,
+    });
+  });
+  await page.route('**' + PLANNING_STATUS_PATH, async (route) => {
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        model: 'gemini-3.6-flash',
+        planningProfiles: ['fast', 'reasoning'],
+        provider: 'Gemini',
+        ready: true,
+        regionSuggestionsReady: true,
+      }),
+      status: 200,
+    });
+  });
+  await page.route('**' + TURN_PATH, async (route: Route) => {
+    turnRequests += 1;
+    const request = route.request().postDataJSON() as AgentRequest;
+    const fixtureResponse = proposalForTurn(request.turn);
+    const {
+      expectation: fixtureExpectation,
+      intent: fixtureIntent,
+      ...proposal
+    } = fixtureResponse as Record<string, unknown> & {
+      expectation?: unknown;
+      intent?: unknown;
+    };
+    const narration =
+      typeof fixtureIntent === 'string' ||
+      typeof fixtureExpectation === 'string'
+        ? {
+            expectation:
+              typeof fixtureExpectation === 'string'
+                ? fixtureExpectation
+                : null,
+            intent: typeof fixtureIntent === 'string' ? fixtureIntent : null,
+          }
+        : null;
+    const parsedProposal = parseAgentProposalV1(proposal);
+    if (!parsedProposal)
+      throw new Error('Touch Agent Run fixture returned an invalid proposal.');
+    const { actionDigest } = narration
+      ? await fingerprintAgentResponseCorrelationV2(
+          parsedProposal,
+          undefined,
+          narration,
+        )
+      : await fingerprintAgentProposalV1(parsedProposal);
+    const actionId = 'touch-action-' + request.turn.toString();
+    companionProposalActionIdByPage.set(page, actionId);
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        proposal: {
+          actionDigest,
+          actionId,
+          basedOnObservationDigest: request.observation.observationDigest,
+          model: 'gemini-3.6-flash',
+          profile: 'agentic-reasoning-v1',
+          proposal: parsedProposal,
+          runId: request.runId,
+          turn: request.turn,
+          version: 'agent-run-v1',
+          ...(narration && narration.intent !== null
+            ? { intent: narration.intent }
+            : {}),
+          ...(narration && narration.expectation !== null
+            ? { expectation: narration.expectation }
+            : {}),
+        },
+      }),
+      status: 200,
+    });
+  });
+  return () => turnRequests;
+}
+
+async function openAgentRunOnLayeredSample(page: Page): Promise<Locator> {
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.evaluate(async () => {
+    const editor = await import('/src/state/editorStore.ts');
+    editor.useEditorStore.getState().setExperienceMode('pro');
+  });
+  const restore = page.getByRole('dialog', { name: 'Restore previous tabs?' });
+  if (await restore.isVisible())
+    await restore.getByRole('button', { name: 'Discard' }).click();
+  await page
+    .getByRole('button', { exact: true, name: 'Open Agent Run' })
+    .click();
+  const workspace = page.getByRole('region', {
+    exact: true,
+    name: 'Interactive Agent Run',
+  });
+  await expect(workspace).toHaveCount(1);
+  await expect(workspace).toBeVisible();
+  return workspace;
+}
+
+async function activeAgentLayerHandle(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const graphModule = await import(
+      '/src/lib/automation/agent/agentDocumentGraph.ts'
+    );
+    const editor = await import('/src/state/editorStore.ts');
+    const document = editor.useEditorStore.getState().document;
+    if (!document) throw new Error('Agent Run document unavailable.');
+    const graph = await graphModule.buildAgentDocumentGraphV1(document);
+    if (!graph?.activeHandle)
+      throw new Error('Active Agent layer handle unavailable.');
+    return graph.activeHandle;
+  });
+}
+
+function primaryAgentAction(workspace: Locator): Locator {
+  return workspace.locator('[data-agent-run-primary-action]');
+}
+
+async function acknowledgeInitialAgentEdit(workspace: Locator): Promise<void> {
+  const acknowledgement = workspace.getByRole('checkbox', {
+    name: AGENT_EDIT_ACKNOWLEDGEMENT,
+  });
+  if (await acknowledgement.isVisible()) await acknowledgement.check();
+}
+
+/**
+ * A REAL single-finger touch drag through CDP's input domain, in CSS pixels.
+ * The a11y playbook's rule is that a synthetic no-op distinguishes nothing:
+ * `Input.dispatchTouchEvent` goes through Chromium's real input pipeline
+ * (touch → pointer events, capture, scroll gestures), so a card that does not
+ * resolve under THIS drag was genuinely not resolvable by it — and the same
+ * helper is shown capable of driving the wipe divider, so the negative result
+ * is not a dead input path.
+ */
+async function touchDrag(
+  page: Page,
+  from: { readonly x: number; readonly y: number },
+  to: { readonly x: number; readonly y: number },
+): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const steps = 12;
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ id: 1, x: from.x, y: from.y }],
+    });
+    for (let index = 1; index <= steps; index += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          {
+            id: 1,
+            x: from.x + ((to.x - from.x) * index) / steps,
+            y: from.y + ((to.y - from.y) * index) / steps,
+          },
+        ],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+/**
+ * The element's VISIBLE box: its client rect intersected with every ancestor
+ * that clips (`overflow` other than visible). `boundingBox()` alone cannot
+ * prove the un-clipping fix — `getBoundingClientRect` ignores ancestor
+ * overflow, so a handle half-buried under `overflow-hidden` still reports its
+ * full 44px. This measurement goes red when the clipping returns.
+ */
+async function visibleBox(
+  locator: Locator,
+): Promise<{ width: number; height: number }> {
+  return locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    let left = rect.left;
+    let right = rect.right;
+    let top = rect.top;
+    let bottom = rect.bottom;
+    let ancestor = element.parentElement;
+    while (ancestor) {
+      const style = getComputedStyle(ancestor);
+      const box = ancestor.getBoundingClientRect();
+      if (style.overflowX !== 'visible') {
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (style.overflowY !== 'visible') {
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+      ancestor = ancestor.parentElement;
+    }
+    return {
+      height: Math.max(0, bottom - top),
+      width: Math.max(0, right - left),
+    };
+  });
+}
+
+interface MeasuredTarget {
+  readonly height: number;
+  readonly name: string;
+  readonly width: number;
+}
+
+/**
+ * Measure every enabled interactive control currently rendered inside the
+ * open Agent Run sheet. Checkbox and radio inputs measure their wrapping
+ * `<label>` where one exists — the codebase's shipped convention (audit §5:
+ * label wrappers exist precisely so the input's own box is never the target).
+ */
+async function sweepSheetTargets(page: Page): Promise<MeasuredTarget[]> {
+  return page.evaluate(() => {
+    const sheet = document.querySelector('[data-agent-workspace-sheet="open"]');
+    if (!sheet) throw new Error('The Agent Run sheet is not open.');
+    const measured: { height: number; name: string; width: number }[] = [];
+    const controls = sheet.querySelectorAll<HTMLElement>(
+      'button, summary, [role="slider"], input, select, textarea',
+    );
+    for (const control of controls) {
+      if (
+        (control instanceof HTMLButtonElement ||
+          control instanceof HTMLInputElement ||
+          control instanceof HTMLSelectElement ||
+          control instanceof HTMLTextAreaElement) &&
+        control.disabled
+      )
+        continue;
+      const target =
+        control instanceof HTMLInputElement &&
+        (control.type === 'checkbox' || control.type === 'radio')
+          ? (control.closest('label') ?? control)
+          : control;
+      const rect = target.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = getComputedStyle(target);
+      if (style.visibility === 'hidden' || style.display === 'none') continue;
+      measured.push({
+        height: rect.height,
+        name: (
+          control.getAttribute('aria-label') ??
+          control.textContent ??
+          control.tagName
+        )
+          .trim()
+          .replace(/\s+/gu, ' ')
+          .slice(0, 60),
+        width: rect.width,
+      });
+    }
+    return measured;
+  });
+}
+
+/** Consent-bearing accessible names that must hold the 44px house floor. */
+const CONSENT_TARGET_PATTERN =
+  /^(Keep Edit|Undo Edit|Approve|Keep Result|Undo|Revert|Stop|Decline|Keep All Passed|Undo the Newest|Confirm: Undo|Review & Continue)/u;
+
+function recordSweep(
+  label: string,
+  targets: readonly MeasuredTarget[],
+): { smallestAny: number; smallestConsent: number | null } {
+  expect(targets.length, `${label}: the sweep saw at least one control`).toBeGreaterThan(0);
+  let smallestAny = Infinity;
+  let smallestConsent: number | null = null;
+  for (const target of targets) {
+    const smallestAxis = Math.min(target.width, target.height);
+    smallestAny = Math.min(smallestAny, smallestAxis);
+    expect(
+      smallestAxis,
+      `${label}: "${target.name}" measures ${target.width.toFixed(1)}x${target.height.toFixed(1)} — under the 24px SC 2.5.8 floor`,
+    ).toBeGreaterThanOrEqual(23.5);
+    if (CONSENT_TARGET_PATTERN.test(target.name)) {
+      smallestConsent =
+        smallestConsent === null
+          ? smallestAxis
+          : Math.min(smallestConsent, smallestAxis);
+      expect(
+        smallestAxis,
+        `${label}: consent control "${target.name}" measures ${target.width.toFixed(1)}x${target.height.toFixed(1)} — under the 44px house floor`,
+      ).toBeGreaterThanOrEqual(43.5);
+    }
+  }
+  console.log(
+    `[ax33 sweep] ${label}: ${targets.length.toString()} controls; smallest any-axis ${smallestAny.toFixed(1)}px; smallest consent ${smallestConsent === null ? 'n/a' : smallestConsent.toFixed(1) + 'px'}`,
+  );
+  return { smallestAny, smallestConsent };
+}
+
+test.use({
+  hasTouch: true,
+  isMobile: true,
+  viewport: { height: 812, width: 375 },
+});
+
+test('triages a milestone review at 375px with real touch input and no gesture consent', async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = '';
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: { layer: targetHandle, opacityBps: 4200 },
+        kind: 'tool-call',
+        tool: 'gimpshop.set_layer_properties',
+      };
+    }
+    if (turn === 2) {
+      return {
+        args: { layer: targetHandle, visible: false },
+        expectation: EXPECTATION_ALWAYS_PASS,
+        intent: 'Hide the layer to compare the result.',
+        kind: 'tool-call',
+        tool: 'gimpshop.set_layer_properties',
+      };
+    }
+    return { kind: 'finish', outcomeCode: 'completed' };
+  });
+
+  const workspace = await openAgentRunOnLayeredSample(page);
+  targetHandle = await activeAgentLayerHandle(page);
+
+  // --- §3.7 step 1: containment. The workspace below 900px is a real modal
+  // sheet whose width is min(520, 100vw - --toolbar-w) = 323px at 375.
+  const sheet = page.locator('[data-agent-workspace-sheet="open"]');
+  await expect(sheet).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Agent Run' })).toHaveAttribute(
+    'aria-modal',
+    'true',
+  );
+  await assertNoViewportOverflow(page);
+  const sheetBox = await sheet.boundingBox();
+  expect(sheetBox).not.toBeNull();
+  expect(Math.abs((sheetBox?.width ?? 0) - 323)).toBeLessThanOrEqual(1);
+
+  // Drive turn 1 to its proposal review.
+  await workspace
+    .getByRole('textbox', { name: 'Agent Run goal' })
+    .fill('Set the active layer opacity to 42%, then hide the active layer.');
+  await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
+  await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  const conversation = workspace.getByRole('region', {
+    exact: true,
+    name: 'Agent Run Conversation',
+  });
+  const approve = conversation.getByRole('button', { name: 'Approve' });
+  await expect(approve).toBeVisible();
+  const proposalSweep = recordSweep(
+    'proposal review',
+    await sweepSheetTargets(page),
+  );
+  expect(proposalSweep.smallestConsent).not.toBeNull();
+
+  // --- §3.7 step 6 (first half): a TAP approves — the labelled press works
+  // under real touch. `page.tap` refuses without hasTouch.
+  const actionId = await approve.getAttribute('data-agent-proposal-action-id');
+  expect(actionId).toBe(companionProposalActionIdByPage.get(page));
+  await approve.tap();
+  await expect(
+    conversation.locator(`button[data-agent-proposal-action-id="${actionId}"]`),
+  ).toHaveCount(0);
+
+  // Turn 1 committed and paused for its exact result review.
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  expect(requestCount()).toBe(1);
+  recordSweep('result review', await sweepSheetTargets(page));
+
+  // ADR 0010 grant + Review At Milestones, exactly as the desktop proof does.
+  await workspace
+    .getByTestId('agent-run-settings')
+    .locator(':scope > summary')
+    .click();
+  await workspace
+    .getByRole('button', { name: 'Allow Layer Properties until milestone review' })
+    .click();
+  await workspace
+    .getByRole('button', { name: 'Confirm allow Layer Properties' })
+    .click();
+  const milestoneRadio = workspace.getByRole('radio', {
+    name: /Review At Milestones/u,
+  });
+  await expect(milestoneRadio).toBeEnabled();
+  await milestoneRadio.check();
+  await expect(milestoneRadio).toBeChecked();
+
+  // Fresh reviewed segment; the allowlisted turn-2 edit then defers its exact
+  // review to the milestone (its expectation deterministically passes).
+  await workspace
+    .getByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview/u })
+    .click();
+  await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await workspace.getByRole('button', { name: 'Review & Continue' }).click();
+
+  const milestone = page.getByRole('region', { name: 'Milestone review' });
+  await expect(
+    milestone.getByRole('heading', { name: 'Milestone Review — Deferred Edits' }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(milestone.getByRole('button', { name: 'Keep Edit' })).toBeVisible();
+  await expect(milestone.getByRole('button', { name: 'Undo Edit' })).toBeVisible();
+  await expect(
+    milestone.getByTestId('agent-run-milestone-keep-all'),
+  ).toHaveText('Keep All Passed (1)');
+  await assertNoViewportOverflow(page);
+
+  // --- §3.7 step 2 at the triage stage.
+  recordSweep('milestone triage', await sweepSheetTargets(page));
+
+  // --- §3.7 step 3: at 375px the deferred card's evidence defaults to
+  // Side-by-side and the container query stacks it — the full-width
+  // Before-above-After pair IS the simplified mobile diff.
+  const modeGroup = milestone.getByRole('group', { name: 'Comparison mode' });
+  await expect(
+    modeGroup.getByRole('button', { name: 'Side-by-side' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  const beforeFrame = milestone.getByRole('img', { name: 'Before local edit' });
+  const afterFrame = milestone.getByRole('img', { name: 'After local edit' });
+  await beforeFrame.scrollIntoViewIfNeeded();
+  const beforeBox = await beforeFrame.boundingBox();
+  const afterBox = await afterFrame.boundingBox();
+  expect(beforeBox).not.toBeNull();
+  expect(afterBox).not.toBeNull();
+  expect((beforeBox?.y ?? 0) + (beforeBox?.height ?? 0)).toBeLessThanOrEqual(
+    (afterBox?.y ?? 0) + 1,
+  );
+
+  // --- §3.7 step 4: the wipe handle keeps its full box at both extremes.
+  await modeGroup.getByRole('button', { name: 'Wipe' }).tap();
+  const divider = milestone.getByRole('slider', {
+    name: 'Wipe divider position',
+  });
+  await divider.scrollIntoViewIfNeeded();
+  await divider.focus();
+  await divider.press('Home');
+  await expect(divider).toHaveAttribute('aria-valuenow', '0');
+  const atStart = await visibleBox(divider);
+  expect(
+    atStart.width,
+    `visible handle width at 0% is ${atStart.width.toFixed(1)}px`,
+  ).toBeGreaterThanOrEqual(43.5);
+  await divider.press('End');
+  await expect(divider).toHaveAttribute('aria-valuenow', '100');
+  const atEnd = await visibleBox(divider);
+  expect(
+    atEnd.width,
+    `visible handle width at 100% is ${atEnd.width.toFixed(1)}px`,
+  ).toBeGreaterThanOrEqual(43.5);
+  console.log(
+    `[ax33 wipe] visible handle width 0%: ${atStart.width.toFixed(1)}px; 100%: ${atEnd.width.toFixed(1)}px`,
+  );
+
+  // A real touch drag on the handle drives the divider.
+  await divider.press('Home');
+  await expect(divider).toHaveAttribute('aria-valuenow', '0');
+  const handleBox = await divider.boundingBox();
+  expect(handleBox).not.toBeNull();
+  if (!handleBox) throw new Error('Wipe handle has no layout box.');
+  const handleCenter = {
+    x: handleBox.x + handleBox.width / 2,
+    y: handleBox.y + handleBox.height / 2,
+  };
+  await touchDrag(page, handleCenter, {
+    x: handleCenter.x + 120,
+    y: handleCenter.y,
+  });
+  const draggedTo = Number(await divider.getAttribute('aria-valuenow'));
+  expect(draggedTo).toBeGreaterThan(0);
+  console.log(`[ax33 wipe] touch drag moved the divider to ${draggedTo.toString()}%`);
+
+  // --- §3.7 step 5: the swipe invariant, live. A horizontal then a vertical
+  // real-touch drag across the card BODY (its title line, not the handle)
+  // resolves nothing: the card count is unchanged, the same card's Undo Edit
+  // is still present, and no page error fired. M3's mutation proves this
+  // drag is capable of resolving the card when a touch handler exists.
+  const cardTitle = milestone.getByText(/^Turn 2 ·/u);
+  await cardTitle.scrollIntoViewIfNeeded();
+  const titleBox = await cardTitle.boundingBox();
+  expect(titleBox).not.toBeNull();
+  if (!titleBox) throw new Error('Deferred card title has no layout box.');
+  const titleCenter = {
+    x: titleBox.x + titleBox.width / 2,
+    y: titleBox.y + titleBox.height / 2,
+  };
+  await touchDrag(page, titleCenter, {
+    x: titleCenter.x + 140,
+    y: titleCenter.y,
+  });
+  await touchDrag(page, titleCenter, {
+    x: titleCenter.x,
+    y: Math.max(80, titleCenter.y - 120),
+  });
+  // `ol > li` counts the deferred CARDS; a bare listitem role would also
+  // match the diff viewer's parameter-delta chips.
+  await expect(milestone.locator('ol > li')).toHaveCount(1);
+  await expect(milestone.getByRole('button', { name: 'Undo Edit' })).toHaveCount(1);
+  await expect(milestone.getByTestId('agent-run-milestone-block-reason')).toHaveText(
+    'The next run is waiting on this decision.',
+  );
+  browserErrors.assertClean();
+
+  // --- §3.7 step 6: a TAP keeps — the deliberate labelled press, and only
+  // it, resolves the card.
+  const keepEdit = milestone.getByRole('button', { name: 'Keep Edit' });
+  await keepEdit.scrollIntoViewIfNeeded();
+  await keepEdit.tap();
+  await expect(
+    page.getByRole('heading', { name: 'Milestone Review — Deferred Edits' }),
+  ).toHaveCount(0);
+  browserErrors.assertClean();
+});

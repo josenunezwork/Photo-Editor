@@ -136,7 +136,7 @@ export function DeferredMilestoneReview({
   return (
     <section
       aria-label="Milestone review"
-      className="mt-3 rounded border border-accent bg-panel p-4"
+      className="cq-inline mt-3 rounded border border-accent bg-panel p-4"
     >
       <h3 className="text-[13px] font-medium text-primary">
         Milestone Review — Deferred Edits
@@ -273,7 +273,7 @@ export function DeferredMilestoneReview({
                 />
               </div>
             ) : (
-              <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2">
+              <div className="cq-grid-pair mt-3 grid min-w-0 gap-2">
                 {card.beforeDataUrl ? (
                   <img
                     alt="Before local edit"
@@ -310,7 +310,17 @@ export function DeferredMilestoneReview({
                 Undo is the recommended answer for this card.
               </p>
             ) : null}
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {/*
+             * AX33: container-driven, not viewport-driven. `sm:` is a 640px
+             * VIEWPORT query and this section lives in the 380–640px Agent
+             * Run column (or the 323px sheet at 375), where it is always
+             * true beside the canvas — so the Keep/Undo consent pair was
+             * rendering as a fixed two-up at ~154px per button. `.cq-grid-pair`
+             * (src/index.css) goes two-up only when THIS section is ≥480px
+             * wide; `cq-inline` on the root above is what makes the query
+             * resolve. Pinned by containerQueryLayout.test.ts.
+             */}
+            <div className="cq-grid-pair mt-3 grid gap-2">
               <button
                 className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
                 onClick={() => singleKeep(card)}

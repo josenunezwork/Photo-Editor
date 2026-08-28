@@ -177,12 +177,14 @@ export function AgentDiffViewer({
     setWipePercent(clampPercent(next));
   };
 
-  // The wipe divider is keyed off `stageRef`, and the drag maths reads the
-  // stage's own rect — so the handle must stay a direct child of this element.
+  // Shared by onion-skin and heatmap, which have no drag handle. Wipe renders
+  // its own two-layer wrapper below instead: the drag maths reads `stageRef`,
+  // which wipe binds to an unclipped outer wrapper so the 44px slider handle
+  // survives at 0%/100% (inside this `overflow-hidden` stage, half the handle
+  // was clipped away at the extremes — under WCAG 2.2 SC 2.5.8's 24px floor).
   const overlayStage = (children: ReactNode) => (
     <div
       className={`relative mt-3 w-full overflow-hidden ${STAGE_FRAME}`}
-      ref={stageRef}
       style={{ aspectRatio }}
     >
       {children}
@@ -267,8 +269,24 @@ export function AgentDiffViewer({
 
       {activeMode === 'wipe' ? (
         <>
-          {overlayStage(
-            <>
+          {/*
+            AX33 two-layer wipe stage. The drag maths (`wipeFromClientX`) reads
+            THIS wrapper's rect, so it must stay exactly as wide as the clipped
+            image stage inside it: full width, zero padding, zero border — any
+            `p-*` or `border` here silently offsets every drag with no unit
+            failure. The rasters keep `overflow-hidden` (their own inner stage,
+            below) so they stay inside the rounded frame, while the 44px slider
+            handle is that stage's SIBLING: as a child of the overflow-hidden
+            stage it was clipped to 22px at 0%/100% — exactly where a person
+            parks the divider to see one frame whole, and under WCAG 2.2
+            SC 2.5.8's 24x24 minimum. Do NOT clamp `left` instead: that would
+            detach the handle from the clipPath edge it rides.
+          */}
+          <div className="relative mt-3 w-full" ref={stageRef}>
+            <div
+              className={`relative w-full overflow-hidden ${STAGE_FRAME}`}
+              style={{ aspectRatio }}
+            >
               <img
                 alt={AGENT_DIFF_BEFORE_ALT}
                 className="absolute inset-0 h-full w-full object-contain"
@@ -280,36 +298,36 @@ export function AgentDiffViewer({
                 src={afterDataUrl}
                 style={{ clipPath: `inset(0 0 0 ${wipePercent}%)` }}
               />
-              <div
-                aria-label="Wipe divider position"
-                aria-orientation="vertical"
-                aria-valuemax={100}
-                aria-valuemin={0}
-                aria-valuenow={wipePercent}
-                aria-valuetext={`${wipePercent}% before, ${100 - wipePercent}% after`}
-                className="focus-ring absolute inset-y-0 flex w-11 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center"
-                onKeyDown={onDividerKeyDown}
-                onLostPointerCapture={endDividerDrag}
-                onPointerCancel={endDividerDrag}
-                onPointerDown={onDividerPointerDown}
-                onPointerMove={onDividerPointerMove}
-                onPointerUp={endDividerDrag}
-                role="slider"
-                style={{ left: `${wipePercent}%` }}
-                tabIndex={0}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-full w-0.5 bg-accent shadow-sm shadow-black/20"
-                />
-                {/* Grab affordance: the 2 px line alone reads as decoration. */}
-                <span
-                  aria-hidden="true"
-                  className="absolute left-1/2 h-6 w-3 -translate-x-1/2 rounded border border-strong bg-panel-raised shadow-sm shadow-black/30"
-                />
-              </div>
-            </>,
-          )}
+            </div>
+            <div
+              aria-label="Wipe divider position"
+              aria-orientation="vertical"
+              aria-valuemax={100}
+              aria-valuemin={0}
+              aria-valuenow={wipePercent}
+              aria-valuetext={`${wipePercent}% before, ${100 - wipePercent}% after`}
+              className="focus-ring absolute inset-y-0 flex w-11 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center"
+              onKeyDown={onDividerKeyDown}
+              onLostPointerCapture={endDividerDrag}
+              onPointerCancel={endDividerDrag}
+              onPointerDown={onDividerPointerDown}
+              onPointerMove={onDividerPointerMove}
+              onPointerUp={endDividerDrag}
+              role="slider"
+              style={{ left: `${wipePercent}%` }}
+              tabIndex={0}
+            >
+              <span
+                aria-hidden="true"
+                className="h-full w-0.5 bg-accent shadow-sm shadow-black/20"
+              />
+              {/* Grab affordance: the 2 px line alone reads as decoration. */}
+              <span
+                aria-hidden="true"
+                className="absolute left-1/2 h-6 w-3 -translate-x-1/2 rounded border border-strong bg-panel-raised shadow-sm shadow-black/30"
+              />
+            </div>
+          </div>
           <p className={STAGE_NOTE}>
             Drag the divider or use arrow keys (2% steps, Shift for 10%). Left of the divider is before; right is after.
           </p>
