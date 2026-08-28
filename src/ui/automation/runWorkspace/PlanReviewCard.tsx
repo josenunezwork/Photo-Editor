@@ -4,7 +4,9 @@ import { ListChecks } from 'lucide-react';
 
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 import type { AgentRunPlanViewV1 } from '@/lib/automation/agent/agentRunPlan';
+import { agentPlanEditSummaryV1, type AgentPlanEditV1 } from '@/lib/automation/agent/agentPlanEdit';
 import { humanizeAgentOutcomeMetric } from '../agentProposalHumanization';
+import { PlanStepBoard } from './PlanStepBoard';
 
 function predictionClause(
   prediction: AgentRunPlanViewV1['steps'][number]['predictions'][number],
@@ -38,18 +40,31 @@ function predictionClause(
  * surface. Nothing here animates or auto-advances.
  */
 export function PlanReviewCard({
+  edit,
   headingRef,
   onApprove,
   onDecline,
+  onEditChange = () => undefined,
   onSharePreviewsChange = () => undefined,
   runSource = 'gemini',
   sharePreviews = false,
   unservedClauses,
   view,
 }: {
+  /**
+   * AX26 — the operator's tighten-only plan edit, or undefined for today's
+   * unedited behaviour. Undefined renders byte-identically to before this
+   * lane: no per-step control mounts, and the summary sentence names the
+   * proposed plan exactly as it always has. Supplying one is the workspace's
+   * choice (`agentPlanEdit.ts` owns the algebra); this card only renders it
+   * and reports gestures back through {@link onEditChange}.
+   */
+  readonly edit?: AgentPlanEditV1;
   readonly headingRef?: RefObject<HTMLHeadingElement> | ((node: HTMLHeadingElement | null) => void);
   readonly onApprove: () => void;
   readonly onDecline: () => void;
+  /** AX26 — fires the next edit object; a no-op gesture may fire with an `Object.is`-identical edit. */
+  readonly onEditChange?: (edit: AgentPlanEditV1) => void;
   readonly onSharePreviewsChange?: (checked: boolean) => void;
   readonly runSource?: AgentRunSourceV1;
   /** Always starts false; this value is component-local and never persisted. */
@@ -62,6 +77,14 @@ export function PlanReviewCard({
   readonly unservedClauses?: readonly { text: string; reason: string }[];
   readonly view: AgentRunPlanViewV1;
 }) {
+  // Identity when `edit` is omitted: every figure below reduces to the
+  // unedited `view` numbers, so an unedited card is byte-identical to before
+  // this lane existed.
+  const editSummary = edit ? agentPlanEditSummaryV1(edit) : null;
+  const editedStepCount = edit ? edit.keptStepCount : view.stepCount;
+  const editedMutationStepCount = edit
+    ? view.steps.filter((step) => step.index < edit.keptStepCount && step.mutates).length
+    : view.mutationStepCount;
   return (
     /*
       IMP30 state mapping: this card is the canonical "waiting on the operator"
@@ -130,7 +153,7 @@ export function PlanReviewCard({
       <ol
         aria-labelledby="agent-run-plan-storyboard-heading"
         className="mt-2 grid gap-1"
-        data-agent-plan-step-count={String(view.stepCount)}
+        data-agent-plan-step-count={String(editedStepCount)}
       >
         {view.steps.map((step) => (
           <li
@@ -208,6 +231,15 @@ export function PlanReviewCard({
                 )}
               </span>
             ) : null}
+            {edit ? (
+              <PlanStepBoard
+                edit={edit}
+                index={step.index}
+                mutates={step.mutates}
+                onEditChange={onEditChange}
+                stepCount={view.stepCount}
+              />
+            ) : null}
           </li>
         ))}
       </ol>
@@ -218,14 +250,23 @@ export function PlanReviewCard({
         Predictions guide review; they do not guarantee the result or approve an edit.
       </p>
       <p className="mt-3 text-[12px] leading-4 text-secondary">
-        {view.mutationStepCount === 0
+        {editedMutationStepCount === 0
           ? 'None of these steps changes the document.'
-          : view.mutationStepCount === 1
+          : editedMutationStepCount === 1
             ? 'One of these steps changes the document, and it is reversible.'
-            : String(view.mutationStepCount) +
+            : String(editedMutationStepCount) +
               ' of these steps change the document, and each is reversible.'}{' '}
         If the agent departs from this order, the plan is dropped and every
         remaining change is reviewed one at a time.
+        {editSummary && editSummary.droppedCount > 0 ? (
+          <>
+            {' '}This approval covers {editedStepCount} of the agent’s{' '}
+            {view.stepCount} proposed steps; {editSummary.droppedCount}{' '}
+            {editSummary.droppedCount === 1 ? 'step is' : 'steps are'} not
+            included and would be reviewed one at a time if the agent
+            proposes them later.
+          </>
+        ) : null}
       </p>
       {unservedClauses !== undefined && unservedClauses.length > 0 ? (
         <div
