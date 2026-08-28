@@ -445,21 +445,31 @@ export function GoalComposer({
       preflight.reason === 'local-planner-negated-plan');
   const [GhostStoryboard, setGhostStoryboard] =
     useState<ComponentType<GhostStoryboardMountProps> | null>(null);
+  const [ghostLoadUnavailable, setGhostLoadUnavailable] = useState(false);
 
   useEffect(() => {
     if (!ghostEligible) {
       setGhostStoryboard(null);
+      setGhostLoadUnavailable(false);
       return undefined;
     }
     let current = true;
-    void import('./ghost/AgentGhostStoryboard').then((loaded) => {
-      if (current)
-        setGhostStoryboard(() => loaded.AgentGhostStoryboard);
-    });
+    setGhostLoadUnavailable(false);
+    void import('./ghost/AgentGhostStoryboard')
+      .then((loaded) => {
+        if (current)
+          setGhostStoryboard(() => loaded.AgentGhostStoryboard);
+      })
+      .catch(() => {
+        if (current) {
+          setGhostStoryboard(null);
+          setGhostLoadUnavailable(true);
+        }
+      });
     return () => {
       current = false;
     };
-  }, [ghostEligible]);
+  }, [ghostEligible, settledGoal]);
   // AX14: what the settled goal says about saved-selection slots, asked of
   // the real run policy — never a pattern match. Sharing the preflight's
   // settled goal keeps the readout on the same quiet period as the verdict
@@ -745,6 +755,12 @@ export function GoalComposer({
           onContinue={onSubmit}
           readOnly={readOnly}
         />
+      ) : null}
+      {ghostEligible && ghostLoadUnavailable ? (
+        <p className="text-[12px] text-secondary" role="status">
+          On-device preview is unavailable right now. Change the goal to try
+          loading it again.
+        </p>
       ) : null}
       {/*
         Everything below is a SIBLING of the polite live region above, never a

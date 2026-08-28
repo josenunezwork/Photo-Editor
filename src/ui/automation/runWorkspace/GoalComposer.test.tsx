@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -373,6 +376,21 @@ describe('Goal composer — preflight badge', () => {
 
 describe('Goal composer — lazy on-device storyboard mount', () => {
   beforeEach(() => providerBoundary.requestTurn.mockReset());
+
+  it('keeps the storyboard behind a dynamic-only production import', () => {
+    const source = readFileSync(
+      resolve(
+        process.cwd(),
+        'src/ui/automation/runWorkspace/GoalComposer.tsx',
+      ),
+      'utf8',
+    );
+
+    expect(source).toContain("import('./ghost/AgentGhostStoryboard')");
+    expect(source).not.toMatch(
+      /from ['"]\.\/ghost\/AgentGhostStoryboard['"]/u,
+    );
+  });
 
   it('loads below a settled local-planner plan match without moving focus', async () => {
     render(

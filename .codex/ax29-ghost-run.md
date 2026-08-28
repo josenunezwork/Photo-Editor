@@ -353,6 +353,14 @@ controller per keystroke is more machinery than the work. Increment a monotonic 
 settle, capture it, discard the resolved ghost if it moved. *Suggested* — deviate if an
 `AbortController` is cleaner, but never leave a stale storyboard under a newer goal (AC-3).
 
+> **DEVIATION (implementation, 2026-08-28):** Goal-only cancellation is insufficient after a
+> completed render: changing the open document could leave the old document's thumbnail visible
+> under the same goal. The panel now subscribes to the live document and replans on a stable
+> `documentId:revision` witness, while deliberately freezing that witness during its own disposable
+> isolation (`AgentGhostStoryboard.tsx:85-89,215-260`). The regression cases switch from a rendered
+> thumbnail to a new document and from no document to an opened document
+> (`AgentGhostStoryboard.test.tsx:296-372`).
+
 ### 3.4 Half B — `agentGhostStage.ts` (the expensive half)
 
 > **DEVIATION (implementation, 2026-08-28):** The real canvas gateway republishes its proxy
@@ -482,6 +490,21 @@ composer already knows, for free, whether the ghost has anything to say.
 > before the existing generic `runWorkspace/` pin; tests remain test-runner inputs, not bundle
 > roots.
 
+> **DEVIATION (implementation, 2026-08-28):** The spec assumes the lazy segment resolves. A rejected
+> Vite request otherwise produced no panel, no explanation, and an unhandled promise rejection.
+> The mount now catches the request and renders a quiet status until a different settled goal
+> retries it (`GoalComposer.tsx:450-472,751-764`); the browser test aborts the module request and
+> proves the fallback, preserved goal focus, and absence of a page error
+> (`ghost-agent-run.browser.spec.ts:238-262`).
+
+> **DEVIATION (implementation, 2026-08-28):** M9 falsified the claim that the shared bundle gate
+> enforces this exact dynamic-only edge. A value-used static import emitted Rollup's
+> `Circular chunk: agent-learn -> agent-run -> agent-learn` warning, but the bundle audit stayed
+> green and retained a non-empty `agent-learn-lazy` root. The in-scope source test at
+> `GoalComposer.test.tsx:380-393` now fails on that mutation and passes only for the dynamic import.
+> The final report keeps the named bundle-mutation proof gap explicit rather than treating the
+> supplementary source lock as evidence that the shared shape gate went red.
+
 ### 3.7 Value honesty — how the UI frames a weak planner
 
 The ghost is only as good as a 1,134-line lexicon with five composite recipes and fourteen intents.
@@ -541,6 +564,11 @@ The e2e filename is chosen so the existing config needs no edit: `playwright.age
 matches `/(?:agent-run|…)\.browser\.spec\.ts/` **unanchored**, so `ghost-agent-run.browser.spec.ts`
 is picked up. Verify that before writing the file; if it is wrong, report it rather than editing the
 config (it is shared).
+
+> **DEVIATION (implementation, 2026-08-28):** This user-visible lane requires an Unreleased
+> changelog entry under the repository policy, but `CHANGELOG.md` is absent from this lane's
+> exhaustive ownership list above. The lane therefore makes no out-of-scope changelog edit; the
+> integration owner must add that entry before release.
 
 ## 5. Out of scope — with reasons
 

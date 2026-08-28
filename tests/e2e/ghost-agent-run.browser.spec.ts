@@ -21,6 +21,7 @@ const GHOST_GOAL = 'Give this a warm vintage look.';
 async function openGhostComposer(
   page: Page,
   document: Readonly<{ height: number; name: string; width: number }>,
+  options: Readonly<{ expectStoryboard?: boolean }> = {},
 ) {
   await openFreshEditor(page);
   await page.evaluate(async (input) => {
@@ -52,10 +53,12 @@ async function openGhostComposer(
   await goal.fill(GHOST_GOAL);
   await expect(goal).toBeFocused();
   const storyboard = workspace.getByTestId('agent-ghost-storyboard');
-  await expect(storyboard).toBeVisible();
-  await expect(
-    storyboard.getByTestId('agent-ghost-steps').locator(':scope > li'),
-  ).toHaveCount(3);
+  if (options.expectStoryboard !== false) {
+    await expect(storyboard).toBeVisible();
+    await expect(
+      storyboard.getByTestId('agent-ghost-steps').locator(':scope > li'),
+    ).toHaveCount(3);
+  }
   await expect(goal).toBeFocused();
   return { goal, storyboard, workspace };
 }
@@ -230,4 +233,30 @@ test('measures the bounded ghost branch on a 24 megapixel document', async ({
     `AX29 24 MP ghost: wall ${witness.wallDurationMs.toFixed(2)} ms; isolation ${witness.isolationDurationMs?.toFixed(2)} ms`,
   );
   browserErrors.assertClean();
+});
+
+test('fails quietly when the on-device preview chunk cannot load', async ({
+  page,
+}) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  await page.route(
+    '**/src/ui/automation/runWorkspace/ghost/AgentGhostStoryboard.tsx*',
+    (route) => route.abort('failed'),
+  );
+  const { goal, storyboard, workspace } = await openGhostComposer(
+    page,
+    { height: 64, name: 'Ghost Chunk Failure', width: 64 },
+    { expectStoryboard: false },
+  );
+
+  await expect(
+    workspace.getByRole('status').filter({
+      hasText:
+        'On-device preview is unavailable right now. Change the goal to try loading it again.',
+    }),
+  ).toBeVisible();
+  await expect(storyboard).toHaveCount(0);
+  await expect(goal).toBeFocused();
+  expect(pageErrors).toEqual([]);
 });

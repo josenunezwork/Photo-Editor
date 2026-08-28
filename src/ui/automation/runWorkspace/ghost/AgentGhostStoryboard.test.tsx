@@ -288,5 +288,86 @@ describe('Agent ghost storyboard', () => {
     expect(
       screen.getByText(/document and undo history unchanged/u),
     ).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain(
+      'document and undo history unchanged',
+    );
+  });
+
+  it('drops a completed thumbnail when the source document changes', async () => {
+    const plan = storyboard('warm-vintage');
+    const planner = vi.fn(async () => plan);
+    renderStoryboard({
+      controller: controller(planner, {
+        stage: async () => ({
+          code: 'previewed',
+          committed: false,
+          documentId: 'first-document',
+          handoff: {
+            actionDigest: plan.actionDigest,
+            documentId: 'first-document',
+            generation: 1,
+            goalDigest: plan.goalDigest,
+            plannerVersion: plan.plannerVersion,
+            revision: 0,
+            stagingDigest: plan.stagingDigest,
+            syntheticRunId: plan.syntheticRunId,
+          },
+          isolationDurationMs: 1,
+          preview: {
+            byteLength: 1,
+            bytes: new Uint8Array([1]),
+            height: 1,
+            mimeType: 'image/png',
+            width: 1,
+          },
+          renderDurationMs: 1,
+          sourceGeneration: 1,
+          sourceRevision: 0,
+        }),
+      }),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Ghost preview' }),
+    );
+    expect(
+      await screen.findByRole('img', {
+        name: 'Uncommitted ghost preview of the complete local plan',
+      }),
+    ).toBeTruthy();
+
+    act(() => {
+      useEditorStore
+        .getState()
+        .setDocument(createBlankDocument(30, 18));
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('img', {
+          name: 'Uncommitted ghost preview of the complete local plan',
+        }),
+      ).toBeNull(),
+    );
+    expect(planner).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechecks an unavailable offer when a document is opened', async () => {
+    useEditorStore.getState().setDocument(null);
+    const planner = vi.fn(async () => storyboard('warm-vintage'));
+    renderStoryboard({ controller: controller(planner) });
+    expect(
+      await screen.findByText('Ghost preview is unavailable for this plan.'),
+    ).toBeTruthy();
+
+    act(() => {
+      useEditorStore
+        .getState()
+        .setDocument(createBlankDocument(24, 16));
+    });
+
+    expect(
+      await screen.findByRole('button', { name: 'Ghost preview' }),
+    ).toBeTruthy();
+    expect(planner).toHaveBeenCalledTimes(2);
   });
 });

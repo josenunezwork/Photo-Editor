@@ -82,6 +82,12 @@ function hasInertAncestor(element: HTMLElement): boolean {
   return element.closest('[inert]') !== null;
 }
 
+function documentWitness(
+  document: ReturnType<typeof useEditorStore.getState>['document'],
+): string {
+  return document ? `${document.id}:${String(document.revision)}` : 'none';
+}
+
 function restoreFocusAfterIsolation(
   preferred: HTMLElement | null,
   fallback: HTMLElement | null,
@@ -207,6 +213,14 @@ export function AgentGhostStoryboard({
   readOnly,
 }: AgentGhostStoryboardProps) {
   const actions = useCanvasActions();
+  const liveDocument = useEditorStore((state) => state.document);
+  const isolationActive = useEditorStore(
+    (state) => state.automationDocumentIsolationActive,
+  );
+  const stableDocumentWitness = useRef(documentWitness(liveDocument));
+  if (!isolationActive)
+    stableDocumentWitness.current = documentWitness(liveDocument);
+  const sourceWitness = stableDocumentWitness.current;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
   const defaultController = useMemo(
@@ -243,7 +257,7 @@ export function AgentGhostStoryboard({
     return () => {
       if (generation.current === expectedGeneration) generation.current += 1;
     };
-  }, [activeController, goal]);
+  }, [activeController, goal, sourceWitness]);
 
   useEffect(
     () => () => {
@@ -365,7 +379,10 @@ export function AgentGhostStoryboard({
                 src={preview}
                 width={stageOutcome.preview.width}
               />
-              <figcaption className="mt-1 text-[11px] text-secondary">
+              <figcaption
+                className="mt-1 text-[11px] text-secondary"
+                role="status"
+              >
                 Uncommitted preview · document and undo history unchanged ·
                 source revision{' '}
                 {stageOutcome.sourceRevision}
