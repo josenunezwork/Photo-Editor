@@ -6,6 +6,7 @@ import {
   agentPreviewConsentPartsSentenceV1,
   grantAgentPlanPreviewConsentV1,
 } from './agentPreviewConsent';
+import { agentBriefAttachmentDisclosureV1 } from '../agentBrief/agentBriefAttachmentDisclosure';
 
 function plan(status: AgentRunPlanStateV1['status'] = 'approved'): AgentRunPlanStateV1 {
   return Object.freeze({
@@ -67,6 +68,26 @@ describe('agentPreviewConsentPartsSentenceV1 (ADR 0033)', () => {
       }),
     ).toBe(
       'This review sends the current image, the pre-edit image, a change heatmap, and a close-up crop of the 300 × 200 px rectangle at (10, 20) to the provider.',
+    );
+  });
+});
+
+describe('agent brief attachment consent additions', () => {
+  it('adds a separate, enumerated local-reference disclosure', () => {
+    expect(
+      agentBriefAttachmentDisclosureV1({
+        attachmentCount: 1,
+        imageAttachmentCounts: {
+          activeDocument: 0,
+          fileDrop: 1,
+          libraryThumbnail: 0,
+        },
+        insertedDescriptionCount: 1,
+        preparedPreview: true,
+        recipientLabel: 'OpenAI',
+      }),
+    ).toContain(
+      '1 local description currently in your goal is sent to OpenAI as part of your goal text',
     );
   });
 });

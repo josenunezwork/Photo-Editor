@@ -38,6 +38,7 @@ import type {
 } from './types';
 import type { AgentVerifyPreviewPartInputV1 } from './verifyPreviewParts';
 import { isAgentBrowserProviderSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import { AgentBriefAttachmentConsentDisclosure } from '../agentBrief/AgentBriefAttachmentStrip';
 
 export interface AgentRunStreamRegionProps {
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
@@ -268,6 +269,16 @@ export function AgentRunStreamRegion({
                       })}
                     </p>
                   ) : null}
+                  <AgentBriefAttachmentConsentDisclosure
+                    className="mt-1"
+                    documentId={renderedPreview.document.id}
+                    preparedPreview
+                    recipientLabel={
+                      activeRunSource === 'local-planner'
+                        ? null
+                        : providerRecipientLabel
+                    }
+                  />
                   <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
                     <input
                       aria-describedby="agent-run-provider-consent-detail"
