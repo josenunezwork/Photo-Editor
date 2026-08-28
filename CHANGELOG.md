@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- The Project Hub now has a **Review** section that gathers local Jobs needing attention and parked Assignments into one oldest-first list, states what remains unresolved, and opens the existing Agent Run or Jobs surface without making the decision in the inbox.
+
 - Agent Run’s provider-request, receipt, and local Jobs-checkpoint boundaries now preserve checked repair accounting: an exact proven revert is exempt, and up to eight failed attempts per run return their edit allowance. The live repair path uses its opaque one-use checkpoint proof, and an approved Plan step is restored only when its exact in-memory cursor identity still matches; ordinary, asserted, ambiguous, or unpaired reverts remain charged or are refused.
 
 - Agent Run now reports when a build's provider-tool cap makes Plan Mode unavailable instead of silently withdrawing it. A rate-limited request now says that the run stopped, that no further request will be made automatically, and that trying again requires a new exact preview. BYO-key browser runs also require a fresh arming gesture after a run finishes or stops instead of carrying the earlier acknowledgement into a new run.

@@ -15,7 +15,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 /** Options for {@link openProjectHub}; omitted fields leave that store slice untouched. */
 export interface OpenProjectHubOptions {
   /** Nav-rail section to land on. When omitted, the current section is kept. */
-  section?: 'projects' | 'recents' | 'start';
+  section?: 'projects' | 'recents' | 'start' | 'review';
   /**
    * Projects-section detail-view project to select (`null` returns to the grid).
    * When omitted, the current selection is kept.

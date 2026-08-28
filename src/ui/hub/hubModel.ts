@@ -9,8 +9,8 @@
 
 import type { DocumentTabSummary } from '@/lib/documentTabs';
 
-/** The three hub nav-rail sections, in fixed display order (Projects → Recents → Start). */
-export type HubSection = 'projects' | 'recents' | 'start';
+/** The four hub nav-rail sections, in fixed display order. */
+export type HubSection = 'projects' | 'recents' | 'start' | 'review';
 
 /** Static metadata for a single hub nav-rail entry. Icons are supplied by the React shell. */
 export interface HubSectionMeta {
@@ -28,6 +28,7 @@ export const HUB_SECTION_METAS: readonly HubSectionMeta[] = [
   { section: 'projects', label: 'Projects' },
   { section: 'recents', label: 'Recents' },
   { section: 'start', label: 'Start' },
+  { section: 'review', label: 'Review' },
 ];
 
 /**
@@ -45,7 +46,7 @@ export function initialHubSection(projectCount: number): HubSection {
  * Whether the hub header's quick actions (New/Open/Import) should render for the
  * given section. Hidden on Start — the Start tiles *are* those three actions, so
  * showing them in the header too would duplicate the CTAs (IMP10 dedup rule).
- * Shown on Projects and Recents, where no such tiles exist.
+ * Shown on Projects, Recents, and Review, where no such tiles exist.
  */
 export function showHubQuickActions(section: HubSection): boolean {
   return section !== 'start';
@@ -73,7 +74,14 @@ export function showStartProjectsCta(projectCount: number): boolean {
 }
 
 /** Arrow/Home/End keys that move roving focus within the hub nav rail. */
-const RAIL_NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+const RAIL_NAV_KEYS = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+]);
 
 /**
  * Roving-focus target for the hub nav rail: given the currently-active section

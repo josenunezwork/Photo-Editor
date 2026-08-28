@@ -113,6 +113,14 @@ any `uncertain` step or `resumeSafety === 'uncertain'` ⇒ true; `interrupted` �
 attempts and `resumeSafety !== 'safe'`. It already feeds a **`'Needs Attention'`** section (id union
 `:33`, built `:903`).
 
+> **DEVIATION (implementation, 2026-08-28):** §1A, §3.4, and §8.8 said the Jobs `Needs
+> Attention` section was fed by `automationJobRequiresReview`. The landed section instead filters
+> with `automationJobNeedsAttention` (`src/ui/automation/automationJobsViewModel.ts:878-908`), whose
+> durable contract is an attention condition not yet acknowledged by `attentionReviewedAt`
+> (`src/lib/automation/project/jobs/types.ts:928-942`). The lazy AX18 panel imports that canonical
+> predicate directly (`src/ui/automation/AgentReviewInboxPanel.tsx:17-20,61-72`), rather than
+> importing the much larger Jobs view-model graph or re-deriving and widening the predicate.
+
 **The coordinator's recovery path**, `coordinator.ts:300-302`, is why those items sit:
 
 > Interrupted records are intentionally not candidates: an operator must
@@ -137,6 +145,14 @@ Jobs half of the answer is this lane's free lunch.**
 not finished, waiting on you". AX6 §5.5 declined a hub nav section and shipped an
 `AssignmentsStrip.tsx` mount instead; §1B falsifies the cost argument it used, and §5.9 says why AX18
 still does not absorb the strip.
+
+> **DEVIATION (implementation, 2026-08-28):** §1A and §3.3 assumed AX6 stored Assignments in an
+> IndexedDB database named `gimpshop-agent-assignments` with an `authority: 'none'` field. The landed
+> AX6 contract instead stores the sealed envelope under the `gimpshop:agentAssignments`
+> `localStorage` key (`src/lib/automation/agent/agentAssignmentStore.ts:1-10,56-60`), covered by
+> prefix-based local-data erasure, and the parsed record carries `executionAuthority: 'none'`
+> (`src/lib/automation/agent/agentAssignmentRecord.ts:92-109,222-228`). AX18 reads it only through
+> `listAgentAssignmentsV1()` and adds no database or privacy-registry entry.
 
 *Confirmed en route:* `interactiveRunCheckpoint.ts:7-13` says the module deliberately avoids
 importing `agentRunProtocol` because it "is reachable from the precached automation-jobs graph" —
@@ -221,6 +237,19 @@ hand at `:40`. `REGION_MEMBERSHIP` (`:42-68`) lists 18 marker strings (`'<Deferr
 under `src/ui/hub/` is **not in `productionSources`**, so quoting a marker there — in a comment or in
 code — cannot turn that suite red. The hazard is real only for a `.tsx` placed **under
 `runWorkspace/`**. §3 places nothing there and §4 forbids it.
+
+> **DEVIATION (implementation, 2026-08-28):** §1D describes the pre-AX2 monolithic `.tsx`-only
+> region scanner and says a marker quoted in a `runWorkspace/` comment becomes an owner. The landed
+> scanner now lives in `src/test/agentRunRegionMembership.ts:23-80`, walks non-test `.ts` and `.tsx`,
+> blanks comment prose before scanning, and is consumed by per-region membership suites. AX18 still
+> lands outside that universe, but comment text no longer creates a false production owner.
+
+> **DEVIATION (implementation, 2026-08-28):** §1B described the narrow and wide Hub rails as two
+> existing DOM surfaces but did not identify their shape as a responsive contract. The current
+> `tests/e2e/responsive-canary.spec.ts` locates the narrow `div[aria-label="Project Hub sections"]`
+> and the hidden-below-`sm` desktop `nav` separately. A measured one-rail consolidation therefore
+> failed that canary. AX18 retains both surfaces, shares their item renderer, and keeps separate ref
+> maps so roving focus targets the visible rail (`src/ui/hub/ProjectHub.tsx:294-315,344-402,584-602`).
 
 ---
 
@@ -329,6 +358,20 @@ about exactly the case it exists for; (4) **a future `since` clamps to `now`**, 
 (`automationJobsHealth.ts:41-48`) — one function from the closed `consequence` code to one sentence
 of operator prose, so no producer ever hands the panel a sentence.
 
+> **DEVIATION (implementation, 2026-08-28):** §3.2's `job-stays-interrupted` consequence assumed
+> every Jobs row in Review represented an interrupted record. The durable `Needs Attention`
+> contract also includes unacknowledged paused and failed records, plus cancelled records with
+> uncertainty (`src/lib/automation/project/jobs/types.ts:928-942`). AX18 therefore landed the closed
+> code `job-stays-in-attention`, whose prose says only that the item remains in Needs Attention until
+> reviewed; it does not invent an interrupted lifecycle state.
+
+> **DEVIATION (implementation, 2026-08-28):** §3.2 described every row subject as a document or
+> project display name, but `AutomationJobTarget` can be an active document with only a nullable id,
+> an attachments target with no single subject, or a project whose `projectName` is optional
+> (`src/lib/automation/project/jobs/types.ts:64-68`). The Jobs producer uses the bounded local recipe
+> display name as the honest work-subject fallback, and a present project name where available; it
+> never invents a document/project name or widens the durable Jobs schema.
+
 ### 3.3 What is actually reachable today — the honest table
 
 This is where the brief's premise meets `AgentRunWorkspace.tsx:805` and `:1105`. **Two of the four
@@ -351,6 +394,16 @@ document it was applied to), and it belongs to AX19 or later. AX18 ships the soc
 `publishAgentReviewInboxRows('run-decision', …)` derived from `deferredResults` and one for
 `repairOffer` under `'run-repair'`, each publishing `[]` on unmount — ~15 lines in the file AX19 owns,
 no new state, one imported function. Put it in the report; **do not write it in the file.**
+
+> **DEVIATION (implementation, 2026-08-28):** The opening premise and §2 point 4 assumed every
+> parked Assignment already had a reachable decision-owning surface. On this base `AssignmentsStrip`
+> is deliberately shipped unmounted (`src/ui/hub/AssignmentsStrip.tsx:46-49`), while the only
+> id-specific bridge, `startAgentAssignmentSegment`, appends a pending segment and updates the record
+> before it opens Agent Run (`src/app/agentAssignmentSegmentBridge.ts:66-113`). AX18 is forbidden to
+> change Assignment lifecycle, so an `{ kind: 'assignment', assignmentId }` destination retains the
+> stable id as correlation but only opens Agent Run and then asks the guarded Hub to close; it does
+> not select, draft, start, append a segment, or mutate the Assignment. An id-specific Assignment
+> handoff remains follow-up work.
 
 ### 3.4 The channel: publish/subscribe, lazy on both ends
 
@@ -381,6 +434,21 @@ re-deriving it, with `since` = the record's newest timestamp and
 publishes `'assignment'` rows for `lifecycle === 'parked'`; if AX6 is absent on your base, register
 the source and publish nothing. **Run decision / run repair** — the AX19 handoff (§3.3).
 
+> **DEVIATION (implementation, 2026-08-28):** §3.4's suggested channel exported a React hook even
+> though `src/lib/automation` is UI-neutral under `AGENTS.md`. The landed channel exports stable
+> subscribe/read primitives and contains no React import
+> (`src/lib/automation/agent/agentReviewInboxChannel.ts:23-31,78-80`); the lazy panel owns the
+> `useSyncExternalStore` adapter (`src/ui/automation/AgentReviewInboxPanel.tsx:100-105`). The
+> authority scanner pins that boundary.
+
+> **DEVIATION (implementation, 2026-08-28):** §3.3/§3.4 assigned the Jobs producer to
+> `AutomationWorkspaceHost.tsx`, but the binding amendment permits omitting that producer to avoid
+> a statically shared channel. AX18 leaves the Host byte-identical and publishes canonical Jobs and
+> parked-Assignment rows only after the Review panel's dynamic import resolves
+> (`src/ui/hub/ProjectHub.tsx:40-42,607-615`;
+> `src/ui/automation/AgentReviewInboxPanel.tsx:100-144`). Deferred decisions and repair offers stay
+> registered-and-unfed handoffs for AX19.
+
 ### 3.5 The byte plan — the lane's biggest risk, answered smaller than asked
 
 The brief offers three ingredients: a lazy section, an eager count-only badge, and the panel on
@@ -396,6 +464,13 @@ branch in the `:662-682` ladder, one `data-hub-section="review"` wrapper.
 matching `AgentRunDecisionRegion.tsx:66-68`. The existing prefix pin at `vite.config.ts:294` lands it
 in `agent-lazy/`, charged to the **300 kB Agent fence with 19.6 kB of headroom**, not to the 0.34 kB
 precache. **No `vite.config.ts` edit, no new `*-lazy/` root, no `MANUAL_CHUNK_SOURCE_PINS` entry.**
+
+> **DEVIATION (implementation, 2026-08-28):** §1C, §3.5, and §6.9 still describe a 300 kB
+> Agent on-demand fence with 19.6 kB headroom and older boot/precache headroom. The fence was
+> deliberately repriced to 355 kB (`scripts/check-bundle-budget.ts:188-237`); the orchestrator's
+> current baseline is entry 298.10 kB, boot 521.13 kB, install-precached 1117.77 kB, Agent on-demand
+> 300.43/355 kB, and non-Agent on-demand 214.69 kB. AX18 changes no budget or pin and still must
+> measure a same-HEAD 0.00 kB boot delta and 0.00 kB install-precache delta.
 
 > *Escape hatch, only against a number:* if the closing measurement shows the panel dragging bytes it
 > does not need, AX3 reserved `agent-review-lazy/`. Using it means moving the module out of
@@ -432,6 +507,13 @@ what happens if ignored — plus one activation control whose accessible name st
 - **The empty state says what it knows.** Suggested: "Nothing is waiting on you here. Decisions
   inside an open Agent Run appear while that run's panel is open." True given §3.3, and it promises
   no completeness.
+
+> **DEVIATION (implementation, 2026-08-28):** §3.6's suggested empty heading can render before the
+> asynchronous Assignment read settles, so "Nothing is waiting" can flash as a false completeness
+> claim. The landed heading is "No waiting items are currently available here," followed by the
+> same open-Agent-Run limitation. It describes the channel's current lower-bound snapshot without
+> claiming that no durable or panel-local work exists.
+
 - **Reuse by navigating, not by rendering.** The panel imports **no** review component — not
   `AgentDiffViewer`, not `DeferredMilestoneReview`, not `AgentRepairOfferCard`. A second render site
   is a second place consent-adjacent UI can drift. `import type` for `AgentRepairOfferV1` from
@@ -449,6 +531,17 @@ export function openAgentReviewInboxDestination(
   leaveHub: () => void,            // useEditorStore.setHubOpen(false)
 ): void;
 ```
+
+> **DEVIATION (implementation, 2026-08-28):** §3.6 left `openJobsAttention` as a published-opener
+> placeholder. The existing reviewed-surface `gimpshop:open-automation-jobs` handler is not that
+> opener: it sets `focusJobsAttention` to `false`
+> (`src/app/AutomationWorkspaceHost.tsx:234-250`), while the launcher path owns the shipped
+> Attention-focus and focus-return behavior (`src/app/AutomationWorkspaceHost.tsx:165-168`). The
+> Host is outside the amendment's chosen producer branch, so the lazy panel dispatches the already
+> shipped reviewed-surface event and boundedly polls for the rendered Attention heading before
+> focusing it (`src/ui/automation/AgentReviewInboxPanel.tsx:75-94`). No new event vocabulary, job
+> state, or authority is added; the residual risk is that a dialog taking more than 120 animation
+> frames to mount keeps its normal content focus instead of the Attention heading.
 
 **Order matters: open the destination first, then leave the hub** — the mirror of
 `openJobProjectDestination`'s discipline, and the only order safe against
@@ -523,6 +616,13 @@ literal unions; touch nothing else in either file.
    shared surfaces; a Playwright spec pinned to a hub section that §3.5 might legitimately have to
    withhold on measurement is worse than none. Do the **live in-browser exercise** the north star §7
    requires, report exactly what you observed, and propose the spec as follow-up.
+
+> **DEVIATION (implementation environment, 2026-08-28):** §5.5 and §9 require a live in-browser
+> exercise, but the prescribed Browser runtime reported no available browser after bootstrap and
+> its one permitted discovery check. AX18 therefore makes no visual/runtime claim from that exercise;
+> it relies on focused jsdom interaction tests plus the required non-live Playwright gate and reports
+> the unavailable manual observation explicitly rather than substituting another UI controller.
+
 6. **`AutomationJobsDialog.tsx` and the Jobs section model.** The `'attention'` section
    (`automationJobsViewModel.ts:33`, `:903`) and `automationJobRequiresReview` (`:686`) are consumed
    as they are. Changing the predicate would change the launcher badge too.
@@ -588,6 +688,12 @@ Each is independently checkable, and each names how.
     `ui:contract:check` · `test:e2e:agent-run`. **Never run `test:e2e:agent-run:live`** (billed).
     `ui:contract:check` bans `rounded-md`, three-dot ellipses in labels, and **opacity modifiers on
     semantic tokens** — the new panel's classNames must obey.
+
+> **DEVIATION (implementation, 2026-08-28):** §6.11's 871-file / approximately 11,158-test
+> Vitest baseline is stale. The orchestrator supplied the current comparison baseline as 931 files /
+> 12,031 tests; AX18 reports the actual serial-run file, test, and skip counts rather than treating
+> either historical count as a pass condition.
+
 12. Every §7 mutation was performed, produced the named red, and was restored byte-identically with a
     recorded `sha256`. *Check:* the report quotes the failing assertion text for each.
 

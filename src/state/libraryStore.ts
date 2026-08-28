@@ -120,7 +120,7 @@ interface LibraryState {
    * not data. The hub's open/closed flag lives on {@link import('./editorStore').useEditorStore}
    * as `hubOpen` (the orthogonal, zenMode-style UI-mode flag).
    */
-  hubSection: 'projects' | 'recents' | 'start';
+  hubSection: 'projects' | 'recents' | 'start' | 'review';
   hubProjectId: string | null;
   /**
    * Ephemeral project-first automation workspace route. The modal is mounted at
@@ -267,7 +267,7 @@ interface LibraryState {
   ) => Promise<ProjectMutationResult>;
 
   /** Switches the active hub nav-rail section. */
-  setHubSection: (section: 'projects' | 'recents' | 'start') => void;
+  setHubSection: (section: 'projects' | 'recents' | 'start' | 'review') => void;
   /**
    * Selects the Projects section's detail-view project (`null` returns to the
    * grid).
