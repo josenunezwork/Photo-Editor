@@ -458,6 +458,26 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > multibyte skip reasons, then serialize and parse the final record under the new ceiling. Records
 > remain bounded and are rejected rather than truncated.
 
+> **DEVIATION (implementation hardening, 2026-08-28): document opening is a two-phase prepare and
+> synchronous commit contract.** A one-phase awaited opener left a race after the final foreground
+> fence: a run, pending draft, or occupied composer could appear while snapshot bytes and resources
+> loaded, immediately before the opener changed the active document. The dormant conductor now
+> requires an asynchronous scratch-only preparation that cannot add a tab or change the active
+> document, re-reads the Assignment, project, exact source, tab capacity, and all three foreground
+> locks after preparation, and then invokes a synchronous exact-target commit itself. Every
+> abandoned preparation has a best-effort discard path; a thrown or mismatched commit is uncertain
+> and publishes nothing. The current Canvas open functions do not expose this split, so a future
+> mounting lane must build a truthful scratch-state adapter instead of relabelling the existing
+> mutating async opener. Deferred-preparation tests prove a late lock or source change prevents the
+> commit entirely.
+
+> **DEVIATION (implementation hardening, 2026-08-28): Skip preserves a prior run witness.** The
+> original skipped-row sketch erased `runKey` and `terminalStatus` even when the operator chose Skip
+> only after a run had reached `awaiting-review`, contradicting the panel's requirement to retain a
+> witnessed terminal result. An `awaiting-review -> skipped` transition now preserves that closed
+> run evidence and advances `endedAt` monotonically to the decision time. Pre-run and uncertain
+> skips still keep both witness fields null, so the ledger never invents a result.
+
 ---
 
 ## 3. The decision

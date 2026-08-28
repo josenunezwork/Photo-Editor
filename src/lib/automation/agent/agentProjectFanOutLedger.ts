@@ -191,9 +191,14 @@ function itemFieldsAreValid(item: AgentProjectFanOutItemV1): boolean {
     case 'reviewed':
       return item.openedAt !== null && item.endedAt !== null && item.runKey !== null
         && item.terminalStatus !== null && item.skipReason === null;
-    case 'skipped':
-      return item.endedAt !== null && item.runKey === null
-        && item.terminalStatus === null && item.skipReason !== null;
+    case 'skipped': {
+      const hasNoRunWitness = item.runKey === null && item.terminalStatus === null;
+      const hasCompleteRunWitness = item.openedAt !== null
+        && item.runKey !== null
+        && item.terminalStatus !== null;
+      return item.endedAt !== null && item.skipReason !== null
+        && (hasNoRunWitness || hasCompleteRunWitness);
+    }
   }
 }
 
@@ -551,12 +556,13 @@ export async function skipAgentProjectFanOutTargetV1(
   if (!item || !reason || item.status === 'reviewed' || item.status === 'skipped') {
     return failure('target-not-current');
   }
+  const preservesRunWitness = item.status === 'awaiting-review';
   return replaceItem(record, input.ordinal, {
     ...itemAsPlain(item),
     status: 'skipped',
-    endedAt: Math.max(input.endedAt, item.openedAt ?? 0),
-    runKey: null,
-    terminalStatus: null,
+    endedAt: Math.max(input.endedAt, item.endedAt ?? item.openedAt ?? 0),
+    runKey: preservesRunWitness ? item.runKey : null,
+    terminalStatus: preservesRunWitness ? item.terminalStatus : null,
     skipReason: reason,
   }, input.endedAt, input.ordinal === 0 ? {
     canaryDecision: 'rejected',

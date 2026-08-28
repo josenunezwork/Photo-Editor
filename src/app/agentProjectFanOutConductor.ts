@@ -108,15 +108,30 @@ export type ProjectFanOutDocumentOpenResultV1 =
   | Readonly<{ readonly opened: true; readonly documentRefId: string }>
   | Readonly<{ readonly opened: false; readonly reason: string }>;
 
+/**
+ * Scratch-only preparation for a future Canvas adapter. Preparation must not
+ * add a tab or change the active document. `commit` is deliberately
+ * synchronous so no browser task can interleave after the conductor's final
+ * live-lock check; `discard` releases only uncommitted scratch resources.
+ */
+export type ProjectFanOutDocumentPreparationResultV1 =
+  | Readonly<{
+      readonly prepared: true;
+      readonly documentRefId: string;
+      readonly commit: () => ProjectFanOutDocumentOpenResultV1;
+      readonly discard: () => void;
+    }>
+  | Readonly<{ readonly prepared: false; readonly reason: string }>;
+
 export interface ProjectFanOutOpenDepsV1 extends ProjectFanOutStartDepsV1 {
   /** A live getter: every awaited boundary invalidates a captured capacity value. */
   readonly canAddDocumentTab: () => boolean;
-  /** A future host adapter must confirm the exact Library target; void fulfillment is insufficient. */
-  readonly openFileByMode: (file: File, mode: 'open') => Promise<ProjectFanOutDocumentOpenResultV1>;
-  readonly openLibrarySnapshotInTab: (
+  /** A future host must prepare off-document, then expose an exact, synchronous commit. */
+  readonly prepareFileByMode: (file: File, mode: 'open') => Promise<ProjectFanOutDocumentPreparationResultV1>;
+  readonly prepareLibrarySnapshotForTab: (
     tileDocumentId: string,
     title: string,
-  ) => Promise<ProjectFanOutDocumentOpenResultV1>;
+  ) => Promise<ProjectFanOutDocumentPreparationResultV1>;
   readonly resolveDocumentFile: (documentRef: LibraryDocumentRef) => Promise<File | null>;
   /** Live active-document witness, re-read after confirmed-open persistence. */
   readonly activeDocumentRefId: () => string | null;
@@ -220,6 +235,24 @@ function activeDocumentMatches(documentRefId: string, deps: ProjectFanOutOpenDep
     return deps.activeDocumentRefId() === documentRefId;
   } catch {
     return false;
+  }
+}
+
+function sameDocumentSource(left: LibraryDocumentRef, right: LibraryDocumentRef): boolean {
+  if (left.source.kind !== right.source.kind) return false;
+  if (left.source.kind === 'snapshot' && right.source.kind === 'snapshot') {
+    return left.source.tileDocumentId === right.source.tileDocumentId;
+  }
+  return left.source.kind === 'handle' && right.source.kind === 'handle';
+}
+
+function discardPreparedDocument(
+  prepared: Extract<ProjectFanOutDocumentPreparationResultV1, { readonly prepared: true }>,
+): void {
+  try {
+    prepared.discard();
+  } catch {
+    // Scratch cleanup is best-effort; it must never widen document authority.
   }
 }
 
@@ -507,25 +540,103 @@ export async function advanceProjectFanOut(
       return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('resume-required'), deps);
     }
 
-    let openResult: ProjectFanOutDocumentOpenResultV1;
+    let preparation: ProjectFanOutDocumentPreparationResultV1;
     try {
-      openResult = finalDocumentRef.source.kind === 'snapshot'
-        ? await deps.openLibrarySnapshotInTab(finalDocumentRef.source.tileDocumentId, finalDocumentRef.title)
-        : await deps.openFileByMode(resolvedFile!, 'open');
+      preparation = finalDocumentRef.source.kind === 'snapshot'
+        ? await deps.prepareLibrarySnapshotForTab(finalDocumentRef.source.tileDocumentId, finalDocumentRef.title)
+        : await deps.prepareFileByMode(resolvedFile!, 'open');
     } catch {
-      await persistUncertain(reservedRecord, ordinal, deps);
-      return advanceFailure('target-open-uncertain');
-    }
-    if (!openResult.opened) {
       const reasonCode = finalDocumentRef.source.kind === 'snapshot'
         ? 'snapshot-open-refused'
         : 'document-open-refused';
       const persistenceFailure = await persistSkip(reservedRecord, ordinal, reasonCode, deps);
-      return persistenceFailure ?? advanceFailure('target-unavailable', openResult.reason);
+      return persistenceFailure ?? advanceFailure('target-unavailable');
     }
-    if (openResult.documentRefId !== finalDocumentRef.id) {
+    if (!preparation.prepared) {
+      const reasonCode = finalDocumentRef.source.kind === 'snapshot'
+        ? 'snapshot-open-refused'
+        : 'document-open-refused';
+      const persistenceFailure = await persistSkip(reservedRecord, ordinal, reasonCode, deps);
+      return persistenceFailure ?? advanceFailure('target-unavailable', preparation.reason);
+    }
+
+    let exactCommitSucceeded = false;
+    try {
+      if (preparation.documentRefId !== finalDocumentRef.id) {
+        await persistUncertain(reservedRecord, ordinal, deps);
+        return advanceFailure('target-open-uncertain');
+      }
+
+      // Preparation is awaited and therefore cannot carry any currentness or
+      // lock proof. Re-read every durable witness, capacity, and foreground
+      // lock before the conductor alone invokes the synchronous commit.
+      const commitAssignments = await assignmentReader(deps)();
+      const commitAssignmentLoadFailure = assignmentLoadProblem(commitAssignments);
+      if (commitAssignmentLoadFailure) {
+        return refuseAfterReservation(
+          reservedRecord,
+          ordinal,
+          advanceFailure(commitAssignmentLoadFailure.code, commitAssignmentLoadFailure.reason),
+          deps,
+        );
+      }
+      if (commitAssignments.status !== 'ready') {
+        return refuseAfterReservation(
+          reservedRecord,
+          ordinal,
+          advanceFailure('assignment-store-unreadable'),
+          deps,
+        );
+      }
+      const commitAssignment = commitAssignments.assignments
+        .find((candidate) => candidate.id === record.plan.assignmentId) ?? null;
+      const commitAssignmentProblem = await agentProjectFanOutAssignmentProblemV1(record.plan, commitAssignment);
+      if (commitAssignmentProblem) {
+        const code = commitAssignmentProblem === 'assignment-missing'
+          ? 'assignment-not-found'
+          : commitAssignmentProblem;
+        return refuseAfterReservation(reservedRecord, ordinal, advanceFailure(code), deps);
+      }
+      const commitProject = await projectReader(deps)(record.plan.projectId);
+      if (agentProjectFanOutProjectProblemV1(record.plan, commitProject) !== null || !commitProject) {
+        return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('project-changed'), deps);
+      }
+      const commitDocumentRef = commitProject.documents
+        .find((candidate) => candidate.id === item.documentRefId);
+      if (!commitDocumentRef || !sameDocumentSource(finalDocumentRef, commitDocumentRef)) {
+        return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('project-changed'), deps);
+      }
+      if (!tabCapacityAvailable(deps)) {
+        return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('tab-capacity'), deps);
+      }
+      if (runSurfaceLocked(deps)) {
+        return refuseAfterReservation(reservedRecord, ordinal, advanceFailure('resume-required'), deps);
+      }
+
+      let openResult: ProjectFanOutDocumentOpenResultV1;
+      try {
+        openResult = preparation.commit();
+      } catch {
+        await persistUncertain(reservedRecord, ordinal, deps);
+        return advanceFailure('target-open-uncertain');
+      }
+      if (!openResult.opened) {
+        const reasonCode = finalDocumentRef.source.kind === 'snapshot'
+          ? 'snapshot-open-refused'
+          : 'document-open-refused';
+        const persistenceFailure = await persistSkip(reservedRecord, ordinal, reasonCode, deps);
+        return persistenceFailure ?? advanceFailure('target-unavailable', openResult.reason);
+      }
+      if (openResult.documentRefId !== finalDocumentRef.id) {
+        await persistUncertain(reservedRecord, ordinal, deps);
+        return advanceFailure('target-open-uncertain');
+      }
+      exactCommitSucceeded = true;
+    } catch {
       await persistUncertain(reservedRecord, ordinal, deps);
       return advanceFailure('target-open-uncertain');
+    } finally {
+      if (!exactCommitSucceeded) discardPreparedDocument(preparation);
     }
 
     const confirmed = await confirmAgentProjectFanOutTargetOpenedV1(reservedRecord, {

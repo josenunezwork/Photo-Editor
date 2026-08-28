@@ -363,6 +363,30 @@ describe('agent project fan-out ledger', () => {
     if (skipped.ok) expect(skipped.record.lifecycle).toBe('closed');
   });
 
+  it('preserves a witnessed run when the operator skips an awaiting-review target', async () => {
+    const canaryAccepted = await acceptedCanary(await recordFixture());
+    const witnessed = await openAndWitness(canaryAccepted, 1);
+    const prior = witnessed.items[1]!;
+    const skipped = await skipAgentProjectFanOutTargetV1(witnessed, {
+      ordinal: 1,
+      reason: 'Result does not meet the project brief',
+      endedAt: NOW + 200,
+    });
+    expect(skipped.ok).toBe(true);
+    if (!skipped.ok) return;
+    expect(skipped.record.items[1]).toMatchObject({
+      status: 'skipped',
+      openedAt: prior.openedAt,
+      endedAt: NOW + 200,
+      runKey: prior.runKey,
+      terminalStatus: prior.terminalStatus,
+      skipReason: 'Result does not meet the project brief',
+    });
+    await expect(parseAgentProjectFanOutRecordV1(
+      JSON.parse(serializeAgentProjectFanOutRecordV1(skipped.record)),
+    )).resolves.toEqual(skipped.record);
+  });
+
   it.each(['reserved', 'open', 'running'] as const)(
     'cold-start reconciliation converts %s to uncertain without advancing',
     async (status) => {

@@ -313,6 +313,30 @@ describe('ProjectFanOutPanel', () => {
     );
   });
 
+  it('keeps a skipped target terminal result visible when the run was witnessed', () => {
+    const witnessedSkip = {
+      ...item(1, 'skipped'),
+      runKey: 'run-1',
+      terminalStatus: 'finished',
+      skipReason: 'Result does not meet the project brief',
+    } satisfies AgentProjectFanOutItemV1;
+    render(
+      <ProjectFanOutPanel
+        record={record([item(0, 'reviewed'), witnessedSkip], {
+          canaryDecision: 'accepted',
+          lifecycle: 'closed',
+        })}
+        titleForDocumentRefId={liveTitle}
+        onDecision={vi.fn()}
+      />,
+    );
+    const target = screen.getByText('Second portrait.png').closest('li');
+    expect(target).not.toBeNull();
+    expect(within(target!).getByText('Run result:', { exact: false }).textContent).toContain('finished');
+    expect(within(target!).getByText('Skip reason:', { exact: false }).textContent)
+      .toContain('Result does not meet the project brief');
+  });
+
   it.each([
     [
       'pending',
