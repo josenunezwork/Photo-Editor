@@ -221,6 +221,8 @@ export function ReviewedProcedureWorkspace({
   const [v3Admission, setV3Admission] = useState<Readonly<{
     procedure: AgentProcedureV3;
     audit: AgentProcedureWorkspaceAuditV3;
+    /** An unopened envelope claim, forwarded to the provenance card only to be compared, never trusted. */
+    declaredProvenanceManifest?: unknown;
   }> | null>(null);
   const procedureRef = useRef<AgentProcedureV1 | null>(null);
   const [state, setState] = useState<ProcedureState>('idle');
@@ -427,9 +429,38 @@ export function ReviewedProcedureWorkspace({
         );
         return;
       }
+      // Optional envelope unwrap, entirely behind the byte fence above and
+      // never a fourth procedure version: if `text` parses as JSON and forms
+      // an exact-key `agent-procedure-envelope-v1` root, its inner
+      // `procedure` and `sourceDigest` are handed to the *unchanged*
+      // dispatcher below exactly as `expectedDigest` already supports; any
+      // other shape — including invalid JSON — falls through to admitting
+      // `text` itself, today's unmodified path. The envelope parser is
+      // dynamically imported so it never loads with this shell.
+      let admissionInput: unknown = text;
+      let expectedDigest: string | undefined;
+      let declaredProvenanceManifest: unknown;
       try {
-        const admitted =
-          await admitAgentProcedureVersionedWorkspacePolicy(text);
+        const parsedForEnvelope = JSON.parse(text) as unknown;
+        const { parseAgentProcedureEnvelopeV1 } = await import(
+          '@/lib/automation/procedure/agentProcedureEnvelopeV1'
+        );
+        const envelope = parseAgentProcedureEnvelopeV1(parsedForEnvelope);
+        if (envelope) {
+          admissionInput = envelope.procedure;
+          expectedDigest = envelope.sourceDigest;
+          declaredProvenanceManifest = envelope.declaredManifest;
+        }
+      } catch {
+        // Not JSON, or the envelope module could not be reached: admit
+        // `text` itself below, unchanged.
+      }
+      if (!isCurrentAdmissionAttempt(attempt)) return;
+      try {
+        const admitted = await admitAgentProcedureVersionedWorkspacePolicy(
+          admissionInput,
+          expectedDigest,
+        );
         if (!isCurrentAdmissionAttempt(attempt)) return;
         if (admitted.status !== 'admitted') {
           setState('failed');
@@ -470,6 +501,7 @@ export function ReviewedProcedureWorkspace({
             Object.freeze({
               procedure: admitted.procedure,
               audit: admitted.audit,
+              declaredProvenanceManifest,
             }),
           );
           procedureSkillLineageRef.current = skillLineage;
@@ -1153,6 +1185,7 @@ export function ReviewedProcedureWorkspace({
         acquireExecutionLease={acquireExecutionLease}
         onClear={clearProcedure}
         onTerminalOutcomeProof={(proof) => recordProcedureSkillOutcome(proof, admittedSkillLineage)}
+        declaredProvenanceManifest={v3Admission.declaredProvenanceManifest}
       />
       <ProcedureSkillLibraryPanel procedure={v3Admission.procedure} onLoadForReview={loadProcedureSkillForReview} />
     </>;
