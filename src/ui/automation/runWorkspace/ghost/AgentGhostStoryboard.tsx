@@ -26,6 +26,7 @@ import {
 import { proposalPreviewableRequest } from '../proposalReview';
 
 type PlannedGhostV1 = Exclude<AgentGhostPlanV1, { kind: 'refused' }>;
+type EditorDocument = ReturnType<typeof useEditorStore.getState>['document'];
 
 type StoryboardOfferV1 =
   | Readonly<{ code: 'available' }>
@@ -82,10 +83,18 @@ function hasInertAncestor(element: HTMLElement): boolean {
   return element.closest('[inert]') !== null;
 }
 
-function documentWitness(
-  document: ReturnType<typeof useEditorStore.getState>['document'],
-): string {
-  return document ? `${document.id}:${String(document.revision)}` : 'none';
+function captureDocumentWitness(
+  document: EditorDocument,
+  publication: number,
+) {
+  const documentId = document?.id ?? 'none';
+  const revision = document?.revision ?? -1;
+  return {
+    document,
+    documentId,
+    publication,
+    revision,
+  };
 }
 
 function restoreFocusAfterIsolation(
@@ -217,9 +226,22 @@ export function AgentGhostStoryboard({
   const isolationActive = useEditorStore(
     (state) => state.automationDocumentIsolationActive,
   );
-  const stableDocumentWitness = useRef(documentWitness(liveDocument));
-  if (!isolationActive)
-    stableDocumentWitness.current = documentWitness(liveDocument);
+  const stableDocumentWitness = useRef({
+    document: null as EditorDocument,
+    documentId: 'none',
+    publication: 0,
+    revision: -1,
+  });
+  if (
+    !isolationActive &&
+    (stableDocumentWitness.current.document !== liveDocument ||
+      stableDocumentWitness.current.documentId !== (liveDocument?.id ?? 'none') ||
+      stableDocumentWitness.current.revision !== (liveDocument?.revision ?? -1))
+  )
+    stableDocumentWitness.current = captureDocumentWitness(
+      liveDocument,
+      stableDocumentWitness.current.publication + 1,
+    );
   const sourceWitness = stableDocumentWitness.current;
   const actionsRef = useRef(actions);
   actionsRef.current = actions;

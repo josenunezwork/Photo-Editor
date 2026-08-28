@@ -69,6 +69,38 @@ function storyboard(label: string): Extract<AgentGhostPlanV1, { kind: 'storyboar
   };
 }
 
+function previewedOutcome(
+  plan: Extract<AgentGhostPlanV1, { kind: 'storyboard' }>,
+  documentId: string,
+): Extract<AgentGhostStageOutcomeV1, { code: 'previewed' }> {
+  return {
+    code: 'previewed',
+    committed: false,
+    documentId,
+    handoff: {
+      actionDigest: plan.actionDigest,
+      documentId,
+      generation: 1,
+      goalDigest: plan.goalDigest,
+      plannerVersion: plan.plannerVersion,
+      revision: 0,
+      stagingDigest: plan.stagingDigest,
+      syntheticRunId: plan.syntheticRunId,
+    },
+    isolationDurationMs: 1,
+    preview: {
+      byteLength: 1,
+      bytes: new Uint8Array([1]),
+      height: 1,
+      mimeType: 'image/png',
+      width: 1,
+    },
+    renderDurationMs: 1,
+    sourceGeneration: 1,
+    sourceRevision: 0,
+  };
+}
+
 function controller(
   plan: (goal: string) => Promise<AgentGhostPlanV1>,
   overrides: Partial<AgentGhostStoryboardControllerV1> = {},
@@ -298,32 +330,7 @@ describe('Agent ghost storyboard', () => {
     const planner = vi.fn(async () => plan);
     renderStoryboard({
       controller: controller(planner, {
-        stage: async () => ({
-          code: 'previewed',
-          committed: false,
-          documentId: 'first-document',
-          handoff: {
-            actionDigest: plan.actionDigest,
-            documentId: 'first-document',
-            generation: 1,
-            goalDigest: plan.goalDigest,
-            plannerVersion: plan.plannerVersion,
-            revision: 0,
-            stagingDigest: plan.stagingDigest,
-            syntheticRunId: plan.syntheticRunId,
-          },
-          isolationDurationMs: 1,
-          preview: {
-            byteLength: 1,
-            bytes: new Uint8Array([1]),
-            height: 1,
-            mimeType: 'image/png',
-            width: 1,
-          },
-          renderDurationMs: 1,
-          sourceGeneration: 1,
-          sourceRevision: 0,
-        }),
+        stage: async () => previewedOutcome(plan, 'first-document'),
       }),
     });
     await userEvent.click(
@@ -340,6 +347,41 @@ describe('Agent ghost storyboard', () => {
         .getState()
         .setDocument(createBlankDocument(30, 18));
     });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('img', {
+          name: 'Uncommitted ghost preview of the complete local plan',
+        }),
+      ).toBeNull(),
+    );
+    expect(planner).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a completed thumbnail for a same-id revision ABA replacement', async () => {
+    const source = useEditorStore.getState().document;
+    if (!source) throw new Error('expected a source document');
+    const replacement = { ...source };
+    const plan = storyboard('warm-vintage');
+    const planner = vi.fn(async () => plan);
+    renderStoryboard({
+      controller: controller(planner, {
+        stage: async () => previewedOutcome(plan, source.id),
+      }),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Ghost preview' }),
+    );
+    expect(
+      await screen.findByRole('img', {
+        name: 'Uncommitted ghost preview of the complete local plan',
+      }),
+    ).toBeTruthy();
+    expect(replacement).not.toBe(source);
+    expect(replacement.id).toBe(source.id);
+    expect(replacement.revision).toBe(source.revision);
+
+    act(() => useEditorStore.getState().setDocument(replacement));
 
     await waitFor(() =>
       expect(

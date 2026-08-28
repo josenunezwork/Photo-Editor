@@ -356,10 +356,10 @@ settle, capture it, discard the resolved ghost if it moved. *Suggested* — devi
 > **DEVIATION (implementation, 2026-08-28):** Goal-only cancellation is insufficient after a
 > completed render: changing the open document could leave the old document's thumbnail visible
 > under the same goal. The panel now subscribes to the live document and replans on a stable
-> `documentId:revision` witness, while deliberately freezing that witness during its own disposable
-> isolation (`AgentGhostStoryboard.tsx:85-89,215-260`). The regression cases switch from a rendered
-> thumbnail to a new document and from no document to an opened document
-> (`AgentGhostStoryboard.test.tsx:296-372`).
+> object-publication generation plus document id and revision, while deliberately freezing that
+> witness during its own disposable isolation (`AgentGhostStoryboard.tsx:86-97,224-245`). The
+> regression cases cover a new id, a same-id/same-revision replacement object, and opening a
+> document from the empty state (`AgentGhostStoryboard.test.tsx:328-414`).
 
 ### 3.4 Half B — `agentGhostStage.ts` (the expensive half)
 
