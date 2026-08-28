@@ -437,6 +437,22 @@ A lane that finds the contradiction must **stop and escalate** rather than pick,
 resolution as a dated deviation blockquote in its own spec — including any §4 file-ownership entries
 that the resolution makes unnecessary, so the orchestrator can see why a file list shrank.
 
+**Third instance, 2026-08-27 (AX19) — and this one leaves a hole worth naming.** The spec's §3.3
+wanted a counted standing grant spanning up to three segments *across* continuation seams. ADR 0061
+Decision 3 kills a grant "at segment end, budget cliff, **continuation seam (a new run id)**, Stop,
+drift teardown, and an age bound", and Decision 4's count is "a maximum number of auto-consented
+**observations** … a consent counter, never a budget" — a count of observations inside one segment,
+not of segments. The Alternatives section separately rejects parking a grant on the durable
+Assignment, closing the other route. So the design was not unauthorized; it was **contradicted by
+name**. The lane shipped §3.2's carry half alone and refused to amend an ADR from inside a lane.
+
+**The consequence, stated plainly: the "segment train" as originally imagined — a run that continues
+itself across seams — remains unbuilt, and now has no ADR path.** Continuation still costs a fresh
+preview and a fresh consent at every seam. Anyone who wants otherwise must amend ADR 0061 or mint a
+new one first; it is not a lane's call. **Downstream re-briefing this forces:** AX20 planned to import
+grant/liveness/spend pure functions that do not exist, and AX23 planned to inherit a counted grant it
+must now mint itself under its own half of ADR 0061.
+
 First instance, 2026-08-27 (AX6): the spec mandated a new IndexedDB database plus a hand-maintained
 `PRIVATE_DATABASES` append; **ADR 0058 decision 4 mandates `localStorage` under a `gimpshop:` key and
 explicitly rejects the IndexedDB alternative.** The ADR is right, and its argument is not new — it is
