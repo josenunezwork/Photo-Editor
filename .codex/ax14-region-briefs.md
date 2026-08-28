@@ -189,6 +189,23 @@ And the positional limitation, `docs/AUTOMATION.md:1470`:
   (`AgentRunWorkspace.tsx:41`), and so is `@/state/editorStore` (`AgentRunWorkspace.tsx:173`,
   `:604`). Neither is a new chunk edge.
 
+> **DEVIATION (implementation, 2026-08-27): every §1E anchor drifted under AX2/AX10, and one
+> assumption died.** The preflight card now sits at `GoalComposer.tsx:554-615` (was `:363-416`);
+> the helpers begin at `:729`; the starter chips overwrite at `:856-859`/`:917-921` (was
+> `:642-648`); the exact-owner marker pins moved from `AgentRunWorkspace.regions.test.ts:43-49`
+> into per-region membership files (`AgentRunIntakeRegion.membership.test.ts:20-26` over
+> `src/test/agentRunRegionMembership.ts`, which blanks comments before scanning). The assumption
+> that died: **`GoalComposerHelpers` never receives the goal text** — its mount
+> (`AgentRunIntakeRegion.tsx:383-401`) passes `goalIsBlank`, `onChange`, and friends, but not
+> `goal`, and an append-only picker cannot work without the current value. Built instead: an
+> optional `value?: string` prop on `GoalComposerHelpers`; when supplied, the picker renders
+> immediately after the existing disclosure, and when absent nothing renders (the
+> `onShowCapabilities` absent-prop precedent). The one-attribute wiring — `value={goal}` on the
+> `<GoalComposerHelpers` mount — is a handoff to the workspace-lane sibling, since the region
+> module is out of bounds here (lane rule 3). Until it lands, the picker is dormant, its bytes
+> are already measured on this lane, and the binding readout (inside `GoalComposer`, which does
+> receive `value`) is live regardless.
+
 ### 1F — Why the "show the region to the model as a crop part" idea is dead here
 
 Hypothesis in the lane brief, falsified by reading:
@@ -345,6 +362,24 @@ the policy accepts"*. It is not *"the run will succeed"* — the document fence,
 budget, and the live status all remain unproven at compose time. The copy must match the claim
 (§6.7); overclaiming here is the failure mode this design exists to avoid.
 
+> **DEVIATION (implementation, 2026-08-27): the specced `unproven` test cannot identify a slot.**
+> "A slot whose canonical phrase alone binds while the person's full goal does not" is true of
+> **all eight slots for every goal**, because the canonical phrase binds its slot by construction
+> (that is exactly criterion 2's loop) — so the specced difference selects no particular slot and
+> would report `unproven: [1..8]` for any refused goal containing "load". Built instead
+> (`agentRegionBriefBinding.ts:180-196`): a slot is *named* when the goal **contains the canonical
+> sentence itself** — a case-blind string search, terminal period optional, with a digit-boundary
+> check so slot 2 never matches "…selection 21" — and `unproven` is a named slot the classifier
+> refuses under the full goal. The verdict still comes only from `classifyAgentExecutionCall`;
+> the containment detects only the sentence this lane itself mints, which is also the sentence the
+> readout's copy quotes back ("`Load saved selection 2.` on its own is accepted"). Known limit,
+> stated rather than hidden: a *hand-typed variant* form (`Load the saved selection in slot 2`)
+> inside a self-killing goal is reported as `none`, not `unproven` — the readout goes quiet there
+> instead of guessing, and the states it does report never lie. Consequence for §6.3's grep: the
+> file's one goal-facing regex remains the `load|restore` pre-filter; the append helper in the same
+> module carries a `[.!?;\n]$` end-of-text check to force the clause boundary (§3.3 rule 2), and
+> the banned grammar fragments (`saved\s`, `slot\s`, `inverted`) appear nowhere.
+
 ### 3.5 Deliberately NOT done
 
 - No name, alias, `@handle`, id, colour, or bounds is introduced anywhere near the goal string.
@@ -420,6 +455,15 @@ file under `tests/e2e/`. If you believe one must change, stop and say so in the 
    `grep -rn "onChange\|goal" src/ui/automation/runWorkspace/AgentRegionBriefPicker.tsx` shows the
    only value written back is `agentRegionBriefSlotPhraseV1(...)`; and a unit test appends from a row
    whose entry name is `'Sky'` and asserts the resulting goal does **not** contain `Sky`.
+
+> **DEVIATION (implementation, 2026-08-27), criterion 4's grep only:** the single `onChange` write in
+> the picker is `onChange(row.appended)` where `row.appended` is
+> `appendAgentRegionBriefPhraseV1(value, slot)` (`AgentRegionBriefPicker.tsx:75`, `:130`) — the
+> operator's own text plus the phrase-builder's sentence, because §3.3 rule 1 demands append, not
+> replace, and the bare phrase alone would overwrite. The criterion's substance is unchanged and
+> test-pinned: the append helper is built only from the goal string and
+> `agentRegionBriefSlotPhraseV1(slot)`, and the `'Sky'` unit test asserts the name never reaches the
+> goal.
 5. **The durable write stays on the human path.** *Check:*
    `grep -rn "saveActiveSelection\|deleteSavedSelection" src/ui/automation/` returns nothing, and a
    unit test asserts the save control calls `openSavedSelectionDialog('save')`.
@@ -444,6 +488,14 @@ file under `tests/e2e/`. If you believe one must change, stop and say so in the 
     the report quotes the measured before/after number for the `agent-lazy` root. If it exceeds 2.0
     kB, cut the readout's explanation prose and re-measure — **never raise a fence**
     (`AGENTS.md`; north star §3.1).
+
+> **DEVIATION (implementation, 2026-08-27): criterion 10's numbers were superseded before this lane
+> started.** The Agent on-demand fence was repriced 300 → 355 kB with a written justification
+> (`777a2d84`), and the fixed-HEAD baseline measured here is Agent on-demand **293.28** kB
+> (agent-lazy 290.98 + agent-brief-lazy 2.31), boot 521.13, install-precached 1117.77, non-Agent
+> 214.70, entry 298.10. The lane's own ≤ 2.0 kB stop-and-escalate clause is unchanged and applies
+> against the total Agent on-demand figure. Likewise the §6.11/§7 vitest baseline (871 files /
+> ~11,158 tests) is stale: the pre-lane tree measures **915 files / 11,787 tests / 1 skip**.
 11. **Gates.** `npm run lint` 0 errors / ≤33 warnings · `typecheck` · `build` ·
     `npx vitest run --no-file-parallelism` (baseline 871 files / ~11,158 tests / 1 skip; this lane
     adds files and tests, and removes none) · `docs:check` · `automation:check` ·
