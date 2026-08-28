@@ -69,6 +69,33 @@ describe('CentaurTurnCard', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it.each([null, '', '   '])(
+    'refuses to open a manual window without usable intent (%p)',
+    (intent) => {
+      const onStartManualEdit = vi.fn();
+      const onEndRun = vi.fn();
+      render(
+        <CentaurTurnCard
+          intent={intent}
+          onEndRun={onEndRun}
+          onStartManualEdit={onStartManualEdit}
+          state="centaur-turn-offered"
+        />,
+      );
+
+      const region = screen.getByRole('region', { name: 'Manual Step Needed' });
+      expect(region.textContent).toContain('instead of guessing what to change');
+      expect(
+        within(region).queryByRole('button', { name: 'Start Manual Edit' }),
+      ).toBeNull();
+      fireEvent.click(
+        within(region).getByRole('button', { name: 'End the Run' }),
+      );
+      expect(onStartManualEdit).not.toHaveBeenCalled();
+      expect(onEndRun).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each([
     ['centaur-turn-recorded', 'Manual Step Recorded', 'recorded only'],
     ['centaur-turn-no-change', 'No Manual Change Detected', 'did not change'],

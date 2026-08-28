@@ -11,6 +11,7 @@ interface CentaurTurnStateCopyV1 {
   readonly body: string;
   readonly intentLabel?: string;
   readonly warning?: string;
+  readonly missingIntent?: string;
   readonly cancelNote?: string;
   readonly primaryAction?: string;
   readonly secondaryAction?: string;
@@ -28,6 +29,8 @@ export const CENTAUR_TURN_COPY: Readonly<
     intentLabel: 'Agent’s Request',
     warning:
       'Starting a manual step ends this run’s ability to undo itself. Rollback and step rewind will be unavailable for the rest of this run. Your change and the run’s changes will stay in History, where you can undo them one at a time.',
+    missingIntent:
+      'The agent did not provide a usable request. End this run instead of guessing what to change.',
     primaryAction: 'Start Manual Edit',
     secondaryAction: 'End the Run',
   }),
@@ -85,6 +88,9 @@ export function CentaurTurnCard(props: CentaurTurnCardPropsV1) {
   const outcome =
     props.state === 'centaur-turn-recorded' ||
     props.state === 'centaur-turn-no-change';
+  const hasActionableIntent =
+    props.state !== 'centaur-turn-offered' ||
+    (props.intent !== null && props.intent.trim().length > 0);
   const surfaceClass =
     props.state === 'centaur-turn-recorded'
       ? 'border-success bg-success-surface'
@@ -103,7 +109,7 @@ export function CentaurTurnCard(props: CentaurTurnCardPropsV1) {
       </h3>
       <p className="mt-2 text-[12px] leading-5 text-secondary">{copy.body}</p>
 
-      {props.state === 'centaur-turn-offered' && props.intent ? (
+      {props.state === 'centaur-turn-offered' && hasActionableIntent ? (
         <div className="mt-3 rounded border border-border bg-panel p-2">
           <p className="text-[11px] font-medium text-secondary">
             {copy.intentLabel}
@@ -112,6 +118,12 @@ export function CentaurTurnCard(props: CentaurTurnCardPropsV1) {
             “{props.intent}”
           </p>
         </div>
+      ) : null}
+
+      {props.state === 'centaur-turn-offered' && !hasActionableIntent ? (
+        <p className="mt-3 rounded border border-warn-border bg-warn-surface p-2 text-[12px] leading-5 text-primary">
+          {copy.missingIntent}
+        </p>
       ) : null}
 
       {copy.warning ? (
@@ -137,14 +149,16 @@ export function CentaurTurnCard(props: CentaurTurnCardPropsV1) {
 
       {props.state === 'centaur-turn-offered' ? (
         <div className="mt-3 grid gap-2">
-          <button
-            aria-describedby={warningId}
-            className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
-            onClick={props.onStartManualEdit}
-            type="button"
-          >
-            {copy.primaryAction}
-          </button>
+          {hasActionableIntent ? (
+            <button
+              aria-describedby={warningId}
+              className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+              onClick={props.onStartManualEdit}
+              type="button"
+            >
+              {copy.primaryAction}
+            </button>
+          ) : null}
           <button
             className="focus-ring min-h-11 rounded border border-border-control bg-panel px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
             onClick={props.onEndRun}

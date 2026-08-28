@@ -19,6 +19,12 @@ describe('centaur turn copy policy', () => {
     );
   });
 
+  it('refuses to substitute a guessed request when intent is unavailable', () => {
+    expect(CENTAUR_TURN_COPY['centaur-turn-offered'].missingIntent).toBe(
+      'The agent did not provide a usable request. End this run instead of guessing what to change.',
+    );
+  });
+
   it('requires a fresh exact preview and approval after either outcome', () => {
     const instruction =
       'Prepare a fresh exact preview, review it, and approve the next turn to continue.';

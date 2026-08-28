@@ -140,8 +140,8 @@ opens a window while `stage === 'executing'`; leave Site C untouched.
 
 > **DEVIATION (implementation, 2026-08-28):** the three-site correction still holds in substance,
 > but every workspace citation moved on the live `f89c6e5c` tree. The capability-gap branch is now
-> `AgentRunWorkspace.tsx:2526-2539`, `clearRunForDocumentChange` is `:1997-2044`, the identity
-> watcher is `:2049-2093`, the continuing-run fence starts at `:3165`, and the post-execution
+> `AgentRunWorkspace.tsx:2526-2539`, `clearRunForDocumentChange` is `:1997-2061`, the identity
+> watcher is `:2066-2095`, the continuing-run fence starts at `:3165`, and the post-execution
 > identity checks are at `:2775-2828`. The original three-site map also omitted the transient-preview
 > settle recheck at `:6901-6904`, which a future live wiring lane must preserve fail-closed. AX2's
 > ten-field core seam and decision-region membership test are present on this branch. The
@@ -277,6 +277,15 @@ if (proposal.kind === 'capability-gap') {
 `missing-observation` and `local-companion-unavailable` keep today's terminal: their shipped copy
 (`copy.ts:103-107`) already names the right next action, and neither is a hands gap.
 
+> **DEVIATION (implementation, 2026-08-28):** the §3.1 prototype passes `turn` and `maxTurns`, but
+> Accepted ADR 0066 decision 1 unconditionally routes every `unsupported-command` gap to the human
+> window, including a gap reported on the last available turn. The live loop cannot dispatch another
+> turn once `turn === maxTurns` (`AgentRunWorkspace.tsx:3593-3598`), so the card's unconditional
+> promise that the same run can continue would be false there. Adding a budget eligibility gate
+> would contradict the Accepted ADR, so the dormant substrate does not choose either behavior. A
+> future live wiring lane must obtain an ADR amendment or define an ADR-consistent, truthful terminal
+> manual outcome before mounting the route.
+
 ### 3.2 `runWorkspace/centaurEditWindow.ts` (NEW, ~80 lines, no JSX)
 
 The fence-scoping predicate as a pure module, testable without mounting 8,060 lines.
@@ -362,6 +371,12 @@ on focus loss, or on a revision count. Membership marker: `<CentaurTurnCard`.
 > has no authority to undo the operator's edit. The dormant card instead says “Cancel Manual Step”
 > and states that cancelling does not undo changes already made. Its future close handler must
 > never emit the no-change receipt after a forward revision.
+
+> **DEVIATION (implementation, 2026-08-28):** the display-only intent is nullable on the live
+> provider path. An offered card without it would tell the operator to make “that change” while
+> withholding what the change is. The dormant card therefore fails closed when intent is null,
+> empty, or whitespace-only: it explains that the request is unavailable, omits Start Manual Edit,
+> and leaves only End the Run. No fallback invents or paraphrases provider intent.
 
 ### 3.5 Done: the witness, and the continue
 
