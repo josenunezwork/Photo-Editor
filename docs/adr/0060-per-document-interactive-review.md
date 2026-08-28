@@ -10,10 +10,15 @@ conditionally assigned to the IMP61D spec; and 0058–0065 are assigned as one b
 to the Agent Experience program by `.codex/north-star-agent-experience.md` §4. This
 record takes 0060 from that block, and no sibling AX record claims it.
 
-This record is provisional in the way [ADR 0056](0056-bounded-transport-retry-on-rate-limit.md)
-says of itself: no lane has yet exercised the decision, the implementing lane (AX17)
-must record any deviation against it in its own `.codex/` spec, and the record is
-not final until the owner confirms it.
+This record was provisional in the way [ADR 0056](0056-bounded-transport-retry-on-rate-limit.md)
+describes itself, pending owner confirmation. **Confirmed 2026-08-28**: AX17's first attempt
+found the suggested fourth profile absent and stopped rather than build authority-changing
+behavior against an unconfirmed record (recorded in `.codex/ax17-project-fanout.md`). The
+orchestrator then minted `project-review-l` exactly as Decision 1 specifies —
+`id: 'project-review-l'; surface: 'agent-run'; proofRule: 'each-target-review'`, with
+`maxTargets: 24` and `maxMutationsPerTarget: 4` — in `agentAuthorityProfile.ts`, with `project-l`
+verified byte-identical by an exact-value test. AX17 must still record any further deviation
+against the fan-out product decisions below (§3.2 onward) in its own `.codex/` spec.
 
 ## Context
 
