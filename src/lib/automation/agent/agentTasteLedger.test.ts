@@ -195,10 +195,13 @@ describe('taste ledger parse (criterion 2: reject, never coerce)', () => {
 
 describe('taste direction (criterion 3: fences before verdicts)', () => {
   it('reports unknown below the minimum sample of five decisions', () => {
-    let ledger = recordVerdicts(null, 'photo-actions', 'kept', 2);
-    ledger = recordVerdicts(ledger, 'photo-actions', 'undone', 2);
-    expect(ledger.rows[0]?.kept).toBe(2);
-    expect(ledger.rows[0]?.undone).toBe(2);
+    // Asymmetric on purpose: 3 kept / 1 undone would read net-kept if only
+    // the tie guard stood, so this assertion is killed by removing the
+    // minimum-sample fence alone — no equivalent mutant over layered guards.
+    let ledger = recordVerdicts(null, 'photo-actions', 'kept', 3);
+    ledger = recordVerdicts(ledger, 'photo-actions', 'undone', 1);
+    expect(ledger.rows[0]?.kept).toBe(3);
+    expect(ledger.rows[0]?.undone).toBe(1);
     expect(agentTasteDirectionV1(ledger, 'photo-actions')).toBe('unknown');
   });
 
