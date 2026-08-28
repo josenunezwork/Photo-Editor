@@ -98,6 +98,63 @@ their behalf.
    re-earning the offer every session, and never stops making the grant gesture
    itself.
 
+### Implementation decisions (AX24, 2026-08-27)
+
+Recorded by the implementing lane against this record's decisions; the lane's
+spec (`.codex/ax24-earned-autonomy.md`) carries the matching deviation
+blockquotes, including the one this record overruled (a persisted acceptance
+that re-minted grants on load — dead under decision 1).
+
+1. **The derivation alternative is taken.** Evidence is derived at every
+   evaluation from the existing run-history ledger through AX7's pure
+   `buildAgentDelegationTrackRecordV1` over a **30-day recency window**
+   (`AGENT_TRUST_GRADUATION_EVIDENCE_WINDOW_MS`), further truncated by the
+   ledger's own 50-run LRU. No new append-only outcome store exists; decision
+   3's "expiry" is the recency window, and "clear a class's history" is the
+   shipped run-history delete/clear surface plus Erase Local Data.
+2. **The durable object turned out to be a suppression memory, not an
+   acceptance** (`gimpshop:agentTrustGraduation`,
+   `agentTrustGraduationStore.ts`). It holds only expiring, per-class
+   "do not offer" records — reasons `revoked` / `degraded` / `declined` —
+   written by the down-path. It is **tighten-only by construction**: a store
+   that can only remove offers and never create one cannot become an
+   authority-laundering vector however it is corrupted or replayed, which is
+   a strictly stronger position than persisting an acceptance and checking it
+   carefully. Its fail direction follows decision 5: unreadable memory means
+   **no offers**, never "no suppressions".
+3. **The threshold: ≥ 12 applied mutations of the class across ≥ 3 distinct
+   runs inside the window, with zero `failed`, zero `rejected`, zero
+   `repairReverted`, and no run-level revert signal** (rewound run,
+   `result-undone` terminal, unpaired repair revert, or any revert-tool
+   journal row). 12 is three times the ADR 0010 deferral's own worst case
+   (`maxUncheckedMutations` ≤ 4); ≥ 3 runs means no single lucky session
+   graduates a class. Limitation, stated rather than hidden: by the rule of
+   three, 0 failures in 12 trials bounds the unseen revert rate only at
+   roughly 25% with 95% confidence — the numbers are a product judgement
+   bounded by the harm ceiling (at most four unchecked, non-destructive,
+   checkpointed, revertible mutations before a milestone review), not a
+   statistical guarantee, and they say nothing about edit quality.
+4. **The down-path is first-class and sticky.** A revoke or an observed
+   revert signal suppresses the class for 30 days
+   (`AGENT_TRUST_GRADUATION_SUPPRESSION_MS`); "Not now" suppresses re-offer
+   for 7 days without recording distrust. Run-level revert signals hold
+   every candidate class, because attributing an unattributable revert to
+   "some other class" would invent evidence in the loosening direction.
+   A suppression is live through its final instant, and an unplaceable or
+   future-dated history entry poisons the whole window.
+5. **The offer ceiling is the manual surface, not the library's five.** The
+   candidate set is `AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1` intersected
+   with the classes the trust dial's copy-gated manual grant list actually
+   renders (two today) — the ADR 0014 subset argument made structural: a
+   graduation can never reach a class the operator could not already grant
+   by hand.
+6. **The friction win this design permits is "four gestures become one, per
+   session, per earned class"** — never zero gestures, per decision 1.
+7. **The load-hydration mutation this record's verification boundary demands
+   is discharged** in `agentTrustGraduationStore.test.ts` ("never hydrates
+   anything grant-shaped from storage") plus a comment-inclusive source scan
+   pinning that neither graduation module references a grant-minting symbol.
+
 ## Alternatives considered
 
 **Persist the grant with a long expiry ("the graduation is restored on load").**
