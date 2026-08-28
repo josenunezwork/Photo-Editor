@@ -233,11 +233,11 @@ schema, no criteria synthesis.
 > requires its structural marker declaration.
 > AX2 also moved Intake marker ownership into
 > `src/ui/automation/runWorkspace/AgentRunIntakeRegion.membership.test.ts:9-26`, which is outside
-> AX16's file ownership. Built instead, per the lane's isolation fallback: the pill is a fully
-> tested optional-prop component with no live mount, while the existing terminal card accepts a
-> separate optional scope prop that current callers omit. Both membership suites and
-> `AgentRunIntakeRegion.tsx` remain byte-identical; a later workspace-owned lane must add the Intake
-> mount and update the co-located marker declaration together.
+> AX16's file ownership. Built instead: the owned Intake component has one optional pill mount whose
+> ref defaults to `null`, while the lane-owned pill test calls AX2's shared `expectOwnedMounts`
+> scanner over the full production universe and proves that mount has exactly one owner. The
+> out-of-scope co-located marker file stays byte-identical. Current workspace callers omit the ref,
+> so the pill renders nothing until a later workspace-owned lane supplies it.
 - **Routing: `runWorkspace/` is pinned to `agent-run`.** `vite.config.ts:242-243`:
   `{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/Agent' }` and
   `{ chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/runWorkspace/' }`, emitted to
@@ -265,8 +265,9 @@ schema, no criteria synthesis.
 > **DEVIATION (implementation, 2026-08-28): the sketched full-scope interface cannot perform the
 > brief correlation its own prose requires, and its 1,000-ref ceiling cannot fit AX5's live count
 > slot.** Section 3.2 says the full scope is correlated by `AgentBriefV1.id`, but the shown
-> `AgentBriefScopeV1` has no brief id. The isolated handoff therefore replaces publication-only
-> `seq` with a local-only `briefId` and caps its frozen ref list at 999, matching
+> `AgentBriefScopeV1` has no brief id. The isolated handoff therefore adds a local-only `briefId` to
+> the detailed scope, returns a one-shot `{ briefId, seq }` publication ref, and caps its frozen ref
+> list at 999, matching
 > `AgentBriefScopeRefV1.documentCount`
 > (`agentBrief.ts:87-90`). Neither the correlation id nor the selected refs enter goal text, a
 > provider request, a receipt, a project record, or a batch plan.
