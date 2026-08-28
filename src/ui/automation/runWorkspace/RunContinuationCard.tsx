@@ -1,4 +1,8 @@
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import {
+  MAX_AGENT_SEGMENT_TRAIN_UNSERVED_CLAUSES,
+  type AgentSegmentUnservedClauseV1,
+} from '@/lib/automation/agent/agentSegmentTrain';
 
 const SUMMARY_COPY: Readonly<Record<string, string>> = Object.freeze({
   observed: 'observations',
@@ -58,14 +62,40 @@ export function RunContinuationSummary({ seed }: { readonly seed: AgentRunContin
   );
 }
 
+/**
+ * AX19 — the ADR 0024 remainder, display-only. The clause text is the
+ * operator's own goal language (ADR 0027 clause synthesis), so it may render
+ * locally and must never ride the wire continuation. The list is bounded and
+ * makes no claim the next run knows anything beyond what it shows.
+ */
+export function RunContinuationUnservedClauses({ clauses }: { readonly clauses: readonly AgentSegmentUnservedClauseV1[] }) {
+  const bounded = clauses.slice(0, MAX_AGENT_SEGMENT_TRAIN_UNSERVED_CLAUSES);
+  if (bounded.length === 0) return null;
+  return (
+    <div className="mt-2" data-testid="agent-run-continuation-unserved">
+      <h4 className="text-[12px] font-medium text-primary">Not done in the last segment</h4>
+      <ul className="mt-1 grid gap-1">
+        {bounded.map((clause, index) => (
+          <li className="rounded border border-border bg-panel px-2 py-1 text-[11px] leading-4 text-secondary" key={`${String(index)}-${clause.text}`}>
+            <span className="text-primary">{clause.text}</span>
+            {' — '}
+            {clause.reason}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Terminal-only invitation to draft a separate, fully fresh run. */
-export function RunContinuationCard({ onContinue, seed }: { readonly onContinue: () => void; readonly seed: AgentRunContinuationSeedV1 }) {
+export function RunContinuationCard({ onContinue, seed, unservedClauses = null }: { readonly onContinue: () => void; readonly seed: AgentRunContinuationSeedV1; readonly unservedClauses?: readonly AgentSegmentUnservedClauseV1[] | null }) {
   const outcome = seed.outcomeCode === 'budget-exhausted' ? 'The previous run reached its budget.' : 'The previous run needs more input.';
   return (
     <section aria-label="Continue in a new Agent Run" className="mt-2 rounded border border-accent-muted bg-accent-surface p-3" data-testid="agent-run-continuation-card">
       <h3 className="text-[13px] font-medium text-primary">Start a New Agent Run</h3>
       <p className="mt-2 text-[12px] leading-5 text-secondary">{outcome} This creates a new run with a fresh budget. Review a new exact preview and consent again before anything is sent.</p>
       <RunContinuationSummary seed={seed} />
+      {unservedClauses ? <RunContinuationUnservedClauses clauses={unservedClauses} /> : null}
       <button className="focus-ring mt-3 min-h-11 w-full rounded border border-action-border bg-action ring-1 ring-inset ring-action-border px-2 text-[13px] font-medium text-white hover:bg-action-hover" onClick={onContinue} type="button">Continue in a New Run</button>
     </section>
   );
