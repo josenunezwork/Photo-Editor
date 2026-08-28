@@ -529,7 +529,17 @@ describe('evaluateBundleBudget', () => {
     // edit with a measurement behind it, which is the whole point of pinning it
     // here — and this test doing its job is how the IMP55 reprice got caught.
     expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1118 * KB);
-    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(300 * KB);
+    // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
+    // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
+    // which is already-written unmounted code whose weight arrives with its
+    // first consumer (AX6 measured 0.00 at landing and charged 3.10 two lanes
+    // later). The full argument, its alternatives, and its honest user cost are
+    // in the constant's own comment. This pin caught that reprice, which is the
+    // point of it: the literal moves only as a deliberate edit with a
+    // measurement behind it. PRECACHED and BOOT deliberately did NOT move in
+    // the same change — seven forecast lanes overrun those, and none of their
+    // overrunning bytes lands on the on-demand fence.
+    expect(ON_DEMAND_JS_GZIP_BUDGET_BYTES).toBe(355 * KB);
     // And the split-era fence directions hold: entry tighter than the 420 kB
     // monolith fence, with the shape guard's prefixes still in force.
     expect(ENTRY_GZIP_BUDGET_BYTES).toBeLessThan(420 * KB);

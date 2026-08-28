@@ -496,6 +496,22 @@ export default defineConfig(({ command }) => {
           // without it, a static boot-graph import of the critic passed every
           // byte gate green while reaching install precache.
           if (manualChunkForPinnedSource(id) === 'agent-learn') return 'agent-learn';
+          // Agent Experience AX3 reserved four roots; `agent-brief` and
+          // `agent-learn` got their dispatch above when AX5 and AX30 wrote the
+          // first pin into each. These two had the root and the gate entry but
+          // no dispatch arm, so a pinned module would have fallen through to an
+          // install-precached `assets/` chunk — the exact silent landing AX3's
+          // reservation exists to stop, and the one AX30 measured going green
+          // while reaching precache. Landed ahead of the lanes that need them
+          // (`agent-project`: AX17's fan-out and AX19/AX20's job surfaces;
+          // `agent-review`: the deferred decision and critic-badge wiring) so
+          // the routing is in place before the first pin, not after. Inert
+          // until a pin matches: `manualChunkForPinnedSource` returns null for
+          // every source while no `MANUAL_CHUNK_SOURCE_PINS` entry names these
+          // chunks, and a pin naming a path that does not exist fails
+          // `evaluateSourcePathPinExistence`, so the pins land with their lanes.
+          if (manualChunkForPinnedSource(id) === 'agent-project') return 'agent-project';
+          if (manualChunkForPinnedSource(id) === 'agent-review') return 'agent-review';
           // `src/lib/export/pdfProduction.ts` deliberately stays OUT of that
           // list: `pdf.ts` imports it statically, so naming it here would make
           // the ordinary PDF export path reach into a boot-forbidden on-demand

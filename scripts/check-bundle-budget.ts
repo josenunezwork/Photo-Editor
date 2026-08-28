@@ -185,7 +185,56 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // validation errors) went through the split byte-identical.
 export const BOOT_GZIP_BUDGET_BYTES = 522 * KB;
 export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1118 * KB;
-export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 300 * KB;
+// The Agent-experience (AX) program repriced ON_DEMAND from 300 to 355 kB.
+// The measured argument, per the rule above:
+//
+// Measured at the reprice: 293.29 kB across the five `agent-*-lazy/` roots,
+// after seventeen AX lanes landed. Forecast for the seventeen remaining lanes:
+// 53.04 kB expected (41.17 low / 69.10 high), priced lane by lane against the
+// landed lanes' own measured bytes-per-line rather than estimated — the model
+// reproduces `agent-brief-lazy` to within 0.9% and AX5/AX6 to within 4%.
+// 293.29 + 53.04 = 346.33, plus 8.67 kB of margin = 355.
+//
+// Where the bytes go. ~41 kB is the seventeen specced lanes. ~12 kB is code
+// ALREADY WRITTEN and sitting unmounted: AX22's verification pair, AX24's
+// autonomy pair, AX7's track record, AX27's taste ledger, AX30's critic,
+// AX6's `AssignmentsStrip`, AX11's `RunRefineCard`. That half is not
+// speculation — it is a bill with a due date. AX6 measured 0.00 kB at landing
+// and charged 3.10 kB two lanes later when AX9 wired it. Unmounted is
+// deferred, not free, and a fence that ignores the deferred half goes red for
+// reasons already known today.
+//
+// The margin is sized from where the error actually lives. Compression
+// modelling is accurate; line-count estimation for unwritten code is not, and
+// in this repo it errs low in one direction — three lanes forecast 2-4.5x
+// their own spec estimates. Four lanes (AX13, AX17, AX29, AX32) forecast above
+// 3.78 kB, the largest AX lane ever landed, so they are extrapolations beyond
+// the calibration range; 8.67 kB covers those four coming in ~44% over.
+//
+// What this trade buys, and its honest cost. Every `agent-*-lazy/` root is on
+// PRECACHE_ON_DEMAND_PATH_SEGMENTS and none is preloaded by index.html, so this
+// chunk costs ZERO at install and ZERO at boot: only an operator who opens
+// Agent Run pays it. That operator's first Agent Run fetch grows by up to 55 kB
+// gzip — about 19%, roughly half a second on a slow connection, on a click that
+// already fetches 293 kB. Real, and not excused by nobody else paying it.
+//
+// Alternatives measured and rejected:
+//   • Staging to 330 kB for Rounds 3-4 and re-measuring: two fence arguments
+//     where the evidence supports one, and the second would arrive with less
+//     information than this one has.
+//   • Holding at 300 by deferring the AX25 and AX26 mounts: recovers ~2.5 kB,
+//     but concentrates a ~6.9 kB indivisible charge onto a lane with no spec —
+//     the AX6 shape at scale, which is what put this fence under pressure.
+//
+// Two things this reprice deliberately does NOT do. It does not raise
+// PRECACHED (0.20 kB free) or BOOT (0.86 kB free): seven forecast lanes overrun
+// those, and NOT ONE of their overrunning bytes lands on this fence — they are
+// structural placement errors that a bigger number here would only ratify, and
+// they need routing and spec fixes instead. And it does not excuse any lane
+// from its own stop-and-escalate clause: a lane that measures 2.94 kB against
+// its own 2.0 kB trigger still stops and reports. The fence having room is not
+// permission.
+export const ON_DEMAND_JS_GZIP_BUDGET_BYTES = 355 * KB;
 // Optional editor surfaces must remain measured even though they deliberately
 // avoid the install path. This is an aggregate (rather than a feature-size
 // exemption): a new first-use root has to be explicitly named below and pays
