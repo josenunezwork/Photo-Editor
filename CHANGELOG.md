@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Project Hub selections still do not transfer into Agent Run. The Agent-side project-scope pill and recipe-project preselection are now implemented behind an unwired optional handoff, so they remain invisible until a later lane supplies a correlated scope; no batch target list is carried, narrowed, or queued by this change.
+
 - Agent Run's plan-scoped preview consent now has a segment-scoped sibling for interactive runs: reviewing an exact preview mid-segment can grant consent for a bounded number of further visual observations without a fresh checkbox each time, tied to the exact document, run, authority profile, provider, and transport it was granted under, and it expires with the segment, on any of those changing, past its own age bound, or when its allowance runs out — whichever comes first. Unticking the primary consent checkbox now also revokes a live segment-scoped grant instead of leaving it active for the next preview.
 
 - The Agent Run goal composer gains a **Reference Attachments** strip: drop or pick local images to inspect them, then choose whether to append a bounded, human-reviewable description to your goal text. A separate disclosure states exactly what's sent to the provider — the local descriptions currently in your goal, by count — distinct from the existing image-preview consent.

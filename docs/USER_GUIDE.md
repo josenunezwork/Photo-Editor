@@ -483,6 +483,13 @@ output tokens. **Stop** cancels waiting and prevents new actions, but cannot
 retract material already sent. **Clear Run** leaves any applied edit in place;
 use normal **Undo** if you want to undo it.
 
+**Project-scope handoff status.** Project Hub selections do not currently
+transfer into Agent Run. The Agent-side project-scope pill and recipe-project
+default exist behind an internal optional handoff that no current product
+surface supplies, so neither is visible yet. Continue reviewing and choosing
+targets in **Automate Project**; Agent Run does not carry, narrow, or queue a
+batch target list.
+
 If a local edit committed but the renderer is unavailable before its visual
 check, choose **Prepare Recovery Preview** after the renderer returns. When the
 run was not stopped, the recovered exact preview starts a new unchecked review:
