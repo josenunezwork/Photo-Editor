@@ -140,6 +140,11 @@ import {
   type AgentRunContinuationSeedV1,
 } from '@/lib/automation/agent/agentRunContinuation';
 import {
+  buildAgentSegmentHandoffV1,
+  type AgentSegmentAssignmentLinkV1,
+  type AgentSegmentHandoffV1,
+} from '@/lib/automation/agent/agentSegmentTrain';
+import {
   AGENT_RUN_OPERATIONAL_BUDGET,
   agentRunBudgetForProposalV1,
   waitForAgentRunDispatchSlot,
@@ -752,6 +757,15 @@ export function AgentRunWorkspace({
   }, []);
   const [continuationSeed, setContinuationSeed] =
     useState<AgentRunContinuationSeedV1 | null>(null);
+  /**
+   * AX19 — the delegation-posture carry beside the seed: prior run source and
+   * composed provider identity, the plan-mode gesture, the ADR 0024 remainder
+   * (display-only), and the AX6 Assignment link. Local-only; it never reaches
+   * a request, and it never carries a preview, a generation, or a consent —
+   * every segment prepares its own exact preview and takes its own consent.
+   */
+  const [segmentHandoff, setSegmentHandoff] =
+    useState<AgentSegmentHandoffV1 | null>(null);
   const [statusCode, setStatusCode] = useState('checking-companion');
   const [timeline, setTimeline] = useState<readonly TimelineEntry[]>([]);
   const [turns, setTurns] = useState(0);
@@ -909,6 +923,22 @@ export function AgentRunWorkspace({
   const assignmentSegmentRef = useRef<AgentAssignmentSegmentBindingV1 | null>(
     null,
   );
+  /**
+   * AX19 — the last consumed Assignment binding, retained past the receipt's
+   * one-shot close so a continuation handoff can still display the chain
+   * link. Correlation only, never authority; replaced (or nulled) whenever a
+   * fresh run consumes the bridge.
+   */
+  const handoffAssignmentRef = useRef<AgentSegmentAssignmentLinkV1 | null>(
+    null,
+  );
+  /**
+   * AX19 — the composed provider identity this run's previews were bound to,
+   * locked when the run source locks. The continuation handoff reads it so
+   * the next segment refuses a silently changed recipient; it is never what
+   * the selector would resolve now.
+   */
+  const runPreviewBindingKeyRef = useRef<string>('');
   const pendingOperatorFeedbackRef = useRef<AgentOperatorFeedbackV1 | null>(
     null,
   );
@@ -2964,12 +2994,30 @@ export function AgentRunWorkspace({
     )
       return;
     const continuingRun = runIdRef.current !== null;
+    // AX19 — a continued segment must not change recipient without a noticed
+    // gesture. When a handoff is live and the composed provider identity no
+    // longer matches the prior segment's, refuse to start, say so with a
+    // coded status, and clear the handoff: the very next click starts an
+    // ordinary fresh run on the source now selected. This guard is part of
+    // the carry itself — it applies whether or not any consent is standing.
+    if (
+      !continuingRun &&
+      segmentHandoff !== null &&
+      effectivePreviewBindingKey !== segmentHandoff.previewBindingKey
+    ) {
+      setSegmentHandoff(null);
+      addTimeline('segment-source-changed', 'rejected');
+      return;
+    }
     // IMP15 lane E — lock the source and provider route for this run before
     // anything dispatches. A later availability probe may update what a NEW
     // run can choose; it cannot rewrite this run's transport truth.
     runSourceRef.current = sourceForRun;
     setRunSourceLive(sourceForRun);
     if (!continuingRun) {
+      // AX19 — freeze this run's composed provider identity beside the
+      // source lock; the continuation handoff reads it at terminal time.
+      runPreviewBindingKeyRef.current = effectivePreviewBindingKey;
       planDeclarationCappedReportedRef.current = false;
       runProviderTransportKindRef.current =
         sourceForRun === 'gemini' ? providerTransportKindRef.current : null;
@@ -3106,6 +3154,7 @@ export function AgentRunWorkspace({
         planPresetResolutionsRef.current = [];
         persistedCheckpointJournalRef.current = [];
         setContinuationSeed(null);
+        setSegmentHandoff(null);
       }
       readResultsRef.current = Object.freeze([]);
       // A new run identity gets no other run's feedback or retained parts.
@@ -3150,6 +3199,15 @@ export function AgentRunWorkspace({
       } catch {
         assignmentSegmentRef.current = null;
       }
+      // AX19 — retain the link past the receipt's one-shot close so the
+      // continuation handoff can display which Assignment segment preceded
+      // this run. Display-only correlation; nothing reads it for authority.
+      handoffAssignmentRef.current = assignmentSegmentRef.current
+        ? {
+            assignmentId: assignmentSegmentRef.current.assignmentId,
+            priorSegmentId: assignmentSegmentRef.current.segmentId,
+          }
+        : null;
       // ADR 0046. Mint this run's one-use key authorization and lock its
       // binding, here rather than earlier because the grant is bound to this
       // run's identity and document — and the run id above is the first point
@@ -5356,7 +5414,9 @@ export function AgentRunWorkspace({
     continuationSeed,
     consented,
     detachRunAuthority,
+    effectivePreviewBindingKey,
     effectiveRunSource,
+    segmentHandoff,
     executionAvailable,
     executeProposal,
     awaitProposalReview,
@@ -5888,6 +5948,27 @@ export function AgentRunWorkspace({
       outcomeCode,
     });
   }, [fullRawJournal, goal, stage, statusCode]);
+  /**
+   * AX19 — the posture a continuation may carry, offered only beside a seed:
+   * a handoff without a seed is never offered, and a seed whose handoff fails
+   * to build simply carries no posture. Reads the run-locked refs (source
+   * identity as the run actually ran), never the live selector.
+   */
+  const availableSegmentHandoff = useMemo(() => {
+    if (!availableContinuationSeed) return null;
+    return buildAgentSegmentHandoffV1({
+      runSource: runSourceLive,
+      previewBindingKey: runPreviewBindingKeyRef.current,
+      planModeArmed,
+      unservedClauses: runUnservedClauses,
+      assignment: handoffAssignmentRef.current,
+    });
+  }, [
+    availableContinuationSeed,
+    planModeArmed,
+    runSourceLive,
+    runUnservedClauses,
+  ]);
   const updateGoal = (nextGoal: string) => {
     setAgentWorkspaceComposerOccupied(nextGoal.trim().length > 0);
     revokePlanPreviewConsent();
@@ -5959,10 +6040,21 @@ export function AgentRunWorkspace({
   }, [pendingGoalDraftSeq, goalLocked]);
   const startContinuation = () => {
     if (!availableContinuationSeed) return;
+    const handoff = availableSegmentHandoff;
     // This must remain the workspace's ordinary goal-edit path: it revokes
     // the prior preview and consent before clearing the prior run identity.
     setContinuationSeed(availableContinuationSeed);
+    setSegmentHandoff(handoff);
     updateGoal(availableContinuationSeed.goal);
+    if (handoff) {
+      // AX19 — restore the delegation posture AFTER the teardown above, so
+      // the goal-edit reset can never silently undo it. Only posture is
+      // restored: the prior preview and its consent stay revoked, and the
+      // next segment prepares a fresh exact preview and takes fresh consent.
+      setRunSourceChoice(handoff.runSource);
+      planModeArmedRef.current = handoff.planModeArmed;
+      setPlanModeArmed(handoff.planModeArmed);
+    }
   };
   const prepareReason = milestoneReviewBlocking
     ? 'Keep or undo each deferred edit in the milestone review before starting a new run.'
@@ -7837,8 +7929,12 @@ export function AgentRunWorkspace({
               canRun={canRun}
               candidateGenerating={candidateGenerating}
               candidateSession={candidateSession}
+              clearSegmentHandoff={() => setSegmentHandoff(null)}
               companionReady={companionReady}
               continuationSeed={continuationSeed}
+              continuationUnservedClauses={
+                segmentHandoff?.unservedClauses ?? null
+              }
               draftRunSource={draftRunSource}
               generateCandidates={generateCandidates}
               goal={goal}
@@ -7880,6 +7976,7 @@ export function AgentRunWorkspace({
             <AgentRunStreamRegion
               activeRunBudget={activeRunBudget}
               availableContinuationSeed={availableContinuationSeed}
+              availableSegmentHandoff={availableSegmentHandoff}
               beforePreviewPartRef={beforePreviewPartRef}
               budgetMeterVisible={budgetMeterVisible}
               canPrepare={canPrepare}

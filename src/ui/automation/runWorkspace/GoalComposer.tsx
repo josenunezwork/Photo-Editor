@@ -26,6 +26,7 @@ import {
 } from '@/lib/automation/agent/agentRegionBriefBinding';
 import type { AgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import {
   savedSelectionSummary,
@@ -39,6 +40,10 @@ import {
 } from './runHistoryTone';
 import { AgentRegionBriefPicker } from './AgentRegionBriefPicker';
 import { RunContinuationSummary } from './RunContinuationCard';
+import {
+  RunContinuationSummary,
+  RunContinuationUnservedClauses,
+} from './RunContinuationCard';
 import { IntakeDisclosure } from './intakeDisclosure';
 
 /**
@@ -105,6 +110,11 @@ export interface GoalComposerProps {
   readonly preflightDebounceMs?: number;
   /** A code-only, terminal-run handoff; it never carries authority or consent. */
   readonly continuationSeed?: AgentRunContinuationSeedV1 | null;
+  /**
+   * AX19 — the previous segment's unserved-clause remainder, display-only.
+   * Operator-derived text (ADR 0024/0027); it never rides a request.
+   */
+  readonly continuationUnservedClauses?: readonly AgentSegmentUnservedClauseV1[] | null;
   /** Dismissing continuation context leaves the current editable goal intact. */
   readonly onDismissContinuationSeed?: () => void;
   /**
@@ -385,6 +395,7 @@ export function GoalComposer({
   describedById,
   onChange,
   continuationSeed = null,
+  continuationUnservedClauses = null,
   onDismissContinuationSeed,
   onSubmit,
   preflightDebounceMs = DEFAULT_PREFLIGHT_DEBOUNCE_MS,
@@ -517,6 +528,11 @@ export function GoalComposer({
             </button>
           </div>
           <RunContinuationSummary seed={continuationSeed} />
+          {continuationUnservedClauses ? (
+            <RunContinuationUnservedClauses
+              clauses={continuationUnservedClauses}
+            />
+          ) : null}
         </section>
       ) : null}
       {/*

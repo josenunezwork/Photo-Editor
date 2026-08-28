@@ -322,6 +322,18 @@ This is not a resume. It creates no run identity, journal, receipt, rewind ledge
 authority, and the summary it shows carries no handles, document identities, coordinates,
 revisions, filenames, or model text. **Dismiss** removes the card and leaves your goal alone.
 
+Continuing now also keeps your working posture so you do not re-arrange the run: the run source
+stays pinned to the one the previous segment actually used, Plan Mode stays as you left it, and
+when the previous segment could not serve every part of your goal, both cards list that remainder
+under **Not done in the last segment** so you can see what is still open. That list stays on this
+device — it never travels to a provider.
+
+Two things are never carried: the preview and the consent. Every new segment prepares its own
+fresh exact preview and asks for your consent again before anything is sent. And a continued
+segment will not switch provider quietly: if the run source no longer matches the previous
+segment's — you changed it, or a connection changed underneath it — the start is refused once with
+an explanation, and the next start is an ordinary fresh run on the source now selected.
+
 ---
 
 ## Run Settings & Privacy

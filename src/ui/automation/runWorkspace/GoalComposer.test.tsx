@@ -9,6 +9,7 @@ import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRun
 import { createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
 
 import {
   GOAL_CAP_NOTICE_ID,
@@ -67,6 +68,7 @@ interface HarnessOptions {
   readonly runSource?: AgentRunSourceV1;
   readonly onChangeSpy?: (next: string) => void;
   readonly continuationSeed?: AgentRunContinuationSeedV1 | null;
+  readonly continuationUnservedClauses?: readonly AgentSegmentUnservedClauseV1[] | null;
 }
 
 function Harness({
@@ -77,6 +79,7 @@ function Harness({
   onChangeSpy,
   onShowCapabilities,
   continuationSeed,
+  continuationUnservedClauses = null,
   onSubmit = () => undefined,
   preflightDebounceMs = 0,
   readOnly = false,
@@ -96,6 +99,7 @@ function Harness({
       <GoalComposer
         canSubmit={canSubmit}
         continuationSeed={activeContinuationSeed}
+        continuationUnservedClauses={continuationUnservedClauses}
         describedById={describedById}
         onChange={change}
         onDismissContinuationSeed={() => setContinuationSeed(null)}
@@ -238,6 +242,27 @@ describe('Goal composer — continuation draft', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss continuation details' }));
     expect(screen.queryByTestId('agent-run-continuation-seed')).toBeNull();
     expect(goalInput().value).toBe(CONTINUATION_SEED.goal);
+  });
+
+  it('renders the handed-over remainder inside the continuation card only', async () => {
+    render(
+      <Harness
+        continuationSeed={CONTINUATION_SEED}
+        continuationUnservedClauses={[
+          { text: 'blur the background', reason: 'No matching local capability.' },
+        ]}
+        initialValue={CONTINUATION_SEED.goal}
+      />,
+    );
+    const panel = screen.getByTestId('agent-run-continuation-seed');
+    const remainder = screen.getByTestId('agent-run-continuation-unserved');
+    expect(panel.contains(remainder)).toBe(true);
+    expect(remainder.textContent).toContain('Not done in the last segment');
+    expect(remainder.textContent).toContain('blur the background');
+    expect(screen.queryByText(/resumes|remembers|picks up/i)).toBeNull();
+    // Dismissing the continuation context removes the remainder with it.
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss continuation details' }));
+    expect(screen.queryByTestId('agent-run-continuation-unserved')).toBeNull();
   });
 });
 

@@ -699,3 +699,82 @@ which pure functions you exported for it and what it still needs from a future w
 (9) the AX23 handoff note — the exact shape of the grant you landed, so AX23 widens rather than
 re-mints; and (10) the sentence "the per-segment net mutation ceiling is unchanged", with the
 `file:line` you verified it at.
+
+---
+
+## Deviations recorded at implementation (2026-08-27)
+
+> **DEVIATION (implementation, 2026-08-27): §3.3 was not built — ADR 0061 as landed forbids it, and
+> the orchestrator confirmed the fold option.** ADR 0061 Decision 3
+> (`docs/adr/0061-segment-scoped-preview-consent.md:60-63`) makes the grant "dead at segment end,
+> budget cliff, **continuation seam (a new run id)**, Stop, drift teardown, and an age bound", and
+> Decision 4's count is an allowance of *observations within one segment*, "a consent counter,
+> never a budget". §2's stop clause fired exactly as written: no ADR clause authorizes (i) a grant
+> spanning a continuation seam or (ii) a decrementing segment count. Escalated before any code;
+> the orchestrator's explicit instruction: ship §3.2 alone. Consequences: no
+> `AgentSegmentTrainGrantV1`, no `grantAgentSegmentTrainV1` / `agentSegmentTrainGrantIsLiveV1` /
+> `spendAgentSegmentTrainSegmentV1`, no `SegmentTrainConsentChip`, no auto-continue effect, no
+> `segmentConsentGenerationRef`; §4's `AgentRunIntakePresentation.tsx` entry became unnecessary and
+> the file is untouched. Mutations M3, M6, M8, M9 are therefore not applicable (their subject was
+> never built); the fresh-consent invariant is proven instead by a capture-site mutation (see the
+> report). AX20's planned pure-function imports and AX23's inherit-the-counted-grant plan need
+> re-briefing; the cross-seam segment train now has **no ADR path** until 0061 is amended or a new
+> record is minted — an owner-level decision, not a lane's.
+
+> **DEVIATION (implementation, 2026-08-27): the handoff's `previewBindingKey` is built from a
+> run-locked ref, not the live `effectivePreviewBindingKey` §3.2.2 named.** The record's own doc
+> comment ("the route the PRIOR segment actually ran on, not what the selector would pick now") is
+> the binding intent; reading the live selector key at terminal time would re-open §1C for the
+> window between terminal and click (a companion dropping in that window would stamp the handoff
+> with `local-planner` and the guard would then pass a silent reroute). A new
+> `runPreviewBindingKeyRef` is frozen beside the IMP15 source lock in `run()`
+> (`AgentRunWorkspace.tsx`, fresh-run branch) and the memo reads it. The run() *guard* still
+> compares the live `effectivePreviewBindingKey` against the handoff, per spec.
+
+> **DEVIATION (implementation, 2026-08-27): §3.1's `manualChunks` dispatch line already existed.**
+> The orchestrator pre-landed the `agent-project`/`agent-review` dispatch arms
+> (`vite.config.ts:513-514` at `777a2d84`); this lane added only the one
+> `MANUAL_CHUNK_SOURCE_PINS` entry (prefix `src/lib/automation/agent/agentSegment`), appended at
+> the end of the AX pin block. The Agent on-demand fence was also repriced 300 → 355 kB by the
+> orchestrator before this lane ran; §1F's and §6.9's 300 kB / 19.6 kB figures are stale, and the
+> lane's own stop-above-2 kB clause still applied.
+
+> **DEVIATION (implementation, 2026-08-27): M4 did not go red, exactly as §1A's falsification
+> predicted.** `updateGoal` clears neither `runSourceChoice` nor `planModeArmed` (component state
+> that survives the seam by construction), so restoring posture before the teardown changes
+> nothing observable today. The after-teardown ordering is kept as specced and is defensive, not
+> load-bearing; the assertion is kept.
+
+> **DEVIATION (implementation, 2026-08-27): M7 is protected by THREE layered journal resets, not
+> the one §7 named.** Neutralising only `run()`'s fresh-run reset (`journalRef`/`cumulativeRawJournalRef`)
+> survives; so does also neutralising `prepareFromButton`'s start-new-run reset. Only after
+> additionally neutralising `updateGoal`'s goal-unlocked reset does the suite redden — and it
+> reddens *earlier* than the accounting assertion: a segment-2 dispatch with a concatenated journal
+> is refused outright (`requestTurn` never reaches call 3). All three layers restored
+> byte-identically; the fresh-journal invariant is enforced at every entrance to a new segment.
+
+> **DEVIATION (implementation, 2026-08-27): the spec's cheap cliff paths were re-derived.** A
+> terminal `finish` proposal is itself operator-reviewed (Approve in the Decide region) before the
+> run may end, so the workspace suite drives: mutation → Applied-review → fresh preview/consent →
+> finish(`needs-user-input`) → Approve → continuation card. `needs-user-input` cliffs are valid for
+> the *manual* card (`agentRunContinuationOutcomeFromStatusV1` admits both codes) and only the
+> unbuilt grant would have restricted to `budget-exhausted`. Anchors in §1 shifted with the tree
+> (`AgentRunWorkspace.tsx` is 8,027 lines at `777a2d84`; e.g. `runUnservedClauses` `:859`,
+> `updateGoal` `:5891`, the fresh-run reset `:3098-3109`, the wire attach `:3616-3618`, the
+> pre-send re-parse `:3640`).
+
+> **DEVIATION (implementation, 2026-08-27, bundle): §3.1's pin was measured and then withdrawn; the
+> module ships UNPINNED — the spec's own sanctioned fallback.** Two findings, both measured at
+> `777a2d84` with `npm run build` + the gate. (1) With the pin and the module importing
+> `agentLocalPlanner` values, the second chunk family sharing the planner hoisted it into a shared
+> precached `assets/agentLocalPlanner-*.js`: install-precache 1117.77 → 1146.68 kB (**+28.68, gate
+> red**) — the catalogued precache failure mode. Fixed by stating the run-source vocabulary locally
+> (type-only planner import; the unit suite pins the vocabulary to
+> `AGENT_LOCAL_PLANNER_SOURCE`/`AGENT_BROWSER_PROVIDER_SOURCES_V1`, so drift reddens a test).
+> (2) With the dependency-free module still pinned, the gate was green but the extra chunk's
+> preload-edge strings cost install-precache +0.11 kB (1117.88) and the Agent family +1.07 kB —
+> against a stated 0.13 kB precache headroom shared with three more Round-4 lanes. Unpinned, the
+> module folds into its importers' `agent-run` chunk: install-precache 1117.80 (+0.03), Agent
+> family +0.88 kB total. The lane brief's "do not touch install-precache" outweighs attribution, so
+> unpinned shipped; `vite.config.ts` ends byte-identical to `main`, and the reserved
+> `agent-project` root and its pre-landed dispatch arm stay inert for AX17/AX20/AX21.

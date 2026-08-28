@@ -7,6 +7,7 @@ import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidat
 import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
 import {
   type AgentBrowserProviderSourceV1,
   type AgentRunSourceChoiceV1,
@@ -54,8 +55,14 @@ export interface AgentRunIntakeRegionProps {
   readonly canRun: boolean;
   readonly candidateGenerating: boolean;
   readonly candidateSession: ActiveLayerOpacityCandidateSession | null;
+  /** AX19 — dismissing the continuation clears its posture handoff with it. */
+  readonly clearSegmentHandoff: () => void;
   readonly companionReady: boolean;
   readonly continuationSeed: AgentRunContinuationSeedV1 | null;
+  /** AX19 — the previous segment's remainder, display-only, never wire. */
+  readonly continuationUnservedClauses:
+    | readonly AgentSegmentUnservedClauseV1[]
+    | null;
   readonly draftRunSource: AgentRunSourceV1;
   readonly generateCandidates: () => Promise<void>;
   readonly goal: string;
@@ -107,8 +114,10 @@ export function AgentRunIntakeRegion({
   canRun,
   candidateGenerating,
   candidateSession,
+  clearSegmentHandoff,
   companionReady,
   continuationSeed,
+  continuationUnservedClauses,
   draftRunSource,
   generateCandidates,
   goal,
@@ -239,7 +248,11 @@ export function AgentRunIntakeRegion({
         }
         onChange={updateGoal}
         continuationSeed={continuationSeed}
-        onDismissContinuationSeed={() => setContinuationSeed(null)}
+        continuationUnservedClauses={continuationUnservedClauses}
+        onDismissContinuationSeed={() => {
+          setContinuationSeed(null);
+          clearSegmentHandoff();
+        }}
         runSource={draftRunSource}
         onSubmit={() => {
           if (rendererRecoveryRequired) {
@@ -272,6 +285,22 @@ export function AgentRunIntakeRegion({
           onStop={revokePlanPreviewConsent}
           runSource={activeRunSource}
         />
+      ) : null}
+      {/*
+        AX19 — the continued-segment source guard's refusal, in plain words.
+        The coded status is set where the run refuses to start; this sentence
+        explains it beside the composer without naming any company.
+      */}
+      {statusCode === 'segment-source-changed' ? (
+        <p
+          className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary"
+          data-testid="agent-run-segment-source-changed"
+          role="status"
+        >
+          The run source is different from the previous segment&rsquo;s, so
+          continuing was stopped before anything was sent. Start the run again
+          to use the source now selected, or switch back first.
+        </p>
       ) : null}
       {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (
         <>
