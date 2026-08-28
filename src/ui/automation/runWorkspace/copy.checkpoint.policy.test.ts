@@ -166,6 +166,20 @@ describe('checkpoint status copy table', () => {
     expect(resumed).toMatch(/no permission to change anything/);
   });
 
+  it('keeps the goal-restoring resume equally honest: a draft came back, never the run', () => {
+    // AX9 (ADR 0058 clause 1). On this path the person's own goal text does
+    // come back — so `/no goal text/` would be a lie here and lives only on
+    // the redacted sibling above — but everything else that did not come back
+    // must still be named, and the sentence may never read as a continuation.
+    const withGoal = CHECKPOINT_STATUS_COPY['checkpoint-resumed-with-goal'];
+    expect(withGoal).toMatch(/no proposal/);
+    expect(withGoal).toMatch(/no permission to change anything/);
+    expect(withGoal).toMatch(/saved on this device/);
+    expect(withGoal).toMatch(/new exact source preview/);
+    expect(withGoal).toMatch(/consent/);
+    expect(withGoal).not.toMatch(/resumed the run|picked up where|continued the run/i);
+  });
+
   it('does not promise the export reached the disk', () => {
     const requested = CHECKPOINT_STATUS_COPY['export-download-requested'];
     expect(requested).toMatch(/browser/i);

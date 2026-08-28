@@ -239,6 +239,11 @@ describe('automation jobs view model', () => {
       isInteractiveAgentRun: true,
       canContinue: true,
       showGenericRunnerControls: false,
+      // AX9 pins the waiting-on-you copy: it must lead with the person, stay
+      // true of an auto-saved checkpoint as well as a deliberately parked one,
+      // and keep naming the fresh review and the no-replay guarantee.
+      recoveryCopy:
+        'Waiting on you. This run stopped at a safe point and is parked here as a local recovery checkpoint. Open it in Agent Run to pick it up with a fresh preview and your consent; no background runner can replay it.',
     });
     expect(interactiveAgentRunJobPresentation(interrupted)).toEqual({
       isInteractiveAgentRun: true,

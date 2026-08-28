@@ -213,6 +213,7 @@ import {
 } from '@/lib/automation/agent/agentRunTelemetry';
 import {
   consumeAgentWorkspaceGoalDraft,
+  publishAgentWorkspaceGoalDraft,
   setAgentWorkspaceComposerOccupied,
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/agentWorkspaceGoalDraft';
@@ -237,6 +238,16 @@ import {
   subscribeInteractiveAgentRunRecovery,
   type InteractiveAgentRunRecoveryLocator,
 } from '@/app/interactiveAgentRunRecoveryBridge';
+import {
+  consumeBoundAgentAssignmentSegment,
+  recordAgentAssignmentSegmentOutcome,
+  type AgentAssignmentSegmentBindingV1,
+} from '@/app/agentAssignmentSegmentBridge';
+import {
+  createAgentAssignmentV1,
+  listAgentAssignmentsV1,
+} from '@/lib/automation/agent/agentAssignmentStore';
+import { MAX_AGENT_ASSIGNMENT_TITLE_CHARS } from '@/lib/automation/agent/agentAssignmentRecord';
 import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   agentRunDocumentGeneration,
@@ -890,6 +901,14 @@ export function AgentRunWorkspace({
     runKey: string | null;
     persisted: boolean;
   }>({ runKey: null, persisted: false });
+  /**
+   * AX9/AX6. Which Assignment segment (if any) this run belongs to, consumed
+   * one-shot from the segment bridge at run start. Correlation only, never
+   * authority; a bridge failure never affects the run.
+   */
+  const assignmentSegmentRef = useRef<AgentAssignmentSegmentBindingV1 | null>(
+    null,
+  );
   const pendingOperatorFeedbackRef = useRef<AgentOperatorFeedbackV1 | null>(
     null,
   );
@@ -1139,6 +1158,42 @@ export function AgentRunWorkspace({
       useAgentWorkspaceStore.getState().setLiveRunGuard(false);
     };
   }, [stage]);
+
+  // AX9. The tab-close/reload door for the same stake the panel-close guard
+  // above states: the app's only other unload prompt is the document's
+  // (CanvasView, gated on dirty state) and knows nothing about a live run.
+  // Registered exactly while a stage is nonterminal and removed otherwise.
+  // Deliberately prompt-only: no custom text (browsers ignore it) and no
+  // write (the unload window cannot await IndexedDB, and a checkpoint that
+  // might exist is worse than none — the safe-boundary auto-save has already
+  // written every boundary; this prompt buys the seconds to press Park).
+  useEffect(() => {
+    if (!agentRunStageNeedsCloseGuard(stage)) return;
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    return () => window.removeEventListener('beforeunload', warnBeforeUnload);
+  }, [stage]);
+
+  // AX5 handoff. Arm the queued-brief pump once per workspace mount so a
+  // brief queued in a previous page session drains without a new enqueue.
+  // Dynamic import keeps the agent-brief graph a first-use fetch; arming is
+  // idempotent and promotes only through the pump's own three closed gates.
+  useEffect(() => {
+    let disposed = false;
+    void import('@/lib/automation/agent/agentBriefPump')
+      .then((pump) => {
+        if (!disposed) pump.armAgentBriefPumpV1();
+      })
+      .catch(() => {
+        // The pump is a convenience; a failed load never affects the run.
+      });
+    return () => {
+      disposed = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (pendingProposalReview)
@@ -3086,6 +3141,15 @@ export function AgentRunWorkspace({
         runKey: runIdRef.current,
         persisted: false,
       };
+      // AX9/AX6 handoff. One-shot: bind this fresh run identity to the
+      // Assignment segment that drafted its goal, when one did. Correlation
+      // only — the binding carries no authority and a bridge failure must
+      // never affect the run.
+      try {
+        assignmentSegmentRef.current = consumeBoundAgentAssignmentSegment();
+      } catch {
+        assignmentSegmentRef.current = null;
+      }
       // ADR 0046. Mint this run's one-use key authorization and lock its
       // binding, here rather than earlier because the grant is bound to this
       // run's identity and document — and the run id above is the first point
@@ -6722,27 +6786,34 @@ export function AgentRunWorkspace({
     setCheckpointStatus,
   });
 
-  const saveInteractiveCheckpoint = useCallback(async () => {
-    // Never checkpoint a live transport/executor or a pending proposal: those
-    // objects can contain authority-bearing, provider-derived detail.
-    const bindings = runBindingsRef.current;
-    const checkpointEpoch = checkpointEpochRef.current;
-    // A displayed proposal is safe to checkpoint only as the existing
-    // redacted journal projection; the provider proposal itself remains in
-    // React memory and is never serialized.
-    if (
+  /**
+   * AX9. The one predicate for "no safe checkpoint can be written right
+   * now": never checkpoint a live transport/executor or a pending proposal
+   * (those objects can contain authority-bearing, provider-derived detail),
+   * and a displayed proposal is safe only as the existing redacted journal
+   * projection. Shared verbatim by the checkpoint writer's refusal gate and
+   * by Park's offered/withheld state — two copies of this condition is how
+   * the Park door starts lying, offering a save the writer then declines.
+   */
+  const interactiveCheckpointUnavailable = useCallback(
+    () =>
       (!preview &&
         !journalRef.current.some(
           (entry) => entry.sideEffect === 'mutation' && entry.outcome !== 'ok',
         )) ||
-      !bindings ||
+      !runBindingsRef.current ||
       checkpointWritingRef.current ||
-      (controllerRef.current && !pendingProposalReviewRef.current) ||
+      Boolean(controllerRef.current && !pendingProposalReviewRef.current) ||
       executionOwnerRef.current !== null ||
       stage === 'executing' ||
-      stage === 'requesting'
-    )
-      return;
+      stage === 'requesting',
+    [preview, stage],
+  );
+
+  const saveInteractiveCheckpoint = useCallback(async () => {
+    const bindings = runBindingsRef.current;
+    const checkpointEpoch = checkpointEpochRef.current;
+    if (interactiveCheckpointUnavailable() || !bindings) return;
     checkpointWritingRef.current = true;
     setCheckpointStatus(CHECKPOINT_STATUS_COPY['checkpoint-saving']);
     try {
@@ -6880,7 +6951,7 @@ export function AgentRunWorkspace({
     } finally {
       checkpointWritingRef.current = false;
     }
-  }, [mutations, preview, stage, turns, visuals]);
+  }, [interactiveCheckpointUnavailable, mutations, turns, visuals]);
 
   // Safe boundaries only: an accepted proposal before execution is excluded,
   // as are active mutation/external-effect windows. This is intentionally
@@ -6906,6 +6977,74 @@ export function AgentRunWorkspace({
     stage,
     timeline.length,
   ]);
+
+  /**
+   * AX9. The deliberate Park door behind the shell's close confirm. A park is
+   * a save, not a grant (ADR 0058): it writes the same safe-boundary
+   * checkpoint the auto-save writes, through the same writer, and resolves
+   * 'parked' only once the checkpoint link provably exists. It also retains —
+   * best-effort, in the local Assignment store — the operator's own goal
+   * text, so an explicit resume can draft the same sentence back; that record
+   * is structurally authority-free, never uploaded, and deletable. Nothing
+   * here closes anything: the shell owns the close, and only after 'parked'.
+   */
+  const parkInteractiveRunForClose = useCallback(async (): Promise<
+    'parked' | 'unavailable'
+  > => {
+    if (interactiveCheckpointUnavailable()) return 'unavailable';
+    await saveInteractiveCheckpoint();
+    if (!interactiveCheckpointRef.current) return 'unavailable';
+    const parkedGoal = runGoalRef.current;
+    if (parkedGoal) {
+      try {
+        const listed = await listAgentAssignmentsV1();
+        if (
+          listed.status === 'ready' &&
+          !listed.assignments.some((record) => record.brief === parkedGoal)
+        ) {
+          const flattened = parkedGoal.replace(/\s+/gu, ' ').trim();
+          const bounded = flattened.slice(0, MAX_AGENT_ASSIGNMENT_TITLE_CHARS);
+          // Never end a title on a dangling half of a surrogate pair.
+          const title = /[\ud800-\udbff]$/u.test(bounded)
+            ? bounded.slice(0, -1)
+            : bounded;
+          if (title.length > 0) {
+            await createAgentAssignmentV1(
+              {
+                title,
+                brief: parkedGoal,
+                constraints: [],
+                successChecks: [],
+                scope: { kind: 'active-document' },
+              },
+              { now: now() },
+            );
+          }
+        }
+      } catch {
+        // Best-effort: the checkpoint is the load-bearing save, and a refused
+        // goal-text write only means the redacted resume stands.
+      }
+    }
+    return 'parked';
+  }, [interactiveCheckpointUnavailable, now, saveInteractiveCheckpoint]);
+
+  // AX9. Publish Park's callback and availability for the shell's close
+  // confirm, on the model of the liveRunGuard channel: presentation state
+  // only, never authority — the callback can cause nothing the safe-boundary
+  // auto-save would not do on its own, and the availability comes from the
+  // exact predicate the checkpoint writer refuses on.
+  const parkAvailable = !interactiveCheckpointUnavailable();
+  useEffect(() => {
+    const workspaceStore = useAgentWorkspaceStore.getState();
+    workspaceStore.setParkRun(parkInteractiveRunForClose);
+    workspaceStore.setParkable(parkAvailable);
+    return () => {
+      const cleanupStore = useAgentWorkspaceStore.getState();
+      cleanupStore.setParkRun(null);
+      cleanupStore.setParkable(false);
+    };
+  }, [parkAvailable, parkInteractiveRunForClose]);
 
   // IMP18 lane D — the bounded checkpoint ledger this run's history row will
   // carry, built as the run commits from the witnessed rollback context. Null
@@ -6997,6 +7136,24 @@ export function AgentRunWorkspace({
     } catch {
       // History unavailable; the run outcome is unaffected.
     }
+    // AX9, honouring the AX6 handoff: close this run's Assignment segment
+    // beside the history append. Best-effort and one-shot — the bridge
+    // swallows every store failure, so nothing here can affect the run.
+    const segmentBinding = assignmentSegmentRef.current;
+    if (segmentBinding) {
+      assignmentSegmentRef.current = null;
+      try {
+        recordAgentAssignmentSegmentOutcome({
+          assignmentId: segmentBinding.assignmentId,
+          segmentId: segmentBinding.segmentId,
+          runKey,
+          terminalStatus: statusCode,
+          endedAt: entry.endedAt,
+        });
+      } catch {
+        // Best-effort by contract; the run outcome is unaffected.
+      }
+    }
   }, [
     goal,
     historyStore,
@@ -7009,6 +7166,45 @@ export function AgentRunWorkspace({
     turns,
     visuals,
   ]);
+
+  /**
+   * AX9 (ADR 0058 clauses 1 and 3). After an explicit resume clears the run,
+   * offer back the operator's own goal text — and nothing else. The text
+   * comes from the local Assignment store and is admitted only when its
+   * digest equals the checkpoint's own plan digest, so a superseded or
+   * edited sentence can never masquerade as this checkpoint's goal. It
+   * re-enters as a draft through the one-shot mailbox and the ordinary
+   * goal-edit path, exactly like a hand-typed goal: the run identity stays
+   * cleared, the stage stays idle, and every preview and consent step still
+   * stands between the redrafted goal and any edit.
+   */
+  const restoreParkedGoalDraft = useCallback(async (planDigest: string) => {
+    try {
+      const listed = await listAgentAssignmentsV1();
+      if (listed.status !== 'ready') return;
+      for (const record of listed.assignments) {
+        const briefDigest = await digestCanonicalJson(
+          { goal: record.brief },
+          {
+            maxDepth: 2,
+            maxNodes: 8,
+            maxStringCodeUnits: 2048,
+            maxUtf8Bytes: 4096,
+          },
+          { domain: 'gimpshop/interactive-run-goal/v1' },
+        );
+        if (briefDigest !== planDigest) continue;
+        if (!mountedRef.current || runIdRef.current !== null) return;
+        publishAgentWorkspaceGoalDraft(record.brief);
+        setCheckpointStatus(
+          CHECKPOINT_STATUS_COPY['checkpoint-resumed-with-goal'],
+        );
+        return;
+      }
+    } catch {
+      // Draft restoration is best-effort; the redacted resume stands.
+    }
+  }, []);
 
   useEffect(() => {
     const resume = (detail: InteractiveAgentRunRecoveryLocator) => {
@@ -7093,6 +7289,10 @@ export function AgentRunWorkspace({
           setCheckpointStatus(
             CHECKPOINT_STATUS_COPY['checkpoint-resumed-redacted'],
           );
+          // AX9: the person's own words may come back — as a draft, after
+          // the clear above, and only on an exact plan-digest match. The
+          // redacted status just set stands unless the draft really lands.
+          void restoreParkedGoalDraft(loaded.run.checkpoint.digests.plan);
           focus.afterFrame({
             preventScroll: true,
             target: ['reviewRequiredHeading', 'checkpointStatus'],
@@ -7105,6 +7305,7 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority,
     resetRepairState,
     resolvePendingProposalReview,
+    restoreParkedGoalDraft,
   ]);
 
   const authorityProfileLabel =

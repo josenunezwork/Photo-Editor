@@ -39,6 +39,8 @@ afterEach(() => {
     ledgerOpen: false,
     liveRunGuard: false,
     open: false,
+    parkable: false,
+    parkRun: null,
   });
 });
 
@@ -140,6 +142,108 @@ describe('AgentWorkspaceShell close guard', () => {
       await screen.findByRole('button', { name: 'Close & Discard Run' }),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Park Run & Close only while a park can actually be written', async () => {
+    // AX9 criterion 3. The third door appears iff the workspace published a
+    // park callback AND the checkpoint writer's own predicate says a save
+    // would not be refused — a Park offered anywhere else is a button that
+    // lies.
+    useAgentWorkspaceStore.setState({
+      liveRunGuard: true,
+      parkable: true,
+      parkRun: async () => 'parked' as const,
+    });
+    const onClose = renderShell();
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Close the Agent workspace' }),
+    );
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Close the Agent Workspace?',
+    });
+    expect(
+      screen.getByRole('button', { name: 'Park Run & Close' }),
+    ).toBeTruthy();
+    expect(confirm.textContent).toContain(
+      'discards this run, its receipts, and its journal',
+    );
+    expect(confirm.textContent).toContain('stay undoable in History');
+    expect(confirm.textContent).toContain('saves a local recovery checkpoint');
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Mid-action (the writer would refuse): exactly today's two-button form.
+    useAgentWorkspaceStore.setState({ parkable: false });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Park Run & Close' }),
+      ).toBeNull(),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Close & Discard Run' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Keep Working' }),
+    ).toBeTruthy();
+  });
+
+  it('parks, then closes, only after the park settled as parked', async () => {
+    const settled: string[] = [];
+    let resolvePark: ((result: 'parked' | 'unavailable') => void) | undefined;
+    useAgentWorkspaceStore.setState({
+      liveRunGuard: true,
+      parkable: true,
+      parkRun: () =>
+        new Promise((resolve) => {
+          resolvePark = (result) => {
+            settled.push(result);
+            resolve(result);
+          };
+        }),
+    });
+    const onClose = renderShell();
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Close the Agent workspace' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Park Run & Close' }),
+    );
+    // The write has not settled: nothing may close yet.
+    expect(onClose).not.toHaveBeenCalled();
+    resolvePark?.('parked');
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(settled).toEqual(['parked']);
+  });
+
+  it('never closes on a failed park: the dialog stays open with a recovery alert', async () => {
+    // AX9 criterion 5 / mutation M2. Closing on a failed park is the exact
+    // silent-discard bug this lane exists to kill.
+    useAgentWorkspaceStore.setState({
+      liveRunGuard: true,
+      parkable: true,
+      parkRun: async () => 'unavailable' as const,
+    });
+    const onClose = renderShell();
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Close the Agent workspace' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Park Run & Close' }),
+    );
+
+    await screen.findByRole('alert');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('alertdialog', { name: 'Close the Agent Workspace?' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(
+      'could not be saved',
+    );
   });
 
   it('keeps an idle workspace a one-click close', async () => {

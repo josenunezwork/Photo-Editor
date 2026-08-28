@@ -422,6 +422,21 @@ before you were ever asked to approve it. Nothing was changed and no budget was 
 A button that stores a safe-boundary checkpoint. It is disabled without a prepared preview, during a
 run, and while a proposal is under review. A restored checkpoint carries **no** execution authority.
 
+### Park Run & Close
+
+The same save, offered where you actually leave. Closing the workspace over a live run raises the
+close confirm, and when a safe checkpoint can be written it offers a third door beside **Keep
+Working** and **Close & Discard Run**: **Park Run & Close** saves the local recovery checkpoint to
+Jobs first, then closes. If the save cannot be written, nothing closes — the dialog stays open and
+says so. Mid-action there is no safe point, so the confirm has only its usual two doors; Stop first
+if you want to park. Reloading or closing the tab over a live run asks the browser to prompt first,
+whatever your document's saved state.
+
+Parking also keeps **your own goal text** on this device (never uploaded, deletable, erased with
+Erase Local Data). Continuing the checkpoint from Jobs then drafts that exact sentence back into the
+goal box — as a draft only. The run itself never comes back: no proposal, no permission to change
+anything, and continuing always starts with a fresh exact preview and your consent.
+
 ### Google Gemini Transfer Details
 
 This disclosure exists only where the local companion is enabled. It is the full, itemised statement

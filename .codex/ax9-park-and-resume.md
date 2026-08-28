@@ -278,6 +278,40 @@ Jobs copy rewrite (§3B) changes words only — no new field, no new state, no n
 
 ## 3. The decision
 
+> **DEVIATION (implementation, 2026-08-27): anchors drifted; every `file:line` below was re-derived
+> by grep.** `AgentRunWorkspace.tsx` is 7,826 lines at the post-Round-1 merge base (f0a9c694), not
+> 8,060: the checkpoint writer's refusal gate is `:6733-6745` (was `:6956-6968`), the safe-boundary
+> auto-save `:6888-6908` (was `:7110-7131`), the resume effect `:7013-7108` (was `:7236-7330`), the
+> clear block `:7085-7092` (was `:7308-7317`), the goal-draft consumer `:5946-5957` (was
+> `:5991-6003`), and the two `eslint-disable` comments sit at `:5287` and `:5893` (was `:5049`,
+> `:5745`). The copy pin "keeps the redacted resume honest" is `copy.checkpoint.policy.test.ts:161-167`
+> (was `:145-152`) and the distinct-sentence check `:105-122` (was `:92-105`). The shell's guard reads
+> at `AgentWorkspaceShell.tsx:405/:431-438` held. None of the drifted anchors changed the design.
+
+> **DEVIATION (implementation, 2026-08-27): AX6 landed a different Assignment interface than §3C
+> assumes, and the design adapted rather than growing a second store.** There is no read accessor
+> keyed by `(jobId, checkpointDigest)` and no park-write accessor in
+> `src/lib/automation/agent/agentAssignmentStore.ts` — the landed interface is
+> `listAgentAssignmentsV1` / `createAgentAssignmentV1` / `updateAgentAssignmentV1` over records
+> keyed by assignment id, whose `brief` is the operator's goal text
+> (`agentAssignmentRecord.ts:92-110`). What was built instead:
+>
+> - **Park-write:** `parkInteractiveRunForClose` (AgentRunWorkspace.tsx) ensures, best-effort after
+>   the checkpoint write settles, one Assignment whose `brief` is byte-identical to
+>   `runGoalRef.current`, via `createAgentAssignmentV1`. No duplicate is created when a matching
+>   brief already exists. The record is created as `draft` and left there: AX6's lifecycle table
+>   (`agentAssignmentRecord.ts:460-470`) has **no `draft → parked` transition** (`parked` is
+>   reachable only from `active`), and the hub strip that would render the lifecycle shipped
+>   unmounted (`AssignmentsStrip.tsx:46-49`), so nothing user-facing renders the label; the Jobs
+>   row is the user-facing park surface.
+> - **Read:** `restoreParkedGoalDraft` matches by digest, not by key: a stored brief is restored
+>   iff `digestCanonicalJson({goal: brief}, …, 'gimpshop/interactive-run-goal/v1')` equals the
+>   checkpoint's own `digests.plan` — the digest the checkpoint derived from the run's goal at
+>   start (`:3010-3020`). This is strictly stronger than the specced `(jobId, checkpointDigest)`
+>   key: the restored sentence is *provably* the exact goal of the checkpoint being resumed, an
+>   edited or superseded sentence can never masquerade as it, and criterion 7 / M5 hold with the
+>   digest fence as the load-bearing check.
+
 ### 3A — Close guard: warn on reload, and offer a third door on close
 
 **A1 — a run-aware `beforeunload`, registered from the workspace.** Add one `useEffect` in
@@ -326,6 +360,17 @@ the boot or precache budget trips, **fall back** to a shell-local three-button `
 rather than retyped — the shell is in the on-demand agent graph and pays against the 19.6 kB
 instead. Record which one you shipped.
 
+> **DEVIATION (implementation, 2026-08-27): the fallback shipped directly, without first building
+> the primitive extension.** Measured precache headroom at the merge base is **0.28 kB**
+> (1117.72/1118), not 0.34, and §3B's Jobs copy — which must live in the precached
+> `automationJobsViewModel.ts` — already spends part of it. Any non-trivial growth of the precached
+> `ConfirmDialog.tsx` risks the tightest fence in the repo for zero benefit over the sanctioned
+> fallback, and §8.3 of this spec says to take the fallback without arguing with the gate. Shipped:
+> `CloseWorkspaceConfirmDialog`, shell-local in `AgentWorkspaceShell.tsx`, built on `Dialog` with
+> `CONFIRM_DIALOG_ACCESSIBILITY`, `CONFIRM_DIALOG_BUSY_LABEL`, `confirmationErrorMessage`, and
+> `DIALOG_FOOTER_CLASS` imported from the primitives. `src/ui/primitives/ConfirmDialog.tsx` and its
+> test are untouched, and the other call sites are byte-identical by construction.
+
 ### 3B — Park: an honest button, and Jobs words that admit a person is waiting
 
 **B1 — publish parkability, not a new state machine.** `agentWorkspaceLayout.ts:154`/`:164`/`:176`/`:180`
@@ -348,6 +393,15 @@ two-button form; the body then says why, in one clause: the run is mid-action, s
 presentation channel `liveRunGuard` already is, it closes over no proposal and no consent, and the
 only thing it can cause is a write the auto-save effect would make on its own at the next safe
 boundary. Say so in a comment, on the model of `:1146-1149`.
+
+> **DEVIATION (implementation, 2026-08-27): `parkRun`/`parkable` publish from their own effect after
+> the checkpoint writer's definition, not from the `liveRunGuard` effect.** The guard effect sits at
+> `:1157-1164`, thousands of lines before `const saveInteractiveCheckpoint` — referencing the park
+> callback there is a temporal-dead-zone `ReferenceError` at render time. The published shape is as
+> specced (set while mounted, cleared to `null`/`false` in cleanup); `parkable` is computed each
+> render as `!interactiveCheckpointUnavailable()` — the shared predicate — and the effect deps are
+> exactly the two values it publishes, so no new `react-hooks/exhaustive-deps` warning is spent
+> against the frozen 33-warning budget.
 
 **B2 — `parkAndClose` in the shell.** `await parkRun()`; on `'parked'`, call `onClose()`; on
 `'unavailable'`, **throw** so `ConfirmDialog`'s existing catch (`:54-56`) shows a recovery message and
@@ -549,6 +603,11 @@ trusted here** — perform every mutation below, record the exact failing text, 
   a prepared preview is on screen) rather than deleting the mutation.
 - **M5 — the digest fence is ignored.** Make the Assignment read key on `jobId` alone. **Expected
   red:** criterion 7 — the stale-digest case now returns goal text.
+
+  > **DEVIATION (implementation, 2026-08-27):** the landed AX6 interface has no `jobId` key at all
+  > (see §3's deviation), so "key on jobId alone" is not writable. The equivalent mutation is
+  > **bypassing the digest comparison** — restore the first stored brief unconditionally — which is
+  > exactly the fence criterion 7 pins.
 - **M6 — the copy conversion, and its floor.** This is the one pin that moves, so prove both halves:
   - First, **convert**: `copy.checkpoint.policy.test.ts:145-152` keeps all four assertions over
     `'checkpoint-resumed-redacted'` **unchanged**, and gains a sibling `it(...)` over
@@ -570,6 +629,26 @@ trusted here** — perform every mutation below, record the exact failing text, 
   sentence while the stage is `idle` and the consent checkbox is unchecked. **Mutation:** make
   `parkAndClose` call `onClose()` without invoking `parkRun` at all. **Expected red:** the Jobs row
   assertion — no checkpoint row exists.
+
+  > **DEVIATION (implementation, 2026-08-27):** "no checkpoint row exists" cannot be the red: this
+  > spec's own §1A establishes that the safe-boundary auto-save has already written a Jobs row by
+  > the time a paused run can be parked, so the row exists whether or not Park ran. The honest red
+  > for this mutation is the **goal-textarea assertion** — skipping `parkRun` skips the goal-text
+  > retention, so the resumed composer stays empty and the redacted status renders instead of the
+  > with-goal status.
+
+  > **DEVIATION (implementation, 2026-08-27): where a run can really be parked.** The e2e proved
+  > the shared predicate does real work: at the applied-result pause and at the proposal-review
+  > pause the live turn still owns the run (Stop is live), the checkpoint writer would refuse, and
+  > the confirm honestly shows only its two doors plus the Stop-first clause. The boundary where
+  > Park is offered end-to-end is the consent checkpoint after an applied edit — the exact state
+  > the safe-boundary auto-save already provably covers (the "creates a fresh consent checkpoint"
+  > spec) — so the extended e2e drives the run there before parking, rather than parking the
+  > `:1710`-spec's own applied-result pause. Separately, extending this spec surfaced and fixed a
+  > latent shipped defect in the shell's modal focus walk: modern Chrome renders a closed
+  > `<details>`' content with `content-visibility: hidden`, whose skipped children still report
+  > client rects, so the walk's `last` disagreed with native Tab order and focus could escape the
+  > sheet; `checkVisibility()` now backs the rects filter.
 
 **What this proof does NOT establish — state these as non-claims in the report:**
 

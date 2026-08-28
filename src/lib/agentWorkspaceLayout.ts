@@ -152,6 +152,23 @@ interface AgentWorkspaceLayoutState {
    * authority.
    */
   liveRunGuard: boolean;
+  /**
+   * AX9. Whether a park — a deliberate safe-boundary checkpoint save before
+   * closing — could actually be written right now. Published by
+   * `AgentRunWorkspace` from the exact predicate its checkpoint writer already
+   * refuses on, so the shell never offers a park the writer would decline.
+   * Presentation state only, never authority.
+   */
+  parkable: boolean;
+  /**
+   * AX9. The park callback the shell's close confirm awaits. Like
+   * `liveRunGuard` above, this is a lifetime-scoped presentation channel and
+   * grants nothing: it closes over no proposal and no consent, and the only
+   * thing it can cause is the same local checkpoint write the workspace's own
+   * auto-save makes at every safe boundary. Set by `AgentRunWorkspace` while
+   * mounted; null whenever no workspace can park.
+   */
+  parkRun: (() => Promise<'parked' | 'unavailable'>) | null;
 }
 
 interface AgentWorkspaceLayoutActions {
@@ -162,6 +179,8 @@ interface AgentWorkspaceLayoutActions {
   toggleLedger: () => void;
   setLedgerHost: (host: HTMLElement | null) => void;
   setLiveRunGuard: (liveRunGuard: boolean) => void;
+  setParkable: (parkable: boolean) => void;
+  setParkRun: (parkRun: (() => Promise<'parked' | 'unavailable'>) | null) => void;
 }
 
 export type AgentWorkspaceLayoutStore =
@@ -174,10 +193,14 @@ export const useAgentWorkspaceStore = create<AgentWorkspaceLayoutStore>((set) =>
   ledgerHost: null,
   focusRequest: 0,
   liveRunGuard: false,
+  parkable: false,
+  parkRun: null,
   openWorkspace: () =>
     set((state) => ({ open: true, focusRequest: state.focusRequest + 1 })),
   closeWorkspace: () => set({ open: false }),
   setLiveRunGuard: (liveRunGuard) => set({ liveRunGuard }),
+  setParkable: (parkable) => set({ parkable }),
+  setParkRun: (parkRun) => set({ parkRun }),
   setWidth: (width) => {
     const next = clampAgentWorkspaceWidth(width);
     persistAgentWorkspaceWidth(next);
