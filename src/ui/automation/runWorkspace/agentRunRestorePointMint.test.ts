@@ -163,15 +163,14 @@ describe('mintAgentRunRestorePointV1', () => {
       versions: Array.from({ length: MAX_DOCUMENT_VERSIONS }, (_, index) => makeVersion(index)),
     });
     const deps = makeDeps({ readProjects: () => [makeProject(fullRef)] });
-    expect(await mintAgentRunRestorePointV1(deps)).toEqual({
-      status: 'refused',
-      reason: 'version-slots-full',
-    });
-    // The refusal, not the result shape, is the guarantee: zero calls means
-    // `pushProjectDocumentVersion` could not have evicted the operator's
-    // oldest saved version. The capture must not even have started.
+    const result = await mintAgentRunRestorePointV1(deps);
+    // The zero-call spies, not the result shape, are the guarantee — asserted
+    // FIRST so a mutated guard cannot hide behind the earlier result mismatch:
+    // zero calls means `pushProjectDocumentVersion` could not have evicted the
+    // operator's oldest saved version, and the capture never even started.
     expect(deps.pushSpy).toHaveBeenCalledTimes(0);
     expect(deps.captureSpy).toHaveBeenCalledTimes(0);
+    expect(result).toEqual({ status: 'refused', reason: 'version-slots-full' });
   });
 
   it('mints normally one slot under the cap', async () => {
