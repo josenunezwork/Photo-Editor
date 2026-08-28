@@ -10523,3 +10523,66 @@ above additionally left a *measured* deferred bill for whoever wires them — AX
 AX24 ≈4.8 kB (its own pair plus AX7's track record arriving with its first consumer). Against 6.71 kB of
 runway, **the wiring alone exceeds what remains**, before a line of JSX. The fence decision is now the
 program's gating item, not a caution.
+
+## Agent-experience (AX) — Round 3/4 batch: briefing, carry, restore, touch (2026-08-27)  🔵
+
+Four lanes, disjoint ownership, run against the repriced fence. **Two escalated over the 2 kB line and
+both were accepted as measured; four separate offers to trim honest copy were refused.**
+
+- ✅ **AX14 — region briefs.** Spatial delegation on ordinal slots with the **wire and the policy
+  byte-identical**. The composer gains a "Point at a Stored Selection" picker whose click *appends* the
+  canonical `Load saved selection N.` — minted from the wire-contract bounds, never hand-written digits
+  — and a binding readout that asks the **real** `classifyAgentExecutionCall` about every slot the goal
+  names. The renumbering hazard is answered live: M3 proved that deleting a slot flips the readout from
+  "Face" to "Shirt" under the operator's eyes while the goal text stays put. **ADR 0063 confirmed
+  unnecessary and released.** +2.16 kB, escalated and accepted.
+- ✅ **AX19 — the segment carry.** **The lane refused to build its own §3.3.** ADR 0061 Decision 3 kills
+  a grant "at … continuation seam (a new run id)" and Decision 4's count is *observations within a
+  segment*, not segments — so a cross-seam counted grant is contradicted by name. It shipped the carry
+  half alone: posture, preview binding, plan-mode arm and the unserved-clause remainder cross the seam;
+  **consent never does.** Its `segment-source-changed` refusal closes a real silent-provider-switch
+  hole. **Two of its specced mutations were exposed as equivalent over layered guards** (M4's ordering
+  is defensive, not load-bearing; M10's consent revocation is enforced independently at three shipped
+  layers) and it wrote a harder one (M10b) rather than claim a proof it did not have.
+  **Its most valuable finding is a program constraint:** pinning a *new* chunk costs about **+0.11 kB of
+  install-precache in preload-edge strings alone**, and with value imports its pinned chunk hoisted
+  `agentLocalPlanner` into a shared precached chunk — **install-precache 1146.68 kB, gate RED at
+  +28.68**. It withdrew the pin; `vite.config.ts` ends byte-identical. Against ~0.13 kB of precache
+  headroom this means **a lane can rarely afford to mint a new pinned root at all**. +0.88 kB.
+- ✅ **AX21 — the Library restore point.** A durable road back **without touching what IMP61C Half B is
+  blocked on** — explicitly not byte-exact in-place restore, and Half B is neither closed nor weakened.
+  One ordinary Library version is minted at the operator's own Run press, behind six fail-closed
+  refusals: it **refuses at the version cap rather than evicting a hand-saved version**, and never
+  silently downgrades editable→flattened. The offer reads "Reopen pre-run version" and the copy carries
+  all three limits — new tab, current document unchanged, post-run-start edits absent. Capture measured
+  **≈0.94 s** on a 2000×1500 four-layer noise document. M8 (making the field required on decode) turned
+  **26 of 43** store tests red, including a pre-AX21 seven-name row — the additive-optional contract is
+  real. +2.20 kB, escalated and accepted. **Orchestrator note:** it shipped dormant behind three
+  optional props; the activation patch it specified verbatim is applied in this round (see below).
+- ✅ **AX33 — touch review, and a live shipped defect.** The lane's first finding was a **desktop** bug:
+  the Keep Edit / Undo Edit consent pair used `sm:grid-cols-2`, a *viewport* query that is always true
+  beside the canvas, so consent buttons rendered ~154 px wide inside the 380 px column at every desktop
+  size. Fixed with **zero new CSS** by moving three grids onto the shipped container query. The
+  swipe-never-approves invariant is proven by **real CDP touch drags**, not synthetic events, and its
+  mutation reddened both the source guard and the e2e. It **refused to build a mobile before/after
+  toggle**: below 480 px of container, Side-by-side already *is* the stacked mobile diff. §3.6.2 was
+  measured (inside hash noise, but the group's only new boot-charged rule) and declined. ~+0.04 kB.
+
+### Orchestrator integration and verification
+
+**The merge needed a hand.** AX14 and AX19 both touched `GoalComposer.tsx`; a mechanical
+concatenate-both-sides resolution — correct for `CHANGELOG.md`, wrong for code — produced a duplicate
+`RunContinuationSummary` import that `tsc` caught immediately. Resolved by keeping AX19's superset
+import and dropping AX14's single-symbol line. **Recorded because the auto-resolver is only safe for
+append-only files, and this round is where that stopped being true.**
+
+**AX21's activation applied by the orchestrator**, exactly as its report specified: three optional
+props (`captureLibrarySnapshot`, `runIdRef`, `stage`) on the `AgentRunHistoryRegion` mount, which sits
+outside the run-core provider — the falsification AX21 recorded against its own spec §3.7. Without it
+the lane would have shipped a feature that never captures. Verified: typecheck clean, the restore-point,
+regions and membership suites green, full suite unchanged at 922 files / 11,923 tests, +0.02 kB.
+
+Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **923 files / 11,924 tests
+(11,923 passed, 1 skipped)** · bundle entry `298.11`/340, boot `521.15`/522, install-precached
+`1117.82`/1118, on-demand Agent Run `298.58`/**355** (**56.42 kB runway**), non-Agent `214.70`/220 ·
+docs/automation/artifacts/parity/ui-contract clean. **21 lanes merged.**
