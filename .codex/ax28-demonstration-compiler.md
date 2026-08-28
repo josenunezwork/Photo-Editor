@@ -617,3 +617,21 @@ milestone gate reads Procedure evidence, not recipes.
 >
 > **No new ADR.** This lane is in charter under ADR 0030 §Decision, "Producible only by the local
 > mint", item 1. Do not mint an ADR number.
+
+> **ADDENDUM TO THE OWNER RULING (2026-08-28) — the fences do not move again for this lane.**
+>
+> The reprice above was granted once. **There is no third fence move.** Measured headroom after
+> AX15a and AX18 landed: **boot 1.97 kB, install-precache 2.85 kB**, against your forecast band of
+> +0.63 to +0.89 kB. That fits with margin, and the margin is not yours to spend either — AX31 is
+> still running.
+>
+> **If your measurement comes in over that, the answer is lazy or wait — never a raised fence.** Do
+> not propose a reprice, do not argue for one in your report, and do not treat the budget's recent
+> movement as precedent that it will move again. See the new rule in `AGENTS.md` ("Dormant code does
+> not get boot bytes"): a fence raised to fit a feature is the named anti-pattern, and this program
+> has now done it once and written down why it should not have.
+>
+> This lane is the strong case for spending the bytes — it makes a person's own edits recordable,
+> which is a reachable, user-visible capability, not dormant substrate. Keep it that way: **if any
+> part of what you build cannot be reached by a person through the shipped UI, that part must be
+> lazy or must not land.**

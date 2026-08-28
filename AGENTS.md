@@ -448,6 +448,22 @@ future agent at once.
   finds a reason to be optional. Boot-critical is the gate to defend hardest — it is what a user
   waits for before first paint, so raising it slows the app for people who never open the feature
   that needed the room.
+- **Dormant code does not get boot bytes, and "it fits now" is not a reason to spend them.** A
+  module nobody can reach — substrate shipped ahead of its consumer, a panel behind an unwired
+  prop, a lane landed before the lane that mounts it — must be lazy or must wait. Every user pays
+  boot on every cold load; charging them for a feature that does nothing yet is the worst
+  byte-for-value trade the repo can make. This rule exists because the AX program broke it: on
+  2026-08-28 boot was repriced 522 → 524 kB and **~85% of that day's boot growth (+0.77 of
+  +0.90 kB) was AX15a, a brief-persistence layer whose only consumer, AX15b, is deferred.** The
+  reprice one turn earlier was defensible — install-precache had eroded to 0.03 kB of headroom
+  through pure chunk-hash churn across 25 merges, which is maintenance. Raising a second fence so
+  unreachable code could land is the thing the bullet above already warned against, done anyway.
+  The test to apply before any reprice: **can a user reach the bytes you are about to charge
+  them for?** If not, make it lazy, defer it, or drop it — do not move the fence. And when a
+  reprice is genuinely warranted, compare it against the last boot raise (2026-08-20), which
+  bought undo accounting that stopped a 512 MB budget under-counting a 96 MB array and an exact
+  PNG writer that stopped `.gimpshop` saves quantizing alpha. That is the bar: user-visible
+  correctness, not scheduling convenience.
 - Do NOT reintroduce a GitHub Pages publisher: **Cloudflare Pages is the canonical hosted static
   target** for both the free/offline build (`deploy-static.yml`) and the hosted control plane
   (`deploy.yml`); the legacy GitHub Pages publisher is retired.
