@@ -649,10 +649,10 @@ export function GoalComposer({
                 AX14 — the binding readout. One line per named slot, and only
                 when the settled goal names one, so every other goal pays zero
                 height. Each sentence is a statement about the goal's shape
-                and the store's current contents — never a promise that the
-                run will succeed, and never a claim about which entry the
-                person *meant*: an occupied-but-wrong slot is uncatchable by
-                design, which is why the current stored name is spelled out.
+                and the store's current contents — never a promise about the
+                run's outcome, and never a claim about which entry the person
+                *meant*: an occupied-but-wrong slot is uncatchable by design,
+                which is why the current stored name is spelled out.
               */}
               {regionBinding.state !== 'none' ? (
                 <ul
