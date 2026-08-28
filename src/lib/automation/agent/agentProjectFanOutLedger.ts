@@ -647,6 +647,39 @@ function statusAdvances(from: AgentProjectFanOutItemStatusV1, to: AgentProjectFa
   }
 }
 
+function itemEvidenceAdvances(
+  before: AgentProjectFanOutItemV1,
+  after: AgentProjectFanOutItemV1,
+): boolean {
+  const openedAtIsValid = before.openedAt === after.openedAt
+    || (before.status === 'reserved'
+      && after.status === 'open'
+      && before.openedAt === null
+      && after.openedAt !== null);
+  if (!openedAtIsValid) return false;
+
+  if (before.runKey !== null || before.terminalStatus !== null) {
+    if (after.runKey !== before.runKey || after.terminalStatus !== before.terminalStatus) return false;
+  } else if (after.runKey !== null || after.terminalStatus !== null) {
+    const recordsOutcome = (before.status === 'open' || before.status === 'running')
+      && after.status === 'awaiting-review'
+      && after.runKey !== null
+      && after.terminalStatus !== null;
+    if (!recordsOutcome) return false;
+  }
+
+  if (before.endedAt === null) {
+    if (after.endedAt === null) return true;
+    return after.status === 'skipped'
+      || ((before.status === 'open' || before.status === 'running')
+        && after.status === 'awaiting-review');
+  }
+  if (before.status === 'awaiting-review' && after.status === 'skipped') {
+    return after.endedAt !== null && after.endedAt >= before.endedAt;
+  }
+  return after.endedAt === before.endedAt;
+}
+
 /** Cross-record monotonicity guard used by the CAS store. */
 export function validateAgentProjectFanOutTransitionV1(
   prior: AgentProjectFanOutRecordV1,
@@ -663,12 +696,16 @@ export function validateAgentProjectFanOutTransitionV1(
     || completedAgentProjectFanOutTargetsV1(next) < completedAgentProjectFanOutTargetsV1(prior)) {
     return 'invalid-transition';
   }
+  let changedItems = 0;
   for (let index = 0; index < prior.items.length; index += 1) {
     const before = prior.items[index]!;
     const after = next.items[index]!;
     if (before.ordinal !== after.ordinal || before.documentRefId !== after.documentRefId
       || !statusAdvances(before.status, after.status)) return 'invalid-transition';
-    if (before.status === after.status && !sameItem(before, after)) return 'invalid-transition';
+    if (!sameItem(before, after)) changedItems += 1;
+    if (changedItems > 1
+      || (before.status === after.status && !sameItem(before, after))
+      || !itemEvidenceAdvances(before, after)) return 'invalid-transition';
   }
   return 'ok';
 }

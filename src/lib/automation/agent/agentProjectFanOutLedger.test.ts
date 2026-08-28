@@ -205,6 +205,22 @@ async function resealRecordBody(body: Record<string, unknown>): Promise<Record<s
   };
 }
 
+async function parsedResealedTransition(
+  prior: AgentProjectFanOutRecordV1,
+  items: readonly AgentProjectFanOutItemV1[],
+  overrides: Readonly<Partial<Pick<AgentProjectFanOutRecordV1, 'canaryDecision' | 'lifecycle'>>> = {},
+): Promise<AgentProjectFanOutRecordV1> {
+  const { recordDigest: _digest, ...body } = prior;
+  const parsed = await parseAgentProjectFanOutRecordV1(await resealRecordBody({
+    ...body,
+    ...overrides,
+    items,
+    updatedAt: prior.updatedAt + 1,
+  }));
+  if (!parsed) throw new Error('Expected a digest-valid fan-out transition fixture.');
+  return parsed;
+}
+
 describe('agent project fan-out ledger', () => {
   it('creates an exact sealed record with the bounded fan-out id used by the AX18 projection', async () => {
     const record = await recordFixture(['doc-a']);
@@ -438,6 +454,70 @@ describe('agent project fan-out ledger', () => {
     if (reserved.ok) expect(validateAgentProjectFanOutTransitionV1(accepted, reserved.record)).toBe('ok');
   });
 
+  it('rejects a re-sealed skipped row that rewrites its witnessed run evidence', async () => {
+    const accepted = await acceptedCanary(await recordFixture());
+    const witnessed = await openAndWitness(accepted, 1);
+    const rewritten = await parsedResealedTransition(witnessed, [
+      witnessed.items[0]!,
+      {
+        ...witnessed.items[1]!,
+        status: 'skipped',
+        endedAt: witnessed.items[1]!.endedAt! + 1,
+        runKey: 'run-rewritten',
+        terminalStatus: 'stopped',
+        skipReason: 'Result does not meet the project brief',
+      },
+      ...witnessed.items.slice(2),
+    ]);
+    expect(fanOutLedgerProblem(rewritten)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(witnessed, rewritten)).toBe('invalid-transition');
+  });
+
+  it('rejects a re-sealed pending-to-skipped row that invents document-open evidence', async () => {
+    const pending = await recordFixture();
+    const invented = await parsedResealedTransition(pending, [
+      {
+        ...pending.items[0]!,
+        status: 'skipped',
+        openedAt: NOW + 20,
+        endedAt: NOW + 21,
+        skipReason: 'Document is unavailable',
+      },
+      ...pending.items.slice(1),
+    ], { canaryDecision: 'rejected', lifecycle: 'closed' });
+    expect(fanOutLedgerProblem(invented)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(pending, invented)).toBe('invalid-transition');
+  });
+
+  it('rejects a re-sealed update that skips more than one target at once', async () => {
+    const accepted = await acceptedCanary(await recordFixture());
+    const skippedTwice = await parsedResealedTransition(accepted, [
+      accepted.items[0]!,
+      {
+        ...accepted.items[1]!, status: 'skipped', endedAt: NOW + 50, skipReason: 'First target unavailable',
+      },
+      {
+        ...accepted.items[2]!, status: 'skipped', endedAt: NOW + 50, skipReason: 'Second target unavailable',
+      },
+      accepted.items[3]!,
+    ]);
+    expect(fanOutLedgerProblem(skippedTwice)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(accepted, skippedTwice)).toBe('invalid-transition');
+  });
+
+  it('rejects a re-sealed update that reviews one target and reserves the next', async () => {
+    const accepted = await acceptedCanary(await recordFixture());
+    const witnessed = await openAndWitness(accepted, 1);
+    const advancedTwice = await parsedResealedTransition(witnessed, [
+      witnessed.items[0]!,
+      { ...witnessed.items[1]!, status: 'reviewed' },
+      { ...witnessed.items[2]!, status: 'reserved' },
+      witnessed.items[3]!,
+    ]);
+    expect(fanOutLedgerProblem(advancedTwice)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(witnessed, advancedTwice)).toBe('invalid-transition');
+  });
+
   it('supports the dormant running-state grammar while keeping it nonterminal', async () => {
     const opened = await reserveAndConfirm(await recordFixture(), 0, NOW + 10);
     const running = await markAgentProjectFanOutTargetRunningV1(opened, { ordinal: 0, updatedAt: NOW + 11 });
@@ -488,7 +568,7 @@ describe('agent project fan-out ledger', () => {
     await expect(parseAgentProjectFanOutRecordV1(JSON.parse(serialized))).resolves.toEqual(current);
   });
 
-  it('keeps 23 maximum multibyte skip reasons reachable after a reviewed canary', async () => {
+  it('keeps 23 witnessed maximum multibyte skips reachable after a reviewed canary', async () => {
     let current = await maximumRecordFixture();
     const reserved = await reserveAgentProjectFanOutTargetV1(current, { ordinal: 0, reservedAt: NOW + 100 });
     if (!reserved.ok) throw new Error(reserved.code);
@@ -505,10 +585,28 @@ describe('agent project fan-out ledger', () => {
     if (!accepted.ok) throw new Error(accepted.code);
     current = accepted.record;
     for (let ordinal = 1; ordinal < current.items.length; ordinal += 1) {
-      const skipped = await skipAgentProjectFanOutTargetV1(current, {
+      const baseTime = NOW + 103 + ordinal * 4;
+      const targetReserved = await reserveAgentProjectFanOutTargetV1(current, {
+        ordinal,
+        reservedAt: baseTime,
+      });
+      if (!targetReserved.ok) throw new Error(`${ordinal}:${targetReserved.code}`);
+      const targetOpened = await confirmAgentProjectFanOutTargetOpenedV1(targetReserved.record, {
+        ordinal,
+        openedAt: baseTime + 1,
+      });
+      if (!targetOpened.ok) throw new Error(`${ordinal}:${targetOpened.code}`);
+      const targetWitnessed = await recordAgentProjectFanOutTargetOutcomeV1(targetOpened.record, {
+        ordinal,
+        runKey: maxLengthId('r', ordinal),
+        terminalStatus: 's'.repeat(64),
+        endedAt: baseTime + 2,
+      });
+      if (!targetWitnessed.ok) throw new Error(`${ordinal}:${targetWitnessed.code}`);
+      const skipped = await skipAgentProjectFanOutTargetV1(targetWitnessed.record, {
         ordinal,
         reason: '世'.repeat(MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS),
-        endedAt: NOW + 103 + ordinal,
+        endedAt: baseTime + 3,
       });
       if (!skipped.ok) throw new Error(`${ordinal}:${skipped.code}`);
       current = skipped.record;

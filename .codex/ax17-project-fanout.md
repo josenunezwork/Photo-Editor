@@ -454,8 +454,9 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > record ceiling is 32 KiB with a 16,384-code-unit sub-budget. The old shared 16 KiB / 8,192-unit
 > limits admitted a 24-target plan but could strand a valid traversal while recording only its
 > eighth maximum-length outcome. Adversarial tests now complete all 24 reviewed targets at the
-> accepted id/run/status bounds and, separately, one reviewed canary plus 23 maximum-length safe
-> multibyte skip reasons, then serialize and parse the final record under the new ceiling. Records
+> accepted id/run/status bounds and, separately, one reviewed canary plus 23 witnessed targets that
+> retain maximum-length run/status evidence and maximum-length safe multibyte skip reasons, then
+> serialize and parse the final record under the new ceiling. Records
 > remain bounded and are rejected rather than truncated.
 
 > **DEVIATION (implementation hardening, 2026-08-28): document opening is a two-phase prepare and
@@ -477,6 +478,16 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > witnessed terminal result. An `awaiting-review -> skipped` transition now preserves that closed
 > run evidence and advances `endedAt` monotonically to the decision time. Pre-run and uncertain
 > skips still keep both witness fields null, so the ledger never invents a result.
+
+> **DEVIATION (implementation hardening, 2026-08-28): CAS validation is an operation boundary, not
+> merely a status-order check.** Because the record digest is reproducible integrity metadata, a
+> caller could otherwise re-seal a grammar-valid update that rewrote an existing run witness,
+> invented `openedAt` while skipping an unopened row, skipped several targets at once, or combined
+> one review with the next reservation. The transition validator now admits at most one changed
+> item per compare-and-swap, permits `openedAt` to appear only on `reserved -> open`, preserves an
+> existing run key and terminal status byte-for-byte, and keeps `endedAt` monotone (only
+> `awaiting-review -> skipped` may advance an existing value). Re-sealed hostile fixtures prove all
+> four previously valid record shapes are rejected before the store writes them.
 
 ---
 
