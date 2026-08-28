@@ -813,9 +813,9 @@ describe('stored pre-run version offer', () => {
     // click on a disabled control is swallowed; on a wrongly-enabled one it
     // would reach the port and turn the count red).
     const button = within(offer).getByRole('button', { name: 'Reopen pre-run version' });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
     await user.click(button);
     expect(openSnapshot).toHaveBeenCalledTimes(0);
+    expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('surfaces a corrupt-header probe as the offer being unavailable', async () => {
