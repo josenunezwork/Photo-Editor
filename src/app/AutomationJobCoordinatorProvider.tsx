@@ -62,6 +62,7 @@ export interface AutomationJobCoordinatorContextValue {
   runAiTreatmentCanary: (request: ProjectAiTreatmentCanaryRequest) => Promise<AiTreatmentCanaryResult>;
   requestJobControl: (jobId: string, action: AutomationJobControlAction) => Promise<AutomationJobMutationResult>;
   setJobPinned: (jobId: string, pinned: boolean) => Promise<AutomationJobMutationResult>;
+  setJobNotBefore: (jobId: string, notBeforeAt: number | null) => Promise<AutomationJobMutationResult>;
   markJobReviewed: (jobId: string) => Promise<AutomationJobMutationResult>;
   runner: AutomationJobRunnerState;
 }
@@ -626,6 +627,12 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     return result;
   }, [announceMutation]);
 
+  const setJobNotBefore = useCallback(async (jobId: string, notBeforeAt: number | null) => {
+    const result = await useAutomationJobsStore.getState().setNotBefore(jobId, notBeforeAt);
+    if (result.status === 'updated') announceMutation(jobId);
+    return result;
+  }, [announceMutation]);
+
   const markJobReviewed = useCallback(async (jobId: string) => {
     const result = await useAutomationJobsStore.getState().markReviewed(jobId);
     if (result.status === 'updated') announceMutation(jobId);
@@ -637,9 +644,10 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     runAiTreatmentCanary: runProjectAiTreatmentCanary,
     requestJobControl,
     setJobPinned,
+    setJobNotBefore,
     markJobReviewed,
     runner,
-  }), [markJobReviewed, requestJobControl, runProjectAiTreatmentCanary, runner, setJobPinned, submitProjectBatch]);
+  }), [markJobReviewed, requestJobControl, runProjectAiTreatmentCanary, runner, setJobNotBefore, setJobPinned, submitProjectBatch]);
 
   // The provider no longer wraps the application tree — it mounts inside the
   // lazily-loaded `AutomationRoot` — so consumers outside this subtree read the

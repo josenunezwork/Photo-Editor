@@ -219,6 +219,19 @@ describe('automation attention acknowledgement contract', () => {
   });
 });
 
+describe('automation job not-before contract', () => {
+  it('accepts only a non-negative finite integer wall-clock floor', () => {
+    const scheduled = decodeAutomationJobRecord({
+      ...attentionRecord('queued'),
+      notBeforeAt: 1_000,
+    });
+    expect(scheduled?.notBeforeAt).toBe(1_000);
+    expect(decodeAutomationJobRecord({ ...attentionRecord('queued'), notBeforeAt: -1 })).toBeNull();
+    expect(decodeAutomationJobRecord({ ...attentionRecord('queued'), notBeforeAt: Number.POSITIVE_INFINITY })).toBeNull();
+    expect(decodeAutomationJobRecord({ ...attentionRecord('queued'), notBeforeAt: 1.5 })).toBeNull();
+  });
+});
+
 // ADR 0030 — durable Jobs snapshots are a trusted device-local store: a
 // genuinely minted (tagged) recipe decodes back exactly; without its mint
 // provenance tag the shared validator refuses the snapshot.

@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  AGENT_SHIFT_NOT_BEFORE_HORIZON_MS,
   AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE,
   AUTOMATION_JOB_EVENTS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
@@ -105,6 +106,71 @@ describe('AutomationJobsDatabase', () => {
     name = `automation-jobs-${Math.random()}`;
     now = 1_000;
     database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+  });
+
+  it('sets a queued job not-before time within the bounded horizon', async () => {
+    await database.submit(submission('not-before-accepted'));
+
+    const result = await database.setNotBefore('job-not-before-accepted', now + 1_000);
+
+    expect(result).toMatchObject({
+      status: 'updated',
+      job: { status: 'queued', notBeforeAt: now + 1_000 },
+    });
+    expect((await database.load('job-not-before-accepted')).job?.notBeforeAt).toBe(now + 1_000);
+  });
+
+  it('refuses to reschedule a running job', async () => {
+    await database.submit(submission('not-before-running'));
+    await database.claim('job-not-before-running', 'worker', 1_000);
+
+    await expect(
+      database.setNotBefore('job-not-before-running', now + 1_000),
+    ).resolves.toMatchObject({ status: 'invalid-transition' });
+  });
+
+  it('clears a queued job not-before time without retaining an undefined field', async () => {
+    await database.submit(submission('not-before-clear'));
+    await database.setNotBefore('job-not-before-clear', now + 1_000);
+
+    const result = await database.setNotBefore('job-not-before-clear', null);
+
+    expect(result).toMatchObject({ status: 'updated', job: { status: 'queued' } });
+    expect(Object.prototype.hasOwnProperty.call(
+      (await database.load('job-not-before-clear')).job ?? {},
+      'notBeforeAt',
+    )).toBe(false);
+  });
+
+  it('refuses a queued job not-before time beyond the seven-day horizon', async () => {
+    await database.submit(submission('not-before-horizon'));
+
+    await expect(
+      database.setNotBefore(
+        'job-not-before-horizon',
+        now + AGENT_SHIFT_NOT_BEFORE_HORIZON_MS + 1,
+      ),
+    ).resolves.toMatchObject({ status: 'invalid-transition' });
+    expect((await database.load('job-not-before-horizon')).job?.notBeforeAt).toBeUndefined();
+  });
+
+  it('refuses a direct claim before the durable not-before floor', async () => {
+    await database.submit(submission('not-before-claim'));
+    await database.setNotBefore('job-not-before-claim', now + 1_000);
+
+    await expect(
+      database.claim('job-not-before-claim', 'worker', 1_000),
+    ).resolves.toMatchObject({ status: 'ineligible', job: { status: 'queued' } });
+    now += 1_000;
+    await expect(
+      database.claim('job-not-before-claim', 'worker', 1_000),
+    ).resolves.toMatchObject({ status: 'claimed' });
+  });
+
+  it('rejects nonsensical not-before inputs before opening a transaction', async () => {
+    await expect(database.setNotBefore('job-missing', -1)).rejects.toThrow(/non-negative integer/i);
+    await expect(database.setNotBefore('job-missing', Number.POSITIVE_INFINITY)).rejects.toThrow(/non-negative integer/i);
+    await expect(database.setNotBefore('job-missing', 1.5)).rejects.toThrow(/non-negative integer/i);
   });
 
   it('rejects a canonical but mismatched adaptive verification at both receipt and settlement boundaries', async () => {

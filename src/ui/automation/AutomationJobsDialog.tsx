@@ -667,7 +667,7 @@ function JobRow({
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
 }) {
   const projects = useLibraryStore((state) => state.projects);
-  const { markJobReviewed, requestJobControl, setJobPinned } =
+  const { markJobReviewed, requestJobControl, setJobNotBefore, setJobPinned } =
     useAutomationJobCoordinator();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pending, setPending] = useState<
@@ -676,6 +676,7 @@ function JobRow({
     | 'resume'
     | 'review'
     | 'pin'
+    | 'not-before'
     | 'target-results'
     | 'copy-report'
     | 'copy-model-activity'
@@ -758,6 +759,24 @@ function JobRow({
           ? result.job.control.kind === 'cancel' && action !== 'cancel'
             ? `Cancellation is already requested; the ${action} request was not recorded.`
             : `${action === 'resume' ? 'Resume' : action[0]!.toUpperCase() + action.slice(1)} request recorded.`
+          : automationJobControlError(result.status),
+      );
+    } catch {
+      setFeedback(
+        'This local change could not be saved. Retry after refreshing Jobs.',
+      );
+    } finally {
+      setPending(null);
+    }
+  };
+  const startNow = async () => {
+    setPending('not-before');
+    setFeedback(null);
+    try {
+      const result = await setJobNotBefore(job.id, null);
+      setFeedback(
+        result.status === 'updated'
+          ? 'Start time cleared. The queued job may start when the local runner next checks.'
           : automationJobControlError(result.status),
       );
     } catch {
@@ -919,6 +938,11 @@ function JobRow({
                 : `Queue position ${queuePosition}`}
             </p>
           ) : null}
+          {job.status === 'queued' && job.notBeforeAt !== undefined ? (
+            <p className="mt-1 text-[11px] leading-4 text-secondary">
+              Starts no earlier than {formatTime(job.notBeforeAt)}.
+            </p>
+          ) : null}
           {plannerLine ? (
             <p className="mt-1 break-words text-[11px] leading-4 text-secondary">
               {plannerLine}
@@ -1071,6 +1095,22 @@ function JobRow({
       ) : null}
       <ArtifactList job={job} />
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Job actions">
+        {job.status === 'queued' && job.notBeforeAt !== undefined ? (
+          <button
+            aria-busy={pending === 'not-before'}
+            className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-border bg-input px-3 text-[11px] hover:bg-hover"
+            disabled={pending !== null}
+            onClick={() => void startNow()}
+            type="button"
+          >
+            {pending === 'not-before' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+            Start Now
+          </button>
+        ) : null}
         {interactiveRun.canContinue ? (
           <button
             className="focus-ring inline-flex min-h-11 items-center gap-1 rounded border border-accent bg-accent-surface px-3 text-[11px] text-primary hover:bg-accent-surface-strong"

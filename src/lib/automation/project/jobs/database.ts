@@ -45,6 +45,7 @@ export const AUTOMATION_JOBS_STORE = 'jobs';
 export const AUTOMATION_JOB_EVENTS_STORE = 'events';
 export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
 export const AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE = 'interactiveRunCheckpoints';
+export const AGENT_SHIFT_NOT_BEFORE_HORIZON_MS = 7 * 24 * 60 * 60 * 1_000;
 
 type InteractiveRunCheckpointModule = typeof import('./interactiveRunCheckpoint');
 let interactiveRunCheckpointModule: Promise<InteractiveRunCheckpointModule> | null = null;
@@ -964,6 +965,9 @@ export class AutomationJobsDatabase {
       if (record.status !== 'queued' || record.attempts.length >= this.policy.maxAttemptsPerJob) {
         return { status: 'ineligible', job: record };
       }
+      if (record.notBeforeAt !== undefined && record.notBeforeAt > now) {
+        return { status: 'ineligible', job: record };
+      }
       const runningRaw = await requestResult(jobs.index('byStatus').getAll('running'));
       for (const candidateRaw of runningRaw) {
         const candidate = decodeAutomationJobRecord(candidateRaw);
@@ -1712,6 +1716,30 @@ export class AutomationJobsDatabase {
       const record = decodeAutomationJobRecord(raw);
       if (!record) return { status: 'corrupt' };
       const next = assertRecordStorable({ ...record, pinned, updatedAt: bumpedTime(record, this.now) }, this.policy);
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  async setNotBefore(jobId: string, notBeforeAt: number | null): Promise<AutomationJobMutationResult> {
+    if (notBeforeAt !== null && (!Number.isInteger(notBeforeAt) || notBeforeAt < 0)) {
+      throw new Error('Automation job not-before time must be a non-negative integer or null.');
+    }
+    return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      if (record.status !== 'queued') return { status: 'invalid-transition' };
+      const now = this.now;
+      if (notBeforeAt !== null && notBeforeAt > now + AGENT_SHIFT_NOT_BEFORE_HORIZON_MS) {
+        return { status: 'invalid-transition' };
+      }
+      const candidate: AutomationJobRecord = { ...record, updatedAt: bumpedTime(record, now) };
+      if (notBeforeAt === null) delete candidate.notBeforeAt;
+      else candidate.notBeforeAt = notBeforeAt;
+      const next = assertRecordStorable(candidate, this.policy);
       await requestResult(jobs.put(next));
       return { status: 'updated', job: next };
     });

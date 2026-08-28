@@ -28,6 +28,7 @@ export interface AutomationJobsState {
   submit: (submission: AutomationJobSubmission) => Promise<AutomationJobSubmitResult>;
   requestControl: (jobId: string, action: AutomationJobControlAction, requestedBy: string) => Promise<AutomationJobMutationResult>;
   setPinned: (jobId: string, pinned: boolean) => Promise<AutomationJobMutationResult>;
+  setNotBefore: (jobId: string, notBeforeAt: number | null) => Promise<AutomationJobMutationResult>;
   markReviewed: (jobId: string) => Promise<AutomationJobMutationResult>;
 }
 
@@ -218,6 +219,23 @@ export function createAutomationJobsStore(
       setPinned: async (jobId, pinned) => {
         try {
           const result = await database.setPinned(jobId, pinned);
+          if (result.status === 'updated') {
+            invalidateSnapshots();
+            hasUsableSnapshot = true;
+            set((state) => ({ jobs: upsert(state.jobs, result.job), error: null, mutationError: null }));
+            reconcileAfterMutation();
+          }
+          return result;
+        } catch (error) {
+          mutationErrorGeneration += 1;
+          set({ mutationError: errorMessage(error) });
+          throw error;
+        }
+      },
+
+      setNotBefore: async (jobId, notBeforeAt) => {
+        try {
+          const result = await database.setNotBefore(jobId, notBeforeAt);
           if (result.status === 'updated') {
             invalidateSnapshots();
             hasUsableSnapshot = true;
