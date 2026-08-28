@@ -10,10 +10,14 @@ conditionally assigned to the IMP61D spec; and 0058–0065 are assigned as one b
 to the Agent Experience program by `.codex/north-star-agent-experience.md` §4. This
 record takes 0061 from that block, and no sibling AX record claims it.
 
-This record is provisional in the way [ADR 0056](0056-bounded-transport-retry-on-rate-limit.md)
-says of itself: no lane has yet exercised the decision, the implementing lane (AX23)
-must record any deviation against it in its own `.codex/` spec, and the record is
-not final until the owner confirms it.
+**Implemented 2026-08-28 by AX23** (`.codex/ax23-segment-consent.md`). All five
+decisions below are shipped as written: the `'segment'` scope member, the counted
+observation allowance (module constant `AGENT_SEGMENT_PREVIEW_CONSENT_MAX_OBSERVATIONS_V1
+= 4`), the segment grant's own liveness predicate and revocation chip, the fork that
+keeps a segment grant from ever setting `planConsentGenerationRef` (the marker that
+makes an approved plan also skip the operator's own Review & Continue click), and the
+per-`runId` lifetime with age bound `AGENT_SEGMENT_PREVIEW_CONSENT_MAX_AGE_MS`. No
+Decision item was widened during implementation.
 
 ## Context
 
@@ -124,6 +128,15 @@ ADR 0023's own reason: the post-mutation reviews are where the clicks accumulate
   without the checkbox, no survival across segment end/continuation/Stop/expiry, no
   receipt shape change, count exhaustion restores per-generation clicks, and
   revocation mid-segment restores them immediately.
+- **Shipped, AX23:** every one of `revokePlanPreviewConsent`'s eight pre-existing
+  call sites now runs through one unified `revokePreviewConsentGrants`, plus three
+  more (the two authority-profile transitions and the run-source invalidation
+  effect) and the trust-dial change handler, so "everything that invalidates
+  consent voids the segment grant" is a structural property of one function rather
+  than a checklist. The primary consent checkbox's own un-tick handler was widened
+  to recognize a segment-consented generation, not only a plan-consented one — a
+  real gap the implementation caught by mutation (see the ADR's own verification
+  boundary below).
 
 ## Verification boundary
 
@@ -136,6 +149,17 @@ mutation that lets the allowance grow mid-segment, or that grants without the
 checkbox argument, must turn a test red. This document does not claim the segment
 concept's UI or the assignment chain's shape (ADR 0058), and it does not change what
 a preview may contain.
+
+**AX23's mutation audit (`AgentRunWorkspace.segmentConsent.test.tsx`,
+`agentPreviewConsent.test.ts`) additionally proved:** dropping the segment revoke
+from the unified `revokePreviewConsentGrants` survives a shallow check (the chip
+disappears either way, because `previewConsentScope` is shared state either revoke
+function can reset) but is caught by re-consenting and driving one more mutation
+through — a live-but-supposedly-revoked grant silently re-auto-consents the next
+preview with no visible sign. Reusing `planConsentGenerationRef` in the auto-consent
+fork (the exact wrong move §"The authority line" warns against) was not observably
+red in this harness within one render/effect cycle; that gap is recorded, not
+papered over, in AX23's own report and spec deviations.
 
 ## Rollback
 

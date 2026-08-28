@@ -55,6 +55,8 @@ export interface AgentRunStreamRegionProps {
   readonly consentProfileRef: MutableRefObject<AgentAuthorityProfileId | null>;
   readonly consented: boolean;
   readonly diffHeatmapPartRef: MutableRefObject<AgentVerifyPreviewPartInputV1 | null>;
+  /** ADR 0061 — the segment offer's onChange handler; branches on checked. */
+  readonly grantSegmentPreviewConsent: (checkboxChecked: boolean) => void;
   readonly latestTimeline: TimelineEntry | null;
   readonly localAiCompanionEnabled: boolean;
   readonly mutations: number;
@@ -77,6 +79,12 @@ export interface AgentRunStreamRegionProps {
   readonly renderedResultConversation: AgentConversationInputV1 | null;
   readonly revokePlanPreviewConsent: () => void;
   readonly run: () => Promise<void>;
+  /** ADR 0061 — the segment grant's per-generation marker, mirroring `planConsentGenerationRef`. */
+  readonly segmentConsentGenerationRef: MutableRefObject<number | null>;
+  /** ADR 0061 — true only while a segment grant is live for this run. */
+  readonly segmentPreviewConsentLive: boolean;
+  /** ADR 0061 — the offer's `{n}`, recomputed at render time; `null` hides the offer. */
+  readonly segmentPreviewConsentOfferAllowance: number | null;
   readonly setConsented: (consented: boolean) => void;
   readonly startContinuation: () => void;
   readonly stopOrClear: () => void;
@@ -103,6 +111,7 @@ export function AgentRunStreamRegion({
   consentProfileRef,
   consented,
   diffHeatmapPartRef,
+  grantSegmentPreviewConsent,
   latestTimeline,
   localAiCompanionEnabled,
   mutations,
@@ -122,6 +131,9 @@ export function AgentRunStreamRegion({
   renderedResultConversation,
   revokePlanPreviewConsent,
   run,
+  segmentConsentGenerationRef,
+  segmentPreviewConsentLive,
+  segmentPreviewConsentOfferAllowance,
   setConsented,
   startContinuation,
   stopOrClear,
@@ -275,9 +287,17 @@ export function AgentRunStreamRegion({
                       checked={consented}
                       className="h-4 w-4 shrink-0"
                       onChange={(event) => {
+                        // ADR 0061: the untick must clear whichever standing
+                        // grant (plan OR segment) auto-consented this exact
+                        // generation — `revokePlanPreviewConsent` here is
+                        // bound to the unified `revokePreviewConsentGrants`,
+                        // so this is the one call site that must fire for
+                        // either marker, not only the plan's.
                         if (
                           planConsentGenerationRef.current ===
-                          renderedPreview.generation
+                            renderedPreview.generation ||
+                          segmentConsentGenerationRef.current ===
+                            renderedPreview.generation
                         )
                           revokePlanPreviewConsent();
                         const approved =
@@ -354,6 +374,73 @@ export function AgentRunStreamRegion({
                       </>
                     )}
                   </p>
+                  {/*
+                    ADR 0061 — the segment-scoped standing-consent offer. It
+                    renders only on a post-commit consent card (`mutations >
+                    0`) that has not already granted a live segment, and it
+                    is default-unchecked and disabled until the primary
+                    checkbox above is ticked: no standing allowance without
+                    consenting to the observation in front of you first. This
+                    checkbox authorizes PREVIEW TRANSFER ONLY — it never
+                    resolves a proposal, never auto-continues a paused run,
+                    and never touches Keep/Undo.
+                  */}
+                  {mutations > 0 &&
+                  !segmentPreviewConsentLive &&
+                  segmentPreviewConsentOfferAllowance !== null ? (
+                    <>
+                      <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
+                        <input
+                          aria-describedby="agent-run-segment-preview-consent-detail"
+                          // ADR 0061 Decision 2: never pre-checked, persisted,
+                          // or defaulted on. It disappears (rather than shows
+                          // checked) the instant a grant goes live, because
+                          // the card that offered it is no longer the
+                          // operator's current decision.
+                          checked={false}
+                          className="h-4 w-4 shrink-0"
+                          data-testid="agent-run-segment-preview-consent"
+                          disabled={!consented}
+                          onChange={(event) =>
+                            grantSegmentPreviewConsent(event.currentTarget.checked)
+                          }
+                          type="checkbox"
+                        />
+                        {activeRunSource === 'local-planner' ? (
+                          <>
+                            Keep using reviewed previews on this device for
+                            the next {segmentPreviewConsentOfferAllowance}{' '}
+                            {segmentPreviewConsentOfferAllowance === 1
+                              ? 'edit'
+                              : 'edits'}{' '}
+                            in this segment. Nothing leaves the browser; each
+                            edit still needs your Keep or Undo.
+                          </>
+                        ) : (
+                          <>
+                            Keep sending bounded previews to{' '}
+                            {agentRunProviderRecipientLabelV1(
+                              renderedPreview.runSource,
+                            )}{' '}
+                            for the next {segmentPreviewConsentOfferAllowance}{' '}
+                            {segmentPreviewConsentOfferAllowance === 1
+                              ? 'edit'
+                              : 'edits'}{' '}
+                            in this segment, without asking again. Each edit
+                            still needs your Keep or Undo.
+                          </>
+                        )}
+                      </label>
+                      <p
+                        className="mt-1 text-[10px] leading-4 text-muted"
+                        id="agent-run-segment-preview-consent-detail"
+                      >
+                        Revoke at any time from the chip near the top of this
+                        panel. Reaching the count returns to asking on every
+                        preview, with no further gesture from you.
+                      </p>
+                    </>
+                  ) : null}
                 </>
               ) : (
                 <p className="mt-1 text-[10px] leading-4 text-muted">

@@ -41,6 +41,56 @@ export function PlanPreviewConsentChip({
   );
 }
 
+export interface SegmentPreviewConsentChipProps {
+  readonly onStop: () => void;
+  readonly remaining: number;
+  readonly runSource: AgentRunSourceV1;
+}
+
+/**
+ * ADR 0061 — the live segment-preview consent indicator and its one-click
+ * revocation control. Distinct testid and accessible names from
+ * `PlanPreviewConsentChip` above: the two are mutually exclusive at any one
+ * time (a live plan grant always wins the auto-consent fork), but they must
+ * never be mistaken for one another when read by assistive technology.
+ */
+export function SegmentPreviewConsentChip({
+  onStop,
+  remaining,
+  runSource,
+}: SegmentPreviewConsentChipProps) {
+  const noun = remaining === 1 ? 'edit' : 'edits';
+  return (
+    <div
+      aria-label={
+        runSource === 'local-planner'
+          ? `Using reviewed previews on this device · ${String(remaining)} ${noun} left`
+          : `Sharing previews · ${String(remaining)} ${noun} left`
+      }
+      className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
+      data-testid="agent-run-segment-preview-consent-chip"
+    >
+      <span>
+        {runSource === 'local-planner'
+          ? `Using previews on this device · ${String(remaining)} left · Stop`
+          : `Sharing previews · ${String(remaining)} left · Stop`}
+      </span>
+      <button
+        aria-label={
+          runSource === 'local-planner'
+            ? 'Stop using reviewed previews for this segment'
+            : 'Stop sharing previews for this segment'
+        }
+        className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
+        onClick={onStop}
+        type="button"
+      >
+        Stop
+      </button>
+    </div>
+  );
+}
+
 export interface AgentLocalPlannerPresentationProps {
   readonly active: boolean;
   readonly intent: string | null;
