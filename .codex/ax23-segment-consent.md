@@ -590,6 +590,85 @@ after. A new assertion that has never been red is not trusted here.
    observation count, not just `toHaveCount(0)`. `docs/agents/e2e-discipline.md:94-120` catalogues this
    exact failure class.
 
+## Implementation record (2026-08-28)
+
+> **DEVIATION (implementation, 2026-08-28): every §1 line number drifted.** Rebased
+> onto `main` @ `5b6544cb` (post-AX22/AX24/AX25/AX26). None of AX22/24/25/26 touched
+> `AgentRunWorkspace.tsx`, `AgentRunStreamRegion.tsx`, `AgentRunIntakeRegion.tsx`,
+> `AgentRunIntakePresentation.tsx`, or `agentPreviewConsent.ts` (confirmed by
+> `git diff --stat` against the pre-round base), so the rebase was conflict-free.
+> Corrected anchors, checked against the post-rebase tree: `revokePlanPreviewConsent`
+> `:1439-1443`; `planPreviewConsentIsLive` `:1468-1481`; `previewAuthorityMatches`
+> `:1483-1524`; `invalidatePreviewAuthority` `:1681-1703`; the run-source effect
+> `:1712-1734`; the fork inside `prepareExactPreview` `:2288-2312`; the auto-continue
+> effect's guard `line "if (planConsentGenerationRef.current === null) return;"` now
+> at `:6222-6228`; the eight `revokePlanPreviewConsent()` call sites now at
+> `AgentRunWorkspace.tsx:1952` (document change), `:4290`/`:4307` (budget-cliff x2),
+> `:4486` (plan-state-change-no-longer-live), `:4655` (plan-drift teardown), `:6058`
+> (goal edit), plus `AgentRunIntakeRegion.tsx:285` (chip Stop) and
+> `AgentRunStreamRegion.tsx:282` (checkbox untick — see the next deviation).
+>
+> **DEVIATION (implementation, 2026-08-28): `agentPreviewConsent.test.ts` had 13
+> assertions across 3 tests before this lane, not "ten".** §1.2/§6.9 cite "ten"; the
+> actual pre-lane count (3 + 6 + 4 `expect(...)` calls) is 13. Acceptance criterion 9
+> ("every ADR 0023 proof passes unedited... the ten `agentPreviewConsent.test.ts`
+> assertions") is satisfied against the real 13, unedited.
+>
+> **DEVIATION (implementation, 2026-08-28): the segment offer's render gate uses
+> `mutations > 0` alone, not `mutations > 0 && previewPreparationPurposeRef.current
+> === 'post-commit-review'`.** `previewPreparationPurposeRef.current` is nulled in
+> `prepareExactPreview`'s `finally` block before the component ever renders again, so
+> it cannot be read at render time without adding a field to `PreparedPreview`
+> (`runWorkspace/types.ts`, append-only per the AX2 seam, so this was available).
+> `mutations > 0` is already the exact proxy this file uses for the identical
+> distinction one line above (`{mutations > 0 ? 'Applied — Review Result' : 'Review
+> Required'}`, `AgentRunStreamRegion.tsx:222` pre-lane), and every `purpose:
+> 'post-commit-review'` call site runs after a mutation is recorded, so the two
+> conditions are equivalent in practice. Additionally gated on `!segmentPreviewConsentLive`
+> (not in the original §3.2 text) so the offer does not re-render on every
+> subsequent post-commit card once a grant is already live — without it, the same
+> "re-ask every time" tax this lane exists to remove would reappear at one remove.
+>
+> **DEVIATION (implementation, 2026-08-28): a real gap found and fixed — the primary
+> consent checkbox's own un-tick did not recognize a segment-consented generation.**
+> `AgentRunStreamRegion.tsx`'s pre-lane onChange only called `revokePlanPreviewConsent()`
+> when `planConsentGenerationRef.current === renderedPreview.generation`. Under a live
+> segment grant, that marker is never set (by design — see §3.4 item 4), so un-ticking
+> the primary box would leave `previewConsentScope` at `'segment'` and the underlying
+> `segmentPreviewConsentRef` untouched, live for the *next* preview generation with no
+> visible sign (the chip and checkbox both concern `previewConsentScope`, which was
+> never actually revoked). Widened the condition to
+> `planConsentGenerationRef.current === candidate.generation || segmentConsentGenerationRef.current === candidate.generation`,
+> added a `segmentConsentGenerationRef` prop to `AgentRunStreamRegionProps`, and wrote
+> a mutation-audited RTL assertion for it (re-consent + one more mutation cycle;
+> asserting only "chip disappears" does not catch this, since `previewConsentScope`
+> is shared state either revoke path can reset without touching the grant ref that
+> actually gates auto-consent).
+>
+> **DEVIATION (implementation, 2026-08-28): M5 did not go red in this harness.**
+> Applying M5 exactly as specified (`planConsentGenerationRef.current = autoConsented
+> ? generation : null`) did not cause a third automatic provider dispatch in
+> `AgentRunWorkspace.segmentConsent.test.tsx`, even after an explicit 1200ms real
+> wait past the dispatch pacing interval (`AGENT_RUN_DISPATCH_MIN_INTERVAL_MS` =
+> 1050ms) following the auto-consented render. The auto-continue effect's guard
+> (`AgentRunWorkspace.tsx:6222-6228`) requires `stage === 'paused'` in the same
+> render/effect cycle as `consented`/`canRun` settling on their post-mutation values;
+> reading the code, the mutated line should satisfy the guard, but this RTL harness
+> did not observably trigger it within the polling this test performs. **Per §7's own
+> instruction, this is reported as a genuine verification gap, not papered over**:
+> criterion 8 ("the run stays paused") is proven by the *unmutated* code passing this
+> test plus a code review of the fork (§3.4 item 4's comment names the exact hazard
+> and the fork structurally separates `planAutoConsented`/`segmentAutoConsented`
+> before either can reach `planConsentGenerationRef`), not by a red M5. A future lane
+> with e2e-level control over effect timing (`test:e2e:agent-run`, not mocked) is
+> better positioned to close this gap; it was not closed here.
+>
+> **DEVIATION (implementation, 2026-08-28): the segment offer's checkbox has no
+> `aria-describedby` target collision and adds a detail paragraph not named in
+> §3.2.** A one-line detail paragraph (`id="agent-run-segment-preview-consent-detail"`)
+> mirrors the primary checkbox's own detail-paragraph pattern for accessibility
+> parity; §3.2 did not specify one but did not forbid it either.
+
 ## 9. Report
 
 Return, in this order: the diff summary per file; the corrected `file:line` for every §1 citation that
