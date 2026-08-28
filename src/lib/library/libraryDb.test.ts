@@ -395,6 +395,25 @@ describe('libraryDb projects', () => {
     expect(await loadProject(malformed.id)).toBeNull();
   });
 
+  it('rejects sparse and non-enumerable standing-brief list entries on write and load', async () => {
+    const sparseKeep = Array<string>(1);
+    const hiddenKeep: string[] = [];
+    Object.defineProperty(hiddenKeep, '0', {
+      value: 'Hidden entry',
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+
+    for (const [id, keep] of [['sparse-brief-list', sparseKeep], ['hidden-brief-list', hiddenKeep]] as const) {
+      const malformed = makeProject({ id, brief: makeBrief({ keep }) });
+      await expect(saveProject(malformed))
+        .rejects.toThrow('Cannot store a malformed library project brief.');
+      await putRaw('projects', malformed);
+      expect(await loadProject(id)).toBeNull();
+    }
+  });
+
   it('rejects a malformed settled decision on write and drops a corrupt raw record on load', async () => {
     const malformed = {
       ...makeProject({ id: 'bad-decision' }),

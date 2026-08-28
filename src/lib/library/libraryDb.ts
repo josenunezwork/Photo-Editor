@@ -1395,6 +1395,17 @@ function hasExactEnumerableDataProperties(value: object, keys: readonly string[]
     });
 }
 
+function isDenseStringArray(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value) || Reflect.ownKeys(value).length !== value.length + 1) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, index.toString());
+    if (!descriptor?.enumerable || !('value' in descriptor) || typeof descriptor.value !== 'string') {
+      return false;
+    }
+  }
+  return true;
+}
+
 function projectBriefStorageError(value: unknown): string | null {
   if (value === undefined) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -1402,22 +1413,26 @@ function projectBriefStorageError(value: unknown): string | null {
   }
 
   const brief = value as Partial<LibraryProjectBriefV1>;
-  const lists = [brief.keep, brief.avoid, brief.successChecks];
+  const keep = brief.keep;
+  const avoid = brief.avoid;
+  const successChecks = brief.successChecks;
   if (!hasExactEnumerableDataProperties(brief, ['objective', 'keep', 'avoid', 'successChecks', 'updatedAt'])
     || typeof brief.objective !== 'string'
     || typeof brief.updatedAt !== 'number'
     || !Number.isFinite(brief.updatedAt)
-    || lists.some((lines) => !Array.isArray(lines)
-      || lines.some((line) => typeof line !== 'string'))) {
+    || !isDenseStringArray(keep)
+    || !isDenseStringArray(avoid)
+    || !isDenseStringArray(successChecks)) {
     return 'Cannot store a malformed library project brief.';
   }
+  const lists = [keep, avoid, successChecks];
   if (brief.objective.length > MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) {
     return `Library project brief objective exceeds the ${MAX_PROJECT_BRIEF_OBJECTIVE_CHARS}-character cap.`;
   }
-  if (lists.some((lines) => lines!.length > MAX_PROJECT_BRIEF_LINES)) {
+  if (lists.some((lines) => lines.length > MAX_PROJECT_BRIEF_LINES)) {
     return `Library project brief list exceeds the ${MAX_PROJECT_BRIEF_LINES}-line cap.`;
   }
-  if (lists.some((lines) => lines!.some((line) => line.length > MAX_PROJECT_BRIEF_LINE_CHARS))) {
+  if (lists.some((lines) => lines.some((line) => line.length > MAX_PROJECT_BRIEF_LINE_CHARS))) {
     return `Library project brief line exceeds the ${MAX_PROJECT_BRIEF_LINE_CHARS}-character cap.`;
   }
   return null;
