@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run can now show a **ghost run** before you start one: a keyless, on-device preview that plans the goal you typed and stages every previewable step inside a disposable branch, so you see the storyboard of what would happen without spending a turn, sending anything to a provider, or changing your document. If any step of the plan cannot be previewed, the whole ghost refuses rather than showing a partial result, and the preview is discarded whenever the goal or the document changes.
+
 - **Jobs** now honors an optional durable local not-before floor, rechecks it during the claim transaction, shows **Starts no earlier than…**, and offers **Start Now** to clear it. A floor is never a punctuality promise: local execution still needs an open browser tab and may be delayed by background throttling or device sleep. It grants no consent, so permission- or review-bound work still parks. Records carrying the new exact-decoder key are not rollback-readable by older builds, which reject the unknown key rather than running the job under weaker semantics.
 - Project Hub selections still do not transfer into Agent Run. The Agent-side project-scope pill and recipe-project preselection are now implemented behind an unwired optional handoff, so they remain invisible until a later lane supplies a correlated scope; no batch target list is carried, narrowed, or queued by this change.
 
