@@ -196,6 +196,12 @@ interface LibraryState {
    * new snapshot, bumps `updatedAt`, and prunes beyond `MAX_DOCUMENT_VERSIONS`
    * (oldest `savedAt` first), cascading the evicted version tiles unless still
    * shared by a duplicate. No-op unless the ref exists with a `snapshot` source.
+   *
+   * Returns the durable `ProjectMutationResult` (AX21): a `no-op` or `missing`
+   * result means the freshly saved tile is referenced by NOTHING — it becomes
+   * an orphan and is later reaped by tile-integrity reconciliation — so a
+   * caller recording a durable pointer to it must require `changed` and treat
+   * anything else as a refused write rather than trusting the tile to survive.
    */
   pushDocumentVersion: (
     projectId: string,
@@ -210,7 +216,7 @@ interface LibraryState {
       layerCount?: number;
       revision?: number;
     },
-  ) => Promise<void>;
+  ) => Promise<ProjectMutationResult>;
   /**
    * Restores an archived version to head. Non-destructive: the outgoing head is
    * archived into the slot the restored version vacated (a head↔version swap), so
@@ -490,6 +496,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const versionId = createId('library-doc-version');
     const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now);
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    return result;
   },
 
   restoreDocumentVersion: async (projectId, refId, versionId) => {

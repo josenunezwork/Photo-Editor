@@ -460,6 +460,32 @@ describe('useLibraryStore', () => {
     }
   });
 
+  // AX21: the result is no longer swallowed. A caller recording a durable
+  // pointer to the pushed tile must see `changed`; `no-op`/`missing` mean the
+  // tile is referenced by nothing and will be reaped as an orphan.
+  it('pushDocumentVersion returns the ProjectMutationResult instead of swallowing it', async () => {
+    const project = await useLibraryStore.getState().createProject('Result');
+    await useLibraryStore.getState().addDocumentToProject(
+      project.id,
+      snapshotRef({ id: 'doc-res', source: { kind: 'snapshot', tileDocumentId: 'tile-1' } }),
+    );
+    const changed = await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-res', {
+      tileDocumentId: 'tile-2',
+      estimatedBytes: 10,
+    });
+    expect(changed.status).toBe('changed');
+    const missing = await useLibraryStore.getState().pushDocumentVersion('missing', 'x', {
+      tileDocumentId: 't',
+      estimatedBytes: 1,
+    });
+    expect(missing.status).toBe('missing');
+    const noop = await useLibraryStore.getState().pushDocumentVersion(project.id, 'no-such-ref', {
+      tileDocumentId: 't',
+      estimatedBytes: 1,
+    });
+    expect(noop.status).toBe('no-op');
+  });
+
   it('pushDocumentVersion is a no-op for a handle-backed ref or unknown ids', async () => {
     const project = await useLibraryStore.getState().createProject('Guard');
     const handle = { name: 'hero.psd', kind: 'file' } as unknown as FileSystemFileHandle;
