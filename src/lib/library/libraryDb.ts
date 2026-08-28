@@ -278,37 +278,9 @@ function assertProjectStorable(project: LibraryProject): void {
     throw new Error(`Library project color tag "${String(project.colorTag)}" is not one of the eight allowed swatches.`);
   }
 
-  if (project.brief && typeof project.brief === 'object') {
-    if (typeof project.brief.objective === 'string'
-      && project.brief.objective.length > MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) {
-      throw new Error(`Library project brief objective exceeds the ${MAX_PROJECT_BRIEF_OBJECTIVE_CHARS}-character cap.`);
-    }
-    for (const lines of [project.brief.keep, project.brief.avoid, project.brief.successChecks]) {
-      if (Array.isArray(lines) && lines.length > MAX_PROJECT_BRIEF_LINES) {
-        throw new Error(`Library project brief list exceeds the ${MAX_PROJECT_BRIEF_LINES}-line cap.`);
-      }
-      if (Array.isArray(lines)
-        && lines.some((line: unknown) => typeof line === 'string' && line.length > MAX_PROJECT_BRIEF_LINE_CHARS)) {
-        throw new Error(`Library project brief line exceeds the ${MAX_PROJECT_BRIEF_LINE_CHARS}-character cap.`);
-      }
-    }
-  }
-
-  if (Array.isArray(project.decisions)) {
-    if (project.decisions.length > MAX_LIBRARY_PROJECT_DECISIONS) {
-      throw new Error(`Library project decision ledger exceeds the ${MAX_LIBRARY_PROJECT_DECISIONS}-entry cap.`);
-    }
-    for (const decision of project.decisions) {
-      if (!decision || typeof decision !== 'object') continue;
-      const candidate = decision as Partial<LibraryProjectDecisionV1>;
-      if (typeof candidate.note === 'string' && candidate.note.length > MAX_PROJECT_DECISION_NOTE_CHARS) {
-        throw new Error(`Library project decision note exceeds the ${MAX_PROJECT_DECISION_NOTE_CHARS}-character cap.`);
-      }
-      if (candidate.verdict !== undefined && candidate.verdict !== 'kept' && candidate.verdict !== 'undone') {
-        throw new Error('Library project decision verdict must be “kept” or “undone”.');
-      }
-    }
-  }
+  const structuredMetadataError = projectBriefStorageError(project.brief)
+    ?? projectDecisionsStorageError(project.decisions);
+  if (structuredMetadataError) throw new Error(structuredMetadataError);
 
   if (!isNonEmptyString(project.id) || isReservedLibraryProjectId(project.id) || !isLibraryProject(project)) {
     throw new Error('Cannot store a malformed library project.');
@@ -1414,38 +1386,58 @@ function isLibraryProjectSyncMeta(value: unknown): value is LibraryProjectSyncMe
       || (typeof meta.replacedRemoteAt === 'number' && Number.isFinite(meta.replacedRemoteAt)));
 }
 
-function isLibraryProjectBrief(value: unknown): value is LibraryProjectBriefV1 | undefined {
-  if (value === undefined) return true;
-  if (!value || typeof value !== 'object') return false;
+function projectBriefStorageError(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return 'Cannot store a malformed library project brief.';
+  }
 
   const brief = value as Partial<LibraryProjectBriefV1>;
   const lists = [brief.keep, brief.avoid, brief.successChecks];
-  return typeof brief.objective === 'string'
-    && brief.objective.length <= MAX_PROJECT_BRIEF_OBJECTIVE_CHARS
-    && lists.every((lines) => Array.isArray(lines)
-      && lines.length <= MAX_PROJECT_BRIEF_LINES
-      && lines.every((line) => typeof line === 'string' && line.length <= MAX_PROJECT_BRIEF_LINE_CHARS))
-    && typeof brief.updatedAt === 'number'
-    && Number.isFinite(brief.updatedAt);
+  if (typeof brief.objective !== 'string'
+    || typeof brief.updatedAt !== 'number'
+    || !Number.isFinite(brief.updatedAt)
+    || lists.some((lines) => !Array.isArray(lines)
+      || lines.some((line) => typeof line !== 'string'))) {
+    return 'Cannot store a malformed library project brief.';
+  }
+  if (brief.objective.length > MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) {
+    return `Library project brief objective exceeds the ${MAX_PROJECT_BRIEF_OBJECTIVE_CHARS}-character cap.`;
+  }
+  if (lists.some((lines) => lines!.length > MAX_PROJECT_BRIEF_LINES)) {
+    return `Library project brief list exceeds the ${MAX_PROJECT_BRIEF_LINES}-line cap.`;
+  }
+  if (lists.some((lines) => lines!.some((line) => line.length > MAX_PROJECT_BRIEF_LINE_CHARS))) {
+    return `Library project brief line exceeds the ${MAX_PROJECT_BRIEF_LINE_CHARS}-character cap.`;
+  }
+  return null;
 }
 
-function isLibraryProjectDecision(value: unknown): value is LibraryProjectDecisionV1 {
-  if (!value || typeof value !== 'object') return false;
-
-  const decision = value as Partial<LibraryProjectDecisionV1>;
-  return isNonEmptyString(decision.id)
-    && typeof decision.at === 'number'
-    && Number.isFinite(decision.at)
-    && (decision.verdict === 'kept' || decision.verdict === 'undone')
-    && typeof decision.note === 'string'
-    && decision.note.length <= MAX_PROJECT_DECISION_NOTE_CHARS;
-}
-
-function isLibraryProjectDecisions(value: unknown): value is readonly LibraryProjectDecisionV1[] | undefined {
-  return value === undefined
-    || (Array.isArray(value)
-      && value.length <= MAX_LIBRARY_PROJECT_DECISIONS
-      && value.every(isLibraryProjectDecision));
+function projectDecisionsStorageError(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value)) return 'Cannot store a malformed library project decision ledger.';
+  if (value.length > MAX_LIBRARY_PROJECT_DECISIONS) {
+    return `Library project decision ledger exceeds the ${MAX_LIBRARY_PROJECT_DECISIONS}-entry cap.`;
+  }
+  for (const valueDecision of value) {
+    if (!valueDecision || typeof valueDecision !== 'object' || Array.isArray(valueDecision)) {
+      return 'Cannot store a malformed library project decision ledger.';
+    }
+    const decision = valueDecision as Partial<LibraryProjectDecisionV1>;
+    if (decision.verdict !== 'kept' && decision.verdict !== 'undone') {
+      return 'Library project decision verdict must be “kept” or “undone”.';
+    }
+    if (!isNonEmptyString(decision.id)
+      || typeof decision.at !== 'number'
+      || !Number.isFinite(decision.at)
+      || typeof decision.note !== 'string') {
+      return 'Cannot store a malformed library project decision ledger.';
+    }
+    if (decision.note.length > MAX_PROJECT_DECISION_NOTE_CHARS) {
+      return `Library project decision note exceeds the ${MAX_PROJECT_DECISION_NOTE_CHARS}-character cap.`;
+    }
+  }
+  return null;
 }
 
 function isLibraryProject(value: unknown): value is LibraryProject {
@@ -1465,8 +1457,8 @@ function isLibraryProject(value: unknown): value is LibraryProject {
     && project.documents.every(isLibraryDocumentRef)
     // Optional IMP7 fields: absent on v1 records, well-typed when present.
     && (project.notes === undefined || typeof project.notes === 'string')
-    && isLibraryProjectBrief(project.brief)
-    && isLibraryProjectDecisions(project.decisions)
+    && projectBriefStorageError(project.brief) === null
+    && projectDecisionsStorageError(project.decisions) === null
     && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAGS.has(project.colorTag)))
     && isOptionalFiniteNumber(project.lastOpenedAt)
     && isOptionalFiniteNumber(project.openCount)

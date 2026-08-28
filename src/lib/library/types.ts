@@ -220,7 +220,8 @@ export interface LibraryProjectSyncMeta {
 /**
  * A durable, named collection of documents (Pro Projects panel + the free IMP7
  * Projects browser). All IMP7 fields (`notes`, `colorTag`, `lastOpenedAt`,
- * `openCount`, `sync`) are optional so v1 records load unchanged.
+ * `openCount`, `sync`) and AX15 fields (`brief`, `decisions`) are optional so
+ * older records load unchanged.
  */
 export interface LibraryProject {
   id: string;
@@ -235,7 +236,7 @@ export interface LibraryProject {
   notes?: string;
   /** Standing project brief (AX15). Local-only: excluded from the Cloud allowlist. */
   brief?: LibraryProjectBriefV1;
-  /** Bounded settled-decision ledger (AX15), stored oldest-first. */
+  /** Bounded settled-decision ledger (AX15), newest last. */
   decisions?: readonly LibraryProjectDecisionV1[];
   /** One of the eight fixed color-tag swatches, or undefined for "no color". */
   colorTag?: ProjectColorTag;
