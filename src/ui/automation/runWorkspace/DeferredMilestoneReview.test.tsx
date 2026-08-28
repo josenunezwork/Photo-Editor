@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGENT_OUTCOME_EVALUATION_V1,
@@ -93,5 +94,284 @@ describe('DeferredMilestoneReview fail-verdict advice', () => {
     expect(keep.className).toContain('bg-action');
     expect(undo.className).not.toContain('bg-action');
     expect(undo.className).toContain('border-danger');
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* AX11 — batch triage                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A workspace stand-in for sequencing tests: Keep and Undo remove the card
+ * exactly as `commitDeferredResults` would, except for keys listed in
+ * `refuseUndoKeys`, which stay put the way a fence refusal leaves them.
+ */
+function StatefulHarness({
+  initial,
+  onKeep,
+  onUndo,
+  refuseUndoKeys,
+}: {
+  readonly initial: readonly DeferredMilestoneResult[];
+  readonly onKeep: (card: DeferredMilestoneResult) => void;
+  readonly onUndo: (card: DeferredMilestoneResult) => void;
+  readonly refuseUndoKeys?: ReadonlySet<string>;
+}) {
+  const [results, setResults] = useState(initial);
+  return (
+    <DeferredMilestoneReview
+      onKeep={(card) => {
+        onKeep(card);
+        setResults((current) => current.filter((c) => c.key !== card.key));
+      }}
+      onUndo={(card) => {
+        onUndo(card);
+        if (!refuseUndoKeys?.has(card.key))
+          setResults((current) => current.filter((c) => c.key !== card.key));
+      }}
+      results={results}
+    />
+  );
+}
+
+function triageCard(
+  key: string,
+  verdict: AgentOutcomeEvaluationV1 | null,
+): DeferredMilestoneResult {
+  return Object.freeze({
+    key,
+    turn: 2,
+    title: 'Change Layer Properties',
+    beforeDataUrl: null,
+    afterDataUrl: null,
+    diff: EMPTY_RESULT_DIFF,
+    verdict,
+    document: createBlankDocument(64, 64),
+    revisionAfter: 3,
+    command: Object.freeze({}),
+  });
+}
+
+describe('AX11 batch keep', () => {
+  it('keeps all passed cards in one press, oldest first, pressing Undo never', () => {
+    const onKeep = vi.fn<(card: DeferredMilestoneResult) => void>();
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(
+      <DeferredMilestoneReview
+        onKeep={onKeep}
+        onUndo={onUndo}
+        results={[
+          triageCard('old-pass', evaluation('pass')),
+          triageCard('mid-fail', evaluation('fail')),
+          triageCard('new-pass', evaluation('pass')),
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('agent-run-milestone-keep-all'));
+    expect(onKeep).toHaveBeenCalledTimes(2);
+    expect(onKeep.mock.calls.map(([card]) => card.key)).toEqual([
+      'old-pass',
+      'new-pass',
+    ]);
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+});
+
+describe('AX11 batch undo', () => {
+  const twoFails = () => [
+    triageCard('older-fail', evaluation('fail')),
+    triageCard('newest-fail', evaluation('fail')),
+  ];
+
+  it('takes two presses, and the confirmation names the count', () => {
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={onUndo}
+        results={twoFails()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('agent-run-milestone-undo-newest'));
+    expect(onUndo).not.toHaveBeenCalled();
+    const confirm = screen.getByTestId(
+      'agent-run-milestone-undo-newest-confirm',
+    );
+    expect(confirm.textContent).toContain('2');
+    expect(
+      confirm.closest('div.rounded')?.textContent ?? '',
+    ).toContain('press native Undo 2 times');
+    fireEvent.click(confirm);
+    expect(onUndo).toHaveBeenCalled();
+  });
+
+  it('presses the newest card first', () => {
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={onUndo}
+        results={twoFails()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('agent-run-milestone-undo-newest'));
+    fireEvent.click(
+      screen.getByTestId('agent-run-milestone-undo-newest-confirm'),
+    );
+    expect(onUndo.mock.calls[0]![0].key).toBe('newest-fail');
+  });
+
+  it('stops after one press when the pressed card does not leave the list', () => {
+    // Static list = every press is refused (the card stays). The batch must
+    // stop at the first non-removal rather than press native Undo blind.
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={onUndo}
+        results={twoFails()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('agent-run-milestone-undo-newest'));
+    fireEvent.click(
+      screen.getByTestId('agent-run-milestone-undo-newest-confirm'),
+    );
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(onUndo.mock.calls[0]![0].key).toBe('newest-fail');
+  });
+
+  it('presses the whole suffix newest-first off the shrinking list', () => {
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(
+      <StatefulHarness
+        initial={[
+          triageCard('first-fail', evaluation('fail')),
+          triageCard('second-fail', evaluation('fail')),
+          triageCard('third-fail', evaluation('fail')),
+        ]}
+        onKeep={() => undefined}
+        onUndo={onUndo}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('agent-run-milestone-undo-newest'));
+    fireEvent.click(
+      screen.getByTestId('agent-run-milestone-undo-newest-confirm'),
+    );
+    expect(onUndo.mock.calls.map(([card]) => card.key)).toEqual([
+      'third-fail',
+      'second-fail',
+      'first-fail',
+    ]);
+  });
+
+  it('halts at a mid-batch refusal and never presses past it', () => {
+    const onUndo = vi.fn<(card: DeferredMilestoneResult) => void>();
+    render(
+      <StatefulHarness
+        initial={[
+          triageCard('first-fail', evaluation('fail')),
+          triageCard('second-fail', evaluation('fail')),
+          triageCard('third-fail', evaluation('fail')),
+        ]}
+        onKeep={() => undefined}
+        onUndo={onUndo}
+        refuseUndoKeys={new Set(['second-fail'])}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('agent-run-milestone-undo-newest'));
+    fireEvent.click(
+      screen.getByTestId('agent-run-milestone-undo-newest-confirm'),
+    );
+    expect(onUndo.mock.calls.map(([card]) => card.key)).toEqual([
+      'third-fail',
+      'second-fail',
+    ]);
+  });
+
+  it('withdraws an open confirmation the moment the plan changes', () => {
+    const { rerender } = render(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={() => undefined}
+        results={twoFails()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('agent-run-milestone-undo-newest'));
+    expect(
+      screen.getByTestId('agent-run-milestone-undo-newest-confirm'),
+    ).toBeTruthy();
+    rerender(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={() => undefined}
+        results={[triageCard('older-fail', evaluation('fail'))]}
+      />,
+    );
+    expect(
+      screen.queryByTestId('agent-run-milestone-undo-newest-confirm'),
+    ).toBeNull();
+  });
+});
+
+describe('AX11 blocked cards and position facts', () => {
+  it('names the blocked set in words with no batch button for it', () => {
+    render(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={() => undefined}
+        results={[
+          triageCard('blocked-fail', evaluation('fail')),
+          triageCard('kept-pass', evaluation('pass')),
+        ]}
+      />,
+    );
+    const blocked = screen.getByTestId('agent-run-milestone-blocked');
+    expect(blocked.textContent).toContain('One of these edits sits');
+    expect(blocked.textContent).toContain('Undo This Entire Run');
+    expect(blocked.querySelector('button')).toBeNull();
+    // The newest card passes, so no undo-suffix gesture is offered at all.
+    expect(
+      screen.queryByTestId('agent-run-milestone-undo-newest'),
+    ).toBeNull();
+  });
+
+  it('renders the position fact beside a non-newest card without disabling Undo', () => {
+    render(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={() => undefined}
+        results={[
+          triageCard('older-fail', evaluation('fail')),
+          triageCard('newest-fail', evaluation('fail')),
+        ]}
+      />,
+    );
+    const notes = screen.getAllByTestId('agent-run-milestone-undo-position');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.textContent).toContain(
+      'the later deferred edits above it are undone first',
+    );
+    for (const undoButton of screen.getAllByRole('button', {
+      name: 'Undo Edit',
+    })) {
+      expect((undoButton as HTMLButtonElement).disabled).toBe(false);
+    }
+  });
+
+  it('states how many decisions the next run is waiting on', () => {
+    render(
+      <DeferredMilestoneReview
+        onKeep={() => undefined}
+        onUndo={() => undefined}
+        results={[
+          triageCard('a', evaluation('fail')),
+          triageCard('b', evaluation('pass')),
+          triageCard('c', null),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByTestId('agent-run-milestone-block-reason').textContent,
+    ).toBe('The next run is waiting on these 3 decisions.');
   });
 });

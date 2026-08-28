@@ -35,10 +35,12 @@ import {
   AgentPlanningExampleOptIn,
   LocalRegionReviewCaptureControls,
   LocalRegionReviewIntroduction,
+  ProposalConfidenceChip,
   ProposalExpectationNotice,
   ProposalReviewDetailsBody,
   RevertedAttemptShortfall,
 } from './AgentRunDecisionPresentation';
+import { deriveProposalConfidenceV1 } from './proposalConfidence';
 import { AgentRunRegion } from './AgentRunRegion';
 import { OutcomeVerdictBadge } from './OutcomeVerdictBadge';
 import { PlanReviewCard } from './PlanReviewCard';
@@ -308,6 +310,26 @@ export function AgentRunDecisionRegion({
                   />
                 </AgentRunDeferredSurface>
               ) : null}
+              <ProposalConfidenceChip
+                confidence={deriveProposalConfidenceV1({
+                  planRelation: pendingProposalReview.planRelation,
+                  expectationOk:
+                    pendingProposalReview.expectation?.ok === true,
+                  shortfallEntries: repairShortfall.length,
+                  deferredVerdicts: deferredResults
+                    .map((card) => card.verdict?.verdict)
+                    .filter(
+                      (verdict): verdict is 'pass' | 'fail' | 'unverifiable' =>
+                        verdict !== undefined,
+                    ),
+                  keptThisKindBefore: proposalOutcomeMemory !== null,
+                  // Both are outside this region (intake-side preflight; a
+                  // workspace ref with no prop) and stay null until the
+                  // workspace lane supplies them. Never inferred locally.
+                  preflightScore: null,
+                  repeatedPolicyRejections: null,
+                })}
+              />
               <StepExplanationCard
                 allowlist={allowlistStateRef.current}
                 documentId={pendingProposalReview.document.id}
@@ -487,6 +509,14 @@ export function AgentRunDecisionRegion({
           />
         </AgentRunDeferredSurface>
       ) : null}
+      {/*
+        AX11 note: the post-run Refine card (`RunRefineCard`, proven in
+        isolation in AgentRunDecisionPresentation) is deliberately NOT mounted
+        yet — by owner decision it ships zero bytes until the workspace lane
+        supplies its `onRefine` consumer and the verbatim prior goal, at which
+        point the mount lands here beside the two terminal-stage surfaces
+        above, under the same gate plus the card's own ledger gates.
+      */}
     </AgentRunRegion>
   );
 }

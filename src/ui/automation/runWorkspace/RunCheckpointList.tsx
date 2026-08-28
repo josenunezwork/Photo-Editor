@@ -26,10 +26,14 @@ import type { AvailableRunRollbackPlan } from './RunRollbackControl';
  * renders its coded reason as a quiet line, never a disabled mystery button.
  *
  * Scope of the list: a run has at most `MAX_AGENT_MUTATIONS` proven mutations,
- * so checkpoints `0…N` — at most five. Checkpoint `N` is where the document
- * already is and refuses; checkpoint `0` is the whole run and is owned by
- * `RunRollbackControl` directly above. This list therefore renders the strictly
- * partial checkpoints `1…N-1`, newest first, at most three rows.
+ * so checkpoints run `0…N` with `N` bounded by that constant — 8 since the
+ * plan-derived budget round widened the wire ceiling (it was 4, "at most
+ * five" checkpoints, when this list landed in IMP18 lane D; AX11 corrected
+ * the stale bound here). Checkpoint `N` is where the document already is and
+ * refuses; checkpoint `0` is the whole run and is owned by
+ * `RunRollbackControl` directly above. This list therefore renders the
+ * strictly partial checkpoints `1…N-1`, newest first — at most
+ * `MAX_AGENT_MUTATIONS - 1` (seven today) rows.
  *
  * IMP30 lane D presentation. Every row inherits the whole-run control's
  * destructive vocabulary rather than inventing a second one: the confirmation

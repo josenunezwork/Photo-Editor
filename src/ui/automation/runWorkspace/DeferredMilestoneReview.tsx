@@ -1,6 +1,9 @@
-import { Check, Undo2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+import { Check, TriangleAlert, Undo2 } from 'lucide-react';
 
 import { AgentDiffViewer } from '../AgentDiffViewer';
+import { planDeferredTriageV1 } from './deferredTriagePlan';
 import { OutcomeVerdictBadge } from './OutcomeVerdictBadge';
 import type { DeferredMilestoneResult } from './types';
 
@@ -14,6 +17,17 @@ import type { DeferredMilestoneResult } from './types';
  * Presentation only. The list never keeps, reverts, or authorizes anything and
  * holds no run, consent, or execution authority of its own. Cards render newest
  * first because undo is only provable newest first.
+ *
+ * AX11 batch triage. The bar above the list plans over `deferredTriagePlan.ts`
+ * and repeats the SAME two per-card human gestures — N presses of `onKeep`, or
+ * N presses of `onUndo` in the only order the workspace's history fence can
+ * prove (newest first). No new revert mechanism, no new port, no relaxed
+ * fence; every press is still re-verified by the workspace, and rejecting an
+ * edit returns no run budget. The list itself deliberately keeps rendering in
+ * commit order, newest first, and is NOT re-sorted by verdict: a verdict sort
+ * would put the visual order at odds with the only order undo can execute in,
+ * which is exactly how a person ends up pressing Undo on a card that refuses.
+ * Do not "fix" the ordering.
  *
  * IMP30 lane D presentation. The run is stopped waiting on a person, so the
  * section wears the foundation's waiting-on-the-operator treatment: a full
@@ -36,6 +50,89 @@ export function DeferredMilestoneReview({
   readonly onUndo: (card: DeferredMilestoneResult) => void;
   readonly results: readonly DeferredMilestoneResult[];
 }) {
+  const plan = planDeferredTriageV1(results);
+  const newestKey =
+    results.length > 0 ? results[results.length - 1]!.key : null;
+
+  /**
+   * The batch-undo confirmation, two presses on the whole-run control's own
+   * destructive grammar: a reveal, then a confirmation naming exactly what
+   * will happen. It stores the count it named so it is withdrawn the moment
+   * the plan changes, rather than left actionable over a different list.
+   */
+  const [confirmingUndoCount, setConfirmingUndoCount] = useState<number | null>(
+    null,
+  );
+  useEffect(() => {
+    if (
+      confirmingUndoCount !== null &&
+      plan.undoSuffix.length !== confirmingUndoCount
+    )
+      setConfirmingUndoCount(null);
+  }, [confirmingUndoCount, plan.undoSuffix.length]);
+
+  /**
+   * The in-flight batch undo: one `onUndo` per commit, driven off the
+   * shrinking `results` prop rather than a synchronous loop, because the
+   * workspace mutates the list, detaches run authority, and can REFUSE a
+   * press (a refused card stays in the list) — and pressing on past a refusal
+   * would press native Undo blind. The effect below advances only when the
+   * pressed card has provably left the list, and cancels on anything else.
+   */
+  const [batchUndo, setBatchUndo] = useState<{
+    readonly pressedKey: string;
+    readonly remaining: number;
+  } | null>(null);
+  const resultsRef = useRef(results);
+  useEffect(() => {
+    const previous = resultsRef.current;
+    resultsRef.current = results;
+    if (!batchUndo || previous === results) return;
+    const pressedStillListed = results.some(
+      (card) => card.key === batchUndo.pressedKey,
+    );
+    if (pressedStillListed) {
+      // The workspace refused the press (its copy explains why) or the list
+      // changed under us some other way. Either way: stop, never press blind.
+      setBatchUndo(null);
+      return;
+    }
+    const next = planDeferredTriageV1(results).undoSuffix[0];
+    if (batchUndo.remaining === 0 || !next) {
+      setBatchUndo(null);
+      return;
+    }
+    setBatchUndo({ pressedKey: next.key, remaining: batchUndo.remaining - 1 });
+    onUndo(next);
+  }, [batchUndo, onUndo, results]);
+
+  const keepAllPassed = () => {
+    setBatchUndo(null);
+    setConfirmingUndoCount(null);
+    // Keeping changes nothing in the document or History, so a synchronous
+    // pass over the plan is safe; oldest first keeps the timeline readable.
+    for (const card of plan.keepAll) onKeep(card);
+  };
+
+  const confirmBatchUndo = () => {
+    setConfirmingUndoCount(null);
+    const first = plan.undoSuffix[0];
+    if (!first) return;
+    setBatchUndo({ pressedKey: first.key, remaining: plan.undoSuffix.length - 1 });
+    onUndo(first);
+  };
+
+  const singleKeep = (card: DeferredMilestoneResult) => {
+    setBatchUndo(null);
+    onKeep(card);
+  };
+  const singleUndo = (card: DeferredMilestoneResult) => {
+    setBatchUndo(null);
+    onUndo(card);
+  };
+
+  const undoCount = plan.undoSuffix.length;
+
   return (
     <section
       aria-label="Milestone review"
@@ -50,6 +147,106 @@ export function DeferredMilestoneReview({
         deferred to this milestone. Keep or undo each edit before this
         run can finish. Undo works newest first.
       </p>
+      <p
+        className="mt-1 text-[12px] leading-5 text-secondary"
+        data-testid="agent-run-milestone-block-reason"
+      >
+        {results.length === 1
+          ? 'The next run is waiting on this decision.'
+          : `The next run is waiting on these ${results.length} decisions.`}
+      </p>
+      <div className="mt-3 grid gap-2">
+        {plan.keepAll.length > 0 ? (
+          <button
+            className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
+            data-testid="agent-run-milestone-keep-all"
+            onClick={keepAllPassed}
+            type="button"
+          >
+            <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
+            {`Keep All Passed (${plan.keepAll.length})`}
+          </button>
+        ) : null}
+        {undoCount > 0 && confirmingUndoCount === null ? (
+          <button
+            className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
+            data-testid="agent-run-milestone-undo-newest"
+            onClick={() => setConfirmingUndoCount(undoCount)}
+            type="button"
+          >
+            <Undo2
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-danger"
+            />
+            {undoCount === 1
+              ? 'Undo the Newest Edit…'
+              : `Undo the Newest ${undoCount} Edits…`}
+          </button>
+        ) : null}
+        {confirmingUndoCount !== null ? (
+          <div className="rounded border border-border border-l-2 border-l-danger bg-panel p-3">
+            <p className="flex items-start gap-2 text-[12px] leading-5 text-primary">
+              <TriangleAlert
+                aria-hidden="true"
+                className="mt-0.5 h-4 w-4 shrink-0 text-danger"
+              />
+              <span className="min-w-0">
+                {`Undoing will press native Undo ${
+                  confirmingUndoCount === 1
+                    ? 'once'
+                    : `${confirmingUndoCount} times`
+                }, newest first, removing the newest ${
+                  confirmingUndoCount === 1
+                    ? 'deferred edit'
+                    : `${confirmingUndoCount} deferred edits`
+                } from the document and this list. The run they came from will be closed, and no run budget comes back. Each undone edit stays available to native Redo in History.`}
+              </span>
+            </p>
+            <div className="mt-3 grid gap-2">
+              <button
+                className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-danger-action ring-1 ring-inset ring-danger px-3 text-[13px] font-medium text-white transition-[filter] duration-150 ease-pro hover:bg-danger-action-hover"
+                data-testid="agent-run-milestone-undo-newest-confirm"
+                onClick={confirmBatchUndo}
+                type="button"
+              >
+                <Undo2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+                {confirmingUndoCount === 1
+                  ? 'Confirm: Undo the Newest Edit'
+                  : `Confirm: Undo the Newest ${confirmingUndoCount} Edits`}
+              </button>
+              <button
+                className="focus-ring min-h-11 rounded border border-border bg-panel-raised px-3 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+                onClick={() => setConfirmingUndoCount(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {plan.blocked.length > 0 ? (
+          // Words, never a button: these cards sit below a passed edit, and
+          // the only mechanism that can remove them without eating the keeps
+          // does not exist here (see deferredTriagePlan.ts). The sound route
+          // that removes them is the whole-run control below this list.
+          <p
+            className="text-[12px] leading-5 text-muted"
+            data-testid="agent-run-milestone-blocked"
+          >
+            {`${
+              plan.blocked.length === 1
+                ? 'One of these edits sits'
+                : `${plan.blocked.length} of these edits sit`
+            } below a passed edit, so undoing ${
+              plan.blocked.length === 1 ? 'it' : 'them'
+            } on ${
+              plan.blocked.length === 1 ? 'its' : 'their'
+            } own would also undo the passed edits above. The one route that removes ${
+              plan.blocked.length === 1 ? 'it' : 'them'
+            } is Undo This Entire Run, directly below this list.`}
+          </p>
+        ) : null}
+      </div>
       <ol className="mt-3 space-y-3">
         {[...results].reverse().map((card) => (
           <li
@@ -116,7 +313,7 @@ export function DeferredMilestoneReview({
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
                 className="focus-ring flex min-h-11 items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-3 text-[13px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover"
-                onClick={() => onKeep(card)}
+                onClick={() => singleKeep(card)}
                 type="button"
               >
                 <Check aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -124,13 +321,26 @@ export function DeferredMilestoneReview({
               </button>
               <button
                 className="focus-ring-danger flex min-h-11 items-center justify-center gap-2 rounded border border-danger bg-transparent px-3 text-[13px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-[color-mix(in_srgb,var(--danger)_14%,transparent)]"
-                onClick={() => onUndo(card)}
+                onClick={() => singleUndo(card)}
                 type="button"
               >
                 <Undo2 aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
                 Undo Edit
               </button>
             </div>
+            {card.key !== newestKey ? (
+              // AX11 — the position fact BEFORE the press, quoting the rule
+              // the workspace's refusal copy already states. The button stays
+              // enabled: a disabled mystery button is the named anti-pattern,
+              // and the workspace re-verifies every press anyway.
+              <p
+                className="mt-1 text-[11px] leading-4 text-muted"
+                data-testid="agent-run-milestone-undo-position"
+              >
+                Not the most recent step in History, so Undo will refuse this
+                edit until the later deferred edits above it are undone first.
+              </p>
+            ) : null}
           </li>
         ))}
       </ol>

@@ -608,3 +608,76 @@ needs for `onRefine` and the two-field handoff for the chip's `preflightScore` /
 `repeatedPolicyRejections`; every deviation you recorded as a blockquote in §1; and every non-claim
 from §7 restated in your own words. Do not claim any suite is green that you did not run, and do not
 describe Refine as a shipped user-visible feature.
+
+---
+
+## Implementation deviations (2026-08-27)
+
+> **DEVIATION (implementation, 2026-08-27): anchor drift — the lane built on post-round-1 `main`
+> (`f0a9c694`), not the spec's `102fb644`.** The claims held; the lines moved. `milestoneReviewBlocking`
+> is `AgentRunWorkspace.tsx:5766` (spec said `:5874`); the duplicated block-reason sentence is
+> `:5903-5904` (spec `:6011-6012`); `keepDeferredResult`/`undoDeferredResult` and their three fences are
+> `:6671-6705` (spec `:6831-6864`, fences at `:6679-6689`, `detachRunAuthority` at `:6699`); the region
+> call site is `:7733`/`:7776`. The deferred-undo refusal copy is `copy.ts:439-441` (spec `:436-437`),
+> byte-identical in content. The Decision membership matrix now lives in the lane-owned
+> `runWorkspace/AgentRunDecisionRegion.membership.test.ts` over the AX2 shared scanner
+> (`src/test/agentRunRegionMembership.ts`), not in `AgentRunWorkspace.regions.test.ts:42-68` alone.
+> Measured baseline at `f0a9c694` was agent on-demand 284.38/300 (agent-lazy 282.07 + agent-brief-lazy
+> 2.31), not the spec's pre-round 280.40.
+
+> **DEVIATION (implementation, 2026-08-27): §7 M6's expected red is stale — the AX2 scanner blanks
+> comments before scanning.** `src/test/agentRunRegionMembership.ts:71-81` blanks block-comment
+> interiors and whole-line `//` comments, so `// see <DeferredMilestoneReview` stays GREEN in an owned
+> `.ts` (observed) *and* in an owned `.tsx` (observed — the spec expected this half to redden; it was
+> written against the pre-AX2 comment-sensitive scanner). The `.tsx`-only gap the spec cited from
+> north-star §3.4 is also closed: the IMP61D walker admits `.ts` files
+> (`agentRunRegionMembership.ts:28-39`), and a marker placed in CODE — a string literal in
+> `proposalConfidence.ts` — turned the membership suite red with
+> "`<DeferredMilestoneReview` has unexpected production owners" (observed). Ownership is now asserted
+> over code including string literals, never over prose, in both extensions.
+
+> **DEVIATION (implementation, 2026-08-27): the region cannot see the operator's goal, so Refine
+> takes a second optional prop.** §3.4's builder needs the verbatim prior goal, but no
+> `AgentRunDecisionRegionProps` member carries goal text and neither does `AgentRunCoreV1`
+> (`agentRunCoreContext.ts:34-45`) — and an eleventh core field is a workspace-lane change by AX2's
+> own membership rule (`:16-19`). Built instead: optional `refineGoalText?: string` beside
+> `onRefine`, so the AX9 handoff is two wiring lines, not one, and the card renders only when both
+> are supplied.
+
+> **DEVIATION (implementation, 2026-08-27): the Refine seed is only PARTLY expressible in AX5's brief
+> terms, and is emitted as-is.** `RunRefineSeedV1.goal` maps losslessly onto `AgentBriefV1.goalText`
+> (same verbatim-draft contract, same 2,000-char domain). The structured `kept` list has no brief
+> term — `attachments`/`regions`/`scope` are reserved for AX13/AX14/AX16 — and folding it into
+> `goalText` would be the goal-text synthesis §3.4 forbids. Per §8 risk 8, the seed is emitted
+> unchanged through `onRefine`; the kept values render on the card itself so nothing is silently
+> dropped; no second brief type was invented and AX5's modules are untouched (also for chunk physics:
+> `agentBrief.ts` is pinned to `agent-brief`, and a static import from the decision graph would
+> re-create AX5's measured +15 kB precache hoist).
+
+> **DEVIATION (implementation, 2026-08-27): batch-undo sequencing built as suggested (per-commit off
+> the shrinking prop), plus one hardening the spec did not name.** An armed batch is cancelled by any
+> manual per-card Keep/Undo press, and by any list change that is not exactly "the pressed card left
+> the list" — otherwise a batch halted by a mid-run refusal could silently resume presses when the
+> operator later removed the refusing card by hand.
+
+> **DEVIATION (implementation, 2026-08-27): `RunCheckpointList.tsx:28-33` was corrected in-tree,
+> expanding §4's file list by one comment-only edit.** §5.9 kept the correction report-only; the
+> orchestrator's lane brief instructed "verify and correct it". Verified — `MAX_AGENT_MUTATIONS = 8`
+> (`agentRunLimits.ts:18`; it went 4→8 in `4aaa81d0 feat: derive approved plan budgets`, the
+> plan-derived budget round) — and committed as `45372f78`, comment only, no behavior change. The
+> other §5.9 correction (the duplicated block-reason sentence at `AgentRunWorkspace.tsx:5903-5904`)
+> remains a handoff to AX9 as specced.
+
+> **DEVIATION (implementation, 2026-08-27, second pass): the Refine card MOUNT was removed before
+> landing, by orchestrator decision on the byte escalation.** The lane's measured cost was +2.41 kB
+> gzip in `agent-lazy` (284.38 → 286.79/300 all-in), above the program's 2 kB stop-and-escalate line
+> though inside this spec's own 2–3.5 kB expectation; the orchestrator took the option that removes
+> the one surface that could not execute — the `RunRefineCard` mount rendered `null` unconditionally
+> at this landing because both of its optional props were unsupplied. What remains shipped:
+> `runRefineSeed.ts`, the `RunRefineCard` component in `AgentRunDecisionPresentation.tsx`, and all
+> their tests — the component is an unreferenced pure export until the workspace lane mounts it, so
+> it tree-shakes out of the emitted chunk (verified by the post-change budget measurement). The §3.4
+> optional props (`onRefine`, `refineGoalText`) were removed with the mount; the AX9 handoff in the
+> lane report carries the exact region mount block and call-site line to re-add together. Splitting
+> into `agent-review-lazy` was considered and correctly refused: all five agent roots sum against the
+> one 300 kB fence, so a family root buys attribution, never headroom (AX3's own non-claim).
