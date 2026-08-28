@@ -111,7 +111,7 @@ export function AgentRepairOfferCard({
             ))}
           </ul>
           <details className="mt-2 rounded border border-border bg-panel-raised px-2 py-1">
-            <summary className="focus-ring cursor-pointer text-[11px] leading-5 text-secondary">
+            <summary className="focus-ring min-h-11 cursor-pointer content-center text-[11px] leading-5 text-secondary">
               Measurement details
             </summary>
             <ul
