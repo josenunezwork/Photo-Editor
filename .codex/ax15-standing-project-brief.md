@@ -292,6 +292,21 @@ ranked procedure-skill retrieval (`rankProcedureSkillsForGoalV1`, `MAX_RETRIEVED
 - **`ProjectDetail.test.ts`** (59 lines) pins exported copy constants by value (`:17-38`). Export the
   string, assert it in the unit test — follow that idiom for all new copy.
 
+> **DEVIATION (implementation, 2026-08-28):** The claim that ADR 0064 exists and owns goal-text
+> composition is stale. `.codex/north-star-agent-experience.md:51,245` records that AX10 declined it
+> and the number was released unused. The AX15a amendment defers every composer and handoff surface,
+> so this falsification changes no code in this half-lane.
+
+> **DEVIATION (implementation, 2026-08-28):** The budget figures in §1I and the amendment predate the
+> live `f89c6e5c` build. The required clean same-HEAD baseline measured entry `298.14/340`, boot
+> `521.25/522`, install-precached `1117.94/1120`, Agent on-demand `316.06/355`, and non-Agent on-demand
+> `214.72/220` kB. AX15a uses those measured figures, not the stale forecast, for its landing decision.
+
+> **DEVIATION (implementation, 2026-08-28):** The additive-record design omitted the Library's explicit
+> duplicate projection at `src/state/libraryStore.ts:400-412`. Without an in-scope correction, Duplicate
+> Project would silently discard both new persisted fields. AX15a preserves `brief` and `decisions`
+> there while continuing to omit device-local Cloud `sync` state, and extends the existing duplicate test.
+
 ---
 
 ## 2. Authority
