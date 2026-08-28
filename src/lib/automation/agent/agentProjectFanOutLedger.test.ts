@@ -518,6 +518,76 @@ describe('agent project fan-out ledger', () => {
     expect(validateAgentProjectFanOutTransitionV1(witnessed, advancedTwice)).toBe('invalid-transition');
   });
 
+  it('keeps a closed running target immutable against late outcome and quarantine writes', async () => {
+    const opened = await reserveAndConfirm(await recordFixture(), 0, NOW + 10);
+    const running = await markAgentProjectFanOutTargetRunningV1(opened, { ordinal: 0, updatedAt: NOW + 11 });
+    if (!running.ok) throw new Error(running.code);
+    const stopped = await stopAgentProjectFanOutV1(running.record, NOW + 12);
+    if (!stopped.ok) throw new Error(stopped.code);
+
+    await expect(recordAgentProjectFanOutTargetOutcomeV1(stopped.record, {
+      ordinal: 0,
+      runKey: 'run-late',
+      terminalStatus: 'finished',
+      endedAt: NOW + 13,
+    })).resolves.toMatchObject({ ok: false, code: 'target-not-current' });
+    await expect(quarantineAgentProjectFanOutAfterReloadV1(stopped.record, NOW + 13))
+      .resolves.toMatchObject({ ok: false, code: 'target-not-current' });
+
+    const lateOutcome = await parsedResealedTransition(stopped.record, [
+      {
+        ...stopped.record.items[0]!,
+        status: 'awaiting-review',
+        endedAt: NOW + 13,
+        runKey: 'run-late',
+        terminalStatus: 'finished',
+      },
+      ...stopped.record.items.slice(1),
+    ]);
+    expect(fanOutLedgerProblem(lateOutcome)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(stopped.record, lateOutcome)).toBe('invalid-transition');
+
+    const lateQuarantine = await parsedResealedTransition(stopped.record, [
+      { ...stopped.record.items[0]!, status: 'uncertain' },
+      ...stopped.record.items.slice(1),
+    ]);
+    expect(fanOutLedgerProblem(lateQuarantine)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(stopped.record, lateQuarantine)).toBe('invalid-transition');
+  });
+
+  it('couples a terminal canary row atomically to its decision and stop boundary', async () => {
+    const witnessed = await openAndWitness(await recordFixture(), 0);
+    const strandedReview = await parsedResealedTransition(witnessed, [
+      { ...witnessed.items[0]!, status: 'reviewed' },
+      ...witnessed.items.slice(1),
+    ]);
+    expect(fanOutLedgerProblem(strandedReview)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(witnessed, strandedReview)).toBe('invalid-transition');
+    const accepted = await acceptAgentProjectFanOutCanaryV1(witnessed, NOW + 30);
+    expect(accepted.ok).toBe(true);
+    if (accepted.ok) expect(validateAgentProjectFanOutTransitionV1(witnessed, accepted.record)).toBe('ok');
+
+    const pending = await recordFixture();
+    const strandedSkip = await parsedResealedTransition(pending, [
+      {
+        ...pending.items[0]!,
+        status: 'skipped',
+        endedAt: NOW + 20,
+        skipReason: 'Document is unavailable',
+      },
+      ...pending.items.slice(1),
+    ]);
+    expect(fanOutLedgerProblem(strandedSkip)).toBeNull();
+    expect(validateAgentProjectFanOutTransitionV1(pending, strandedSkip)).toBe('invalid-transition');
+    const skipped = await skipAgentProjectFanOutTargetV1(pending, {
+      ordinal: 0,
+      reason: 'Document is unavailable',
+      endedAt: NOW + 20,
+    });
+    expect(skipped.ok).toBe(true);
+    if (skipped.ok) expect(validateAgentProjectFanOutTransitionV1(pending, skipped.record)).toBe('ok');
+  });
+
   it('supports the dormant running-state grammar while keeping it nonterminal', async () => {
     const opened = await reserveAndConfirm(await recordFixture(), 0, NOW + 10);
     const running = await markAgentProjectFanOutTargetRunningV1(opened, { ordinal: 0, updatedAt: NOW + 11 });

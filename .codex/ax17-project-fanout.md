@@ -489,6 +489,16 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > `awaiting-review -> skipped` may advance an existing value). Re-sealed hostile fixtures prove all
 > four previously valid record shapes are rejected before the store writes them.
 
+> **DEVIATION (implementation hardening, 2026-08-28): Stop is a terminal evidence boundary and the
+> canary decision is atomic with its terminal row.** The generic status order originally allowed a
+> stopped `open` or `running` row to accept a late outcome, and allowed cold-start reconciliation to
+> rewrite a closed receipt. It also allowed ordinal zero to enter `reviewed` or `skipped` without
+> changing the separate canary decision, producing a digest-valid but permanently stranded record.
+> Item builders now require an active lifecycle, CAS rejects every update whose prior record is
+> closed, `awaiting-review -> reviewed` at ordinal zero must atomically set `accepted`, and any
+> ordinal-zero skip must atomically set `rejected` plus `closed`. Builder and digest-resealed tests
+> cover late outcomes, late quarantine, stranded review, and stranded skip.
+
 ---
 
 ## 3. The decision

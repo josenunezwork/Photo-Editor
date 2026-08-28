@@ -446,7 +446,7 @@ export async function confirmAgentProjectFanOutTargetOpenedV1(
   input: Readonly<{ readonly ordinal: number; readonly openedAt: number }>,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
-  if (!item || item.status !== 'reserved') return failure('target-not-current');
+  if (record.lifecycle !== 'active' || !item || item.status !== 'reserved') return failure('target-not-current');
   return replaceItem(record, input.ordinal, {
     ...itemAsPlain(item),
     status: 'open',
@@ -459,7 +459,7 @@ export async function markAgentProjectFanOutTargetRunningV1(
   input: Readonly<{ readonly ordinal: number; readonly updatedAt: number }>,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
-  if (!item || item.status !== 'open') return failure('target-not-current');
+  if (record.lifecycle !== 'active' || !item || item.status !== 'open') return failure('target-not-current');
   return replaceItem(record, input.ordinal, { ...itemAsPlain(item), status: 'running' }, input.updatedAt);
 }
 
@@ -473,7 +473,9 @@ export async function recordAgentProjectFanOutTargetOutcomeV1(
   }>,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
-  if (!item || (item.status !== 'open' && item.status !== 'running')) return failure('target-not-current');
+  if (record.lifecycle !== 'active'
+    || !item
+    || (item.status !== 'open' && item.status !== 'running')) return failure('target-not-current');
   return replaceItem(record, input.ordinal, {
     ...itemAsPlain(item),
     status: 'awaiting-review',
@@ -488,7 +490,9 @@ export async function markAgentProjectFanOutTargetUncertainV1(
   input: Readonly<{ readonly ordinal: number; readonly updatedAt: number }>,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
-  if (!item || (item.status !== 'reserved' && item.status !== 'open' && item.status !== 'running')) {
+  if (record.lifecycle !== 'active'
+    || !item
+    || (item.status !== 'reserved' && item.status !== 'open' && item.status !== 'running')) {
     return failure('target-not-current');
   }
   return replaceItem(record, input.ordinal, { ...itemAsPlain(item), status: 'uncertain' }, input.updatedAt);
@@ -504,7 +508,9 @@ export async function quarantineAgentProjectFanOutAfterReloadV1(
   updatedAt: number,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, currentOrdinal(record));
-  if (!item || (item.status !== 'reserved' && item.status !== 'open' && item.status !== 'running')) {
+  if (record.lifecycle !== 'active'
+    || !item
+    || (item.status !== 'reserved' && item.status !== 'open' && item.status !== 'running')) {
     return failure('target-not-current');
   }
   return replaceItem(record, item.ordinal, { ...itemAsPlain(item), status: 'uncertain' }, updatedAt);
@@ -515,7 +521,10 @@ export async function acceptAgentProjectFanOutCanaryV1(
   reviewedAt: number,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = record.items[0];
-  if (record.canaryDecision !== 'pending' || !item || item.status !== 'awaiting-review') {
+  if (record.lifecycle !== 'active'
+    || record.canaryDecision !== 'pending'
+    || !item
+    || item.status !== 'awaiting-review') {
     return failure('canary-not-reviewable');
   }
   return replaceItem(record, 0, { ...itemAsPlain(item), status: 'reviewed' }, reviewedAt, {
@@ -528,7 +537,10 @@ export async function rejectAgentProjectFanOutCanaryV1(
   rejectedAt: number,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = record.items[0];
-  if (record.canaryDecision !== 'pending' || !item || item.status !== 'awaiting-review') {
+  if (record.lifecycle !== 'active'
+    || record.canaryDecision !== 'pending'
+    || !item
+    || item.status !== 'awaiting-review') {
     return failure('canary-not-reviewable');
   }
   return replaceItem(record, 0, { ...itemAsPlain(item) }, rejectedAt, {
@@ -542,7 +554,7 @@ export async function reviewAgentProjectFanOutTargetV1(
   input: Readonly<{ readonly ordinal: number; readonly reviewedAt: number }>,
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
-  if (!item || item.status !== 'awaiting-review'
+  if (record.lifecycle !== 'active' || !item || item.status !== 'awaiting-review'
     || input.ordinal === 0 || record.canaryDecision !== 'accepted') return failure('target-not-current');
   return replaceItem(record, input.ordinal, { ...itemAsPlain(item), status: 'reviewed' }, input.reviewedAt);
 }
@@ -553,7 +565,11 @@ export async function skipAgentProjectFanOutTargetV1(
 ): Promise<AgentProjectFanOutRecordBuildResultV1> {
   const item = targetAtCursor(record, input.ordinal);
   const reason = safeSkipReason(input.reason);
-  if (!item || !reason || item.status === 'reviewed' || item.status === 'skipped') {
+  if (record.lifecycle !== 'active'
+    || !item
+    || !reason
+    || item.status === 'reviewed'
+    || item.status === 'skipped') {
     return failure('target-not-current');
   }
   const preservesRunWitness = item.status === 'awaiting-review';
@@ -685,7 +701,8 @@ export function validateAgentProjectFanOutTransitionV1(
   prior: AgentProjectFanOutRecordV1,
   next: AgentProjectFanOutRecordV1,
 ): 'ok' | 'invalid-transition' {
-  if (fanOutLedgerProblem(next) !== null
+  if (prior.lifecycle === 'closed'
+    || fanOutLedgerProblem(next) !== null
     || prior.version !== next.version
     || prior.id !== next.id
     || prior.plan.planDigest !== next.plan.planDigest
@@ -697,15 +714,54 @@ export function validateAgentProjectFanOutTransitionV1(
     return 'invalid-transition';
   }
   let changedItems = 0;
+  let changedOrdinal: number | null = null;
   for (let index = 0; index < prior.items.length; index += 1) {
     const before = prior.items[index]!;
     const after = next.items[index]!;
     if (before.ordinal !== after.ordinal || before.documentRefId !== after.documentRefId
       || !statusAdvances(before.status, after.status)) return 'invalid-transition';
-    if (!sameItem(before, after)) changedItems += 1;
+    if (!sameItem(before, after)) {
+      changedItems += 1;
+      changedOrdinal = index;
+    }
     if (changedItems > 1
       || (before.status === after.status && !sameItem(before, after))
       || !itemEvidenceAdvances(before, after)) return 'invalid-transition';
   }
+
+  const decisionChanged = prior.canaryDecision !== next.canaryDecision;
+  if (decisionChanged) {
+    const beforeCanary = prior.items[0]!;
+    const afterCanary = next.items[0]!;
+    const acceptsCanary = prior.canaryDecision === 'pending'
+      && next.canaryDecision === 'accepted'
+      && changedItems === 1
+      && changedOrdinal === 0
+      && beforeCanary.status === 'awaiting-review'
+      && afterCanary.status === 'reviewed'
+      && prior.lifecycle === next.lifecycle;
+    const rejectsReviewedCanary = prior.canaryDecision === 'pending'
+      && next.canaryDecision === 'rejected'
+      && changedItems === 0
+      && beforeCanary.status === 'awaiting-review'
+      && next.lifecycle === 'closed';
+    const rejectsSkippedCanary = prior.canaryDecision === 'pending'
+      && next.canaryDecision === 'rejected'
+      && changedItems === 1
+      && changedOrdinal === 0
+      && afterCanary.status === 'skipped'
+      && next.lifecycle === 'closed';
+    if (!acceptsCanary && !rejectsReviewedCanary && !rejectsSkippedCanary) return 'invalid-transition';
+  } else if (changedOrdinal === 0
+    && (next.items[0]!.status === 'reviewed' || next.items[0]!.status === 'skipped')) {
+    return 'invalid-transition';
+  }
+
+  if (prior.lifecycle !== 'active' && changedItems > 0) return 'invalid-transition';
+  if (prior.lifecycle !== next.lifecycle && changedItems > 0
+    && !(changedOrdinal === 0
+      && next.items[0]!.status === 'skipped'
+      && next.canaryDecision === 'rejected'
+      && next.lifecycle === 'closed')) return 'invalid-transition';
   return 'ok';
 }
