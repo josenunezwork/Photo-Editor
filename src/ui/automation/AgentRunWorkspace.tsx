@@ -3619,6 +3619,15 @@ export function AgentRunWorkspace({
         ) {
           throw new Error('agent-local-status-fence-mismatch');
         }
+        // ADR 0062 (AX25 handoff H3): captured once, here, and reused for
+        // both the mint and the consume call below. `agentRunDocumentGeneration`
+        // is a publish-order counter keyed by `document.id`; re-deriving it a
+        // second time on this same `observedDocument` reference, after the
+        // executed mutation's successor has since published its own
+        // generation under the same id, would read as a spurious ABA and
+        // never match — the fix is to read it exactly once per turn.
+        const observedDocumentGeneration =
+          agentRunDocumentGeneration(observedDocument);
         const documentGraph = await buildAgentDocumentGraphV1(observedDocument);
         if (status.document && !documentGraph)
           throw new Error('agent-document-graph-unavailable');
@@ -4700,7 +4709,7 @@ export function AgentRunWorkspace({
                 expectationKey: agentRepairTargetKeyV1(
                   responseExpectation.expectation,
                 ),
-                generation: agentRunDocumentGeneration(observedDocument),
+                generation: observedDocumentGeneration,
                 revision: observedDocument.revision,
                 runId: runIdRef.current ?? '',
               })
@@ -5122,7 +5131,7 @@ export function AgentRunWorkspace({
                       deferredToMilestone,
                       documentId: observedDocument.id,
                       expectationKey: repairTargetKey,
-                      generation: agentRunDocumentGeneration(observedDocument),
+                      generation: observedDocumentGeneration,
                       retryEligible: repairRetryEligible,
                       revision: observedDocument.revision,
                       runId: runIdRef.current ?? '',
