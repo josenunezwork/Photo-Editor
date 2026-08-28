@@ -273,6 +273,102 @@ what it says. **No ADR 0025 amendment** is needed or permitted — a fan-out sho
 and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` and
 `AgentRunCompareDialog.test.tsx:349` stand. AX8 owns ADR 0059.
 
+> **DEVIATION (implementation, 2026-08-28): ADR 0060 requires an out-of-scope fourth authority
+> profile, so implementation stopped before product edits.** The Accepted ADR requires a fourth
+> canonical wire profile in the closed union and frozen record
+> (`docs/adr/0060-per-document-interactive-review.md:53-61`), pins its ceilings at
+> `maxTargets: 24` / `maxMutationsPerTarget: 4` (`:73-82`), and requires an exact profile test
+> (`:136-153`). The live `src/lib/automation/agent/agentAuthorityProfile.ts:3-7,44-53` still has
+> only three profiles. That source and its test are absent from §4, whose catch-all says to stop
+> when another file must change. A profile-less fan-out could look functional because the sole
+> policy consumer remains bound to `interactive-s` (`agentExecutionPolicy.ts:54-58`), but it would
+> ship the authority-changing behaviour while the canonical wire grammar still refused its
+> Accepted profile. No deviation record can grant the missing file ownership. Resume requires an
+> authority-owner prerequisite commit or a new binding amendment that adds the profile source and
+> its exact-literal test to this lane.
+
+> **DEVIATION (implementation, 2026-08-28): the proposed product entry is unreachable on a clean
+> profile.** Repository search finds no production creator of a project-scoped Assignment; the only
+> call to `createAgentAssignmentV1` is the workspace Park path and writes
+> `scope: { kind: 'active-document' }` (`AgentRunWorkspace.tsx:7087-7111`).
+> `AssignmentsStrip.tsx:46-49` also says it ships unmounted, and `rg -n "AssignmentsStrip" src
+> --glob '!**/*.test.*'` finds no importer. Editing its project-only control cannot create a Hub
+> gesture, while the natural mount in `ProjectHub.tsx` is outside §4. An event with no product
+> dispatcher is not an entry gesture, and DevTools seeding would not satisfy the live exercise.
+> No inaccessible substrate was built. Resume requires ownership for a reachable project-Assignment
+> creator and a real lazy Hub mount, or a binding decision that explicitly accepts a lib-only lane.
+
+> **DEVIATION (implementation, 2026-08-28): §3.2's byte-identical brief premise is false through
+> the real draft mailbox.** `safeAgentRunGoalTextV1` returns valid NFKC text without trimming
+> (`agentRunProtocol.ts:319-328`), and the Assignment parser retains it unchanged
+> (`agentAssignmentRecord.ts:203-215`). The real mailbox then applies `.trim().slice(...)` and drops
+> an empty result (`agentWorkspaceGoalDraft.ts:54-67`). Thus `“ Retouch the portrait ”` persists but
+> reaches the composer without its edge spaces, while a whitespace-only accepted brief publishes
+> nothing. A spy around an injected `publishDraft` would prove only the conductor argument, not the
+> composer result. No substitute was implemented before the authority stop. Resume must reject
+> Assignments whose brief is unstable under the real mailbox transform and test publish-plus-consume
+> through the real mailbox, or gain ownership to change that mailbox.
+
+> **DEVIATION (implementation, 2026-08-28): the durable-write-before-side-effect design lacks a
+> reload quarantine for `open` / `running`.** §3.5 persists `open` before document opening, but its
+> refusal list blocks only `uncertain`. After a crash or reload the foreground binding is gone while
+> the durable live row remains, so a later advance can repeat the document open and publish the goal
+> against an indeterminate active document. This contradicts the ledger's resume-safety purpose.
+> No unsafe transition was built. Resume must make persisted `open`, `running`, and `uncertain`
+> fail closed until an explicit operator resolution (or reconcile them to uncertainty before any
+> side effect), with a fresh-conductor crash-point test that proves neither open nor draft runs.
+
+> **DEVIATION (implementation, 2026-08-28): the snapshot reference path has a truthful result that
+> §3.5 omitted.** `openLibrarySnapshotInTab` returns the closed success/failure union at
+> `CanvasActionsContext.tsx:115-118`, and the real Project Detail path checks `opened.opened` before
+> proceeding (`ProjectDetail.tsx:501-510`). Treating a fulfilled promise as success would publish the
+> brief on the previous document after a refused snapshot open. No conductor was built. Resume must
+> treat `{ opened: false }` as target-unavailable, leave no fan-out binding, and call neither draft
+> publication nor workspace opening; it must also decide explicitly whether fan-out opens invoke
+> the best-effort `touchProjectOpened` call at `ProjectDetail.tsx:519`.
+
+> **DEVIATION (implementation, 2026-08-28): the durable-metadata helper requirement conflicts with
+> the boundary test.** §3.1 requires `assertDurableAutomationMetadataSafe` on write and read, while
+> §3.8 forbids every fan-out module from importing `project/jobs/*`. The helper is exported only by
+> `src/lib/automation/project/jobs/types.ts:440`; repository search finds no core re-export. No
+> second security grammar or forbidden import was introduced. Resume requires a binding choice:
+> move/re-export the shared helper from an owned core boundary, or amend the fan-out scanner and
+> justify the jobs import.
+
+> **DEVIATION (implementation, 2026-08-28): the suggested record cannot supply its own store key or
+> AX18 projection id.** `AgentProjectFanOutRecordV1` in §3.3 has no `id`, yet §3.4 specifies
+> `keyPath: 'id'` and a minted `fanout-<uuid>`, while `projectFanOutPendingDecisions(record)` must
+> return `fanOutId` from only that record. No record shape was built. Resume must add the bounded id
+> to the exact-key, digest-sealed record or change the projection/store signatures coherently, then
+> mutation-test the exact-key parser.
+
+> **DEVIATION (implementation, 2026-08-28, bundle preflight): the sibling's ~+0.11 kB pin cost did
+> not reproduce at the current fixed HEAD.** At `c878e98e`, the clean build gate was entry 298.10,
+> boot 521.14, install-precache 1117.80, Agent 305.22/355, and non-Agent 214.69 kB. One temporary
+> exact `agent-project` pin for the dependency-light, already-reachable
+> `src/lib/automation/agent/agentSegmentTrain.ts` produced 298.13 / 521.17 / 1117.86 / 305.41 /
+> 214.70 kB: **+0.06 kB install-precache**, below the amendment's ~0.10 kB stop threshold. The pin
+> was removed and `vite.config.ts` restored byte-identically (SHA-256
+> `f1154273c1b67b4b4796294d3be7da144796f66723df7021b4126820b7f495bc`). This calibration clears
+> the root-overhead preflight only; it is not a measurement of unbuilt AX17 modules.
+
+> **DEVIATION (implementation, 2026-08-28): Round-4 and verification anchors drifted.** AX19 has
+> already landed: the run-start consume site is now `AgentRunWorkspace.tsx:3193-3208`, the terminal
+> history effect is `:7163-7260`, `store.append(entry)` is `:7226`, and AX6's existing outcome write
+> is `:7231-7248`. A future integration therefore needs a newly assigned workspace owner; it is no
+> longer a prospective AX19 handoff at the old anchors. The orchestrator-supplied baseline is 935
+> files / 12,049 tests, not §6's 871 / ~11,158; the Agent fence is 355 kB at
+> `scripts/check-bundle-budget.ts:188-197`, not 300; and the current region correction is eighteen
+> markers across five files, not §1's nineteen / three. No stale anchor was used for a product edit.
+
+> **DEVIATION (implementation, 2026-08-28): non-modal coexistence is desktop-only.** Agent Run uses
+> the column/sheet split at `AppShell.tsx:427-443` with a 899 px breakpoint
+> (`agentWorkspaceLayout.ts:39`); while the narrow sheet is active, sibling isolation at
+> `AppShell.tsx:178-193,613-619` makes the external automation host at `:836` inert. A host-mounted
+> panel could remain alive for sequential focus restoration, but it cannot remain keyboard- or
+> pointer-reachable beside Agent Run on narrow screens without an out-of-scope AppShell change. No
+> panel was built and no narrow-coexistence claim is made.
+
 ---
 
 ## 3. The decision
