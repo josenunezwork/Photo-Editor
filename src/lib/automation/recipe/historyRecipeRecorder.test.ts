@@ -184,8 +184,8 @@ describe('mintHistoryRecipeV1', () => {
     useEditorStore.getState().commitEffectParamChange(adjustment!.id, node!.id);
 
     const result = mintWholeOperatorHistory('Tuned brightness');
-    expect(result.stepCount).toBe(1);
     expect(result.blockers).toEqual([]);
+    expect(result.stepCount).toBe(1);
     expect(result.recipe?.steps).toEqual([expect.objectContaining({
       type: 'minted-adjustment-add',
       op: 'brightness-contrast',
