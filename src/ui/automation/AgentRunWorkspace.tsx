@@ -8166,6 +8166,7 @@ export function AgentRunWorkspace({
               renderedResultConversation={renderedResultConversation}
               revokePlanPreviewConsent={revokePreviewConsentGrants}
               run={run}
+              segmentConsentGenerationRef={segmentConsentGenerationRef}
               segmentPreviewConsentLive={segmentPreviewConsentLive}
               segmentPreviewConsentOfferAllowance={
                 segmentPreviewConsentOfferAllowance

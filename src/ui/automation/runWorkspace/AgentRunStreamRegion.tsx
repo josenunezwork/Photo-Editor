@@ -79,6 +79,8 @@ export interface AgentRunStreamRegionProps {
   readonly renderedResultConversation: AgentConversationInputV1 | null;
   readonly revokePlanPreviewConsent: () => void;
   readonly run: () => Promise<void>;
+  /** ADR 0061 — the segment grant's per-generation marker, mirroring `planConsentGenerationRef`. */
+  readonly segmentConsentGenerationRef: MutableRefObject<number | null>;
   /** ADR 0061 — true only while a segment grant is live for this run. */
   readonly segmentPreviewConsentLive: boolean;
   /** ADR 0061 — the offer's `{n}`, recomputed at render time; `null` hides the offer. */
@@ -129,6 +131,7 @@ export function AgentRunStreamRegion({
   renderedResultConversation,
   revokePlanPreviewConsent,
   run,
+  segmentConsentGenerationRef,
   segmentPreviewConsentLive,
   segmentPreviewConsentOfferAllowance,
   setConsented,
@@ -284,9 +287,17 @@ export function AgentRunStreamRegion({
                       checked={consented}
                       className="h-4 w-4 shrink-0"
                       onChange={(event) => {
+                        // ADR 0061: the untick must clear whichever standing
+                        // grant (plan OR segment) auto-consented this exact
+                        // generation — `revokePlanPreviewConsent` here is
+                        // bound to the unified `revokePreviewConsentGrants`,
+                        // so this is the one call site that must fire for
+                        // either marker, not only the plan's.
                         if (
                           planConsentGenerationRef.current ===
-                          renderedPreview.generation
+                            renderedPreview.generation ||
+                          segmentConsentGenerationRef.current ===
+                            renderedPreview.generation
                         )
                           revokePlanPreviewConsent();
                         const approved =
