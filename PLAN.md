@@ -10812,3 +10812,45 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 (12,315 passed, 1 skipped)** · bundle entry `298.13`/340, boot `522.03`/**524**, install-precached
 `1119.15`/**1122**, on-demand Agent Run `324.64`/355, non-Agent `214.72`/220 ·
 docs/automation/artifacts/parity/ui-contract clean. **32 lanes merged.** AX31 and AX28 still running.
+
+## Agent-experience (AX) — the fence-raise post-mortem and the rule it produced (2026-08-28)  ✅
+
+The owner asked whether raising the budget was a good idea. Reviewed honestly, **it was two decisions
+and only one of them holds up.**
+
+**The precache reprice (1118 → 1120) was maintenance and stands.** Headroom had eroded to **0.03 kB**
+— not enough to absorb a chunk-hash shift, let alone a feature — through ~65 filenames changing across
+25 merges. No new precached feature caused it.
+
+**The boot reprice (522 → 524) is the one that broke the repo's own rule.** `git log` shows boot has
+been repriced **three times in the project's history**. The previous one (2026-08-20) bought
+user-visible correctness: undo accounting that stopped a 512 MB budget under-counting a 96 MB
+`Float32Array`, and an exact PNG writer that stopped `.gimpshop` saves quantizing straight alpha. This
+one bought **unreachable substrate**: boot went 521.13 → 522.03, and **+0.77 of that +0.90 kB is
+AX15a**, whose only consumer (AX15b) is deferred. About **85% of the day's boot growth is code no user
+can reach**, paid by every user on every cold load.
+
+The sharpest form of the criticism is that the orchestrator had written the counter-argument itself one
+turn earlier — deferring AX15a precisely because boot "is paid by every user before first paint" and
+the lane "delivers nothing user-visible on its own" — and then, when the fence moved, landed it anyway.
+Nothing about the value changed; only affordability did. `AGENTS.md` already named "an eager import
+with a raised fence" as the anti-pattern, and the AX28 amendment had named it again in writing.
+
+**What was done about it**, rather than reverting work that is correct and verified:
+
+1. **`AGENTS.md` gained the rule it was missing** — *dormant code does not get boot bytes, and "it fits
+   now" is not a reason to spend them*. The test to apply before any reprice: **can a user reach the
+   bytes you are about to charge them for?** If not: lazy, defer, or drop — do not move the fence. The
+   2026-08-20 raise is named as the bar (user-visible correctness, not scheduling convenience).
+2. **AX28 was told there is no third fence move.** Its addendum caps it at the measured 1.97 kB boot /
+   2.85 kB precache, forbids proposing a reprice, and forbids treating the recent movement as
+   precedent. AX28 is the strong case for spending bytes — it makes a person's own edits recordable,
+   which is reachable and user-visible — and it is told to keep it that way.
+3. **The debt was written where the next reprice will be considered**: at the `BOOT_GZIP_BUDGET_BYTES`
+   constant, and on `LibraryProjectBriefV1` itself. It resolves exactly two ways — **AX15b ships and
+   the bytes are paid for, or AX15b is abandoned and AX15a is removed rather than left resident.** A
+   third outcome, AX15a sitting unreachable while a later lane cites this reprice as precedent, is
+   named as the thing not to let happen quietly.
+
+No code was reverted: AX15a is correct, mutation-audited work, and its privacy boundary (briefs never
+reach the Cloud projection) is proven. The defect was in the byte-for-value trade, not the lane.

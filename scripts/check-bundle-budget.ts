@@ -207,6 +207,20 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // piece -- paying a real capability cost to save bytes we can afford; and there is no
 // lazy boundary to hide the synchronous mint behind, which is what makes this a
 // budget decision rather than a chunking one.
+// OUTSTANDING DEBT against this reprice, recorded so the next person to consider
+// moving this fence sees the bill first. Of the +0.90 kB of boot growth on
+// 2026-08-28, +0.77 kB is AX15a: `LibraryProjectBriefV1` types, the `libraryDb`
+// brief/decision validation (the caps and the strict field rejection), and three
+// `libraryStore` actions. **No user can reach any of it.** Its only consumer, AX15b
+// (the project-surface editor and run-time inheritance), is deferred, so today the
+// validation guards data that cannot exist. Two ways this resolves, and only two:
+//   * AX15b ships. The bytes then serve a reachable feature and the debt is paid --
+//     this is the expected outcome and the reason the code was kept rather than
+//     reverted.
+//   * AX15b is abandoned. Then AX15a is dead weight on every cold load and should be
+//     REMOVED, not left to rot behind a fence that was raised for it.
+// Do not let a third outcome happen quietly: AX15a still sitting here, unreachable,
+// while some later lane cites this reprice as precedent for its own.
 export const BOOT_GZIP_BUDGET_BYTES = 524 * KB;
 // Repriced again, 1118 -> 1120 kB, against a measured 1117.97 kB (0.03 kB headroom) partway
 // through the Agent-experience (AX) program. Nothing here is one lane's fault: AX13's shared
