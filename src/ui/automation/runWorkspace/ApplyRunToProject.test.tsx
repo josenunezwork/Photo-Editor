@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parseAgentBriefScopeV1 } from '@/lib/agentBriefScopeDraft';
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   recordAcceptedAgentMutationV1,
@@ -67,7 +68,18 @@ const BLOCKED = ledgerOf([
   },
   { tool: 'gimpshop.manage_effect', args: { op: 'add' } },
 ]);
-const PROJECTS = [{ id: 'project-1', name: 'Summer Shoot' }] as const;
+const PROJECTS = [
+  { id: 'project-1', name: 'Summer Shoot' },
+  { id: 'project-2', name: 'Autumn Shoot' },
+] as const;
+const AUTUMN_SCOPE = parseAgentBriefScopeV1({
+  briefId: 'brief-ax16',
+  projectId: 'project-2',
+  projectName: 'Autumn Shoot',
+  pilotDocumentRefId: 'doc-pilot',
+  documentRefIds: ['doc-pilot', 'doc-2', 'doc-3'],
+});
+if (!AUTUMN_SCOPE) throw new Error('AX16 scope fixture must parse.');
 
 describe('ApplyRunToProject', () => {
   it('renders nothing before the terminal action row is visible', () => {
@@ -164,6 +176,92 @@ describe('ApplyRunToProject', () => {
     expect(
       await screen.findByText(/Recipe saved to this device/),
     ).toBeTruthy();
+  });
+
+  it('preselects the scoped project while keeping target review explicit', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn(async () => undefined);
+    render(
+      <ApplyRunToProject
+        busy={false}
+        ledger={EXPRESSIBLE}
+        mutationsUsed={2}
+        onOpenAutomateProject={open}
+        projects={PROJECTS}
+        scope={AUTUMN_SCOPE}
+        visible
+      />,
+    );
+    const select = screen.getByLabelText(
+      'Apply in a local project',
+    ) as HTMLSelectElement;
+    expect(select.value).toBe('project-2');
+    expect(screen.getByTestId('agent-run-jobs-bridge-scope').textContent).toBe(
+      'This brief names 3 images in “Autumn Shoot”. This card only preselects the project; it does not queue the recipe or limit the batch to those images. Review targets in Automate Project before queueing anything.',
+    );
+    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
+    expect(open).toHaveBeenCalledWith('project-2');
+  });
+
+  it('lets an explicit project choice override the scope default', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn(async () => undefined);
+    render(
+      <ApplyRunToProject
+        busy={false}
+        ledger={EXPRESSIBLE}
+        mutationsUsed={2}
+        onOpenAutomateProject={open}
+        projects={PROJECTS}
+        scope={AUTUMN_SCOPE}
+        visible
+      />,
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Apply in a local project'),
+      'project-1',
+    );
+    expect(
+      screen.queryByTestId('agent-run-jobs-bridge-scope'),
+    ).toBeNull();
+    await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
+    expect(open).toHaveBeenCalledWith('project-1');
+  });
+
+  it('requires a fresh project choice when the frozen project is unavailable', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn(async () => undefined);
+    render(
+      <ApplyRunToProject
+        busy={false}
+        ledger={EXPRESSIBLE}
+        mutationsUsed={2}
+        onOpenAutomateProject={open}
+        projects={[PROJECTS[0]]}
+        scope={AUTUMN_SCOPE}
+        visible
+      />,
+    );
+    expect(
+      (screen.getByLabelText('Apply in a local project') as HTMLSelectElement)
+        .value,
+    ).toBe('');
+    expect(screen.getByTestId('agent-run-jobs-bridge-scope').textContent).toBe(
+      'The scoped project “Autumn Shoot” is no longer available. Choose a project and review its targets again. Nothing is narrowed or queued.',
+    );
+    const offer = screen.getByTestId('agent-run-jobs-bridge-offer');
+    expect((offer as HTMLButtonElement).disabled).toBe(true);
+
+    await user.selectOptions(
+      screen.getByLabelText('Apply in a local project'),
+      'project-1',
+    );
+    expect((offer as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      screen.queryByTestId('agent-run-jobs-bridge-scope'),
+    ).toBeNull();
+    await user.click(offer);
+    expect(open).toHaveBeenCalledWith('project-1');
   });
 
   it('reports a saved recipe honestly when opening the workspace fails', async () => {
