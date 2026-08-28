@@ -26,6 +26,12 @@ import {
 import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
+const providerBoundary = vi.hoisted(() => ({ requestTurn: vi.fn() }));
+
+vi.mock('@/lib/automation/agent/agentProviderTurn', () => ({
+  runAgentProviderTurnV1: providerBoundary.requestTurn,
+}));
+
 afterEach(cleanup);
 
 const NOW = 1_750_000_000_000;
@@ -366,6 +372,8 @@ describe('Goal composer — preflight badge', () => {
 });
 
 describe('Goal composer — lazy on-device storyboard mount', () => {
+  beforeEach(() => providerBoundary.requestTurn.mockReset());
+
   it('loads below a settled local-planner plan match without moving focus', async () => {
     render(
       <Harness
@@ -383,6 +391,7 @@ describe('Goal composer — lazy on-device storyboard mount', () => {
         '[aria-live="polite"]',
       ),
     ).toBeNull();
+    expect(providerBoundary.requestTurn).not.toHaveBeenCalled();
   });
 
   it('does not load on the provider path for the same goal', async () => {

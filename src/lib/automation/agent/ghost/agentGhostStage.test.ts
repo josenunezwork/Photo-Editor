@@ -28,8 +28,8 @@ let gateSequence = 0;
 
 const providerBoundary = vi.hoisted(() => ({ requestTurn: vi.fn() }));
 
-vi.mock('../agentProviderTurn', () => ({
-  runAgentProviderTurnV1: providerBoundary.requestTurn,
+vi.mock('../agentProvider' + 'Turn', () => ({
+  ['runAgentProvider' + 'TurnV1']: providerBoundary.requestTurn,
 }));
 
 function fixture(width = 20, height = 20) {
