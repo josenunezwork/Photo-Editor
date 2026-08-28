@@ -381,6 +381,16 @@ describe('libraryDb projects', () => {
     await expect(saveProject(makeProject({
       brief: { ...makeBrief(), extra: 'unvalidated' } as unknown as LibraryProjectBriefV1,
     }))).rejects.toThrow('Cannot store a malformed library project brief.');
+    const inheritedBrief = Object.assign(Object.create({ successChecks: ['Inherited'] }) as object, {
+      objective: 'Campaign',
+      keep: ['Texture'],
+      avoid: ['Clipping'],
+      updatedAt: 3_000,
+      extra: 'balances the own-key count',
+    });
+    await expect(saveProject(makeProject({
+      brief: inheritedBrief as unknown as LibraryProjectBriefV1,
+    }))).rejects.toThrow('Cannot store a malformed library project brief.');
     await putRaw('projects', malformed);
     expect(await loadProject(malformed.id)).toBeNull();
   });
@@ -395,6 +405,15 @@ describe('libraryDb projects', () => {
       .rejects.toThrow('Cannot store a malformed library project decision ledger.');
     await expect(saveProject(makeProject({
       decisions: [{ ...makeDecision(), extra: 'unvalidated' } as unknown as LibraryProjectDecisionV1],
+    }))).rejects.toThrow('Cannot store a malformed library project decision ledger.');
+    const inheritedDecision = Object.assign(Object.create({ verdict: 'kept' }) as object, {
+      id: 'inherited-verdict',
+      at: 3_000,
+      note: 'Inherited verdicts are not durable data.',
+      extra: 'balances the own-key count',
+    });
+    await expect(saveProject(makeProject({
+      decisions: [inheritedDecision as unknown as LibraryProjectDecisionV1],
     }))).rejects.toThrow('Cannot store a malformed library project decision ledger.');
     await putRaw('projects', malformed);
     expect(await loadProject(malformed.id)).toBeNull();

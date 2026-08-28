@@ -1386,6 +1386,15 @@ function isLibraryProjectSyncMeta(value: unknown): value is LibraryProjectSyncMe
       || (typeof meta.replacedRemoteAt === 'number' && Number.isFinite(meta.replacedRemoteAt)));
 }
 
+function hasExactEnumerableDataProperties(value: object, keys: readonly string[]): boolean {
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  return Reflect.ownKeys(value).length === keys.length
+    && keys.every((key) => {
+      const descriptor = descriptors[key];
+      return descriptor !== undefined && descriptor.enumerable && 'value' in descriptor;
+    });
+}
+
 function projectBriefStorageError(value: unknown): string | null {
   if (value === undefined) return null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -1394,7 +1403,7 @@ function projectBriefStorageError(value: unknown): string | null {
 
   const brief = value as Partial<LibraryProjectBriefV1>;
   const lists = [brief.keep, brief.avoid, brief.successChecks];
-  if (Object.keys(brief).length !== 5
+  if (!hasExactEnumerableDataProperties(brief, ['objective', 'keep', 'avoid', 'successChecks', 'updatedAt'])
     || typeof brief.objective !== 'string'
     || typeof brief.updatedAt !== 'number'
     || !Number.isFinite(brief.updatedAt)
@@ -1428,7 +1437,7 @@ function projectDecisionsStorageError(value: unknown): string | null {
     if (decision.verdict !== 'kept' && decision.verdict !== 'undone') {
       return 'Library project decision verdict must be “kept” or “undone”.';
     }
-    if (Object.keys(decision).length !== 4
+    if (!hasExactEnumerableDataProperties(decision, ['id', 'at', 'verdict', 'note'])
       || !isNonEmptyString(decision.id)
       || typeof decision.at !== 'number'
       || !Number.isFinite(decision.at)

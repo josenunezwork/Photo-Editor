@@ -13,11 +13,14 @@ describe('standing project brief Cloud boundary', () => {
     const functionStart = SYNC_ENGINE_SOURCE.indexOf('function toSyncableProject(');
     const returnStart = SYNC_ENGINE_SOURCE.indexOf('\n  return {', functionStart);
     const returnEnd = SYNC_ENGINE_SOURCE.indexOf('\n  };', returnStart);
+    const functionEnd = SYNC_ENGINE_SOURCE.indexOf('\n}\n', returnEnd);
 
     expect(functionStart).toBeGreaterThanOrEqual(0);
     expect(returnStart).toBeGreaterThan(functionStart);
     expect(returnEnd).toBeGreaterThan(returnStart);
+    expect(functionEnd).toBeGreaterThan(returnEnd);
 
+    const functionSource = SYNC_ENGINE_SOURCE.slice(functionStart, functionEnd);
     const returnSource = SYNC_ENGINE_SOURCE.slice(returnStart, returnEnd);
     const keys = [...returnSource.matchAll(/^\s{4}([A-Za-z][A-Za-z0-9]*)(?::|,)/gm)]
       .map((match) => match[1]);
@@ -31,7 +34,7 @@ describe('standing project brief Cloud boundary', () => {
       'updatedAt',
       'documents',
     ]);
-    expect(returnSource).not.toMatch(/\b(?:brief|decisions)\b/u);
-    expect(returnSource).not.toMatch(/\.\.\.\s*project\b/u);
+    expect(functionSource).not.toMatch(/\b(?:brief|decisions)\b/u);
+    expect(returnSource).not.toMatch(/^\s{4}\.\.\./mu);
   });
 });
