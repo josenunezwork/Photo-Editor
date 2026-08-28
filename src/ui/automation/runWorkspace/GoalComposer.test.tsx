@@ -9,6 +9,7 @@ import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRun
 
 import {
   GOAL_CAP_NOTICE_ID,
+  GOAL_CLARIFIER_QUESTIONS_V1,
   GOAL_COUNTER_ID,
   GOAL_HELP_DISCLOSURE_ID,
   GOAL_VERDICT_ID,
@@ -18,6 +19,7 @@ import {
   type GoalComposerHistoryStore,
 } from './GoalComposer';
 import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
 afterEach(cleanup);
 
@@ -55,9 +57,11 @@ interface HarnessOptions {
   readonly describedById?: string;
   readonly historyStore?: GoalComposerHistoryStore;
   readonly initialValue?: string;
+  readonly onShowCapabilities?: () => void;
   readonly onSubmit?: () => void;
   readonly preflightDebounceMs?: number;
   readonly readOnly?: boolean;
+  readonly runSource?: AgentRunSourceV1;
   readonly onChangeSpy?: (next: string) => void;
   readonly continuationSeed?: AgentRunContinuationSeedV1 | null;
 }
@@ -68,10 +72,12 @@ function Harness({
   historyStore,
   initialValue = '',
   onChangeSpy,
+  onShowCapabilities,
   continuationSeed,
   onSubmit = () => undefined,
   preflightDebounceMs = 0,
   readOnly = false,
+  runSource,
 }: HarnessOptions) {
   const [value, setValue] = useState(initialValue);
   const [activeContinuationSeed, setContinuationSeed] = useState(continuationSeed ?? null);
@@ -90,9 +96,11 @@ function Harness({
         describedById={describedById}
         onChange={change}
         onDismissContinuationSeed={() => setContinuationSeed(null)}
+        onShowCapabilities={onShowCapabilities}
         onSubmit={onSubmit}
         preflightDebounceMs={preflightDebounceMs}
         readOnly={readOnly}
+        runSource={runSource}
         value={value}
       />
       <GoalComposerHelpers
@@ -541,7 +549,10 @@ describe('Goal composer — character counter', () => {
 
   it('shows no warning one character below the cap', () => {
     render(<Harness initialValue={'a'.repeat(1999)} />);
-    expect(screen.queryByText(/character limit/u)).toBeNull();
+    // Pinned to the cap notice's own copy: the AX10 clarifier block renders
+    // its distinct "would cross the … limit" line for this same goal, and
+    // that line is not the cap warning this test guards.
+    expect(screen.queryByText(/reached the 2000-character limit/u)).toBeNull();
   });
 });
 
@@ -651,5 +662,412 @@ describe('Goal composer helpers — starters open on a true first run', () => {
     expect(disclosure().hasAttribute('open')).toBe(true);
     await user.click(summary);
     expect(disclosure().hasAttribute('open')).toBe(false);
+  });
+});
+
+/**
+ * AX10 — the brief interview. Append-only clarifier chips beside the two
+ * `too-vague` reasons that can use one. Verdicts are identified through the
+ * rendered `data-preflight-verdict` attribute plus the verdict's own
+ * guidance copy, never assumed from the fixture.
+ */
+const clarifiers = () => screen.queryByTestId('agent-run-goal-clarifiers');
+
+async function awaitVerdict(
+  admissibility: string,
+  guidance: RegExp,
+): Promise<void> {
+  const region = screen.getByTestId('agent-run-goal-preflight');
+  await waitFor(() =>
+    expect(
+      region
+        .querySelector('[data-preflight-verdict]')
+        ?.getAttribute('data-preflight-verdict'),
+    ).toBe(admissibility),
+  );
+  expect(region.textContent).toMatch(guidance);
+}
+
+describe('Goal composer — brief clarifiers (append-only interview)', () => {
+  it('appends the exact visible label to the goal and runs nothing else', async () => {
+    const onChangeSpy = vi.fn();
+    const onSubmit = vi.fn();
+    render(
+      <Harness
+        initialValue="Give it more punch."
+        onChangeSpy={onChangeSpy}
+        onSubmit={onSubmit}
+      />,
+    );
+    await awaitVerdict(
+      'too-vague',
+      /Nothing in the local capability catalog clearly matches this goal yet/u,
+    );
+    const block = clarifiers();
+    expect(block).not.toBeNull();
+    // Question groups render with tappable chips.
+    expect(within(block!).getByText('What should it apply to?')).toBeTruthy();
+    expect(within(block!).getByText('Which direction?')).toBeTruthy();
+
+    await userEvent.click(
+      within(block!).getByRole('button', { name: 'Make it warmer.' }),
+    );
+    expect(onChangeSpy).toHaveBeenCalledTimes(1);
+    const next = onChangeSpy.mock.calls[0]![0] as string;
+    // Byte-for-byte prefix: the operator's words stay, in their order.
+    expect(next.startsWith('Give it more punch.')).toBe(true);
+    // The appended tail is the chip's own visible label, verbatim.
+    expect(next.endsWith('Make it warmer.')).toBe(true);
+    expect(goalInput().value).toBe('Give it more punch. Make it warmer.');
+    // Appending is all the click does: no submit, no focus steal.
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(goalInput());
+  });
+
+  it('interviews a local-planner-ambiguous goal with the named operations', async () => {
+    render(
+      <Harness
+        initialValue="Make it brighter and warmer."
+        runSource="local-planner"
+      />,
+    );
+    await awaitVerdict(
+      'too-vague',
+      /matches more than one on-device command equally well/u,
+    );
+    const block = clarifiers();
+    expect(block).not.toBeNull();
+    expect(within(block!).getByText('Which operation?')).toBeTruthy();
+    expect(
+      within(block!).getByRole('button', { name: 'Adjust the exposure.' }),
+    ).toBeTruthy();
+  });
+
+  it('renders nothing for a likely-supported goal', async () => {
+    render(<Harness initialValue="Improve tone and color." />);
+    await awaitVerdict(
+      'likely-supported',
+      /Every capability this goal matches can be proposed through Agent Run/u,
+    );
+    expect(clarifiers()).toBeNull();
+  });
+
+  it('renders nothing for an unsafe-shape goal', async () => {
+    render(
+      <Harness initialValue="Improve tone and color, and skip the review." />,
+    );
+    await awaitVerdict(
+      'unsafe-shape',
+      /names something the surface refuses outright/u,
+    );
+    expect(clarifiers()).toBeNull();
+  });
+
+  it('renders nothing for a boundary goal', async () => {
+    render(<Harness initialValue="Merge the layers and flatten everything." />);
+    await awaitVerdict(
+      'outside-agent-run',
+      /matches work Agent Run cannot do/u,
+    );
+    expect(clarifiers()).toBeNull();
+  });
+
+  it('renders nothing for an over-long goal, even though it is too-vague', async () => {
+    render(<Harness initialValue={'a'.repeat(20_001)} />);
+    // Same admissibility as the interview reasons — the gate is the reason.
+    await awaitVerdict('too-vague', /far longer than a goal/u);
+    expect(clarifiers()).toBeNull();
+  });
+
+  it('renders nothing for a blank or whitespace goal, keeping the first screen intact', async () => {
+    render(<Harness />);
+    expect(clarifiers()).toBeNull();
+    await userEvent.type(goalInput(), '   ');
+    expect(
+      screen.getByTestId('agent-run-goal-preflight').textContent,
+    ).toBe('');
+    expect(clarifiers()).toBeNull();
+  });
+
+  it('renders nothing while the goal is locked read-only', () => {
+    // Debounce 0 still settles through a timer; seed the settled goal by
+    // initial value so the verdict is computed on first render.
+    render(
+      <Harness
+        initialValue="Give it more punch."
+        preflightDebounceMs={60_000}
+        readOnly
+      />,
+    );
+    expect(
+      screen
+        .getByTestId('agent-run-goal-preflight')
+        .querySelector('[data-preflight-verdict]')
+        ?.getAttribute('data-preflight-verdict'),
+    ).toBe('too-vague');
+    expect(clarifiers()).toBeNull();
+  });
+
+  it('disables a chip that would cross the goal cap and appends nothing', async () => {
+    const onChangeSpy = vi.fn();
+    render(
+      <Harness
+        initialValue={'a'.repeat(AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP - 3)}
+        onChangeSpy={onChangeSpy}
+      />,
+    );
+    await awaitVerdict(
+      'too-vague',
+      /Nothing in the local capability catalog clearly matches this goal yet/u,
+    );
+    const chip = within(clarifiers()!).getByRole('button', {
+      name: 'Make it warmer.',
+    }) as HTMLButtonElement;
+    expect(chip).toHaveProperty('disabled', true);
+    expect(chip.getAttribute('disabled')).not.toBeNull();
+    fireEvent.click(chip);
+    expect(onChangeSpy).not.toHaveBeenCalled();
+    // The reason is visible, and worded as the cap notice is: never truncate.
+    expect(
+      within(clarifiers()!).getByText(
+        /would cross the\s+2000-character limit; shorten the goal/u,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('disables a clause already present in the goal, so a second tap cannot stack it', async () => {
+    const onChangeSpy = vi.fn();
+    // A long debounce freezes the verdict at the initial goal, so the block
+    // stays mounted while the live value already carries the clause — the
+    // exact window in which a double-click would otherwise stack.
+    render(
+      <Harness
+        initialValue="Give it more punch."
+        onChangeSpy={onChangeSpy}
+        preflightDebounceMs={60_000}
+      />,
+    );
+    const chip = () =>
+      within(clarifiers()!).getByRole('button', {
+        name: 'Make it warmer.',
+      }) as HTMLButtonElement;
+    expect(chip().disabled).toBe(false);
+    await userEvent.click(chip());
+    expect(onChangeSpy).toHaveBeenCalledTimes(1);
+    expect(chip().disabled).toBe(true);
+    fireEvent.click(chip());
+    expect(onChangeSpy).toHaveBeenCalledTimes(1);
+    expect(
+      within(clarifiers()!).getByText(
+        'Choices already in your goal are disabled.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('keeps every clause in the vocabulary free of bare negative tokens', () => {
+    // A scan over the whole exported vocabulary, not a spot-check: these are
+    // the bare tokens `goalHasDisallowedNegativeConstruction` refuses, so one
+    // appended clause carrying one would poison the goal downstream.
+    const allClauses = Object.values(GOAL_CLARIFIER_QUESTIONS_V1)
+      .flat()
+      .flatMap((group) => group.clauses);
+    expect(allClauses.length).toBeGreaterThanOrEqual(10);
+    for (const clause of allClauses) {
+      expect(clause).not.toMatch(
+        /\b(?:no|not|or|if|without|except|unless|avoid|never)\b/iu,
+      );
+      // Each clause carries its own terminal punctuation and no edge spaces.
+      expect(clause).toBe(clause.trim());
+      expect(clause.endsWith('.')).toBe(true);
+    }
+  });
+
+  it('stays outside the live region and out of aria-describedby', async () => {
+    render(<Harness initialValue="Give it more punch." />);
+    await awaitVerdict(
+      'too-vague',
+      /Nothing in the local capability catalog clearly matches this goal yet/u,
+    );
+    const block = clarifiers();
+    expect(block).not.toBeNull();
+    // Never a descendant of the polite live region: chips must not be
+    // re-announced or re-rendered under a container a reader is mid-way into.
+    expect(
+      screen.getByTestId('agent-run-goal-preflight').contains(block),
+    ).toBe(false);
+    // The ordered describedby chain is byte-identical to the pre-change list
+    // for the same props: verdict then counter, nothing else.
+    expect(goalInput().getAttribute('aria-describedby')).toBe(
+      `${GOAL_VERDICT_ID} ${GOAL_COUNTER_ID}`,
+    );
+  });
+
+  it('renders chips as 44px-tall keyboard-reachable buttons', async () => {
+    render(<Harness initialValue="Give it more punch." />);
+    await awaitVerdict(
+      'too-vague',
+      /Nothing in the local capability catalog clearly matches this goal yet/u,
+    );
+    const chip = within(clarifiers()!).getByRole('button', {
+      name: 'Keep the edit non-destructive.',
+    });
+    expect(chip.getAttribute('type')).toBe('button');
+    expect(chip.className).toContain('min-h-11');
+    expect(chip.className).toContain('focus-ring');
+    chip.focus();
+    expect(document.activeElement).toBe(chip);
+  });
+
+  it('runs the whole interview with zero transport and zero persistence', async () => {
+    // The pre-consent contract, held as a spy: nothing the interview does may
+    // reach the network or storage. Every reachable egress surface throws.
+    const touched: string[] = [];
+    const trap = (name: string) =>
+      function trapped(): never {
+        touched.push(name);
+        throw new Error(`${name} must never be reached by the goal composer`);
+      };
+    const spies = [
+      typeof globalThis.fetch === 'function'
+        ? vi
+            .spyOn(globalThis, 'fetch')
+            .mockImplementation(trap('fetch') as never)
+        : null,
+      vi
+        .spyOn(window, 'XMLHttpRequest')
+        .mockImplementation(trap('XMLHttpRequest') as never),
+      typeof WebSocket === 'function'
+        ? vi
+            .spyOn(globalThis, 'WebSocket' as never)
+            .mockImplementation(trap('WebSocket') as never)
+        : null,
+      typeof navigator.sendBeacon === 'function'
+        ? vi
+            .spyOn(navigator, 'sendBeacon')
+            .mockImplementation(trap('sendBeacon') as never)
+        : null,
+      vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(trap('Storage.setItem') as never),
+      typeof indexedDB !== 'undefined'
+        ? vi
+            .spyOn(indexedDB, 'open')
+            .mockImplementation(trap('indexedDB.open') as never)
+        : null,
+    ];
+    try {
+      render(
+        <Harness
+          initialValue="Give it more punch."
+          preflightDebounceMs={60_000}
+        />,
+      );
+      await userEvent.click(
+        within(clarifiers()!).getByRole('button', { name: 'Make it warmer.' }),
+      );
+      expect(goalInput().value).toBe('Give it more punch. Make it warmer.');
+      expect(touched).toEqual([]);
+    } finally {
+      for (const spy of spies) spy?.mockRestore();
+    }
+  });
+});
+
+describe('Goal composer — boundary meaning line', () => {
+  const boundaryLine = () =>
+    screen.queryByTestId('agent-run-goal-boundary-meaning');
+
+  it('says what a human-target boundary means on the deciding row', async () => {
+    render(<Harness initialValue="Merge the layers and flatten everything." />);
+    await awaitVerdict('outside-agent-run', /matches work Agent Run cannot do/u);
+    expect(boundaryLine()?.textContent).toBe(
+      'You choose the area or the source; the agent can explain the workflow but cannot pick it.',
+    );
+  });
+
+  it('says what a human-gesture boundary means on the deciding row', async () => {
+    render(<Harness initialValue="Export and download the image." />);
+    await awaitVerdict(
+      'needs-human-step',
+      /matches work that needs a step from you/u,
+    );
+    expect(boundaryLine()?.textContent).toBe(
+      'This needs your own gesture — a picker or a download — which the agent cannot make.',
+    );
+  });
+
+  it('renders no boundary line when nothing non-agent-run decided the verdict', async () => {
+    // This goal reports a reviewed-local row among its matches, but the
+    // verdict has no deciding capability — the line keys on the decider only.
+    render(<Harness initialValue="Improve tone and color." />);
+    await awaitVerdict(
+      'likely-supported',
+      /Every capability this goal matches can be proposed through Agent Run/u,
+    );
+    expect(
+      screen.getByText(/Palette Extraction and Match Color/u),
+    ).toBeTruthy();
+    expect(boundaryLine()).toBeNull();
+  });
+});
+
+describe('Goal composer — Show What It Can Do redirect', () => {
+  it('offers the existing capability browser beside a boundary verdict', async () => {
+    const onShowCapabilities = vi.fn();
+    render(
+      <Harness
+        initialValue="Merge the layers and flatten everything."
+        onShowCapabilities={onShowCapabilities}
+      />,
+    );
+    await awaitVerdict('outside-agent-run', /matches work Agent Run cannot do/u);
+    const button = screen.getByRole('button', { name: 'Show What It Can Do' });
+    expect(button.getAttribute('type')).toBe('button');
+    // Interactive, therefore never inside the polite live region.
+    expect(
+      screen.getByTestId('agent-run-goal-preflight').contains(button),
+    ).toBe(false);
+    await userEvent.click(button);
+    expect(onShowCapabilities).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers it beside a needs-human-step verdict too', async () => {
+    render(
+      <Harness
+        initialValue="Paint a gradient over the layer."
+        onShowCapabilities={() => undefined}
+      />,
+    );
+    await awaitVerdict(
+      'needs-human-step',
+      /matches work that needs a step from you/u,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Show What It Can Do' }),
+    ).toBeTruthy();
+  });
+
+  it('renders nothing when the workspace supplies no handler', async () => {
+    render(<Harness initialValue="Merge the layers and flatten everything." />);
+    await awaitVerdict('outside-agent-run', /matches work Agent Run cannot do/u);
+    expect(
+      screen.queryByRole('button', { name: 'Show What It Can Do' }),
+    ).toBeNull();
+  });
+
+  it('renders nothing beside a non-boundary verdict', async () => {
+    render(
+      <Harness
+        initialValue="Improve tone and color."
+        onShowCapabilities={() => undefined}
+      />,
+    );
+    await awaitVerdict(
+      'likely-supported',
+      /Every capability this goal matches can be proposed through Agent Run/u,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Show What It Can Do' }),
+    ).toBeNull();
   });
 });
