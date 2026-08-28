@@ -184,7 +184,22 @@ export const ENTRY_GZIP_BUDGET_BYTES = 340 * KB;
 // (831 kB of pinned schemas, capability tables, rendered markdown and exact
 // validation errors) went through the split byte-identical.
 export const BOOT_GZIP_BUDGET_BYTES = 522 * KB;
-export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1118 * KB;
+// Repriced again, 1118 -> 1120 kB, against a measured 1117.97 kB (0.03 kB headroom) partway
+// through the Agent-experience (AX) program. Nothing here is one lane's fault: AX13's shared
+// `icons` chunk growth (+0.09 kB, an unrelated new icon import), the ADR 0060 fourth authority
+// profile literal the orchestrator added to unblock AX17 (+0.09 kB), and the ordinary
+// content-hash cascade every merge causes across the ~65 precached URLs (a handful of hundredths
+// of a kB each, because renamed hashes shift the precache manifest's own string bytes) had, by
+// this point, spent all but three hundredths of a kilobyte of the last reprice's 0.90 kB
+// headroom. None of it is a new precached *feature* — no new precached chunk exists, and every
+// raw chunk byte count not named above is unchanged — it is accounting overhead from a program
+// landing 25+ lanes in series. Two kB of headroom buys the remaining AX lanes (AX17's authority
+// wiring, AX18, and five more queued) room to land without every one of them needing its own
+// stop-and-measure cycle over hundredths of a kilobyte. Alternative rejected: hold the line and
+// force each remaining lane to prove a 0.00 kB precache delta — already tried for AX13 and AX17,
+// and it makes an ordinary icon import or a type-union literal an escalation-worthy event, which
+// is a worse trade than two kilobytes of one-time install cost across the whole program.
+export const PRECACHED_JS_GZIP_BUDGET_BYTES = 1120 * KB;
 // The Agent-experience (AX) program repriced ON_DEMAND from 300 to 355 kB.
 // The measured argument, per the rule above:
 //

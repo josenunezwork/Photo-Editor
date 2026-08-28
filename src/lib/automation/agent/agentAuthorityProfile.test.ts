@@ -19,6 +19,19 @@ describe('agent authority profile boundary', () => {
     expect(profile).toBe(AGENT_AUTHORITY_PROFILES['interactive-s']);
     expect(profile.id).toBe('interactive-s'); if (profile.id === 'interactive-s') expect(profile.maxTurns).toBe(20); expect(Object.isFrozen(profile)).toBe(true); expect(Object.isFrozen(AGENT_AUTHORITY_PROFILES)).toBe(true);
   });
+
+  it('ADR 0060: project-l stays byte-identical and project-review-l is additive with interactive-scale ceilings', () => {
+    expect(AGENT_AUTHORITY_PROFILES['project-l']).toEqual({
+      version: 'agent-authority-profile-v1', id: 'project-l', surface: 'project-batch',
+      maxTargets: 1000, maxMutationsPerTarget: 16, maxMilestoneTargets: 25, proofRule: 'canary-target-milestones',
+    });
+    const reviewProfile = parseAgentAuthorityProfile({ version: 'agent-authority-profile-v1', id: 'project-review-l' });
+    expect(reviewProfile).toEqual({
+      version: 'agent-authority-profile-v1', id: 'project-review-l', surface: 'agent-run',
+      maxTargets: 24, maxMutationsPerTarget: 4, proofRule: 'each-target-review',
+    });
+    expect(reviewProfile?.proofRule).not.toBe('canary-target-milestones');
+  });
   it('uses own descriptor values rather than a proxy get trap', () => {
     const hostile = new Proxy(wire, { get: () => { throw new Error('parser must not read properties'); } });
     expect(parseAgentAuthorityProfile(hostile)?.id).toBe('interactive-s');

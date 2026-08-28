@@ -525,10 +525,14 @@ describe('evaluateBundleBudget', () => {
     // repriced 1080 -> 1115 against 1102.04 kB. IMP55 repriced 1115 -> 1118
     // against 1117.10 kB: +1.02 kB for the exact PNG writer that stopped
     // `.gimpshop`/`.ora` saves quantizing straight alpha, and +2.06 kB for the
-    // `recipes.ts` decomposition. Changing this literal must stay a deliberate
-    // edit with a measurement behind it, which is the whole point of pinning it
-    // here — and this test doing its job is how the IMP55 reprice got caught.
-    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1118 * KB);
+    // `recipes.ts` decomposition. The AX program repriced 1118 -> 1120 against
+    // a measured 1117.97 kB: hash-cascade accounting overhead across 25+ lanes
+    // plus the ADR 0060 authority-profile literal had spent all but 0.03 kB of
+    // the prior reprice's headroom, with AX17 and several more lanes still to
+    // land. Changing this literal must stay a deliberate edit with a
+    // measurement behind it, which is the whole point of pinning it here —
+    // and this test doing its job is how the IMP55 reprice got caught.
+    expect(PRECACHED_JS_GZIP_BUDGET_BYTES).toBe(1120 * KB);
     // The AX program repriced ON_DEMAND 300 -> 355 against a measured 293.29 kB
     // and a lane-by-lane forecast of 53.04 kB for the remaining work, ~12 kB of
     // which is already-written unmounted code whose weight arrives with its

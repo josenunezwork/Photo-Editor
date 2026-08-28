@@ -1,10 +1,14 @@
 /** Wire-only authority profiles. A parsed profile is a policy description, never consent. */
 export const AGENT_AUTHORITY_PROFILE_VERSION = 'agent-authority-profile-v1' as const;
-export type AgentAuthorityProfileId = 'interactive-s' | 'procedure-m' | 'project-l';
+export type AgentAuthorityProfileId = 'interactive-s' | 'procedure-m' | 'project-l' | 'project-review-l';
 export type AgentAuthorityProfile =
   | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'interactive-s'; surface: 'agent-run'; maxTurns: 20; maxMutations: 4; maxVisualObservations: 12; proofRule: 'each-mutation' }>
   | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'procedure-m'; surface: 'reviewed-procedure-v3'; maxMutations: 16; maxMilestoneSpan: 4; proofRule: 'checked-local' }>
-  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'project-l'; surface: 'project-batch'; maxTargets: 1000; maxMutationsPerTarget: 16; maxMilestoneTargets: 25; proofRule: 'canary-target-milestones' }>;
+  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'project-l'; surface: 'project-batch'; maxTargets: 1000; maxMutationsPerTarget: 16; maxMilestoneTargets: 25; proofRule: 'canary-target-milestones' }>
+  // ADR 0060: per-document interactive review over a project. Additive only — `project-l` above
+  // stays byte-identical. Ceilings are interactive-scale on purpose, not batch-scale: a human
+  // reviews every target, and MAX_DOCUMENT_TABS = 24 makes anything above 24 unreachable anyway.
+  | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'project-review-l'; surface: 'agent-run'; maxTargets: 24; maxMutationsPerTarget: 4; proofRule: 'each-target-review' }>;
 
 const own = Object.prototype.hasOwnProperty;
 import { readDenseDataArray as readDenseCore, readExactDataRecord as readExactCore } from '../core/index';
@@ -45,6 +49,7 @@ const profiles = freezeDto({
   'interactive-s': { version: AGENT_AUTHORITY_PROFILE_VERSION, id: 'interactive-s', surface: 'agent-run', maxTurns: 20, maxMutations: 4, maxVisualObservations: 12, proofRule: 'each-mutation' },
   'procedure-m': { version: AGENT_AUTHORITY_PROFILE_VERSION, id: 'procedure-m', surface: 'reviewed-procedure-v3', maxMutations: 16, maxMilestoneSpan: 4, proofRule: 'checked-local' },
   'project-l': { version: AGENT_AUTHORITY_PROFILE_VERSION, id: 'project-l', surface: 'project-batch', maxTargets: 1000, maxMutationsPerTarget: 16, maxMilestoneTargets: 25, proofRule: 'canary-target-milestones' },
+  'project-review-l': { version: AGENT_AUTHORITY_PROFILE_VERSION, id: 'project-review-l', surface: 'agent-run', maxTargets: 24, maxMutationsPerTarget: 4, proofRule: 'each-target-review' },
 } as const);
 export const AGENT_AUTHORITY_PROFILES: Readonly<Record<AgentAuthorityProfileId, AgentAuthorityProfile>> = profiles;
 export function parseAgentAuthorityProfile(value: unknown): AgentAuthorityProfile | null {
