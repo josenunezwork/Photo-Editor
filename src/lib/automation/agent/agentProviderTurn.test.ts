@@ -406,6 +406,7 @@ describe('agent provider turn v1', () => {
     expect(seen[0]?.instructions).toContain('only the earliest requested operation that the journal does not already prove successful');
     expect(seen[0]?.instructions).toContain('Never return multiple function calls in one response');
     expect(seen[0]?.instructions).toContain('inspect, act, verify, adapt loop');
+    expect(seen[0]?.instructions).toContain('may accept that measurement as the post-mutation evidence');
     expect(seen[0]?.instructions).toContain('After a successful mutation with no later successful visual observation in the journal');
     expect(seen[0]?.instructions).toContain('never propose another mutation until that observation succeeds');
     expect(seen[0]?.instructions).toContain('one active unlocked raster layer');
