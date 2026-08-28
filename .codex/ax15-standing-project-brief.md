@@ -303,9 +303,14 @@ ranked procedure-skill retrieval (`rankProcedureSkillsForGoalV1`, `MAX_RETRIEVED
 > `214.72/220` kB. AX15a uses those measured figures, not the stale forecast, for its landing decision.
 
 > **DEVIATION (implementation, 2026-08-28):** The additive-record design omitted the Library's explicit
-> duplicate projection at `src/state/libraryStore.ts:400-412`. Without an in-scope correction, Duplicate
+> duplicate projection at `src/state/libraryStore.ts:416-430`. Without an in-scope correction, Duplicate
 > Project would silently discard both new persisted fields. AX15a preserves `brief` and `decisions`
 > there while continuing to omit device-local Cloud `sync` state, and extends the existing duplicate test.
+
+> **DEVIATION (implementation, 2026-08-28):** §1E misattributes `AGENTS.md:406-409`'s user-supplied
+> provider-key rule to “notes-class metadata.” The governing basis for brief locality is instead ADR 0002's
+> fixed Cloud metadata grant, restated at `AGENTS.md:410-418`, together with the exact outbound allowlist at
+> `src/lib/hosted/syncEngine.ts:157-182`. AX15a pins that seven-key projection and makes no provider claim.
 
 ---
 
