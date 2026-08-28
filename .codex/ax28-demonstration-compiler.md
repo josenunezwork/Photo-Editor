@@ -411,10 +411,11 @@ If you believe one must change, stop and say so in the report.
    it surfaces as a blocker rather than a step.
 8. **Bundle: measured, twice, and reported.** *Check:* `npm run build` then
    `npx vite-node scripts/check-bundle-budget.ts` before the first edit and after the last; report
-   all five numbers and the delta on each. **Boot is the fence at risk** (0.92 kB headroom). Per AX3
-   §3.5 item 2, a lane measuring **> 2 kB** on any fence stops and escalates. **Do not raise a
-   fence, and do not add a `*-lazy` root** — `vite.config.ts` and `check-bundle-budget.ts` are out of
-   bounds (§4).
+   all five numbers and the delta on each. The clean implementation baseline at `62eeddc3` measured
+   **boot 521.23/524.00 kB and install-precache 1118.26/1122.00 kB** in the same build; both fences
+   charge `assets/toolRegistry-*.js`, and boot has the smaller headroom. Per AX3 §3.5 item 2, a lane
+   measuring **> 2 kB** on any fence stops and escalates. **Do not raise a fence, and do not add a
+   `*-lazy` root** — `vite.config.ts` and `check-bundle-budget.ts` are out of bounds (§4).
 9. Dialog copy names what is recordable and states the active-layer replay rule (§3.3). *Check:* the
    two strings exist in `HistoryRecipeRecorderDialog.tsx` and are asserted in its test.
 10. `docs/AUTOMATION.md`'s History-recorder section describes the human path, and `CHANGELOG.md`
@@ -617,3 +618,25 @@ milestone gate reads Procedure evidence, not recipes.
 >
 > **No new ADR.** This lane is in charter under ADR 0030 §Decision, "Producible only by the local
 > mint", item 1. Do not mint an ADR number.
+
+> **DEVIATION (implementation, 2026-08-28):** The requested “Procedure with parameter slots” outcome
+> is cut by the 2026-08-28 OWNER RULING, Decision 3(1), rather than missed. ADR 0030’s frozen-value
+> decision and `recipeValidation.ts:365` forbid template tokens inside minted steps, so AX28 keeps the
+> existing device-local recipe artifact and adds no Procedure or parameter grammar.
+
+> **DEVIATION (implementation, 2026-08-28):** The requested single artifact that also arms milestone
+> mode is cut by the 2026-08-28 OWNER RULING, Decision 3(2), rather than missed. Project batch consumes
+> a recipe while milestone mode consumes Procedure evidence, so AX28 changes neither milestone mode
+> nor the trust dial.
+
+> **DEVIATION (implementation, 2026-08-28):** §3.1 names `setLayerOpacity` as the layer-opacity mint
+> site, but the real Layers-panel gesture is `beginLayerOpacityChange` → `previewLayerOpacity` →
+> `commitLayerOpacityChange` (`LayersPanel.tsx:1537-1571`), and repeated previews leave a successor
+> more than one revision past the gesture predecessor. AX28 covers both the direct setter and the real
+> settle path; the settle path publishes the exact final preview at `draft.before.revision + 1` before
+> consuming its witness, preserving ADR 0030’s commit fence.
+
+> **DEVIATION (implementation, 2026-08-28):** Acceptance criterion 10 refers to an existing
+> History-recorder section in `docs/AUTOMATION.md`, but the live file has no such section or History
+> recorder text. AX28 adds the scoped subsection under `## Recipe Contract` instead of pretending an
+> absent section was updated.
