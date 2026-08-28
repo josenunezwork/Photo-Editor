@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import { createDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
 
 import {
   GOAL_CAP_NOTICE_ID,
@@ -1069,5 +1072,123 @@ describe('Goal composer — Show What It Can Do redirect', () => {
     expect(
       screen.queryByRole('button', { name: 'Show What It Can Do' }),
     ).toBeNull();
+  });
+});
+
+describe('Goal composer — region-brief binding readout (AX14)', () => {
+  const DOCUMENT_ID = 'region-brief-readout-document';
+
+  function park(name: string, offset: number) {
+    const store = useEditorStore.getState();
+    const document = store.document!;
+    const data = new Float32Array(4 * 3);
+    data[offset] = 1;
+    data[offset + 1] = 1;
+    store.setDocument({
+      ...document,
+      selection: createSelectionFromMask(4, 3, data),
+    });
+    expect(useEditorStore.getState().saveActiveSelection(name)).toBe('saved');
+  }
+
+  beforeEach(() => {
+    useEditorStore.setState({ savedSelections: {} });
+    useEditorStore
+      .getState()
+      .setDocument(
+        createDocument({ height: 3, id: DOCUMENT_ID, name: 'Photo', width: 4 }),
+      );
+  });
+
+  afterEach(() => {
+    useEditorStore.setState({ savedSelections: {} });
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it('names the entry a bound slot currently holds, from the live store', async () => {
+    park('Sky', 0);
+    park('Face', 4);
+    park('Shirt', 8);
+    render(<Harness initialValue="Load saved selection 2." />);
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('agent-run-region-brief-binding').textContent,
+      ).toContain('Slot 2 is “Face”');
+    });
+    expect(
+      screen.getByTestId('agent-run-region-brief-binding').textContent,
+    ).toContain('a form the run policy accepts');
+  });
+
+  it('re-derives the name when a delete renumbers the slots (M3)', async () => {
+    // The whole point of the readout: the goal text keeps saying "slot 2"
+    // while the store's second entry changes underneath it. A one-shot read
+    // at mount would keep naming the deleted arrangement.
+    park('Sky', 0);
+    park('Face', 4);
+    park('Shirt', 8);
+    render(<Harness initialValue="Load saved selection 2." />);
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('agent-run-region-brief-binding').textContent,
+      ).toContain('Slot 2 is “Face”');
+    });
+    const sky = useEditorStore
+      .getState()
+      .savedSelectionsForDocument(DOCUMENT_ID)[0]!;
+    act(() => {
+      expect(useEditorStore.getState().deleteSavedSelection(sky.id)).toBe(
+        'deleted',
+      );
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('agent-run-region-brief-binding').textContent,
+      ).toContain('Slot 2 is “Shirt”');
+    });
+  });
+
+  it('states that an empty slot will be refused', async () => {
+    render(<Harness initialValue="Load saved selection 2." />);
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('agent-run-region-brief-binding').textContent,
+      ).toContain('Slot 2 is empty in this document. The run will refuse this load.');
+    });
+  });
+
+  it('separates a named slot from a proven one when the goal kills itself', async () => {
+    // The lane spec's row-7 case: a bare "without" in the operator's own
+    // sentence refuses the whole goal, correct ordinal and all. The readout
+    // must say so instead of pattern-matching the phrase and calling it
+    // bound — and it names the exact sentence that would be accepted alone.
+    park('Sky', 0);
+    park('Face', 4);
+    render(
+      <Harness initialValue="Warm the grade without clipping. Load saved selection 2." />,
+    );
+    await waitFor(() => {
+      const readout = screen.getByTestId(
+        'agent-run-region-brief-binding',
+      ).textContent;
+      expect(readout).toContain(
+        'the run policy will not accept the goal as written',
+      );
+      expect(readout).toContain('“Load saved selection 2.” on its own is accepted');
+    });
+    expect(
+      screen
+        .getByTestId('agent-run-region-brief-binding')
+        .querySelector('[data-binding-state="unproven"]'),
+    ).toBeTruthy();
+  });
+
+  it('renders nothing for a goal that names no slot', async () => {
+    render(<Harness initialValue="Improve tone and color." />);
+    await awaitVerdict(
+      'likely-supported',
+      /Every capability this goal matches can be proposed through Agent Run/u,
+    );
+    expect(screen.queryByTestId('agent-run-region-brief-binding')).toBeNull();
   });
 });
