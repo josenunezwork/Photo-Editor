@@ -149,6 +149,17 @@ function rawRecordMatchesParsed(value: unknown, parsed: AgentProjectFanOutRecord
   }
 }
 
+function isFreshFanOutRecord(record: AgentProjectFanOutRecordV1): boolean {
+  return record.lifecycle === 'active'
+    && record.canaryDecision === 'pending'
+    && record.items.every((item) => item.status === 'pending'
+      && item.openedAt === null
+      && item.endedAt === null
+      && item.runKey === null
+      && item.terminalStatus === null
+      && item.skipReason === null);
+}
+
 export class AgentProjectFanOutStore implements AgentProjectFanOutStorePortV1 {
   private readonly envelope: AutomationIdbEnvelope;
 
@@ -226,7 +237,9 @@ export class AgentProjectFanOutStore implements AgentProjectFanOutStorePortV1 {
 
   async create(recordInput: AgentProjectFanOutRecordV1): Promise<AgentProjectFanOutStoreCreateResultV1> {
     const record = await parseAgentProjectFanOutRecordV1(recordInput);
-    if (!record || fanOutLedgerProblem(record) !== null) return freeze({ status: 'invalid' as const });
+    if (!record || fanOutLedgerProblem(record) !== null || !isFreshFanOutRecord(record)) {
+      return freeze({ status: 'invalid' as const });
+    }
     const preflight = await this.list();
     if (preflight.status === 'unavailable' || preflight.status === 'corrupt') return preflight;
     const verifiedById = new Map(preflight.records.map((candidate) => [candidate.id, candidate]));

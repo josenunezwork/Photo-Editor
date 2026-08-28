@@ -72,34 +72,29 @@ async function planFixture(): Promise<AgentProjectFanOutPlanV1> {
   return plan.plan;
 }
 
-async function recordFixture(ordinal: number, closed = false): Promise<AgentProjectFanOutRecordV1> {
+async function recordFixture(ordinal: number): Promise<AgentProjectFanOutRecordV1> {
   const built = await createAgentProjectFanOutRecordV1(await planFixture(), {
     now: NOW + 2 + ordinal,
     id: idFor(ordinal),
   });
   if (!built.ok) throw new Error(built.code);
-  if (!closed) return built.record;
-  const stopped = await stopAgentProjectFanOutV1(built.record, NOW + 100 + ordinal);
-  if (!stopped.ok) throw new Error(stopped.code);
-  return stopped.record;
+  return built.record;
 }
 
-async function acceptedRecord(ordinal: number): Promise<AgentProjectFanOutRecordV1> {
-  const record = await recordFixture(ordinal);
-  const reserved = await reserveAgentProjectFanOutTargetV1(record, { ordinal: 0, reservedAt: NOW + 19 });
-  if (!reserved.ok) throw new Error(reserved.code);
-  const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, { ordinal: 0, openedAt: NOW + 20 });
-  if (!opened.ok) throw new Error(opened.code);
-  const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
-    ordinal: 0,
-    runKey: `run-${ordinal}`,
-    terminalStatus: 'finished',
-    endedAt: NOW + 30,
-  });
-  if (!witnessed.ok) throw new Error(witnessed.code);
-  const accepted = await acceptAgentProjectFanOutCanaryV1(witnessed.record, NOW + 40);
-  if (!accepted.ok) throw new Error(accepted.code);
-  return accepted.record;
+async function persistClosedRecord(
+  store: AgentProjectFanOutStore,
+  ordinal: number,
+): Promise<AgentProjectFanOutRecordV1> {
+  const active = await recordFixture(ordinal);
+  expect((await store.create(active)).status).toBe('stored');
+  const closed = await stopAgentProjectFanOutV1(active, NOW + 100 + ordinal);
+  if (!closed.ok) throw new Error(closed.code);
+  expect((await store.update({
+    id: active.id,
+    expectedRecordDigest: active.recordDigest,
+    next: closed.record,
+  })).status).toBe('updated');
+  return closed.record;
 }
 
 async function putRawRow(factory: IDBFactory, row: unknown): Promise<void> {
@@ -148,6 +143,21 @@ describe('agent project fan-out store', () => {
     await expect(store.create(record)).resolves.toEqual({ status: 'duplicate' });
   });
 
+  it('requires a fresh ledger at creation so progressed and closed records cross CAS', async () => {
+    const active = await recordFixture(26);
+    const reserved = await reserveAgentProjectFanOutTargetV1(active, {
+      ordinal: 0,
+      reservedAt: NOW + 20,
+    });
+    if (!reserved.ok) throw new Error(reserved.code);
+    const closed = await stopAgentProjectFanOutV1(active, NOW + 21);
+    if (!closed.ok) throw new Error(closed.code);
+
+    await expect(store.create(reserved.record)).resolves.toEqual({ status: 'invalid' });
+    await expect(store.create(closed.record)).resolves.toEqual({ status: 'invalid' });
+    await expect(store.list()).resolves.toEqual({ status: 'listed', records: [] });
+  });
+
   it('uses optimistic digest CAS for a monotone update', async () => {
     const record = await recordFixture(2);
     expect((await store.create(record)).status).toBe('stored');
@@ -166,22 +176,62 @@ describe('agent project fan-out store', () => {
   });
 
   it('rejects a non-monotone terminal-row or lifecycle rewrite', async () => {
-    const active = await acceptedRecord(3);
-    const closed = await stopAgentProjectFanOutV1(active, NOW + 50);
+    const initial = await recordFixture(3);
+    expect((await store.create(initial)).status).toBe('stored');
+    const reserved = await reserveAgentProjectFanOutTargetV1(initial, { ordinal: 0, reservedAt: NOW + 19 });
+    if (!reserved.ok) throw new Error(reserved.code);
+    expect((await store.update({
+      id: initial.id,
+      expectedRecordDigest: initial.recordDigest,
+      next: reserved.record,
+    })).status).toBe('updated');
+    const opened = await confirmAgentProjectFanOutTargetOpenedV1(reserved.record, {
+      ordinal: 0,
+      openedAt: NOW + 20,
+    });
+    if (!opened.ok) throw new Error(opened.code);
+    expect((await store.update({
+      id: opened.record.id,
+      expectedRecordDigest: reserved.record.recordDigest,
+      next: opened.record,
+    })).status).toBe('updated');
+    const witnessed = await recordAgentProjectFanOutTargetOutcomeV1(opened.record, {
+      ordinal: 0,
+      runKey: 'run-3',
+      terminalStatus: 'finished',
+      endedAt: NOW + 30,
+    });
+    if (!witnessed.ok) throw new Error(witnessed.code);
+    expect((await store.update({
+      id: witnessed.record.id,
+      expectedRecordDigest: opened.record.recordDigest,
+      next: witnessed.record,
+    })).status).toBe('updated');
+    const active = await acceptAgentProjectFanOutCanaryV1(witnessed.record, NOW + 40);
+    if (!active.ok) throw new Error(active.code);
+    expect((await store.update({
+      id: active.record.id,
+      expectedRecordDigest: witnessed.record.recordDigest,
+      next: active.record,
+    })).status).toBe('updated');
+    const closed = await stopAgentProjectFanOutV1(active.record, NOW + 50);
     if (!closed.ok) throw new Error(closed.code);
-    expect((await store.create(closed.record)).status).toBe('stored');
+    expect((await store.update({
+      id: closed.record.id,
+      expectedRecordDigest: active.record.recordDigest,
+      next: closed.record,
+    })).status).toBe('updated');
     await expect(store.update({
       id: closed.record.id,
       expectedRecordDigest: closed.record.recordDigest,
-      next: active,
+      next: active.record,
     })).resolves.toEqual({ status: 'invalid-transition' });
   });
 
   it('evicts only the least-recently-updated closed record at the literal cap', async () => {
     expect(MAX_AGENT_PROJECT_FANOUTS).toBe(20);
     for (let ordinal = 1; ordinal <= MAX_AGENT_PROJECT_FANOUTS; ordinal += 1) {
-      const created = await store.create(await recordFixture(ordinal, true));
-      expect(created.status).toBe('stored');
+      await persistClosedRecord(store, ordinal);
     }
     const replacement = await recordFixture(MAX_AGENT_PROJECT_FANOUTS + 1);
     const created = await store.create(replacement);
