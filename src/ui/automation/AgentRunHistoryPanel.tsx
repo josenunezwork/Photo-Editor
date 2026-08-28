@@ -40,6 +40,12 @@ import {
   agentOutcomeMetCountV1,
   type AgentOutcomeRecordV1,
 } from '@/lib/automation/agent/agentOutcomeRecord';
+// AX21 — the stored pre-run version offer. The header probe and the reopen
+// call both live behind the existing Library APIs; nothing here writes.
+import type { AgentRunRestorePointV1 } from '@/lib/automation/agent/agentRunRestorePoint';
+import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { expectationAssertionLine } from './runWorkspace/OutcomeVerdictBadge';
 import { AgentRunInsightsDisclosure } from './AgentRunInsightsDisclosure';
@@ -285,6 +291,152 @@ function StoredOutcomeCard({
         This check is advisory. It never kept or reverted an edit by itself.
       </p>
     </section>
+  );
+}
+
+/** The fixed fallback when the Library ref no longer resolves a title. */
+const PRE_RUN_VERSION_FALLBACK_TITLE = 'Pre-run version';
+
+/** Mirrors the reopen path's own copy for a tile that no longer resolves. */
+const SNAPSHOT_UNAVAILABLE_REASON =
+  'This Library snapshot is unavailable on this device.';
+
+type OfferProbe =
+  | { readonly kind: 'checking' }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'unavailable'; readonly reason: string };
+
+/**
+ * AX21 — the per-row "Reopen pre-run version" offer, rendered only on a
+ * stored row that carries a `restorePoint`.
+ *
+ * The wording is deliberate and bounded: reopening a Library version is NOT a
+ * same-document in-place restore. It opens a NEW document tab under remapped
+ * document and layer identities, it does not change the document the operator
+ * is working in, and edits made after the run started are not in it. The
+ * button therefore reads "Reopen pre-run version" — never anything that
+ * claims restoration in place.
+ *
+ * The tile is probed header-first before the button is enabled: a row whose
+ * tile no longer resolves (version eviction, aggregate-cap GC, the operator's
+ * own Library edits) shows the offer as unavailable WITH the reason rather
+ * than hiding it — the same principle as the rewind-rehydration refusal line.
+ */
+function StoredRunRestorePointOffer({
+  point,
+}: {
+  readonly point: AgentRunRestorePointV1;
+}) {
+  const actions = useCanvasActions();
+  const projects = useLibraryStore((state) => state.projects);
+  const [probe, setProbe] = useState<OfferProbe>({ kind: 'checking' });
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const offerMountedRef = useRef(true);
+
+  useEffect(() => {
+    offerMountedRef.current = true;
+    return () => {
+      offerMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setProbe({ kind: 'checking' });
+    setFeedback(null);
+    void loadProjectDocumentSnapshotHeader(point.tileDocumentId)
+      .then((header) => {
+        if (cancelled) return;
+        setProbe(
+          header
+            ? { kind: 'ready' }
+            : { kind: 'unavailable', reason: SNAPSHOT_UNAVAILABLE_REASON },
+        );
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setProbe({
+          kind: 'unavailable',
+          reason:
+            error instanceof Error && error.message.length > 0
+              ? error.message
+              : SNAPSHOT_UNAVAILABLE_REASON,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [point.tileDocumentId]);
+
+  // The title comes from the LIVE Library ref at press time (the stored
+  // record deliberately carries ids only, never a second copy of user text).
+  const title =
+    projects
+      .find((project) => project.id === point.projectId)
+      ?.documents.find((ref) => ref.id === point.refId)
+      ?.title.trim() || PRE_RUN_VERSION_FALLBACK_TITLE;
+
+  const reopen = async () => {
+    if (busy || probe.kind !== 'ready') return;
+    if (!actions) {
+      setFeedback('The WebGL editor is not ready.');
+      return;
+    }
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const result = await actions.openLibrarySnapshotInTab(point.tileDocumentId, title);
+      if (!offerMountedRef.current) return;
+      setFeedback(
+        result.opened
+          ? 'Opened the pre-run version in a new document tab.'
+          : result.reason,
+      );
+    } catch {
+      if (offerMountedRef.current)
+        setFeedback('The pre-run version could not be opened.');
+    } finally {
+      if (offerMountedRef.current) setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="mt-2 rounded border border-border bg-input p-3"
+      data-testid="stored-run-restore-point-offer"
+    >
+      <p className="text-[11px] text-muted">Saved before this run</p>
+      {/* Not truncated: these are the offer's honest limits, and a sentence
+          clipped mid-word is a bug rather than a density win. */}
+      <p className="mt-1 text-[12px] text-secondary">
+        Opens the saved pre-run version as a new document tab. It does not
+        change the document you are working in, and edits made after the run
+        started are not in it.
+      </p>
+      <button
+        className="focus-ring mt-2 min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+        disabled={busy || probe.kind !== 'ready'}
+        onClick={() => void reopen()}
+        type="button"
+      >
+        {busy ? 'Opening pre-run version…' : 'Reopen pre-run version'}
+      </button>
+      {probe.kind === 'unavailable' ? (
+        <p
+          className="mt-2 text-[11px] text-secondary"
+          data-testid="stored-run-restore-point-unavailable"
+          role="status"
+        >
+          {probe.reason}
+        </p>
+      ) : null}
+      {feedback ? (
+        <p className="mt-2 text-[11px] text-secondary" role="status">
+          {feedback}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -767,6 +919,11 @@ export function AgentRunHistoryPanel({
                 {selectedEntry.goalText}
               </p>
             </div>
+          ) : null}
+          {/* AX21 — rendered ONLY on a row carrying a restorePoint; a row
+              without one offers nothing here. */}
+          {selectedEntry.restorePoint ? (
+            <StoredRunRestorePointOffer point={selectedEntry.restorePoint} />
           ) : null}
           <LedgerFacts label="Stored run measures" testId="stored-run-measures">
             <LedgerFact

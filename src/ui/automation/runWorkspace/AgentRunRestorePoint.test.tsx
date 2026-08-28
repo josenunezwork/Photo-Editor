@@ -28,13 +28,17 @@ const POINT: AgentRunRestorePointV1 = {
   fidelity: 'editable',
 };
 
+type SetRestorePointResult = { status: 'updated' | 'missing' | 'invalid' | 'unavailable' };
+
 function makeStore() {
   return {
     append: vi.fn(),
     list: vi.fn(),
     deleteEntry: vi.fn(),
     clearAll: vi.fn(),
-    setRestorePoint: vi.fn(async () => ({ status: 'updated' as const })),
+    setRestorePoint: vi.fn(
+      async (): Promise<SetRestorePointResult> => ({ status: 'updated' }),
+    ),
   };
 }
 
