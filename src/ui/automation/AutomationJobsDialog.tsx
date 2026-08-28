@@ -933,9 +933,7 @@ function JobRow({
           ) : null}
           {queuePosition ? (
             <p className="mt-1 text-[11px] leading-4 text-secondary">
-              {queuePosition === 1
-                ? 'Next in queue'
-                : `Queue position ${queuePosition}`}
+              Stored queue position {queuePosition}
             </p>
           ) : null}
           {job.status === 'queued' && job.notBeforeAt !== undefined ? (

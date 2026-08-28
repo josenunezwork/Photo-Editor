@@ -26,7 +26,7 @@ export function AgentShiftPanel({
           <h3 className="text-[12px] font-medium text-primary">
             {snapshot.state === 'open' ? 'Browser Shift Running' : 'Browser Shift Stopped'}
           </h3>
-          <p className="mt-1 max-w-2xl text-[11px] leading-4 text-secondary">
+          <p className="mt-1 text-[11px] leading-4 text-secondary">
             This tab must stay open. GIMPshop Web runs the queue in this browser tab — it cannot run with the tab closed, and a sleeping device pauses the shift.
           </p>
         </div>

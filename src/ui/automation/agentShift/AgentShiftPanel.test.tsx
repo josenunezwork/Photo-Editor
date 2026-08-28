@@ -24,6 +24,14 @@ const openShift: AgentShiftSnapshotV1 = {
   consecutiveFailures: 0,
 };
 
+function productionSources(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return productionSources(path);
+    return /\.tsx?$/.test(entry.name) && !entry.name.includes('.test.') ? [path] : [];
+  });
+}
+
 describe('AgentShiftPanel', () => {
   it('renders nothing until a caller explicitly supplies a shift snapshot', () => {
     const { container } = render(<AgentShiftPanel />);
@@ -65,15 +73,12 @@ describe('AX20 interactive-authority import fence', () => {
       join(root, 'src/lib/automation/project/jobs/shiftWindow.ts'),
       join(root, 'src/app/AutomationJobCoordinatorProvider.tsx'),
       join(root, 'src/ui/automation/AutomationJobsDialog.tsx'),
-      ...readdirSync(agentShiftDirectory)
-        .filter((name) => /\.tsx?$/.test(name) && !name.includes('.test.'))
-        .map((name) => join(agentShiftDirectory, name)),
+      ...productionSources(agentShiftDirectory),
     ];
     const forbidden = [
       'agentBrowserProviderConsent',
-      'runWorkspace/browserProviderTransport',
       'AgentRunWorkspace',
-      'src/ui/automation/runWorkspace/',
+      'runWorkspace/',
     ];
     const violations = productionFiles.flatMap((file) => {
       const source = readFileSync(file, 'utf8');

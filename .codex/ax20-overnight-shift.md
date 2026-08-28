@@ -729,6 +729,9 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 >   provider action, scheduled-row copy, and **Start Now** clearer ship live. No current submission
 >   surface creates a future floor, so the clearer appears only for an already-scheduled compatible
 >   record; this lane does not claim a complete **Start After…** producer.
+> - The pre-AX20 **Next in queue** label became false once a future-floored first record could be
+>   skipped for a later eligible record. Jobs now labels every ordinal as **Stored queue position**;
+>   this is durable FIFO record order, explicitly not a claim-order promise.
 > - The full shift window, sequential pump contract, outcome classifier, count projection, and banner
 >   ship as isolated modules with no provider import, Jobs-dialog mount, or reachable entry point.
 >   Their props default to `null`; a later budgeted wiring lane must load the terminal record inside

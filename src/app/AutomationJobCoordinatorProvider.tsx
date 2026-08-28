@@ -604,6 +604,15 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     schedulePump();
   }, [schedulePump]);
 
+  const announceUpdated = useCallback(async (
+    jobId: string,
+    mutation: Promise<AutomationJobMutationResult>,
+  ) => {
+    const result = await mutation;
+    if (result.status === 'updated') announceMutation(jobId);
+    return result;
+  }, [announceMutation]);
+
   const requestJobControl = useCallback(async (jobId: string, action: AutomationJobControlAction) => {
     try {
       const result = await persistJobControlWithResumeLock(
@@ -621,23 +630,14 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     }
   }, [announceMutation]);
 
-  const setJobPinned = useCallback(async (jobId: string, pinned: boolean) => {
-    const result = await useAutomationJobsStore.getState().setPinned(jobId, pinned);
-    if (result.status === 'updated') announceMutation(jobId);
-    return result;
-  }, [announceMutation]);
+  const setJobPinned = useCallback((jobId: string, pinned: boolean) =>
+    announceUpdated(jobId, useAutomationJobsStore.getState().setPinned(jobId, pinned)), [announceUpdated]);
 
-  const setJobNotBefore = useCallback(async (jobId: string, notBeforeAt: number | null) => {
-    const result = await useAutomationJobsStore.getState().setNotBefore(jobId, notBeforeAt);
-    if (result.status === 'updated') announceMutation(jobId);
-    return result;
-  }, [announceMutation]);
+  const setJobNotBefore = useCallback((jobId: string, notBeforeAt: number | null) =>
+    announceUpdated(jobId, useAutomationJobsStore.getState().setNotBefore(jobId, notBeforeAt)), [announceUpdated]);
 
-  const markJobReviewed = useCallback(async (jobId: string) => {
-    const result = await useAutomationJobsStore.getState().markReviewed(jobId);
-    if (result.status === 'updated') announceMutation(jobId);
-    return result;
-  }, [announceMutation]);
+  const markJobReviewed = useCallback((jobId: string) =>
+    announceUpdated(jobId, useAutomationJobsStore.getState().markReviewed(jobId)), [announceUpdated]);
 
   const value = useMemo<AutomationJobCoordinatorContextValue>(() => ({
     submitProjectBatch,
