@@ -22,6 +22,7 @@ const PRIVATE_DATABASES = [
   'gimpshop-automation-memory',
   'gimpshop-automation-jobs',
   'gimpshop-agent-run-history',
+  'gimpshop-agent-project-fanout',
   'gimpshop-spatial-masks',
   'gimpshop-generated-references',
 ] as const;

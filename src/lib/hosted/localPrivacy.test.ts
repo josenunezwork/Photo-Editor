@@ -93,6 +93,7 @@ describe('hosted local privacy cleanup', () => {
       'gimpshop-automation-memory',
       'gimpshop-automation-jobs',
       'gimpshop-agent-run-history',
+      'gimpshop-agent-project-fanout',
       'gimpshop-spatial-masks',
       'gimpshop-generated-references',
     ]);

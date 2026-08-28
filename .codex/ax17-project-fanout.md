@@ -273,6 +273,232 @@ what it says. **No ADR 0025 amendment** is needed or permitted — a fan-out sho
 and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` and
 `AgentRunCompareDialog.test.tsx:349` stand. AX8 owns ADR 0059.
 
+> **DEVIATION (implementation, 2026-08-28): ADR 0060 requires an out-of-scope fourth authority
+> profile, so implementation stopped before product edits.** The Accepted ADR requires a fourth
+> canonical wire profile in the closed union and frozen record
+> (`docs/adr/0060-per-document-interactive-review.md:53-61`), pins its ceilings at
+> `maxTargets: 24` / `maxMutationsPerTarget: 4` (`:73-82`), and requires an exact profile test
+> (`:136-153`). The live `src/lib/automation/agent/agentAuthorityProfile.ts:3-7,44-53` still has
+> only three profiles. That source and its test are absent from §4, whose catch-all says to stop
+> when another file must change. A profile-less fan-out could look functional because the sole
+> policy consumer remains bound to `interactive-s` (`agentExecutionPolicy.ts:54-58`), but it would
+> ship the authority-changing behaviour while the canonical wire grammar still refused its
+> Accepted profile. No deviation record can grant the missing file ownership. Resume requires an
+> authority-owner prerequisite commit or a new binding amendment that adds the profile source and
+> its exact-literal test to this lane.
+
+> **DEVIATION (implementation, 2026-08-28): the proposed product entry is unreachable on a clean
+> profile.** Repository search finds no production creator of a project-scoped Assignment; the only
+> call to `createAgentAssignmentV1` is the workspace Park path and writes
+> `scope: { kind: 'active-document' }` (`AgentRunWorkspace.tsx:7087-7111`).
+> `AssignmentsStrip.tsx:46-49` also says it ships unmounted, and `rg -n "AssignmentsStrip" src
+> --glob '!**/*.test.*'` finds no importer. Editing its project-only control cannot create a Hub
+> gesture, while the natural mount in `ProjectHub.tsx` is outside §4. An event with no product
+> dispatcher is not an entry gesture, and DevTools seeding would not satisfy the live exercise.
+> No inaccessible substrate was built. Resume requires ownership for a reachable project-Assignment
+> creator and a real lazy Hub mount, or a binding decision that explicitly accepts a lib-only lane.
+
+> **DEVIATION (implementation, 2026-08-28): §3.2's byte-identical brief premise is false through
+> the real draft mailbox.** `safeAgentRunGoalTextV1` returns valid NFKC text without trimming
+> (`agentRunProtocol.ts:319-328`), and the Assignment parser retains it unchanged
+> (`agentAssignmentRecord.ts:203-215`). The real mailbox then applies `.trim().slice(...)` and drops
+> an empty result (`agentWorkspaceGoalDraft.ts:54-67`). Thus `“ Retouch the portrait ”` persists but
+> reaches the composer without its edge spaces, while a whitespace-only accepted brief publishes
+> nothing. A spy around an injected `publishDraft` would prove only the conductor argument, not the
+> composer result. No substitute was implemented before the authority stop. Resume must reject
+> Assignments whose brief is unstable under the real mailbox transform and test publish-plus-consume
+> through the real mailbox, or gain ownership to change that mailbox.
+
+> **DEVIATION (implementation, 2026-08-28): the durable-write-before-side-effect design lacks a
+> reload quarantine for `open` / `running`.** §3.5 persists `open` before document opening, but its
+> refusal list blocks only `uncertain`. After a crash or reload the foreground binding is gone while
+> the durable live row remains, so a later advance can repeat the document open and publish the goal
+> against an indeterminate active document. This contradicts the ledger's resume-safety purpose.
+> No unsafe transition was built. Resume must make persisted `open`, `running`, and `uncertain`
+> fail closed until an explicit operator resolution (or reconcile them to uncertainty before any
+> side effect), with a fresh-conductor crash-point test that proves neither open nor draft runs.
+
+> **DEVIATION (implementation, 2026-08-28): the snapshot reference path has a truthful result that
+> §3.5 omitted.** `openLibrarySnapshotInTab` returns the closed success/failure union at
+> `CanvasActionsContext.tsx:115-118`, and the real Project Detail path checks `opened.opened` before
+> proceeding (`ProjectDetail.tsx:501-510`). Treating a fulfilled promise as success would publish the
+> brief on the previous document after a refused snapshot open. No conductor was built. Resume must
+> treat `{ opened: false }` as target-unavailable, leave no fan-out binding, and call neither draft
+> publication nor workspace opening; it must also decide explicitly whether fan-out opens invoke
+> the best-effort `touchProjectOpened` call at `ProjectDetail.tsx:519`.
+
+> **DEVIATION (implementation, 2026-08-28): the durable-metadata helper requirement conflicts with
+> the boundary test.** §3.1 requires `assertDurableAutomationMetadataSafe` on write and read, while
+> §3.8 forbids every fan-out module from importing `project/jobs/*`. The helper is exported only by
+> `src/lib/automation/project/jobs/types.ts:440`; repository search finds no core re-export. No
+> second security grammar or forbidden import was introduced. Resume requires a binding choice:
+> move/re-export the shared helper from an owned core boundary, or amend the fan-out scanner and
+> justify the jobs import.
+
+> **DEVIATION (implementation, 2026-08-28): the suggested record cannot supply its own store key or
+> AX18 projection id.** `AgentProjectFanOutRecordV1` in §3.3 has no `id`, yet §3.4 specifies
+> `keyPath: 'id'` and a minted `fanout-<uuid>`, while `projectFanOutPendingDecisions(record)` must
+> return `fanOutId` from only that record. No record shape was built. Resume must add the bounded id
+> to the exact-key, digest-sealed record or change the projection/store signatures coherently, then
+> mutation-test the exact-key parser.
+
+> **DEVIATION (implementation, 2026-08-28, bundle preflight): the sibling's ~+0.11 kB pin cost did
+> not reproduce at the current fixed HEAD.** At `c878e98e`, the clean build gate was entry 298.10,
+> boot 521.14, install-precache 1117.80, Agent 305.22/355, and non-Agent 214.69 kB. One temporary
+> exact `agent-project` pin for the dependency-light, already-reachable
+> `src/lib/automation/agent/agentSegmentTrain.ts` produced 298.13 / 521.17 / 1117.86 / 305.41 /
+> 214.70 kB: **+0.06 kB install-precache**, below the amendment's ~0.10 kB stop threshold. The pin
+> was removed and `vite.config.ts` restored byte-identically (SHA-256
+> `f1154273c1b67b4b4796294d3be7da144796f66723df7021b4126820b7f495bc`). This calibration clears
+> the root-overhead preflight only; it is not a measurement of unbuilt AX17 modules.
+
+> **DEVIATION (implementation, 2026-08-28): Round-4 and verification anchors drifted.** AX19 has
+> already landed: the run-start consume site is now `AgentRunWorkspace.tsx:3193-3208`, the terminal
+> history effect is `:7163-7260`, `store.append(entry)` is `:7226`, and AX6's existing outcome write
+> is `:7231-7248`. A future integration therefore needs a newly assigned workspace owner; it is no
+> longer a prospective AX19 handoff at the old anchors. The orchestrator-supplied baseline is 935
+> files / 12,049 tests, not §6's 871 / ~11,158; the Agent fence is 355 kB at
+> `scripts/check-bundle-budget.ts:188-197`, not 300; and the current region correction is eighteen
+> markers across five files, not §1's nineteen / three. No stale anchor was used for a product edit.
+
+> **DEVIATION (implementation, 2026-08-28): local `main` advanced concurrently after the fixed-head
+> preflight.** This worktree and local `main` both began at `c878e98e` with 0/0 divergence. After the
+> baseline gates and AX17 blocker commit, another worktree moved `main` to `7fabbbc5` by merging AX23;
+> AX17 then showed 10 commits behind / 1 ahead. Every bundle pair and gate result in this record was
+> produced against the fixed `c878e98e` product tree. The workspace, region files, and provider-tool
+> declarations are byte-identical to that captured branch point, not to the later moving `main` ref.
+> Resume must rebase onto the then-current `main`, recheck the fourth-profile prerequisite and file
+> ownership, and rerun the full battery before making product claims.
+
+> **DEVIATION (implementation, 2026-08-28): non-modal coexistence is desktop-only.** Agent Run uses
+> the column/sheet split at `AppShell.tsx:427-443` with a 899 px breakpoint
+> (`agentWorkspaceLayout.ts:39`); while the narrow sheet is active, sibling isolation at
+> `AppShell.tsx:178-193,613-619` makes the external automation host at `:836` inert. A host-mounted
+> panel could remain alive for sequential focus restoration, but it cannot remain keyboard- or
+> pointer-reachable beside Agent Run on narrow screens without an out-of-scope AppShell change. No
+> panel was built and no narrow-coexistence claim is made.
+
+> **DEVIATION (implementation resumed, 2026-08-28): the ADR 0060 authority prerequisite is now
+> satisfied; the earlier stop remains historical evidence, not a current blocker.** Current main
+> contains the additive `project-review-l` profile exactly as ADR 0060 Decision 1 requires
+> (`src/lib/automation/agent/agentAuthorityProfile.ts:3-11,48-58`), keeps `project-l`
+> byte-identical, and pins both facts in the exact-value test
+> (`agentAuthorityProfile.test.ts:24-37`). ADR 0060's Status is now Confirmed
+> (`docs/adr/0060-per-document-interactive-review.md:13-21`). AX17 can therefore implement the
+> zero-authority traversal substrate without editing the authority owner’s files.
+
+> **DEVIATION (binding owner direction, 2026-08-28): §3.6's live host and entry gesture are
+> explicitly deferred; AX17 ships isolated, dormant modules only.** The owner accepted the same
+> source-only posture used by AX21's Library restore point, AX25's repair Half B, and AX26's plan
+> board: build and fully test the plan, ledger, store, conductor, and panel, but do not mount the
+> panel, dispatch an open event, edit `AssignmentsStrip`, or create a reachable project-Assignment
+> path. The earlier reachability finding remains true (`AssignmentsStrip.tsx:46-49` still documents
+> that it is unmounted), but it no longer blocks this bounded substrate lane. Consequently the old
+> live-browser exercise and emitted-`agent-project-lazy/` acceptance checks are inapplicable here:
+> with no production importer, Rollup should emit no AX17 feature bytes and no dead source pin is
+> added merely to manufacture a chunk. A future lane or the orchestrator owns the entry/mount and
+> must re-measure the deferred bytes when it makes the graph reachable.
+
+> **DEVIATION (implementation design, 2026-08-28): the exact plan and ledger shapes close three
+> identity/currentness holes in §3.1–§3.4.** The plan additionally pins
+> `profileId: 'project-review-l'` and the source Assignment's `recordDigest`, so later targets cannot
+> silently receive a changed brief or scope under the same fan-out plan; neither digest is proof or
+> consent, and `authority: 'none'` remains enforced. The ledger adds the missing bounded
+> `id: fanout-<uuid>` required by the IndexedDB key path and returns that id from the AX18
+> projection. Production modules do not import the authority-profile table; a test cross-locks the
+> plan literal to the canonical profile instead.
+
+> **DEVIATION (implementation design, 2026-08-28): a witnessed segment outcome and the human’s
+> per-target review are separate ledger states.** The §3.3 sketch gave `open`/`running` a null
+> `endedAt`, yet §3.7's outcome writer receives `endedAt`, while terminal `kept`/`undone` would
+> incorrectly let automatic bookkeeping replace ADR 0060's explicit Reviewed gesture. The landed
+> grammar therefore uses an `awaiting-review` row after a witnessed outcome and a distinct
+> `reviewed` terminal state. Accepting/rejecting the canary is invalid before that first result is
+> reviewable, and recording an outcome alone never advances the terminal prefix. Persisted
+> `reserved`, `open`, `running`, and `uncertain` rows remain reload-quarantined; no fresh conductor repeats their
+> side effects.
+
+> **DEVIATION (implementation design, 2026-08-28): the durable Jobs helper remains behind the
+> boundary §3.8 forbids.** `assertDurableAutomationMetadataSafe` is still exported only from
+> `src/lib/automation/project/jobs/types.ts:440`, so importing it would make the named boundary
+> mutation permanently green for the wrong reason. AX17 instead persists an exact-key primitive
+> grammar, validates its sole free-text field (an operator skip reason) with the shared core
+> `inspectPortableStringSafety`, and canonicalizes/digest-seals the whole record under the byte
+> budget. No raw exception, provider output, file name, credential, pixel, handle, or opaque payload
+> is persisted, and no second generic security scanner is introduced.
+
+> **DEVIATION (implementation hardening, 2026-08-28): durable reservation and confirmed document
+> open are separate V1 states.** §3.5 called the write-ahead row `open` and set `openedAt` before the
+> opener ran, which made a refused snapshot or lost acknowledgement look like proof that the photo
+> opened. The isolated ledger now records `pending -> reserved -> open`: `reserved` keeps
+> `openedAt: null`, and only a result-bearing open port that names the exact expected
+> `documentRefId` may set it. A refused or unmaterializable target is skipped with `openedAt: null`;
+> a thrown, mismatched, or unpersistable acknowledgement narrows to `uncertain` and publishes no
+> draft. Confirmed-open persistence is itself an awaited boundary, so the conductor then re-reads
+> Assignment and project currency plus a live active-document witness immediately before drafting.
+> The existing Canvas file opener still returns `Promise<void>`, so the future mounting lane
+> must supply a truthful result-bearing adapter; AX17 does not claim that live adapter or edit the
+> Canvas seam while the substrate is dormant.
+
+> **DEVIATION (implementation hardening, 2026-08-28): reload quarantine is an explicit cold-start
+> seam, not an ordinary load side effect.** The conductor exports a no-authority helper that
+> compare-and-swap narrows `reserved`, `open`, or `running` to `uncertain` without opening a
+> document, publishing a draft, focusing a workspace, or starting a run. It is deliberately not
+> called by the unmounted panel or normal store reads: a React remount or second tab is not proof
+> that the original foreground owner died. A future host must invoke it once at page-lifetime
+> initialization before rendering recovery controls. Until then the source remains dormant, and no
+> cross-tab liveness or Web Lock claim is made.
+
+> **DEVIATION (implementation hardening, 2026-08-28): the plan and ledger use separate measured
+> serialization ceilings.** The suggested 16 KiB plan ceiling remains unchanged, while the ledger
+> record ceiling is 32 KiB with a 16,384-code-unit sub-budget. The old shared 16 KiB / 8,192-unit
+> limits admitted a 24-target plan but could strand a valid traversal while recording only its
+> eighth maximum-length outcome. Adversarial tests now complete all 24 reviewed targets at the
+> accepted id/run/status bounds and, separately, one reviewed canary plus 23 witnessed targets that
+> retain maximum-length run/status evidence and maximum-length safe multibyte skip reasons, then
+> serialize and parse the final record under the new ceiling. Records
+> remain bounded and are rejected rather than truncated.
+
+> **DEVIATION (implementation hardening, 2026-08-28): document opening is a two-phase prepare and
+> synchronous commit contract.** A one-phase awaited opener left a race after the final foreground
+> fence: a run, pending draft, or occupied composer could appear while snapshot bytes and resources
+> loaded, immediately before the opener changed the active document. The dormant conductor now
+> requires an asynchronous scratch-only preparation that cannot add a tab or change the active
+> document, re-reads the Assignment, project, exact source, tab capacity, and all three foreground
+> locks after preparation, and then invokes a synchronous exact-target commit itself. Every
+> abandoned preparation has a best-effort discard path; a thrown or mismatched commit is uncertain
+> and publishes nothing. The current Canvas open functions do not expose this split, so a future
+> mounting lane must build a truthful scratch-state adapter instead of relabelling the existing
+> mutating async opener. Deferred-preparation tests prove a late lock or source change prevents the
+> commit entirely.
+
+> **DEVIATION (implementation hardening, 2026-08-28): Skip preserves a prior run witness.** The
+> original skipped-row sketch erased `runKey` and `terminalStatus` even when the operator chose Skip
+> only after a run had reached `awaiting-review`, contradicting the panel's requirement to retain a
+> witnessed terminal result. An `awaiting-review -> skipped` transition now preserves that closed
+> run evidence and advances `endedAt` monotonically to the decision time. Pre-run and uncertain
+> skips still keep both witness fields null, so the ledger never invents a result.
+
+> **DEVIATION (implementation hardening, 2026-08-28): CAS validation is an operation boundary, not
+> merely a status-order check.** Because the record digest is reproducible integrity metadata, a
+> caller could otherwise re-seal a grammar-valid update that rewrote an existing run witness,
+> invented `openedAt` while skipping an unopened row, skipped several targets at once, or combined
+> one review with the next reservation. The transition validator now admits at most one changed
+> item per compare-and-swap, permits `openedAt` to appear only on `reserved -> open`, preserves an
+> existing run key and terminal status byte-for-byte, and keeps `endedAt` monotone (only
+> `awaiting-review -> skipped` may advance an existing value). Re-sealed hostile fixtures prove all
+> four previously valid record shapes are rejected before the store writes them.
+
+> **DEVIATION (implementation hardening, 2026-08-28): Stop is a terminal evidence boundary and the
+> canary decision is atomic with its terminal row.** The generic status order originally allowed a
+> stopped `open` or `running` row to accept a late outcome, and allowed cold-start reconciliation to
+> rewrite a closed receipt. It also allowed ordinal zero to enter `reviewed` or `skipped` without
+> changing the separate canary decision, producing a digest-valid but permanently stranded record.
+> Item builders now require an active lifecycle, CAS rejects every update whose prior record is
+> closed, `awaiting-review -> reviewed` at ordinal zero must atomically set `accepted`, and any
+> ordinal-zero skip must atomically set `rejected` plus `closed`. Builder and digest-resealed tests
+> cover late outcomes, late quarantine, stranded review, and stranded skip.
+
 ---
 
 ## 3. The decision
