@@ -43,7 +43,7 @@ export interface AgentGhostStageProposalV1 {
   readonly proposal: AgentGhostToolCallProposalV1;
 }
 
-interface AgentGhostPlanIdentityV1 {
+export interface AgentGhostPlanIdentityV1 {
   readonly actionDigest: string;
   readonly goalDigest: string;
   readonly plannerVersion: typeof AGENT_LOCAL_PLANNER_VERSION;
