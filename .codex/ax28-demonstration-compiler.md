@@ -563,3 +563,57 @@ milestone gate reads Procedure evidence, not recipes.
 > Until the owner rules, this lane stays unstarted. That is the correct outcome: shipping it would mean
 > either a silent precache overrun or a fence raised to fit a feature, which `AGENTS.md` names as the
 > anti-pattern.
+
+---
+
+> **OWNER RULING (2026-08-28) — this lane is UNBLOCKED. It supersedes the 2026-08-27 amendment above,
+> which stands only as the record of why it waited.**
+>
+> **The budget was raised for this lane, deliberately.** Boot is repriced **522 → 524 kB** and
+> install-precache **1120 → 1122 kB** (`scripts/check-bundle-budget.ts`, with the measured argument in
+> the constant's own comment). Measured headroom at the time of writing: **boot 2.75 kB, precache
+> 3.65 kB** against boot 521.25 / precache 1118.35. Your forecast band of **+0.63 to +0.89 kB** fits
+> both, with room left for AX31 and the AX15a decision.
+>
+> **Correction to the previous amendment, and it matters for how you measure.** It called
+> install-precache "the real and larger overrun". That is true of magnitude and **false about which
+> fence breaks first.** `assets/toolRegistry-*.js` is **both a modulepreload and an install-precached
+> chunk** — verified in `dist/index.html` and `dist/precache-manifest.json` — so every byte you add
+> there is **charged to boot AND to precache**. At the old fences your expected +0.89 kB reddened
+> **boot** at 522.14 while precache, with 1.65 kB free, would have passed. **Measure and report both
+> axes as a same-HEAD pair, and treat boot as the one that will catch you.**
+>
+> **DECISION 1 — scope: build the FULL mint coverage, and keep supersession.** Add mint witnesses at
+> the real hand-gesture sites (`editorStore.addAdjustmentLayer` `:4780` scope `'document'`,
+> `editorStore.addEffectToActiveLayer` `:4037` scope `'layer'`, and the layer-property path), so a
+> person's own edits become recordable. **The ~3-site cut is explicitly rejected**: it drops
+> supersession, which this spec itself calls the load-bearing piece, and the budget to keep it now
+> exists. Do not trade a real capability for bytes that have been paid for.
+>
+> **DECISION 2 — wiring: mint synchronously in `editorStore`, following the existing pattern.**
+> `historyRecipeMintWitness.ts` is already statically imported by `editorStore.ts:2`, so you are
+> extending a module that is already resident, not adding one. A split "sync capture, lazy compile"
+> design was considered and **not** chosen: it might have cost near-zero boot, but it is unproven and
+> the simpler path is affordable now. Do not invent that split on your own initiative.
+>
+> **DECISION 3 — the two goals that are impossible as written are CUT from this lane. Do not attempt
+> either, and do not treat their absence as incomplete work.**
+> 1. **"A Procedure with parameter slots" cannot exist.** ADR 0030 and `recipeValidation.ts:365` ban
+>    template tokens inside minted steps.
+> 2. **Milestone mode and project batch consume different artifacts**, not the same one, so a single
+>    minted artifact cannot arm both.
+> Record both as dated deviation blockquotes citing this ruling, and say plainly in your report that
+> they were cut by decision rather than missed.
+>
+> **DECISION 4 — most of what this spec describes ALREADY SHIPS. Do not rebuild it.** The
+> History→recipe recorder, its honest per-command blocker list, and its all-or-nothing refusal already
+> exist (`historyRecipeRecorder.ts`, `HistoryRecipeRecorderDialog.tsx`, and the History-panel button).
+> **The one real gap is that every witness producer is an agent executor, so no hand gesture is
+> recordable.** Closing that gap is the entire lane. If you find yourself writing a recorder, a dialog,
+> or a blocker list, stop — it is already there and you are duplicating it.
+>
+> **Rewrite acceptance criterion 8** as the previous amendment required: name **both** boot and
+> install-precache, with measured same-HEAD numbers, replacing the stale 0.92 figure.
+>
+> **No new ADR.** This lane is in charter under ADR 0030 §Decision, "Producible only by the local
+> mint", item 1. Do not mint an ADR number.
