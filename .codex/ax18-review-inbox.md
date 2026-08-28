@@ -251,6 +251,14 @@ code — cannot turn that suite red. The hazard is real only for a `.tsx` placed
 > failed that canary. AX18 retains both surfaces, shares their item renderer, and keeps separate ref
 > maps so roving focus targets the visible rail (`src/ui/hub/ProjectHub.tsx:294-315,344-402,584-602`).
 
+> **DEVIATION (implementation verification, 2026-08-28):** The orchestrator amendment correctly
+> found that adding a fourth `data-hub-section` value invalidated no set assertion, but the first
+> shared rail implementation put `data-hub-nav` on both the simultaneously mounted compact and
+> desktop buttons. `npm run test:e2e:agent-run -- --grep "mounted evidence R4"` went red with
+> `locator('[data-hub-nav="start"]') resolved to 2 elements`. The landed renderer keeps that existing
+> automation hook on the desktop rail only, gives compact buttons explicit accessible names, and
+> names their wrapper as navigation; the same targeted browser case then passed 1/1.
+
 ---
 
 ## 2. Authority
@@ -443,11 +451,12 @@ the source and publish nothing. **Run decision / run repair** — the AX19 hando
 
 > **DEVIATION (implementation, 2026-08-28):** §3.3/§3.4 assigned the Jobs producer to
 > `AutomationWorkspaceHost.tsx`, but the binding amendment permits omitting that producer to avoid
-> a statically shared channel. AX18 leaves the Host byte-identical and publishes canonical Jobs and
-> parked-Assignment rows only after the Review panel's dynamic import resolves
-> (`src/ui/hub/ProjectHub.tsx:40-42,607-615`;
-> `src/ui/automation/AgentReviewInboxPanel.tsx:100-144`). Deferred decisions and repair offers stay
-> registered-and-unfed handoffs for AX19.
+> a statically shared channel. AX18 leaves the Host byte-identical. The Hub reaches the panel through
+> `lazy(() => import(...))`; only after that boundary resolves does the panel start its sequential
+> dynamic imports of the canonical Jobs predicate and store, subscribe to Jobs, and read parked
+> Assignments (`src/ui/hub/ProjectHub.tsx:40-42,608-617`;
+> `src/ui/automation/AgentReviewInboxPanel.tsx:88-132`). The closed source vocabulary includes run
+> decisions and repair offers, but AX18 feeds neither; both remain explicit AX19 handoffs.
 
 ### 3.5 The byte plan — the lane's biggest risk, answered smaller than asked
 
@@ -465,12 +474,48 @@ matching `AgentRunDecisionRegion.tsx:66-68`. The existing prefix pin at `vite.co
 in `agent-lazy/`, charged to the **300 kB Agent fence with 19.6 kB of headroom**, not to the 0.34 kB
 precache. **No `vite.config.ts` edit, no new `*-lazy/` root, no `MANUAL_CHUNK_SOURCE_PINS` entry.**
 
+> **DEVIATION (implementation, 2026-08-28):** §3.5 suggested a named-export adapter around the
+> dynamic import. The landed panel has a default export, so the Hub uses the smaller direct form
+> `lazy(() => import('@/ui/automation/AgentReviewInboxPanel'))`
+> (`src/ui/hub/ProjectHub.tsx:40-42`). This is still a real `import()` boundary and adds no eager
+> adapter or chunk pin.
+
 > **DEVIATION (implementation, 2026-08-28):** §1C, §3.5, and §6.9 still describe a 300 kB
 > Agent on-demand fence with 19.6 kB headroom and older boot/precache headroom. The fence was
 > deliberately repriced to 355 kB (`scripts/check-bundle-budget.ts:188-237`); the orchestrator's
 > current baseline is entry 298.10 kB, boot 521.13 kB, install-precached 1117.77 kB, Agent on-demand
 > 300.43/355 kB, and non-Agent on-demand 214.69 kB. AX18 changes no budget or pin and still must
 > measure a same-HEAD 0.00 kB boot delta and 0.00 kB install-precache delta.
+
+> **DEVIATION (implementation measurement, 2026-08-28):** The amendment forecast a literal
+> 0.00 kB aggregate movement on boot and install-precache. The pre-commit implementation pair
+> displayed exactly that: 521.13 → 521.13 kB boot and 1117.77 → 1117.77 kB
+> install-precache. Exact signed movement is -6 bytes and -5 bytes respectively, both within the
+> amendment's ±20-byte hash-noise band; both builds emitted 62 `assets/*.js` chunks. Entry is
+> 298.10 → 298.09 kB (-11 bytes), Agent on-demand is 300.43 → 302.41 kB (+1,984 bytes), and
+> non-Agent on-demand is 214.69 → 214.71 kB (+17 bytes). The panel remains behind
+> `ProjectHub.tsx:40-42`'s dynamic `import()`, no `agent-lazy/` URL is precached, the static-import
+> shape guard is clean, and no pin, budget, script, or build configuration changed.
+
+> **DEVIATION (closing verification, 2026-08-28):** The first clean-HEAD rebuild after committing
+> the deviation ledger invalidated the preceding pre-commit measurement: install-precache displayed
+> 1117.89 kB (1,117,894 bytes), +124 bytes against the supplied baseline, although boot remained
+> 521.13 kB and the 65-URL manifest/preload shape was unchanged. This repository embeds the Git SHA
+> in the production bundle, so the documentation commit changed content hashes and distributed gzip
+> output across 41 precached chunks. AX18 does not accept that build as its closing measurement and
+> changes no pin, budget, script, or build configuration; the final-HEAD rebuild below is the result
+> that governs the report.
+
+> **DEVIATION (implementation measurement, 2026-08-28):** The amendment's approximately 1.2 kB
+> Agent forecast was falsified by the pre-commit build: the measured Agent-family delta was +1.984 kB
+> (300.428 → 302.412 kB), still entirely on demand and 52.588 kB below the unchanged 355 kB fence.
+> To preserve the binding zero-delta eager boundary, the final panel does not carry the provisional
+> source-unavailable warning, minute timer, same-source owner-token cleanup, or Attention-heading
+> focus poll. A failed durable-source read is therefore indistinguishable from a hedged empty result;
+> ages refresh only when the panel renders; overlapping panels publishing the same source are not an
+> ownership-safe case; and Jobs activation opens the existing reviewed surface without guaranteeing
+> that its Attention heading receives focus. These are explicit limitations, not silently claimed
+> behavior.
 
 > *Escape hatch, only against a number:* if the closing measurement shows the panel dragging bytes it
 > does not need, AX3 reserved `agent-review-lazy/`. Using it means moving the module out of
@@ -535,13 +580,12 @@ export function openAgentReviewInboxDestination(
 > **DEVIATION (implementation, 2026-08-28):** §3.6 left `openJobsAttention` as a published-opener
 > placeholder. The existing reviewed-surface `gimpshop:open-automation-jobs` handler is not that
 > opener: it sets `focusJobsAttention` to `false`
-> (`src/app/AutomationWorkspaceHost.tsx:234-250`), while the launcher path owns the shipped
-> Attention-focus and focus-return behavior (`src/app/AutomationWorkspaceHost.tsx:165-168`). The
-> Host is outside the amendment's chosen producer branch, so the lazy panel dispatches the already
-> shipped reviewed-surface event and boundedly polls for the rendered Attention heading before
-> focusing it (`src/ui/automation/AgentReviewInboxPanel.tsx:75-94`). No new event vocabulary, job
-> state, or authority is added; the residual risk is that a dialog taking more than 120 animation
-> frames to mount keeps its normal content focus instead of the Attention heading.
+> (`src/app/AutomationWorkspaceHost.tsx:198-215`), while the launcher path owns the shipped
+> Attention-focus behavior. The Host is outside the amendment's chosen producer branch, so the lazy
+> panel only dispatches that already-shipped reviewed-surface event
+> (`src/ui/automation/AgentReviewInboxPanel.tsx:69-75`). It opens Jobs, but does not guarantee an
+> Attention-section focus target. The navigation test pins event dispatch and destination-before-
+> Hub-close ordering; no new event vocabulary, job state, polling loop, or authority is added.
 
 **Order matters: open the destination first, then leave the hub** — the mirror of
 `openJobProjectDestination`'s discipline, and the only order safe against
@@ -679,6 +723,12 @@ Each is independently checkable, and each names how.
 9. The panel is on-demand and lands in `agent-lazy/`. *Check:* after `npm run build`,
    `grep -rl "AgentReviewInbox" dist/agent-lazy/` finds it, the same grep over `dist/assets/` finds
    nothing, and `dist/precache-manifest.json` contains no `agent-lazy/` path.
+
+> **DEVIATION (implementation verification, 2026-08-28):** §6.9's unrestricted `grep -rl` over
+> `dist/assets/` also searches source maps, so it finds the entry `.js.map` that names the dynamic
+> import's source module. Restricting the executable check to `*.js` finds the inbox only in
+> `dist/agent-lazy/agent-run-*.js` and nothing in `dist/assets/*.js`; the debug source map is not a
+> static executable import, and `dist/precache-manifest.json` contains no `agent-lazy/` URL.
 10. Nothing crosses the wire. *Check:* `git diff --stat` touches none of `agentProviderTurn.ts`,
     `agentToolNames.ts`, `agentToolSurface.ts`, `agentRunProtocol.ts`, `agentPolicyFeedback.ts`.
 11. The full battery is green and the ceilings held: `npm run lint` (0 errors, **≤ 33** warnings) ·
