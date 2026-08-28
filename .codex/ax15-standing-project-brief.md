@@ -319,6 +319,12 @@ ranked procedure-skill retrieval (`rankProcedureSkillsForGoalV1`, `MAX_RETRIEVED
 > into a dormant module cannot preserve the amended mandate: `libraryDb` validation and `libraryStore`
 > actions are themselves the required live persistence surface. AX15a therefore stops at the budget gate.
 
+> **DEVIATION (implementation, 2026-08-28):** The required Creative Studio handoff cites stale source
+> locations and overstates the use-site count. The shipped `Avoid` row is now
+> `src/app/creativeStudioAgentRunHandoff.ts:150`, and the negative screen is
+> `src/lib/automation/agent/agentExecutionPolicy.ts:679-680`. A current symbol scan finds fifteen
+> `normalizedPositiveGoal(...)` calls, plus its definition and one prose mention—not sixteen call sites.
+
 ---
 
 ## 2. Authority
