@@ -10373,3 +10373,89 @@ agent-brief-lazy 2.31]** — AX3's per-family attribution now visible in the gat
 `214.70`/220 · docs/automation/artifacts/parity/ui-contract all clean. **Nine lanes merged**; the only
 conflict in the program so far was one `CHANGELOG.md` append, resolved by concatenation exactly as §10
 predicted.
+
+## Agent-experience (AX) — Round 2: the run loop (2026-08-27)  🔵
+
+**Four lanes in parallel — the first round to test whether AX2's seam bought real parallelism. It did:
+three region lanes and the workspace lane ran concurrently and merged with exactly one conflict, a
+`CHANGELOG.md` append resolved by concatenation.**
+
+- ✅ **AX9 — park and resume.** Spec `.codex/ax9-park-and-resume.md`. Corrected the round's framing: the
+  panel-close guard was never missing (IMP47's cost-stating confirm); what was missing was **the tab
+  door** and a non-destructive way through the panel door. Shipped a run-scoped `beforeunload`
+  registered exactly while a stage is nonterminal, **Park Run & Close** as a third door offered *iff*
+  the checkpoint writer's own refusal predicate says the save would succeed, and mid-goal rehydration
+  under ADR 0058 — Park retains goal text as an authority-free Assignment record and resume drafts it
+  back **only when its digest equals the checkpoint's own plan digest**. Both inherited handoffs
+  honoured: **AX6's segment chain now closes** and **AX5's brief pump arms at workspace mount** — each
+  had zero production callers before this lane.
+  **It also found and fixed a latent shipped defect**: modern Chrome reports client rects for a closed
+  `<details>`' content-visibility-hidden children, so the sheet's modal focus walk disagreed with
+  native Tab order and **focus could escape the modal**. Fixed with `checkVisibility()`, attributed at
+  baseline in a throwaway worktree.
+  **Two of its own specced mutations were exposed as equivalent over layered guards** — the legacy
+  `Event.returnValue` cancel alias, and the draft path's stage re-clear — and each test was
+  strengthened until the red was real. **Orchestrator verification:** inverting the Assignment
+  authority guard so a non-`'none'` value parses turned 1 of 34 tests red across the record and park
+  suites; restored byte-identically.
+- ✅ **AX10 — goal composition.** Spec `.codex/ax10-goal-composition.md`. When preflight settles on
+  `too-vague` for a reason an interview can serve, clarifier chips **append their exact visible words**
+  to the operator's goal — byte-preserving, cap-guarded (disabled, never clipped), stack-guarded, and
+  scanned against the very tokens the policy grammar refuses. **ADR 0064 stays unminted**: append is
+  strictly narrower than four whole-textarea overwrites already shipping. It built **no** second
+  capability surface, having confirmed `AgentCapabilityBrowser` already reasons over nine live document
+  flags. Its own M4 survived as an equivalent mutant (reason-keying subsumes the admissibility check)
+  and went six-red once every layer was neutralised. **+0.88 kB — under the line, no escalation.**
+- ✅ **AX11 — decision surfaces.** Spec `.codex/ax11-decision-surfaces.md`. **The honest answer to
+  partial acceptance is that it is impossible, and the lane says so.** The undo fence is *positional*,
+  not class-based: every deferred card is already a non-destructive ADR 0010/0021 class and a middle
+  edit still refuses, because a forward inverse would trip `foreign-commands-after-run` and destroy
+  whole-run rollback plus all seven checkpoints. So the lane made the **provable** set cheap — Keep All
+  Passed in one press, Undo the newest suffix behind the two-press destructive grammar, and *words*
+  rather than a button for the blocked set, naming whole-run rollback as the sound route. Non-newest
+  cards state the positional fact **before** the press and keep their button enabled, because a
+  disabled mystery button is the named anti-pattern. Also corrected `RunCheckpointList.tsx`'s stale
+  "at most three rows" to seven. **Escalated at +2.41 kB; the orchestrator directed option (c)** —
+  defer the Refine card mount, since it renders nothing until AX9 wires it — landing at **+1.77 kB**.
+  Copy trims were **refused**: the program does not buy runway with legibility.
+- ✅ **AX12 — narrative.** Spec `.codex/ax12-narrative-and-waiting.md`. Four surfaces: an away digest
+  as a pure projection over the bounded journal, a **session-measured** wait estimate (median of this
+  device's own latencies, labelled "in this session", no countdown or percentage can render), a
+  seven-kind failure story failing closed to nothing for unknown codes, and a closed attention-reason
+  seam. It extended **AX8's BYO seam to all five remaining wrong-company codes**, so an OpenAI BYO run
+  no longer reads *"Gemini is temporarily unavailable"* mid-turn. **Escalated at +2.07 kB and was
+  accepted as measured**; its offer to drop the 45-second honesty sentence for 0.1 kB was **refused**.
+  Honest to the end: it flagged that the wait-estimate line was the one item it could verify only in
+  jsdom, because a mocked route cannot hold a stream open.
+
+### Orchestrator gate sweep
+
+lint **0 errors / 33 warnings** · typecheck · build · Vitest **906 files / 11,635 tests (11,634 passed,
+1 skipped)** — from 872 / 11,159 at the program's start · docs/automation/artifacts/parity/ui-contract
+all clean · **13 lanes merged, 2 CHANGELOG conflicts total across the whole program.**
+
+### ⚠️ The runway is now the binding constraint — an owner decision is due
+
+| budget | measured | limit | headroom |
+| --- | --- | --- | --- |
+| on-demand Agent Run | **293.11** | 300 | **6.89 kB** |
+| install-precached | **1117.89** | 1118 | **0.11 kB** |
+
+**Twenty-one lanes remain and 6.89 kB is 0.33 kB each** — below what any lane in Rounds 0–2 achieved
+except the deliberately unmounted ones. Rounds 3–6 cannot land as designed against this fence.
+
+The cause is not sprawl; it is arithmetic plus one accounting truth this round established:
+**unmounted is deferred, not free.** AX6 and AX7 honestly reported zero bytes because nothing imported
+them; ~3.1 kB arrived the moment AX9 wired the handoff, landing on AX9's measurement. Roughly 3 kB of
+what looks like Round 2's spend is Round 1's features finally being paid for. Splitting cannot help —
+**all five `agent-*-lazy/` roots sum against the one 300 kB fence**; three lanes re-derived that
+independently this round.
+
+**This is an owner call and it is deliberately not being made here.** `check-bundle-budget.ts` states
+the on-demand budget is "an aggregate (rather than a feature-size exemption)", and `AGENTS.md` names
+raising a fence to fit a feature as the anti-pattern — while the repo *has* repriced twice before
+(boot 520→521 in IMP53; precache 1116→1118 for the `recipes.ts` split), each as its own deliberate,
+measured act. The honest options are a measured reprice of the Agent on-demand fence *with the trade
+stated* (only operators who open Agent Run pay; boot and install are untouched), or a scope decision
+about which of the remaining 21 lanes ship. **Nothing further should land against a 0.11 kB
+install-precache headroom without that decision.**
