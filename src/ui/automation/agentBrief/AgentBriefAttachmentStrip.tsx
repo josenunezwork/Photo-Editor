@@ -15,6 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
+import { IntakeDisclosure } from '../runWorkspace/intakeDisclosure';
 import type { PreparedPreview } from '../runWorkspace/types';
 import {
   AGENT_BRIEF_ATTACHMENT_CAPTION_CHAR_CAP_V1,
@@ -385,27 +386,21 @@ export function AgentBriefAttachmentStrip({
   };
 
   return (
-    <section
-      aria-labelledby="agent-brief-attachments-heading"
-      className="mt-2 rounded border border-border bg-panel p-2"
-      data-testid="agent-brief-attachment-strip"
+    // Collapsed by default, via the same shared disclosure the four sibling
+    // intake controls use. Rendering this strip always-expanded pushed the
+    // primary action below the fold at 390x720 and broke the shipped
+    // first-screen guarantee (`agent-run.browser.spec.ts`'s "keeps the Agent
+    // Run goal and current next action together on the first screen"), which
+    // no unit test covers. Progressive disclosure keeps every word of the
+    // explanation rather than trimming copy to win back vertical space.
+    <IntakeDisclosure
+      className="mt-2"
+      meta={<Images aria-hidden="true" className="h-4 w-4 text-muted" />}
+      summaryLabel="Reference attachments"
+      supporting="Inspect images locally, review the bounded description, then choose whether to append it to your goal."
+      testId="agent-brief-attachment-strip"
+      title="Reference Attachments"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3
-            className="text-[12px] font-medium text-primary"
-            id="agent-brief-attachments-heading"
-          >
-            Reference Attachments
-          </h3>
-          <p className="mt-0.5 text-[11px] leading-4 text-secondary">
-            Inspect images locally, review the bounded description, then choose
-            whether to append it to your goal.
-          </p>
-        </div>
-        <Images aria-hidden="true" className="mt-0.5 h-4 w-4 text-muted" />
-      </div>
-
       <div
         className="mt-2 rounded border border-dashed border-control bg-input p-2 text-center text-[11px] leading-4 text-secondary"
         data-testid="agent-brief-file-drop"
@@ -690,6 +685,6 @@ export function AgentBriefAttachmentStrip({
         preparedPreview={renderedPreview !== null}
         recipientLabel={recipientLabel}
       />
-    </section>
+    </IntakeDisclosure>
   );
 }

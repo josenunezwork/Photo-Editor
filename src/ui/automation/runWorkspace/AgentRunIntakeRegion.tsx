@@ -308,18 +308,6 @@ export function AgentRunIntakeRegion({
         }}
         scopeRef={briefScopeRef}
       />
-      <AgentBriefAttachmentStrip
-        goal={goal}
-        historyStore={historyStore ?? defaultAgentRunHistoryStore()}
-        onGoalChange={updateGoal}
-        readOnly={goalLocked}
-        recipientLabel={
-          draftRunSource === 'local-planner'
-            ? null
-            : agentRunProviderRecipientLabelV1(draftRunSource)
-        }
-        renderedPreview={renderedPreview}
-      />
       {planPreviewConsentLive ? (
         <PlanPreviewConsentChip
           onStop={revokePlanPreviewConsent}
@@ -461,6 +449,26 @@ export function AgentRunIntakeRegion({
           ) : null}
         </>
       ) : null}
+      {/*
+        Below the primary action, with every other intake disclosure. Mounted
+        above it, this strip pushed "Prepare Exact Preview" ~35 px past the
+        fold at 390x720 and broke the shipped first-screen guarantee that the
+        goal and the current next action stay together
+        (`agent-run.browser.spec.ts:1146`). Its siblings — Plan Mode, Run
+        source, Starters & Recent Goals — all already sit here.
+      */}
+      <AgentBriefAttachmentStrip
+        goal={goal}
+        historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+        onGoalChange={updateGoal}
+        readOnly={goalLocked}
+        recipientLabel={
+          draftRunSource === 'local-planner'
+            ? null
+            : agentRunProviderRecipientLabelV1(draftRunSource)
+        }
+        renderedPreview={renderedPreview}
+      />
       <GoalComposerHelpers
         goalIsBlank={goal.trim().length === 0}
         historyStore={historyStore ?? defaultAgentRunHistoryStore()}
