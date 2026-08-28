@@ -17,8 +17,7 @@ const rowsBySource = new Map<
   readonly AgentReviewInboxRowV1[]
 >();
 const subscribers = new Set<() => void>();
-const sourcePublisherOwners = new Map<AgentReviewInboxSourceV1, symbol>();
-let mergedRows: readonly AgentReviewInboxRowV1[] = [];
+let mergedRows: readonly AgentReviewInboxRowV1[] = Object.freeze([]);
 
 /** Subscribes a UI adapter without importing presentation code into automation. */
 export function subscribeAgentReviewInboxRows(
@@ -30,49 +29,15 @@ export function subscribeAgentReviewInboxRows(
   };
 }
 
-function replaceSourceRows(
-  source: AgentReviewInboxSourceV1,
-  rows: readonly AgentReviewInboxRowV1[],
-): void {
-  rowsBySource.set(source, rows);
-  mergedRows = [...rowsBySource.values()].flat();
-  for (const notify of subscribers) notify();
-}
-
 /** Replaces one producer's complete source slice. */
 export function publishAgentReviewInboxRows(
   source: AgentReviewInboxSourceV1,
   rows: readonly AgentReviewInboxRowV1[],
 ): void {
-  sourcePublisherOwners.delete(source);
-  replaceSourceRows(source, rows);
-}
-
-export interface AgentReviewInboxSourcePublisher {
-  publish: (rows: readonly AgentReviewInboxRowV1[]) => void;
-  dispose: () => void;
-}
-
-/** Registers a source under an owner token so stale cleanup cannot clear it. */
-export function registerAgentReviewInboxSourcePublisher(
-  source: AgentReviewInboxSourceV1,
-  rows: readonly AgentReviewInboxRowV1[],
-): AgentReviewInboxSourcePublisher {
-  const owner = Symbol();
-  sourcePublisherOwners.set(source, owner);
-  replaceSourceRows(source, rows);
-  return {
-    publish: (nextRows: readonly AgentReviewInboxRowV1[]) => {
-      if (sourcePublisherOwners.get(source) === owner) {
-        replaceSourceRows(source, nextRows);
-      }
-    },
-    dispose: () => {
-      if (sourcePublisherOwners.get(source) !== owner) return;
-      sourcePublisherOwners.delete(source);
-      replaceSourceRows(source, []);
-    },
-  };
+  const ownedRows = structuredClone(rows);
+  rowsBySource.set(source, ownedRows);
+  mergedRows = Object.freeze(Array.from(rowsBySource.values()).flat());
+  for (const notify of subscribers) notify();
 }
 
 /** Stable imperative snapshot for tests and non-React consumers. */

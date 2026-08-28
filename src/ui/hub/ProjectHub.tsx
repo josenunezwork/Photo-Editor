@@ -380,6 +380,7 @@ export function ProjectHub(props: ProjectHubProps) {
       return (
         <button
           aria-current={active ? 'page' : undefined}
+          aria-label={compact ? meta.label : undefined}
           className={clsx(
             compact
               ? 'focus-ring inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 border-r border-border px-2.5 text-[12px] transition-colors duration-150 ease-pro last:border-r-0'
@@ -388,7 +389,7 @@ export function ProjectHub(props: ProjectHubProps) {
               ? 'bg-active font-medium text-primary'
               : 'text-secondary hover:bg-hover hover:text-primary',
           )}
-          data-hub-nav={meta.section}
+          data-hub-nav={!compact ? meta.section : undefined}
           key={meta.section}
           onClick={() => navigate(meta.section)}
           ref={(node) => {

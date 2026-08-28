@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
 import {
   agentReviewInboxAgeLabel,
@@ -9,17 +9,13 @@ import {
   type AgentReviewInboxRowV1,
 } from '@/lib/automation/agent/agentReviewInbox';
 import {
+  publishAgentReviewInboxRows,
   readAgentReviewInboxRows,
-  registerAgentReviewInboxSourcePublisher,
   subscribeAgentReviewInboxRows,
 } from '@/lib/automation/agent/agentReviewInboxChannel';
 import { listAgentAssignmentsV1 } from '@/lib/automation/agent/agentAssignmentStore';
-import {
-  automationJobNeedsAttention,
-  type AutomationJobRecord,
-} from '@/lib/automation/project/jobs/index';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
-import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 
 import { openAgentReviewInboxDestination } from './agentReviewInboxNavigation';
@@ -52,20 +48,18 @@ function assignmentRows(
     }));
 }
 
-function jobSubject(job: AutomationJobRecord): string {
-  return job.plan.target.kind === 'project' && job.plan.target.projectName
-    ? job.plan.target.projectName
-    : job.plan.recipeSnapshot.name;
-}
-
 function jobRows(
   jobs: readonly AutomationJobRecord[],
+  needsAttention: (job: AutomationJobRecord) => boolean,
 ): readonly AgentReviewInboxRowV1[] {
-  return jobs.filter(automationJobNeedsAttention).map((job) => ({
+  return jobs.filter(needsAttention).map((job) => ({
     key: `job:${job.id}`,
     source: 'job',
     waitingOn: 'job-review',
-    subject: jobSubject(job),
+    subject:
+      job.plan.target.kind === 'project' && job.plan.target.projectName
+        ? job.plan.target.projectName
+        : job.plan.recipeSnapshot.name,
     since: job.updatedAt,
     consequence: 'job-stays-in-attention',
     destination: { kind: 'automation-jobs-attention' },
@@ -73,19 +67,6 @@ function jobRows(
 }
 
 function openJobsAttention(): void {
-  let attempts = 120;
-  const focusAttention = () => {
-    const heading = document.querySelector<HTMLElement>(
-      '[data-automation-jobs-section=attention] h2',
-    );
-    if (heading) {
-      heading.focus({ preventScroll: true });
-      return;
-    }
-    attempts -= 1;
-    if (attempts > 0) window.requestAnimationFrame(focusAttention);
-  };
-  window.requestAnimationFrame(focusAttention);
   window.dispatchEvent(
     new CustomEvent('gimpshop:open-automation-jobs', {
       detail: { opener: 'agent-capability' },
@@ -97,54 +78,61 @@ function openJobsAttention(): void {
  * Read-only projection of work whose decisions stay on their existing surfaces.
  * The panel publishes no decision state and exposes navigation controls only.
  */
-export function AgentReviewInboxPanel() {
+export default function AgentReviewInboxPanel() {
   const publishedRows = useSyncExternalStore(
     subscribeAgentReviewInboxRows,
     readAgentReviewInboxRows,
     readAgentReviewInboxRows,
   );
-  const { hydrationState, jobs } = useAutomationJobsStore();
-  const jobsUnavailable = hydrationState === 'error';
-  const [assignmentUnavailable, setAssignmentUnavailable] = useState(false);
-  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    const publisher = registerAgentReviewInboxSourcePublisher(
-      'job',
-      jobRows(jobs),
-    );
-    return publisher.dispose;
-  }, [jobs]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let dispose: (() => void) | null = null;
+    let active = true;
+    let unsubscribe = () => {};
+    void (async () => {
+      try {
+        const { automationJobNeedsAttention } = await import(
+          '@/lib/automation/project/jobs/types'
+        );
+        const { useAutomationJobsStore } = await import(
+          '@/state/automationJobsStore'
+        );
+        if (!active) return;
+        const publishJobs = () =>
+          publishAgentReviewInboxRows(
+            'job',
+            jobRows(
+              useAutomationJobsStore.getState().jobs,
+              automationJobNeedsAttention,
+            ),
+          );
+        publishJobs();
+        unsubscribe = useAutomationJobsStore.subscribe(publishJobs);
+      } catch {
+        if (active) publishAgentReviewInboxRows('job', []);
+      }
+    })();
     void listAgentAssignmentsV1().then(
       (assignments) => {
-        if (cancelled) return;
-        setAssignmentUnavailable(assignments.status !== 'ready');
-        dispose = registerAgentReviewInboxSourcePublisher(
+        if (!active) return;
+        publishAgentReviewInboxRows(
           'assignment',
           assignmentRows(assignments),
-        ).dispose;
+        );
       },
       () => {
-        if (!cancelled) setAssignmentUnavailable(true);
+        if (active) publishAgentReviewInboxRows('assignment', []);
       },
     );
     return () => {
-      cancelled = true;
-      dispose?.();
+      active = false;
+      unsubscribe();
+      publishAgentReviewInboxRows('job', []);
+      publishAgentReviewInboxRows('assignment', []);
     };
   }, []);
 
+  const now = Date.now();
   const projected = agentReviewInboxProjection(publishedRows, now);
-  const sourceUnavailable = assignmentUnavailable || jobsUnavailable;
   const openDestination = (destination: AgentReviewInboxDestinationV1) => {
     openAgentReviewInboxDestination(
       destination,
@@ -157,23 +145,12 @@ export function AgentReviewInboxPanel() {
   return (
     <section
       aria-label="Waiting on You"
+      aria-live="polite"
       className="min-h-0 flex-1 overflow-y-auto p-4"
-      data-agent-review-inbox="true"
     >
-      {sourceUnavailable ? (
-        <p
-          className="rounded border border-warn-border bg-warn-surface p-3 text-[12px] text-primary"
-          role="status"
-        >
-          Some local review sources could not be read. Open Jobs or resolve
-          storage access before relying on this list.
-        </p>
-      ) : null}
-
-      {!sourceUnavailable && projected.rows.length === 0 ? (
+      {!projected.rows.length ? (
         <div
-          className="mx-auto mt-6 max-w-md rounded border border-border bg-panel-raised p-6 text-center"
-          data-agent-review-inbox-empty="true"
+          className="p-6 text-center"
         >
           <p className="text-[13px] font-medium text-primary">
             No waiting items are currently available here
@@ -185,25 +162,21 @@ export function AgentReviewInboxPanel() {
         </div>
       ) : null}
 
-      {projected.rows.length > 0 ? (
+      {projected.rows.length ? (
         <ol className="space-y-2">
           {projected.rows.map((row) => (
             <li
               className="rounded border border-border bg-panel-raised p-3"
-              data-agent-review-inbox-row={row.key}
               key={row.key}
             >
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-[11px] font-medium uppercase text-secondary">
-                  {agentReviewInboxWaitingOnLabel(row.waitingOn)}
-                </p>
-                <span className="numeric shrink-0 text-[11px] text-secondary">
+              <p className="text-[11px] font-medium uppercase text-secondary">
+                {agentReviewInboxWaitingOnLabel(row.waitingOn)} ·{' '}
+                <span className="numeric">
                   {agentReviewInboxAgeLabel(row.since, now)}
                 </span>
-              </div>
+              </p>
               <p
-                className="mt-1 line-clamp-2 text-[13px] font-medium text-primary"
-                title={row.subject}
+                className="mt-1 text-[13px] font-medium text-primary"
               >
                 {row.subject}
               </p>
@@ -212,7 +185,7 @@ export function AgentReviewInboxPanel() {
               </p>
               <button
                 aria-label={`${destinationLabel(row.destination)}: ${row.subject}`}
-                className="focus-ring ml-auto mt-3 flex h-8 items-center rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:text-white"
+                className="focus-ring ml-auto mt-3 flex rounded border border-action-border bg-action px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-action-hover"
                 onClick={() => openDestination(row.destination)}
                 type="button"
               >
@@ -223,7 +196,7 @@ export function AgentReviewInboxPanel() {
         </ol>
       ) : null}
 
-      {projected.overflow > 0 ? (
+      {projected.overflow ? (
         <p className="mt-3 text-[11px] text-secondary">
           {projected.overflow} more waiting beyond this list.
         </p>
@@ -231,5 +204,3 @@ export function AgentReviewInboxPanel() {
     </section>
   );
 }
-
-export default AgentReviewInboxPanel;

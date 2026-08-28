@@ -4,7 +4,6 @@ import type { AgentReviewInboxRowV1 } from './agentReviewInbox';
 import {
   publishAgentReviewInboxRows,
   readAgentReviewInboxRows,
-  registerAgentReviewInboxSourcePublisher,
 } from './agentReviewInboxChannel';
 
 function row(
@@ -78,21 +77,40 @@ describe('agentReviewInboxChannel', () => {
     expect(second).toBe(first);
   });
 
-  it('does not let a stale Assignment disposer clear a newer publisher', () => {
-    const first = registerAgentReviewInboxSourcePublisher('assignment', [
-      row('assignment:first', 'assignment'),
-    ]);
-    const second = registerAgentReviewInboxSourcePublisher('assignment', [
-      row('assignment:second', 'assignment'),
-    ]);
+  it('owns an immutable snapshot instead of retaining producer aliases', () => {
+    const destination = {
+      kind: 'assignment' as const,
+      assignmentId: 'assignment:one',
+    };
+    const mutableRow = {
+      key: 'assignment:one',
+      source: 'assignment' as const,
+      waitingOn: 'assignment' as const,
+      subject: 'Original subject',
+      since: 1,
+      consequence: 'work-stays-parked' as const,
+      destination,
+    } satisfies AgentReviewInboxRowV1;
+    const mutableRows: AgentReviewInboxRowV1[] = [mutableRow];
 
-    first.dispose();
+    publishAgentReviewInboxRows('assignment', mutableRows);
+    const snapshot = readAgentReviewInboxRows();
+    mutableRow.subject = 'Mutated subject';
+    destination.assignmentId = 'assignment:mutated';
+    mutableRows.push(row('assignment:two', 'assignment'));
+    publishAgentReviewInboxRows('job', []);
 
-    expect(readAgentReviewInboxRows().map((item) => item.key)).toEqual([
-      'assignment:second',
+    expect(readAgentReviewInboxRows()).not.toBe(snapshot);
+    expect(readAgentReviewInboxRows()).toEqual([
+      expect.objectContaining({
+        key: 'assignment:one',
+        subject: 'Original subject',
+        destination: {
+          kind: 'assignment',
+          assignmentId: 'assignment:one',
+        },
+      }),
     ]);
-
-    second.dispose();
-    expect(readAgentReviewInboxRows()).toEqual([]);
+    expect(Object.isFrozen(readAgentReviewInboxRows())).toBe(true);
   });
 });

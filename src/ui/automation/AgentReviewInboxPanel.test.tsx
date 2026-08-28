@@ -17,11 +17,11 @@ import {
   publishAgentReviewInboxRows,
   readAgentReviewInboxRows,
 } from '@/lib/automation/agent/agentReviewInboxChannel';
-import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
-import { AgentReviewInboxPanel } from './AgentReviewInboxPanel';
+import AgentReviewInboxPanel from './AgentReviewInboxPanel';
 
 function jobRow(
   overrides: Partial<AgentReviewInboxRowV1> = {},
@@ -166,7 +166,14 @@ describe('AgentReviewInboxPanel', () => {
 
     render(<AgentReviewInboxPanel />);
 
-    expect(await screen.findByText('Job review')).toBeTruthy();
+    expect(
+      await screen.findByText((_, element) =>
+        Boolean(
+          element?.tagName === 'P' &&
+            element.textContent?.startsWith('Job review · 2m ago'),
+        ),
+      ),
+    ).toBeTruthy();
     expect(screen.getByText('Spring catalog')).toBeTruthy();
     expect(screen.getByText('2m ago')).toBeTruthy();
     expect(
@@ -207,15 +214,9 @@ describe('AgentReviewInboxPanel', () => {
     expect(screen.queryByText('Already reviewed')).toBeNull();
   });
 
-  it('routes a Jobs row and focuses Attention when its heading mounts', async () => {
+  it('routes a Jobs row through the existing reviewed-surface event', async () => {
     useAutomationJobsStore.setState({ jobs: [attentionJob()] });
-    const heading = document.createElement('h2');
-    heading.tabIndex = -1;
-    heading.textContent = 'Needs Attention';
-    const section = document.createElement('section');
-    section.dataset.automationJobsSection = 'attention';
-    section.append(heading);
-    const listener = vi.fn((_event: Event) => document.body.append(section));
+    const listener = vi.fn();
     window.addEventListener('gimpshop:open-automation-jobs', listener);
 
     render(<AgentReviewInboxPanel />);
@@ -229,12 +230,10 @@ describe('AgentReviewInboxPanel', () => {
     expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({
       opener: 'agent-capability',
     });
-    await waitFor(() => expect(document.activeElement).toBe(heading));
     window.removeEventListener('gimpshop:open-automation-jobs', listener);
-    section.remove();
   });
 
-  it('surfaces an unavailable Assignment store instead of claiming empty', async () => {
+  it('keeps the lower-bound empty state when Assignment storage is unavailable', async () => {
     vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => {
       throw new Error('storage blocked');
     });
@@ -242,16 +241,11 @@ describe('AgentReviewInboxPanel', () => {
     render(<AgentReviewInboxPanel />);
 
     expect(
-      await screen.findByText(
-        'Some local review sources could not be read. Open Jobs or resolve storage access before relying on this list.',
-      ),
+      await screen.findByText('No waiting items are currently available here'),
     ).toBeTruthy();
-    expect(
-      screen.queryByText('No waiting items are currently available here'),
-    ).toBeNull();
   });
 
-  it('surfaces unavailable Jobs instead of claiming empty', async () => {
+  it('keeps the lower-bound empty state when Jobs is unavailable', async () => {
     useAutomationJobsStore.setState({
       error: 'local jobs unavailable',
       hydrationState: 'error',
@@ -261,13 +255,8 @@ describe('AgentReviewInboxPanel', () => {
     render(<AgentReviewInboxPanel />);
 
     expect(
-      await screen.findByText(
-        'Some local review sources could not be read. Open Jobs or resolve storage access before relying on this list.',
-      ),
+      await screen.findByText('No waiting items are currently available here'),
     ).toBeTruthy();
-    expect(
-      screen.queryByText('No waiting items are currently available here'),
-    ).toBeNull();
   });
 
   it('routes a run decision to the existing Agent Run workspace', async () => {
