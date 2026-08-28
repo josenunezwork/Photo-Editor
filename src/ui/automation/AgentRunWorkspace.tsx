@@ -89,10 +89,15 @@ import {
   agentProviderTurnPlanDeclarationFitsV1,
 } from '@/lib/automation/agent/agentProviderTurn';
 import {
+  AGENT_SEGMENT_PREVIEW_CONSENT_MAX_OBSERVATIONS_V1,
   agentPlanPreviewConsentIsLiveV1,
+  agentSegmentPreviewConsentIsLiveV1,
+  agentSegmentPreviewConsentRemainingV1,
   grantAgentPlanPreviewConsentV1,
+  grantAgentSegmentPreviewConsentV1,
   type AgentPlanPreviewConsentGrantV1,
   type AgentPreviewConsentScopeV1,
+  type AgentSegmentPreviewConsentGrantV1,
 } from './runWorkspace/agentPreviewConsent';
 import {
   evaluateAgentOperationPolicyV1,
@@ -835,6 +840,17 @@ export function AgentRunWorkspace({
   const planPreviewConsentRef = useRef<AgentPlanPreviewConsentGrantV1 | null>(null);
   /** A plan grant can only auto-consent the generation it prepared. */
   const planConsentGenerationRef = useRef<number | null>(null);
+  /**
+   * ADR 0061 — the segment grant, its per-generation marker, and how many of
+   * its counted observations have been auto-consented so far. Distinct from
+   * the plan grant's refs above and NEVER cross-assigned: a segment grant
+   * consents to the preview TRANSFER only and must never set
+   * `planConsentGenerationRef`, which is what lets an approved plan also
+   * skip the Review & Continue click.
+   */
+  const segmentPreviewConsentRef = useRef<AgentSegmentPreviewConsentGrantV1 | null>(null);
+  const segmentConsentGenerationRef = useRef<number | null>(null);
+  const segmentObservationsSpentRef = useRef(0);
   /** At most one plan proposal per run, whatever its outcome. */
   const planProposedRef = useRef<Readonly<{
     documentId: string;
@@ -1426,6 +1442,26 @@ export function AgentRunWorkspace({
     setPreviewConsentScope('generation');
   }, []);
 
+  /** ADR 0061 — the segment grant's own revoke, matching the plan's shape. */
+  const revokeSegmentPreviewConsent = useCallback(() => {
+    segmentPreviewConsentRef.current = null;
+    segmentConsentGenerationRef.current = null;
+    segmentObservationsSpentRef.current = 0;
+    setPreviewConsentScope('generation');
+  }, []);
+
+  /**
+   * ADR 0061's central invariant: everything that voids consent today must
+   * also void the segment grant. One function replaces every call site that
+   * used to call `revokePlanPreviewConsent()` alone, so "every invalidation
+   * clears every unconsumed grant" is a structural property of this function
+   * rather than a checklist kept in sync by hand.
+   */
+  const revokePreviewConsentGrants = useCallback(() => {
+    revokePlanPreviewConsent();
+    revokeSegmentPreviewConsent();
+  }, [revokePlanPreviewConsent, revokeSegmentPreviewConsent]);
+
   const restoreRepairPlanCursor = useCallback(
     (
       checkpoint: AgentRepairPlanCursorCheckpointV1 | null,
@@ -1466,6 +1502,25 @@ export function AgentRunWorkspace({
     );
   }, []);
 
+  /** ADR 0061 — the segment grant's twin of `planPreviewConsentIsLive`. */
+  const segmentPreviewConsentIsLive = useCallback(() => {
+    const documentId = useEditorStore.getState().document?.id ?? '';
+    const binding = currentPreviewSourceBinding();
+    return agentSegmentPreviewConsentIsLiveV1(segmentPreviewConsentRef.current, {
+      documentId,
+      runId: runIdRef.current ?? '',
+      authorityProfile,
+      runSource: binding.runSource,
+      providerTransportKind: binding.providerTransportKind,
+      nowMs: Date.now(),
+      observationsSpent: segmentObservationsSpentRef.current,
+      terminal:
+        stageRef.current === 'finished' ||
+        stageRef.current === 'stopped' ||
+        stageRef.current === 'idle',
+    });
+  }, [authorityProfile, currentPreviewSourceBinding]);
+
   const previewAuthorityMatches = useCallback(
     (candidate: PreparedPreview | null, requiresConsent: boolean): boolean => {
       if (
@@ -1490,6 +1545,14 @@ export function AgentRunWorkspace({
         !planPreviewConsentIsLive()
       )
         return false;
+      // ADR 0061: the segment-grant mirror of the plan clause above — an
+      // expired or revoked segment grant must not go on spending a
+      // generation it already auto-consented.
+      if (
+        segmentConsentGenerationRef.current === candidate.generation &&
+        !segmentPreviewConsentIsLive()
+      )
+        return false;
       if (
         requiresConsent &&
         (!previewPendingRef.current ||
@@ -1507,7 +1570,7 @@ export function AgentRunWorkspace({
         return false;
       }
     },
-    [currentPreviewSourceBinding, planPreviewConsentIsLive],
+    [currentPreviewSourceBinding, planPreviewConsentIsLive, segmentPreviewConsentIsLive],
   );
 
   const setProviderTransport = useCallback(
@@ -1631,6 +1694,7 @@ export function AgentRunWorkspace({
       consentGenerationRef.current = null;
       consentProfileRef.current = null;
       planConsentGenerationRef.current = null;
+      segmentConsentGenerationRef.current = null;
       setPreview(null);
       setPreviewTransferState('awaiting-consent');
       setConsented(false);
@@ -1655,6 +1719,11 @@ export function AgentRunWorkspace({
       consentGenerationRef.current !== null ||
       previewPreparationRef.current;
     invalidatePreviewAuthority();
+    // ADR 0061: a segment grant taken on a `runId === null` consent card
+    // would otherwise survive past this effect's early return above (a plan
+    // grant never can, since it always implies a live run). Close that hole
+    // structurally rather than special-case it.
+    revokePreviewConsentGrants();
     setLocalPlannerIntent(null);
     setLocalPlannerNotice(null);
     // ADR 0046: the arming acknowledgement described one specific route. A
@@ -1666,7 +1735,12 @@ export function AgentRunWorkspace({
       setStage('idle');
       setStatusCode('source-changed-recapture-required');
     }
-  }, [effectivePreviewBindingKey, invalidatePreviewAuthority, setStage]);
+  }, [
+    effectivePreviewBindingKey,
+    invalidatePreviewAuthority,
+    revokePreviewConsentGrants,
+    setStage,
+  ]);
 
   /**
    * ADR 0046 — which BYO-key sources are selectable at all. This asks the store
@@ -1875,7 +1949,7 @@ export function AgentRunWorkspace({
   );
 
   const clearRunForDocumentChange = useCallback(() => {
-    revokePlanPreviewConsent();
+    revokePreviewConsentGrants();
     // A same-id/revision replacement is still a different authority object.
     // Detach every live-run witness before the new document can prepare or
     // dispatch a provider turn; the redacted Jobs record remains durable.
@@ -1937,7 +2011,7 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority,
     resetRepairState,
     resolvePendingProposalReview,
-    revokePlanPreviewConsent,
+    revokePreviewConsentGrants,
   ]);
 
   // Document identity is an authority boundary. A same-id/revision object
@@ -2163,15 +2237,24 @@ export function AgentRunWorkspace({
           throw new Error('stale-preview');
         const localOnly =
           purpose === 'local-recovery' || stopRequestedRef.current;
-        const autoConsented =
-          !localOnly &&
-          planPreviewConsentIsLive();
+        const planAutoConsented = !localOnly && planPreviewConsentIsLive();
+        // ADR 0061: a segment grant consents to the TRANSFER only. It
+        // deliberately does not set `planConsentGenerationRef`, which is
+        // what makes an approved plan also skip Review & Continue at the
+        // auto-continue effect. Consent is not approval.
+        const segmentAutoConsented =
+          !localOnly && !planAutoConsented && segmentPreviewConsentIsLive();
+        const autoConsented = planAutoConsented || segmentAutoConsented;
         setPreview(prepared);
         setPreviewTransferState(localOnly ? 'local-only' : 'awaiting-consent');
         previewPendingRef.current = !localOnly;
         consentGenerationRef.current = autoConsented ? generation : null;
         consentProfileRef.current = autoConsented ? 'interactive-s' : null;
-        planConsentGenerationRef.current = autoConsented ? generation : null;
+        planConsentGenerationRef.current = planAutoConsented ? generation : null;
+        segmentConsentGenerationRef.current = segmentAutoConsented
+          ? generation
+          : null;
+        if (segmentAutoConsented) segmentObservationsSpentRef.current += 1;
         setConsented(autoConsented);
         setVisuals((count) => (options.resetVisualBudget ? 1 : count + 1));
         if (localOnly) {
@@ -2201,6 +2284,7 @@ export function AgentRunWorkspace({
       currentPreviewSourceBinding,
       invalidatePreviewAuthority,
       planPreviewConsentIsLive,
+      segmentPreviewConsentIsLive,
       visuals,
     ],
   );
@@ -4203,7 +4287,7 @@ export function AgentRunWorkspace({
           planStateRef.current = budgetPlanEvaluation.state;
           activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
           setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
-          revokePlanPreviewConsent();
+          revokePreviewConsentGrants();
           addTimeline(
             'agent-' + budgetPlanEvaluation.teardownCode,
             'rejected',
@@ -4220,7 +4304,7 @@ export function AgentRunWorkspace({
           if (!proposalUsesPlanAllowance) {
             activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
             setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
-            revokePlanPreviewConsent();
+            revokePreviewConsentGrants();
             commitPreflightPlanTeardown();
           }
           journalRef.current = appendJournal(
@@ -4399,7 +4483,7 @@ export function AgentRunWorkspace({
         }
         if (planEvaluation.state !== planStateRef.current) {
           planStateRef.current = planEvaluation.state;
-          if (!planPreviewConsentIsLive()) revokePlanPreviewConsent();
+          if (!planPreviewConsentIsLive()) revokePreviewConsentGrants();
         }
         if (planEvaluation.teardownCode) {
           activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
@@ -4568,7 +4652,7 @@ export function AgentRunWorkspace({
           approvedPlanStep = undefined;
           activeRunBudgetRef.current = AGENT_RUN_OPERATIONAL_BUDGET;
           setActiveRunBudget(AGENT_RUN_OPERATIONAL_BUDGET);
-          revokePlanPreviewConsent();
+          revokePreviewConsentGrants();
           addTimeline('agent-plan-drift', 'rejected', turn);
 
           // The original proposal passed preflight while the plan allowance
@@ -5883,6 +5967,57 @@ export function AgentRunWorkspace({
   const hasGoal = goal.trim().length > 0;
   const planPreviewConsentLive =
     previewConsentScope === 'plan' && planPreviewConsentIsLive();
+  /** ADR 0061 — the segment grant's twin of `planPreviewConsentLive`. */
+  const segmentPreviewConsentLive =
+    previewConsentScope === 'segment' && segmentPreviewConsentIsLive();
+  const segmentPreviewConsentRemaining = agentSegmentPreviewConsentRemainingV1(
+    segmentPreviewConsentRef.current,
+    segmentObservationsSpentRef.current,
+  );
+  /**
+   * ADR 0061 risk #7 — the offer's `{n}` must be recomputed at render time,
+   * never cached: if another observation lands before the tick, a stale
+   * higher number would misstate what the operator is about to consent to.
+   * `null` means "nothing left to offer", and the offer renders nothing.
+   */
+  const segmentPreviewConsentOfferAllowance = (() => {
+    const remaining =
+      activeRunBudgetRef.current.maxVisualObservations - visuals;
+    if (remaining < 1) return null;
+    return Math.min(remaining, AGENT_SEGMENT_PREVIEW_CONSENT_MAX_OBSERVATIONS_V1);
+  })();
+  const grantSegmentPreviewConsent = useCallback(
+    (checkboxChecked: boolean) => {
+      if (!checkboxChecked) {
+        revokeSegmentPreviewConsent();
+        return;
+      }
+      const runId = runIdRef.current;
+      const documentId = useEditorStore.getState().document?.id ?? '';
+      const binding = currentPreviewSourceBinding();
+      const remaining =
+        activeRunBudgetRef.current.maxVisualObservations - visuals;
+      if (!runId) return;
+      const grant = grantAgentSegmentPreviewConsentV1(true, {
+        primaryConsentGiven: consented,
+        documentId,
+        runId,
+        authorityProfile: 'interactive-s',
+        runSource: binding.runSource,
+        providerTransportKind: binding.providerTransportKind,
+        nowMs: Date.now(),
+        remainingObservationBudget: remaining,
+      });
+      if (!grant) return;
+      segmentPreviewConsentRef.current = grant;
+      segmentObservationsSpentRef.current = 0;
+      // The granting generation is manually consented already (the primary
+      // checkbox is required first) and does not spend the new allowance.
+      segmentConsentGenerationRef.current = null;
+      setPreviewConsentScope('segment');
+    },
+    [consented, currentPreviewSourceBinding, revokeSegmentPreviewConsent, visuals],
+  );
   /**
    * ADR 0010 milestone gate: every deferred mutation still needs its exact
    * Keep/Undo review before this run can finish into a new one.
@@ -5971,7 +6106,7 @@ export function AgentRunWorkspace({
   ]);
   const updateGoal = (nextGoal: string) => {
     setAgentWorkspaceComposerOccupied(nextGoal.trim().length > 0);
-    revokePlanPreviewConsent();
+    revokePreviewConsentGrants();
     invalidatePreviewAuthority();
     readResultsRef.current = Object.freeze([]);
     clearModelFeedbackState();
@@ -6123,13 +6258,23 @@ export function AgentRunWorkspace({
         procedureExecutionGenerationRef.current += 1;
         invalidatePreviewAuthority();
         consentProfileRef.current = null;
+        // ADR 0061: an authority-profile change is a hazard this lane closes
+        // structurally — a segment (or plan) grant must never auto-consent
+        // back in under a profile switch it never named.
+        revokePreviewConsentGrants();
         addTimeline('profile-changed-recapture-required', 'ok');
         setAuthorityProfile(profileForWorkspace);
       }
       setWorkspaceMode(next);
       focus.afterFrame(next === 'gemini' ? 'geminiTab' : 'procedureTab');
     },
-    [addTimeline, authorityProfile, focus, invalidatePreviewAuthority],
+    [
+      addTimeline,
+      authorityProfile,
+      focus,
+      invalidatePreviewAuthority,
+      revokePreviewConsentGrants,
+    ],
   );
   const openProcedureSetup = useCallback(
     () => selectWorkspaceTab('procedure'),
@@ -6142,6 +6287,10 @@ export function AgentRunWorkspace({
         : 'review-every-change';
       resolvePendingProposalReview('stop');
       invalidatePreviewAuthority();
+      // ADR 0061: `agentTrustPolicy.ts`'s `invalidates.unconsumedGrants`
+      // contract applies to the segment grant exactly as it does to preview
+      // and consent — a trust-dial movement must void any standing grant.
+      revokePreviewConsentGrants();
       // Returning to review-every-change only tightens review timing; keep an
       // already-surfaced result review card (its Keep/Undo re-verify exact
       // objects live) instead of hiding required human attention behind the
@@ -6156,7 +6305,11 @@ export function AgentRunWorkspace({
         setStatusCode('trust-policy-changed-recapture-required');
       }
     },
-    [invalidatePreviewAuthority, resolvePendingProposalReview],
+    [
+      invalidatePreviewAuthority,
+      resolvePendingProposalReview,
+      revokePreviewConsentGrants,
+    ],
   );
   const openProjectLJobs = () => {
     const token = nowRunId();
@@ -6183,6 +6336,8 @@ export function AgentRunWorkspace({
     // A consent check binds both the exact preview generation and surface.
     invalidatePreviewAuthority();
     consentProfileRef.current = null;
+    // ADR 0061: see the identical comment in `selectWorkspaceTab` above.
+    revokePreviewConsentGrants();
     addTimeline('profile-changed-recapture-required', 'ok');
     setAuthorityProfile(next);
     if (next === 'procedure-m') {
@@ -7954,11 +8109,14 @@ export function AgentRunWorkspace({
               providerTransportKind={providerTransportKind}
               refreshStoredBrowserProviders={refreshStoredBrowserProviders}
               renderedPreview={renderedPreview}
-              revokePlanPreviewConsent={revokePlanPreviewConsent}
+              revokePlanPreviewConsent={revokePreviewConsentGrants}
+              revokePreviewConsentGrants={revokePreviewConsentGrants}
               run={run}
               runSourceChoice={runSourceChoice}
               runSourceLive={runSourceLive}
               runSourceReady={runSourceReady}
+              segmentPreviewConsentLive={segmentPreviewConsentLive}
+              segmentPreviewConsentRemaining={segmentPreviewConsentRemaining}
               setAgentExportRequest={setAgentExportRequest}
               setBrowserProviderArmed={setBrowserProviderArmed}
               setCandidateSession={setCandidateSession}
@@ -7988,6 +8146,7 @@ export function AgentRunWorkspace({
               consentProfileRef={consentProfileRef}
               consented={consented}
               diffHeatmapPartRef={diffHeatmapPartRef}
+              grantSegmentPreviewConsent={grantSegmentPreviewConsent}
               latestTimeline={latestTimeline}
               localAiCompanionEnabled={localAiCompanionEnabled}
               mutations={mutations}
@@ -8005,8 +8164,12 @@ export function AgentRunWorkspace({
               readTelemetryElapsedMs={readTelemetryElapsedMs}
               renderedPreview={renderedPreview}
               renderedResultConversation={renderedResultConversation}
-              revokePlanPreviewConsent={revokePlanPreviewConsent}
+              revokePlanPreviewConsent={revokePreviewConsentGrants}
               run={run}
+              segmentPreviewConsentLive={segmentPreviewConsentLive}
+              segmentPreviewConsentOfferAllowance={
+                segmentPreviewConsentOfferAllowance
+              }
               setConsented={setConsented}
               startContinuation={startContinuation}
               stopOrClear={stopOrClear}

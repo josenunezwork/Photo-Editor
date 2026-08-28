@@ -28,6 +28,7 @@ import {
   AgentLocalPlannerPresentation,
   AgentRunPrepareGuidance,
   PlanPreviewConsentChip,
+  SegmentPreviewConsentChip,
 } from './AgentRunIntakePresentation';
 import { AgentRunRegion } from './AgentRunRegion';
 import { AgentRunSourceSelector } from './AgentRunSourceSelector';
@@ -83,10 +84,16 @@ export interface AgentRunIntakeRegionProps {
   readonly refreshStoredBrowserProviders: () => Promise<void>;
   readonly renderedPreview: PreparedPreview | null;
   readonly revokePlanPreviewConsent: () => void;
+  /** ADR 0061 — the segment grant's own one-click revoke, for its chip. */
+  readonly revokePreviewConsentGrants: () => void;
   readonly run: () => Promise<void>;
   readonly runSourceChoice: AgentRunSourceChoiceV1;
   readonly runSourceLive: AgentRunSourceV1;
   readonly runSourceReady: boolean;
+  /** ADR 0061 — true only while a segment grant is live. */
+  readonly segmentPreviewConsentLive: boolean;
+  /** ADR 0061 — auto-consented observations still covered by the live grant. */
+  readonly segmentPreviewConsentRemaining: number;
   readonly setAgentExportRequest: (request: AgentExportRequestV1 | null) => void;
   readonly setBrowserProviderArmed: (armed: boolean) => void;
   readonly setCandidateSession: (
@@ -138,10 +145,13 @@ export function AgentRunIntakeRegion({
   refreshStoredBrowserProviders,
   renderedPreview,
   revokePlanPreviewConsent,
+  revokePreviewConsentGrants,
   run,
   runSourceChoice,
   runSourceLive,
   runSourceReady,
+  segmentPreviewConsentLive,
+  segmentPreviewConsentRemaining,
   setAgentExportRequest,
   setBrowserProviderArmed,
   setCandidateSession,
@@ -283,6 +293,18 @@ export function AgentRunIntakeRegion({
       {planPreviewConsentLive ? (
         <PlanPreviewConsentChip
           onStop={revokePlanPreviewConsent}
+          runSource={activeRunSource}
+        />
+      ) : null}
+      {/*
+        ADR 0061 — mutually exclusive with the plan chip above: a live plan
+        grant always wins the auto-consent fork, so a segment grant is never
+        live while a plan grant is.
+      */}
+      {segmentPreviewConsentLive ? (
+        <SegmentPreviewConsentChip
+          onStop={revokePreviewConsentGrants}
+          remaining={segmentPreviewConsentRemaining}
           runSource={activeRunSource}
         />
       ) : null}
