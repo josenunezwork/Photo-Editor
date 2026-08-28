@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type Ref,
+} from 'react';
 
 import {
   CheckCircle2,
@@ -135,6 +142,13 @@ export interface GoalComposerProps {
    * correct, shippable state, not a stub.
    */
   readonly onShowCapabilities?: () => void;
+}
+
+interface GhostStoryboardMountProps {
+  readonly canContinue: boolean;
+  readonly goal: string;
+  readonly onContinue: () => void;
+  readonly readOnly: boolean;
 }
 
 /**
@@ -423,6 +437,29 @@ export function GoalComposer({
     () => inspectAgentGoalPreflightV1(settledGoal, runSource ? { runSource } : {}),
     [runSource, settledGoal],
   );
+  const ghostEligible =
+    runSource === 'local-planner' &&
+    value === settledGoal &&
+    (preflight.reason === 'local-planner-plan-match' ||
+      preflight.reason === 'local-planner-match' ||
+      preflight.reason === 'local-planner-negated-plan');
+  const [GhostStoryboard, setGhostStoryboard] =
+    useState<ComponentType<GhostStoryboardMountProps> | null>(null);
+
+  useEffect(() => {
+    if (!ghostEligible) {
+      setGhostStoryboard(null);
+      return undefined;
+    }
+    let current = true;
+    void import('./ghost/AgentGhostStoryboard').then((loaded) => {
+      if (current)
+        setGhostStoryboard(() => loaded.AgentGhostStoryboard);
+    });
+    return () => {
+      current = false;
+    };
+  }, [ghostEligible]);
   // AX14: what the settled goal says about saved-selection slots, asked of
   // the real run policy — never a pattern match. Sharing the preflight's
   // settled goal keeps the readout on the same quiet period as the verdict
@@ -701,6 +738,14 @@ export function GoalComposer({
           </div>
         ) : null}
       </div>
+      {GhostStoryboard && ghostEligible ? (
+        <GhostStoryboard
+          canContinue={canSubmit}
+          goal={settledGoal}
+          onContinue={onSubmit}
+          readOnly={readOnly}
+        />
+      ) : null}
       {/*
         Everything below is a SIBLING of the polite live region above, never a
         child: buttons inside `aria-live` are re-announced on every debounce

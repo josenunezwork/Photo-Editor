@@ -107,6 +107,11 @@ the five are entirely `gimpshop.manage_effect`.** The exception is `isolate-and-
 whose steps at `:475`, `:481`, `:492` are `gimpshop.manage_selection` and
 `gimpshop.manage_layer_mask`. That single recipe is the reason §3.4 exists.
 
+> **DEVIATION (implementation, 2026-08-28):** The live lexicon contains 15 single-intent rows,
+> not 14 (`agentLocalPlannerLexicon.ts:237-406`), plus the five composite recipes at `:441-583`.
+> AC-7 therefore measures all 20 shipped example goals. The implementation and report do not
+> preserve the stale fourteen-intent count as a quality claim.
+
 **Refusal behaviour.** `agentLocalPlannerRefusalCopy.ts` is **8 lines** and exports exactly one
 constant, `AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1` — the shared sentence for a
 negated-constraint goal, deliberately dependency-free "so the lightweight preflight surface [does not
@@ -420,6 +425,13 @@ storyboard panel offers exactly three things, and the third is copy, not a contr
 - **Ghost preview** — Half B, local, uncommitted.
 - One sentence explaining that approving happens on the plan card, not here.
 
+> **DEVIATION (implementation, 2026-08-28):** `GoalComposer.onSubmit` is the workspace's current
+> primary pipeline action, not a direct-run command (`GoalComposer.tsx:88-98`). For a fresh goal,
+> `AgentRunIntakeRegion.tsx:269-294` routes it through **Prepare Exact Preview** before any run may
+> start. Labelling that callback “Start this run” would overstate its authority. The storyboard
+> calls the same unchanged callback with the truthful label “Continue with Exact Preview”; the
+> workspace remains the sole owner of every later review, consent, and start transition.
+
 The thumbnail is carried forward by **identity, never by trust**: the ghost stores its
 `actionDigest` (from the same `fingerprintAgentResponseCorrelationV2` the run will compute,
 `agentLocalPlanner.ts:363-367`) beside the bytes in a module-scoped handoff. A later consumer may
@@ -445,6 +457,14 @@ reaches the panel with `await import()` — **never** a static import, or the ch
 thing that would notice. The import fires on the first settled goal whose preflight reason is
 `local-planner-plan-match` or `local-planner-match` (`agentGoalPreflight.ts:98-99`) — i.e. the
 composer already knows, for free, whether the ghost has anything to say.
+
+> **DEVIATION (implementation, 2026-08-28):** The two suggested preflight reasons omit the
+> authoritative refusal required by AC-9: a negated fixed plan reports
+> `local-planner-negated-plan`, and mixed/ambiguous local goals have other local-planner reasons.
+> The dynamic import therefore also admits the exact
+> `local-planner-negated-plan` reason, alongside the two suggested match reasons, so
+> `planLocalTurn` can render its own refusal verbatim. Other local-planner reasons, provider goals,
+> and blank goals do not request the ghost chunk.
 
 > **DEVIATION (implementation, 2026-08-28):** `MANUAL_CHUNK_SOURCE_PINS` is explicitly a registry
 > of production sources (`vite.config.ts:204-213`), and its dead-pin gate rejects files absent from

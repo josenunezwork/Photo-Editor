@@ -1595,6 +1595,40 @@ whatever source is now selected. Dismissing the continuation panel discards the 
 way. The restored source choice is explicit rather than `auto`, so a companion that disconnects
 between segments blocks the run visibly instead of silently rerouting it.
 
+### On-Device Ghost Preview
+
+For a settled goal that the keyless local planner recognizes, the goal composer can show an
+**On-device preview** before the operator continues. The storyboard is the deterministic local
+planner's ordinary first turn: it lists the complete fixed plan where one exists, including its
+read-only baseline inspection and closed directional predictions. It captures no pixels, writes no
+editor state, opens no document branch, spends no provider turn, and makes no network request. A
+local-planner refusal is shown verbatim and is framed only as the small shipped lexicon's answer,
+not as a verdict on what a provider-backed run might do.
+
+Pixel rendering is a separate **Ghost preview** gesture. It is offered only when every mutating
+step maps to the existing non-destructive preview families. The renderer rebinds each step to the
+transient revision, runs all steps through the checked executors in one disposable document branch,
+takes one bounded composite (350,000 bytes, 512 px maximum edge), and resolves only after proving
+the exact original document object, History object, and local document generation were restored.
+The resulting thumbnail is explicitly uncommitted: no receipt, mutation allowance, approval,
+preview-transfer consent, checkpoint, or History entry comes out of the branch. Selection and mask
+plans are refused whole rather than rendered partially.
+
+The offer is capped at eight staged steps and 24 megapixels. If the last measured render took more
+than four seconds, later offers in that tab are withdrawn with an honest slow-device sentence; no
+device sniff or persisted performance profile is used. Rendering temporarily activates the
+editor's existing isolation guard, so it never runs while the operator is typing and focus returns
+after the guard clears. **Continue with Exact Preview** is still the composer's existing primary
+action. Approval remains on the ordinary plan card, and the run re-derives and rechecks every
+proposal through its unchanged policy and consent path.
+
+One process-local handoff retains the latest thumbnail behind a compound identity: plan action
+digest, goal digest, planner version, concrete staged-act digest, synthetic run id, document id,
+revision, and generation. No current plan-card consumer reads that handoff; it exists so a later
+workspace change can display the bytes only after every identity field matches, and otherwise must
+discard them. The handoff is never persisted, serialized, uploaded, or treated as execution
+evidence.
+
 ### The Plan Board: A Tighten-Only Editable Plan, And A Prediction Scorecard
 
 The plan review card's two gestures, Approve and Decline, are joined by a closed, tighten-only edit
