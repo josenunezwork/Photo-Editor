@@ -17,6 +17,9 @@ describe('agent decision region membership', () => {
       '<AgentConversationThread',
       '<DeferredMilestoneReview',
       '<AgentRepairOfferCard',
+      // AX25 / ADR 0062 — the pre-authorization opt-in mounts beside the
+      // displayed prediction it is conditioned on, in this region only.
+      '<AgentRepairPreauthorizationOptIn',
       '<RunRollbackControl',
       '<RunCheckpointList',
       '<SaveRunAsProcedure',
