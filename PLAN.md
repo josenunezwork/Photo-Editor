@@ -10768,3 +10768,47 @@ install-precached `1118.35`/**1120**, on-demand Agent Run `322.67`/355 [agent-la
 agent-brief-lazy 2.31, agent-learn-lazy 8.10], non-Agent `214.72`/220 ·
 docs/automation/artifacts/parity/ui-contract clean. **30 lanes merged**, AX15a deferred, AX18 and AX31
 still running, AX28 still blocked on the owner.
+
+## Agent-experience (AX) — the budget decision, AX15a, AX18, and AX28 unblocked (2026-08-28)  🔵
+
+**The owner raised two fences and ruled on the last blocked lane.** Boot **522 → 524 kB** and
+install-precache **1120 → 1122 kB**, measured against boot 521.25 / precache 1118.35, with the argument
+written into the constants themselves.
+
+**The finding that drove the reprice corrects the AX28 amendment.** `assets/toolRegistry-*.js` is
+**both a modulepreload and an install-precached chunk** — verified in `dist/index.html` and
+`dist/precache-manifest.json` — so a byte added there is **charged twice**. AX28's synchronous mint
+witness lands in exactly that chunk. At the old fences its expected **+0.89 kB reddened boot at
+522.14**, while precache, with 1.65 kB free, would have passed. The 2026-08-27 amendment called
+install-precache "the real and larger overrun": true of magnitude, **false about which fence breaks
+first**. Boot was the blocker all along.
+
+- ✅ **AX18 — the Review inbox.** A lazy Project Hub review inbox at **0.00 kB boot, 0.00 kB precache**,
+  +1.98 kB Agent, widening no decision authority, persistence, provider, or eager-bundle boundary. All
+  16 changed paths inside its ownership list.
+- ✅ **AX15a — the standing project brief, landed after all.** Held back one round on value-per-byte
+  grounds (it is substrate for the deferred AX15b and delivers nothing user-visible alone); the owner
+  ruled it should land once boot had room. Measured **+0.77 kB boot / +0.77 kB precache**, landing at
+  boot `522.02`/524. Brief records, `libraryDb` persistence with 400-char objective / 6-line /
+  240-char-line / 160-char-decision / 24-decision caps, and three `libraryStore` actions, all on the
+  existing atomic `mutateProject` path. **Orchestrator-verified by mutation**: adding `brief` to
+  `toSyncableProject` in `syncEngine.ts` turns `projectBriefCloudBoundary.test.ts` red — the privacy
+  boundary keeping briefs and decision ledgers off the Cloud projection is real, not decorative.
+  Restored byte-identically (sha256 match).
+- 🔵 **AX28 — the demonstration compiler, unblocked and running.** Four decisions recorded as an OWNER
+  RULING appended to its spec: **(1)** build full mint coverage and **keep supersession** — the ~3-site
+  cut is rejected, because it trades the load-bearing capability for bytes that are now paid for;
+  **(2)** mint synchronously in `editorStore`, extending the already-statically-imported
+  `historyRecipeMintWitness.ts`, with the "sync capture, lazy compile" split considered and explicitly
+  not chosen; **(3)** two goals are **cut by decision, not missed** — ADR 0030 and
+  `recipeValidation.ts:365` ban template tokens so "a Procedure with parameter slots" cannot exist, and
+  milestone mode and project batch consume different artifacts so one minted artifact cannot arm both;
+  **(4)** most of the spec **already ships** — the recorder, its blocker list, its all-or-nothing
+  refusal, and its History-panel button all exist, and **the one real gap is that every witness
+  producer is an agent executor, so no hand gesture is recordable.** Closing that gap is the whole
+  lane. No new ADR: in charter under ADR 0030 §Decision item 1.
+
+Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **961 files / 12,316 tests
+(12,315 passed, 1 skipped)** · bundle entry `298.13`/340, boot `522.03`/**524**, install-precached
+`1119.15`/**1122**, on-demand Agent Run `324.64`/355, non-Agent `214.72`/220 ·
+docs/automation/artifacts/parity/ui-contract clean. **32 lanes merged.** AX31 and AX28 still running.
