@@ -338,7 +338,12 @@ describe('ADR 0061 — segment-scoped preview consent', () => {
       // ADR 0061's authority line: consent to the transfer is not approval
       // of an operation. M5's failure mode is exactly this auto-firing —
       // the run must still be waiting on the operator's own click, and the
-      // provider must not have been asked a third time.
+      // provider must not have been asked a third time. Dispatches are
+      // paced (`AGENT_RUN_DISPATCH_MIN_INTERVAL_MS` = 1050ms), so a
+      // wrongly auto-fired `run()` would not reach the provider
+      // immediately; wait past that pacing window before proving the
+      // negative.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
       expect(companion.requestTurn).toHaveBeenCalledTimes(2);
       expect(
         screen.getByRole('button', { name: /Review & Continue/ }),
@@ -351,6 +356,27 @@ describe('ADR 0061 — segment-scoped preview consent', () => {
       expect(
         screen.queryByTestId('agent-run-segment-preview-consent-chip'),
       ).toBeNull();
+
+      // The chip's disappearance alone is not proof: `previewConsentScope`
+      // is shared state either revoke function can reset to 'generation',
+      // so a chip that vanished while the segment ref stayed live would
+      // still silently auto-consent the NEXT preview with no visible sign.
+      // Manually re-consent (the operator's own fresh gesture) and drive one
+      // more mutation through: if the segment grant truly died, the new
+      // post-commit card asks again from scratch, unchecked.
+      await user.click(primaryAfterAutoConsent);
+      await user.click(
+        screen.getByRole('button', { name: /Review & Continue/ }),
+      );
+      await user.click(await screen.findByRole('button', { name: 'Approve' }));
+      await waitFor(() =>
+        expect(localExecution.execute).toHaveBeenCalledTimes(3),
+      );
+      await screen.findByRole('heading', { name: 'Applied — Review Result' });
+      const primaryAfterRevoke = screen.getByTestId(
+        'agent-run-interactive-s-consent',
+      ) as HTMLInputElement;
+      expect(primaryAfterRevoke.checked).toBe(false);
     },
     20000,
   );
