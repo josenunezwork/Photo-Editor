@@ -20,14 +20,24 @@ import {
   type AgentGoalPreflightV1,
 } from '@/lib/automation/agent/agentGoalPreflight';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import {
+  agentRegionBriefSlotPhraseV1,
+  inspectAgentRegionBriefBindingV1,
+} from '@/lib/automation/agent/agentRegionBriefBinding';
 import type { AgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import {
+  savedSelectionSummary,
+  type SavedSelection,
+} from '@/model/SavedSelection';
+import { useEditorStore } from '@/state/editorStore';
 import {
   TONE_HEADINGS,
   TONE_ROW_CLASSES,
   terminalStatusTone,
 } from './runHistoryTone';
+import { AgentRegionBriefPicker } from './AgentRegionBriefPicker';
 import { RunContinuationSummary } from './RunContinuationCard';
 import { IntakeDisclosure } from './intakeDisclosure';
 
@@ -55,6 +65,14 @@ import { IntakeDisclosure } from './intakeDisclosure';
  *   history (`agentRunHistoryStore.ts`), where the user's goal text is already
  *   retained. Nothing new is stored here and no second delete path is added —
  *   deleting stays in Run History, and the note beside the list says so;
+ * - the **region-brief binding readout** (AX14) renders inside the preflight
+ *   card whenever the settled goal names a saved-selection slot, and re-reads
+ *   the editor store so the stored name beside each ordinal is always the
+ *   current one — a delete that renumbers changes the name under the person's
+ *   eyes while the goal text stays put. Its verdict comes from the real run
+ *   policy (`inspectAgentRegionBriefBindingV1`), never a pattern match, and
+ *   it states goal *shape* only — it cannot promise a run outcome, and it
+ *   cannot know whether an occupied slot holds the entry the person meant;
  * - the **character counter** warns at the existing goal cap. It never
  *   rewrites or truncates what the user typed.
  *
@@ -359,6 +377,9 @@ function goalPrefix(goalText: string): string {
   return `${trimmed.slice(0, MAX_RECENT_GOAL_CHARS - 1).trimEnd()}…`;
 }
 
+/** Stable empty for the saved-selection selector; a fresh array per render loops it. */
+const EMPTY_SAVED_SELECTIONS: readonly SavedSelection[] = Object.freeze([]);
+
 export function GoalComposer({
   canSubmit,
   describedById,
@@ -391,6 +412,21 @@ export function GoalComposer({
     // `runSource` silently falls back to the provider catalog.
     () => inspectAgentGoalPreflightV1(settledGoal, runSource ? { runSource } : {}),
     [runSource, settledGoal],
+  );
+  // AX14: what the settled goal says about saved-selection slots, asked of
+  // the real run policy — never a pattern match. Sharing the preflight's
+  // settled goal keeps the readout on the same quiet period as the verdict
+  // card it renders inside.
+  const regionBinding = useMemo(
+    () => inspectAgentRegionBriefBindingV1(settledGoal),
+    [settledGoal],
+  );
+  // A live subscription on purpose: the name beside each ordinal must
+  // re-derive when a delete renumbers the stored list, while the goal text
+  // stays put — that is the whole answer to the positional-slot hazard.
+  const savedSelections = useEditorStore(
+    (state) =>
+      state.savedSelections[state.document?.id ?? ''] ?? EMPTY_SAVED_SELECTIONS,
   );
   const showPreflight = settledGoal.trim().length > 0;
   const atCap = value.length >= AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP;
@@ -609,6 +645,43 @@ export function GoalComposer({
                   Try one of the starters below.
                 </p>
               ) : null}
+              {/*
+                AX14 — the binding readout. One line per named slot, and only
+                when the settled goal names one, so every other goal pays zero
+                height. Each sentence is a statement about the goal's shape
+                and the store's current contents — never a promise that the
+                run will succeed, and never a claim about which entry the
+                person *meant*: an occupied-but-wrong slot is uncatchable by
+                design, which is why the current stored name is spelled out.
+              */}
+              {regionBinding.state !== 'none' ? (
+                <ul
+                  className="mt-2 grid gap-1"
+                  data-testid="agent-run-region-brief-binding"
+                >
+                  {regionBinding.slots.map((slot) => {
+                    const entry = savedSelections[slot - 1] ?? null;
+                    return (
+                      <li
+                        className="text-[11px] leading-4"
+                        data-binding-slot={slot}
+                        data-binding-state={
+                          regionBinding.state === 'bound' && entry === null
+                            ? 'bound-empty'
+                            : regionBinding.state
+                        }
+                        key={slot}
+                      >
+                        {regionBinding.state === 'bound'
+                          ? entry
+                            ? `Slot ${slot.toString()} is “${entry.name}” — ${savedSelectionSummary(entry)}. The goal names it in a form the run policy accepts.`
+                            : `Slot ${slot.toString()} is empty in this document. The run will refuse this load.`
+                          : `This goal names slot ${slot.toString()}, but the run policy will not accept the goal as written. “${agentRegionBriefSlotPhraseV1(slot) ?? ''}” on its own is accepted.`}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -725,6 +798,13 @@ export function resetGoalComposerStartersSessionState(): void {
  *
  * Nothing here grants anything: both lists only ever write draft text back
  * through `onChange`.
+ *
+ * AX14: when the caller also supplies the live goal `value`, a second,
+ * collapsed disclosure — the region-brief picker — renders immediately after
+ * this one, below the primary action by the same product rule. The picker
+ * appends rather than replaces, so it cannot work without the current text;
+ * an absent `value` renders no picker at all, which is a correct, shippable
+ * state rather than a stub (the same contract as `onShowCapabilities`).
  */
 export function GoalComposerHelpers({
   goalIsBlank = false,
@@ -737,6 +817,7 @@ export function GoalComposerHelpers({
   readOnly,
   showKeylessStarters = false,
   summaryRef,
+  value,
 }: {
   /** Whether the goal field is currently blank; part of the first-run test. */
   readonly goalIsBlank?: boolean;
@@ -759,6 +840,12 @@ export function GoalComposerHelpers({
   readonly showKeylessStarters?: boolean;
   /** Registers the disclosure summary, e.g. as a focus-handoff target. */
   readonly summaryRef?: Ref<HTMLElement>;
+  /**
+   * The current goal text. Supplying it mounts the region-brief picker,
+   * whose rows append a saved-selection slot's canonical sentence to this
+   * value; omitting it renders the helpers exactly as before AX14.
+   */
+  readonly value?: string;
 }) {
   const [recentGoals, setRecentGoals] = useState<readonly RecentGoal[]>([]);
   // Read at history-resolution time without re-running the effect per
@@ -819,6 +906,7 @@ export function GoalComposerHelpers({
     : DRAFT_STARTERS.length;
 
   return (
+    <>
     <IntakeDisclosure
       className="mt-2"
       id={GOAL_HELP_DISCLOSURE_ID}
@@ -982,5 +1070,18 @@ export function GoalComposerHelpers({
         ) : null}
       </div>
     </IntakeDisclosure>
+    {/*
+      AX14 — the region-brief picker, a sibling disclosure immediately after
+      the starters. Rendered only when the caller supplies the live goal
+      text, because its rows append to that text and must never replace it.
+    */}
+    {value !== undefined ? (
+      <AgentRegionBriefPicker
+        onChange={onChange}
+        readOnly={readOnly}
+        value={value}
+      />
+    ) : null}
+    </>
   );
 }
