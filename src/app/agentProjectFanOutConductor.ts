@@ -118,6 +118,8 @@ export interface ProjectFanOutOpenDepsV1 extends ProjectFanOutStartDepsV1 {
     title: string,
   ) => Promise<ProjectFanOutDocumentOpenResultV1>;
   readonly resolveDocumentFile: (documentRef: LibraryDocumentRef) => Promise<File | null>;
+  /** Live active-document witness, re-read after confirmed-open persistence. */
+  readonly activeDocumentRefId: () => string | null;
   readonly touchProjectOpened?: (projectId: string, documentRefId: string) => Promise<unknown> | unknown;
   readonly publishDraft?: (brief: string) => void;
   readonly openWorkspace?: () => void;
@@ -208,6 +210,14 @@ function runSurfaceLocked(deps: ProjectFanOutOpenDepsV1): boolean {
 function tabCapacityAvailable(deps: ProjectFanOutOpenDepsV1): boolean {
   try {
     return deps.canAddDocumentTab();
+  } catch {
+    return false;
+  }
+}
+
+function activeDocumentMatches(documentRefId: string, deps: ProjectFanOutOpenDepsV1): boolean {
+  try {
+    return deps.activeDocumentRefId() === documentRefId;
   } catch {
     return false;
   }
@@ -536,7 +546,56 @@ export async function advanceProjectFanOut(
       return advanceFailure('target-open-uncertain');
     }
     const confirmedRecord = storedConfirmation.record;
-    touchOpenedProject(finalProject.id, finalDocumentRef.id, deps);
+
+    // Confirmed-open persistence is another awaited boundary. Re-read the
+    // Assignment/project and active document before publishing the brief.
+    const publicationAssignments = await assignmentReader(deps)();
+    const publicationAssignmentLoadFailure = assignmentLoadProblem(publicationAssignments);
+    if (publicationAssignmentLoadFailure) {
+      return refuseAfterReservation(
+        confirmedRecord,
+        ordinal,
+        advanceFailure(publicationAssignmentLoadFailure.code, publicationAssignmentLoadFailure.reason),
+        deps,
+      );
+    }
+    if (publicationAssignments.status !== 'ready') {
+      return refuseAfterReservation(
+        confirmedRecord,
+        ordinal,
+        advanceFailure('assignment-store-unreadable'),
+        deps,
+      );
+    }
+    const publicationAssignment = publicationAssignments.assignments
+      .find((candidate) => candidate.id === record.plan.assignmentId) ?? null;
+    const publicationAssignmentProblem = await agentProjectFanOutAssignmentProblemV1(
+      record.plan,
+      publicationAssignment,
+    );
+    if (publicationAssignmentProblem) {
+      const code = publicationAssignmentProblem === 'assignment-missing'
+        ? 'assignment-not-found'
+        : publicationAssignmentProblem;
+      return refuseAfterReservation(confirmedRecord, ordinal, advanceFailure(code), deps);
+    }
+    const publicationProject = await projectReader(deps)(record.plan.projectId);
+    if (agentProjectFanOutProjectProblemV1(record.plan, publicationProject) !== null || !publicationProject) {
+      return refuseAfterReservation(confirmedRecord, ordinal, advanceFailure('project-changed'), deps);
+    }
+    const publicationDocumentRef = publicationProject.documents
+      .find((candidate) => candidate.id === finalDocumentRef.id);
+    if (!publicationDocumentRef || publicationDocumentRef.source.kind !== finalDocumentRef.source.kind) {
+      return refuseAfterReservation(confirmedRecord, ordinal, advanceFailure('project-changed'), deps);
+    }
+    if (!activeDocumentMatches(publicationDocumentRef.id, deps)) {
+      return refuseAfterReservation(
+        confirmedRecord,
+        ordinal,
+        advanceFailure('target-open-uncertain'),
+        deps,
+      );
+    }
 
     // An awaited document open is a scheduling boundary. Re-check all three
     // locks before the draft can overwrite or collide with a newly-live run.
@@ -544,8 +603,9 @@ export async function advanceProjectFanOut(
       await persistUncertain(confirmedRecord, ordinal, deps);
       return advanceFailure('resume-required');
     }
+    touchOpenedProject(publicationProject.id, publicationDocumentRef.id, deps);
     try {
-      (deps.publishDraft ?? publishAgentWorkspaceGoalDraft)(finalAssignment!.brief);
+      (deps.publishDraft ?? publishAgentWorkspaceGoalDraft)(publicationAssignment!.brief);
     } catch {
       await persistUncertain(confirmedRecord, ordinal, deps);
       return advanceFailure('target-open-uncertain');

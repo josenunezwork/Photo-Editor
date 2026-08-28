@@ -434,7 +434,9 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > `openedAt: null`, and only a result-bearing open port that names the exact expected
 > `documentRefId` may set it. A refused or unmaterializable target is skipped with `openedAt: null`;
 > a thrown, mismatched, or unpersistable acknowledgement narrows to `uncertain` and publishes no
-> draft. The existing Canvas file opener still returns `Promise<void>`, so the future mounting lane
+> draft. Confirmed-open persistence is itself an awaited boundary, so the conductor then re-reads
+> Assignment and project currency plus a live active-document witness immediately before drafting.
+> The existing Canvas file opener still returns `Promise<void>`, so the future mounting lane
 > must supply a truthful result-bearing adapter; AX17 does not claim that live adapter or edit the
 > Canvas seam while the substrate is dormant.
 

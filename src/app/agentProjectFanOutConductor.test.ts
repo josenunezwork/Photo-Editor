@@ -125,6 +125,7 @@ function openDeps(
     openFileByMode: vi.fn(async () => openedResult(fixture.project.documents[0]!.id)),
     openLibrarySnapshotInTab: vi.fn(async () => openedResult(fixture.project.documents[0]!.id)),
     resolveDocumentFile: vi.fn(async () => null),
+    activeDocumentRefId: () => fixture.project.documents[0]!.id,
     publishDraft: vi.fn(),
     openWorkspace: vi.fn(),
     hasLiveRun: () => false,
@@ -277,6 +278,45 @@ describe('project fan-out conductor', () => {
     if (loaded.status === 'loaded') {
       expect(loaded.record.items[0]).toMatchObject({ status: 'uncertain', openedAt: null });
     }
+  });
+
+  it('publishes nothing when the active document changes during confirmed-open persistence', async () => {
+    const fixture = await startedFixture();
+    const publishDraft = vi.fn();
+    const openDocument = vi.fn(async () => openedResult());
+    const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+      openLibrarySnapshotInTab: openDocument,
+      activeDocumentRefId: () => 'doc-b',
+      publishDraft,
+    }));
+    expect(result.code).toBe('target-open-uncertain');
+    expect(openDocument).toHaveBeenCalledOnce();
+    expect(publishDraft).not.toHaveBeenCalled();
+    const loaded = await fixture.store.load(FANOUT_ID);
+    expect(loaded.status).toBe('loaded');
+    if (loaded.status === 'loaded') {
+      expect(loaded.record.items[0]).toMatchObject({ status: 'uncertain', openedAt: NOW + 10 });
+    }
+  });
+
+  it('rechecks the Assignment after confirmed-open persistence before drafting', async () => {
+    const fixture = await startedFixture();
+    const changed = await assignment({ brief: 'A changed goal after the document opened' });
+    let assignmentReads = 0;
+    const publishDraft = vi.fn();
+    const result = await advanceProjectFanOut(FANOUT_ID, openDeps(fixture, {
+      listAssignments: async () => {
+        assignmentReads += 1;
+        return { status: 'ready', assignments: [assignmentReads >= 3 ? changed : fixture.assignment] };
+      },
+      publishDraft,
+    }));
+    expect(result.code).toBe('assignment-changed');
+    expect(assignmentReads).toBe(3);
+    expect(publishDraft).not.toHaveBeenCalled();
+    const loaded = await fixture.store.load(FANOUT_ID);
+    expect(loaded.status).toBe('loaded');
+    if (loaded.status === 'loaded') expect(loaded.record.items[0]?.status).toBe('uncertain');
   });
 
   it('quarantines a thrown open as uncertain and a fresh conductor repeats no side effect', async () => {
