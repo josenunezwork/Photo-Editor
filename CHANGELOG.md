@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Agent Run's plan-scoped preview consent now has a segment-scoped sibling for interactive runs: reviewing an exact preview mid-segment can grant consent for a bounded number of further visual observations without a fresh checkbox each time, tied to the exact document, run, authority profile, provider, and transport it was granted under, and it expires with the segment, on any of those changing, past its own age bound, or when its allowance runs out — whichever comes first. Unticking the primary consent checkbox now also revokes a live segment-scoped grant instead of leaving it active for the next preview.
+
+- The Agent Run goal composer gains a **Reference Attachments** strip: drop or pick local images to inspect them, then choose whether to append a bounded, human-reviewable description to your goal text. A separate disclosure states exactly what's sent to the provider — the local descriptions currently in your goal, by count — distinct from the existing image-preview consent.
+
 - Agent Run’s provider-request, receipt, and local Jobs-checkpoint boundaries now preserve checked repair accounting: an exact proven revert is exempt, and up to eight failed attempts per run return their edit allowance. The live repair path uses its opaque one-use checkpoint proof, and an approved Plan step is restored only when its exact in-memory cursor identity still matches; ordinary, asserted, ambiguous, or unpaired reverts remain charged or are refused.
 
 - Agent Run now reports when a build's provider-tool cap makes Plan Mode unavailable instead of silently withdrawing it. A rate-limited request now says that the run stopped, that no further request will be made automatically, and that trying again requires a new exact preview. BYO-key browser runs also require a fresh arming gesture after a run finishes or stops instead of carrying the earlier acknowledgement into a new run.

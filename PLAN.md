@@ -10586,3 +10586,99 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **92
 (11,923 passed, 1 skipped)** · bundle entry `298.11`/340, boot `521.15`/522, install-precached
 `1117.82`/1118, on-demand Agent Run `298.58`/**355** (**56.42 kB runway**), non-Agent `214.70`/220 ·
 docs/automation/artifacts/parity/ui-contract clean. **21 lanes merged.**
+
+## Agent-experience (AX) — Round 5: repair, provenance, plan editing, segment consent (2026-08-27/28)  🔵
+
+Four lanes landed serially against ADR 0062 (pre-authorized repair), the provenance-manifest decision,
+and ADR 0061 (segment-scoped preview consent) — the last two explicitly built on the first two's H1–H3
+handoffs.
+
+- ✅ **AX32 — procedure provenance.** A pure manifest/envelope projection over an existing procedure
+  export, plus an import-review card behind a first-use gesture. Signing was **dropped for v1** in
+  favor of shipping a digest; sanitization ships as **disclosure, not default stripping** — both
+  recorded as deliberate scope cuts rather than deferred work. Recorded two implementation deviations:
+  `main` moved between the spec's read and the lane's start, and the inherited
+  `agentProcedureProvenanceV1.test.ts` fixture needed a rebase-driven correction. Pinned to
+  `agent-learn-lazy`.
+- ✅ **AX25 — informed repair, Half A′.** Ships the retry outlook on the repair-offer card — predicted
+  direction and distance from the last attempt — as a pure projection with no wiring into an actual
+  retry. Explicitly **does not** ship Half B (the pre-authorization grant module) as running behavior:
+  with AX23's handoff unlanded at the time, no grant is minted, no auto-revert fires, and no
+  auto-preview renders. Handed H1–H3 to AX23 as exact file:line edits. Its own mutation audit records a
+  fail-closed null-vs-zero distinction (M5: `previousDistanceBp === null` means "no previous attempt",
+  never `0`) as the one most likely to be silently broken by a later edit.
+- ✅ **AX26 — the plan board.** Adds a tighten-only plan-edit algebra (`agentPlanEdit.ts`) and a
+  durable per-step tally, keeping the existing two-gesture (approve/decline) admission model —
+  editing narrows a plan, it never patches an approved one. Touched one file outside its own
+  ownership, flagged rather than silently expanded: `touchConsentInvariant.test.ts` (owned by AX33)
+  scans `PlanReviewCard.tsx`'s source text for handler names and cannot distinguish a forwarded
+  `onEditChange` prop from a DOM handler, so the lane added `'onEditChange='` to that file's per-file
+  allowlist with a justifying comment, leaving the actual touch-ban assertions untouched. **Orchestrator
+  verified this independently**: widening the allowlist further changes nothing (the allowlist alone
+  doesn't enforce the ban), while planting a real `onTouchEnd` handler in `PlanReviewCard.tsx` turns
+  2/16 tests red — the actual touch-ban scan still works. Both probes restored byte-identically.
+- ✅ **AX23 — segment-scoped preview consent (ADR 0061).** Wires ADR 0061 end to end and completes
+  AX25's H1–H3 repair handoff. **Found and fixed a real bug along the way**:
+  `agentRunDocumentGeneration()` is a non-idempotent publish-order counter, so calling it a second time
+  at outcome-evaluation always read as spurious drift — AX25's pre-authorized repair grant would have
+  *always* refused to consume, shipping silently broken. Fixed by capturing the generation once per
+  turn and reusing it for both mint and consume. **Orchestrator independently mutation-verified this**:
+  re-deriving the generation live at the consume site (rather than reusing the captured value) turns
+  `AgentRunWorkspace.preauthorizedRepair.test.tsx` red (1 failed / 1 passed), confirming the fix is
+  load-bearing; restored byte-identically after. The lane also strengthened its own M3 proof after
+  finding the spec's suggested version (checking that a consent chip disappears) survives the mutation
+  it's meant to catch — the underlying grant ref stays live with no visible sign — and while
+  strengthening it, found a second real bug: the primary consent checkbox's untick didn't recognize a
+  segment-consented generation, leaving the grant live for the next preview. Reported honestly that its
+  M5 mutation did not reproduce in the RTL harness, and that AX25's auto-preview exercise is not yet
+  reachable because nothing reads `repairOriginRef` — a documented gap, not a claimed pass. Updated ADR
+  0061's Status/Consequences sections to record the actual shipped outcome.
+
+Gate sweep after AX23: lint **0 errors / 33 warnings** · typecheck · build · Vitest **936 files /
+12,061 tests (12,060 passed, 1 skipped)** · bundle entry `298.10`/340, boot `521.14`/522,
+install-precached `1117.76`/1118, on-demand Agent Run `306.97`/**355** [agent-lazy 301.23,
+agent-brief-lazy 2.31, agent-learn-lazy 3.43] (**48.03 kB runway**), non-Agent `214.69`/220 ·
+docs/automation/artifacts/parity/ui-contract clean. **25 lanes merged.**
+
+## Agent-experience AX13 — reference attachments (2026-08-28)  ⚠️
+
+Adds a reference-attachment strip to the goal composer: drop or pick local images, inspect them, and
+choose whether to append a bounded description to the goal text — with a separate, enumerated
+disclosure of what's actually sent to the provider (`agentBriefAttachmentDisclosure.ts`). Per the
+binding orchestrator amendment, the drop path's four size/dimension limits are enforced by a **narrow
+local header probe** the lane wrote itself, with **zero import** from
+`src/lib/image/encodedDimensions.ts` — avoiding the precache hazard a forecast pass had found in the
+spec's original design (importing the install-precached `ProjectAutomationWorkspace` chunk's decoder
+would have forced a new shared `assets/` chunk into precache). The lane's `agent-brief-lazy` chunk
+binding did not hold as specced — the prefix match is case-sensitive and its files are under
+`src/ui/…`, not `src/lib/automation/agent/agentBrief` — so its modules fold into `agent-lazy` instead;
+not a budget problem, since all five Agent roots sum against one fence.
+
+**Recorded three implementation deviations** in its own spec: the recipient-copy scanner was rebased
+to admit both `.ts` and `.tsx`; M9's prescribed marker-collision mutation is no longer reachable
+because `AgentBriefAttachmentStrip.tsx` sits outside the region-membership walker's scanned paths (a
+recorded blind spot, not silently patched over); and Part B (a proposed goal-history parameter-delta
+surface) is blocked pending an orchestrator-assigned ADR number, since both 0066 and 0067 are already
+taken by AX31 and AX22.
+
+**The lane's own process crashed before writing its report or running its final verification pass** —
+`codex exec` exited with an empty last-message and zero commits, leaving ~2,900 lines of implementation
+and tests uncommitted in the worktree. The orchestrator snapshotted the dirty tree as a `wip` commit
+before it could be lost, then ran the full verification pass itself: typecheck clean; targeted and full
+Vitest green (939 files / 12,077 tests, then 941/12,089 after the fix below); lint at the **0 errors /
+33 warning** ceiling. **The bundle gate initially failed** — a same-fork-point comparison found install-
+precache at `1118.01`/1118, **0.01 kB over budget**, because the new attachment strip imported
+`Paperclip` from `lucide-react`, the only icon in the file unused anywhere else in the app, pulling
++870 raw bytes into the shared, install-precached `icons` chunk. **Fixed by the orchestrator**: swapped
+the header icon to `Images`, already precached and already imported in the same file for another
+purpose. Rebuilt clean at `1117.88`/1118 (**0.12 kB runway remaining — the tightest point yet**).
+
+Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **941 files / 12,089 tests
+(12,088 passed, 1 skipped)** · bundle entry `298.11`/340, boot `521.21`/522, install-precached
+`1117.88`/**1118** (**0.12 kB runway**), on-demand Agent Run `316.06`/355 [agent-lazy 310.32,
+agent-brief-lazy 2.31, agent-learn-lazy 3.44] (**38.94 kB runway**), non-Agent `214.70`/220 ·
+docs/automation/artifacts/parity/ui-contract clean. **26 lanes merged.** ⚠️ marked because
+install-precache runway is now critically thin: any further lane that shifts a shared chunk's byte
+count — a new icon, a new dependency, even certain import-order changes — risks tipping the gate red,
+and there is no more slack to spend without either trimming an existing precached chunk or a measured,
+justified reprice of the 1118 kB constant itself.
