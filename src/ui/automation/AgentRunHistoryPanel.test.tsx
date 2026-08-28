@@ -797,7 +797,7 @@ describe('stored pre-run version offer', () => {
 
   it('shows the offer as unavailable with the reason — and never opens a tab — when the tile no longer resolves', async () => {
     probeHeader.mockResolvedValue(null);
-    await openRowDetail(
+    const user = await openRowDetail(
       makeEntry({ id: 'run-rp', endedAt: NOW - 60_000, restorePoint: RESTORE_POINT }),
     );
     const offer = await screen.findByTestId('stored-run-restore-point-offer');
@@ -808,9 +808,13 @@ describe('stored pre-run version offer', () => {
       'This Library snapshot is unavailable on this device.',
     );
     // The offer stays VISIBLE (the failure is legible, not hidden) but the
-    // action is disabled and the reopen port is provably never called.
+    // action is disabled and the reopen port is provably never called — the
+    // click attempt is what makes the zero-call assertion load-bearing (a
+    // click on a disabled control is swallowed; on a wrongly-enabled one it
+    // would reach the port and turn the count red).
     const button = within(offer).getByRole('button', { name: 'Reopen pre-run version' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
+    await user.click(button);
     expect(openSnapshot).toHaveBeenCalledTimes(0);
   });
 
