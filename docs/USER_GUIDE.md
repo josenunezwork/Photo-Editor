@@ -483,6 +483,28 @@ output tokens. **Stop** cancels waiting and prevents new actions, but cannot
 retract material already sent. **Clear Run** leaves any applied edit in place;
 use normal **Undo** if you want to undo it.
 
+**Add optional local reference descriptions.** After the primary preview action,
+open **Local Reference Descriptions** to describe a prepared preview, a local
+Library thumbnail, PNG/JPEG/WebP files you choose or drop, or the closed outcome
+numbers from a finished run. Attachment pixels stay on this device; a separately
+prepared active-document preview follows its existing image consent. The card shows a
+plain-language summary and **Show Exact Goal Text** for the complete bounded
+description. Nothing new enters the request until you choose **Add This
+Description to My Goal**; that gesture appends the visible text without replacing
+or truncating what you wrote. You can edit or delete it in the goal field like
+any other text. Adding it invalidates an existing preview and consent, so prepare
+and review a fresh exact preview before running.
+
+The live ledger allows at most four references, 8 MiB of encoded source, and 8
+MiB of full decoded RGBA accounting. A refusal keeps every earlier reference.
+Library versions are not available; Library document choices use their stored
+local thumbnail, which is at most 192 px on its longest edge. Finished outcomes
+copy only closed assertion numbers from the earlier run—not its goal, receipt,
+tool names, or pixels. At review, Agent Run says how many local references exist,
+how many locally generated descriptions remain in the goal, that those goal
+descriptions travel like text you type when a provider is selected, and that an
+active-document preview has its own separate image consent.
+
 If a local edit committed but the renderer is unavailable before its visual
 check, choose **Prepare Recovery Preview** after the renderer returns. When the
 run was not stopped, the recovered exact preview starts a new unchecked review:
