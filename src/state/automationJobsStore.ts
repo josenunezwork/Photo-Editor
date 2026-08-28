@@ -28,6 +28,7 @@ export interface AutomationJobsState {
   submit: (submission: AutomationJobSubmission) => Promise<AutomationJobSubmitResult>;
   requestControl: (jobId: string, action: AutomationJobControlAction, requestedBy: string) => Promise<AutomationJobMutationResult>;
   setPinned: (jobId: string, pinned: boolean) => Promise<AutomationJobMutationResult>;
+  setNotBefore: (jobId: string, notBeforeAt: number | null) => Promise<AutomationJobMutationResult>;
   markReviewed: (jobId: string) => Promise<AutomationJobMutationResult>;
 }
 
@@ -148,6 +149,25 @@ export function createAutomationJobsStore(
       });
     };
 
+    const applyMutation = async (
+      mutation: () => Promise<AutomationJobMutationResult>,
+    ): Promise<AutomationJobMutationResult> => {
+      try {
+        const result = await mutation();
+        if (result.status === 'updated') {
+          invalidateSnapshots();
+          hasUsableSnapshot = true;
+          set((state) => ({ jobs: upsert(state.jobs, result.job), error: null, mutationError: null }));
+          reconcileAfterMutation();
+        }
+        return result;
+      } catch (error) {
+        mutationErrorGeneration += 1;
+        set({ mutationError: errorMessage(error) });
+        throw error;
+      }
+    };
+
     return {
       hydrationState: 'idle',
       jobs: [],
@@ -198,56 +218,17 @@ export function createAutomationJobsStore(
         }
       },
 
-      requestControl: async (jobId, action, requestedBy) => {
-        try {
-          const result = await database.requestControl(jobId, action, requestedBy);
-          if (result.status === 'updated') {
-            invalidateSnapshots();
-            hasUsableSnapshot = true;
-            set((state) => ({ jobs: upsert(state.jobs, result.job), error: null, mutationError: null }));
-            reconcileAfterMutation();
-          }
-          return result;
-        } catch (error) {
-          mutationErrorGeneration += 1;
-          set({ mutationError: errorMessage(error) });
-          throw error;
-        }
-      },
+      requestControl: (jobId, action, requestedBy) =>
+        applyMutation(() => database.requestControl(jobId, action, requestedBy)),
 
-      setPinned: async (jobId, pinned) => {
-        try {
-          const result = await database.setPinned(jobId, pinned);
-          if (result.status === 'updated') {
-            invalidateSnapshots();
-            hasUsableSnapshot = true;
-            set((state) => ({ jobs: upsert(state.jobs, result.job), error: null, mutationError: null }));
-            reconcileAfterMutation();
-          }
-          return result;
-        } catch (error) {
-          mutationErrorGeneration += 1;
-          set({ mutationError: errorMessage(error) });
-          throw error;
-        }
-      },
+      setPinned: (jobId, pinned) =>
+        applyMutation(() => database.setPinned(jobId, pinned)),
 
-      markReviewed: async (jobId) => {
-        try {
-          const result = await database.markAttentionReviewed(jobId);
-          if (result.status === 'updated') {
-            invalidateSnapshots();
-            hasUsableSnapshot = true;
-            set((state) => ({ jobs: upsert(state.jobs, result.job), error: null, mutationError: null }));
-            reconcileAfterMutation();
-          }
-          return result;
-        } catch (error) {
-          mutationErrorGeneration += 1;
-          set({ mutationError: errorMessage(error) });
-          throw error;
-        }
-      },
+      setNotBefore: (jobId, notBeforeAt) =>
+        applyMutation(() => database.setNotBefore(jobId, notBeforeAt)),
+
+      markReviewed: (jobId) =>
+        applyMutation(() => database.markAttentionReviewed(jobId)),
     };
   });
 }

@@ -62,6 +62,7 @@ export interface AutomationJobCoordinatorContextValue {
   runAiTreatmentCanary: (request: ProjectAiTreatmentCanaryRequest) => Promise<AiTreatmentCanaryResult>;
   requestJobControl: (jobId: string, action: AutomationJobControlAction) => Promise<AutomationJobMutationResult>;
   setJobPinned: (jobId: string, pinned: boolean) => Promise<AutomationJobMutationResult>;
+  setJobNotBefore: (jobId: string, notBeforeAt: number | null) => Promise<AutomationJobMutationResult>;
   markJobReviewed: (jobId: string) => Promise<AutomationJobMutationResult>;
   runner: AutomationJobRunnerState;
 }
@@ -603,6 +604,15 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     schedulePump();
   }, [schedulePump]);
 
+  const announceUpdated = useCallback(async (
+    jobId: string,
+    mutation: Promise<AutomationJobMutationResult>,
+  ) => {
+    const result = await mutation;
+    if (result.status === 'updated') announceMutation(jobId);
+    return result;
+  }, [announceMutation]);
+
   const requestJobControl = useCallback(async (jobId: string, action: AutomationJobControlAction) => {
     try {
       const result = await persistJobControlWithResumeLock(
@@ -620,26 +630,18 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
     }
   }, [announceMutation]);
 
-  const setJobPinned = useCallback(async (jobId: string, pinned: boolean) => {
-    const result = await useAutomationJobsStore.getState().setPinned(jobId, pinned);
-    if (result.status === 'updated') announceMutation(jobId);
-    return result;
-  }, [announceMutation]);
-
-  const markJobReviewed = useCallback(async (jobId: string) => {
-    const result = await useAutomationJobsStore.getState().markReviewed(jobId);
-    if (result.status === 'updated') announceMutation(jobId);
-    return result;
-  }, [announceMutation]);
-
   const value = useMemo<AutomationJobCoordinatorContextValue>(() => ({
     submitProjectBatch,
     runAiTreatmentCanary: runProjectAiTreatmentCanary,
     requestJobControl,
-    setJobPinned,
-    markJobReviewed,
+    setJobPinned: (jobId, pinned) =>
+      announceUpdated(jobId, useAutomationJobsStore.getState().setPinned(jobId, pinned)),
+    setJobNotBefore: (jobId, notBeforeAt) =>
+      announceUpdated(jobId, useAutomationJobsStore.getState().setNotBefore(jobId, notBeforeAt)),
+    markJobReviewed: (jobId) =>
+      announceUpdated(jobId, useAutomationJobsStore.getState().markReviewed(jobId)),
     runner,
-  }), [markJobReviewed, requestJobControl, runProjectAiTreatmentCanary, runner, setJobPinned, submitProjectBatch]);
+  }), [announceUpdated, requestJobControl, runProjectAiTreatmentCanary, runner, submitProjectBatch]);
 
   // The provider no longer wraps the application tree — it mounts inside the
   // lazily-loaded `AutomationRoot` — so consumers outside this subtree read the

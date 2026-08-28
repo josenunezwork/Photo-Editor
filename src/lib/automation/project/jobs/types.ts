@@ -291,6 +291,8 @@ interface AutomationJobBase {
   updatedAt: number;
   /** Operator acknowledgement of an attention condition; never a lifecycle state. */
   attentionReviewedAt?: number;
+  /** Earliest wall-clock time this job may be claimed. A not-before, never an at (AX20). */
+  notBeforeAt?: number;
   pinned: boolean;
   plan: AutomationJobPlan;
   attempts: AutomationJobAttempt[];
@@ -860,7 +862,7 @@ function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSumm
 }
 
 export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'status', 'lease', 'outcome'])) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'id', 'dedupeKey', 'createdAt', 'updatedAt', 'attentionReviewedAt', 'notBeforeAt', 'pinned', 'plan', 'attempts', 'steps', 'artifacts', 'control', 'nextEventSequence', 'fencingEpoch', 'batchSummary', 'status', 'lease', 'outcome'])) return null;
   if (value.schemaVersion !== 1 || !isNonEmptyString(value.id) || !isNonEmptyString(value.dedupeKey) || !isFiniteNumber(value.createdAt) || !isFiniteNumber(value.updatedAt) || typeof value.pinned !== 'boolean' || !isNonEmptyString(value.status, 30) || !STATUS_VALUES.has(value.status as AutomationJobStatus) || !isNonNegativeInteger(value.nextEventSequence) || !isNonNegativeInteger(value.fencingEpoch)) return null;
   const plan = decodeAutomationJobPlan(value.plan);
   if (!plan || !Array.isArray(value.attempts) || !Array.isArray(value.steps) || !Array.isArray(value.artifacts)) return null;
@@ -874,6 +876,7 @@ export function decodeAutomationJobRecord(value: unknown): AutomationJobRecord |
   if (attentionReviewedAt !== undefined
     && (!isFiniteNumber(attentionReviewedAt) || attentionReviewedAt < 0 || attentionReviewedAt > 8.64e15
       || status === 'queued' || status === 'running' || status === 'succeeded')) return null;
+  if (value.notBeforeAt !== undefined && !isNonNegativeInteger(value.notBeforeAt)) return null;
   const lease = value.lease === null ? null : decodeLease(value.lease);
   const outcome = value.outcome === null ? null : decodeOutcome(value.outcome);
   const batchSummary = value.batchSummary === undefined ? undefined : decodeAutomationJobBatchSummary(value.batchSummary);

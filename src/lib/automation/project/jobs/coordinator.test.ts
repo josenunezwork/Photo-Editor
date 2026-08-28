@@ -207,6 +207,37 @@ async function putRawJobItem(
 }
 
 describe('AutomationJobCoordinator', () => {
+  it('treats a future not-before job as idle, then claims it at the boundary', async () => {
+    let clock = 1_000;
+    const database = new AutomationJobsDatabase({
+      databaseName: `coord-not-before-${Math.random()}`,
+      indexedDb: new IDBFactory(),
+      now: () => clock,
+    });
+    const current = project();
+    await submit(database, current);
+    const scheduled = (await database.list()).jobs[0];
+    if (!scheduled) throw new Error('expected scheduled project job');
+    await database.setNotBefore(scheduled.id, 2_000);
+    const claim = vi.spyOn(database, 'claim');
+    const coordinator = new AutomationJobCoordinator({
+      database,
+      ownerId: 'not-before-tab',
+      now: () => clock,
+      getProject: async () => current,
+      getRuntime: () => runtime([]),
+      runProjectBatch: async (_recipe, documents) => completedTarget(documents),
+    });
+
+    await expect(coordinator.runNext()).resolves.toEqual({ status: 'idle' });
+    expect(claim).not.toHaveBeenCalled();
+
+    clock = 2_000;
+    await expect(coordinator.runNext()).resolves.toMatchObject({ status: 'ran' });
+    expect(claim).toHaveBeenCalledOnce();
+    expect((await database.load(scheduled.id)).job?.status).toBe('succeeded');
+  });
+
   it('keeps queued adaptive records visible and unclaimed in the default reader release', async () => {
     const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-reader-${Math.random()}`, indexedDb: new IDBFactory() });
     await database.submit({ id: 'adaptive-reader', dedupeKey: 'adaptive-reader', plan: adaptivePlan() });

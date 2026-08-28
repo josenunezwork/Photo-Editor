@@ -717,3 +717,57 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 > **3. Keep the honesty that is already right in the spec:** the tab must stay open, there is no
 > service-worker execution path, browsers throttle background timers, and no shift may weaken a consent
 > gate. A "run while I'm away" feature that implies background execution would be a lie.
+
+> **IMPLEMENTATION DEVIATIONS (2026-08-28) — measured live tree and budget fallback.**
+>
+> - The user-supplied budget amendment supersedes §6.10 and the dated amendment: the live limits are
+>   340 / 522 / 1120 / 355 / 220 kB with an AX20 install-precache allocation of at most +0.30 kB.
+>   The same-HEAD baseline measured 298.14 / 521.25 / 1117.94 / 316.06 / 214.72 kB. The required
+>   live minimum measured 298.13 / 521.24 / 1118.23 / 316.06 / 214.70 kB, consuming +0.29 kB of the
+>   allocation. The forecast full mount therefore was not widened into the live graph. After
+>   in-scope mutation-path deduplication, the exact final commit measures 298.14 / 521.24 / 1118.16
+>   / 316.07 / 214.71 kB, a +0.22 kB install-precache delta from the branch point.
+> - The durable `notBeforeAt` decoder, transactional setter/claim guard, coordinator filter, store and
+>   provider action, scheduled-row copy, and **Start Now** clearer ship live. No current submission
+>   surface creates a future floor, so the clearer appears only for an already-scheduled compatible
+>   record; this lane does not claim a complete **Start After…** producer.
+> - The pre-AX20 **Next in queue** label became false once a future-floored first record could be
+>   skipped for a later eligible record. Jobs now labels every ordinal as **Stored queue position**;
+>   this is durable FIFO record order, explicitly not a claim-order promise.
+> - The full shift window, sequential pump contract, outcome classifier, count projection, and banner
+>   ship as isolated modules with no provider import, Jobs-dialog mount, or reachable entry point.
+>   Their props default to `null`; a later budgeted wiring lane must load the terminal record inside
+>   the Web Lock after `runNext`, classify it, publish the process state above the dialog lifetime,
+>   add an opener, and mount the panel.
+> - §3.2's suggested React publication lifetime is unsafe on the live tree: the Jobs dialog unmounts
+>   when closed, which would retract the brake and restore default-open draining. The isolated state
+>   therefore lives in module scope and survives presentation unmount; it remains process-local and
+>   non-durable.
+> - A process-local shift can bound only candidates started by the tab that wires it. A second tab
+>   with no local shift keeps the default-open verdict and can later acquire the shared Web Lock; the
+>   lock serializes execution but does not turn this tab's ceiling into an origin-wide ceiling.
+> - `vite.config.ts` has a reserved `agent-project` dispatch arm but no existing AX20 pin block to
+>   append to. Because the modules are unreachable, AX20 adds neither a pin nor a new chunk root; the
+>   future wiring lane must place the lazy presentation under the existing root without adding one.
+> - The not-before horizon remains defined on the live database path as well as in the isolated
+>   shift contract. Importing the side-effectful process module solely for that constant would make
+>   dormant bytes live and breach the measured allocation; a wiring lane may consolidate them when
+>   it accepts the deferred bill.
+> - §7 M9's exact mutation is not behaviorally distinct on the safe loop: a gate check at the next
+>   loop head and a check after the awaited candidate are both between candidates. The substrate
+>   checks before the first candidate (so an already-closed shift starts none), awaits the candidate
+>   whole, and checks again afterward. The mutation audit records the specified equivalent mutant
+>   honestly and separately proves that an End Shift during a deferred candidate does not settle or
+>   interrupt that candidate and starts no second one.
+> - ADR 0025 classifies authority and cost budgets; it does not itself ban figures. AX20 still emits
+>   no cost figure because the durable project-job path observes none, and the cost-silence guard is
+>   retained. The cited Jobs documentation heading is at line 1047 in the branch-point tree, not
+>   line 1041.
+> - The spec's 871-file / approximately 11,158-test and 1118/300 kB baselines are stale. The binding
+>   user baseline is 941 files / 12,090 tests (12,089 passed, one skipped), and the final report uses
+>   only commands and counts measured on this branch.
+> - The required non-live Agent Run browser gate is already red at the exact `f89c6e5c` branch point:
+>   its first-screen geometry assertion at `agent-run.browser.spec.ts:1219` receives `false` instead
+>   of `true`. The exact final commit reproduces that one failure with 87 of 88 cases passing. AX20
+>   changes no Agent Run workspace file, and both that workspace and its E2E are outside this lane's
+>   ownership; the AX20 Jobs browser suite passes all six cases.

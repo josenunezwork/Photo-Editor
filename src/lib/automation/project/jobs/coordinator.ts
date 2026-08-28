@@ -302,7 +302,8 @@ export class AutomationJobCoordinator {
       const queuedProjectJobs = listing.jobs
         .filter(
           (job) =>
-            job.status === 'queued' && job.plan.kind === 'project-batch-v1',
+            job.status === 'queued' && job.plan.kind === 'project-batch-v1'
+            && (job.notBeforeAt === undefined || job.notBeforeAt <= now),
         );
       const unsupportedAdaptive = queuedProjectJobs.find((job) => job.plan.goalEnvelopeSnapshot !== undefined && (this.options.adaptiveExecutionCapability !== true || !adaptivePlanSupported(job)));
       const candidate = queuedProjectJobs

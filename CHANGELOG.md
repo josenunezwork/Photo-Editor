@@ -14,6 +14,8 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- **Jobs** now honors an optional durable local not-before floor, rechecks it during the claim transaction, shows **Starts no earlier than…**, and offers **Start Now** to clear it. A floor is never a punctuality promise: local execution still needs an open browser tab and may be delayed by background throttling or device sleep. It grants no consent, so permission- or review-bound work still parks. Records carrying the new exact-decoder key are not rollback-readable by older builds, which reject the unknown key rather than running the job under weaker semantics.
+
 - Agent Run's plan-scoped preview consent now has a segment-scoped sibling for interactive runs: reviewing an exact preview mid-segment can grant consent for a bounded number of further visual observations without a fresh checkbox each time, tied to the exact document, run, authority profile, provider, and transport it was granted under, and it expires with the segment, on any of those changing, past its own age bound, or when its allowance runs out — whichever comes first. Unticking the primary consent checkbox now also revokes a live segment-scoped grant instead of leaving it active for the next preview.
 
 - The Agent Run goal composer gains a **Reference Attachments** strip: drop or pick local images to inspect them, then choose whether to append a bounded, human-reviewable description to your goal text. A separate disclosure states exactly what's sent to the provider — the local descriptions currently in your goal, by count — distinct from the existing image-preview consent.

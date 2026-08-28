@@ -433,6 +433,9 @@ async function seedV3Jobs(page: Page): Promise<void> {
               dedupeKey: `e2e-${id}`,
               createdAt,
               updatedAt: now - 1_000,
+              ...(id === 'queued-first'
+                ? { notBeforeAt: now + 60 * 60 * 1_000 }
+                : {}),
               pinned: false,
               plan: plan(id, targetCount),
               attempts: running
@@ -1262,10 +1265,16 @@ test('shows deterministic v3 batch controls, target receipts, and bounded job de
     .getByRole('heading', { name: 'Queued' })
     .locator('..')
     .locator('..');
-  await expect(queued).toContainText('Next in queue');
-  await expect(queued).toContainText('Queue position 2');
+  await expect(queued).toContainText('Stored queue position 1');
+  await expect(queued).toContainText('Stored queue position 2');
   await expect(queued).toContainText('1/3');
   const queuedResumed = queued.getByRole('article').filter({ hasText: '1/3' });
+  await expect(queuedResumed).toContainText('Starts no earlier than');
+  await queuedResumed.getByRole('button', { name: 'Start Now' }).click();
+  await expect(queuedResumed).not.toContainText('Starts no earlier than');
+  await expect(queuedResumed).toContainText(
+    'Start time cleared. The queued job may start when the local runner next checks.',
+  );
   await queuedResumed.getByRole('button', { name: 'Cancel' }).click();
   const cancelRemaining = page.getByRole('alertdialog', {
     name: 'Cancel Remaining Batch?',

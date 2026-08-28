@@ -64,6 +64,19 @@ describe('createAutomationJobsStore', () => {
     expect(store.getState().jobs.map((job) => job.id).sort()).toEqual(['job-existing', 'job-new']);
   });
 
+  it('mirrors a durable queued not-before change and its explicit clearing', async () => {
+    const database = new AutomationJobsDatabase({ databaseName: 'automation-jobs-store-not-before', indexedDb: new IDBFactory(), now: () => 100 });
+    await database.submit({ id: 'job-scheduled', dedupeKey: 'scheduled', plan: TEST_PLAN });
+    const store = createAutomationJobsStore(database);
+    await store.getState().hydrate();
+
+    await expect(store.getState().setNotBefore('job-scheduled', 200)).resolves.toMatchObject({ status: 'updated' });
+    expect(store.getState().jobs[0]?.notBeforeAt).toBe(200);
+
+    await expect(store.getState().setNotBefore('job-scheduled', null)).resolves.toMatchObject({ status: 'updated' });
+    expect(Object.prototype.hasOwnProperty.call(store.getState().jobs[0] ?? {}, 'notBeforeAt')).toBe(false);
+  });
+
   it('hydrates observationally and shares concurrent hydration work without recovery or garbage collection', async () => {
     const listing = deferred<AutomationJobListResult>();
     const recoverStaleRunning = vi.fn().mockResolvedValue(undefined);
