@@ -76,6 +76,10 @@ import {
 } from './agentOutcomeRecord';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 import {
+  parseAgentRunRestorePointV1,
+  type AgentRunRestorePointV1,
+} from './agentRunRestorePoint';
+import {
   parseAgentRunRewindLedgerV1,
   type AgentRunRewindLedgerV1,
 } from './agentRunRewindLedger';
@@ -144,6 +148,18 @@ export interface AgentRunHistoryEntryV1 {
    * report no verdict. `agentOutcomeRecord.ts` owns the codec.
    */
   readonly outcome?: AgentOutcomeRecordV1;
+  /**
+   * OPTIONAL (AX21) — the durable Library restore point minted at the run's
+   * own start for a Library-tracked document. Absent on every row written
+   * before that lane and on every run whose mint refused (untracked document,
+   * full version slots, capacity, capture failure); such rows decode
+   * unchanged and simply offer no pre-run version. It holds three `createId`
+   * ids and two integers — never a title, path, or pixel
+   * (`agentRunRestorePoint.ts` owns the codec and its privacy argument). A
+   * row whose `restorePoint` field cannot be proven reads as corrupt rather
+   * than being repaired by dropping the field.
+   */
+  readonly restorePoint?: AgentRunRestorePointV1;
 }
 
 export interface AgentRunHistoryAppendInputV1 {
@@ -157,6 +173,8 @@ export interface AgentRunHistoryAppendInputV1 {
   readonly rewind?: AgentRunRewindLedgerV1;
   /** Optional; an unparseable outcome record is dropped rather than stored. */
   readonly outcome?: AgentOutcomeRecordV1;
+  /** Optional; an unparseable restore point is dropped rather than stored. */
+  readonly restorePoint?: AgentRunRestorePointV1;
 }
 
 export type AgentRunHistoryAppendResult =
@@ -327,6 +345,8 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
   // same rule for the same reason.
   const rewind = input.rewind === undefined ? null : parseAgentRunRewindLedgerV1(input.rewind);
   const outcome = input.outcome === undefined ? null : parseAgentOutcomeRecordV1(input.outcome);
+  const restorePoint =
+    input.restorePoint === undefined ? null : parseAgentRunRestorePointV1(input.restorePoint);
   const entry: AgentRunHistoryEntryV1 = {
     schemaVersion: 1,
     id: input.id,
@@ -337,6 +357,7 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
     telemetry,
     ...(rewind ? { rewind } : {}),
     ...(outcome ? { outcome } : {}),
+    ...(restorePoint ? { restorePoint } : {}),
   };
   try {
     canonicalStableJson(entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET);
@@ -369,8 +390,9 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       ],
       // Backward compatible by construction: rows written before IMP18 lane D
       // carry seven own names and decode unchanged, as do rows written before
-      // IMP30 lane R0-P2 that carry no `outcome`.
-      optional: ['rewind', 'outcome'],
+      // IMP30 lane R0-P2 that carry no `outcome` and rows written before AX21
+      // that carry no `restorePoint`.
+      optional: ['rewind', 'outcome', 'restorePoint'],
     });
     if (!record || record.schemaVersion !== 1) return null;
     if (
@@ -397,6 +419,14 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
     const hasOutcome = Object.prototype.hasOwnProperty.call(record, 'outcome');
     const outcome = hasOutcome ? parseAgentOutcomeRecordV1(record.outcome) : null;
     if (hasOutcome && !outcome) return null;
+    // Same rule again for the restore point: a pointer this store cannot
+    // prove is not quietly dropped into "no offer" — the whole row reads as
+    // corrupt, which is distinguishable from a run that never minted one.
+    const hasRestorePoint = Object.prototype.hasOwnProperty.call(record, 'restorePoint');
+    const restorePoint = hasRestorePoint
+      ? parseAgentRunRestorePointV1(record.restorePoint)
+      : null;
+    if (hasRestorePoint && !restorePoint) return null;
     const entry: AgentRunHistoryEntryV1 = {
       schemaVersion: 1,
       id: record.id as string,
@@ -407,6 +437,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       telemetry,
       ...(rewind ? { rewind } : {}),
       ...(outcome ? { outcome } : {}),
+      ...(restorePoint ? { restorePoint } : {}),
     };
     // Re-apply the byte bound on read so a row edited out-of-band cannot
     // smuggle unbounded data back into the UI.
@@ -561,6 +592,43 @@ export class AgentRunHistoryStore {
         if (!decoded) return { status: 'invalid', reason: 'stored entry is undecodable' } satisfies AgentRunHistoryRewindUpdateResult;
         const { rewind: _dropped, ...rest } = decoded;
         const next = decodeStoredEntry({ ...rest, ...(parsed ? { rewind: parsed } : {}) });
+        if (!next) return { status: 'invalid', reason: 'updated entry is not bounded plain data' } satisfies AgentRunHistoryRewindUpdateResult;
+        await requestResult(store.put(next));
+        return { status: 'updated' } satisfies AgentRunHistoryRewindUpdateResult;
+      });
+    } catch (error) {
+      return { status: 'unavailable', reason: unavailableReason(error) };
+    }
+  }
+
+  /**
+   * Replaces (or removes, with `null`) one row's optional Library restore
+   * point and nothing else — the narrow write AX21's mint needs because the
+   * point is minted at run START while the row is appended at run END, so a
+   * row that already exists (a resumed or re-appended key) must be repairable
+   * without rewriting anything else.
+   *
+   * Same discipline as `setRewindLedger`: the stored row is decoded first, so
+   * a row this store could not already read is never rewritten, and the
+   * replacement is re-decoded under the same byte bound before it is put back.
+   * It grants nothing and opens nothing.
+   */
+  async setRestorePoint(
+    id: string,
+    restorePoint: AgentRunRestorePointV1 | null,
+  ): Promise<AgentRunHistoryRewindUpdateResult> {
+    if (typeof id !== 'string' || !ENTRY_ID.test(id)) return { status: 'missing' };
+    const parsed = restorePoint === null ? null : parseAgentRunRestorePointV1(restorePoint);
+    if (restorePoint !== null && !parsed)
+      return { status: 'invalid', reason: 'restore point is invalid' };
+    try {
+      return await this.transact('readwrite', async (store) => {
+        const existing = await requestResult(store.get(id));
+        if (existing === undefined) return { status: 'missing' } satisfies AgentRunHistoryRewindUpdateResult;
+        const decoded = decodeStoredEntry(existing);
+        if (!decoded) return { status: 'invalid', reason: 'stored entry is undecodable' } satisfies AgentRunHistoryRewindUpdateResult;
+        const { restorePoint: _dropped, ...rest } = decoded;
+        const next = decodeStoredEntry({ ...rest, ...(parsed ? { restorePoint: parsed } : {}) });
         if (!next) return { status: 'invalid', reason: 'updated entry is not bounded plain data' } satisfies AgentRunHistoryRewindUpdateResult;
         await requestResult(store.put(next));
         return { status: 'updated' } satisfies AgentRunHistoryRewindUpdateResult;

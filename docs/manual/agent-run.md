@@ -1126,6 +1126,21 @@ needs attention** and never retries on your behalf.
 The offer does not silently vanish; it explains itself as "Rewind unavailable: …" with the coded
 reason.
 
+**A run could not save its restore point.**
+When a run starts on a document tracked in a Library project, pressing Run first saves an ordinary
+Library version of the document as it was before the run, and the stored run's History row later
+offers **Reopen pre-run version**. That offer is deliberately bounded, and its own copy says so:
+reopening opens the saved pre-run version as a **new document tab** — it does not change the
+document you are working in, it does not preserve the document's identity (a reopened version is a
+new document with new layer identities), and edits made after the run started are not in it. When
+the version cannot be saved — the document is not in a Library project, all five version slots are
+in use, the document exceeds this device's snapshot budget, or the capture fails — the run proceeds
+exactly as it would have, with a persistent notice: "This run is not snapshot-protected — …" plus
+the coded reason. Saving a restore point never evicts a version you saved by hand and never
+silently downgrades an editable capture to a flattened one; and a stored offer whose Library
+snapshot is no longer on this device shows itself as unavailable with the reason rather than
+disappearing.
+
 **Run history is unavailable.**
 "History unavailable. Stored runs could not be opened on this device; the editor and any applied
 edits are unaffected." with a **Retry** button. A history failure never affects a run. Individual

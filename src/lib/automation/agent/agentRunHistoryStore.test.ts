@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   AGENT_RUN_HISTORY_DB_NAME,
+  AGENT_RUN_HISTORY_DB_VERSION,
   AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
   AGENT_RUN_HISTORY_STORE,
   AgentRunHistoryStore,
@@ -11,6 +12,10 @@ import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryAppendInputV1,
 } from './agentRunHistoryStore';
+import {
+  AGENT_RUN_RESTORE_POINT_VERSION,
+  type AgentRunRestorePointV1,
+} from './agentRunRestorePoint';
 import { canonicalStableJson } from '../core/index';
 import {
   AGENT_OUTCOME_EXPECTATION_V1,
@@ -674,5 +679,178 @@ describe('agentRunHistoryStore outcome record', () => {
     if (listed.status !== 'listed') throw new Error('expected listed');
     expect(listed.entries[0]!.rewind).toBeUndefined();
     expect(listed.entries[0]!.outcome).toEqual(outcome);
+  });
+});
+
+// AX21 — the optional Library restore point, a sibling of rewind and outcome.
+describe('agentRunHistoryStore restore point', () => {
+  let factory: IDBFactory;
+  let store: AgentRunHistoryStore;
+
+  function makePoint(overrides: Partial<AgentRunRestorePointV1> = {}): AgentRunRestorePointV1 {
+    return {
+      version: AGENT_RUN_RESTORE_POINT_VERSION,
+      projectId: 'library-project-7f5a2c9e-1b2d-4c3e-9f10-abcdefabcdef',
+      refId: 'library-doc-ref-11111111-2222-3333-4444-555555555555',
+      tileDocumentId: 'library-doc-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      capturedAt: 1_724_800_000_000,
+      revisionAtCapture: 42,
+      fidelity: 'editable',
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    store = new AgentRunHistoryStore({ indexedDb: factory });
+  });
+
+  it('keeps the database at version 1 — the field is additive-optional', () => {
+    expect(AGENT_RUN_HISTORY_DB_VERSION).toBe(1);
+  });
+
+  it('round-trips a row that carries a restore point, receipt untouched', async () => {
+    const restorePoint = makePoint();
+    expect((await store.append(makeInput(1, { restorePoint }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries[0]!.restorePoint).toEqual(restorePoint);
+    expect(listed.entries[0]!.receipt).toEqual(makeReceipt());
+    expect(listed.entries[0]!.goalText).toBe(makeInput(1).goalText);
+  });
+
+  it('decodes a row written without one, unchanged and without the own name', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    const entry = listed.entries[0]!;
+    expect(entry.restorePoint).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(entry, 'restorePoint')).toBe(false);
+  });
+
+  it('decodes a pre-AX21 seven-name row read straight from the database', async () => {
+    // An append first, only so the object store exists for the raw write.
+    expect((await store.append(makeInput(1, { restorePoint: makePoint() }))).status).toBe('stored');
+    // Byte-identical to what every already-stored run holds today.
+    await putRawRow(factory, {
+      schemaVersion: 1,
+      id: 'run-legacy',
+      endedAt: 7,
+      terminalStatus: 'agent-completed',
+      receipt: makeReceipt(),
+      goalText: 'Warm up an old photo',
+      telemetry: makeTelemetry(),
+    });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries.map((entry) => entry.id)).toEqual(['run-legacy', 'run-1']);
+    expect(listed.entries[0]!.restorePoint).toBeUndefined();
+    expect(listed.entries[1]!.restorePoint).toBeDefined();
+  });
+
+  it('drops an unparseable restore point at append rather than storing it', async () => {
+    const appended = await store.append(
+      makeInput(1, {
+        restorePoint: { version: 'nope' } as unknown as AgentRunRestorePointV1,
+      }),
+    );
+    expect(appended.status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.restorePoint).toBeUndefined();
+  });
+
+  it('reads a row whose stored restore point was edited out-of-band as corrupt, never repaired by dropping the field', async () => {
+    expect((await store.append(makeInput(1, { restorePoint: makePoint() }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    const good = listed.entries[0]!;
+    // A negative revision cannot come from any capture; the pointer is unprovable.
+    await putRawRow(factory, {
+      ...good,
+      restorePoint: { ...good.restorePoint, revisionAtCapture: -1 },
+    });
+    const after = await store.list();
+    if (after.status !== 'listed') throw new Error('expected listed');
+    expect(after.entries).toHaveLength(0);
+    expect(after.corruptCount).toBe(1);
+  });
+
+  it('setRestorePoint repairs an already-appended row, replaces, and removes', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    const point = makePoint();
+    expect(await store.setRestorePoint('run-1', point)).toEqual({ status: 'updated' });
+    let listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.restorePoint).toEqual(point);
+    expect(listed.entries[0]!.goalText).toBe(makeInput(1).goalText);
+    expect(listed.entries[0]!.receipt).toEqual(makeReceipt());
+
+    const replaced = makePoint({ revisionAtCapture: 43 });
+    expect(await store.setRestorePoint('run-1', replaced)).toEqual({ status: 'updated' });
+    listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.restorePoint).toEqual(replaced);
+
+    expect(await store.setRestorePoint('run-1', null)).toEqual({ status: 'updated' });
+    listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.restorePoint).toBeUndefined();
+  });
+
+  it('setRestorePoint refuses a missing row, a bad id, and an invalid point', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    expect(await store.setRestorePoint('run-404', makePoint())).toEqual({ status: 'missing' });
+    expect(await store.setRestorePoint('not a valid id', makePoint())).toEqual({ status: 'missing' });
+    const invalid = await store.setRestorePoint('run-1', {
+      version: 'nope',
+    } as unknown as AgentRunRestorePointV1);
+    expect(invalid).toEqual({ status: 'invalid', reason: 'restore point is invalid' });
+  });
+
+  it('setRestorePoint never rewrites a row it could not already read', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    await putRawRow(factory, { id: 'run-9', schemaVersion: 1, endedAt: 9 });
+    const result = await store.setRestorePoint('run-9', makePoint());
+    expect(result).toEqual({ status: 'invalid', reason: 'stored entry is undecodable' });
+  });
+
+  it('setRestorePoint surfaces an unavailable database instead of throwing', async () => {
+    const throwing = new AgentRunHistoryStore({
+      openDatabase: () => {
+        throw new Error('open exploded');
+      },
+    });
+    expect(await throwing.setRestorePoint('run-1', makePoint())).toEqual({
+      status: 'unavailable',
+      reason: 'open exploded',
+    });
+  });
+
+  it('leaves the sibling rewind ledger and outcome untouched when it writes', async () => {
+    const rewind = buildAgentRunRewindLedgerV1({
+      pageSessionId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      documentId: 'doc-1',
+      generation: 0,
+      checkpoints: [
+        {
+          actionId: 'action-0',
+          tool: 'gimpshop.add_adjustment',
+          revisionBefore: 5,
+          revisionAfter: 6,
+          undoCommandId: 'agent-history-1',
+        },
+      ],
+      undoDepthAfterFirstMutation: 4,
+    })!;
+    expect((await store.append(makeInput(1, { rewind }))).status).toBe('stored');
+    expect(await store.setRestorePoint('run-1', makePoint())).toEqual({ status: 'updated' });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.rewind).toEqual(rewind);
+    expect(listed.entries[0]!.restorePoint).toEqual(makePoint());
   });
 });

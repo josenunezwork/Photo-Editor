@@ -15,7 +15,10 @@ const REGION = 'runWorkspace/AgentRunHistoryRegion.tsx';
 
 describe('agent history region membership', () => {
   it('keeps run history in the history module, inside the ledger portal', () => {
-    expectOwnedMounts(REGION, ['<RunHistoryDisclosure']);
+    // AX21: the restore-point trigger/notice mounts here too — a sibling
+    // rendered before the one ledger portal boundary this file owns, so the
+    // run-time notice is never hidden inside a collapsed drawer.
+    expectOwnedMounts(REGION, ['<RunHistoryDisclosure', '<AgentRunRestorePoint']);
     expect(sourceFor(REGION).match(/<AgentRunLedgerRegion>/gu)?.length).toBe(1);
   });
 });

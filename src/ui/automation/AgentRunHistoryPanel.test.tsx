@@ -19,6 +19,37 @@ vi.mock('@/lib/clipboardText', async (importOriginal) => {
   return { ...actual, copyTextToClipboard: copyText };
 });
 
+// AX21 — the reopen offer's two ports: the canvas actions registry (which
+// throws without a provider) and the header probe. Both are module-mocked so
+// the offer's zero-call guarantees are assertable.
+const openSnapshot = vi.hoisted(() =>
+  vi.fn(async (_tileDocumentId: string, _title: string) => ({
+    opened: true as const,
+    fidelity: 'editable' as const,
+  })),
+);
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useCanvasActions: () => ({ openLibrarySnapshotInTab: openSnapshot }),
+}));
+const probeHeader = vi.hoisted(() =>
+  vi.fn(async (_tileDocumentId: string): Promise<unknown> => ({ fidelity: 'editable' })),
+);
+vi.mock('@/lib/library/projectDocuments', () => ({
+  loadProjectDocumentSnapshotHeader: probeHeader,
+  // `@/state/libraryStore` (imported for live title resolution) also imports
+  // these two names from this module; give it inert stand-ins.
+  deleteProjectDocumentSnapshot: vi.fn(async () => {}),
+  reconcileProjectDocumentTileIntegrity: vi.fn(async () => ({
+    report: {
+      referencedTileIds: [],
+      missingReferencedTileIds: [],
+      orphanTileIds: [],
+      corruptMaintenanceRecords: 0,
+    },
+    deletedTileIds: [],
+  })),
+}));
+
 const NOW = 1_750_000_000_000;
 
 function makeReceipt(
@@ -135,6 +166,9 @@ afterEach(() => {
   cleanup();
   download.mockReset();
   copyText.mockClear();
+  openSnapshot.mockClear();
+  probeHeader.mockClear();
+  probeHeader.mockImplementation(async () => ({ fidelity: 'editable' }));
 });
 
 /**
@@ -637,5 +671,160 @@ describe('AgentRunHistoryPanel stored outcome verdict', () => {
     expect(
       screen.queryByRole('region', { name: 'Stored outcome check' }),
     ).toBeNull();
+  });
+});
+
+// AX21 — the stored pre-run version offer.
+describe('stored pre-run version offer', () => {
+  const RESTORE_POINT = {
+    version: 'agent-run-restore-point-v1' as const,
+    projectId: 'library-project-offer',
+    refId: 'library-doc-ref-offer',
+    tileDocumentId: 'library-doc-tile-offer',
+    capturedAt: NOW - 120_000,
+    revisionAtCapture: 3,
+    fidelity: 'editable' as const,
+  };
+
+  async function openRowDetail(entry: AgentRunHistoryEntryV1) {
+    const store = fakeStore([entry]);
+    const user = userEvent.setup();
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    await user.click(
+      within(
+        await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+      ).getByRole('button'),
+    );
+    return user;
+  }
+
+  it('renders "Reopen pre-run version" with the three honest limits on a row that carries one', async () => {
+    await openRowDetail(
+      makeEntry({ id: 'run-rp', endedAt: NOW - 60_000, restorePoint: RESTORE_POINT }),
+    );
+    const offer = await screen.findByTestId('stored-run-restore-point-offer');
+    const button = within(offer).getByRole('button', { name: 'Reopen pre-run version' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    // The three limits, verbatim in substance: a NEW tab, the current
+    // document unchanged, and post-run-start edits not included.
+    expect(offer.textContent).toContain('as a new document tab');
+    expect(offer.textContent).toContain(
+      'It does not change the document you are working in',
+    );
+    expect(offer.textContent).toContain(
+      'edits made after the run started are not in it',
+    );
+  });
+
+  it('renders no offer at all on a row without a restore point', async () => {
+    await openRowDetail(makeEntry({ id: 'run-plain', endedAt: NOW - 60_000 }));
+    screen.getByRole('button', { name: 'Back to Stored Runs' });
+    expect(screen.queryByTestId('stored-run-restore-point-offer')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reopen pre-run version' })).toBeNull();
+  });
+
+  it('reopens through the Library path under the live ref title, and reports the new tab', async () => {
+    const { useLibraryStore } = await import('@/state/libraryStore');
+    useLibraryStore.setState({
+      projects: [
+        {
+          id: 'library-project-offer',
+          name: 'Portfolio',
+          createdAt: 1,
+          updatedAt: 1,
+          documents: [
+            {
+              id: 'library-doc-ref-offer',
+              title: 'Sunset master',
+              width: 2000,
+              height: 1500,
+              layerCount: 4,
+              thumbnail: null,
+              source: { kind: 'snapshot', tileDocumentId: 'library-doc-tile-offer' },
+              addedAt: 1,
+            },
+          ],
+        },
+      ],
+    });
+    try {
+      const user = await openRowDetail(
+        makeEntry({ id: 'run-rp', endedAt: NOW - 60_000, restorePoint: RESTORE_POINT }),
+      );
+      const button = await screen.findByRole('button', { name: 'Reopen pre-run version' });
+      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      await user.click(button);
+      await waitFor(() =>
+        expect(openSnapshot).toHaveBeenCalledExactlyOnceWith(
+          'library-doc-tile-offer',
+          'Sunset master',
+        ),
+      );
+      await screen.findByText('Opened the pre-run version in a new document tab.');
+    } finally {
+      useLibraryStore.setState({ projects: [] });
+    }
+  });
+
+  it('falls back to a fixed local title when the Library ref no longer resolves', async () => {
+    const user = await openRowDetail(
+      makeEntry({ id: 'run-rp', endedAt: NOW - 60_000, restorePoint: RESTORE_POINT }),
+    );
+    const button = await screen.findByRole('button', { name: 'Reopen pre-run version' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    await user.click(button);
+    await waitFor(() =>
+      expect(openSnapshot).toHaveBeenCalledExactlyOnceWith(
+        'library-doc-tile-offer',
+        'Pre-run version',
+      ),
+    );
+  });
+
+  it('renders the reopen refusal reason verbatim on a failed open', async () => {
+    openSnapshot.mockResolvedValueOnce({
+      opened: false,
+      reason: 'The WebGL editor is not ready.',
+    } as never);
+    const user = await openRowDetail(
+      makeEntry({ id: 'run-rp', endedAt: NOW - 60_000, restorePoint: RESTORE_POINT }),
+    );
+    const button = await screen.findByRole('button', { name: 'Reopen pre-run version' });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    await user.click(button);
+    await screen.findByText('The WebGL editor is not ready.');
+  });
+
+  it('shows the offer as unavailable with the reason — and never opens a tab — when the tile no longer resolves', async () => {
+    probeHeader.mockResolvedValue(null);
+    const user = await openRowDetail(
+      makeEntry({ id: 'run-rp', endedAt: NOW - 60_000, restorePoint: RESTORE_POINT }),
+    );
+    const offer = await screen.findByTestId('stored-run-restore-point-offer');
+    const unavailable = await within(offer).findByTestId(
+      'stored-run-restore-point-unavailable',
+    );
+    expect(unavailable.textContent).toBe(
+      'This Library snapshot is unavailable on this device.',
+    );
+    // The offer stays VISIBLE (the failure is legible, not hidden) but the
+    // action is disabled and the reopen port is provably never called — the
+    // click attempt is what makes the zero-call assertion load-bearing (a
+    // click on a disabled control is swallowed; on a wrongly-enabled one it
+    // would reach the port and turn the count red).
+    const button = within(offer).getByRole('button', { name: 'Reopen pre-run version' });
+    await user.click(button);
+    expect(openSnapshot).toHaveBeenCalledTimes(0);
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('surfaces a corrupt-header probe as the offer being unavailable', async () => {
+    probeHeader.mockRejectedValue(new Error('The Library snapshot is corrupt.'));
+    await openRowDetail(
+      makeEntry({ id: 'run-rp', endedAt: NOW - 60_000, restorePoint: RESTORE_POINT }),
+    );
+    const unavailable = await screen.findByTestId('stored-run-restore-point-unavailable');
+    expect(unavailable.textContent).toBe('The Library snapshot is corrupt.');
+    expect(openSnapshot).toHaveBeenCalledTimes(0);
   });
 });

@@ -617,3 +617,58 @@ the id regex; (6) every non-claim from §7 restated in your own words; (7) wheth
 `## Agent-experience AX21 — <title> (<date>) <emoji>` heading form, and explicitly stating that this
 does **not** close IMP61C Half B; and (10) the §3.7 handoff patch as landed or as offered, so AX19
 can take it without re-deriving it. Do not claim any suite is green that you did not run.
+
+---
+
+## Implementation deviations (2026-08-27)
+
+> **DEVIATION (implementation, 2026-08-27): §3.7's trigger cannot read `useAgentRunCore()` from the
+> history region — the provider does not reach it.** `AgentRunCoreContext.Provider` scopes to the
+> gemini region stack only (`AgentRunWorkspace.tsx:7813` opens it, `:7996` closes it) and
+> `<AgentRunHistoryRegion>` mounts at `:8002`, outside it and in every workspace mode — so
+> `useAgentRunCore()` there throws its missing-provider error rather than returning `stage`. Both
+> §3.7 fields exist on the context (`agentRunCoreContext.ts:34-45`); it is the mount that is outside.
+> Per §8 risk 3's own instruction, the lane fell back to the handoff rather than adding a context
+> field or moving the region: `AgentRunHistoryRegion` gained three OPTIONAL props (`stage`,
+> `runIdRef`, `captureLibrarySnapshot`) forwarded to `<AgentRunRestorePoint>`, exactly the pattern
+> the workspace already uses for `<AgentRunAuxiliaryRegions stage={stage} …>` at `:8016-8030`
+> (also outside the provider). The anti-redrill guard is not implicated: it pins the three
+> intake/stream/decision region files and the workspace slice between the intake and receipt
+> mounts (`AgentRunWorkspace.regions.test.ts:88-127`), and this mount is after both. **Until AX19
+> passes the three attributes at the `:8002` mount, the trigger renders nothing and mints
+> nothing** — the handoff patch is in the lane report. Consequence for §3.2: `setRestorePoint` is
+> not merely the resumed-key repair path, it is the ONLY durable write path this lane can reach
+> (the append spread at `:7207-7215` is workspace-owned), so the trigger component persists the
+> held point onto the appended row at the run's terminal stage with a bounded missing-row retry.
+
+> **DEVIATION (implementation, 2026-08-27): §3.3's suggested type names collide with the
+> region-membership needle.** `Promise<AgentRunRestorePointMintResultV1>` contains the substring
+> `<AgentRunRestorePoint`, and the AX2 scanner walks `.ts` as well as `.tsx` under `runWorkspace/`
+> (`src/test/agentRunRegionMembership.ts:28-38`, the IMP61D note), comparing needles over
+> comment-blanked CODE — a TypeScript generic position matches just like JSX. The suggested names
+> made `agentRunRestorePointMint.ts` a phantom production owner of the mount and turned
+> `AgentRunHistoryRegion.membership.test.ts` red on a correct app. Renamed to
+> `MintedAgentRunRestorePointResultV1` / `MintAgentRunRestorePointDepsV1` (the function keeps its
+> specced name `mintAgentRunRestorePointV1`, which has no `<` before it). Also per §3.1 (which
+> wins over the §3.3 sketch): the refusal union and its operator copy live in the lib module
+> `agentRunRestorePoint.ts`, and the mint module imports them.
+
+> **DEVIATION (implementation, 2026-08-27): line drift re-derived (fifth shift, as §5 of the lane
+> brief warned).** `const continuingRun = runIdRef.current !== null` is at
+> `AgentRunWorkspace.tsx:2966` (spec: `:2927`); the run-history append effect is `:7077-7150` with
+> the conditional rewind spread at `:7131`; `historyPersistRef` is minted at `:3140-3143` with
+> `runKey: runIdRef.current`, which confirms the history row id IS the run id the trigger holds.
+> `createId`'s non-crypto fallback (`src/model/Layer.ts:1100-1105`) emits
+> `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}` — lowercase base36
+> and hyphens with an alphanumeric head — which the §3.1 id grammar admits; no widening was needed.
+> One addition beyond the sketch: a hydrated-checkpoint resume mints a NEW run id
+> (`AgentRunWorkspace.tsx:3051-3053`), so a resumed run's restore point captures the document as it
+> stands at the RESUME press — before that run identity's own edits, but after any pre-reload
+> portion's kept edits. The §7 non-claims restate this.
+
+> **DEVIATION (implementation, 2026-08-27): the §4 conditional membership file EXISTS.** AX2 landed
+> `runWorkspace/AgentRunHistoryRegion.membership.test.ts`; this lane edited that one file to declare
+> `'<AgentRunRestorePoint'` as a history-region mount beside the existing disclosure needle.
+> `AgentRunWorkspace.regions.test.ts` is green and unedited. Criterion 11's raw `grep … | wc -l`
+> returns 7 in the post-AX2 tree because four occurrences sit in `AgentRunRegion.test.tsx`; the
+> scanner's own production-source count — the thing the criterion pins — is exactly 3.
