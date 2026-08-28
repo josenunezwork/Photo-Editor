@@ -682,3 +682,38 @@ Return, in this order:
    `beforeunload` interaction with AX9 and any wake-lock finding.
 
 Do not claim a suite is green that you did not run, and do not run `test:e2e:agent-run:live`.
+
+---
+
+> **ORCHESTRATOR AMENDMENT (2026-08-27) — binding. Two things changed, and one of them removes a
+> dependency you were promised.**
+>
+> **1. The grant functions you planned to import DO NOT EXIST.** AX19 was to mint
+> `agentSegmentTrainGrantIsLiveV1` / `spendAgentSegmentTrainSegmentV1`. It did not: ADR 0061
+> Decision 3 kills a preview-consent grant "at … **continuation seam (a new run id)**" and Decision 4's
+> count is *observations within a segment*, never segments — so a cross-seam counted grant is
+> contradicted by name, has **no ADR clause anywhere**, and AX19 shipped the carry half only.
+> **Unattended continuation across seams is therefore not authorized and you may not build it.** What
+> you *can* build on is AX19's `buildAgentSegmentHandoffV1` / `parseAgentSegmentHandoffV1` — pure,
+> strict, workspace-free — which carry posture across a seam but never consent.
+>
+> Design accordingly: a shift may chain work that is **already approved**, and anything needing consent
+> or review **parks as a pending-review item** and the queue moves on. That was always the safety rule;
+> it is now also the only shape the authority model permits.
+>
+> **2. Your byte problem is real and it is precache, which was NOT repriced.** A forecast measured this
+> lane at **+0.54 kB install-precache** against **0.18 kB of headroom** — and found that even the
+> minimum viable subset (`notBeforeAt` + `setNotBefore` + Start now) is **+0.24 kB**, because the
+> `notBeforeAt` half is undeferrable by construction: the job record and its coordinator are on the
+> precached path. **The Agent fence being repriced to 355 kB buys you nothing here.**
+>
+> **So: measure the minimum subset FIRST, before building anything, and escalate with the number.**
+> Do not start the full lane and discover this at the gate. If the subset cannot reach ~0.00 kB
+> precache, this lane needs a scope or precache decision that is not yours to make — report it and
+> stop. **Do not create a new pinned chunk root** as a workaround: AX19 measured that at ~**+0.11 kB of
+> precache** in preload-edge strings alone, with a value-importing pinned chunk taking the gate **RED
+> at 1146.68 kB**.
+>
+> **3. Keep the honesty that is already right in the spec:** the tab must stay open, there is no
+> service-worker execution path, browsers throttle background timers, and no shift may weaken a consent
+> gate. A "run while I'm away" feature that implies background execution would be a lie.

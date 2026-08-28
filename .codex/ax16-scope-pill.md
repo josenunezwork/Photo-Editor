@@ -633,3 +633,32 @@ Return, and do not claim any suite is green that you did not run:
 9. The exact `PLAN.md` paragraph for the orchestrator, using the
    `## Agent-experience AX16 — The scope pill (<date>) <emoji>` heading form.
 10. Anything you deliberately did not do, and what an owner would need to decide for it to happen.
+
+---
+
+> **ORCHESTRATOR AMENDMENT (2026-08-27) — binding. Acceptance criterion 9 is WRONG and is replaced.**
+>
+> AC-9 requires "boot and precache deltas are 0 bytes". A forecast pass measured this lane at
+> **+2.30 kB install-precache** — twelve times the 0.18 kB available — and found the cause is
+> structural, not sloppy: the hub surfaces this lane must touch (`ProjectDetail`,
+> `ProjectAutomationWorkspace`) are **both install-precached**, and the `libraryStore` mailbox
+> fallback converts a precache charge into a **boot** charge rather than zeroing it. **An impossible
+> acceptance criterion is worse than a hard one** — it makes a lane either stall mid-round or quietly
+> weaken itself, so it is corrected here rather than left to bite.
+>
+> **The replacement criterion: the Agent-side pill must cost 0.00 kB on boot and precache, and the
+> hub-side entry point is deferred.** Build the pill and the frozen-scope plumbing inside the agent
+> chunk, where the bytes are affordable. Do **not** edit `ProjectDetail`, `ProjectAutomationWorkspace`,
+> or the `libraryStore` hub actions in this lane.
+>
+> That leaves the hub multi-select → "Brief the agent" gesture unbuilt, so **say plainly in your
+> report that the entry point is deferred and the pill is reachable only from a scope a later lane
+> supplies.** Ship the consuming half behind an optional prop so it renders nothing until then — the
+> pattern AX11, AX15a and AX21 used.
+>
+> **Do not create a new pinned chunk root** to route around this: AX19 measured a new pinned root at
+> ~**+0.11 kB of install-precache** in preload-edge strings alone, with a value-importing pinned chunk
+> hoisting `agentLocalPlanner` into a shared precached chunk and taking the gate **RED at 1146.68 kB**.
+>
+> Measure precache and boot as a same-HEAD pair and quote both gate lines. **If either moves by more
+> than hash noise (~0.02 kB), stop and escalate before landing.**

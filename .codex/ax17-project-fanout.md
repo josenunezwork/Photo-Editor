@@ -776,3 +776,35 @@ the proof.
    `## Frontier-agency M1 —` is the precedent). **Do not write it into `PLAN.md`.**
 8. Anything you deliberately did not do, and why — a spec's "say so rather than half-landing it"
    clause is binding (`docs/agents/spec-authoring.md:51-53`).
+
+---
+
+> **ORCHESTRATOR AMENDMENT (2026-08-27) — binding: routing, and the cost of the pin.**
+>
+> **The `agent-project` chunk now has a `manualChunks` dispatch arm** in `vite.config.ts`, landed by
+> the orchestrator ahead of this lane. AX3 reserved the root and registered it in the gate, but the
+> dispatch arm was missing — a module pinned there would have fallen through to an **install-precached
+> `assets/` chunk**, the exact silent landing AX3's reservation exists to stop and that AX30 measured
+> going green while reaching precache. The arm is inert until a pin matches.
+>
+> **Writing that pin is yours, and it is not free.** AX19 measured a new pinned chunk root at
+> ~**+0.11 kB of install-precache in preload-edge strings alone**, before any code — and measured that
+> a pinned chunk carrying *value* imports of the local planner hoisted `agentLocalPlanner` into a
+> shared precached chunk and took the gate **RED at 1146.68 kB (+28.68)**. AX19 withdrew its pin
+> rather than spend that. **Install-precache headroom is 0.18 kB.**
+>
+> Therefore, in order: (1) keep your modules **free of value imports** that reach shared substrate —
+> import types, not values, wherever the boundary allows; (2) measure the pin's cost as a same-HEAD
+> pair **before** building on it; (3) if the pin alone exceeds ~0.10 kB of precache, **stop and
+> escalate** — an unrouted fan-out landing ~1,290 lines in a precached chunk is far worse, so the
+> answer then is to shrink the lane, not to ship it unrouted.
+>
+> **A second finding to design around:** `AssignmentsStrip.tsx` has **zero importers** today, so its
+> entry gesture is dead code and its ~0.55 kB is a deferred bill payable by whichever lane first
+> mounts it. Decide deliberately whether that is you, and say so.
+>
+> **Your authority ground is unchanged and is the lane's real content:** ADR 0060 exists and is
+> Accepted. Note what a sibling established — `proofRule` is **enforced nowhere** at runtime (its only
+> consumer asks whether the profile is `interactive-s`), so ADR 0060 supersedes **prose and wire
+> shape, not a policy branch**. That makes the lane smaller than it looks and the ADR more important.
+> The harness traverses; the model never gets a cross-document tool.

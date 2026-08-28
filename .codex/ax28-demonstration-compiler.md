@@ -529,3 +529,37 @@ from §7 restated in your own words; the correction the orchestrator should appl
 statement that the brief's "reviewed Procedure with parameter slots" and "arms milestone mode"
 outcomes were **not** delivered, because ADR 0030 forbids template tokens in minted steps and the
 milestone gate reads Procedure evidence, not recipes.
+
+---
+
+> **ORCHESTRATOR AMENDMENT (2026-08-27) — binding. THIS LANE IS BLOCKED. Do not start it.**
+>
+> A forecast pass measured this lane **red across its entire band on install-precache**: low **+0.63 kB**,
+> expected **+0.89 kB**, against **0.18 kB of headroom** — and, unlike every other blocked lane, **no
+> chunking decision can move those bytes.** `editorStore.ts` and the mint witness share
+> `assets/toolRegistry-*.js`, which is both a modulepreload **and** precached, and the mint must run
+> **synchronously at command commit inside the store**. There is no lazy boundary to hide behind.
+>
+> **Two corrections to the spec while it waits.** Acceptance criterion 8 names only **boot**; the real
+> and larger overrun is **install-precache**, and its quoted 0.92 figure is stale. Rewrite AC-8 to name
+> install-precache with a measured number before this lane is ever handed out.
+>
+> **Also record what a sibling already found, because it shrinks the lane substantially:** a
+> History→recipe recorder with honest per-command blockers and all-or-nothing refusal **already ships**
+> (`historyRecipeRecorder.ts`, `HistoryRecipeRecorderDialog.tsx`, and its button in the History panel).
+> The only real gap is that **every witness producer is an agent executor, so no hand gesture is
+> recordable**. Two of the lane's stated goals are additionally **impossible as written**: ADR 0030 and
+> `recipeValidation.ts` ban template tokens in minted steps, so "a Procedure with parameter slots"
+> cannot exist; and milestone mode and project batch consume **different artifacts**, not the same one.
+>
+> **The honest options, none of which a lane may choose for itself:**
+> 1. **Its own measured install-precache reprice**, with AX28's number as the justification — a separate
+>    deliberate act, argued the way the 300→355 Agent reprice was, and against the budget
+>    `check-bundle-budget.ts` calls the one to defend hardest.
+> 2. **Cut to ~3 mint sites (~0.45 kB)** — still over 0.18, and it drops supersession, which is the
+>    lane's load-bearing piece.
+> 3. **Do not run it.**
+>
+> Until the owner rules, this lane stays unstarted. That is the correct outcome: shipping it would mean
+> either a silent precache overrun or a fence raised to fit a feature, which `AGENTS.md` names as the
+> anti-pattern.

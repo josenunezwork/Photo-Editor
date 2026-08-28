@@ -619,3 +619,34 @@ Return, in this order:
 8. The starter-chip overwrite defect (`GoalComposer.tsx:642-647` vs `:52-53`), handed to AX10.
 
 Do not claim any suite is green that you did not run, and do not run `test:e2e:agent-run:live`.
+
+---
+
+> **ORCHESTRATOR AMENDMENT (2026-08-27) — binding, and it overrides acceptance criterion 3.**
+>
+> A forecast pass measured this lane at ~5.5 kB Agent (fine — the fence is 355 now) and found a
+> **precache hazard the spec does not name**. Criterion 3 mandates `probeAiExampleEncodedDimensions`
+> in the drop path and greps for it. That function lives **only** inside the install-precached
+> `ProjectAutomationWorkspace` chunk. An `agent-lazy` importer makes it a two-family shared module,
+> and Rollup's answer is a new `assets/` chunk — which is precached. Net **+0.15 to +0.50 kB** of
+> install-precache against **0.18 kB of headroom**. The lane cannot pin its way out: both
+> `vite.config.ts` and the image module are outside its §4.
+>
+> **The required different answer: do NOT import it. Write a narrow local header probe inside your
+> own `agentBrief/` tree** — enough to reject a non-image, an oversized edge, an oversized pixel
+> count, and an oversized scan, and no more. Criterion 3's grep is hereby replaced by: the drop path
+> refuses all four limits before any decode, proven by test, with **zero import from
+> `src/lib/image/encodedDimensions.ts`**.
+>
+> **Your precache delta must be 0.00 kB.** Measure it as a same-HEAD pair and quote both gate lines.
+> If you cannot reach 0.00, stop and escalate before landing — do not spend the 0.18 kB.
+>
+> Two further corrections. **Your §3.1 binding to `agent-brief-lazy` will not hold**: the only pin
+> into that root is `prefix: src/lib/automation/agent/agentBrief`, your files are `src/ui/…`, and the
+> sibling `src/ui/automation/Agent` prefix is **case-sensitive** so it does not match lowercase
+> `agentBrief/`. Your modules will fold into `agent-run` under `agent-lazy/`. That is not a budget
+> problem — all five roots sum against the one fence — but report the failed binding rather than
+> claiming the root. **And do not mint a new pinned root to fix it:** AX19 measured that a new pinned
+> chunk costs ~**+0.11 kB of install-precache** in preload-edge strings alone, and that a pinned chunk
+> with value imports hoisted `agentLocalPlanner` into a shared precached chunk, taking the gate **RED
+> at 1146.68 kB**.

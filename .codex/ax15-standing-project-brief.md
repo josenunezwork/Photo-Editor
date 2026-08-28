@@ -718,3 +718,33 @@ Return, in this order:
 10. Any place where you wanted a file outside §4 and did not take it.
 
 Do not claim a suite is green that you did not run, and do not run `test:e2e:agent-run:live`.
+
+---
+
+> **ORCHESTRATOR AMENDMENT (2026-08-27) — binding. This lane is SPLIT and half of it is deferred.**
+>
+> A forecast pass measured this lane at ~4.4 kB Agent, **+0.55 kB boot and +0.38 kB precache** — and
+> **+4.8 kB precache if its modules land unrouted**. Against **0.18 kB of precache headroom and
+> 0.85 kB of boot**, it cannot land as one piece.
+>
+> **Ship AX15a only:** the brief record types, the `libraryDb` persistence, and the `libraryStore`
+> actions. That half is **+0.55 kB boot, 0.00 precache, 0.00 Agent** — it fits, and boot is where
+> library state already lives. **AX15b — the project-surface editor and the run-time inheritance —
+> is deferred** until precache headroom exists. Ship AX15a with no UI mounted, the pattern AX6, AX7,
+> AX22, AX24, AX27 and AX30 all used successfully.
+>
+> **Know what unmounted means here:** it is *deferred, not free*. AX6 measured 0.00 at landing and
+> AX9 paid 3.10 kB two lanes later when it wired the handoff. **Measure your modules standalone
+> (minify + gzip) and state the bill AX15b will inherit.**
+>
+> **Do not create a new pinned chunk root.** The `agent-brief` pin is
+> `prefix: src/lib/automation/agent/agentBrief` and the sibling `src/ui/automation/Agent` prefix is
+> **case-sensitive**, so a lowercase `src/ui/automation/agentBrief/` tree is unrouted — but the fix is
+> *not* to add a pin: AX19 measured that a new pinned root costs ~**+0.11 kB of install-precache** in
+> preload-edge strings alone, and that a pinned chunk with value imports hoisted `agentLocalPlanner`
+> into a shared precached chunk and took the gate **RED at 1146.68 kB**. It withdrew its pin.
+> AX15a should need no pin at all; if you believe it does, stop and escalate with the measurement.
+>
+> **Your boot delta is the number to defend.** Quote it as a same-HEAD pair, and if it exceeds
+> 0.60 kB stop and escalate — boot is the budget `check-bundle-budget.ts` calls the one to defend
+> hardest, and 0.85 kB is all that is left.

@@ -702,3 +702,34 @@ and that an empty Review section is not evidence nothing is waiting; **(10)** fi
 not fixed — the AX6 `AssignmentsStrip.tsx` overlap (§5.9), the §1B correction to AX6 §5.5's
 `data-hub-section` cost claim, whether the floating Jobs launcher should survive the inbox (§5.7),
 and anything else you saw and deliberately left.
+
+---
+
+> **ORCHESTRATOR AMENDMENT (2026-08-27) — binding: the channel must not be statically shared.**
+>
+> A forecast pass measured this lane at ~1.2 kB Agent (affordable) but **+0.37 kB install-precache and
+> +0.20 kB boot** — against **0.18 kB and 0.85 kB**. The cause is a design hole, not size:
+> `agentReviewInboxChannel.ts` is co-imported by the **precached** producer host and the **lazy** panel,
+> so Rollup shares it into a precached chunk, and the obvious fix — pinning it — trips
+> `evaluatePrecacheStaticImportBoundary`.
+>
+> **The required different answer: reach the channel through a dynamic `import()` from the precached
+> side, or do not produce from that host at all.** Your precache and boot deltas must both be
+> **0.00 kB**. Measure as a same-HEAD pair and quote both gate lines; if either moves beyond hash
+> noise (~0.02 kB), stop and escalate before landing.
+>
+> **Do not solve it with a new pinned root.** AX19 measured a new pinned chunk at ~**+0.11 kB of
+> install-precache** in preload-edge strings alone, and a value-importing pinned chunk hoisting
+> `agentLocalPlanner` into a shared precached chunk took the gate **RED at 1146.68 kB**.
+>
+> **Two corrections to your own §1 findings, both in your favour.** A sibling verified that
+> `data-hub-section` appears in 10 e2e files as **positive locators only** — none asserts the set — so
+> a fourth hub section breaks **zero** e2e assertions; only the two `hubModel.test.ts` cases go red.
+> And `vite.config.ts:294`'s existing `src/ui/automation/Agent` prefix already routes an
+> `Agent*`-named panel to `agent-lazy/`, so you need **no build-config edit at all** — AX3's reserved
+> `agent-review-lazy/` root (whose dispatch arm the orchestrator has now landed) is a measured escape
+> hatch, not your default.
+>
+> **Finally, honour what AX9 and AX11 found:** two of the four sources you aggregate — deferred
+> decisions and repair offers — live in React `useState` with no checkpoint field, so **they die with
+> the panel**. Do not pretend they are readable across a reload; make them handoffs and say so.
