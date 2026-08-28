@@ -724,7 +724,9 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 >   340 / 522 / 1120 / 355 / 220 kB with an AX20 install-precache allocation of at most +0.30 kB.
 >   The same-HEAD baseline measured 298.14 / 521.25 / 1117.94 / 316.06 / 214.72 kB. The required
 >   live minimum measured 298.13 / 521.24 / 1118.23 / 316.06 / 214.70 kB, consuming +0.29 kB of the
->   allocation. The forecast full mount therefore was not widened into the live graph.
+>   allocation. The forecast full mount therefore was not widened into the live graph. After
+>   in-scope mutation-path deduplication, the exact final commit measures 298.14 / 521.24 / 1118.16
+>   / 316.07 / 214.71 kB, a +0.22 kB install-precache delta from the branch point.
 > - The durable `notBeforeAt` decoder, transactional setter/claim guard, coordinator filter, store and
 >   provider action, scheduled-row copy, and **Start Now** clearer ship live. No current submission
 >   surface creates a future floor, so the clearer appears only for an already-scheduled compatible
@@ -764,3 +766,8 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 > - The spec's 871-file / approximately 11,158-test and 1118/300 kB baselines are stale. The binding
 >   user baseline is 941 files / 12,090 tests (12,089 passed, one skipped), and the final report uses
 >   only commands and counts measured on this branch.
+> - The required non-live Agent Run browser gate is already red at the exact `f89c6e5c` branch point:
+>   its first-screen geometry assertion at `agent-run.browser.spec.ts:1219` receives `false` instead
+>   of `true`. The exact final commit reproduces that one failure with 87 of 88 cases passing. AX20
+>   changes no Agent Run workspace file, and both that workspace and its E2E are outside this lane's
+>   ownership; the AX20 Jobs browser suite passes all six cases.
