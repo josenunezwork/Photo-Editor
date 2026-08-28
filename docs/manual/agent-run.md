@@ -675,6 +675,17 @@ checkpoint"). A **Changed parameters** row lists each scalar delta as its own ch
 locally derived and the captions are local text — no model prose enters this component. There is no
 zoom or pan; the fit is fixed.
 
+**Reviewing on a phone-width screen.** Below a 900px viewport the whole workspace becomes a
+full-height modal sheet, and every review layout responds to the panel's own width rather than the
+window's: whenever the panel is narrower than 480px, the before/after pairs and the Keep/Undo
+answer pair stack full-width instead of splitting into a cramped two-up. **Side-by-side** in that
+stacked form is the intended phone diff — Before above After, no gesture needed. **Wipe** and
+**Onion-skin** work by touch as they do by mouse: the wipe divider is a 44px-wide drag handle
+(full-size even when parked at either edge), and page scrolling never steals its drag. One rule
+holds on every pointer type: a decision is only ever a press on a labelled button. Swiping,
+flicking, long-pressing, or double-tapping a review card keeps, undoes, approves, or reverts
+nothing.
+
 **The verdict badge.** If the step declared an expectation, an advisory badge follows:
 
 | Verdict | Label |
