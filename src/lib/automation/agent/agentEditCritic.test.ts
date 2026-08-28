@@ -230,6 +230,21 @@ describe('agent edit critics — closed vocabulary', () => {
     expect(new Set(coveredCodes)).toEqual(new Set(AGENT_EDIT_CRITIC_CODES_V1));
   });
 
+  it('pins every trigger constant at its documented value', () => {
+    // The positive/negative cases above sit relative to these constants so
+    // they always straddle the boundary; this pin is what makes a silently
+    // moved threshold red. Changing a trigger is a deliberate, visible edit
+    // here — the thresholds are asserted decisions, not validated facts.
+    expect(HIGHLIGHT_CLIPPING_TRIGGER_BP).toBe(100);
+    expect(SHADOW_CLIPPING_TRIGGER_BP).toBe(100);
+    expect(WHITE_BALANCE_DRIFT_TRIGGER_BP).toBe(250);
+    expect(PERCEPTUAL_NEGLIGIBLE_CEILING_BP).toBe(100);
+    expect(PERCEPTUAL_LARGE_FLOOR_BP).toBe(1000);
+    expect(ZONE_CONTRAST_COLLAPSE_TRIGGER_BP).toBe(1000);
+    expect(CHROMA_GAMUT_CLIP_TRIGGER_BP).toBe(100);
+    expect(TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER).toBe(3);
+  });
+
   it('reports finding magnitudes as the measured basis-point movement', () => {
     const highlight = findingOf(criticHighlightClippingIntroducedV1(
       inspection({ clippingHighlights: 100 }), inspection({ clippingHighlights: 340 }),
