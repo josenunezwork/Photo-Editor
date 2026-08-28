@@ -460,6 +460,39 @@ describe('useLibraryStore', () => {
     }
   });
 
+  // AX21: a restore point stores the pushed tile's id as its durable pointer.
+  // After the push those bytes are the ref's HEAD; a later Save Version swaps
+  // them into `versions[]`. Prove the id resolves in either position — the
+  // pointer follows the bytes, never a slot index or the head.
+  it('a pushed tile id keeps resolving after a later head swap archives it', async () => {
+    const project = await useLibraryStore.getState().createProject('RestorePoint');
+    await useLibraryStore.getState().addDocumentToProject(
+      project.id,
+      snapshotRef({ id: 'doc-rp', source: { kind: 'snapshot', tileDocumentId: 'tile-original' } }),
+    );
+
+    // The mint's own write: the restore-point tile becomes the head.
+    const minted = await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-rp', {
+      tileDocumentId: 'tile-restore-point',
+      estimatedBytes: 10,
+    });
+    expect(minted.status).toBe('changed');
+    let stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-rp');
+    expect(stored?.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'tile-restore-point' });
+
+    // The operator's later Save Version: the restore-point tile is archived.
+    const later = await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-rp', {
+      tileDocumentId: 'tile-later-save',
+      estimatedBytes: 10,
+    });
+    expect(later.status).toBe('changed');
+    stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-rp');
+    expect(stored?.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'tile-later-save' });
+    expect(stored?.versions?.map((v) => v.tileDocumentId)).toContain('tile-restore-point');
+    // And no eviction happened along the way — the pointed-at bytes survive.
+    expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+  });
+
   // AX21: the result is no longer swallowed. A caller recording a durable
   // pointer to the pushed tile must see `changed`; `no-op`/`missing` mean the
   // tile is referenced by nothing and will be reaped as an orphan.
