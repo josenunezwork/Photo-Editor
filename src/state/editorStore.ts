@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { consumeHistoryRecipeMintWitnessV1, type HistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import {
+  bindHistoryRecipeMintWitnessPlanV1,
+  consumeHistoryRecipeMintWitnessV1,
+  createExactHistoryRecipeMintWitnessV1,
+  type HistoryRecipeMintProducerV1,
+  type HistoryRecipeMintWitnessV1,
+} from '@/lib/automation/recipe/historyRecipeMintWitness';
+import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice } from './slices/workspaceSlice';
 import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
@@ -350,6 +357,68 @@ interface EffectDraft {
   nodeId: string;
   kind: EffectDraftKind;
   before: Document;
+}
+
+type OperatorHistoryRecipeMintProducerV1 = Extract<HistoryRecipeMintProducerV1, `operator-${string}`>;
+
+interface OperatorHistoryRecipeMintV1 {
+  readonly producer: OperatorHistoryRecipeMintProducerV1;
+  readonly step: AutomationMintedRecipeStep;
+  readonly supersedesKey: string | null;
+}
+
+function operatorNodeRecipeMintV1(
+  node: AdjustmentNode,
+  adjustment: boolean,
+): OperatorHistoryRecipeMintV1 | null {
+  if (node.type === '3d-lut') return null;
+  return {
+    producer: adjustment ? 'operator-add-adjustment' : 'operator-add-effect',
+    step: {
+      type: adjustment ? 'minted-adjustment-add' : 'minted-effect-add',
+      op: node.type,
+      scope: adjustment ? 'document' : 'layer',
+      params: node.params as unknown as AutomationMintedStepParams,
+      opacityBps: Math.round((node.opacity ?? 1) * 10_000),
+    },
+    supersedesKey: node.id,
+  };
+}
+
+function operatorLayerPropertyRecipeMintV1(
+  step: Extract<AutomationMintedRecipeStep, { type: 'minted-layer-property' }>,
+): OperatorHistoryRecipeMintV1 {
+  return { producer: 'operator-layer-properties', step, supersedesKey: null };
+}
+
+function operatorNodeRecipeMintFromDocumentV1(
+  document: Document,
+  layerId: string,
+  nodeId: string,
+): OperatorHistoryRecipeMintV1 | null {
+  const layer = findLayerById(document.layers, layerId);
+  const node = layer?.effects.find((effect) => effect.id === nodeId);
+  return node
+    ? operatorNodeRecipeMintV1(node, layer?.type === 'adjustment' && layer.effects[0]?.id === node.id)
+    : null;
+}
+
+function attachOperatorHistoryRecipeMintWitnessV1(
+  command: Command,
+  before: Document,
+  after: Document,
+  mint: OperatorHistoryRecipeMintV1 | null,
+): void {
+  if (!mint) return;
+  const witness = createExactHistoryRecipeMintWitnessV1(mint.step, {
+    parentRecipeDigest: null,
+    parentRecipeId: null,
+    producer: mint.producer,
+    stepIndex: null,
+    supersedesKey: mint.supersedesKey,
+  }, before);
+  bindHistoryRecipeMintWitnessPlanV1(witness, before, after);
+  command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(witness, before, after, command) ?? undefined;
 }
 
 /** Exact in-memory state owned by one open document tab. GPU resources remain
@@ -1805,6 +1874,24 @@ export const useEditorStore = create<EditorState>((set, get) => {
       },
       options,
     );
+  };
+
+  const runOperatorDocumentCommand = (
+    label: string,
+    before: Document,
+    after: Document,
+    mint: OperatorHistoryRecipeMintV1 | null,
+  ): void => {
+    if (after === before) return;
+    const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+    const afterSelectedLayerIds = normalizeSelectedLayerIds(after, beforeSelectedLayerIds);
+    const command: Command = {
+      label,
+      do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
+      undo: () => setDocumentFromCommand(before, undefined, beforeSelectedLayerIds),
+    };
+    attachOperatorHistoryRecipeMintWitnessV1(command, before, after, mint);
+    executeCommand(command);
   };
 
   /**
@@ -3392,18 +3479,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     setLayerVisibility: (layerId, visible, includeSelection = true) => {
-      runDocumentCommand(visible ? 'Show layer' : 'Hide layer', (document) => {
-        const layerIds = operationLayerIdsForRequestedLayer(
-          document,
-          get().selectedLayerIds,
-          layerId,
-          'property',
-          includeSelection,
-        );
-        return updateLayerSet(document, layerIds, (layer) => (
-          layer.visible === visible ? layer : { ...layer, visible }
-        ));
-      });
+      const before = get().document;
+      if (!before) return;
+      const layerIds = operationLayerIdsForRequestedLayer(
+        before,
+        get().selectedLayerIds,
+        layerId,
+        'property',
+        includeSelection,
+      );
+      const after = updateLayerSet(before, layerIds, (layer) => (
+        layer.visible === visible ? layer : { ...layer, visible }
+      ));
+      runOperatorDocumentCommand(
+        visible ? 'Show layer' : 'Hide layer',
+        before,
+        after,
+        layerIds.length === 1
+          ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', visible })
+          : null,
+      );
     },
     isolateLayerVisibility: (layerId) => {
       runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
@@ -3782,17 +3877,25 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     setLayerOpacity: (layerId, opacity) => {
       const nextOpacity = Math.min(1, Math.max(0, opacity));
-      runDocumentCommand('Change layer opacity', (document) => {
-        const layerIds = operationLayerIdsForRequestedLayer(
-          document,
-          get().selectedLayerIds,
-          layerId,
-          'property',
-        );
-        return updateLayerSet(document, layerIds, (layer) => (
-          layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
-        ));
-      });
+      const before = get().document;
+      if (!before) return;
+      const layerIds = operationLayerIdsForRequestedLayer(
+        before,
+        get().selectedLayerIds,
+        layerId,
+        'property',
+      );
+      const after = updateLayerSet(before, layerIds, (layer) => (
+        layer.opacity === nextOpacity ? layer : { ...layer, opacity: nextOpacity }
+      ));
+      runOperatorDocumentCommand(
+        'Change layer opacity',
+        before,
+        after,
+        layerIds.length === 1
+          ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', opacityBps: Math.round(nextOpacity * 10_000) })
+          : null,
+      );
     },
     beginLayerOpacityChange: (layerId) => {
       assertDocumentMutationAllowed();
@@ -3873,37 +3976,58 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      executeCommand({
+      const committed = after.revision === draft.before.revision + 1
+        ? after
+        : { ...after, revision: draft.before.revision + 1 };
+      const command: Command = {
         label: 'Change layer opacity',
-        do: () => setDocumentFromCommand(after, undefined, afterSelectedLayerIds),
+        do: () => setDocumentFromCommand(committed, undefined, afterSelectedLayerIds),
         undo: () => setDocumentFromCommand(draft.before, undefined, draft.beforeSelectedLayerIds),
-      });
+      };
+      const committedOpacity = findLayerById(committed.layers, layerId)?.opacity;
+      attachOperatorHistoryRecipeMintWitnessV1(
+        command,
+        draft.before,
+        committed,
+        draft.layerIds.length === 1 && committedOpacity !== undefined
+          ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', opacityBps: Math.round(committedOpacity * 10_000) })
+          : null,
+      );
+      executeCommand(command);
     },
     setLayerBlendMode: (layerId, blendMode, includeSelection = true) => {
-      runDocumentCommand('Change blend mode', (document) => {
-        const layerIds = operationLayerIdsForRequestedLayer(
-          document,
-          get().selectedLayerIds,
-          layerId,
-          'property',
-          includeSelection,
-        );
-        const targets = document.layers.filter((layer) => layerIds.includes(layer.id));
+      const before = get().document;
+      if (!before) return;
+      const layerIds = operationLayerIdsForRequestedLayer(
+        before,
+        get().selectedLayerIds,
+        layerId,
+        'property',
+        includeSelection,
+      );
+      const targets = before.layers.filter((layer) => layerIds.includes(layer.id));
 
-        if (
-          targets.length === 0
-          || targets.some((layer) => layer.type === 'adjustment')
-          || (blendMode === 'pass-through' && targets.some((layer) => layer.type !== 'group'))
-        ) {
-          return document;
-        }
+      if (
+        targets.length === 0
+        || targets.some((layer) => layer.type === 'adjustment')
+        || (blendMode === 'pass-through' && targets.some((layer) => layer.type !== 'group'))
+      ) {
+        return;
+      }
 
-        return updateLayerSet(document, layerIds, (layer) => (
-          layer.blendMode === blendMode
-            ? layer
-            : { ...layer, blendMode }
-        ));
-      });
+      const after = updateLayerSet(before, layerIds, (layer) => (
+        layer.blendMode === blendMode
+          ? layer
+          : { ...layer, blendMode }
+      ));
+      runOperatorDocumentCommand(
+        'Change blend mode',
+        before,
+        after,
+        layerIds.length === 1
+          ? operatorLayerPropertyRecipeMintV1({ type: 'minted-layer-property', blendMode })
+          : null,
+      );
     },
     setLayerBlendIf: (layerId, blendIf, options) => {
       const next = normalizeBlendIf(blendIf);
@@ -4049,7 +4173,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         effects: [...current.effects, node],
       }));
 
-      executeCommand({
+      const command: Command = {
         label: 'Add ' + label,
         do: () => {
           setDocumentFromCommand(after);
@@ -4059,7 +4183,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           setDocumentFromCommand(before);
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
-      });
+      };
+      attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, false));
+      executeCommand(command);
     },
     addLutEffect: (asset, expected) => {
       const before = get().document;
@@ -4796,7 +4922,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const index = insertionIndexAboveActive(before);
       const after = insertLayer(before, layer, index);
 
-      executeCommand({
+      const command: Command = {
         label: 'Add ' + label + ' adjustment layer',
         do: () => {
           setDocumentFromCommand(after);
@@ -4806,7 +4932,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           setDocumentFromCommand(before);
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
-      });
+      };
+      attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));
+      executeCommand(command);
     },
     toggleEffect: (layerId, nodeId) => {
       const document = get().document;
@@ -4867,19 +4995,33 @@ export const useEditorStore = create<EditorState>((set, get) => {
       runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));
     },
     setEffectParam: (layerId, nodeId, paramName, value) => {
-      runDocumentCommand('Change effect parameter', (document) =>
-        setEffectParamValue(document, layerId, nodeId, paramName, value),
+      const before = get().document;
+      if (!before) return;
+      const after = setEffectParamValue(before, layerId, nodeId, paramName, value);
+      runOperatorDocumentCommand(
+        'Change effect parameter',
+        before,
+        after,
+        operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
       );
     },
     resetEffectParams: (layerId, nodeId) => {
-      const document = get().document;
-      const node = document ? findLayerEffect(document, layerId, nodeId) : null;
+      const before = get().document;
+      const node = before ? findLayerEffect(before, layerId, nodeId) : null;
       const label = node ? 'Reset ' + getOpDefinition(node.type).label : 'Reset effect';
-      runDocumentCommand(label, (doc) => resetEffectParamsValue(doc, layerId, nodeId));
+      if (!before) return;
+      const after = resetEffectParamsValue(before, layerId, nodeId);
+      runOperatorDocumentCommand(label, before, after, operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId));
     },
     setEffectOpacity: (layerId, nodeId, value) => {
-      runDocumentCommand('Change effect opacity', (document) =>
-        setEffectOpacityValue(document, layerId, nodeId, value),
+      const before = get().document;
+      if (!before) return;
+      const after = setEffectOpacityValue(before, layerId, nodeId, value);
+      runOperatorDocumentCommand(
+        'Change effect opacity',
+        before,
+        after,
+        operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId),
       );
     },
     previewEffectOpacity: (layerId, nodeId, value) => {
@@ -4939,11 +5081,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      executeCommand({
+      const command: Command = {
         label: draft.kind === 'opacity' ? 'Change effect opacity' : 'Change effect parameter',
         do: () => setDocumentFromCommand(committed),
         undo: () => setDocumentFromCommand(draft.before),
-      });
+      };
+      attachOperatorHistoryRecipeMintWitnessV1(
+        command,
+        draft.before,
+        committed,
+        operatorNodeRecipeMintFromDocumentV1(committed, layerId, nodeId),
+      );
+      executeCommand(command);
     },
     cancelEffectParamChange: (layerId, nodeId) => {
       assertDocumentMutationAllowed();

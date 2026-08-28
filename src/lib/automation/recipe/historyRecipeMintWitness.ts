@@ -12,14 +12,23 @@ export type HistoryRecipeMintProducerV1 =
   | 'agent-add-text'
   | 'agent-resize-canvas'
   | 'agent-portable-look'
-  | 'minted-recipe-replay';
+  | 'minted-recipe-replay'
+  | 'operator-add-adjustment'
+  | 'operator-add-effect'
+  | 'operator-layer-properties';
 
 export interface HistoryRecipeMintLineageV1 {
   readonly parentRecipeDigest: string | null;
   readonly parentRecipeId: string | null;
   readonly producer: HistoryRecipeMintProducerV1;
   readonly stepIndex: number | null;
+  /** Local-only node identity used to retain the final value in a tuning run. */
+  readonly supersedesKey: string | null;
 }
+
+type HistoryRecipeMintLineageInputV1 = Omit<HistoryRecipeMintLineageV1, 'supersedesKey'> & {
+  readonly supersedesKey?: string | null;
+};
 
 interface HistoryRecipeMintWitnessRecord {
   readonly lineage: HistoryRecipeMintLineageV1;
@@ -53,6 +62,9 @@ function producerAllowsStep(producer: HistoryRecipeMintProducerV1, step: Automat
   return (producer === 'agent-add-effect' || producer === 'minted-recipe-replay') && step.type === 'minted-effect-add'
     || (producer === 'agent-add-adjustment' || producer === 'minted-recipe-replay') && step.type === 'minted-adjustment-add'
     || (producer === 'agent-layer-properties' || producer === 'minted-recipe-replay') && step.type === 'minted-layer-property'
+    || producer === 'operator-add-effect' && step.type === 'minted-effect-add'
+    || producer === 'operator-add-adjustment' && step.type === 'minted-adjustment-add'
+    || producer === 'operator-layer-properties' && step.type === 'minted-layer-property'
     || producer === 'agent-add-text' && step.type === 'add-text-layer'
     || producer === 'agent-resize-canvas' && step.type === 'resize-canvas'
     || producer === 'agent-portable-look' && step.type === 'apply-look-preset' && step.snapshot !== undefined && step.snapshotDigest !== undefined;
@@ -61,12 +73,13 @@ function producerAllowsStep(producer: HistoryRecipeMintProducerV1, step: Automat
 /** Closed executor-only capability factory. Provider/import paths never receive this symbol-backed proof. */
 export function createExactHistoryRecipeMintWitnessV1(
   step: AutomationRecipeStep,
-  lineage: HistoryRecipeMintLineageV1,
+  lineage: HistoryRecipeMintLineageInputV1,
   before: Document,
 ): HistoryRecipeMintWitnessV1 {
   if (!producerAllowsStep(lineage.producer, step)) throw new Error('History recipe witness producer cannot mint this step type.');
   const witness = Object.freeze({ [WITNESS]: true }) as HistoryRecipeMintWitnessV1;
-  records.set(witness, { step: deepFreeze(clone(step)), lineage: deepFreeze(clone(lineage)), before, revisionBefore: before.revision, plannedAfter: null, successor: null, consumedBy: null });
+  const exactLineage: HistoryRecipeMintLineageV1 = { ...lineage, supersedesKey: lineage.supersedesKey ?? null };
+  records.set(witness, { step: deepFreeze(clone(step)), lineage: deepFreeze(clone(exactLineage)), before, revisionBefore: before.revision, plannedAfter: null, successor: null, consumedBy: null });
   return witness;
 }
 

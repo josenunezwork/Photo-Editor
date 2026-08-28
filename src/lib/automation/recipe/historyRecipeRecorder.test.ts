@@ -35,6 +35,30 @@ function command(label: string, step?: unknown): Command {
   return command;
 }
 
+function installOperatorDocument() {
+  const layer = createRasterLayer({ id: 'operator-layer', name: 'Photo', width: 16, height: 16 });
+  const document = createDocument({
+    id: 'operator-document',
+    name: 'Photo',
+    width: 16,
+    height: 16,
+    layers: [layer],
+    activeLayerId: layer.id,
+  });
+  document.revision = 11;
+  useEditorStore.getState().setDocument(document);
+  return layer;
+}
+
+function mintWholeOperatorHistory(name: string) {
+  const commands = useEditorStore.getState().history.undoStack;
+  return mintHistoryRecipeV1(
+    commands,
+    { startIndex: 0, endIndex: commands.length - 1 },
+    { name, description: 'Recorded from an exact operator gesture.' },
+  );
+}
+
 describe('mintHistoryRecipeV1', () => {
   it('rejects an unrelated +1 successor and copied command witness', () => {
     const before = createBlankDocument(2, 2);
@@ -145,5 +169,125 @@ describe('mintHistoryRecipeV1', () => {
       expect(mintHistoryRecipeV1([replayCommand], { startIndex: 0, endIndex: 0 }, { name: 'Second generation', description: 'Preserves parent.' }).receipt?.lineage[0]).toMatchObject({ parentRecipeId: loaded.id, parentRecipeDigest: expect.stringMatching(/^[a-f0-9]{64}$/), stepIndex: 0 });
       expect(useEditorStore.getState().document?.revision).toBe(beforeReplay.revision + 1);
     } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalStorage }); }
+  });
+
+  it('collapses an operator adjustment add and settled tune to the exact final-valued step', () => {
+    const source = installOperatorDocument();
+    useEditorStore.getState().addAdjustmentLayer('brightness-contrast');
+    const adjustment = useEditorStore.getState().document?.layers.find((layer) => layer.type === 'adjustment');
+    const node = adjustment?.effects[0];
+    expect(adjustment).toBeDefined();
+    expect(node).toBeDefined();
+
+    useEditorStore.getState().beginEffectParamChange(adjustment!.id, node!.id);
+    useEditorStore.getState().previewEffectParam(adjustment!.id, node!.id, 'brightness', 0.37);
+    useEditorStore.getState().commitEffectParamChange(adjustment!.id, node!.id);
+
+    const result = mintWholeOperatorHistory('Tuned brightness');
+    expect(result.stepCount).toBe(1);
+    expect(result.blockers).toEqual([]);
+    expect(result.recipe?.steps).toEqual([expect.objectContaining({
+      type: 'minted-adjustment-add',
+      op: 'brightness-contrast',
+      scope: 'document',
+      params: expect.objectContaining({ brightness: 0.37 }),
+    })]);
+    const serialized = JSON.stringify(result.recipe);
+    expect(serialized).not.toContain(node!.id);
+    expect(serialized).not.toContain(adjustment!.id);
+    expect(serialized).not.toContain(source.id);
+    expect(result.recipe?.tags).toEqual([
+      HISTORY_RECIPE_MINT_TAG,
+      AUTOMATION_MINTED_RECIPE_TAG,
+      'history-parent:local',
+    ]);
+  });
+
+  it('keeps every direct effect tune recordable while retaining only the final full node', () => {
+    installOperatorDocument();
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const layer = useEditorStore.getState().document?.layers[0];
+    const node = layer?.effects[0];
+    expect(layer).toBeDefined();
+    expect(node).toBeDefined();
+
+    useEditorStore.getState().setEffectParam(layer!.id, node!.id, 'brightness', 0.28);
+    useEditorStore.getState().setEffectOpacity(layer!.id, node!.id, 0.65);
+    useEditorStore.getState().resetEffectParams(layer!.id, node!.id);
+    useEditorStore.getState().setEffectOpacity(layer!.id, node!.id, 0.7);
+
+    const result = mintWholeOperatorHistory('Final effect');
+    expect(result.blockers).toEqual([]);
+    expect(result.stepCount).toBe(1);
+    expect(result.recipe?.steps).toEqual([expect.objectContaining({
+      type: 'minted-effect-add',
+      op: 'brightness-contrast',
+      scope: 'layer',
+      opacityBps: 7_000,
+      params: expect.objectContaining({ brightness: 0 }),
+    })]);
+  });
+
+  it('records single-layer visibility, blend, direct opacity, and the real settled opacity gesture', () => {
+    const layer = installOperatorDocument();
+    useEditorStore.getState().setLayerVisibility(layer.id, false, false);
+    useEditorStore.getState().setLayerOpacity(layer.id, 0.42);
+    useEditorStore.getState().setLayerBlendMode(layer.id, 'multiply', false);
+    const beforeGestureRevision = useEditorStore.getState().document!.revision;
+    useEditorStore.getState().beginLayerOpacityChange(layer.id);
+    useEditorStore.getState().previewLayerOpacity(layer.id, 0.55);
+    useEditorStore.getState().previewLayerOpacity(layer.id, 0.63);
+    useEditorStore.getState().commitLayerOpacityChange(layer.id);
+
+    expect(useEditorStore.getState().document?.revision).toBe(beforeGestureRevision + 1);
+    const result = mintWholeOperatorHistory('Layer properties');
+    expect(result.blockers).toEqual([]);
+    expect(result.recipe?.steps).toEqual([
+      { type: 'minted-layer-property', visible: false },
+      { type: 'minted-layer-property', opacityBps: 4_200 },
+      { type: 'minted-layer-property', blendMode: 'multiply' },
+      { type: 'minted-layer-property', opacityBps: 6_300 },
+    ]);
+  });
+
+  it('keeps a genuine duplicate command blocked after supersession support', () => {
+    installOperatorDocument();
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const recorded = useEditorStore.getState().history.undoStack[0]!;
+    const result = mintHistoryRecipeV1(
+      [recorded, recorded],
+      { startIndex: 0, endIndex: 1 },
+      { name: 'Duplicate', description: 'Must refuse.' },
+    );
+
+    expect(result.recipe).toBeNull();
+    expect(result.blockers).toEqual([
+      { historyIndex: 1, label: recorded.label, reason: 'duplicate-exact-step' },
+    ]);
+  });
+
+  it('still refuses an all-or-nothing range containing an unwitnessed operator command', () => {
+    const layer = installOperatorDocument();
+    useEditorStore.getState().setLayerVisibility(layer.id, false, false);
+    useEditorStore.getState().setLayerLocked(layer.id, true, false);
+
+    const result = mintWholeOperatorHistory('Mixed range');
+    expect(result.recipe).toBeNull();
+    expect(result.stepCount).toBe(1);
+    expect(result.blockers).toEqual([
+      { historyIndex: 1, label: 'Lock layer', reason: 'missing-exact-step' },
+    ]);
+  });
+
+  it('refuses a local 3D LUT node instead of minting a non-portable asset reference', () => {
+    installOperatorDocument();
+    useEditorStore.getState().addEffectToActiveLayer('3d-lut');
+
+    const result = mintWholeOperatorHistory('Local LUT');
+    expect(result.recipe).toBeNull();
+    expect(result.stepCount).toBe(0);
+    expect(result.blockers).toEqual([
+      { historyIndex: 0, label: 'Add 3D LUT', reason: 'missing-exact-step' },
+    ]);
   });
 });
