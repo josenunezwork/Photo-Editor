@@ -718,9 +718,9 @@ Your final report must contain, in this order:
 
 ## Deviations recorded during implementation (resumption agent, 2026-08-28)
 
-Every `file:line` cited in §1 was re-verified against the working tree at the resumption commit
-(`4af45f50`, one commit ahead of this lane's `main`@`102fb644` base) before building on it. All of
-them held exactly as written — `PlanReviewCard.tsx` is still 380 lines pre-edit with Approve/Decline
+Every `file:line` cited in §1 was re-verified against this branch's working tree, unchanged since it
+was cut from `main`@`102fb644`, before building on top of the prior agent's two commits. All of them
+held exactly as written — `PlanReviewCard.tsx` is still 380 lines pre-edit with Approve/Decline
 at `:279-285`/`:286-292`, the consent `<label>` at `:257-277`, the summary sentence at `:220-229`, the
 prediction block at `:196-210` gated by the `:201` conditional, and `AGENT_PLAN_MIN_STEPS_V1` /
 `AGENT_PLAN_MAX_STEPS_V1` at `agentRunProtocol.ts:245-246`. Nothing died on contact, so no line-number
