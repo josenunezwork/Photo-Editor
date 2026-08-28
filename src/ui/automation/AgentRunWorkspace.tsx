@@ -8097,11 +8097,14 @@ export function AgentRunWorkspace({
         presentation={presentation}
       />
       <AgentRunHistoryRegion
+        captureLibrarySnapshot={actions?.captureLibrarySnapshot}
         focus={focus}
         goalLocked={goalLocked}
         historyStore={historyStore}
         now={now}
+        runIdRef={runIdRef}
         setCheckpointStatus={setCheckpointStatus}
+        stage={stage}
         updateGoal={updateGoal}
       />
       <AgentRunAuxiliaryRegions
