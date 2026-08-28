@@ -673,3 +673,61 @@ minimum whether the 21-vs-23 contradiction at `agentOperationPolicy.ts:4` vs `:3
 whether the `trust-policy-changed-recapture-required` hazard needs an AX23 follow-up; (10) every
 non-claim from §7 restated in your own words. **Do not claim any suite is green that you did not run,
 and do not claim the threshold is validated — it is chosen, bounded, and revertible.**
+
+---
+
+## Deviations (implementation, 2026-08-27)
+
+> **DEVIATION (implementation, 2026-08-27): §2.1, §3.1 and §3.3 are dead — ADR 0065 as drafted by
+> AX4 rejects this spec's central design, and the ADR wins (north star §8b).** The spec mandated a
+> persisted acceptance (`AgentTrustGraduationV1`, `acceptedAtMs`/`graduationEndsAtMs`) that on mount,
+> with no click, re-minted session grants and requested `review-at-milestones`. ADR 0065 decision 1
+> (`docs/adr/0065:60-67`) rules the durable side "can make a graduation offerable; it can never make
+> one live … Nothing restores a grant on load, under any wording", and its Alternatives reject even a
+> persisted pre-checked consent (the ADR 0023 shape). Escalated to the orchestrator 2026-08-27 and
+> confirmed. What was built instead: a derived, per-evaluation **offer plan**
+> (`agentTrustGraduation.ts`) over AX7's track record, plus a persisted **tighten-only suppression
+> memory** (`agentTrustGraduationStore.ts`, `gimpshop:agentTrustGraduation`) carrying the down-path
+> only. The friction win is "four gestures become one, per session, per earned class" — never zero.
+> The suppression reason `'expired'` was dropped (there is no persisted acceptance to expire), and
+> `rejected > 0` joined the eligibility disqualifiers (stricter-only). ADR 0010 needed **no**
+> amendment: its "There is intentionally no 'remember this' option" sentence stands untouched,
+> because nothing shaped like a grant or an acceptance persists.
+
+> **DEVIATION (implementation, 2026-08-27): §3.5 gesture widening declined, and §4's
+> `agentOperationAllowlist.ts` ownership entry is unnecessary.** ADR 0065 decision 2
+> (`docs/adr/0065:68-74`) mandates "`agentOperationAllowlist.ts` gains zero edits", which forbids the
+> widening outright — and under the ADR-wins design it is also unneeded: every grant really is minted
+> by an in-session explicit human toggle, so the existing `gesture` label stays truthful. Zero edits
+> were made to that file or its test.
+
+> **DEVIATION (implementation, 2026-08-27): the UI half (§3.3 offer card, §6.6, §6.10, and the
+> §4 entries for `AgentTrustDial.tsx` / `AgentTrustDial.test.tsx`) is BLOCKED on the pending owner
+> repricing/fence decision and was deliberately not built.** Any dial surface must import AX7's
+> unmounted `agentDelegationTrackRecord.ts` (~637 lines) plus this lane's two modules into
+> `agent-lazy` — AX7's deferred bill arriving (north star §3.1b rule 3) against **6.89 kB** of
+> Agent on-demand runway. Per the orchestrator's Round-5 brief the lane is lib-first: the pure
+> judgement, codec, and store shipped fully tested; the dial edit is a one-place wiring handoff.
+> Consequently the dial's session-only copy at `AgentTrustDial.tsx:368-372` ("It does not save a
+> preference…") **remains true and was left untouched** — criterion 10's copy correction lands with
+> the UI, not before it. Criterion 6's in-browser check is moot until then: no auto-arm exists in
+> the ADR-wins design, so the `trust-policy-changed-recapture-required` hazard (§1F, §8.1) is
+> designed out rather than mitigated — the milestone-mode request only ever follows the human's own
+> accept click, exactly like today's manual path.
+
+> **DEVIATION (implementation, 2026-08-27): no `CHANGELOG.md` line was appended.** `CHANGELOG.md:1-12`
+> scopes entries to changes a user would notice; this lane ships no user-visible behaviour (AX7's
+> precedent, its spec §5.7). The line to append when the UI half lands is handed back in the report.
+
+> **DEVIATION (implementation, 2026-08-27): §1G/§6.11 baselines were stale.** Round-5 baselines are
+> 906 test files / 11,635 tests / 1 skip, lint 0 errors / 33 warnings, and bundle (measured at this
+> worktree's fixed HEAD `5e967ffa`) entry 298.09 / boot 521.12 / install-precached 1117.75 /
+> Agent on-demand 293.10 / non-Agent 214.69 kB gzip. `npm run test:e2e:agent-run` is not in the
+> Round-5 gate list and was not run; nothing this lane ships is reachable from production code.
+
+> **DEVIATION (implementation, 2026-08-27): the disqualifier vocabulary is wider than §2.2's.**
+> Beyond the specced signals, `unclassifiedMutationRows > 0` (every revert-tool journal row lands
+> there, including non-repair reverts) and `unpairedRepairReverts > 0` hold every candidate class as
+> run-level revert signals: an unattributable revert must not be attributed to "some other class".
+> AX7's `humanUndoneRuns` (`result-undone`) remains belt-and-braces as directed by §1D — test
+> fixtures are its only known appearance; the rewind-ledger signal is the one that certainly fires.
