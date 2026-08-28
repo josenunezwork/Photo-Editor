@@ -8,7 +8,7 @@ import {
   type DragEvent,
 } from 'react';
 
-import { FileImage, History, Images, Paperclip, X } from 'lucide-react';
+import { FileImage, History, Images, X } from 'lucide-react';
 
 import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
 import { useEditorStore } from '@/state/editorStore';
@@ -403,7 +403,7 @@ export function AgentBriefAttachmentStrip({
             whether to append it to your goal.
           </p>
         </div>
-        <Paperclip aria-hidden="true" className="mt-0.5 h-4 w-4 text-muted" />
+        <Images aria-hidden="true" className="mt-0.5 h-4 w-4 text-muted" />
       </div>
 
       <div
