@@ -222,6 +222,12 @@ preflight is advisory").
 **So the preflight already knows a composite matched. It just never says which steps.** That is the
 gap Half A fills, and it fills it at zero additional matching cost.
 
+> **DEVIATION (implementation, 2026-08-28):** The branch point is now `f89c6e5c`, and
+> `GoalComposer.tsx` is 1,102 lines rather than 713. Its settled-goal debounce moved to
+> `GoalComposer.tsx:409-421`, the preflight memo to `:423-427`, and the submit chord to
+> `:573-583`. The implementation mounts at those live seams; none of the old numeric positions is
+> used as an integration contract.
+
 ### 1F — How an approved plan mints its allowance (the channel the ghost must not bypass)
 
 The whole channel is in `AgentRunWorkspace.tsx`, and the ghost must route through it unchanged:
@@ -319,6 +325,22 @@ honest one-row storyboard beats one the run will not reproduce.
 store writes. The synthetic `runId` derives from the goal (stable slug + the goal's own digest
 prefix), so identical goals produce identical ghosts — that is what makes §7 M1 possible.
 
+> **DEVIATION (implementation, 2026-08-28):** The live composer has no `planModeArmed` input, while
+> the run still passes the operator's real checkbox at `AgentRunWorkspace.tsx:3917`. Passing
+> `planArmed: true` here would therefore show a two-row single-intent plan that the default unarmed
+> run does not offer. The ghost passes `false`: composite offers remain whole because ADR 0013's
+> amendment makes them un-gated, while a simple goal honestly storyboards only the ordinary first
+> proposal the unarmed run will reproduce.
+
+> **DEVIATION (implementation, 2026-08-28):** A turn-1 `plan-proposal` contains only the closed plan
+> descriptions (`agentLocalPlanner.ts:694-704`); the executable fixed `args` remain in the matched
+> recipe (`agentLocalPlannerLexicon.ts:443-583`). The staging pseudocode below therefore cannot map
+> the envelope's `steps` directly through `proposalPreviewableRequest`. Half A correlates the
+> parsed plan rows with the uniquely matched frozen recipe and emits separate, parser-validated
+> local staging proposals. The prepended read-only `inspect_image` row stays visible in the
+> storyboard but is not treated as a pixel-changing stage; otherwise every ADR 0027 plan would be
+> rejected before its first actual edit.
+
 ### 3.3 Half A's cancellation: a generation token, not an `AbortSignal`
 
 The only await is a digest; a
@@ -379,6 +401,15 @@ branch unwind and must still prove restoration before resolving — the coordina
 posture (`proposalPreviewCoordinator.ts:1005-1010`: "the live branch still restores before its (now
 `cancelled`) outcome resolves"). **Never** resolve `cancelled` before the restoration proof.
 
+> **DEVIATION (implementation, 2026-08-28):** `executeProposalOnBranch` remains private at
+> `proposalPreviewCoordinator.ts:680-700`, and exporting it would require an out-of-scope edit.
+> Importing `proposalPreviewableRequest` or coordinator values from a `src/lib` ghost module would
+> also reverse AGENTS.md's UI-neutral automation dependency. The stage module therefore calls the
+> same three checked executors directly; its UI adapter injects the existing
+> `proposalPreviewableRequest` mapper and the coordinator's three capture bounds. This preserves
+> the closed-family and byte-limit sources without a `lib -> ui/app` dependency or a coordinator
+> edit.
+
 ### 3.5 Approval routes through the existing channel, and the thumbnail rides a digest
 
 The ghost does **not** pre-approve, does not mint a plan state, and does not seed an allowance. The
@@ -396,6 +427,16 @@ display it **only** when the live run's turn-1 plan-proposal digest is byte-equa
 not build that consumer** — it lives in the workspace, which this lane may not touch (§5). AX29 ships
 the handoff export and its test; wiring is a follow-up the report must name.
 
+> **DEVIATION (implementation, 2026-08-28):** `actionDigest` is only a fingerprint of the plan
+> proposal (`agentRunProtocol.ts:1087-1118`); it does not bind the goal, document, generation,
+> concrete staging arguments, or planner version. Digest-only reuse would therefore allow an
+> unrelated but structurally identical plan to inherit stale pixels. The handoff uses a compound
+> identity (`actionDigest`, `goalDigest`, `documentId`, `revision`, `generation`, `plannerVersion`,
+> and the digest of parser-validated staged acts). M1 consequently proves that a time-varying run
+> id breaks deep determinism while the proposal-only `actionDigest` correctly remains stable; the
+> spec's requested unequal-`actionDigest` assertion cannot be true without changing the accepted
+> correlation protocol outside this lane.
+
 ### 3.6 Where the bytes live
 
 New modules go in `agent-learn-lazy/` via exact `MANUAL_CHUNK_SOURCE_PINS` rows. `GoalComposer.tsx`
@@ -404,6 +445,13 @@ reaches the panel with `await import()` — **never** a static import, or the ch
 thing that would notice. The import fires on the first settled goal whose preflight reason is
 `local-planner-plan-match` or `local-planner-match` (`agentGoalPreflight.ts:98-99`) — i.e. the
 composer already knows, for free, whether the ghost has anything to say.
+
+> **DEVIATION (implementation, 2026-08-28):** `MANUAL_CHUNK_SOURCE_PINS` is explicitly a registry
+> of production sources (`vite.config.ts:204-213`), and its dead-pin gate rejects files absent from
+> the production Rollup graph. The spec's "six new source files" wording cannot include the three
+> Vitest files. Only the three new production modules receive exact `agent-learn` rows, ordered
+> before the existing generic `runWorkspace/` pin; tests remain test-runner inputs, not bundle
+> roots.
 
 ### 3.7 Value honesty — how the UI frames a weak planner
 
