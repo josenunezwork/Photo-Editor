@@ -1557,6 +1557,35 @@ harness-authored, can never discharge the fence, never drives a repair, and feed
 channel. The provider instructions teach the discharge condition already; a run only benefits once
 the workspace wiring lands.
 
+### Segment Handoff (Posture Carry, Never Consent)
+
+When **Continue in a New Run** starts a new segment, the workspace now carries a second, strictly
+local record beside the goal draft: the **segment handoff**. It holds exactly five things — the run
+source the previous segment actually ran on, that segment's composed provider identity, the
+plan-mode gesture, the previous segment's unserved-clause remainder (the ADR 0024 list the receipt
+already states), and the Assignment link when one was bound. The remainder renders under the
+continuation card and the **Continuing from your last run** panel as "Not done in the last
+segment"; it is operator-derived display text and never rides a request — the wire continuation
+context stays the closed three-field record above, byte-identical.
+
+The invariant that binds this record: **a segment handoff carries delegation posture and never the
+two per-run safety gestures.** Every segment prepares its own fresh exact preview from live pixels
+and obtains its own consent decision for it; nothing in the handoff can skip the preparation, reuse
+a prior segment's prepared preview, generation, digest, or consent stamp, or pre-answer the consent
+question ([ADR 0061](adr/0061-segment-scoped-preview-consent.md) kills every standing
+preview-consent grant at the continuation seam, and no shipped grant survives one). Each new
+segment also keeps its own full fresh budget, journal, checkpoint plan, policy gates, and reviews —
+the previous segment's journal is never concatenated into the new one, so the ADR 0026 mutation
+accounting starts every segment at zero.
+
+The carry also closes a hole: a continued segment can no longer change provider silently. The
+handoff pins the previous segment's composed provider identity, and a continued run whose identity
+no longer matches refuses to start with the coded status `segment-source-changed`, explains itself
+beside the composer, and clears the handoff — the very next start is an ordinary fresh run on
+whatever source is now selected. Dismissing the continuation panel discards the handoff the same
+way. The restored source choice is explicit rather than `auto`, so a companion that disconnects
+between segments blocks the run visibly instead of silently rerouting it.
+
 ## Browser Boundaries
 
 Automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.

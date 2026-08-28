@@ -316,6 +316,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // absorb it silently. AX3 could not write this pin: the budget gate fails a
   // dead pin, and this file did not exist until this lane.
   { chunk: 'agent-learn', match: 'prefix', path: 'src/lib/automation/agent/agentEditCritic' },
+  // AX19: the segment-handoff codec binds to the `agent-project` root AX3
+  // reserved for the project-scale family. The prefix admits later
+  // `agentSegment*` siblings without a new pin. AX3 could not write this pin
+  // itself: the budget gate fails a dead pin, and this file did not exist
+  // until this lane.
+  { chunk: 'agent-project', match: 'prefix', path: 'src/lib/automation/agent/agentSegment' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/keymap.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 
