@@ -155,7 +155,7 @@ describe('AgentReviewInboxPanel', () => {
     ).toBeTruthy();
     expect(
       screen.getByText(
-        "Decisions inside an open Agent Run appear while that run's panel is open.",
+        'Deferred Agent Run decisions and repair offers are not included yet.',
       ),
     ).toBeTruthy();
     expect(screen.queryAllByRole('button')).toHaveLength(0);

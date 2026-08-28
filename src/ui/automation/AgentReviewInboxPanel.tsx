@@ -156,8 +156,7 @@ export default function AgentReviewInboxPanel() {
             No waiting items are currently available here
           </p>
           <p className="mt-1 text-[12px] text-secondary">
-            Decisions inside an open Agent Run appear while that run&apos;s panel
-            is open.
+            Deferred Agent Run decisions and repair offers are not included yet.
           </p>
         </div>
       ) : null}

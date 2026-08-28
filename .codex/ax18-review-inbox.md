@@ -445,8 +445,8 @@ the source and publish nothing. **Run decision / run repair** — the AX19 hando
 > **DEVIATION (implementation, 2026-08-28):** §3.4's suggested channel exported a React hook even
 > though `src/lib/automation` is UI-neutral under `AGENTS.md`. The landed channel exports stable
 > subscribe/read primitives and contains no React import
-> (`src/lib/automation/agent/agentReviewInboxChannel.ts:23-31,78-80`); the lazy panel owns the
-> `useSyncExternalStore` adapter (`src/ui/automation/AgentReviewInboxPanel.tsx:100-105`). The
+> (`src/lib/automation/agent/agentReviewInboxChannel.ts:23-31,43-46`); the lazy panel owns the
+> `useSyncExternalStore` adapter (`src/ui/automation/AgentReviewInboxPanel.tsx:82-86`). The
 > authority scanner pins that boundary.
 
 > **DEVIATION (implementation, 2026-08-28):** §3.3/§3.4 assigned the Jobs producer to
@@ -502,9 +502,16 @@ precache. **No `vite.config.ts` edit, no new `*-lazy/` root, no `MANUAL_CHUNK_SO
 > 1117.89 kB (1,117,894 bytes), +124 bytes against the supplied baseline, although boot remained
 > 521.13 kB and the 65-URL manifest/preload shape was unchanged. This repository embeds the Git SHA
 > in the production bundle, so the documentation commit changed content hashes and distributed gzip
-> output across 41 precached chunks. AX18 does not accept that build as its closing measurement and
-> changes no pin, budget, script, or build configuration; the final-HEAD rebuild below is the result
-> that governs the report.
+> output across 41 precached chunks. AX18 does not accept that build as its closing measurement.
+> A final-commit rebuild is therefore mandatory; its same-HEAD gate line in the handoff report, not
+> this rejected sample, governs acceptance. AX18 changes no pin, budget, script, or build
+> configuration.
+
+> **DEVIATION (closing measurement protocol, 2026-08-28):** The exact final-commit byte totals
+> cannot be written back into this tracked spec without changing the Git SHA that the build embeds
+> and thereby invalidating those totals. The closing evidence is therefore the verbatim gate line
+> and exact signed comparison from a clean build of the final commit in the handoff report. This
+> preserves a single same-HEAD measurement rather than presenting a prior commit's numbers as final.
 
 > **DEVIATION (implementation measurement, 2026-08-28):** The amendment's approximately 1.2 kB
 > Agent forecast was falsified by the pre-commit build: the measured Agent-family delta was +1.984 kB
@@ -556,8 +563,15 @@ what happens if ignored — plus one activation control whose accessible name st
 > **DEVIATION (implementation, 2026-08-28):** §3.6's suggested empty heading can render before the
 > asynchronous Assignment read settles, so "Nothing is waiting" can flash as a false completeness
 > claim. The landed heading is "No waiting items are currently available here," followed by the
-> same open-Agent-Run limitation. It describes the channel's current lower-bound snapshot without
+> explicit AX19 limitation. It describes the channel's current lower-bound snapshot without
 > claiming that no durable or panel-local work exists.
+
+> **DEVIATION (closing review, 2026-08-28):** §3.6 and the preceding implementation deviation said
+> decisions inside an open Agent Run appear while that panel is open. The landed production graph
+> falsifies that promise: AX18 defines the `'run-decision'` and `'run-repair'` source vocabulary,
+> but no production publisher feeds either source before the AX19 handoff. The final empty-state
+> body therefore says, “Deferred Agent Run decisions and repair offers are not included yet.” It
+> does not promise visibility that the current runtime cannot provide.
 
 - **Reuse by navigating, not by rendering.** The panel imports **no** review component — not
   `AgentDiffViewer`, not `DeferredMilestoneReview`, not `AgentRepairOfferCard`. A second render site
