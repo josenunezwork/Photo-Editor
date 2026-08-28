@@ -88,6 +88,12 @@ export function mintHistoryRecipeV1(
   const lineage: HistoryRecipeMintLineageV1[] = [];
   const steps: AutomationRecipeStep[] = [];
   const consumedCommands = new Set<Command>();
+  const lastSupersessionOffset = new Map<string, number>();
+
+  commands.forEach((command, offset) => {
+    const key = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.lineage.supersedesKey;
+    if (key) lastSupersessionOffset.set(key, offset);
+  });
 
   commands.forEach((command, offset) => {
     const historyIndex = range.startIndex + offset;
@@ -96,10 +102,14 @@ export function mintHistoryRecipeV1(
       return;
     }
     consumedCommands.add(command);
+    const witness = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
+    const supersedesKey = witness?.lineage.supersedesKey;
+    if (supersedesKey && lastSupersessionOffset.get(supersedesKey) !== offset) {
+      return;
+    }
     const step = recipeStepFromCommand(command);
     if (step) {
       steps.push(step);
-      const witness = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
       if (witness) lineage.push(witness.lineage);
       return;
     }

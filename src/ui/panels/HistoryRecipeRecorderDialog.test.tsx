@@ -67,6 +67,8 @@ describe('HistoryRecipeRecorderDialog', () => {
 
     expect(screen.getByText('Commands Not Included')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Commands Not Included' })).getByText('Paint Stroke')).toBeTruthy();
+    expect(screen.getByText(/Adjustments, effects, and layer visibility, opacity, or blend mode can be recorded/)).toBeTruthy();
+    expect(screen.getByText(/Layer-scoped steps replay on the active layer of each batch target/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save Recipe' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

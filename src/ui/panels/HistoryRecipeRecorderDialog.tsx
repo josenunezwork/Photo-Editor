@@ -57,10 +57,10 @@ export function HistoryRecipeRecorderDialog({
   };
 
   return (
-    <Dialog description="Records only exact reusable history steps. Unsupported commands stay visible and block a partial save." onOpenChange={onOpenChange} open={open} title="Save These Steps as a Recipe…">
+    <Dialog description="Records exact supported adjustments, effects, and layer properties. Unsupported commands stay visible and block a partial save." onOpenChange={onOpenChange} open={open} title="Save These Steps as a Recipe…">
       <div className="space-y-4">
         <p className="text-[12px] leading-5 text-secondary" id="history-recipe-recorder-description">
-          Records only exact recipe steps retained by local history commands. Commands without an exact reusable form are listed below and are never guessed or omitted.
+          Records exact adjustments, effects, and layer visibility, opacity, or blend mode retained by local History. Commands without an exact reusable form are listed below and are never guessed or omitted. Layer-scoped steps replay on the active layer of each batch target; document-scoped adjustments add a new adjustment layer.
         </p>
         <div className="grid grid-cols-2 gap-2">
           <HistoryRangeSelect commands={commands} label="From" onChange={setStartIndex} value={safeStart} />
@@ -81,7 +81,7 @@ export function HistoryRecipeRecorderDialog({
               {mint.recipe.steps.map((step, index) => <li key={index.toString()}>{(index + 1).toString()}. {historyRecipeStepLabel(step)}</li>)}
             </ol>
           ) : (
-            <p className="mt-1 text-[11px] text-muted">No recipe can be saved until every selected command has an exact reusable form.</p>
+            <p className="mt-1 text-[11px] text-muted">Adjustments, effects, and layer visibility, opacity, or blend mode can be recorded only when every selected command retains an exact reusable form.</p>
           )}
         </section>
         {mint.blockers.length > 0 ? (
