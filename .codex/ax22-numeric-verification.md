@@ -677,3 +677,173 @@ Your closing report must contain, numbered:
 10. The `## Agent-experience AX22 — <title> (<date>) <emoji>` paragraph for the orchestrator to paste
     into `PLAN.md`, stating plainly that this lane landed a **substrate and a handoff**, not a
     working fence discharge.
+
+---
+
+## Implementation record (2026-08-27, AX22 lane)
+
+Implemented against **ADR 0067** (`docs/adr/0067-numeric-verification-evidence.md`), which the
+orchestrator minted and drafted after this lane's §2 escalation; the same amendment released 0063
+and 0064 unused. The lane ran **lib-only** under the coordinator's Round-5 byte directive
+(6.89 kB Agent on-demand runway, 0.11 kB install-precache headroom, fence repricing pending an
+owner decision): the substrate, its tests, the provider instruction sentence, and the docs landed;
+no UI mounted, no module imported from a rendered component; H1–H4 below remain unapplied.
+
+> **DEVIATION (implementation, 2026-08-27): every §1 workspace anchor moved after the 13-lane
+> merge.** Re-derived by grep at `main` merge state `5e967ffa`: the mutation fence is
+> `AgentRunWorkspace.tsx:2394-2404` (comment `:2390-2393`), the finish guard `:2345-2354`, the
+> capability-gap guard `:2366-2375`; `expectationForEvaluation` is `:4559-4564`, its gate
+> `if (expectationForEvaluation && committedDocument)` `:4802`, the evaluator call `:4821-4826`
+> (result-path diff receipt still `null` via `checkpointDiffResultsRef.current[0]?.result ?? null`
+> at `:4824`); the diff-image capture is `:4592-4614` ("display-only" comment `:4588-4591`), the
+> post-commit diff `:4743-4763`, its display consumption `:4764-4770`; `repairTargetKey`
+> `:4844-4847`; `outcomeFeedbackForNextTurnRef` staging `:4866-4868`; the
+> `isAllowlistableOperationClassV1(policyOperationClass)` gate `:4869-4871`;
+> `checkpointDiffResultsRef` is declared at `:1016` and has **14** empty-freeze clear sites, not 11.
+> The predicate `agentJournalHasPostMutationVisualEvidenceV1` is `agentRunProtocol.ts:949`, its
+> body's index comparison `:955-957`.
+
+> **DEVIATION (implementation, 2026-08-27): §3.2.3's suggested reuse of `agentOutcomeDistanceBpV1`
+> is impossible.** `agentRepairLoop.ts:127-138` returns **0 for every satisfied assertion** (and
+> null only for unmeasurable ones), so the aggregate distance of any passing evaluation is always
+> 0 and can never express "how close to the boundary the pass was". Built instead:
+> `agentOutcomeEvaluationBoundaryMarginBpV1` in `agentNumericVerification.ts` — the distance from
+> each passing assertion's governing value to its nearest **violable** bound (low bound of
+> `increase`/`decrease` always; `within` low bound only when above 0; `unchanged` low bound never;
+> any high bound only when below 10,000), minimized across assertions, null when no bound is
+> violable. Pinned in both directions per M4.
+
+> **DEVIATION (implementation, 2026-08-27): §3.4's suggested default-expectation JSON does not
+> parse.** It uses `comparator: "increase"` on `diff-changed-pixel-coverage`, and
+> `parseAgentOutcomeExpectationV1` rejects any non-`within` comparator on a diff metric with
+> `comparator-not-applicable` (`agentOutcomeAssertion.ts:268`, taught to the provider at
+> `agentProviderTurn.ts:135`). Built instead: `{ metric: 'diff-changed-pixel-coverage',
+> comparator: 'within', rangeBp: [1, 10000] }`, which carries the identical claim.
+
+> **DEVIATION (implementation, 2026-08-27): §3.4's optional harness-default `outcomeFeedback` flow
+> was NOT taken.** ADR 0067 decision 3 names default expectations as display legibility only and
+> names no provider feedback channel for them, so per §3.4's own rule ("if the ADR is declined, do
+> not take it") the harness-default evaluation is display-only in H4.
+
+> **DEVIATION (implementation, 2026-08-27): scope and gates followed the coordinator's Round-5
+> brief where it superseded this file.** Baseline is 906 test files / 11,635 tests (not §6.7's
+> 871 / ~11,158); AC9's `test:e2e:agent-run` leg was dropped because the lane touched no rendered
+> surface (lib-only directive); a `CHANGELOG.md` bullet was added (last in `[Unreleased]`) per the
+> lane brief although §4 did not list the file. `evaluateAgentDefaultExpectationV1` was added to
+> `agentDefaultExpectation.ts` (not specced) because the result path's diff receipt is always null
+> (`docs/AUTOMATION.md` "Not verifiable" clause): it grades the closed default shape from the
+> diff-image coverage integer directly, pinned verdict-for-verdict against the shared evaluator,
+> rather than forging a wire-shaped `checkpoint-diff-v1` receipt.
+
+### §3.5 handoff to AX23 — the four hunks, re-derivable by grep
+
+All four hunks are in `src/ui/automation/AgentRunWorkspace.tsx`. Locate every anchor by the grep
+shown, never by line number. New imports (alias style used throughout that file):
+
+```tsx
+import {
+  agentNumericVerificationDischargesFenceV1,
+  buildAgentNumericVerificationV1,
+  type AgentNumericVerificationV1,
+} from '@/lib/automation/agent/agentNumericVerification';
+import {
+  defaultAgentOutcomeExpectationV1,
+  evaluateAgentDefaultExpectationV1,
+} from '@/lib/automation/agent/agentDefaultExpectation';
+```
+
+**H1 — the record ref.** Anchor: `grep -n "const checkpointDiffResultsRef = useRef"`. Beside it add
+
+```tsx
+  const numericVerificationRef = useRef<AgentNumericVerificationV1 | null>(null);
+```
+
+and at **every** site found by `grep -n "checkpointDiffResultsRef.current = Object.freeze(\[\])"`
+(14 at this writing) add, on the adjacent line:
+
+```tsx
+      numericVerificationRef.current = null;
+```
+
+**H2 — build the record where grading already happens.** Anchor:
+`grep -n "outcomeEvaluation = evaluateAgentOutcomeExpectationV1"`. Immediately after that
+assignment (inside `if (expectationForEvaluation && committedDocument)`, where `visualDiff`,
+`policyOperationClass`, `turn`, `response.actionId`, and `mutation` are all in scope) add:
+
+```tsx
+              numericVerificationRef.current = outcomeEvaluation
+                ? buildAgentNumericVerificationV1({
+                    authored: 'model',
+                    evaluation: outcomeEvaluation,
+                    operationClass: policyOperationClass,
+                    collateral: visualDiff
+                      ? {
+                          changedPixelCoverageBp: visualDiff.changedPixelCoverageBp,
+                          maxChannelDelta: visualDiff.maxChannelDelta,
+                        }
+                      : null,
+                    turn,
+                    actionId: response.actionId,
+                    revisionAfter: mutation.revisionAfter,
+                  })
+                : null;
+```
+
+The binding triple must equal the journal's executed-mutation row for this commit; AX23 pins that
+with a workspace test in which the built record actually discharges the fence on the next
+proposal. `visualDiff` is best-effort (spec §8.6): when it is null the record reads
+`collateral-missing` and the fence stays visual — instrument how often that happens in the field.
+
+**H3 — the fence, this one call site only.** Anchor:
+`grep -n "enforce the inspect → act → verify checkpoint"`. The condition gains one conjunct; the
+finish and capability-gap guards (`grep -n "agentJournalHasPostMutationVisualEvidenceV1"` — the
+two sites above the fence) are **not** touched: a terminating run still owes the operator a
+picture.
+
+```tsx
+      if (
+        proposalConsumesMutationV1(proposal) &&
+        !agentJournalHasPostMutationVisualEvidenceV1(
+          combinedRawJournal(
+            cumulativeRawJournalRef.current,
+            journalRef.current,
+          ),
+        ) &&
+        !agentNumericVerificationDischargesFenceV1(
+          numericVerificationRef.current,
+          combinedRawJournal(
+            cumulativeRawJournalRef.current,
+            journalRef.current,
+          ),
+        )
+      ) {
+        return requireVisualReview(proposal.tool);
+      }
+```
+
+**H4 — grade the unasserted step, on a separate variable.** Anchor: the same
+`if (expectationForEvaluation && committedDocument)` block; add beside it (never inside
+`expectationForEvaluation`):
+
+```tsx
+            const harnessDefaultExpectation =
+              !expectationForEvaluation &&
+              committedDocument &&
+              proposalConsumesMutationV1(approvedProposal)
+                ? defaultAgentOutcomeExpectationV1(approvedProposal)
+                : null;
+            const harnessDefaultEvaluation = harnessDefaultExpectation
+              ? evaluateAgentDefaultExpectationV1(
+                  harnessDefaultExpectation,
+                  visualDiff?.changedPixelCoverageBp ?? null,
+                )
+              : null;
+```
+
+`harnessDefaultEvaluation` routes to **display only**: never into `repairTargetKey` (which stays
+gated on `expectationForEvaluation`), never into `outcomeFeedbackForNextTurnRef`, never into
+`numericVerificationRef`. Its copy lives in `runWorkspace/copy.ts` (AX23's file) and must be
+distinct from the model-authored badge set — suggested fail copy: **"This step changed nothing
+measurable."** — always effect-language, labelled harness-authored, and "Matched expectation" must
+never render over it. AX23 also owns the region wiring, the `REGION_MEMBERSHIP` consequences, and
+the workspace + e2e proof that the wired feature works; this lane proved only the substrate.

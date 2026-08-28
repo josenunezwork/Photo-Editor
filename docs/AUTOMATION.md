@@ -1532,6 +1532,31 @@ draft is not a run: the stage stays idle, nothing is prepared or consented, a mi
 superseded sentence is never restored, and continuing still requires a fresh exact preview and fresh
 consent before any edit.
 
+### Numeric Verification Substrate (ADR 0067, Not Yet Wired)
+
+[ADR 0067](adr/0067-numeric-verification-evidence.md) admits a second form of post-mutation
+evidence: a harness-recorded **numeric verification** of the mutation the model itself predicted.
+The substrate ships now; **no shipped behavior changes yet** — the inspect → act → verify fence
+still accepts only a successful visual observation until the Agent workspace wiring lands, and the
+**Not verifiable** reading for diff-only expectations on the immediate result card is unchanged.
+Two pure modules carry the whole decision. A verification record is built from receipts the result
+path already captures — the model-authored expectation's evaluation plus the checkpoint-diff
+raster's whole-frame counts — and reads `verified` only when every closed condition holds: the
+expectation was model-authored; every assertion measured and passed; the pass clears a 250 bp
+near-band margin of every violable assertion bound; the edit changed at least 1 bp of sampled
+pixels without saturating any channel beyond 250 of 255; the step's operation class is in the
+closed non-destructive allowlist vocabulary; and the record's turn/action/revision triple matches
+the journal's latest successful mutation. Any unmet condition falls through to the visual path
+unchanged — never open. The record, never the verdict, is the evidence: outcome evaluations keep
+their zero-authority contract unamended, the record is live-run local (never serialized, persisted,
+or sent), and it grants nothing beyond the discharge — no mutation, no review skip, no consent, no
+budget. Separately, a harness-authored **default expectation** ("this edit changed at least one
+measurable pixel") makes unasserted mutations gradeable for the step classes that can honestly
+carry it. It measures the edit's *effect*, never the model's *intent*: it is labelled
+harness-authored, can never discharge the fence, never drives a repair, and feeds no provider
+channel. The provider instructions teach the discharge condition already; a run only benefits once
+the workspace wiring lands.
+
 ## Browser Boundaries
 
 Automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.
