@@ -10682,3 +10682,89 @@ install-precache runway is now critically thin: any further lane that shifts a s
 count — a new icon, a new dependency, even certain import-order changes — risks tipping the gate red,
 and there is no more slack to spend without either trimming an existing precached chunk or a measured,
 justified reprice of the 1118 kB constant itself.
+
+## Agent-experience (AX) — the Sol round: five lanes planned and built autonomously (2026-08-28)  🔵
+
+The owner moved implementation to Codex on `gpt-5.6-sol` at `ultra` effort, with an explicit mandate to
+plan, handle edge cases, and decide rather than ask. Seven lanes ran concurrently in detached
+worktrees. **Three launch attempts were needed and the first two failures are worth recording**: the
+handoff script blocks forever on `Reading additional input from stdin...` unless stdin is closed, and
+`nohup … &` alone does **not** survive the launching shell — every lane died ~90 s in with `exit=0`,
+`produced_work=NO`, and a log ending mid-read. A `setsid` double-fork launcher fixed it; the surviving
+lanes all show `ppid=1`. **`exit=0` never means a lane did anything** — the receipt's `produced_work`
+field is the only honest signal, and it read `NO` for all five on the failed attempts.
+
+**The orchestrator repriced install-precache 1118 → 1120 kB** against a measured 1117.97 kB before the
+round started. The prior reprice's 0.90 kB had been spent down to **0.03 kB** by ordinary hash-cascade
+accounting across 25+ lanes plus the ADR 0060 profile literal — no new precached feature, just the
+per-merge cost of renaming ~65 chunk hashes. Per-lane allocations were then handed out explicitly
+(boot ≤0.60 for AX15a, precache ≤0.30 for AX20, ≤0.25 for AX29/AX31, 0.00 for AX16), because the
+lanes' own amendments all cited a stale 0.18 kB figure.
+
+- ✅ **AX20 — the overnight shift.** Durable local not-before floors for already-approved Jobs land
+  live; the full shift controller and banner ship dormant. It measured the minimum subset **first** as
+  instructed and finished at **+0.22 kB precache against its ≤0.30 allocation**. It kept the honesty
+  the spec demanded: the tab must stay open, there is no service-worker execution path, and a floor is
+  never a punctuality promise. **Orchestrator-verified by mutation**: deleting the transactional claim
+  recheck (`database.ts:968`) turns `refuses a direct claim before the durable not-before floor` red —
+  the coordinator's sibling filter does **not** mask it, so the two guards are genuinely independent
+  rather than the equivalent-mutant pair they resemble. Restored byte-identically (sha256 match).
+- ✅ **AX17 — project fan-out, second attempt.** Its first attempt correctly **stopped without writing
+  code** because ADR 0060's fourth authority profile did not exist and was outside its ownership. The
+  orchestrator minted `project-review-l` exactly as Decision 1 specifies and confirmed the ADR, then
+  relaunched it scoped to build dormant. It shipped 5,346 lines of plan/ledger/store/conductor/panel
+  as pure isolated modules at **+0.03 kB precache, 0.00 boot**, with no live mount. Its own final
+  adversarial review caught a bypass in its own store — `create()` accepting an already-progressed
+  ledger — and closed it in `f26bf490`. **Orchestrator-verified**: dropping only the freshness guard,
+  leaving its two siblings on the same line intact, turns the store test red. Restored byte-identically.
+- ✅ **AX16 — the project scope pill.** Built inside the Agent chunk per its amended criterion 9, at
+  **+0.03 kB precache / +0.02 boot** (hash noise). It respected its ownership boundary exactly:
+  `ProjectDetail`, `ProjectAutomationWorkspace` and the `libraryStore` hub actions are untouched, so
+  the hub multi-select → "Brief the agent" gesture stays deferred and the pill renders nothing until a
+  later lane supplies a scope. **Its process was killed before it could write a report**; the
+  orchestrator committed its in-progress deviation record and verified it independently.
+- ✅ **AX29 — the ghost run.** A keyless, on-device preview that plans the typed goal and stages every
+  previewable step in a disposable branch, proving exact document/history/generation restoration before
+  resolving. If any step of the family cannot be previewed, the **whole** ghost refuses — no partial
+  thumbnail. **+0.04 kB precache.** It reported one gate not green — the Agent Run browser suite at
+  90/91 — and, rather than claim a flake, reproduced the failure in an isolated clean worktree at the
+  branch point. **The orchestrator independently confirmed it**: the test fails on `main` with AX29 not
+  merged. AX29 also flagged that it could not write its own `CHANGELOG.md` entry because that file is
+  outside its ownership; the orchestrator added it.
+- ⬜ **AX15a — the standing project brief. Built, verified, and deliberately NOT landed.** It stopped
+  on the budget condition rather than weaken validation or widen a fence, and it was right to: the
+  measured cost is **+0.79 kB boot against its ≤0.60 allocation and +0.78 kB precache against 0.00**,
+  taking the boot gate **red at 522.04/522.00**. **Orchestrator-verified by building the branch
+  directly** — the gate is red exactly as reported. The lane also correctly argued that the
+  dormant-module fallback does not apply here, because the deliverable *is* live `libraryDb`
+  persistence and `libraryStore` actions; making it unreachable would delete the feature rather than
+  defer its cost. **The judgment call is the orchestrator's and it is to defer.** Boot is the budget
+  this repo defends hardest, it is paid by every user before first paint, and AX15a delivers **nothing
+  user-visible on its own** — it is substrate for AX15b, which is itself deferred. Repricing boot for
+  an unreachable feature with no scheduled consumer would be the weakest justification in that
+  constant's history. The branch is kept; the standalone bill AX15b would inherit is **+920 B gzip**
+  (`libraryDb` +640 B, `libraryStore` +280 B).
+
+### The regression this round caught, and the one the unit suite could not
+
+Verifying AX29's honest 90/91 report surfaced a **real shipped defect on `main`**, and bisect pinned
+it: the first-screen e2e passes at `7fabbbc5` and fails once **AX13** landed. AX13's reference-
+attachment strip mounted *between the goal and the primary action* and rendered always-expanded,
+pushing **Prepare Exact Preview about 35 px past the fold at 390×720** — measured, not estimated: the
+action sat at y 710–754 inside a scroll container ending at 719. The shipped guarantee that "the goal
+and the current next action stay together on the first screen" was broken for every mobile-width user,
+and **12,273 unit tests were green the whole time** — no unit test covers the geometry.
+
+Fixed by the orchestrator in two steps, neither of which trims a word of copy: the strip is collapsed
+into the shared `intakeDisclosure` its four siblings already use, and moved **below** the primary
+action, where Plan Mode, Run source and Starters & Recent Goals already sit. AX13 had put it in the one
+position that breaks the pattern. **`npm run test:e2e:agent-run` is 91/91**, up from the 90/91 AX29
+inherited. The lesson for the remaining lanes: an intake surface added above the primary action is a
+mobile-layout regression that only the browser gate can see.
+
+Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **955 files / 12,273 tests
+(12,272 passed, 1 skipped)** · Agent Run e2e **91/91** · bundle entry `298.14`/340, boot `521.25`/522,
+install-precached `1118.35`/**1120**, on-demand Agent Run `322.67`/355 [agent-lazy 312.26,
+agent-brief-lazy 2.31, agent-learn-lazy 8.10], non-Agent `214.72`/220 ·
+docs/automation/artifacts/parity/ui-contract clean. **30 lanes merged**, AX15a deferred, AX18 and AX31
+still running, AX28 still blocked on the owner.
