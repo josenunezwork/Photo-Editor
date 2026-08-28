@@ -1,0 +1,427 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import type { AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
+import { AGENT_IMAGE_INSPECTION_V1, type AgentImageInspectionV1 } from './agentImageInspection';
+import {
+  AGENT_EDIT_CRITIC_CODES_V1,
+  AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1,
+  AGENT_EDIT_CRITIC_SCOPE_LINE_V1,
+  AGENT_EDIT_CRITIC_V1,
+  CHROMA_GAMUT_CLIP_TRIGGER_BP,
+  HIGHLIGHT_CLIPPING_TRIGGER_BP,
+  PERCEPTUAL_LARGE_FLOOR_BP,
+  PERCEPTUAL_NEGLIGIBLE_CEILING_BP,
+  SHADOW_CLIPPING_TRIGGER_BP,
+  TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER,
+  WHITE_BALANCE_DRIFT_TRIGGER_BP,
+  ZONE_CONTRAST_COLLAPSE_TRIGGER_BP,
+  criticChromaGamutClippedV1,
+  criticHighlightClippingIntroducedV1,
+  criticPerceptualChangeLargeV1,
+  criticPerceptualChangeNegligibleV1,
+  criticShadowClippingIntroducedV1,
+  criticToneBandingSuspectedV1,
+  criticWhiteBalanceDriftedV1,
+  criticZoneContrastCollapsedV1,
+  describeAgentEditCriticFindingV1,
+  describeAgentEditCriticUnverifiableV1,
+  evaluateAgentEditCriticsV1,
+  type AgentEditCriticCodeV1,
+  type AgentEditCriticFindingV1,
+  type AgentEditCriticOutcomeV1,
+} from './agentEditCritic';
+
+const MODULE_PATH = join(import.meta.dirname, 'agentEditCritic.ts');
+const MODULE_SOURCE = readFileSync(MODULE_PATH, 'utf8');
+
+function histogramBins(interiorEmpty: number): Record<string, number> {
+  const bins: Record<string, number> = {};
+  for (let bin = 0; bin < 16; bin += 1) {
+    // Empty the requested count of interior bins from bin01 upward.
+    const empty = bin >= 1 && bin <= 14 && bin <= interiorEmpty;
+    bins[`bin${String(bin).padStart(2, '0')}`] = empty ? 0 : 625;
+  }
+  return bins;
+}
+
+interface InspectionFixtureOverrides {
+  readonly clippingHighlights?: number;
+  readonly clippingShadows?: number;
+  readonly redGreen?: number;
+  readonly blueGreen?: number;
+  readonly highlightsMean?: number;
+  readonly shadowsMean?: number;
+  readonly gamutClipped?: number;
+  readonly emptyInteriorBins?: number;
+}
+
+function inspection(overrides: InspectionFixtureOverrides = {}): AgentImageInspectionV1 {
+  return {
+    version: AGENT_IMAGE_INSPECTION_V1,
+    scope: 'document',
+    sampleCount: 64,
+    metrics: {
+      clipping: {
+        highlights: overrides.clippingHighlights ?? 0,
+        shadows: overrides.clippingShadows ?? 0,
+      },
+      'white-balance': {
+        redGreen: overrides.redGreen ?? 5000,
+        blueGreen: overrides.blueGreen ?? 5000,
+      },
+      'zone-stats': {
+        highlightsMean: overrides.highlightsMean ?? 8000,
+        midtonesMean: 5000,
+        shadowsMean: overrides.shadowsMean ?? 2000,
+      },
+      saturation: {
+        gamutClipped: overrides.gamutClipped ?? 0,
+        meanChroma: 1200,
+        p95Chroma: 4000,
+      },
+      'luminance-histogram': histogramBins(overrides.emptyInteriorBins ?? 0),
+    },
+    digest: 'a'.repeat(64),
+  };
+}
+
+function diffReceipt(
+  metrics: AgentCheckpointDiffResultV1['metrics'],
+): AgentCheckpointDiffResultV1 {
+  return {
+    version: 'checkpoint-diff-v1',
+    algorithm: 'srgb8-rgba-absolute-v1',
+    scope: 'document',
+    samplerVersion: 'test-sampler-v1',
+    documentWidth: 64,
+    documentHeight: 48,
+    baselineRevision: 1,
+    baselinePreviewDigest: 'a'.repeat(64),
+    revision: 2,
+    previewDigest: 'b'.repeat(64),
+    metrics,
+  };
+}
+
+const DIFF_WITHOUT_DELTA_E = diffReceipt({
+  'changed-pixel-coverage': 5000,
+  'mean-absolute-rgba-delta': 400,
+  'max-absolute-rgba-delta': 2000,
+});
+
+function diffWithMeanDeltaE(meanDeltaEBp: number): AgentCheckpointDiffResultV1 {
+  return diffReceipt({
+    'changed-pixel-coverage': 5000,
+    'mean-absolute-rgba-delta': 400,
+    'max-absolute-rgba-delta': 2000,
+    'mean-delta-e': meanDeltaEBp,
+    'p95-delta-e': Math.min(10_000, meanDeltaEBp * 2),
+  });
+}
+
+function findingOf(outcome: AgentEditCriticOutcomeV1): AgentEditCriticFindingV1 {
+  expect(outcome.status).toBe('finding');
+  if (outcome.status !== 'finding') throw new Error('expected a finding');
+  return outcome.finding;
+}
+
+/**
+ * One positive and one negative evaluation per critic code, used both for
+ * the per-critic assertions and for the closed-vocabulary coverage check.
+ */
+const CASES: readonly {
+  readonly code: AgentEditCriticCodeV1;
+  readonly positive: () => AgentEditCriticOutcomeV1;
+  readonly negative: () => AgentEditCriticOutcomeV1;
+}[] = [
+  {
+    code: 'highlight-clipping-introduced',
+    positive: () => criticHighlightClippingIntroducedV1(
+      inspection(), inspection({ clippingHighlights: HIGHLIGHT_CLIPPING_TRIGGER_BP + 50 }),
+    ),
+    negative: () => criticHighlightClippingIntroducedV1(
+      inspection(), inspection({ clippingHighlights: HIGHLIGHT_CLIPPING_TRIGGER_BP - 1 }),
+    ),
+  },
+  {
+    code: 'shadow-clipping-introduced',
+    positive: () => criticShadowClippingIntroducedV1(
+      inspection(), inspection({ clippingShadows: SHADOW_CLIPPING_TRIGGER_BP }),
+    ),
+    negative: () => criticShadowClippingIntroducedV1(
+      inspection({ clippingShadows: 400 }), inspection({ clippingShadows: 420 }),
+    ),
+  },
+  {
+    code: 'white-balance-drifted',
+    positive: () => criticWhiteBalanceDriftedV1(
+      inspection(), inspection({ blueGreen: 5000 + WHITE_BALANCE_DRIFT_TRIGGER_BP + 50 }),
+    ),
+    negative: () => criticWhiteBalanceDriftedV1(
+      inspection(), inspection({ redGreen: 5000 + WHITE_BALANCE_DRIFT_TRIGGER_BP - 1 }),
+    ),
+  },
+  {
+    code: 'perceptual-change-negligible',
+    positive: () => criticPerceptualChangeNegligibleV1(
+      diffWithMeanDeltaE(PERCEPTUAL_NEGLIGIBLE_CEILING_BP - 1),
+    ),
+    negative: () => criticPerceptualChangeNegligibleV1(
+      diffWithMeanDeltaE(PERCEPTUAL_NEGLIGIBLE_CEILING_BP),
+    ),
+  },
+  {
+    code: 'perceptual-change-large',
+    positive: () => criticPerceptualChangeLargeV1(
+      diffWithMeanDeltaE(PERCEPTUAL_LARGE_FLOOR_BP + 500),
+    ),
+    negative: () => criticPerceptualChangeLargeV1(diffWithMeanDeltaE(PERCEPTUAL_LARGE_FLOOR_BP)),
+  },
+  {
+    code: 'zone-contrast-collapsed',
+    positive: () => criticZoneContrastCollapsedV1(
+      inspection({ highlightsMean: 8000, shadowsMean: 2000 }),
+      inspection({ highlightsMean: 6000, shadowsMean: 3000 }),
+    ),
+    negative: () => criticZoneContrastCollapsedV1(
+      inspection({ highlightsMean: 8000, shadowsMean: 2000 }),
+      inspection({
+        highlightsMean: 8000,
+        shadowsMean: 2000 + ZONE_CONTRAST_COLLAPSE_TRIGGER_BP - 1,
+      }),
+    ),
+  },
+  {
+    code: 'chroma-gamut-clipped',
+    positive: () => criticChromaGamutClippedV1(
+      inspection(), inspection({ gamutClipped: CHROMA_GAMUT_CLIP_TRIGGER_BP + 100 }),
+    ),
+    negative: () => criticChromaGamutClippedV1(
+      inspection(), inspection({ gamutClipped: CHROMA_GAMUT_CLIP_TRIGGER_BP - 1 }),
+    ),
+  },
+  {
+    code: 'tone-banding-suspected',
+    positive: () => criticToneBandingSuspectedV1(
+      inspection(),
+      inspection({ emptyInteriorBins: TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER }),
+    ),
+    negative: () => criticToneBandingSuspectedV1(
+      inspection(),
+      inspection({ emptyInteriorBins: TONE_BANDING_EMPTY_INTERIOR_BIN_TRIGGER - 1 }),
+    ),
+  },
+];
+
+describe('agent edit critics — closed vocabulary', () => {
+  it('exercises every critic code in one positive and one negative case', () => {
+    const coveredCodes: AgentEditCriticCodeV1[] = [];
+    for (const testCase of CASES) {
+      const positive = findingOf(testCase.positive());
+      expect(positive.code, testCase.code).toBe(testCase.code);
+      expect(positive.magnitudeBp, testCase.code).toBeGreaterThanOrEqual(0);
+      expect(['note', 'caution']).toContain(positive.severity);
+      expect(testCase.negative().status, testCase.code).toBe('clean');
+      coveredCodes.push(testCase.code);
+    }
+    expect(new Set(coveredCodes)).toEqual(new Set(AGENT_EDIT_CRITIC_CODES_V1));
+  });
+
+  it('reports finding magnitudes as the measured basis-point movement', () => {
+    const highlight = findingOf(criticHighlightClippingIntroducedV1(
+      inspection({ clippingHighlights: 100 }), inspection({ clippingHighlights: 340 }),
+    ));
+    expect(highlight.magnitudeBp).toBe(240);
+    const banding = findingOf(criticToneBandingSuspectedV1(
+      inspection(), inspection({ emptyInteriorBins: 4 }),
+    ));
+    // Four newly empty interior bins at 625 bp of luminance domain each.
+    expect(banding.magnitudeBp).toBe(2500);
+  });
+});
+
+describe('agent edit critics — fail closed', () => {
+  it('marks every critic unverifiable on wholly absent evidence', () => {
+    const report = evaluateAgentEditCriticsV1(null, null, null);
+    expect(report.version).toBe(AGENT_EDIT_CRITIC_V1);
+    expect(report.findings).toEqual([]);
+    expect(new Set(report.unverifiable)).toEqual(new Set(AGENT_EDIT_CRITIC_CODES_V1));
+  });
+
+  it('treats an absent mean-delta-e as unverifiable, never as zero', () => {
+    // The ΔE pair is an optional all-or-nothing receipt extension; a receipt
+    // without it must not read as "negligible change".
+    const report = evaluateAgentEditCriticsV1(inspection(), inspection(), DIFF_WITHOUT_DELTA_E);
+    expect(report.unverifiable).toContain('perceptual-change-negligible');
+    expect(report.unverifiable).toContain('perceptual-change-large');
+    const findingCodes = report.findings.map((entry) => entry.code);
+    expect(findingCodes).not.toContain('perceptual-change-negligible');
+    expect(findingCodes).not.toContain('perceptual-change-large');
+  });
+
+  it('scopes a missing metric group to its own critics only', () => {
+    const base = inspection();
+    const metrics: Record<string, unknown> = { ...base.metrics };
+    delete metrics['saturation'];
+    const partial: AgentImageInspectionV1 = { ...base, metrics };
+    const report = evaluateAgentEditCriticsV1(partial, partial, diffWithMeanDeltaE(500));
+    expect(report.unverifiable).toEqual(['chroma-gamut-clipped']);
+  });
+
+  it('treats malformed metric values as unverifiable instead of throwing', () => {
+    const malformed = {
+      ...inspection(),
+      metrics: {
+        clipping: { highlights: 'not-a-number', shadows: -5 },
+        'white-balance': { redGreen: 10_001, blueGreen: 0.5 },
+        'zone-stats': null,
+        saturation: 42,
+        'luminance-histogram': { bin01: Number.NaN },
+      },
+    } as unknown as AgentImageInspectionV1;
+    const report = evaluateAgentEditCriticsV1(malformed, malformed, diffWithMeanDeltaE(500));
+    expect(report.findings).toEqual([]);
+    expect(new Set(report.unverifiable)).toEqual(new Set([
+      'highlight-clipping-introduced',
+      'shadow-clipping-introduced',
+      'white-balance-drifted',
+      'zone-contrast-collapsed',
+      'chroma-gamut-clipped',
+      'tone-banding-suspected',
+    ]));
+  });
+
+  it('is deterministic and returns frozen reports in declared code order', () => {
+    const before = inspection();
+    const after = inspection({
+      clippingHighlights: 300,
+      clippingShadows: 300,
+      gamutClipped: 300,
+    });
+    const first = evaluateAgentEditCriticsV1(before, after, null);
+    const second = evaluateAgentEditCriticsV1(before, after, null);
+    expect(first).toEqual(second);
+    expect(Object.isFrozen(first)).toBe(true);
+    expect(Object.isFrozen(first.findings)).toBe(true);
+    expect(Object.isFrozen(first.unverifiable)).toBe(true);
+    expect(first.findings.map((entry) => entry.code)).toEqual([
+      'highlight-clipping-introduced',
+      'shadow-clipping-introduced',
+      'chroma-gamut-clipped',
+    ]);
+  });
+
+  it('declares only real inspection metric groups for the shared readback', () => {
+    expect([...AGENT_EDIT_CRITIC_INSPECTION_GROUPS_V1].sort()).toEqual([
+      'clipping',
+      'luminance-histogram',
+      'saturation',
+      'white-balance',
+      'zone-stats',
+    ]);
+  });
+});
+
+describe('agent edit critics — measurement voice, no taste', () => {
+  // A deterministic critic measures whether pixels moved as claimed. It says
+  // nothing about whether the photograph is pleasing, and no emitted string
+  // may imply that it does.
+  const TASTE_LEXICON = /\b(better|worse|good|bad|improved|degraded|quality|beautiful|ugly|looks)\b/i;
+
+  it('keeps every emitted copy string free of taste words', () => {
+    const copy: string[] = [AGENT_EDIT_CRITIC_SCOPE_LINE_V1];
+    for (const testCase of CASES) {
+      copy.push(describeAgentEditCriticFindingV1(findingOf(testCase.positive())));
+    }
+    for (const code of AGENT_EDIT_CRITIC_CODES_V1) {
+      copy.push(describeAgentEditCriticUnverifiableV1(code));
+    }
+    for (const line of copy) {
+      expect(line, line).not.toMatch(TASTE_LEXICON);
+      expect(line.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('speaks percentages to humans and states unverifiable critics outright', () => {
+    const highlight = findingOf(criticHighlightClippingIntroducedV1(
+      inspection(), inspection({ clippingHighlights: 240 }),
+    ));
+    expect(describeAgentEditCriticFindingV1(highlight)).toBe(
+      'Highlight clipping increased 2.4%.',
+    );
+    expect(describeAgentEditCriticUnverifiableV1('perceptual-change-large')).toBe(
+      'Perceptual change: not measured (no ΔE receipt).',
+    );
+  });
+});
+
+describe('agent edit critics — purity and authority isolation', () => {
+  it('contains no nondeterminism, network, storage, or environment reads', () => {
+    expect(MODULE_SOURCE).not.toMatch(
+      /Math\.random|Date\.now|new Date|fetch\(|localStorage|sessionStorage|indexedDB|import\.meta\.env/,
+    );
+  });
+
+  it('references no keep, undo, stop, or auto-decision surface', () => {
+    // §2.2: an advisory verdict must not auto-keep or auto-undo anything.
+    // The module may not even name a decision affordance.
+    expect(MODULE_SOURCE).not.toMatch(
+      /keepReviewedResult|undoReviewedResult|onKeep|onUndo|onStop|autoKeep|autoUndo|dispatch/i,
+    );
+  });
+
+  it('is imported by nothing shipped: only its own lane files may name it', () => {
+    // The mechanical form of the no-new-authority argument: until a wiring
+    // lane extends this allowlist in an explicit, reviewable edit, no shipped
+    // module — repair driver, milestone path, outcome grading, any keep/undo
+    // surface — can read a critic verdict at all.
+    const allowed = new Set([
+      'src/lib/automation/agent/agentEditCritic.ts',
+      'src/lib/automation/agent/agentEditCritic.test.ts',
+    ]);
+    const srcRoot = join(process.cwd(), 'src');
+    const files: string[] = [];
+    const walk = (root: string): void => {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        const path = join(root, entry.name);
+        if (entry.isDirectory()) walk(path);
+        else if (/\.(ts|tsx)$/.test(entry.name)) files.push(path);
+      }
+    };
+    walk(srcRoot);
+    for (const path of files) {
+      const relativePath = relative(process.cwd(), path).split(sep).join('/');
+      if (allowed.has(relativePath)) continue;
+      expect(
+        /agentEditCritic/.test(readFileSync(path, 'utf8')),
+        `unexpected critic reference in ${relativePath}`,
+      ).toBe(false);
+    }
+  });
+
+  it('stays out of the outcome-assertion grading vocabulary', () => {
+    // The diagnosis-vs-outcome-target line, held mechanically: nothing in the
+    // grading, tool-surface, provider-turn, or policy modules may name the
+    // critic, and the critic module may not import the outcome evaluator.
+    const graded = [
+      'src/lib/automation/agent/agentOutcomeAssertion.ts',
+      'src/lib/automation/agent/agentToolSurface.ts',
+      'src/lib/automation/agent/agentProviderTurn.ts',
+      'src/lib/automation/agent/agentExecutionPolicy.ts',
+      'src/lib/automation/agent/agentPolicyFeedback.ts',
+    ];
+    for (const path of graded) {
+      expect(
+        /agentEditCritic/.test(readFileSync(join(process.cwd(), path), 'utf8')),
+        path,
+      ).toBe(false);
+    }
+    // The module's header comment names the exclusion it argues against, so
+    // this pin is on imports: the critic may never pull the outcome grammar
+    // into scope, which is what would make its codes constructible there.
+    expect(MODULE_SOURCE).not.toMatch(/import[^;]*agentOutcomeAssertion/);
+  });
+});
