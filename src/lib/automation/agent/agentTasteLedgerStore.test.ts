@@ -79,15 +79,18 @@ describe('taste ledger load', () => {
     expect(storage.writes).toEqual([]);
   });
 
-  it('round-trips a saved ledger', () => {
+  it('round-trips a saved ledger, and the read performs zero writes', () => {
     const storage = memoryStorage();
     const ledger = recordAgentTasteVerdictV1(null, 'layer-stack', 'undone');
     expect(saveAgentTasteLedgerV1(ledger, storage)).toEqual({ ok: true });
+    const writesAfterSave = [...storage.writes];
     const resolution = loadAgentTasteLedgerV1(storage);
     expect(resolution.status).toBe('ready');
     if (resolution.status !== 'ready') return;
     expect(resolution.origin).toBe('stored');
     expect(resolution.ledger).toEqual(ledger);
+    // Reading never writes — not even a normalizing rewrite of a VALID value.
+    expect(storage.writes).toEqual(writesAfterSave);
   });
 
   it('reading never writes: a malformed value stays on disk byte for byte (criterion 5)', () => {
