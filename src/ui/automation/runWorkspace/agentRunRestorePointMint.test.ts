@@ -190,14 +190,17 @@ describe('mintAgentRunRestorePointV1', () => {
           decision,
         })) as unknown as MintAgentRunRestorePointDepsV1['assessCapacity'],
       });
-      expect(await mintAgentRunRestorePointV1(deps)).toEqual({
+      const result = await mintAgentRunRestorePointV1(deps);
+      // `offer-flattened` in particular: the mint must NOT silently downgrade
+      // to a flattened capture — the zero-call spies prove it did not, and
+      // they are asserted FIRST so a downgrade cannot hide behind the result
+      // mismatch.
+      expect(deps.captureSpy).toHaveBeenCalledTimes(0);
+      expect(deps.pushSpy).toHaveBeenCalledTimes(0);
+      expect(result).toEqual({
         status: 'refused',
         reason: 'snapshot-capacity-unavailable',
       });
-      // `offer-flattened` in particular: the mint must NOT silently downgrade
-      // to a flattened capture — zero capture calls proves it did not.
-      expect(deps.captureSpy).toHaveBeenCalledTimes(0);
-      expect(deps.pushSpy).toHaveBeenCalledTimes(0);
     },
   );
 
