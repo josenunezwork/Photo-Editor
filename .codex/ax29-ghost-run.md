@@ -260,6 +260,12 @@ ceiling: **> 2 kB gzip on the Agent on-demand fence and you stop and escalate.**
 modules live in `agent-learn-lazy/`, the number that matters for that ceiling is the *residual* left
 in `agent-lazy` — the dynamic-import call site and its small state — plus the whole-repo aggregate.
 
+> **DEVIATION (verification, 2026-08-28):** AC-11's 871-file / roughly 11,158-test baseline predates
+> this branch by several lanes. The binding orchestrator baseline at `f89c6e5c` is 941 files / 12,090
+> tests (12,089 passed, one skipped). Final `npx vitest run --no-file-parallelism` reports 945 files /
+> 12,119 tests (12,118 passed, one skipped), so the lane reports the live +4-file / +29-test delta
+> instead of comparing against the stale planning snapshot.
+
 ## 2. Authority
 
 **No ADR.** North star §4 assigns 0058-0065 to named lanes; AX29 is not one of them, and 0047-0053
