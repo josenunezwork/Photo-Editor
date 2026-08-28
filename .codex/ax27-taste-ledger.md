@@ -591,3 +591,43 @@ changes it; which way you shipped the §3.3 Keep-without-checkbox decision; the 
 ideation's "nothing in the single-document lane consumes the remember-kept checkbox" claim is false
 (§1B row 1, with the three sites); and the exact `PLAN.md` paragraph the orchestrator should apply,
 using the `## Agent-experience AX27 — <title> (2026-08-27) <emoji>` heading form.
+
+---
+
+## Implementation deviations (recorded 2026-08-27)
+
+> **DEVIATION (implementation, 2026-08-27): the lane shipped lib-only, by orchestrator instruction —
+> §3.3, §3.4, §3.5, the §3.8 chunk pin, and the `docs/AUTOMATION.md` paragraph are deferred, not
+> built.** The resume brief bound this lane to "ship the pure ledger and its store; mount nothing;
+> target delta 0.00 kB" while an owner repricing decision on the 293.10/300 kB Agent on-demand
+> runway and ~0.1 kB install-precache headroom is pending. What shipped: `agentTasteLedger.ts` +
+> `agentTasteLedgerStore.ts` and their tests, unreferenced by any production import, so they occupy
+> zero bundle bytes. The three §3.3 write points in `AgentRunWorkspace.tsx`, the §3.4 two-sided
+> advisory in `outcomeProjection.ts`, the §3.5 history-panel disclosure, the `vite.config.ts`
+> `agent-learn-lazy` pins (a pin binds nothing until an importer exists, and
+> `evaluateSourcePathPinExistence` only checks the file is on disk), and the docs paragraph all
+> belong to the wiring lane. Inspect-and-reset shipped as lib capabilities instead of UI:
+> `inspectAgentTasteLedgerV1` / `clearAgentTasteLedgerV1` in `agentTasteLedgerStore.ts`.
+
+> **DEVIATION (implementation, 2026-08-27): acceptance criterion 1's forbidden-substring list is
+> unsatisfiable as written — the closed vocabulary itself contains the forbidden words.**
+> `AGENT_OPERATION_CLASS_IDS_V1` (`agentOperationAllowlist.ts:21-45`) includes `inspect-document`
+> and six `layer-*` ids, so any serialization keyed by operation class necessarily contains the
+> substrings `document` and `layer`. The shipped test (`agentTasteLedger.test.ts`, "serializes a
+> fully-populated ledger to closed-vocabulary integers only") preserves the criterion's intent: it
+> asserts the full-charset regex, then strips every closed class id from the serialization and
+> asserts the remainder contains none of `goal`, `prompt`, `layer`, `document`, `run-`, `action-`,
+> `sha256`.
+
+> **DEVIATION (implementation, 2026-08-27): §3.1's "24 ids" is 23.** The closed class list has 23
+> members (`agentOperationAllowlist.ts:21-45`); `agentOperationPolicyStore.ts:10` describes the same
+> vocabulary as "23 enum values". The ledger document is therefore at most 23 rows of 5 counters.
+
+> **DEVIATION (implementation, 2026-08-27): the store carries two refusal codes beyond §3.2's
+> suggested pair.** A malformed stored document is neither `taste-storage-unavailable` nor
+> `taste-storage-write-failed`, and folding it into either would hide from the inspect surface the
+> one state whose only remedy is an explicit human reset; it surfaces as `taste-ledger-malformed`,
+> and the record-through helpers refuse to overwrite it (reading never writes; the malformed
+> original stays on disk byte for byte). An out-of-vocabulary class or scale refuses as
+> `taste-verdict-ignored` rather than silently succeeding — fail-closed-and-visible applies to the
+> drop path too.
