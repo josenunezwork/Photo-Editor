@@ -87,15 +87,15 @@ export default function AgentReviewInboxPanel() {
 
   useEffect(() => {
     let active = true;
-    let unsubscribe = () => {};
+    let unsubscribe: (() => void) | undefined;
     void (async () => {
       try {
         const { automationJobNeedsAttention } = await import(
           '@/lib/automation/project/jobs/types'
         );
-        const { useAutomationJobsStore } = await import(
+        const useAutomationJobsStore = await import(
           '@/state/automationJobsStore'
-        );
+        ).then((module) => module.useAutomationJobsStore);
         if (!active) return;
         const publishJobs = () =>
           publishAgentReviewInboxRows(
@@ -125,7 +125,7 @@ export default function AgentReviewInboxPanel() {
     );
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribe?.();
       publishAgentReviewInboxRows('job', []);
       publishAgentReviewInboxRows('assignment', []);
     };

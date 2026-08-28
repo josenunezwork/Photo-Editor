@@ -389,7 +389,7 @@ export function ProjectHub(props: ProjectHubProps) {
               ? 'bg-active font-medium text-primary'
               : 'text-secondary hover:bg-hover hover:text-primary',
           )}
-          data-hub-nav={!compact ? meta.section : undefined}
+          data-hub-nav={compact ? undefined : meta.section}
           key={meta.section}
           onClick={() => navigate(meta.section)}
           ref={(node) => {
