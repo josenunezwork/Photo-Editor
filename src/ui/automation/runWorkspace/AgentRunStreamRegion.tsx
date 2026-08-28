@@ -5,6 +5,7 @@ import { Pause, Play, Square } from 'lucide-react';
 import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentSegmentHandoffV1 } from '@/lib/automation/agent/agentSegmentTrain';
 import type { AgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import type {
   AgentRunBudgetV1,
@@ -41,6 +42,8 @@ import { isAgentBrowserProviderSourceV1 } from '@/lib/automation/agent/agentLoca
 export interface AgentRunStreamRegionProps {
   readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
   readonly availableContinuationSeed: AgentRunContinuationSeedV1 | null;
+  /** AX19 — display-only posture beside the seed; carries no authority. */
+  readonly availableSegmentHandoff: AgentSegmentHandoffV1 | null;
   readonly beforePreviewPartRef: MutableRefObject<AgentVerifyPreviewPartInputV1 | null>;
   readonly budgetMeterVisible: boolean;
   readonly canPrepare: boolean;
@@ -88,6 +91,7 @@ export interface AgentRunStreamRegionProps {
 export function AgentRunStreamRegion({
   activeRunBudget,
   availableContinuationSeed,
+  availableSegmentHandoff,
   beforePreviewPartRef,
   budgetMeterVisible,
   canPrepare,
@@ -157,6 +161,7 @@ export function AgentRunStreamRegion({
         <RunContinuationCard
           onContinue={startContinuation}
           seed={availableContinuationSeed}
+          unservedClauses={availableSegmentHandoff?.unservedClauses ?? null}
         />
       ) : null}
       {budgetMeterVisible && telemetryLive ? (

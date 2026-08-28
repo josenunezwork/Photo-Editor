@@ -70,7 +70,8 @@ function validRunSource(value: unknown): value is AgentRunSourceV1 {
   return (
     value === 'gemini' ||
     value === AGENT_LOCAL_PLANNER_SOURCE ||
-    (typeof value === 'string' && isAgentBrowserProviderSourceV1(value))
+    (typeof value === 'string' &&
+      isAgentBrowserProviderSourceV1(value as AgentRunSourceV1))
   );
 }
 
