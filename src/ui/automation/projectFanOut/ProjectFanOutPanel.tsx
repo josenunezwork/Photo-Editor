@@ -1,18 +1,33 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import {
   MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS,
   completedAgentProjectFanOutTargetsV1,
+  projectFanOutPendingDecisions,
   type AgentProjectFanOutItemStatusV1,
   type AgentProjectFanOutRecordV1,
 } from '@/lib/automation/agent/agentProjectFanOutLedger';
 
 export type ProjectFanOutPanelDecisionV1 =
-  | Readonly<{ readonly kind: 'accept-canary'; readonly ordinal: 0 }>
-  | Readonly<{ readonly kind: 'reject-canary'; readonly ordinal: 0 }>
-  | Readonly<{ readonly kind: 'reviewed'; readonly ordinal: number }>
-  | Readonly<{ readonly kind: 'skip'; readonly ordinal: number; readonly reason: string }>
-  | Readonly<{ readonly kind: 'stop'; readonly ordinal: number }>;
+  | Readonly<{
+      readonly kind: 'canary-accept' | 'canary-reject';
+      readonly fanOutId: string;
+      readonly ordinal: 0;
+      readonly documentRefId: string;
+    }>
+  | Readonly<{
+      readonly kind: 'reviewed-continue' | 'stop';
+      readonly fanOutId: string;
+      readonly ordinal: number;
+      readonly documentRefId: string;
+    }>
+  | Readonly<{
+      readonly kind: 'skip';
+      readonly fanOutId: string;
+      readonly ordinal: number;
+      readonly documentRefId: string;
+      readonly reason: string;
+    }>;
 
 export interface ProjectFanOutPanelProps {
   /** `null` represents no readable record; the panel performs no IO itself. */
@@ -53,9 +68,25 @@ function countSentence(count: number): string {
 
 function closedSummary(record: AgentProjectFanOutRecordV1, completed: number): string {
   if (completed === record.items.length) return 'Fan-out complete. Every photo has an explicit reviewed or skipped decision.';
-  if (record.canaryDecision === 'rejected') return 'Fan-out stopped after the canary was rejected.';
-  return 'Fan-out stopped. Remaining photos were not opened by this traversal.';
+  const unopened = record.items.filter((item) => item.openedAt === null).length;
+  const unopenedLabel = unopened === 1 ? 'photo was' : 'photos were';
+  if (record.canaryDecision === 'rejected') {
+    return `Fan-out stopped after the first test photo was rejected. ${unopened} ${unopenedLabel} never opened.`;
+  }
+  const unresolved = record.items.find((item) => item.status === 'awaiting-review' || item.status === 'uncertain');
+  if (unresolved?.status === 'awaiting-review') {
+    return `Fan-out stopped with an unreviewed result on photo ${unresolved.ordinal + 1}. ${unopened} ${unopenedLabel} never opened.`;
+  }
+  if (unresolved?.status === 'uncertain') {
+    return `Fan-out stopped with photo ${unresolved.ordinal + 1} in an uncertain open state. ${unopened} ${unopenedLabel} never opened.`;
+  }
+  return `Fan-out stopped. ${unopened} ${unopenedLabel} never opened.`;
 }
+
+type ProjectFanOutDecisionSubmissionV1 = Readonly<{
+  readonly key: string;
+  readonly phase: 'saving' | 'saved' | 'error';
+}> | null;
 
 export function ProjectFanOutPanel({
   record,
@@ -65,16 +96,29 @@ export function ProjectFanOutPanel({
 }: ProjectFanOutPanelProps) {
   const headingId = useId();
   const skipReasonId = useId();
+  const skipButtonRef = useRef<HTMLButtonElement | null>(null);
+  const currentRowRef = useRef<HTMLLIElement | null>(null);
+  const decisionLockRef = useRef<string | null>(null);
   const [skipEditor, setSkipEditor] = useState<Readonly<{
     readonly fanOutId: string;
     readonly ordinal: number;
     readonly reason: string;
   }> | null>(null);
+  const [submission, setSubmission] = useState<ProjectFanOutDecisionSubmissionV1>(null);
 
   if (!record) return null;
 
   const completed = completedAgentProjectFanOutTargetsV1(record);
+  const reviewed = record.items.filter((item) => item.status === 'reviewed').length;
+  const skipped = record.items.filter((item) => item.status === 'skipped').length;
+  const pendingDecision = projectFanOutPendingDecisions(record)[0] ?? null;
   const current = record.items[completed] ?? null;
+  const decisionKey = `${record.recordDigest}:${current?.ordinal ?? 'complete'}`;
+  const currentSubmission = submission?.key === decisionKey ? submission : null;
+  const savingDecision = currentSubmission?.phase === 'saving';
+  const savedDecision = currentSubmission?.phase === 'saved';
+  const decisionError = currentSubmission?.phase === 'error';
+  const actionsLocked = busy || savingDecision || savedDecision;
   const active = record.lifecycle === 'active';
   const editingCurrentSkip = skipEditor?.fanOutId === record.id
     && skipEditor.ordinal === current?.ordinal
@@ -82,12 +126,24 @@ export function ProjectFanOutPanel({
     : null;
   const trimmedSkipReason = editingCurrentSkip?.reason.trim() ?? '';
 
-  const decide = (decision: ProjectFanOutPanelDecisionV1) => {
-    void onDecision(decision);
+  const decide = async (decision: ProjectFanOutPanelDecisionV1): Promise<boolean> => {
+    if (actionsLocked || decisionLockRef.current === decisionKey) return false;
+    decisionLockRef.current = decisionKey;
+    setSubmission({ key: decisionKey, phase: 'saving' });
+    try {
+      await onDecision(decision);
+      setSubmission({ key: decisionKey, phase: 'saved' });
+      return true;
+    } catch {
+      decisionLockRef.current = null;
+      setSubmission({ key: decisionKey, phase: 'error' });
+      return false;
+    }
   };
 
   return (
     <section
+      aria-busy={busy || savingDecision}
       aria-labelledby={headingId}
       className="grid min-w-0 gap-3 rounded border border-border bg-panel p-3 text-[12px] text-primary"
     >
@@ -106,20 +162,32 @@ export function ProjectFanOutPanel({
         </p>
       ) : null}
 
+      <p aria-atomic="true" aria-live="polite" className="text-[11px] text-secondary">
+        {reviewed} of {record.items.length} reviewed · {skipped} skipped
+        {current ? ` · Photo ${current.ordinal + 1}: ${STATUS_LABELS[current.status]}` : ''}
+      </p>
+      {savingDecision ? <p className="text-[11px] text-secondary" role="status">Saving decision…</p> : null}
+      {savedDecision ? (
+        <p className="text-[11px] text-secondary" role="status">Decision saved. Waiting for fan-out state to refresh.</p>
+      ) : null}
+      {decisionError ? (
+        <p className="rounded border border-danger bg-danger-surface p-2 text-[11px] text-primary" role="alert">
+          The decision could not be saved. Review it and try again.
+        </p>
+      ) : null}
+
       <ol className="grid gap-2" aria-label="Project fan-out photos">
         {record.items.map((item) => {
-          const title = titleForDocumentRefId(item.documentRefId) ?? 'Photo unavailable';
+          const title = titleForDocumentRefId(item.documentRefId) ?? 'Unavailable photo';
           const isCurrent = current?.ordinal === item.ordinal;
           const canReviewCanary = active
-            && isCurrent
-            && item.ordinal === 0
-            && item.status === 'awaiting-review'
-            && record.canaryDecision === 'pending';
+            && pendingDecision?.kind === 'canary-accept'
+            && pendingDecision.ordinal === item.ordinal
+            && pendingDecision.documentRefId === item.documentRefId;
           const canReviewTarget = active
-            && isCurrent
-            && item.ordinal > 0
-            && item.status === 'awaiting-review'
-            && record.canaryDecision === 'accepted';
+            && pendingDecision?.kind === 'target-review'
+            && pendingDecision.ordinal === item.ordinal
+            && pendingDecision.documentRefId === item.documentRefId;
           const canResolveUncertain = active && isCurrent && item.status === 'uncertain';
           const canStopPending = active
             && isCurrent
@@ -135,13 +203,15 @@ export function ProjectFanOutPanel({
               aria-current={isCurrent && active ? 'step' : undefined}
               className="grid min-w-0 gap-2 rounded border border-border bg-input p-2"
               key={item.documentRefId}
+              ref={isCurrent ? currentRowRef : undefined}
+              tabIndex={isCurrent ? -1 : undefined}
             >
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                    {item.ordinal === 0 ? 'Canary' : `Photo ${item.ordinal + 1}`}
+                    {item.ordinal === 0 ? 'First test photo' : `Photo ${item.ordinal + 1}`}
                   </p>
-                  <p className="truncate font-medium text-primary" title={title}>{title}</p>
+                  <p className="break-words font-medium text-primary" title={title}>{title}</p>
                 </div>
                 <span
                   className={`shrink-0 rounded border px-2 py-1 text-[10px] font-medium text-primary ${STATUS_CLASSES[item.status]}`}
@@ -162,21 +232,31 @@ export function ProjectFanOutPanel({
               {canReviewCanary ? (
                 <div className="grid gap-2 border-t border-border pt-2">
                   <p className="text-[11px] leading-4 text-secondary">
-                    Accept this result to unlock the remaining photos, or reject it to stop here.
+                    This is the first test photo. Accept its result before continuing to the remaining photos, or reject it to stop here.
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
                       className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={busy}
-                      onClick={() => decide({ kind: 'accept-canary', ordinal: 0 })}
+                      disabled={actionsLocked}
+                      onClick={() => void decide({
+                        kind: 'canary-accept',
+                        fanOutId: record.id,
+                        ordinal: 0,
+                        documentRefId: item.documentRefId,
+                      })}
                       type="button"
                     >
                       Accept this result
                     </button>
                     <button
                       className="focus-ring min-h-11 rounded border border-danger bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={busy}
-                      onClick={() => decide({ kind: 'reject-canary', ordinal: 0 })}
+                      disabled={actionsLocked}
+                      onClick={() => void decide({
+                        kind: 'canary-reject',
+                        fanOutId: record.id,
+                        ordinal: 0,
+                        documentRefId: item.documentRefId,
+                      })}
                       type="button"
                     >
                       Reject and stop
@@ -190,8 +270,13 @@ export function ProjectFanOutPanel({
                   {canReviewTarget ? (
                     <button
                       className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={busy}
-                      onClick={() => decide({ kind: 'reviewed', ordinal: item.ordinal })}
+                      disabled={actionsLocked}
+                      onClick={() => void decide({
+                        kind: 'reviewed-continue',
+                        fanOutId: record.id,
+                        ordinal: item.ordinal,
+                        documentRefId: item.documentRefId,
+                      })}
                       type="button"
                     >
                       Reviewed — continue
@@ -199,9 +284,10 @@ export function ProjectFanOutPanel({
                   ) : null}
                   {showSkip ? (
                     <button
-                      className="focus-ring min-h-11 rounded border border-border-control bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={busy}
+                      className="focus-ring min-h-11 rounded border border-control-border bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={actionsLocked}
                       onClick={() => setSkipEditor({ fanOutId: record.id, ordinal: item.ordinal, reason: '' })}
+                      ref={isCurrent ? skipButtonRef : undefined}
                       type="button"
                     >
                       Skip
@@ -210,8 +296,13 @@ export function ProjectFanOutPanel({
                   {showStop ? (
                     <button
                       className="focus-ring min-h-11 rounded border border-danger bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={busy}
-                      onClick={() => decide({ kind: 'stop', ordinal: item.ordinal })}
+                      disabled={actionsLocked}
+                      onClick={() => void decide({
+                        kind: 'stop',
+                        fanOutId: record.id,
+                        ordinal: item.ordinal,
+                        documentRefId: item.documentRefId,
+                      })}
                       type="button"
                     >
                       Stop the fan-out
@@ -225,7 +316,7 @@ export function ProjectFanOutPanel({
                   <label className="font-medium text-primary" htmlFor={skipReasonId}>Why skip this photo?</label>
                   <input
                     autoFocus
-                    className="focus-ring min-h-11 w-full rounded border border-border-control bg-input px-2 text-primary placeholder:text-muted"
+                    className="focus-ring min-h-11 w-full rounded border border-control-border bg-input px-2 text-primary placeholder:text-muted"
                     id={skipReasonId}
                     maxLength={MAX_AGENT_PROJECT_FANOUT_SKIP_REASON_CHARS}
                     onChange={(event) => setSkipEditor({
@@ -234,25 +325,38 @@ export function ProjectFanOutPanel({
                       reason: event.currentTarget.value,
                     })}
                     placeholder="Add a reason"
+                    required
                     type="text"
                     value={editingCurrentSkip.reason}
                   />
                   <div className="flex flex-wrap gap-2">
                     <button
                       className="focus-ring min-h-11 rounded border border-action-border bg-action px-3 font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={busy || trimmedSkipReason.length === 0}
-                      onClick={() => {
-                        decide({ kind: 'skip', ordinal: item.ordinal, reason: trimmedSkipReason });
-                        setSkipEditor(null);
-                      }}
+                      disabled={actionsLocked || trimmedSkipReason.length === 0}
+                      onClick={() => void (async () => {
+                        const saved = await decide({
+                          kind: 'skip',
+                          fanOutId: record.id,
+                          ordinal: item.ordinal,
+                          documentRefId: item.documentRefId,
+                          reason: trimmedSkipReason,
+                        });
+                        if (saved) {
+                          setSkipEditor(null);
+                          currentRowRef.current?.focus();
+                        }
+                      })()}
                       type="button"
                     >
                       Confirm skip
                     </button>
                     <button
                       className="focus-ring min-h-11 rounded border border-border bg-panel px-3 font-medium text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-50"
-                      disabled={busy}
-                      onClick={() => setSkipEditor(null)}
+                      disabled={actionsLocked}
+                      onClick={() => {
+                        setSkipEditor(null);
+                        skipButtonRef.current?.focus();
+                      }}
                       type="button"
                     >
                       Cancel
