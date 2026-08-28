@@ -360,6 +360,36 @@ describe('Reviewed Procedure boundaries', () => {
     await waitFor(() => expect(companionTurn).not.toHaveBeenCalled());
   });
 
+  it('unwraps an agent-procedure-envelope-v1 file through the unchanged dispatcher, and rejects one tampered after its digest was minted', async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    const { digestAgentProcedureV3, parseAgentProcedureV3 } = await import(
+      '@/lib/automation/procedure/agentProcedureV3'
+    );
+    const parsed = parseAgentProcedureV3(v3Procedure as never);
+    expect(parsed).not.toBeNull();
+    const digest = await digestAgentProcedureV3(parsed!);
+    const envelope = {
+      version: 'agent-procedure-envelope-v1',
+      sourceDigest: digest,
+      manifest: { claimed: true },
+      procedure: v3Procedure,
+    };
+
+    await admitWithPaste(user, envelope);
+    await screen.findByText('Reviewed Procedure V3');
+    await waitFor(() => expect(companionTurn).not.toHaveBeenCalled());
+    cleanup();
+
+    renderWorkspace();
+    const tampered = {
+      ...envelope,
+      procedure: { ...v3Procedure, body: [{ ...v3Procedure.body[0]!, args: { visible: false } }] },
+    };
+    await admitWithPaste(user, tampered);
+    await screen.findByText(/Procedure import was rejected: digest-mismatch\./i);
+  });
+
   it('reclaims a pending V3 lease when unmounted during deferred permit consumption', async () => {
     const user = userEvent.setup();
     const document = createBlankDocument(32, 24, 'Deferred permit');
