@@ -90,6 +90,12 @@ Variant queue entries can be compact variable objects or named jobs:
       { "name": "Launch B", "variables": { "headline": "Launch B", "accent": "#ef4444", "suffix": "launch-b" } }
     ]
 
+### Recording Hand Edits From History
+
+In the History panel, choose **Save These Steps as a Recipe…** and select an exact contiguous range. Hand-created adjustment layers, effects added or tuned on one layer, and single-layer visibility, opacity, or blend-mode changes retain exact local recipe steps. Consecutive parameter or effect-opacity changes to the same node collapse to one step with the final full node values; History labels are never parsed and intermediate values are not emitted.
+
+The recorder remains all-or-nothing. Paint, brush, crop, transform, selection, mask, multi-layer property changes, local 3D LUT assets, and every other command without an exact portable step stay visible as named blockers, and any blocker prevents saving the range. Minted values are frozen literals with no parameter slots. A layer-scoped step replays on the active layer of each batch target, while a document-scoped adjustment adds a new adjustment layer. Saving writes only to the existing device-local custom recipe library; project review, the test-photo canary, and the explicit queue action remain required. This recipe does not create a Procedure or arm milestone mode.
+
 ## Workspace Experience And Automation
 
 Essentials and Pro are presentation modes over the same automation runtime. `getStatus()` and automation run

@@ -63,7 +63,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 - Saving an opened GIMPshop project now keeps its on-disk destination across tab switches and rejects a stale Save and Close confirmation if its document or file permission changed. Save, tab changes, and close requests wait for every active canvas gesture or deferred edit to settle, preserving the exact pixels you reviewed.
 
-- History can now save a supported, exact range of local edits as a reusable device-only recipe. Unsupported or mismatched steps block the whole capture, and replay still passes through the ordinary reviewed automation gates.
+- History can now save hand-created adjustment layers, layer effects and their final tuned values, and single-layer visibility, opacity, or blend-mode changes as a reusable device-only recipe. Repeated tuning of one node collapses to its final full value; unsupported, multi-layer, local 3D LUT, or mismatched steps block the whole capture, and replay still passes through the ordinary reviewed automation gates.
 
 - **Agent Run’s Gemini effect calls are now declaration-compatible** — hosted Agent Run can add a default effect, change its opacity, toggle it, or remove it through Gemini’s compact lifecycle grammar. Detailed effect tuning remains available in the local editor and its existing closed parser; unsupported provider arguments are rejected instead of being silently rewritten.
 
