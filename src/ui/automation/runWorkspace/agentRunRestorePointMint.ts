@@ -42,11 +42,11 @@ import {
  * `runWorkspace/` sources, and this file mounts nothing.
  */
 
-export type AgentRunRestorePointMintResultV1 =
+export type MintedAgentRunRestorePointResultV1 =
   | { readonly status: 'minted'; readonly point: AgentRunRestorePointV1 }
   | { readonly status: 'refused'; readonly reason: AgentRunRestorePointRefusalV1 };
 
-export interface AgentRunRestorePointMintDepsV1 {
+export interface MintAgentRunRestorePointDepsV1 {
   /** The exact live document object the run was consented on. */
   readonly document: EditorDocument;
   /** The in-memory live-document → Library-ref linkage (never persisted). */
@@ -71,13 +71,13 @@ export interface AgentRunRestorePointMintDepsV1 {
   readonly now: () => number;
 }
 
-function refused(reason: AgentRunRestorePointRefusalV1): AgentRunRestorePointMintResultV1 {
+function refused(reason: AgentRunRestorePointRefusalV1): MintedAgentRunRestorePointResultV1 {
   return { status: 'refused', reason };
 }
 
 export async function mintAgentRunRestorePointV1(
-  deps: AgentRunRestorePointMintDepsV1,
-): Promise<AgentRunRestorePointMintResultV1> {
+  deps: MintAgentRunRestorePointDepsV1,
+): Promise<MintedAgentRunRestorePointResultV1> {
   const { document } = deps;
 
   // 1. Untracked documents get the remedy in words, and nothing else.

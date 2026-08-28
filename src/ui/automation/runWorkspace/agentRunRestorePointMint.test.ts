@@ -10,7 +10,7 @@ import { createBlankDocument } from '@/model/Document';
 
 import {
   mintAgentRunRestorePointV1,
-  type AgentRunRestorePointMintDepsV1,
+  type MintAgentRunRestorePointDepsV1,
 } from './agentRunRestorePointMint';
 
 const PROJECT_ID = 'library-project-1111';
@@ -51,8 +51,8 @@ function makeVersion(ordinal: number): LibraryDocumentVersion {
 }
 
 function makeDeps(
-  overrides: Partial<AgentRunRestorePointMintDepsV1> = {},
-): AgentRunRestorePointMintDepsV1 & {
+  overrides: Partial<MintAgentRunRestorePointDepsV1> = {},
+): MintAgentRunRestorePointDepsV1 & {
   readonly captureSpy: ReturnType<typeof vi.fn>;
   readonly pushSpy: ReturnType<typeof vi.fn>;
 } {
@@ -66,15 +66,15 @@ function makeDeps(
     status: 'changed' as const,
     project: makeProject(makeRef()),
   }));
-  const deps: AgentRunRestorePointMintDepsV1 = {
+  const deps: MintAgentRunRestorePointDepsV1 = {
     document,
     findLink: () => ({ projectId: PROJECT_ID, refId: REF_ID }),
     readProjects: () => [makeProject(makeRef())],
     assessCapacity: vi.fn(async () => ({
       decision: 'save-requested',
-    })) as unknown as AgentRunRestorePointMintDepsV1['assessCapacity'],
-    capture: captureSpy as unknown as AgentRunRestorePointMintDepsV1['capture'],
-    pushVersion: pushSpy as unknown as AgentRunRestorePointMintDepsV1['pushVersion'],
+    })) as unknown as MintAgentRunRestorePointDepsV1['assessCapacity'],
+    capture: captureSpy as unknown as MintAgentRunRestorePointDepsV1['capture'],
+    pushVersion: pushSpy as unknown as MintAgentRunRestorePointDepsV1['pushVersion'],
     now: () => 1_724_800_000_000,
     ...overrides,
   };
@@ -189,7 +189,7 @@ describe('mintAgentRunRestorePointV1', () => {
       const deps = makeDeps({
         assessCapacity: vi.fn(async () => ({
           decision,
-        })) as unknown as AgentRunRestorePointMintDepsV1['assessCapacity'],
+        })) as unknown as MintAgentRunRestorePointDepsV1['assessCapacity'],
       });
       expect(await mintAgentRunRestorePointV1(deps)).toEqual({
         status: 'refused',
@@ -206,7 +206,7 @@ describe('mintAgentRunRestorePointV1', () => {
     const deps = makeDeps({
       assessCapacity: vi.fn(async () => {
         throw new Error('idb exploded');
-      }) as unknown as AgentRunRestorePointMintDepsV1['assessCapacity'],
+      }) as unknown as MintAgentRunRestorePointDepsV1['assessCapacity'],
     });
     expect(await mintAgentRunRestorePointV1(deps)).toEqual({
       status: 'refused',
