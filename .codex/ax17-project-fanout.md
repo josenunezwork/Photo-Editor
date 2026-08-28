@@ -378,6 +378,55 @@ and segments, never a token or money figure; `agentRunBurndown.test.ts:508,516` 
 > pointer-reachable beside Agent Run on narrow screens without an out-of-scope AppShell change. No
 > panel was built and no narrow-coexistence claim is made.
 
+> **DEVIATION (implementation resumed, 2026-08-28): the ADR 0060 authority prerequisite is now
+> satisfied; the earlier stop remains historical evidence, not a current blocker.** Current main
+> contains the additive `project-review-l` profile exactly as ADR 0060 Decision 1 requires
+> (`src/lib/automation/agent/agentAuthorityProfile.ts:3-11,48-58`), keeps `project-l`
+> byte-identical, and pins both facts in the exact-value test
+> (`agentAuthorityProfile.test.ts:24-37`). ADR 0060's Status is now Confirmed
+> (`docs/adr/0060-per-document-interactive-review.md:13-21`). AX17 can therefore implement the
+> zero-authority traversal substrate without editing the authority owner’s files.
+
+> **DEVIATION (binding owner direction, 2026-08-28): §3.6's live host and entry gesture are
+> explicitly deferred; AX17 ships isolated, dormant modules only.** The owner accepted the same
+> source-only posture used by AX21's Library restore point, AX25's repair Half B, and AX26's plan
+> board: build and fully test the plan, ledger, store, conductor, and panel, but do not mount the
+> panel, dispatch an open event, edit `AssignmentsStrip`, or create a reachable project-Assignment
+> path. The earlier reachability finding remains true (`AssignmentsStrip.tsx:46-49` still documents
+> that it is unmounted), but it no longer blocks this bounded substrate lane. Consequently the old
+> live-browser exercise and emitted-`agent-project-lazy/` acceptance checks are inapplicable here:
+> with no production importer, Rollup should emit no AX17 feature bytes and no dead source pin is
+> added merely to manufacture a chunk. A future lane or the orchestrator owns the entry/mount and
+> must re-measure the deferred bytes when it makes the graph reachable.
+
+> **DEVIATION (implementation design, 2026-08-28): the exact plan and ledger shapes close three
+> identity/currentness holes in §3.1–§3.4.** The plan additionally pins
+> `profileId: 'project-review-l'` and the source Assignment's `recordDigest`, so later targets cannot
+> silently receive a changed brief or scope under the same fan-out plan; neither digest is proof or
+> consent, and `authority: 'none'` remains enforced. The ledger adds the missing bounded
+> `id: fanout-<uuid>` required by the IndexedDB key path and returns that id from the AX18
+> projection. Production modules do not import the authority-profile table; a test cross-locks the
+> plan literal to the canonical profile instead.
+
+> **DEVIATION (implementation design, 2026-08-28): a witnessed segment outcome and the human’s
+> per-target review are separate ledger states.** The §3.3 sketch gave `open`/`running` a null
+> `endedAt`, yet §3.7's outcome writer receives `endedAt`, while terminal `kept`/`undone` would
+> incorrectly let automatic bookkeeping replace ADR 0060's explicit Reviewed gesture. The landed
+> grammar therefore uses an `awaiting-review` row after a witnessed outcome and a distinct
+> `reviewed` terminal state. Accepting/rejecting the canary is invalid before that first result is
+> reviewable, and recording an outcome alone never advances the terminal prefix. Persisted
+> `open`, `running`, and `uncertain` rows remain reload-quarantined; no fresh conductor repeats their
+> side effects.
+
+> **DEVIATION (implementation design, 2026-08-28): the durable Jobs helper remains behind the
+> boundary §3.8 forbids.** `assertDurableAutomationMetadataSafe` is still exported only from
+> `src/lib/automation/project/jobs/types.ts:440`, so importing it would make the named boundary
+> mutation permanently green for the wrong reason. AX17 instead persists an exact-key primitive
+> grammar, validates its sole free-text field (an operator skip reason) with the shared core
+> `inspectPortableStringSafety`, and canonicalizes/digest-seals the whole record under the byte
+> budget. No raw exception, provider output, file name, credential, pixel, handle, or opaque payload
+> is persisted, and no second generic security scanner is introduced.
+
 ---
 
 ## 3. The decision
