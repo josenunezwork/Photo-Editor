@@ -558,7 +558,53 @@ const BYO_KEY_STATUS_COPY: Readonly<
     `The document was not changed. ${recipient} did not finish the request, and no further request will be made automatically. Check the stored key and your connection, then prepare a new exact preview to try again.`,
   timeout: (recipient: string) =>
     `The document was not changed. ${recipient} did not answer in time, and no further request will be made automatically. Check your connection, then prepare a new exact preview to try again.`,
+  // AX12 — the normalizer codes AX8's audit found still naming Gemini inline
+  // on a BYO-key run. Same seam, same rule: each sentence is a function of the
+  // recipient, so it can never name the other company.
+  'invalid-response': (recipient: string) =>
+    `The document was not changed. ${recipient}’s response could not be validated, so it was discarded. Prepare a new exact preview to try again.`,
+  'invalid-plan': (recipient: string) =>
+    `${recipient} could not produce a valid plan, so nothing ran. Rephrase the goal and prepare a new exact preview.`,
+  'stale-response': (recipient: string) =>
+    `The document was not changed. ${recipient}’s response no longer matches the preview it was sent, so it was discarded. Prepare a new exact preview.`,
+  'provider-turn-requested': (recipient: string) =>
+    `Waiting for ${recipient} to propose one bounded next action…`,
 });
+
+/**
+ * AX12 — the BYO-key sibling of `STREAM_STAGE_COPY`, one entry per stage that
+ * names the company mid-turn. `validating` has no entry because that stage
+ * happens on this device and its sentence already says so. Keyed by the
+ * compact short label — these are status chrome, the surface the short label
+ * exists for — which also keeps a `gemini-browser` run byte-identical to the
+ * shipped companion copy.
+ */
+const BYO_KEY_STREAM_STAGE_COPY: Readonly<
+  Partial<Record<AgentTurnStreamStageV1, (shortLabel: string) => string>>
+> = Object.freeze({
+  preparing: (shortLabel: string) =>
+    `Preparing one bounded turn for ${shortLabel}…`,
+  'request-sent': (shortLabel: string) => `Request sent to ${shortLabel}…`,
+  'provider-response': (shortLabel: string) =>
+    `Receiving ${shortLabel}'s response…`,
+});
+
+/**
+ * The stream-stage sentence for one run source. Everything that is not an
+ * ADR 0046 browser-provider source falls through to the shipped
+ * `STREAM_STAGE_COPY` byte-identically.
+ */
+export function streamStageMessage(
+  stage: AgentTurnStreamStageV1,
+  options: Readonly<{ runSource?: AgentRunSourceV1 }> = {},
+): string {
+  const { runSource } = options;
+  if (runSource !== undefined && isAgentBrowserProviderSourceV1(runSource)) {
+    const byoKeyCopy = BYO_KEY_STREAM_STAGE_COPY[stage];
+    if (byoKeyCopy) return byoKeyCopy(agentRunProviderShortLabelV1(runSource));
+  }
+  return STREAM_STAGE_COPY[stage];
+}
 
 export function statusMessage(
   code: string,

@@ -15,6 +15,15 @@ describe('agent stream region membership', () => {
       '<AgentRunBudgetHud',
       'id="agent-run-connection-status"',
       '<AgentRunStatusPanel',
+      '<AgentRunFailureStory',
+    ]);
+  });
+
+  it('keeps the AX12 wait estimate inside the status panel it annotates', () => {
+    // The status panel is the stream family's presentation of the live turn;
+    // the measured wait figure mounts there and nowhere else.
+    expectOwnedMounts('runWorkspace/AgentRunStatusPanel.tsx', [
+      '<AgentRunWaitEstimate',
     ]);
   });
 });

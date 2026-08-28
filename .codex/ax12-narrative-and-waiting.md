@@ -692,3 +692,58 @@ Also report, explicitly, as a correction the orchestrator should carry forward: 
 `docs/AUTOMATION.md:967` for the 45-second deadline; the real citation is **`docs/AUTOMATION.md:1233`**
 (and `:239` for the local companion's whole-request deadline). `:967` is the Jobs-checkpoint
 paragraph.
+
+---
+
+> **DEVIATION (implementation, 2026-08-27): watermark advances on close, not on open.** §3.1 says
+> "the watermark advances to the newest journal turn when the operator opens it." Advancing at open
+> recomputes the projection against the new watermark and empties the very disclosure being opened
+> (or forces a frozen snapshot that hides steps arriving while it is open). Shipped semantics:
+> the digest is live while open, and closing it advances the watermark to the newest rendered turn
+> (`RunReceiptTail.tsx`, `awaySeenTurn`). The body copy states the watermark actually used ("since
+> you last read this catch-up; closing it marks what it covers as seen"). The pure module is
+> unchanged by this choice — `watermarkTurn` stays a parameter, exactly as §3.1 designed.
+
+> **DEVIATION (implementation, 2026-08-27): the attention stamp is computed in render, not "in the
+> same effect".** §3.1c asked for `data-agent-run-attention` "computed in the same effect from the
+> same props". The effect stores the *deduplicated announcement*, which deliberately lags and holds;
+> attention is a *state*, not a transition, so the stamp is derived during render from the identical
+> `AgentRunNarrationInputV1` snapshot (`RunNarrationLiveRegion.tsx:104-120`). Anti-drift holds
+> stronger than specced: `agentRunAttentionReasonV1` derives *through* `agentRunNarrationEventV1`
+> itself, so the two cannot disagree by construction, and the paired-precedence test pins it.
+
+> **DEVIATION (spec anchors, 2026-08-27): the tree moved under AX2/IMP61D before this lane ran.**
+> (a) `AgentRunWorkspace.regions.test.ts:42-68` no longer pins membership — AX2 split it into
+> per-region `*.membership.test.ts` files over a shared scanner (`src/test/agentRunRegionMembership.ts`)
+> that walks `.ts` **and** `.tsx` and blanks comments; this lane edited
+> `AgentRunStreamRegion.membership.test.ts` (its own, per the round brief) and added markers
+> `<AgentRunFailureStory` (owner: stream region) and `<AgentRunWaitEstimate` (owner: status panel).
+> (b) §1F's "providerRecipientCopy.test.ts walks .tsx only" is stale — IMP61D widened it to `.tsx?`
+> over all of `src/`, so the new pure `.ts` modules ARE in its universe; they pass it.
+> (c) `RunReceiptTail`'s props are `journal`/`receipt`/`telemetry`/`runSource`/`timeline`
+> (`RunReceiptTail.tsx:28-50`), not §1D's `fullRawJournal`/`runReceipt`/`telemetryLive`/
+> `activeRunSource` — those names live one level up in `AgentRunReceiptRegion.tsx:10-21`.
+> (d) The stream region reads core fields (`statusCode`, `stage`, `activeRunSource`,
+> `controllerRef`, `runIdRef`) from AX2's `useAgentRunCore()` context rather than props; the failure
+> story and wait estimate read the context values, re-drilling nothing.
+
+> **DEVIATION (scope addition, 2026-08-27): the AX8 BYO-key seam was extended, per the round brief.**
+> The lane brief (post-dating this spec) handed AX12 the codes AX8 found still naming Gemini inline
+> on a BYO-key run. Shipped: `BYO_KEY_STATUS_COPY` gained `invalid-response`, `invalid-plan`,
+> `stale-response`, `provider-turn-requested`; a new `streamStageMessage(stage, { runSource })`
+> selects a `BYO_KEY_STREAM_STAGE_COPY` sibling for the three company-naming stream stages (keyed by
+> the short label, so `gemini-browser` stays byte-identical to the shipped sentences and
+> `validating` names no company for any source); `AgentRunStatusPanel` renders stream copy through
+> it. `copy.byoKey.policy.test.ts` was extended additively — no existing assertion weakened — with
+> the same honesty pins over the new codes, and every non-BYO source is pinned byte-identical to the
+> shipped copy.
+
+> **DEVIATION (output shape + bundle cut, 2026-08-27): the digest gained `firstTurn`/`latestTurn`
+> and lost its `timeline` input.** The two turn fields are additions the disclosure's turn-span
+> count label and the watermark advance need. A `latestFailureCode` projection of the §3.1
+> `timeline` input (its status codes only, per §8.4) was built, tested, and then **cut when the
+> first measurement landed at +2.11 kB gzip against the agent budget** — over the round's 2.0 kB
+> stop-line. §3.3's own fallback order names the digest's per-code sentence as the first cut, and
+> it was also the digest's only per-code sentence (it duplicated the timeline rows rendered
+> directly beneath the digest). With it gone, `timeline` had no remaining use, so the input
+> narrowed to `watermarkTurn`/`journal`/`journalCapacity` rather than carrying a dead parameter.
