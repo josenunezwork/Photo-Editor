@@ -1,11 +1,11 @@
 import {
-  Fragment,
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MutableRefObject,
   type ReactNode,
 } from 'react';
 
@@ -27,22 +27,22 @@ import {
   type HubSection,
   initialHubSection,
   nextHubSection,
-  showHubQuickActions,
-  showHubSearch,
 } from './hubModel';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
-const sectionIcons: Record<HubSection, typeof FolderKanban> = {
-  projects: FolderKanban,
-  recents: History,
-  start: Sparkles,
-};
+const sectionIcons: readonly (typeof FolderKanban)[] = [
+  FolderKanban,
+  History,
+  Sparkles,
+  History,
+];
+
+const AgentReviewInboxPanel = lazy(
+  () => import('@/ui/automation/AgentReviewInboxPanel'),
+);
 
 /** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
 const HUB_SEARCH_LIST_ID = 'hub-search-results';
-
-/** How long a jumped-to document tile stays flashed before the highlight clears (ms). */
-const SEARCH_HIT_FLASH_MS = 1_600;
 
 /**
  * Render `text` with the fuzzy-match `ranges` wrapped in accent `<mark>`s.
@@ -50,34 +50,29 @@ const SEARCH_HIT_FLASH_MS = 1_600;
  * highlight identically (CommandPalette.tsx:49-57).
  */
 function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode {
-  if (ranges.length === 0) {
-    return text;
-  }
-
-  const segments: Array<{ text: string; match: boolean }> = [];
+  if (ranges.length === 0) return text;
+  const segments: ReactNode[] = [];
   let cursor = 0;
 
   for (const [start, end] of ranges) {
     if (start > cursor) {
-      segments.push({ text: text.slice(cursor, start), match: false });
+      segments.push(text.slice(cursor, start));
     }
-    segments.push({ text: text.slice(start, end), match: true });
+    segments.push(
+      <mark
+        className="bg-transparent font-semibold text-accent-hover"
+        key={start}
+      >
+        {text.slice(start, end)}
+      </mark>,
+    );
     cursor = end;
   }
 
   if (cursor < text.length) {
-    segments.push({ text: text.slice(cursor), match: false });
+    segments.push(text.slice(cursor));
   }
-
-  return segments.map((segment, index) => (
-    <Fragment key={index}>
-      {segment.match ? (
-        <mark className="bg-transparent font-semibold text-accent-hover">{segment.text}</mark>
-      ) : (
-        segment.text
-      )}
-    </Fragment>
-  ));
+  return segments;
 }
 
 // `onJumpToStart` is the Recents empty-state CTA and `onOpenProjects` is Start's
@@ -105,8 +100,8 @@ export interface ProjectHubProps
  * `ProjectHub` — the IMP8 PM-first landing surface. A route-free, full-bleed
  * layer rendered as a sibling of the WebGL canvas inside the always-mounted
  * `#canvas-workspace` section (so the GL branch never unmounts). It inverts the
- * app: you land here and *leave* to edit. Three nav-rail sections — Projects,
- * Recents, Start — plus a Continue-editing strip above the active pane whenever a
+ * app: you land here and *leave* to edit. Four nav-rail sections — Projects,
+ * Recents, Start, Review — plus a Continue-editing strip above the active pane whenever a
  * document tab is live.
  *
  * The open/closed flag lives on {@link useEditorStore} (`hubOpen`); this component
@@ -128,17 +123,14 @@ export function ProjectHub(props: ProjectHubProps) {
   const projects = useLibraryStore((state) => state.projects);
   const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
-  const hubProjectId = useLibraryStore((state) => state.hubProjectId);
-  const setHubSection = useLibraryStore((state) => state.setHubSection);
-  const selectHubProject = useLibraryStore((state) => state.selectHubProject);
-  const setHubSearchHit = useLibraryStore((state) => state.setHubSearchHit);
-  const setHubOpen = useEditorStore((state) => state.setHubOpen);
+  const { selectHubProject, setHubSearchHit, setHubSection } =
+    useLibraryStore.getState();
+  const setHubOpen = useEditorStore.getState().setHubOpen;
 
   // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
   // the search surface is pointless against a provably-empty corpus. Both are pure
   // predicates (hubModel) so the boot-gating rules are unit-tested, not eyeballed.
-  const quickActionsVisible = showHubQuickActions(hubSection);
-  const searchVisible = showHubSearch(projectCount, props.recentPreview.length);
+  const searchVisible = projectCount > 0 || props.recentPreview.length > 0;
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
   // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
@@ -152,22 +144,17 @@ export function ProjectHub(props: ProjectHubProps) {
   const searchHitTimerRef = useRef<number | null>(null);
 
   const trimmedQuery = query.trim();
-  const searchResults = useMemo(() => searchLibrary(projects, query), [projects, query]);
   // Group for display (Projects above Documents) but keep one flat, display-ordered
   // list so the roving index and the rendered rows share a coordinate space.
-  const projectResults = useMemo(
-    () => searchResults.filter((result) => result.kind === 'project'),
-    [searchResults],
-  );
-  const documentResults = useMemo(
-    () => searchResults.filter((result) => result.kind === 'document'),
-    [searchResults],
-  );
-  const orderedResults = useMemo(
-    () => [...projectResults, ...documentResults],
-    [projectResults, documentResults],
-  );
-  const searchActive = trimmedQuery.length > 0;
+  const [projectResults, documentResults] = useMemo(() => {
+    const results = searchLibrary(projects, query);
+    return [
+      results.filter((result) => result.kind === 'project'),
+      results.filter((result) => result.kind === 'document'),
+    ] as const;
+  }, [projects, query]);
+  const orderedResults = [...projectResults, ...documentResults];
+  const searchActive = !!trimmedQuery;
 
   // Clamp/reset the roving selection whenever the result set changes so the
   // highlight never points past the list (or lingers on a stale row).
@@ -177,11 +164,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   // Clear any pending flash timer on unmount so it can't fire into a torn-down store.
   useEffect(
-    () => () => {
-      if (searchHitTimerRef.current !== null) {
-        window.clearTimeout(searchHitTimerRef.current);
-      }
-    },
+    () => () => window.clearTimeout(searchHitTimerRef.current ?? undefined),
     [],
   );
 
@@ -193,13 +176,11 @@ export function ProjectHub(props: ProjectHubProps) {
     selectHubProject(result.projectId);
     if (result.kind === 'document' && result.refId) {
       setHubSearchHit(result.refId);
-      if (searchHitTimerRef.current !== null) {
-        window.clearTimeout(searchHitTimerRef.current);
-      }
+      window.clearTimeout(searchHitTimerRef.current ?? undefined);
       searchHitTimerRef.current = window.setTimeout(() => {
         useLibraryStore.getState().setHubSearchHit(null);
         searchHitTimerRef.current = null;
-      }, SEARCH_HIT_FLASH_MS);
+      }, 1_600);
     }
     userNavigatedRef.current = true;
     setQuery('');
@@ -212,15 +193,15 @@ export function ProjectHub(props: ProjectHubProps) {
     // detail so every search activation announces the destination consistently.
     let remainingFrames = 2;
     const focusResultTitle = () => {
-      const detail = Array.from(window.document.querySelectorAll<HTMLElement>('[data-project-detail]'))
-        .find((element) => element.dataset.projectDetail === result.projectId);
-      const title = detail?.querySelector<HTMLInputElement>('[data-project-detail-title]');
+      const title = document.querySelector<HTMLInputElement>(
+        `[data-project-detail="${CSS.escape(result.projectId)}"] [data-project-detail-title]`,
+      );
       if (title) {
         title.focus({ preventScroll: true });
         return;
       }
       remainingFrames -= 1;
-      if (remainingFrames > 0) {
+      if (remainingFrames) {
         window.requestAnimationFrame(focusResultTitle);
       }
     };
@@ -231,20 +212,16 @@ export function ProjectHub(props: ProjectHubProps) {
   // never reach the hub's global Esc handler: Arrow roving, Enter to activate,
   // Esc to clear-then-blur.
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'ArrowDown') {
-      if (orderedResults.length === 0) {
+    const direction =
+      event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (direction) {
+      if (!orderedResults.length) {
         return;
       }
       event.preventDefault();
-      setActiveIndex((index) => Math.min(index + 1, orderedResults.length - 1));
-      return;
-    }
-    if (event.key === 'ArrowUp') {
-      if (orderedResults.length === 0) {
-        return;
-      }
-      event.preventDefault();
-      setActiveIndex((index) => Math.max(index - 1, 0));
+      setActiveIndex((index) =>
+        Math.max(0, Math.min(index + direction, orderedResults.length - 1)),
+      );
       return;
     }
     if (event.key === 'Enter') {
@@ -259,7 +236,7 @@ export function ProjectHub(props: ProjectHubProps) {
       // Own Esc here so it never fights the hub's global "back / return to editor"
       // handler: first Esc clears the query (keeping focus), second Esc blurs.
       event.stopPropagation();
-      if (query.length > 0) {
+      if (query) {
         event.preventDefault();
         setQuery('');
         return;
@@ -268,10 +245,6 @@ export function ProjectHub(props: ProjectHubProps) {
       searchInputRef.current?.blur();
     }
   };
-
-  const activeDescendantId = orderedResults[activeIndex]
-    ? `${HUB_SEARCH_LIST_ID}-option-${activeIndex}`
-    : undefined;
 
   // One listbox option. `onMouseDown` (not `onClick`) with `preventDefault`
   // activates without first blurring the input — the blur would tear the dropdown
@@ -318,10 +291,26 @@ export function ProjectHub(props: ProjectHubProps) {
   // ref (not state) because this must not re-run on later project-count changes.
   const userNavigatedRef = useRef(false);
   const adaptiveAppliedRef = useRef(false);
+  const desktopRailRefs = useRef<
+    Map<HubSection, HTMLButtonElement | null>
+  >(new Map());
+  const mobileRailRefs = useRef<
+    Map<HubSection, HTMLButtonElement | null>
+  >(new Map());
   useEffect(() => {
     if (hydrated && !adaptiveAppliedRef.current && !userNavigatedRef.current) {
       adaptiveAppliedRef.current = true;
-      setHubSection(initialHubSection(projectCount));
+      const section = initialHubSection(projectCount);
+      const railHadFocus = [desktopRailRefs, mobileRailRefs].some((refs) =>
+        [...refs.current.values()].includes(
+          document.activeElement as HTMLButtonElement,
+        ),
+      );
+      setHubSection(section);
+      if (railHadFocus) {
+        const refs = window.innerWidth >= 640 ? desktopRailRefs : mobileRailRefs;
+        refs.current.get(section)?.focus();
+      }
     }
   }, [hydrated, projectCount, setHubSection]);
 
@@ -338,7 +327,7 @@ export function ProjectHub(props: ProjectHubProps) {
       if (event.defaultPrevented) {
         return;
       }
-      if (hubProjectId !== null) {
+      if (useLibraryStore.getState().hubProjectId !== null) {
         event.preventDefault();
         selectHubProject(null);
         return;
@@ -350,45 +339,14 @@ export function ProjectHub(props: ProjectHubProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hubProjectId, hasLiveDocument, selectHubProject, setHubOpen]);
+  }, [hasLiveDocument, selectHubProject, setHubOpen]);
 
-  // Roving-tabindex plumbing: each rail button registers itself so the keyboard
-  // handler can move DOM focus, and so the hub can focus the active item on open.
-  // The two rail renderings (sm+ vertical nav, below-`sm` segmented row) keep
-  // separate maps because both live in the DOM at once (CSS toggles visibility).
-  const desktopRailRefs = useRef<Map<HubSection, HTMLButtonElement | null>>(new Map());
-  const mobileRailRefs = useRef<Map<HubSection, HTMLButtonElement | null>>(new Map());
-
-  // Hydration can adapt the landing section from the default Projects rail to
-  // Start for an empty profile. If the default rail item already held focus,
-  // carry it to the newly active item so a tab stop never points at an inactive
-  // section.
+  // First focus lands on the active rail item whenever the hub opens.
   useEffect(() => {
-    const activeElement = window.document.activeElement;
-    const railItems = [
-      ...desktopRailRefs.current.values(),
-      ...mobileRailRefs.current.values(),
-    ].filter((item): item is HTMLButtonElement => item !== null);
-    if (!railItems.some((item) => item === activeElement)) {
-      return;
-    }
-    const prefersDesktopRail =
-      typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches;
-    (prefersDesktopRail ? desktopRailRefs : mobileRailRefs).current.get(hubSection)?.focus();
-  }, [hubSection]);
-
-  // First focus lands on the active rail item whenever the hub opens (this
-  // component mounts fresh each time `hubOpen` flips true). Focus the rail that is
-  // actually on-screen at the current width so focus never lands on a hidden node.
-  useEffect(() => {
-    const prefersDesktopRail =
-      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-        ? window.matchMedia('(min-width: 640px)').matches
-        : true;
-    const refs = prefersDesktopRail ? desktopRailRefs : mobileRailRefs;
     // Read the section the hub opened on directly (not via a dep) so this stays a
     // mount-only effect — refocusing on later section changes would steal focus
     // from a pane the user is working in.
+    const refs = window.innerWidth >= 640 ? desktopRailRefs : mobileRailRefs;
     refs.current.get(useLibraryStore.getState().hubSection)?.focus();
   }, []);
 
@@ -401,16 +359,50 @@ export function ProjectHub(props: ProjectHubProps) {
   // focus with it (ARIA-standard for a single-select nav/tablist).
   const handleRailKeyDown = (
     event: ReactKeyboardEvent<HTMLElement>,
-    refs: MutableRefObject<Map<HubSection, HTMLButtonElement | null>>,
+    refs: typeof mobileRailRefs,
   ) => {
     const next = nextHubSection(hubSection, event.key);
-    if (next === null) {
+    if (!next) {
       return;
     }
     event.preventDefault();
     navigate(next);
     refs.current.get(next)?.focus();
   };
+
+  const renderRailItems = (
+    compact: boolean,
+    refs: typeof mobileRailRefs,
+  ) =>
+    HUB_SECTION_METAS.map((meta, index) => {
+      const Icon = sectionIcons[index]!;
+      const active = meta.section === hubSection;
+      return (
+        <button
+          aria-current={active ? 'page' : undefined}
+          aria-label={compact ? meta.label : undefined}
+          className={clsx(
+            compact
+              ? 'focus-ring inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 border-r border-border px-2.5 text-[12px] transition-colors duration-150 ease-pro last:border-r-0'
+              : 'focus-ring flex items-center gap-2.5 rounded px-3 py-2 text-left text-[13px] transition-colors duration-150 ease-pro',
+            active
+              ? 'bg-active font-medium text-primary'
+              : 'text-secondary hover:bg-hover hover:text-primary',
+          )}
+          data-hub-nav={compact ? undefined : meta.section}
+          key={meta.section}
+          onClick={() => navigate(meta.section)}
+          ref={(node) => {
+            refs.current.set(meta.section, node);
+          }}
+          tabIndex={active ? 0 : -1}
+          type="button"
+        >
+          <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+          {meta.label}
+        </button>
+      );
+    });
 
   // Continue-strip cards jump back into the editor: activate the tab, then leave
   // the hub (setHubOpen(false) is safe now that the tab's document is live).
@@ -419,7 +411,9 @@ export function ProjectHub(props: ProjectHubProps) {
     setHubOpen(false);
   };
 
-  const activeMeta = HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ?? HUB_SECTION_METAS[0];
+  const activeMeta =
+    HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ??
+    HUB_SECTION_METAS[0];
 
   return (
     <section
@@ -466,7 +460,11 @@ export function ProjectHub(props: ProjectHubProps) {
               className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-muted"
             />
             <input
-              aria-activedescendant={activeDescendantId}
+              aria-activedescendant={
+                orderedResults[activeIndex]
+                  ? `${HUB_SEARCH_LIST_ID}-option-${activeIndex}`
+                  : undefined
+              }
               aria-autocomplete="list"
               aria-controls={HUB_SEARCH_LIST_ID}
               aria-expanded={searchActive}
@@ -482,7 +480,7 @@ export function ProjectHub(props: ProjectHubProps) {
               type="search"
               value={query}
             />
-            {query.length > 0 ? (
+            {query ? (
               <button
                 aria-label="Clear search"
                 className="focus-ring absolute right-1.5 inline-flex h-4 w-4 items-center justify-center rounded text-muted hover:text-primary"
@@ -505,13 +503,13 @@ export function ProjectHub(props: ProjectHubProps) {
                 id={HUB_SEARCH_LIST_ID}
                 role="listbox"
               >
-                {orderedResults.length === 0 ? (
+                {!orderedResults.length ? (
                   <div className="px-3 py-2 text-[12px] text-secondary" data-hub-search-empty>
                     No matches for &ldquo;{trimmedQuery}&rdquo;
                   </div>
                 ) : (
                   <>
-                    {projectResults.length > 0 ? (
+                    {projectResults.length ? (
                       <div aria-label="Projects" role="group">
                         <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
                           Projects
@@ -519,7 +517,7 @@ export function ProjectHub(props: ProjectHubProps) {
                         {projectResults.map(renderSearchRow)}
                       </div>
                     ) : null}
-                    {documentResults.length > 0 ? (
+                    {documentResults.length ? (
                       <div aria-label="Documents" role="group">
                         <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-secondary">
                           Documents
@@ -533,9 +531,9 @@ export function ProjectHub(props: ProjectHubProps) {
             ) : null}
             <span aria-live="polite" className="sr-only" data-hub-search-announcement>
               {searchActive
-                ? orderedResults.length === 0
+                ? !orderedResults.length
                   ? `No matches for “${trimmedQuery}”`
-                  : `${orderedResults.length.toString()} search ${orderedResults.length === 1 ? 'result' : 'results'} for “${trimmedQuery}”`
+                  : `${orderedResults.length} search ${orderedResults.length === 1 ? 'result' : 'results'} for “${trimmedQuery}”`
                 : ''}
             </span>
           </div>
@@ -545,7 +543,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {/* Header quick actions — hidden on Start, whose tiles already carry these
             three actions (IMP10 dedup). `ml-auto` when the search field is absent
             keeps them right-aligned in the header. */}
-        {quickActionsVisible ? (
+        {hubSection !== 'start' ? (
         <div className={clsx('flex shrink-0 items-center gap-1.5', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button
@@ -584,84 +582,38 @@ export function ProjectHub(props: ProjectHubProps) {
         ) : null}
       </header>
 
-      {/* Below sm: the rail collapses to a horizontal segmented row (ToggleGroup idiom).
-          `overflow-x-auto` lets it scroll rather than push the page at 320px. */}
       <div className="shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2 sm:hidden">
         <div
           aria-label="Project Hub sections"
           className="inline-flex overflow-hidden rounded border border-border bg-input"
           onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
+          role="navigation"
         >
-          {HUB_SECTION_METAS.map((meta) => {
-            const Icon = sectionIcons[meta.section];
-            const active = meta.section === hubSection;
-
-            return (
-              <button
-                aria-current={active ? 'page' : undefined}
-                aria-label={meta.label}
-                className={clsx(
-                  'focus-ring inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 border-r border-border px-2.5 text-[12px] transition-colors duration-150 ease-pro last:border-r-0',
-                  active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
-                )}
-                key={meta.section}
-                onClick={() => navigate(meta.section)}
-                ref={(node) => {
-                  mobileRailRefs.current.set(meta.section, node);
-                }}
-                tabIndex={active ? 0 : -1}
-                type="button"
-              >
-                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
-                {meta.label}
-              </button>
-            );
-          })}
+          {renderRailItems(true, mobileRailRefs)}
         </div>
       </div>
 
       <div className="flex min-h-0 flex-1">
-        {/* sm+: the persistent left nav rail. Carries the stable `data-hub-nav` contract. */}
         <nav
           aria-label="Project Hub sections"
           className="hidden w-[200px] shrink-0 flex-col gap-0.5 border-r border-border bg-panel p-2 sm:flex"
           onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
         >
-          {HUB_SECTION_METAS.map((meta) => {
-            const Icon = sectionIcons[meta.section];
-            const active = meta.section === hubSection;
-
-            return (
-              <button
-                aria-current={active ? 'page' : undefined}
-                className={clsx(
-                  'focus-ring flex items-center gap-2.5 rounded px-3 py-2 text-left text-[13px] transition-colors duration-150 ease-pro',
-                  active
-                    ? 'bg-active font-medium text-primary'
-                    : 'text-secondary hover:bg-hover hover:text-primary',
-                )}
-                data-hub-nav={meta.section}
-                key={meta.section}
-                onClick={() => navigate(meta.section)}
-                ref={(node) => {
-                  desktopRailRefs.current.set(meta.section, node);
-                }}
-                tabIndex={active ? 0 : -1}
-                type="button"
-              >
-                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
-                {meta.label}
-              </button>
-            );
-          })}
+          {renderRailItems(false, desktopRailRefs)}
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <ContinueStrip onContinue={handleContinue} tabs={continueTabs} />
 
-          {hubSection === 'projects' ? (
-            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="projects">
-              {projectsSlot}
+          {hubSection === 'projects' || hubSection === 'review' ? (
+            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section={hubSection}>
+              {hubSection === 'review' ? (
+                <Suspense fallback={null}>
+                  <AgentReviewInboxPanel />
+                </Suspense>
+              ) : (
+                projectsSlot
+              )}
             </div>
           ) : hubSection === 'recents' ? (
             <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">

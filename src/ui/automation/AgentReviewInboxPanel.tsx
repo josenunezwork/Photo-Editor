@@ -1,0 +1,205 @@
+import { useEffect, useSyncExternalStore } from 'react';
+
+import {
+  agentReviewInboxAgeLabel,
+  agentReviewInboxConsequenceBody,
+  agentReviewInboxProjection,
+  agentReviewInboxWaitingOnLabel,
+  type AgentReviewInboxDestinationV1,
+  type AgentReviewInboxRowV1,
+} from '@/lib/automation/agent/agentReviewInbox';
+import {
+  publishAgentReviewInboxRows,
+  readAgentReviewInboxRows,
+  subscribeAgentReviewInboxRows,
+} from '@/lib/automation/agent/agentReviewInboxChannel';
+import { listAgentAssignmentsV1 } from '@/lib/automation/agent/agentAssignmentStore';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
+import { useEditorStore } from '@/state/editorStore';
+
+import { openAgentReviewInboxDestination } from './agentReviewInboxNavigation';
+
+function destinationLabel(
+  destination: AgentReviewInboxDestinationV1,
+): string {
+  return destination.kind === 'automation-jobs-attention'
+    ? 'Open in Jobs'
+    : 'Open in Agent Run';
+}
+
+function assignmentRows(
+  assignments: Awaited<ReturnType<typeof listAgentAssignmentsV1>>,
+): readonly AgentReviewInboxRowV1[] {
+  if (assignments.status !== 'ready') return [];
+  return assignments.assignments
+    .filter((assignment) => assignment.lifecycle === 'parked')
+    .map((assignment) => ({
+      key: `assignment:${assignment.id}`,
+      source: 'assignment',
+      waitingOn: 'assignment',
+      subject: assignment.title,
+      since: assignment.updatedAt,
+      consequence: 'work-stays-parked',
+      destination: {
+        kind: 'assignment',
+        assignmentId: assignment.id,
+      },
+    }));
+}
+
+function jobRows(
+  jobs: readonly AutomationJobRecord[],
+  needsAttention: (job: AutomationJobRecord) => boolean,
+): readonly AgentReviewInboxRowV1[] {
+  return jobs.filter(needsAttention).map((job) => ({
+    key: `job:${job.id}`,
+    source: 'job',
+    waitingOn: 'job-review',
+    subject:
+      job.plan.target.kind === 'project' && job.plan.target.projectName
+        ? job.plan.target.projectName
+        : job.plan.recipeSnapshot.name,
+    since: job.updatedAt,
+    consequence: 'job-stays-in-attention',
+    destination: { kind: 'automation-jobs-attention' },
+  }));
+}
+
+function openJobsAttention(): void {
+  window.dispatchEvent(
+    new CustomEvent('gimpshop:open-automation-jobs', {
+      detail: { opener: 'agent-capability' },
+    }),
+  );
+}
+
+/**
+ * Read-only projection of work whose decisions stay on their existing surfaces.
+ * The panel publishes no decision state and exposes navigation controls only.
+ */
+export default function AgentReviewInboxPanel() {
+  const publishedRows = useSyncExternalStore(
+    subscribeAgentReviewInboxRows,
+    readAgentReviewInboxRows,
+    readAgentReviewInboxRows,
+  );
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void (async () => {
+      try {
+        const { automationJobNeedsAttention } = await import(
+          '@/lib/automation/project/jobs/types'
+        );
+        const useAutomationJobsStore = await import(
+          '@/state/automationJobsStore'
+        ).then((module) => module.useAutomationJobsStore);
+        if (!active) return;
+        const publishJobs = () =>
+          publishAgentReviewInboxRows(
+            'job',
+            jobRows(
+              useAutomationJobsStore.getState().jobs,
+              automationJobNeedsAttention,
+            ),
+          );
+        publishJobs();
+        unsubscribe = useAutomationJobsStore.subscribe(publishJobs);
+      } catch {
+        if (active) publishAgentReviewInboxRows('job', []);
+      }
+    })();
+    void listAgentAssignmentsV1().then(
+      (assignments) => {
+        if (!active) return;
+        publishAgentReviewInboxRows(
+          'assignment',
+          assignmentRows(assignments),
+        );
+      },
+      () => {
+        if (active) publishAgentReviewInboxRows('assignment', []);
+      },
+    );
+    return () => {
+      active = false;
+      unsubscribe?.();
+      publishAgentReviewInboxRows('job', []);
+      publishAgentReviewInboxRows('assignment', []);
+    };
+  }, []);
+
+  const now = Date.now();
+  const projected = agentReviewInboxProjection(publishedRows, now);
+  const openDestination = (destination: AgentReviewInboxDestinationV1) => {
+    openAgentReviewInboxDestination(
+      destination,
+      openAgentWorkspace,
+      openJobsAttention,
+      () => useEditorStore.getState().setHubOpen(false),
+    );
+  };
+
+  return (
+    <section
+      aria-label="Waiting on You"
+      aria-live="polite"
+      className="min-h-0 flex-1 overflow-y-auto p-4"
+    >
+      {!projected.rows.length ? (
+        <div
+          className="p-6 text-center"
+        >
+          <p className="text-[13px] font-medium text-primary">
+            No waiting items are currently available here
+          </p>
+          <p className="mt-1 text-[12px] text-secondary">
+            Deferred Agent Run decisions and repair offers are not included yet.
+          </p>
+        </div>
+      ) : null}
+
+      {projected.rows.length ? (
+        <ol className="space-y-2">
+          {projected.rows.map((row) => (
+            <li
+              className="rounded border border-border bg-panel-raised p-3"
+              key={row.key}
+            >
+              <p className="text-[11px] font-medium uppercase text-secondary">
+                {agentReviewInboxWaitingOnLabel(row.waitingOn)} ·{' '}
+                <span className="numeric">
+                  {agentReviewInboxAgeLabel(row.since, now)}
+                </span>
+              </p>
+              <p
+                className="mt-1 text-[13px] font-medium text-primary"
+              >
+                {row.subject}
+              </p>
+              <p className="mt-2 text-[12px] leading-5 text-secondary">
+                {agentReviewInboxConsequenceBody(row.consequence)}
+              </p>
+              <button
+                aria-label={`${destinationLabel(row.destination)}: ${row.subject}`}
+                className="focus-ring ml-auto mt-3 flex rounded border border-action-border bg-action px-3 py-1.5 text-[12px] font-medium text-white transition-colors hover:bg-action-hover"
+                onClick={() => openDestination(row.destination)}
+                type="button"
+              >
+                {destinationLabel(row.destination)}
+              </button>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+
+      {projected.overflow ? (
+        <p className="mt-3 text-[11px] text-secondary">
+          {projected.overflow} more waiting beyond this list.
+        </p>
+      ) : null}
+    </section>
+  );
+}
