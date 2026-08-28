@@ -19,6 +19,7 @@ import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/agentRunHist
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
 import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
+import { AgentBriefAttachmentStrip } from '../agentBrief/AgentBriefAttachmentStrip';
 import { AgentBrowserProviderControl } from './AgentBrowserProviderControl';
 import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentCandidateComparisonPanel } from './AgentCandidateComparisonPanel';
@@ -38,6 +39,7 @@ import {
 } from './browserProviderTransport';
 import {
   CHECKPOINT_STATUS_COPY,
+  agentRunProviderRecipientLabelV1,
   candidateOpacityAppliedMessage,
 } from './copy';
 import { GoalComposer, GoalComposerHelpers } from './GoalComposer';
@@ -289,6 +291,18 @@ export function AgentRunIntakeRegion({
         readOnly={goalLocked}
         textareaRef={focus.bind<HTMLTextAreaElement>('goalInput')}
         value={goal}
+      />
+      <AgentBriefAttachmentStrip
+        goal={goal}
+        historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+        onGoalChange={updateGoal}
+        readOnly={goalLocked}
+        recipientLabel={
+          draftRunSource === 'local-planner'
+            ? null
+            : agentRunProviderRecipientLabelV1(draftRunSource)
+        }
+        renderedPreview={renderedPreview}
       />
       {planPreviewConsentLive ? (
         <PlanPreviewConsentChip

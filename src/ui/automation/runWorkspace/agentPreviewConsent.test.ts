@@ -13,6 +13,7 @@ import {
   type AgentSegmentPreviewConsentGrantInputV1,
   type AgentSegmentPreviewConsentScopeV1,
 } from './agentPreviewConsent';
+import { agentBriefAttachmentDisclosureV1 } from '../agentBrief/agentBriefAttachmentDisclosure';
 
 function plan(status: AgentRunPlanStateV1['status'] = 'approved'): AgentRunPlanStateV1 {
   return Object.freeze({
@@ -223,5 +224,25 @@ describe('segment-scoped preview consent (ADR 0061)', () => {
     expect(agentSegmentPreviewConsentRemainingV1(grant, 4)).toBe(0);
     expect(agentSegmentPreviewConsentRemainingV1(grant, 99)).toBe(0);
     expect(agentSegmentPreviewConsentRemainingV1(null, 0)).toBe(0);
+  });
+});
+
+describe('agent brief attachment consent additions', () => {
+  it('adds a separate, enumerated local-reference disclosure', () => {
+    expect(
+      agentBriefAttachmentDisclosureV1({
+        attachmentCount: 1,
+        imageAttachmentCounts: {
+          activeDocument: 0,
+          fileDrop: 1,
+          libraryThumbnail: 0,
+        },
+        insertedDescriptionCount: 1,
+        preparedPreview: true,
+        recipientLabel: 'OpenAI',
+      }),
+    ).toContain(
+      '1 local description currently in your goal is sent to OpenAI as part of your goal text',
+    );
   });
 });
