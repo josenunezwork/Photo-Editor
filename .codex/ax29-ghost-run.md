@@ -355,6 +355,15 @@ settle, capture it, discard the resolved ghost if it moved. *Suggested* — devi
 
 ### 3.4 Half B — `agentGhostStage.ts` (the expensive half)
 
+> **DEVIATION (implementation, 2026-08-28):** The real canvas gateway republishes its proxy
+> identity when derived tab/render state changes (`useAgentCanvasGateway.ts:91-108`). The first
+> browser run proved that a controller memoized directly on that identity is cancelled during its
+> own disposable document branch, and that focusing the button before React clears `disabled` is
+> ineffective. The panel now keeps one controller over a live actions ref and retries focus until
+> the restored button is both non-inert and focusable (`AgentGhostStoryboard.tsx:85-102,209-215`).
+> The browser test is the regression proof: it exercises the republishing gateway, sees the
+> isolation guard open and clear, renders the image, and requires focus to return to the trigger.
+
 `stageAgentGhostPlanV1(runtime, steps, options): Promise<AgentGhostStageOutcomeV1>`.
 
 **Admission, before any branch opens.** Every step must map through

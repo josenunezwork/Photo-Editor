@@ -4,8 +4,13 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { AutomationExecutionGate } from '../../recipe/executionGate';
+import type { AutomationEditorStatus } from '../../recipe/status';
 import type { AutomationDocumentLease } from '../canvasPort';
-import type { AgentGhostStageProposalV1 } from './agentGhostPlan';
+import { AGENT_RUN_OPERATIONAL_BUDGET } from '../agentRunBudget';
+import {
+  previewAgentGhostPlanV1,
+  type AgentGhostStageProposalV1,
+} from './agentGhostPlan';
 import {
   AGENT_GHOST_MAX_STEPS_V1,
   AGENT_GHOST_RENDER_BUDGET_MS_V1,
@@ -20,6 +25,12 @@ import {
 } from './agentGhostStage';
 
 let gateSequence = 0;
+
+const providerBoundary = vi.hoisted(() => ({ requestTurn: vi.fn() }));
+
+vi.mock('../agentProviderTurn', () => ({
+  runAgentProviderTurnV1: providerBoundary.requestTurn,
+}));
 
 function fixture(width = 20, height = 20) {
   const layer = createRasterLayer({
@@ -60,6 +71,62 @@ function adjustmentSteps(count = 3): readonly AgentGhostStageProposalV1[] {
   );
 }
 
+function automationStatus(): AutomationEditorStatus {
+  return {
+    activeLayer: {
+      blendMode: 'normal',
+      effectCount: 0,
+      hasMask: false,
+      id: 'private-layer-id',
+      locked: false,
+      name: 'Private Layer Name',
+      opacity: 1,
+      parentId: null,
+      styleCount: 0,
+      type: 'raster',
+      visible: true,
+    },
+    activeTool: 'move',
+    automationExecution: { available: true, mode: 'web-locks' },
+    canRunRecipes: true,
+    colors: { background: '#000000', foreground: '#ffffff' },
+    experienceMode: 'pro',
+    effectComparison: {
+      active: false,
+      enabled: false,
+      peek: false,
+      split: 0.5,
+    },
+    document: {
+      dpi: 72,
+      height: 20,
+      id: 'ghost-document',
+      name: 'Ghost document',
+      revision: 4,
+      width: 20,
+    },
+    hasDocument: true,
+    history: { redoCount: 0, undoCount: 0 },
+    guides: { count: 0, snapping: true, visible: true },
+    memory: { bytes: 1_600, label: '1.6 kB' },
+    recipes: { builtIn: 0, custom: 0, total: 0 },
+    saveStatus: 'Saved',
+    selection: null,
+    structure: {
+      effectCount: 0,
+      groupCount: 0,
+      hiddenLayerCount: 0,
+      layerCount: 1,
+      lockedLayerCount: 0,
+      maskCount: 0,
+      statusText: '1 layer',
+      styleCount: 0,
+      visibleLayerCount: 1,
+    },
+    viewport: { panX: 0, panY: 0, zoom: 1 },
+  };
+}
+
 const HANDOFF = Object.freeze({
   actionDigest: 'a'.repeat(64),
   goalDigest: 'b'.repeat(64),
@@ -93,6 +160,16 @@ function runtime(options: RuntimeOptions = {}) {
   const mapProposal = vi.fn(
     (step: AgentGhostStageProposalV1, document: ReturnType<typeof fixture>) => {
       documents.push(document);
+      if (step.proposal.tool === 'gimpshop.manage_effect')
+        return {
+          family: 'manage-effect' as const,
+          documentBinding: {
+            documentId: document.id,
+            revision: document.revision,
+          },
+          layerBinding: null,
+          proposal: step.proposal.args,
+        };
       if (step.proposal.tool !== 'gimpshop.add_adjustment') return null;
       return {
         family: 'add-adjustment' as const,
@@ -166,6 +243,7 @@ function stageOptions(
 
 beforeEach(() => {
   resetAgentGhostStageSessionV1();
+  providerBoundary.requestTurn.mockReset();
   useEditorStore.getState().setDocument(null);
 });
 
@@ -383,6 +461,33 @@ describe('agent ghost stage', () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+
+  it('keeps a full local plan and stage cycle behind both outbound boundaries', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const source = fixture();
+    useEditorStore.getState().setDocument(source);
+    const subject = runtime();
+    try {
+      const plan = await previewAgentGhostPlanV1({
+        budget: AGENT_RUN_OPERATIONAL_BUDGET,
+        goal: 'Give this a warm vintage look.',
+        status: automationStatus(),
+      });
+      if (plan.kind !== 'storyboard') throw new Error('expected storyboard');
+
+      await expect(
+        stageAgentGhostPlanV1(
+          subject.subject,
+          plan.stagingProposals,
+          stageOptions(subject),
+        ),
+      ).resolves.toMatchObject({ code: 'previewed', committed: false });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(providerBoundary.requestTurn).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

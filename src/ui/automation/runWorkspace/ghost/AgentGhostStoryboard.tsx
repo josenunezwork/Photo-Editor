@@ -90,9 +90,13 @@ function restoreFocusAfterIsolation(
   const inspect = () => {
     window.requestAnimationFrame(() => {
       const target = preferred?.isConnected ? preferred : fallback;
-      if (target && !hasInertAncestor(target)) {
+      if (
+        target &&
+        !target.hasAttribute('disabled') &&
+        !hasInertAncestor(target)
+      ) {
         target.focus();
-        return;
+        if (document.activeElement === target) return;
       }
       frame += 1;
       if (frame < 60) inspect();
@@ -126,7 +130,7 @@ function planRows(plan: PlannedGhostV1) {
 }
 
 function createDefaultController(
-  actions: ReturnType<typeof useCanvasActions>,
+  readActions: () => ReturnType<typeof useCanvasActions>,
 ): AgentGhostStoryboardControllerV1 {
   const mapProposal = (
     step: PlannedGhostV1['stagingProposals'][number],
@@ -164,6 +168,7 @@ function createDefaultController(
       });
     },
     stage: async (plan, signal) => {
+      const actions = readActions();
       if (!actions) return { code: 'branch-unavailable' };
       return stageAgentGhostPlanV1(
         {
@@ -202,9 +207,11 @@ export function AgentGhostStoryboard({
   readOnly,
 }: AgentGhostStoryboardProps) {
   const actions = useCanvasActions();
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
   const defaultController = useMemo(
-    () => createDefaultController(actions),
-    [actions],
+    () => createDefaultController(() => actionsRef.current),
+    [],
   );
   const activeController = controller ?? defaultController;
   const generation = useRef(0);
