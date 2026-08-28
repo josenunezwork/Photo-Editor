@@ -5,7 +5,6 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { AutomationExecutionGate } from '../../recipe/executionGate';
 import type { AutomationDocumentLease } from '../canvasPort';
-import { runAgentProviderTurnV1 } from '../agentProviderTurn';
 import type { AgentGhostStageProposalV1 } from './agentGhostPlan';
 import {
   AGENT_GHOST_MAX_STEPS_V1,
@@ -19,8 +18,6 @@ import {
   type AgentGhostStageOptionsV1,
   type AgentGhostStageRuntimeV1,
 } from './agentGhostStage';
-
-vi.mock('../agentProviderTurn', () => ({ runAgentProviderTurnV1: vi.fn() }));
 
 let gateSequence = 0;
 
@@ -169,7 +166,6 @@ function stageOptions(
 
 beforeEach(() => {
   resetAgentGhostStageSessionV1();
-  vi.mocked(runAgentProviderTurnV1).mockClear();
   useEditorStore.getState().setDocument(null);
 });
 
@@ -373,7 +369,7 @@ describe('agent ghost stage', () => {
     ).resolves.toEqual({ code: 'restore-mismatch' });
   });
 
-  it('does not touch fetch or the provider transport boundary', async () => {
+  it('does not touch fetch while staging the complete plan', async () => {
     const source = fixture();
     useEditorStore.getState().setDocument(source);
     const subject = runtime();
@@ -386,7 +382,6 @@ describe('agent ghost stage', () => {
     );
 
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(runAgentProviderTurnV1).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '../agentRunBudget';
 import { AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1 } from '../agentLocalPlannerLexicon';
@@ -122,6 +122,16 @@ describe('agent ghost plan', () => {
     expect(second.actionDigest).toBe(first.actionDigest);
     expect(second.goalDigest).toBe(first.goalDigest);
     expect(second.stagingDigest).toBe(first.stagingDigest);
+  });
+
+  it('plans without making a provider or fetch request', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      await previewAgentGhostPlanV1(input('Give this a warm vintage look.'));
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('mirrors an unarmed simple run instead of inventing a descriptive plan', async () => {
