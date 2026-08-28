@@ -2,6 +2,7 @@ import {
   AGENT_OUTCOME_ASSERTION_COPY,
   type AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { agentPreauthorizedRepairOfferableV1 } from '@/lib/automation/agent/agentPreauthorizedRepair';
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/agentRunProcedureRecorder';
 import type { LibraryProject } from '@/lib/library/types';
@@ -114,6 +115,72 @@ export function AgentPlanningExampleOptIn({
         Optional and off by default. Stores only closed local capability/action
         classifications and fixed result counts for future local planning; never
         your goal, provider text, document IDs, pixels, previews, or receipts.
+      </span>
+    </label>
+  );
+}
+
+export interface AgentRepairPreauthorizationOptInProps {
+  readonly checked: boolean;
+  readonly deferredToMilestone: boolean;
+  readonly expectationPresent: boolean;
+  /** Absent → nothing renders (the wiring is the workspace lane's). */
+  readonly onPreauthorizeRepairChange?: (checked: boolean) => void;
+  readonly retryEligible: boolean;
+}
+
+/**
+ * AX25 / ADR 0062 — the per-proposal repair pre-authorization opt-in.
+ *
+ * The checkbox narrows the Keep/Undo decision instead of deleting it: the
+ * operator answers "if this misses that prediction, undo it" in advance, for
+ * this one proposal, while the planner's displayed prediction is on screen.
+ * It renders only when a consumer is wired AND
+ * `agentPreauthorizedRepairOfferableV1` allows it — default posture only,
+ * displayed prediction only, retry-eligible step only — so a destructive or
+ * external command can never be pre-authorized even by mistake. The grant it
+ * feeds is one-use and never survives the proposal, and the retry's new
+ * proposal still comes back for ordinary review; nothing here is a mode, a
+ * preference, or a standing permission.
+ */
+export function AgentRepairPreauthorizationOptIn({
+  checked,
+  deferredToMilestone,
+  expectationPresent,
+  onPreauthorizeRepairChange,
+  retryEligible,
+}: AgentRepairPreauthorizationOptInProps) {
+  if (
+    !onPreauthorizeRepairChange ||
+    !agentPreauthorizedRepairOfferableV1({
+      deferredToMilestone,
+      expectationPresent,
+      retryEligible,
+    })
+  )
+    return null;
+  return (
+    <label
+      className="mt-2 flex gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
+      data-testid="agent-run-repair-preauthorization"
+    >
+      <input
+        checked={checked}
+        className="focus-ring mt-0.5"
+        onChange={(event) =>
+          onPreauthorizeRepairChange(event.currentTarget.checked)
+        }
+        type="checkbox"
+      />
+      <span>
+        <span className="font-medium text-primary">
+          Undo automatically if this misses the prediction above
+        </span>
+        <br />
+        Optional and off by default. If this misses the prediction above, the
+        edit is undone and the planner tries once more — the new attempt still
+        comes back to you for review. Applies to this one proposal only and
+        never carries over.
       </span>
     </label>
   );
