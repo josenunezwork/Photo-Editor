@@ -67,19 +67,25 @@ export function ApplyRunToProject({
     () => parseAgentBriefScopeV1(scope),
     [scope],
   );
-  const scopedProjectId =
+  const scopedProjectIsCurrent = Boolean(
     frozenScope &&
-    projects.some((project) => project.id === frozenScope.projectId)
-      ? frozenScope.projectId
-      : '';
+      projects.some((project) => project.id === frozenScope.projectId),
+  );
   const projectChoiceIsCurrent = projects.some(
     (project) => project.id === projectChoice,
   );
   const selectedProjectId =
-    (projectChoiceIsCurrent ? projectChoice : '') ||
-    scopedProjectId ||
-    projects[0]?.id ||
-    null;
+    (projectChoiceIsCurrent ? projectChoice : null) ??
+    (frozenScope
+      ? scopedProjectIsCurrent
+        ? frozenScope.projectId
+        : null
+      : (projects[0]?.id ?? null));
+  const showFrozenScope = Boolean(
+    frozenScope &&
+      (!projectChoiceIsCurrent ||
+        selectedProjectId === frozenScope.projectId),
+  );
   if (!visible) return null;
   // A run without committed edits has nothing to bridge; stay silent rather
   // than explaining an offer that could never have existed.
@@ -87,7 +93,13 @@ export function ApplyRunToProject({
     return null;
 
   const apply = async () => {
-    if (mint.status !== 'minted' || busy || applying) return;
+    if (
+      mint.status !== 'minted' ||
+      busy ||
+      applying ||
+      (projects.length > 0 && !selectedProjectId)
+    )
+      return;
     setApplying(true);
     setFeedback(null);
     let saved = false;
@@ -137,19 +149,29 @@ export function ApplyRunToProject({
             Project workspace still requires its own project review, target
             selection, test photo, and queue action.
           </p>
-          {frozenScope ? (
+          {frozenScope && showFrozenScope ? (
             <p
               className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-5 text-primary"
               data-testid="agent-run-jobs-bridge-scope"
             >
-              The brief names {frozenScope.documentRefIds.length} selected{' '}
-              {frozenScope.documentRefIds.length === 1
-                ? 'document'
-                : 'documents'}{' '}
-              in “{frozenScope.projectName}”.{' '}
-              {scopedProjectId
-                ? 'The project is preselected, but the target list is not carried into Automate Project. Review and choose targets again there; nothing is narrowed or queued here.'
-                : 'That project is no longer available. Choose a project and review its targets again; nothing is narrowed or queued here.'}
+              {scopedProjectIsCurrent ? (
+                <>
+                  This brief names {frozenScope.documentRefIds.length}{' '}
+                  {frozenScope.documentRefIds.length === 1
+                    ? 'image'
+                    : 'images'}{' '}
+                  in “{frozenScope.projectName}”. This card only preselects the
+                  project; it does not queue the recipe or limit the batch to
+                  those images. Review targets in Automate Project before
+                  queueing anything.
+                </>
+              ) : (
+                <>
+                  The scoped project “{frozenScope.projectName}” is no longer
+                  available. Choose a project and review its targets again.
+                  Nothing is narrowed or queued.
+                </>
+              )}
             </p>
           ) : null}
           {projects.length > 0 ? (
@@ -166,6 +188,11 @@ export function ApplyRunToProject({
                 onChange={(event) => setProjectChoice(event.currentTarget.value)}
                 value={selectedProjectId ?? ''}
               >
+                {!selectedProjectId ? (
+                  <option disabled value="">
+                    Choose a project
+                  </option>
+                ) : null}
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
@@ -177,7 +204,11 @@ export function ApplyRunToProject({
           <button
             className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
             data-testid="agent-run-jobs-bridge-offer"
-            disabled={busy || applying}
+            disabled={
+              busy ||
+              applying ||
+              (projects.length > 0 && !selectedProjectId)
+            }
             onClick={() => void apply()}
             type="button"
           >

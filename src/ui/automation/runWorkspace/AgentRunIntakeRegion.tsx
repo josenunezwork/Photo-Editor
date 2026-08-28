@@ -4,6 +4,7 @@ import { Play } from 'lucide-react';
 
 import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
 import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import type { AgentBriefScopeDraftRefV1 } from '@/lib/agentBriefScopeDraft';
 import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
@@ -20,6 +21,7 @@ import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStor
 
 import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
 import { AgentBriefAttachmentStrip } from '../agentBrief/AgentBriefAttachmentStrip';
+import { AgentBriefScopePill } from './AgentBriefScopePill';
 import { AgentBrowserProviderControl } from './AgentBrowserProviderControl';
 import { useAgentRunCore } from './agentRunCoreContext';
 import { AgentCandidateComparisonPanel } from './AgentCandidateComparisonPanel';
@@ -70,6 +72,8 @@ export interface AgentRunIntakeRegionProps {
   readonly generateCandidates: () => Promise<void>;
   readonly goal: string;
   readonly goalLocked: boolean;
+  /** AX16 — dormant until a later workspace owner supplies a staged ref. */
+  readonly briefScopeRef?: AgentBriefScopeDraftRefV1 | null;
   readonly historyStore: AgentRunWorkspaceHistoryStore | undefined;
   readonly localPlannerIntent: string | null;
   readonly localPlannerNotice: string | null;
@@ -131,6 +135,7 @@ export function AgentRunIntakeRegion({
   generateCandidates,
   goal,
   goalLocked,
+  briefScopeRef = null,
   historyStore,
   localPlannerIntent,
   localPlannerNotice,
@@ -291,6 +296,17 @@ export function AgentRunIntakeRegion({
         readOnly={goalLocked}
         textareaRef={focus.bind<HTMLTextAreaElement>('goalInput')}
         value={goal}
+      />
+      <AgentBriefScopePill
+        goalLocked={goalLocked}
+        onDismissedFocus={() => {
+          focus.afterFrame({
+            preventScroll: true,
+            scrollIntoView: { block: 'nearest' },
+            target: 'goalInput',
+          });
+        }}
+        scopeRef={briefScopeRef}
       />
       <AgentBriefAttachmentStrip
         goal={goal}

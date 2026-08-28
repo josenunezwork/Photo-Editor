@@ -197,7 +197,7 @@ describe('ApplyRunToProject', () => {
     ) as HTMLSelectElement;
     expect(select.value).toBe('project-2');
     expect(screen.getByTestId('agent-run-jobs-bridge-scope').textContent).toBe(
-      'The brief names 3 selected documents in “Autumn Shoot”. The project is preselected, but the target list is not carried into Automate Project. Review and choose targets again there; nothing is narrowed or queued here.',
+      'This brief names 3 images in “Autumn Shoot”. This card only preselects the project; it does not queue the recipe or limit the batch to those images. Review targets in Automate Project before queueing anything.',
     );
     await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
     expect(open).toHaveBeenCalledWith('project-2');
@@ -221,17 +221,22 @@ describe('ApplyRunToProject', () => {
       screen.getByLabelText('Apply in a local project'),
       'project-1',
     );
+    expect(
+      screen.queryByTestId('agent-run-jobs-bridge-scope'),
+    ).toBeNull();
     await user.click(screen.getByTestId('agent-run-jobs-bridge-offer'));
     expect(open).toHaveBeenCalledWith('project-1');
   });
 
-  it('falls back safely when the frozen project is no longer available', () => {
+  it('requires a fresh project choice when the frozen project is unavailable', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn(async () => undefined);
     render(
       <ApplyRunToProject
         busy={false}
         ledger={EXPRESSIBLE}
         mutationsUsed={2}
-        onOpenAutomateProject={vi.fn()}
+        onOpenAutomateProject={open}
         projects={[PROJECTS[0]]}
         scope={AUTUMN_SCOPE}
         visible
@@ -240,10 +245,23 @@ describe('ApplyRunToProject', () => {
     expect(
       (screen.getByLabelText('Apply in a local project') as HTMLSelectElement)
         .value,
-    ).toBe('project-1');
+    ).toBe('');
     expect(screen.getByTestId('agent-run-jobs-bridge-scope').textContent).toBe(
-      'The brief names 3 selected documents in “Autumn Shoot”. That project is no longer available. Choose a project and review its targets again; nothing is narrowed or queued here.',
+      'The scoped project “Autumn Shoot” is no longer available. Choose a project and review its targets again. Nothing is narrowed or queued.',
     );
+    const offer = screen.getByTestId('agent-run-jobs-bridge-offer');
+    expect((offer as HTMLButtonElement).disabled).toBe(true);
+
+    await user.selectOptions(
+      screen.getByLabelText('Apply in a local project'),
+      'project-1',
+    );
+    expect((offer as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      screen.queryByTestId('agent-run-jobs-bridge-scope'),
+    ).toBeNull();
+    await user.click(offer);
+    expect(open).toHaveBeenCalledWith('project-1');
   });
 
   it('reports a saved recipe honestly when opening the workspace fails', async () => {

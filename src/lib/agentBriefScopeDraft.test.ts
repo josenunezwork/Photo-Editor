@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AGENT_BRIEF_SCOPE_PROJECT_NAME_CHAR_CAP_V1,
   MAX_AGENT_BRIEF_SCOPE_DOCUMENT_REFS_V1,
+  clearAgentBriefScopeDraftV1,
+  consumeAgentBriefScopeDraftV1,
   parseAgentBriefScopeV1,
+  peekAgentBriefScopeDraftV1,
+  readActiveAgentBriefScopeDraftV1,
+  stageAgentBriefScopeDraftV1,
+  useAgentBriefScopeDraftStore,
 } from './agentBriefScopeDraft';
 
 const validScope = () => ({
@@ -14,6 +20,14 @@ const validScope = () => ({
   projectName: 'Autumn Shoot',
   pilotDocumentRefId: 'document-2',
   documentRefIds: ['document-1', 'document-2', 'document-3'],
+});
+
+beforeEach(() => {
+  useAgentBriefScopeDraftStore.setState({
+    active: null,
+    nextSeq: 0,
+    pending: null,
+  });
 });
 
 describe('Agent brief project scope', () => {
@@ -61,7 +75,7 @@ describe('Agent brief project scope', () => {
     ).toBeNull();
   });
 
-  it('refuses unsafe ids, names, authority fields, and accessors', () => {
+  it('refuses unsafe ids, names, authority fields, accessors, and proxies', () => {
     expect(
       parseAgentBriefScopeV1({ ...validScope(), briefId: 'brief/unsafe' }),
     ).toBeNull();
@@ -97,6 +111,44 @@ describe('Agent brief project scope', () => {
     });
     expect(parseAgentBriefScopeV1(accessor)).toBeNull();
     expect(getter).not.toHaveBeenCalled();
+
+    const hostile = new Proxy(validScope(), {
+      getOwnPropertyDescriptor: () => {
+        throw new Error('hostile-descriptor');
+      },
+    });
+    expect(() => parseAgentBriefScopeV1(hostile)).not.toThrow();
+    expect(parseAgentBriefScopeV1(hostile)).toBeNull();
+  });
+
+  it('stages inertly and consumes one exact scope only once', () => {
+    const ref = stageAgentBriefScopeDraftV1(validScope());
+    expect(ref).not.toBeNull();
+    expect(peekAgentBriefScopeDraftV1(ref)).toEqual(validScope());
+
+    expect(consumeAgentBriefScopeDraftV1(ref)).toEqual(validScope());
+    expect(peekAgentBriefScopeDraftV1(ref)).toBeNull();
+    expect(consumeAgentBriefScopeDraftV1(ref)).toBeNull();
+    expect(readActiveAgentBriefScopeDraftV1(ref)).toEqual(validScope());
+    expect(clearAgentBriefScopeDraftV1(ref)).toBe(true);
+    expect(readActiveAgentBriefScopeDraftV1(ref)).toBeNull();
+  });
+
+  it('does not let a future scope replace a live active scope', () => {
+    const activeRef = stageAgentBriefScopeDraftV1(validScope());
+    expect(consumeAgentBriefScopeDraftV1(activeRef)).not.toBeNull();
+
+    const pendingRef = stageAgentBriefScopeDraftV1({
+      ...validScope(),
+      briefId: 'brief-next',
+      projectId: 'project-next',
+    });
+    expect(consumeAgentBriefScopeDraftV1(pendingRef)).toBeNull();
+    expect(peekAgentBriefScopeDraftV1(pendingRef)?.briefId).toBe('brief-next');
+    expect(clearAgentBriefScopeDraftV1(activeRef)).toBe(true);
+    expect(consumeAgentBriefScopeDraftV1(pendingRef)?.briefId).toBe(
+      'brief-next',
+    );
   });
 
   it('keeps the frozen-scope module out of Agent and UI value-import graphs', () => {
@@ -107,6 +159,13 @@ describe('Agent brief project scope', () => {
     const imports = [...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/gu)].map(
       (match) => match[1],
     );
-    expect(imports).toEqual(['@/lib/automation/core/exactData']);
+    expect(imports).toEqual([
+      'zustand',
+      '@/lib/automation/core/exactData',
+    ]);
+    expect(source).not.toMatch(
+      /\bfrom\s+['"]@\/lib\/automation\/agent\//u,
+    );
+    expect(source).not.toMatch(/\bfrom\s+['"]@\/ui\/automation\//u);
   });
 });
