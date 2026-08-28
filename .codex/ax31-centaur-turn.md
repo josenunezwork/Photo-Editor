@@ -138,6 +138,15 @@ produces a run that survives the brushstroke and then dies on Continue.
 **Site C — post-execution, `:2615-2630`.** Guards the window *during* an executing action. AX31 never
 opens a window while `stage === 'executing'`; leave Site C untouched.
 
+> **DEVIATION (implementation, 2026-08-28):** the three-site correction still holds in substance,
+> but every workspace citation moved on the live `f89c6e5c` tree. The capability-gap branch is now
+> `AgentRunWorkspace.tsx:2526-2539`, `clearRunForDocumentChange` is `:1997-2044`, the identity
+> watcher is `:2049-2093`, the continuing-run fence starts at `:3165`, and the post-execution
+> identity checks are at `:2775-2828`. The original three-site map also omitted the transient-preview
+> settle recheck at `:6901-6904`, which a future live wiring lane must preserve fail-closed. AX2's
+> ten-field core seam and decision-region membership test are present on this branch. The
+> implementation therefore treats the old lines as historical evidence, not edit coordinates.
+
 ### 1.5 What a human edit costs the run's undo promise
 
 `agentRunRollback.ts:415` — *"The single most important refusal: anything committed after the run's
@@ -325,6 +334,18 @@ if (runDocumentRef.current !== null && runDocumentRef.current !== currentDocumen
 | `centaurWindowRef.current = { …prev, openedAtRevision: next.revision, openedAtDocument: next, humanSteps: prev.humanSteps + 1 }` | a real hand edit is several commands; the window must be **re-entrant** or the second stroke voids the run |
 | **nothing to `mutationsRef` / `setMutations`** | the zero-cost claim, proved by M7 |
 
+> **DEVIATION (implementation, 2026-08-28):** invalidating the current preview does not by itself
+> force fresh human consent. `AgentRunWorkspace.tsx:2284-2304` automatically consents a newly
+> prepared preview while an ADR 0023 plan grant or ADR 0061 segment grant remains live. A future
+> live mount must also call `revokePreviewConsentGrants()` when the window opens or re-anchors; the
+> dormant substrate grants no consent and therefore does not half-land this missing revocation.
+
+> **DEVIATION (implementation, 2026-08-28):** the proposed window shape overwrites
+> `openedAtRevision` on every re-anchor, but Done later needs the original opening revision for its
+> one honest journal row. The isolated substrate therefore keeps an immutable
+> `startedAtRevision` beside the moving `openedAtRevision`; its transition helper advances only the
+> moving anchor.
+
 ### 3.4 The card (NEW `runWorkspace/CentaurTurnCard.tsx`, ~170 lines)
 
 In the decision region beside the existing local-region section
@@ -335,6 +356,12 @@ change in the editor, then come back and choose Done."* with *"Done — I Made T
 Nothing Changed"*; **`centaur-turn-recorded`** / **`centaur-turn-no-change`** — a one-line receipt, then
 the ordinary paused chrome (*"Review & Continue"*, `:6052-6053`). The window never closes on a timer,
 on focus loss, or on a revision count. Membership marker: `<CentaurTurnCard`.
+
+> **DEVIATION (implementation, 2026-08-28):** the suggested open-state action “Cancel — Nothing
+> Changed” can become false after the first forward revision because Cancel closes the window but
+> has no authority to undo the operator's edit. The dormant card instead says “Cancel Manual Step”
+> and states that cancelling does not undo changes already made. Its future close handler must
+> never emit the no-change receipt after a forward revision.
 
 ### 3.5 Done: the witness, and the continue
 
@@ -357,6 +384,27 @@ machinery — it is the existing machinery, unblocked.**
 taught journal-fields sentence). The three `toContain` assertions on that sentence
 (`agentProviderTurn.test.ts:368-372`) survive an append.
 
+> **DEVIATION (implementation, 2026-08-28):** the claim that `AgentSideEffectV1` gains
+> `'human-step'` in exactly three places is false on the live tree. Additional closed readers sit
+> outside this lane's ownership: `agentRunReceipt.ts:111-119,504-528`,
+> `interactiveRunCheckpoint.ts:43-50,138-140,230-247`, `agentRunReplay.ts:87-91,283-289`,
+> `agentRunComparison.ts:111-116`, `agentRunInsights.ts:203-208`, and
+> `agentDelegationTrackRecord.ts:170-175`. The receipt and checkpoint semantics also reject a
+> successful non-mutation row whose revision advances, and the workspace projects every raw row
+> into the checkpoint grammar at `AgentRunWorkspace.tsx:7236-7254`. The Accepted ADR's additive
+> parseability, journal, receipt, and checkpoint consequences cannot be met by widening only the
+> owned sites; doing so would make receipts and replays unreadable and fail the first post-Done
+> checkpoint. Per the orchestrator's scope fallback, this lane ships only unmounted pure window and
+> card substrate and leaves live routing, journaling, protocol, mounting, and provider teaching
+> byte-unchanged until an owning lane can change every closed consumer atomically.
+
+> **DEVIATION (implementation, 2026-08-28):** the ordinary “Review & Continue” action does not
+> prepare, consent, and dispatch as one operation on the live tree. `canRun` already requires an
+> exact prepared preview and consent (`AgentRunWorkspace.tsx:6198-6211`), while preparation is a
+> separate Intake action. The dormant recorded/no-change copy therefore tells the operator to
+> prepare a fresh exact preview, review it, and approve the next turn; it does not promise an
+> automatic continuation path that does not exist.
+
 ### 3.6 What the operator loses, said before the brush changes hands
 
 Binding in substance; wording is the implementer's, subject to `AGENTS.md` copy conventions and AC-6:
@@ -369,6 +417,13 @@ Binding in substance; wording is the implementer's, subject to `AGENTS.md` copy 
 naming the human step. **Do not add a refusal code to `agentRunRollback.ts`** — that module is
 deliberately workspace-blind (docblock `:55-70`), and teaching it about the window is coupling this
 lane does not need.
+
+> **DEVIATION (implementation, 2026-08-28):** clearing `mutationCheckpointRef` cannot establish
+> AC-8 or remove the run rollback/rewind affordances. Those surfaces are independently derived from
+> `rollbackWitnessedRef` / `rollbackContext` / the rewind ledger at
+> `AgentRunWorkspace.tsx:7790-7938` and mounted at `AgentRunDecisionRegion.tsx:480-500`. A future
+> live mount needs an explicit run-scoped centaur-taken gate, stale-ledger cleanup, render-time
+> suppression, and press-time refusal. M9 as written is therefore an equivalent mutant, not proof.
 
 ### 3.7 Bundle placement — measured, and one open choice
 
@@ -385,6 +440,13 @@ the run loop, which by that rule's own first bullet points at `agent-lazy/` and 
 orchestrator picks; report both measurements either way. Expectation: `agent-lazy` delta ≤ **+0.4 kB
 gzip**, `agent-review-lazy` first emission ~**1.0-1.5 kB**. AX3 point 2: **> 2 kB stops and
 escalates.** Do not raise a fence.
+
+> **DEVIATION (implementation, 2026-08-28):** `vite.config.ts:299-300` already prefix-pins every
+> `src/ui/automation/runWorkspace/` module into `agent-run`, so `React.lazy` alone cannot place the
+> card in `agent-review-lazy`; doing that would require the new exact pinned-root edit the current
+> orchestrator mandate expressly forbids. The card and predicate therefore remain unimported and
+> tree-shaken from production. They incur no live bundle delta now; the later wiring lane must keep
+> them in the existing `agent-lazy` family and pay the measured standalone gzip bill.
 
 ### 3.8 Deliberately NOT done
 
@@ -503,6 +565,12 @@ A mutation that does not go red is a finding, not a pass.
   **absence of the affordance**, which only the ref null-out produces.
 - **M10 — re-entrancy.** Remove the `openedAtRevision`/`openedAtDocument` update, keeping the original
   anchor. → red: a two-command human-edit test; the second command voids the run under the mutant.
+
+> **DEVIATION (implementation, 2026-08-28):** M10's ordinary two-forward-command mutant is
+> equivalent under the specified `next.revision > openedAtRevision` predicate: both revisions stay
+> above the original anchor. The load-bearing case is a second publication that moves backward from
+> the latest accepted revision while remaining above the original one. The pure substrate test uses
+> that `1 → 3 → 2` sequence, proving that re-anchoring preserves strict monotonic direction.
 - **M11 — the disclosure.** Delete the History sentence from the offered card. → red: AC-6.
 - **M12 — membership.** Move `<CentaurTurnCard` into `AgentRunStreamRegion.tsx`. → red: AC-10, on the
   exact-owner `toEqual`.
