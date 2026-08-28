@@ -10854,3 +10854,47 @@ with a raised fence" as the anti-pattern, and the AX28 amendment had named it ag
 
 No code was reverted: AX15a is correct, mutation-audited work, and its privacy boundary (briefs never
 reach the Cloud projection) is proven. The defect was in the byte-for-value trade, not the lane.
+
+## Agent-experience (AX) — AX28 and AX31 land; the program's 33 lanes are resolved (2026-08-28)  ✅
+
+- ✅ **AX28 — the demonstration compiler. The lane the budget was raised for, and it earned it.** A
+  person's own gestures now mint exact local History-recipe witnesses through the recorder that
+  already shipped: hand-added adjustment layers mint document-scoped `minted-adjustment-add`, hand-
+  added effects mint layer-scoped `minted-effect-add`, and single-layer visibility/opacity/blend
+  gestures mint `minted-layer-property`. Effect parameter, opacity, reset and settled-drag changes
+  refresh the full-valued node witness. **Nothing ships dormant** — the witnesses are wired into the
+  live store actions and the existing History-panel recorder consumes them with no new mount. It
+  measured **+0.69 kB on boot and +0.69 kB on install-precache**, inside the capped headroom, and
+  **did not ask for another reprice.** It independently re-derived the dual-membership finding:
+  synchronous editor-store bytes land in `assets/toolRegistry-*.js`, present in both
+  `dist/index.html` as a modulepreload and `dist/precache-manifest.json` as precached, so AX3's root
+  assignment for this lane was stale. Both owner-cut goals are recorded as deviations rather than
+  quietly attempted. **Orchestrator-verified by mutation on the capability the reprice was spent to
+  keep**: moving the supersession skip *ahead* of the duplicate fence lets a genuinely duplicated
+  `Command` slip past as a superseded one, and the recorder's duplicate test goes red. The ordering
+  is load-bearing, not incidental. Restored byte-identically (sha256 match). Its honest disclosure
+  that two of the 91 browser cases are pre-existing annotated `test.fail()` contracts was confirmed
+  at `agent-run.browser.spec.ts:5672` and `:6124`.
+- ✅ **AX31 — the centaur turn, landed dormant after a stall.** Its process **hung**: last log write
+  11:56 against 16:34 wall clock, with **14 seconds of CPU across five hours elapsed**. It had
+  already committed four coherent chunks, which typecheck and pass 23 tests, so the orchestrator
+  killed the wedged process and verified and merged the committed work rather than restarting it.
+  **Measured at 0.00 kB on every axis** — the substrate has no importer yet, so Rollup shakes it out
+  entirely. That is the sharpest illustration of the program's own "unmounted is deferred, not free"
+  rule: the bill is not waived, it is simply not due until a wiring lane arrives.
+  **Its 13 deviations are the valuable output.** Two are live-tree findings a future wiring lane must
+  honour: (1) Accepted **ADR 0066 decision 1 unconditionally routes every `unsupported-command` gap
+  to the human window, including one reported on the last available turn — but the live loop cannot
+  dispatch another turn at `turn === maxTurns`** (`AgentRunWorkspace.tsx:3593-3598`), so the card's
+  promise that the same run continues would be false there. Adding a budget gate would contradict the
+  ADR, so **the lane refused to choose either behaviour** and left it for an ADR amendment. (2)
+  Invalidating the current preview does **not** by itself force fresh consent — `:2284-2304`
+  auto-consents a newly prepared preview while an ADR 0023 plan grant or ADR 0061 segment grant is
+  live — so a live mount must also call `revokePreviewConsentGrants()`. The lane granted no consent
+  rather than half-landing the missing revocation.
+
+Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **964 files / 12,346 tests
+(12,345 passed, 1 skipped)** · bundle entry `298.12`/340, boot `522.69`/**524**, install-precached
+`1119.71`/**1122**, on-demand Agent Run `324.62`/355, non-Agent `214.86`/220 ·
+docs/automation/artifacts/parity/ui-contract clean. **34 lanes merged**, AX15b deferred with a
+recorded bill, and **no AX lane remains blocked.**
