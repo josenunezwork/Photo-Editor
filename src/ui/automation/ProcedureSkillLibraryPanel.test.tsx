@@ -30,6 +30,15 @@ function renderPanel(onLoadForReview = vi.fn()) {
 
 afterEach(() => { cleanup(); download.mockReset(); });
 
+function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
+
 describe('ProcedureSkillLibraryPanel', () => {
   it('rejects reserved identity-like names before persistence', async () => {
     const user = userEvent.setup();
@@ -86,5 +95,30 @@ describe('ProcedureSkillLibraryPanel', () => {
     // once confirmDelete really completed and closed the dialog.
     await screen.findByText(/Deleted “portrait-polish” version 1/i);
     expect(screen.queryByRole('button', { name: 'Load for Review' })).toBeNull();
+  });
+
+  it('names all four human-authored text kinds when exporting with provenance', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(screen.getByLabelText('Procedure skill slug'), 'portrait-polish');
+    await user.click(screen.getByRole('button', { name: 'Save New Version' }));
+    await user.click(await screen.findByRole('button', { name: 'Export with Provenance' }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(download.mock.calls[0]?.[1]).toBe('portrait-polish-v1.procedure-envelope.json');
+    const [blob] = download.mock.calls[0] as [Blob];
+    const envelope = JSON.parse(await readBlobText(blob)) as {
+      version: string;
+      sourceDigest: string;
+      manifest: { humanAuthoredText: readonly string[] };
+      procedure: unknown;
+    };
+    expect(envelope.version).toBe('agent-procedure-envelope-v1');
+    expect(envelope.sourceDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(envelope.manifest.humanAuthoredText).toContain('Portrait polish');
+    expect(envelope.manifest.humanAuthoredText).toContain('Subject');
+    expect(envelope.manifest.humanAuthoredText).toContain('Polish subject');
+    await screen.findByText(
+      /procedure title, role labels, target-set labels, and step titles/i,
+    );
   });
 });

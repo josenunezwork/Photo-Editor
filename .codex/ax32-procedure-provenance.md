@@ -660,3 +660,52 @@ Return, in this order:
    then **every deviation** blockquote restated; then **every §7 non-claim** in your own words.
 10. **Findings handed off, not fixed**: the dead `ReviewedProcedureWorkspaceV3Audit` (§5.7), the
     "21 vs 23 operation classes" drift (§5.8), and anything else you deliberately left alone.
+
+---
+
+## Deviations recorded on implementation (2026-08-28)
+
+> **DEVIATION (implementation, 2026-08-28): `main` moved between the spec's read and this lane's
+> read, so most `file:line` citations above have drifted by a handful of lines** (for example the
+> info line documented at `ReviewedProcedureWorkspaceV3.tsx:2147-2151` was at `:2172-2176` by
+> implementation time, and `ReviewedProcedureWorkspaceV3Audit` had moved from
+> `ReviewedProcedureWorkspace.tsx:1559-1772` to `:1592-1785`). Every citation was re-derived by grep
+> before acting on it, per binding rule 4. No cited *fact* was wrong — only line numbers.
+
+> **DEVIATION (implementation, 2026-08-28): the inherited `agentProcedureProvenanceV1.test.ts` fixture
+> had a real, pre-commit bug this lane found and fixed, not a spec deviation but worth recording as a
+> system property.** `agentProcedureV2.ts`'s `allRolesReferenced` (the V2 compatibility oracle
+> `compileAgentProcedureV3` round-trips through, `agentProcedureV2.ts:182`) requires every declared V3
+> role to be the target of at least one `call` node, and V3's only `call` tool
+> (`gimpshop.set_layer_properties`) is always a mutation (`agentToolSurface.ts:153`). **A real admitted
+> V3 procedure can therefore never be inspect-only** — five of the inherited test's fixtures declared a
+> role no body node referenced, so `admitAgentProcedureWorkspacePolicyV3` rejected them with
+> `compilation-rejected` regardless of the manifest logic under test. Four were fixed by narrowing the
+> fixture's declared roles (or adding the missing reference) so real admission succeeds; the
+> "inspect-only, `mutating === false`" case (criterion 3) is fixed by building its `(procedure, audit)`
+> pair directly — `procedure` via the real `parseAgentProcedureV3` (which, unlike the full admission
+> path, does not enforce `allRolesReferenced`) and a hand-built `audit` in the same shape
+> `admitAgentProcedureWorkspacePolicyV3` would have produced — since that specific input shape is
+> real-world unreachable through the live admission pipeline. See
+> `src/lib/automation/procedure/agentProcedureProvenanceV1.test.ts`'s `inspectOnlyFixture()` and its
+> doc comment.
+
+> **DEVIATION (implementation, 2026-08-28): §3.4's "drop the envelope half takes it to ~4.7 kB" forecast
+> was measured, not assumed, and the saving is smaller than that framing suggests.** Disabling both
+> `agentProcedureEnvelopeV1.ts` call sites (the shell's admit-time unwrap and the export button's
+> wrapping) and rebuilding measured on-demand Agent Run at **302.85 kB** gzip against this lane's full
+> **303.42 kB** — a **0.57 kB** saving, not the ~0.9 kB the forecast's arithmetic implied. Dropping the
+> envelope leaves the family **4.26 kB over baseline**, still more than double the 2.0 kB stop line. The
+> manifest-plus-card feature (not the envelope) is the dominant, unavoidable cost. This lane did not
+> drop the envelope on the strength of that number — see §9 of the report for the reasoning.
+
+> **DEVIATION (implementation, 2026-08-28): M6 falls the *opposite* way from a naive reading, and
+> surfaces a second, more important finding.** Replacing the `React.lazy(...)` card boundary with a
+> static import and rebuilding did **not** move the module out of `dist/agent-learn-lazy/` — the
+> `MANUAL_CHUNK_SOURCE_PINS` entry, not the lazy boundary, is what keeps it there, and the gate stayed
+> green with a negligible byte change (303.23 kB vs. 303.42 kB). §1.8's hypothesis (that the lazy
+> boundary is what keeps this off the precached path) is therefore not quite right: the pin is doing
+> that work. **What the static import *did* introduce is a Rollup "Circular chunk: agentRunReplay ->
+> agent-learn -> agentRunReplay" build warning**, absent with the lazy boundary restored — a real
+> structural argument for keeping `React.lazy` here that the spec's own M6 write-up did not anticipate.
+> The mutation was restored byte-identically (sha256 recorded in the report) after the measurement.

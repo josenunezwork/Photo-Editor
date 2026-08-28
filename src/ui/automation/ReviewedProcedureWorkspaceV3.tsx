@@ -17,7 +17,7 @@
  * "near-duplicates"; that was a wrong measurement, and a merge would collapse
  * two separately-reviewed authority paths into one.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Square, Undo2 } from 'lucide-react';
 
 import type {
@@ -26,6 +26,7 @@ import type {
 } from '@/lib/automation/procedure/agentProcedureV3';
 import { compileAgentProcedureV3 } from '@/lib/automation/procedure/agentProcedureV3';
 import type { AgentProcedureWorkspaceAuditV3 } from '@/lib/automation/procedure/agentProcedureWorkspacePolicyV3';
+import { loadAgentOperationPolicyV1 } from '@/lib/automation/agent/agentOperationPolicyStore';
 import {
   createInitialAgentProcedureInterpreterStateV3,
   runAgentProcedureInterpreterV3,
@@ -71,6 +72,15 @@ import { captureAdaptiveAgentPreview } from './agentPreviewCapture';
 import { reviewedProcedureV3RunCoordinator } from '@/app/reviewedProcedureV3RunCoordinator';
 import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
 
+// Loaded only on the first expansion of the provenance disclosure below, so
+// its own pure modules (pinned to the reserved `agent-learn` chunk) never
+// load with the ordinary role-binding path. See `ProcedureProvenanceCard.tsx`
+// for why it takes the operation policy as a prop rather than reading the
+// store itself.
+const ProcedureProvenanceCard = lazy(async () => ({
+  default: (await import('./ProcedureProvenanceCard')).ProcedureProvenanceCard,
+}));
+
 interface ExecutionLease {
   readonly generation: number;
   isActive(): boolean;
@@ -86,6 +96,15 @@ export interface ReviewedProcedureWorkspaceV3Props {
   readonly executionAvailable: boolean;
   readonly acquireExecutionLease: () => ExecutionLease | null;
   readonly onClear: () => void;
+  /**
+   * A claim from an imported `agent-procedure-envelope-v1` file's own
+   * `manifest` field, forwarded unopened by the shared import shell. Never
+   * trusted: the provenance card recomputes its own manifest from this
+   * admitted `procedure`/`audit` pair and only compares this value against
+   * it, naming any difference. `undefined` for a plain (non-enveloped)
+   * import — no comparison is shown in that case.
+   */
+  readonly declaredProvenanceManifest?: unknown;
   /**
    * A one-way, fixed-shape success signal for local outcome memory. It is
    * never given document, preview, authority, receipt, provider, or source
@@ -355,9 +374,15 @@ export function ReviewedProcedureWorkspaceV3({
   acquireExecutionLease,
   onClear,
   onTerminalOutcomeProof,
+  declaredProvenanceManifest,
 }: ReviewedProcedureWorkspaceV3Props) {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
+  // Read once per mount: this is the same store `AgentRunWorkspace.tsx`
+  // already reads (`agentOperationPolicyStore.ts:56`), so this card's
+  // comparison uses the operator's real, current preference without this
+  // file's chunk needing to re-read storage on every render.
+  const operationPolicy = useMemo(() => loadAgentOperationPolicyV1(), []);
   const trackerRef = useRef<ReturnType<
     typeof createAgentProcedureDocumentEpochTracker
   > | null>(null);
@@ -2149,6 +2174,19 @@ export function ReviewedProcedureWorkspaceV3({
           ? `${milestonePlanApproved ? 'Approved' : 'Approval required for'} checked-local milestones · up to ${reviewPlan.maxUncheckedMutations} mutations per review · checked: ${joinReviewedProcedureArray(reviewPlan.checkedLocalInvariantKinds, ', ')}`
           : 'Policy: after every mutation'} · source <code>{audit.sourceDigest}</code>
       </p>
+      <details className="rounded border border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]">
+        <summary className="focus-ring min-h-11 cursor-pointer py-2">
+          What this procedure calls, and how it compares to your operation policy
+        </summary>
+        <Suspense fallback={<p className="mt-1">Loading provenance…</p>}>
+          <ProcedureProvenanceCard
+            procedure={procedure}
+            audit={audit}
+            operationPolicy={operationPolicy}
+            declaredManifest={declaredProvenanceManifest}
+          />
+        </Suspense>
+      </details>
       <fieldset
         disabled={!session || !!authority || busy}
         className="space-y-2"

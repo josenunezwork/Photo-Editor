@@ -129,6 +129,42 @@ export function ProcedureSkillLibraryPanel({
     downloadBlob(new Blob([text], { type: 'application/json' }), `${skill.skillId}-v${skill.version}.procedure.json`);
     setMessage('Exported authored procedure source. It can contain your local role labels; no run authority was exported.');
   }, []);
+  /**
+   * A second, additive export: the same admitted source plus a provenance
+   * manifest (tools, capability classes, parameter ranges, worst-case
+   * bounds) and the source digest, wrapped in an envelope a colleague's
+   * importer can diff against their own operation policy. `Export Source`
+   * above is untouched — this does not replace it, and carries no signature
+   * or authorship claim, only a digest an out-of-band message can confirm.
+   * The provenance modules are dynamically imported here, at the export
+   * gesture, rather than statically, so they do not load with this panel.
+   */
+  const exportWithProvenance = useCallback(async (skill: ProcedureSkillVersionV1) => {
+    const [
+      { admitAgentProcedureWorkspacePolicyV3 },
+      { buildAgentProcedureProvenanceManifestV1 },
+      { AGENT_PROCEDURE_ENVELOPE_VERSION },
+    ] = await Promise.all([
+      import('@/lib/automation/procedure/agentProcedureWorkspacePolicyV3'),
+      import('@/lib/automation/procedure/agentProcedureProvenanceV1'),
+      import('@/lib/automation/procedure/agentProcedureEnvelopeV1'),
+    ]);
+    const result = await admitAgentProcedureWorkspacePolicyV3(skill.procedure);
+    if (result.status !== 'admitted') {
+      setMessage('This saved version could not be re-admitted for a provenance export. No file was produced.');
+      return;
+    }
+    const manifest = buildAgentProcedureProvenanceManifestV1(result.procedure, result.audit);
+    const envelope = {
+      version: AGENT_PROCEDURE_ENVELOPE_VERSION,
+      sourceDigest: result.audit.sourceDigest,
+      manifest,
+      procedure: result.procedure,
+    };
+    const text = JSON.stringify(envelope, null, 2);
+    downloadBlob(new Blob([text], { type: 'application/json' }), `${skill.skillId}-v${skill.version}.procedure-envelope.json`);
+    setMessage(`Exported with a provenance manifest and source digest. This file can still contain your own procedure title, role labels, target-set labels, and step titles (${manifest.humanAuthoredText.length} string${manifest.humanAuthoredText.length === 1 ? '' : 's'}); no signature, verified author, or run authority was exported.`);
+  }, []);
   const confirmDelete = useCallback(async () => {
     if (!deleteCandidate) return;
     const result = await deleteSkill(deleteCandidate.skillId, deleteCandidate.version);
@@ -170,6 +206,7 @@ export function ProcedureSkillLibraryPanel({
           <div className="flex flex-wrap gap-2">
             <button type="button" className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-sm" onClick={() => void load()}>Load for Review</button>
             <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => exportSkill(selected)}>Export Source</button>
+            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => void exportWithProvenance(selected)}>Export with Provenance</button>
             <button type="button" className="focus-ring min-h-11 rounded border border-[var(--danger)] px-3 text-sm text-[var(--danger)]" onClick={() => setDeleteCandidate(selected)}>Delete Local Version</button>
           </div>
         </div>}
