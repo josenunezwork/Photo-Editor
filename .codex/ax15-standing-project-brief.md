@@ -312,6 +312,13 @@ ranked procedure-skill retrieval (`rankProcedureSkillsForGoalV1`, `MAX_RETRIEVED
 > fixed Cloud metadata grant, restated at `AGENTS.md:410-418`, together with the exact outbound allowlist at
 > `src/lib/hosted/syncEngine.ts:157-182`. AX15a pins that seven-key projection and makes no provider claim.
 
+> **DEVIATION (implementation, 2026-08-28):** The amendment's `+0.55 kB boot, 0.00 precache`
+> forecast is not borne out by the built artifact. A same-HEAD counterfactual pair at `cb47aff3` measured
+> `521.24` → `522.03` kB boot (`+0.79`) and `1117.96` → `1118.68` kB install-precached (`+0.72`).
+> This exceeds AX15a's `+0.60` / `0.00` allocations and makes the 522 kB boot gate red. Moving the code
+> into a dormant module cannot preserve the amended mandate: `libraryDb` validation and `libraryStore`
+> actions are themselves the required live persistence surface. AX15a therefore stops at the budget gate.
+
 ---
 
 ## 2. Authority
