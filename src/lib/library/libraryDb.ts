@@ -1394,7 +1394,8 @@ function projectBriefStorageError(value: unknown): string | null {
 
   const brief = value as Partial<LibraryProjectBriefV1>;
   const lists = [brief.keep, brief.avoid, brief.successChecks];
-  if (typeof brief.objective !== 'string'
+  if (Object.keys(brief).length !== 5
+    || typeof brief.objective !== 'string'
     || typeof brief.updatedAt !== 'number'
     || !Number.isFinite(brief.updatedAt)
     || lists.some((lines) => !Array.isArray(lines)
@@ -1427,7 +1428,8 @@ function projectDecisionsStorageError(value: unknown): string | null {
     if (decision.verdict !== 'kept' && decision.verdict !== 'undone') {
       return 'Library project decision verdict must be “kept” or “undone”.';
     }
-    if (!isNonEmptyString(decision.id)
+    if (Object.keys(decision).length !== 4
+      || !isNonEmptyString(decision.id)
       || typeof decision.at !== 'number'
       || !Number.isFinite(decision.at)
       || typeof decision.note !== 'string') {

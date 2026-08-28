@@ -378,6 +378,9 @@ describe('libraryDb projects', () => {
       ...makeProject({ id: 'null-brief' }),
       brief: null,
     } as unknown as LibraryProject)).rejects.toThrow('Cannot store a malformed library project brief.');
+    await expect(saveProject(makeProject({
+      brief: { ...makeBrief(), extra: 'unvalidated' } as unknown as LibraryProjectBriefV1,
+    }))).rejects.toThrow('Cannot store a malformed library project brief.');
     await putRaw('projects', malformed);
     expect(await loadProject(malformed.id)).toBeNull();
   });
@@ -390,6 +393,9 @@ describe('libraryDb projects', () => {
 
     await expect(saveProject(malformed as unknown as LibraryProject))
       .rejects.toThrow('Cannot store a malformed library project decision ledger.');
+    await expect(saveProject(makeProject({
+      decisions: [{ ...makeDecision(), extra: 'unvalidated' } as unknown as LibraryProjectDecisionV1],
+    }))).rejects.toThrow('Cannot store a malformed library project decision ledger.');
     await putRaw('projects', malformed);
     expect(await loadProject(malformed.id)).toBeNull();
   });
