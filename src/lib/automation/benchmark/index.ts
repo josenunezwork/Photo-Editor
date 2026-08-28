@@ -1,4 +1,10 @@
 export {
+  AGENT_BENCHMARK_BASELINE_MODEL_ID_V1,
+  deriveAgentBenchmarkBaselineResultV1,
+  deriveAgentBenchmarkBaselineScoreboardV1,
+  type AgentBenchmarkExecutedTaskOutcomeV1,
+} from './benchmarkBaselineRow';
+export {
   AGENT_TASK_SUCCESS_CLAIM_EXCLUSIONS_V1,
   AGENT_TASK_SUCCESS_CLAIMS_BLOCK_V1,
 } from './benchmarkClaims';
