@@ -59,6 +59,26 @@ function mintWholeOperatorHistory(name: string) {
   );
 }
 
+function recipeRuntimeOptions() {
+  return {
+    actions: null,
+    editor: {
+      addTextLayer: () => undefined,
+      applyLayerStylePreset: () => undefined,
+      applyLookPreset: () => undefined,
+      applyTextStylePreset: () => undefined,
+      getDocumentName: () => useEditorStore.getState().document?.name ?? null,
+      getDocumentWitness: () => {
+        const current = useEditorStore.getState().document;
+        return current ? { documentId: current.id, revision: current.revision } : null;
+      },
+      hasDocument: () => useEditorStore.getState().document !== null,
+      setBackgroundColor: () => undefined,
+      setForegroundColor: () => undefined,
+    },
+  };
+}
+
 describe('mintHistoryRecipeV1', () => {
   it('rejects an unrelated +1 successor and copied command witness', () => {
     const before = createBlankDocument(2, 2);
@@ -171,7 +191,7 @@ describe('mintHistoryRecipeV1', () => {
     } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: originalStorage }); }
   });
 
-  it('collapses an operator adjustment add and settled tune to the exact final-valued step', () => {
+  it('collapses an operator adjustment add and settled tune to the exact final-valued step', async () => {
     const source = installOperatorDocument();
     useEditorStore.getState().addAdjustmentLayer('brightness-contrast');
     const adjustment = useEditorStore.getState().document?.layers.find((layer) => layer.type === 'adjustment');
@@ -201,9 +221,16 @@ describe('mintHistoryRecipeV1', () => {
       AUTOMATION_MINTED_RECIPE_TAG,
       'history-parent:local',
     ]);
+
+    installOperatorDocument();
+    const replayRevision = useEditorStore.getState().document!.revision;
+    await runAutomationRecipe(result.recipe!, recipeRuntimeOptions());
+    const replayedAdjustment = useEditorStore.getState().document?.layers.find((layer) => layer.type === 'adjustment');
+    expect(replayedAdjustment?.effects[0]?.params).toMatchObject({ brightness: 0.37 });
+    expect(useEditorStore.getState().document?.revision).toBe(replayRevision + 1);
   });
 
-  it('keeps every direct effect tune recordable while retaining only the final full node', () => {
+  it('keeps every direct effect tune recordable while retaining only the final full node', async () => {
     installOperatorDocument();
     useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
     const layer = useEditorStore.getState().document?.layers[0];
@@ -226,6 +253,14 @@ describe('mintHistoryRecipeV1', () => {
       opacityBps: 7_000,
       params: expect.objectContaining({ brightness: 0 }),
     })]);
+
+    installOperatorDocument();
+    await runAutomationRecipe(result.recipe!, recipeRuntimeOptions());
+    expect(useEditorStore.getState().document?.layers[0]?.effects[0]).toMatchObject({
+      type: 'brightness-contrast',
+      opacity: 0.7,
+      params: expect.objectContaining({ brightness: 0 }),
+    });
   });
 
   it('records single-layer visibility, blend, direct opacity, and the real settled opacity gesture', () => {
@@ -276,6 +311,27 @@ describe('mintHistoryRecipeV1', () => {
     expect(result.stepCount).toBe(1);
     expect(result.blockers).toEqual([
       { historyIndex: 1, label: 'Lock layer', reason: 'missing-exact-step' },
+    ]);
+  });
+
+  it('refuses a compound multi-layer property gesture that one portable step cannot express', () => {
+    const bottom = createRasterLayer({ id: 'operator-bottom', name: 'Bottom', width: 16, height: 16 });
+    const top = createRasterLayer({ id: 'operator-top', name: 'Top', width: 16, height: 16 });
+    useEditorStore.getState().setDocument(createDocument({
+      id: 'operator-multi-document',
+      name: 'Multi-layer',
+      width: 16,
+      height: 16,
+      layers: [bottom, top],
+      activeLayerId: top.id,
+    }));
+    useEditorStore.getState().setLayerSelection([bottom.id, top.id], top.id);
+    useEditorStore.getState().setLayerOpacity(top.id, 0.4);
+
+    const result = mintWholeOperatorHistory('Compound property');
+    expect(result.recipe).toBeNull();
+    expect(result.blockers).toEqual([
+      { historyIndex: 0, label: 'Change layer opacity', reason: 'missing-exact-step' },
     ]);
   });
 
