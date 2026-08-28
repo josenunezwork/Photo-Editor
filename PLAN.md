@@ -10459,3 +10459,67 @@ measured act. The honest options are a measured reprice of the Agent on-demand f
 stated* (only operators who open Agent Run pay; boot and install are untouched), or a scope decision
 about which of the remaining 21 lanes ship. **Nothing further should land against a 0.11 kB
 install-precache headroom without that decision.**
+
+## Agent-experience (AX) — the zero-byte round (2026-08-27)  🔵
+
+With the runway at 6.89 kB and the fence decision pending, four lanes were reordered out of Rounds 5–6
+and run under a **lib-only** constraint: ship the pure modules, mount nothing, target a 0.00 kB delta.
+**All four complied. Their combined cost was +0.18 kB** — a single provider instruction sentence.
+
+- ✅ **AX22 — numeric verification substrate.** Spec `.codex/ax22-numeric-verification.md`, ADR 0067.
+  Two inert modules plus one taught sentence. The record — never the verdict — is the evidence:
+  `buildAgentNumericVerificationV1` **re-derives every condition from the underlying measurements**, so
+  a forged evaluation carrying `verdict: 'pass'` over an unverifiable assertion is still refused
+  (M5 proves the re-check is load-bearing rather than inherited from the evaluator). `agentOutcomeAssertion.ts`
+  invariant 2 stands unamended. It **claims no budget relief** and changed no budget constant — the
+  IMP61B grave, avoided by name. Landed as **substrate and a handoff, not a working feature**: the fence
+  is byte-unchanged until AX23 applies the committed H1–H4 patch, and the lane says so plainly.
+- ✅ **AX24 — earned autonomy, lib half.** Spec `.codex/ax24-earned-autonomy.md`, ADR 0065.
+  **The lane escalated a head-on spec-versus-ADR collision instead of picking**, exactly as §8b requires:
+  its spec mandated a persisted acceptance that re-mints grants on load; ADR 0065 forbids it in terms
+  ("Nothing restores a grant on load, under any wording"). The ADR won, and what replaced it is better
+  than either document asked for — **the only durable object is a tighten-only suppression memory** that
+  can remove offers and never create one, and fails *unreadable → no offers*. Eligibility is judged from
+  derived evidence; accepting still takes one human click per session through the ordinary grant path.
+  The friction win is stated honestly: **four gestures become one, per session, per earned class — never
+  zero.** ADR 0010's "no remember-this" sentence needed no amendment and `agentOperationAllowlist.ts`
+  gained zero edits. **Orchestrator verification:** widening the offer ceiling from the dial's manual
+  surface to the full library set turned **7 of 36** tests red; restored byte-identically.
+- ✅ **AX27 — taste ledger, lib half.** Spec `.codex/ax27-taste-ledger.md`. Bounded integer tallies with
+  a five-decision minimum and tie-silence, 255-cap floor-halving decay, reading-never-writes, and
+  inspect/reset as library functions. **Its value is mostly what it refused to build:** Compare Options
+  is a closed monotone triple, the starters are two items, and `proposalParameterDeltas` carries no
+  before-values — so there is nothing rankable and no parameter delta to learn from. It says so rather
+  than inventing a statistic. Part (b), injecting a behavioural prior into the provider request, was
+  **not built and is recommended to stay unbuilt**. It also corrected the record: the "remember kept
+  result" checkbox **does** have consumers, contrary to the ideation note.
+- ✅ **AX30 — critic bench, and FA7's first measurement.** Spec `.codex/ax30-critic-bench.md`. Eight pure
+  deterministic critics over receipts the harness already holds, with a taste-free lexicon enforced by
+  test. It argued the **diagnosis-versus-outcome-target** distinction rather than glossing it: a critic
+  runs *after* the commit, is invisible to the model, and drives nothing, so it may read the bins and
+  percentiles the outcome vocabulary deliberately excludes — and `AGENT_OUTCOME_METRICS` is untouched.
+  A cross-model judge was recommended against and not built.
+  **FA7 now has a measurement.** The instrument has had none since IMP61A. The committed
+  `agent-local-planner-v1` row, verified independently by the orchestrator: **28 tasks — 11 pass,
+  13 unverifiable, 4 refused (3× `goal-unsafe-for-local-planner`, 1× `goal-unmatched`), 0 fail.** The 13
+  unverifiable are exactly the tasks whose predicate needs document-space image evidence that has not
+  shipped. That is an honest absence, **not "almost 24 of 28 passing"**, and no test asserts a pass rate.
+  **Its M8 is the round's most useful finding:** a static import of the critic from the boot graph passed
+  **every byte gate green** (install-precache 1117.79 → 1117.90/1118) and was caught only by the lane's
+  own import sweep — AX3's silent-landing failure mode reproduced live. With the `agent-learn` pin now
+  in place the same mutation goes **gate-red at 1118.81/1118**.
+
+### Orchestrator gate sweep
+
+lint **0 errors / 33 warnings** · typecheck · build · Vitest **910 files / 11,787 tests (11,786 passed,
+1 skipped)** — from 872 / 11,159 at the program's start · bundle entry `298.11`/340, boot `521.14`/522,
+install-precached `1117.80`/1118 (**0.20 kB**), on-demand Agent Run `293.29`/300 (**6.71 kB runway**),
+non-Agent `214.69`/220 · all five checkers clean. **17 lanes merged.**
+
+### Where the program stands
+
+**Sixteen of the thirty-three lanes remain, and every one of them ships UI.** Three of the four lanes
+above additionally left a *measured* deferred bill for whoever wires them — AX22 ≈2.25 kB, AX27 ≈1.80 kB,
+AX24 ≈4.8 kB (its own pair plus AX7's track record arriving with its first consumer). Against 6.71 kB of
+runway, **the wiring alone exceeds what remains**, before a line of JSX. The fence decision is now the
+program's gating item, not a caution.
