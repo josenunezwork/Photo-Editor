@@ -648,6 +648,15 @@ config (it is shared).
     press Ghost preview, and confirm: the isolation notice appears and clears, the thumbnail renders,
     the document revision is unchanged, and the undo stack is unchanged.
 
+> **DEVIATION (verification, 2026-08-28):** AC-11's full Agent Run browser gate is not green at the
+> branch point: the 390×720 first-screen case at `agent-run.browser.spec.ts:1146-1219` expects the
+> primary action to fit at scroll offset zero, but receives `false`. Final AX29 runs report 90/91
+> passing with that one failure, and an isolated `f89c6e5c` worktree reproduces the identical
+> assertion before AX29 exists. The test's blank Gemini goal mounts no ghost UI, and making this lane
+> dormant does not repair the baseline. Fixing the existing layout or assertion requires an edit to
+> the explicitly out-of-scope `agent-run.browser.spec.ts` or its owning workspace/layout files, so
+> this lane leaves the failure attributed and does not weaken the gate.
+
 ## 7. Verification — the mutation script
 
 For each: break the source, run the named command, require the named red, then restore
