@@ -48,6 +48,15 @@
  * basis-point integers. A row whose `outcome` field cannot be proven reads as
  * corrupt rather than being repaired by dropping the field.
  *
+ * ## Optional plan-board tally (AX26)
+ * A row may additionally carry `planBoard` — the durable form of the run's
+ * plan prediction scorecard (`agentPlanBoardRecord.ts`): three bounded
+ * counts (held / missed / unmeasured) and one revocation flag, never a
+ * per-step transcript. It is optional in the exact-record sense exactly like
+ * `outcome` above, so `AGENT_RUN_HISTORY_DB_VERSION` stays at 1 and every
+ * already-stored row decodes unchanged. A row whose `planBoard` field cannot
+ * be proven reads as corrupt rather than being repaired by dropping it.
+ *
  * ## Fail-closed behavior
  * History being unavailable is never a run failure: open/upgrade errors,
  * blocked upgrades, and timeouts surface as `{ status: 'unavailable' }`
@@ -74,6 +83,10 @@ import {
   parseAgentOutcomeRecordV1,
   type AgentOutcomeRecordV1,
 } from './agentOutcomeRecord';
+import {
+  parseAgentPlanBoardRecordV1,
+  type AgentPlanBoardRecordV1,
+} from './agentPlanBoardRecord';
 import type { AgentRunReceiptV1 } from './agentRunReceipt';
 import {
   parseAgentRunRestorePointV1,
@@ -160,6 +173,18 @@ export interface AgentRunHistoryEntryV1 {
    * than being repaired by dropping the field.
    */
   readonly restorePoint?: AgentRunRestorePointV1;
+  /**
+   * OPTIONAL (AX26) — the run's durable plan-board tally: three bounded
+   * counts and one revocation flag, never a per-step transcript (see
+   * `agentPlanBoardRecord.ts`). Absent on every row written before that lane
+   * and on every run whose plan never scored a prediction (every
+   * hosted-provider run, and every local-planner run with no live plan);
+   * such rows decode unchanged and simply report no tally.
+   * `agentPlanBoardRecord.ts` owns the codec. A row whose `planBoard` field
+   * cannot be proven reads as corrupt rather than being repaired by dropping
+   * the field.
+   */
+  readonly planBoard?: AgentPlanBoardRecordV1;
 }
 
 export interface AgentRunHistoryAppendInputV1 {
@@ -175,6 +200,8 @@ export interface AgentRunHistoryAppendInputV1 {
   readonly outcome?: AgentOutcomeRecordV1;
   /** Optional; an unparseable restore point is dropped rather than stored. */
   readonly restorePoint?: AgentRunRestorePointV1;
+  /** Optional; an unparseable plan-board tally is dropped rather than stored. */
+  readonly planBoard?: AgentPlanBoardRecordV1;
 }
 
 export type AgentRunHistoryAppendResult =
@@ -347,6 +374,8 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
   const outcome = input.outcome === undefined ? null : parseAgentOutcomeRecordV1(input.outcome);
   const restorePoint =
     input.restorePoint === undefined ? null : parseAgentRunRestorePointV1(input.restorePoint);
+  const planBoard =
+    input.planBoard === undefined ? null : parseAgentPlanBoardRecordV1(input.planBoard);
   const entry: AgentRunHistoryEntryV1 = {
     schemaVersion: 1,
     id: input.id,
@@ -358,6 +387,7 @@ function buildEntry(input: AgentRunHistoryAppendInputV1): EntryBuildResult {
     ...(rewind ? { rewind } : {}),
     ...(outcome ? { outcome } : {}),
     ...(restorePoint ? { restorePoint } : {}),
+    ...(planBoard ? { planBoard } : {}),
   };
   try {
     canonicalStableJson(entry, AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET);
@@ -391,8 +421,9 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       // Backward compatible by construction: rows written before IMP18 lane D
       // carry seven own names and decode unchanged, as do rows written before
       // IMP30 lane R0-P2 that carry no `outcome` and rows written before AX21
-      // that carry no `restorePoint`.
-      optional: ['rewind', 'outcome', 'restorePoint'],
+      // that carry no `restorePoint`, and rows written before AX26 that carry
+      // no `planBoard`.
+      optional: ['rewind', 'outcome', 'restorePoint', 'planBoard'],
     });
     if (!record || record.schemaVersion !== 1) return null;
     if (
@@ -427,6 +458,12 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       ? parseAgentRunRestorePointV1(record.restorePoint)
       : null;
     if (hasRestorePoint && !restorePoint) return null;
+    // Same rule again for the plan-board tally: an unprovable count set is
+    // not quietly dropped into "no tally" — the whole row reads as corrupt,
+    // which is distinguishable from a run whose plan never scored anything.
+    const hasPlanBoard = Object.prototype.hasOwnProperty.call(record, 'planBoard');
+    const planBoard = hasPlanBoard ? parseAgentPlanBoardRecordV1(record.planBoard) : null;
+    if (hasPlanBoard && !planBoard) return null;
     const entry: AgentRunHistoryEntryV1 = {
       schemaVersion: 1,
       id: record.id as string,
@@ -438,6 +475,7 @@ function decodeStoredEntry(value: unknown): AgentRunHistoryEntryV1 | null {
       ...(rewind ? { rewind } : {}),
       ...(outcome ? { outcome } : {}),
       ...(restorePoint ? { restorePoint } : {}),
+      ...(planBoard ? { planBoard } : {}),
     };
     // Re-apply the byte bound on read so a row edited out-of-band cannot
     // smuggle unbounded data back into the UI.

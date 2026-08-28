@@ -24,6 +24,8 @@ import {
 } from '@/lib/automation/agent/agentRunPlan';
 
 import { AGENT_PLAN_PRESETS_V1 } from '@/lib/automation/agent/agentPlanPresets';
+import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { identityAgentPlanEditV1, withAgentPlanKeptStepCountV1 } from '@/lib/automation/agent/agentPlanEdit';
 
 import { statusMessage } from './copy';
 import { admitAgentPresetPlanStepV1 } from './presetPlanAdmission';
@@ -45,6 +47,37 @@ function planView(
       { targetKind: 'none', tool: 'gimpshop.inspect_image' },
       { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
     ],
+    armed: true,
+    alreadyProposed: false,
+    policy: readyPolicy,
+    budget: {
+      maxTurns: MAX_AGENT_TURNS,
+      maxMutations: MAX_AGENT_MUTATIONS,
+      maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+      planTurn: 1,
+      mutationsConsumed: 0,
+      visualsConsumed: 0,
+    },
+    documentId: 'doc-1',
+    runId: 'run-1',
+    now: () => 1_000,
+  });
+  if (!admission.ok) throw new Error('fixture plan refused: ' + admission.code);
+  return agentRunPlanViewModelV1(
+    approveAgentRunPlanV1(admission.state, () => 1_000),
+    admission.fit,
+    null,
+    predictions,
+  );
+}
+
+/** AX26 fixture: an arbitrary admitted, approved plan view over `steps`. */
+function planViewWithSteps(
+  steps: readonly AgentPlanStepV1[],
+  predictions: Parameters<typeof agentRunPlanViewModelV1>[3] = null,
+): AgentRunPlanViewV1 {
+  const admission = admitAgentRunPlanV1({
+    steps,
     armed: true,
     alreadyProposed: false,
     policy: readyPolicy,
@@ -170,18 +203,152 @@ describe('PlanReviewCard', () => {
     expect(editRow?.textContent).not.toContain('Agent predicts');
   });
 
-  it('offers exactly two gestures, and each fires once', () => {
+  it('offers exactly two gestures with no edit supplied, and each fires once', () => {
     const onApprove = vi.fn();
     const onDecline = vi.fn();
     render(<PlanReviewCard onApprove={onApprove} onDecline={onDecline} view={planView()} />);
-    const buttons = screen
-      .getByTestId('agent-run-plan-review')
-      .querySelectorAll('button');
+    const card = screen.getByTestId('agent-run-plan-review');
+    const buttons = card.querySelectorAll('button');
     expect(buttons).toHaveLength(2);
+    // No `edit` prop: byte-identical to before this lane. No per-step
+    // control exists at all — only the pre-existing consent checkbox.
+    expect(card.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+    expect(card.querySelectorAll('input[type="radio"]')).toHaveLength(0);
+    expect(screen.queryByTestId('agent-run-plan-step-board')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Approve Plan' }));
     fireEvent.click(screen.getByRole('button', { name: 'Decline Plan' }));
     expect(onApprove).toHaveBeenCalledTimes(1);
     expect(onDecline).toHaveBeenCalledTimes(1);
+  });
+
+  // §6.7 / binding rule 8: the shipped two-gesture test is CONVERTED, not
+  // deleted, to the new closed control inventory once an edit is supplied —
+  // Approve, Decline, the consent checkbox, and the per-step controls.
+  it('offers the closed control inventory with an edit supplied, and each control fires once', () => {
+    const threeStepView = planViewWithSteps([
+      { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+      { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
+      { operation: 'exposure', targetKind: 'document', tool: 'gimpshop.add_adjustment' },
+    ]);
+    const onApprove = vi.fn();
+    const onDecline = vi.fn();
+    const onEditChange = vi.fn();
+    const onSharePreviewsChange = vi.fn();
+    const identity = identityAgentPlanEditV1(threeStepView.stepCount);
+    render(
+      <PlanReviewCard
+        edit={identity}
+        onApprove={onApprove}
+        onDecline={onDecline}
+        onEditChange={onEditChange}
+        onSharePreviewsChange={onSharePreviewsChange}
+        view={threeStepView}
+      />,
+    );
+    const card = screen.getByTestId('agent-run-plan-review');
+
+    // The complete closed inventory: 2 buttons, 3 checkboxes (1 consent + 2
+    // mutating-step postures), 2 radios (the shared stop-after boundary,
+    // offered on steps 1 and 2 — never on step 0, below the minimum).
+    expect(card.querySelectorAll('button')).toHaveLength(2);
+    expect(card.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+    expect(card.querySelectorAll('input[type="radio"]')).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Approve Plan' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Decline Plan' }));
+    expect(onApprove).toHaveBeenCalledTimes(1);
+    expect(onDecline).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('agent-run-plan-preview-consent'));
+    expect(onSharePreviewsChange).toHaveBeenCalledTimes(1);
+    expect(onSharePreviewsChange).toHaveBeenCalledWith(true);
+
+    const postureCheckboxes = card.querySelectorAll(
+      '[data-testid="agent-run-plan-step-posture"]',
+    );
+    expect(postureCheckboxes).toHaveLength(2);
+    fireEvent.click(postureCheckboxes[0]!);
+    expect(onEditChange).toHaveBeenCalledTimes(1);
+    expect(onEditChange).toHaveBeenCalledWith({
+      version: 'agent-plan-edit-v1',
+      postures: ['plan-timing', 'review-now', 'plan-timing'],
+      keptStepCount: 3,
+    });
+
+    const boundaryRadios = card.querySelectorAll(
+      '[data-testid="agent-run-plan-step-stop-after"]',
+    );
+    expect(boundaryRadios).toHaveLength(2);
+    // The second radio (index 1, step 2) starts unchecked — the identity edit
+    // keeps all 3 steps, so only the last boundary radio starts checked.
+    expect((boundaryRadios[0] as HTMLInputElement).checked).toBe(false);
+    expect((boundaryRadios[1] as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(boundaryRadios[0]!);
+    expect(onEditChange).toHaveBeenCalledTimes(2);
+    expect(onEditChange).toHaveBeenLastCalledWith({
+      version: 'agent-plan-edit-v1',
+      postures: ['plan-timing', 'plan-timing', 'plan-timing'],
+      keptStepCount: 2,
+    });
+  });
+
+  // §6.5: per-step controls appear only where they can mean something.
+  it('shows no posture checkbox on a read-only step, one on a mutating step, and no boundary below the minimum', () => {
+    const threeStepView = planViewWithSteps([
+      { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+      { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
+      { operation: 'exposure', targetKind: 'document', tool: 'gimpshop.add_adjustment' },
+    ]);
+    const identity = identityAgentPlanEditV1(threeStepView.stepCount);
+    render(
+      <PlanReviewCard
+        edit={identity}
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        view={threeStepView}
+      />,
+    );
+    const rows = screen
+      .getByTestId('agent-run-plan-review')
+      .querySelectorAll('li[data-agent-plan-step-tool]');
+    expect(rows).toHaveLength(3);
+    // Step 0 (read-only, and below AGENT_PLAN_MIN_STEPS_V1 - 1 = 1): no board at all.
+    expect(rows[0]?.querySelector('[data-testid="agent-run-plan-step-board"]')).toBeNull();
+    // Step 1 (mutates, at the boundary floor): a posture checkbox AND a boundary radio.
+    expect(rows[1]?.querySelector('[data-testid="agent-run-plan-step-posture"]')).not.toBeNull();
+    expect(rows[1]?.querySelector('[data-testid="agent-run-plan-step-stop-after"]')).not.toBeNull();
+    // Step 2 (mutates, last step): same pair.
+    expect(rows[2]?.querySelector('[data-testid="agent-run-plan-step-posture"]')).not.toBeNull();
+    expect(rows[2]?.querySelector('[data-testid="agent-run-plan-step-stop-after"]')).not.toBeNull();
+  });
+
+  // §6.6: the card's summary counts the EDITED plan, not the proposed one.
+  it('names the edited mutation count and reflects the edited step count once a step is dropped', () => {
+    const threeStepView = planViewWithSteps([
+      { targetKind: 'none', tool: 'gimpshop.inspect_image' },
+      { operation: 'gaussian-blur', targetKind: 'active-layer', tool: 'gimpshop.manage_effect' },
+      { operation: 'exposure', targetKind: 'document', tool: 'gimpshop.add_adjustment' },
+    ]);
+    // Truncate to the first 2 steps: 1 mutation kept, 1 step dropped.
+    const truncated = withAgentPlanKeptStepCountV1(
+      identityAgentPlanEditV1(threeStepView.stepCount),
+      2,
+    );
+    render(
+      <PlanReviewCard
+        edit={truncated}
+        onApprove={() => undefined}
+        onDecline={() => undefined}
+        view={threeStepView}
+      />,
+    );
+    const card = screen.getByTestId('agent-run-plan-review');
+    const list = card.querySelector('ol[data-agent-plan-step-count]');
+    expect(list?.getAttribute('data-agent-plan-step-count')).toBe('2');
+    const text = card.textContent ?? '';
+    expect(text).toContain('One of these steps changes the document');
+    expect(text).toContain('This approval covers 2 of the agent’s 3 proposed steps');
+    expect(text).toContain('1 step is not included');
   });
 
   it('keeps bounded-preview sharing unchecked until an explicit checkbox gesture', () => {

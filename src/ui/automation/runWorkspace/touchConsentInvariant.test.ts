@@ -82,7 +82,12 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'runWorkspace/DeferredMilestoneReview.tsx': ['onClick='],
   'AgentConversationThread.tsx': ['onChange=', 'onClick='],
   'runWorkspace/AgentRunDecisionPresentation.tsx': ['onChange=', 'onClick='],
-  'runWorkspace/PlanReviewCard.tsx': ['onChange=', 'onClick='],
+  // AX26: `onEditChange=` is a pass-through prop to `<PlanStepBoard>`, the
+  // same change-shaped callback family as `onChange=` — it forwards a
+  // tighten-only edit object built by `agentPlanEdit.ts`'s own builders from
+  // a labelled checkbox/radio press inside `PlanStepBoard.tsx`, never from a
+  // touch, swipe, or long-press.
+  'runWorkspace/PlanReviewCard.tsx': ['onChange=', 'onClick=', 'onEditChange='],
   'runWorkspace/AgentRepairOfferCard.tsx': ['onClick='],
   'AgentDiffViewer.tsx': [
     'onChange=',

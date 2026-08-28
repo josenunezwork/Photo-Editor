@@ -1589,6 +1589,39 @@ whatever source is now selected. Dismissing the continuation panel discards the 
 way. The restored source choice is explicit rather than `auto`, so a companion that disconnects
 between segments blocks the run visibly instead of silently rerouting it.
 
+### The Plan Board: A Tighten-Only Editable Plan, And A Prediction Scorecard
+
+The plan review card's two gestures, Approve and Decline, are joined by a closed, tighten-only edit
+the operator can make before approving. A plan step can be marked **"Review this step exactly"**,
+holding that one mutating step to exact per-edit review even when the plan's own timing would defer
+it to the milestone check, and the plan can be **truncated to a shorter prefix** — "Stop the plan
+after this step" — dropping every step after the chosen boundary. Both gestures only ever narrow
+what an approval can do: a posture never re-times review *away* from the human, and a truncation is
+always a prefix, so the retained steps keep their original position and the edited plan's authority
+envelope (edit count, visual-check count, and turn count) is componentwise no larger than the
+proposed plan's. Reordering a step and deleting one out of the middle are deliberately absent —
+either one desyncs the plan from what the agent was told to expect and tears the plan down on the
+next proposal regardless, so both are a decline with extra steps, not a tightening.
+
+An edited plan is never assembled by hand: approving it re-submits the edited step array through
+the same admission path the original proposal went through, so every existing plan refusal (too
+short, a forbidden step, a policy-blocked step, over budget) applies to it exactly as it would to an
+unedited plan. An edit that would make the plan inadmissible produces no plan at all, never a
+partially-approved one.
+
+The **plan prediction scorecard** is the other half: every mutating plan step already showed the
+operator a directional prediction (or the honest "no reliable direction predicted" line) before
+approval, and the harness already measures the actual before/after result at commit time. Until now
+neither number was ever compared against the other. The scorecard is that comparison and nothing
+more — a bounded tally of how many predictions held, missed, or could not be measured locally, shown
+in words, never as a percentage or a score. It exists only for locally-planned runs; a hosted
+provider's plan carries no predictions by written design, so its scorecard chip never renders. A
+measured miss against a plan's own stated direction, while a standing per-edit-class approval is
+active, withdraws that standing approval and returns the run to reviewing every change — the one
+automatic authority change this repository permits without a review-timing ADR, because it can only
+ever tighten, is reversible from the ordinary allowlist control, and is always announced in words at
+the moment it happens.
+
 ## Browser Boundaries
 
 Automation remains 100% client-side. The browser API lives only on the current page; it does not add a backend or remote control channel. Recipes can run exports, but browser download prompts and clipboard permissions still require browser/user-gesture cooperation.

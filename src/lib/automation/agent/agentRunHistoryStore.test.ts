@@ -23,6 +23,10 @@ import {
   parseAgentOutcomeExpectationV1,
 } from './agentOutcomeAssertion';
 import { agentOutcomeRecordV1, type AgentOutcomeRecordV1 } from './agentOutcomeRecord';
+import {
+  AGENT_PLAN_BOARD_RECORD_V1,
+  type AgentPlanBoardRecordV1,
+} from './agentPlanBoardRecord';
 import type { AgentImageInspectionV1 } from './agentImageInspection';
 import {
   buildAgentRunRewindLedgerV1,
@@ -852,5 +856,143 @@ describe('agentRunHistoryStore restore point', () => {
     if (listed.status !== 'listed') throw new Error('expected listed');
     expect(listed.entries[0]!.rewind).toEqual(rewind);
     expect(listed.entries[0]!.restorePoint).toEqual(makePoint());
+  });
+});
+
+// AX26 — the optional plan-board tally, a sibling of rewind, outcome, and
+// restorePoint. Only new cases here; no existing case in this file changes.
+describe('agentRunHistoryStore plan-board tally', () => {
+  let factory: IDBFactory;
+  let store: AgentRunHistoryStore;
+
+  function makeTally(overrides: Partial<AgentPlanBoardRecordV1> = {}): AgentPlanBoardRecordV1 {
+    return {
+      version: AGENT_PLAN_BOARD_RECORD_V1,
+      heldCount: 3,
+      missedCount: 1,
+      unmeasuredCount: 1,
+      revoked: true,
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    store = new AgentRunHistoryStore({ indexedDb: factory });
+  });
+
+  it('keeps the database at version 1 — the field is additive-optional', () => {
+    expect(AGENT_RUN_HISTORY_DB_VERSION).toBe(1);
+  });
+
+  it('round-trips a row that carries a plan-board tally, receipt untouched', async () => {
+    const planBoard = makeTally();
+    expect((await store.append(makeInput(1, { planBoard }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries[0]!.planBoard).toEqual(planBoard);
+    expect(listed.entries[0]!.receipt).toEqual(makeReceipt());
+    expect(listed.entries[0]!.goalText).toBe(makeInput(1).goalText);
+  });
+
+  it('decodes a row written without one, unchanged and without the own name', async () => {
+    expect((await store.append(makeInput(1))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    const entry = listed.entries[0]!;
+    expect(entry.planBoard).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(entry, 'planBoard')).toBe(false);
+  });
+
+  it('decodes a pre-AX26 row read straight from the database', async () => {
+    // An append first, only so the object store exists for the raw write.
+    expect((await store.append(makeInput(1, { planBoard: makeTally() }))).status).toBe('stored');
+    // Byte-identical to what every already-stored run holds today.
+    await putRawRow(factory, {
+      schemaVersion: 1,
+      id: 'run-legacy',
+      endedAt: 7,
+      terminalStatus: 'agent-completed',
+      receipt: makeReceipt(),
+      goalText: 'Warm up an old photo',
+      telemetry: makeTelemetry(),
+    });
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.corruptCount).toBe(0);
+    expect(listed.entries.map((entry) => entry.id)).toEqual(['run-legacy', 'run-1']);
+    expect(listed.entries[0]!.planBoard).toBeUndefined();
+    expect(listed.entries[1]!.planBoard).toBeDefined();
+  });
+
+  it('drops an unparseable plan-board tally at append rather than storing it', async () => {
+    const appended = await store.append(
+      makeInput(1, {
+        planBoard: { version: 'nope' } as unknown as AgentPlanBoardRecordV1,
+      }),
+    );
+    expect(appended.status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.planBoard).toBeUndefined();
+  });
+
+  it('reads a row whose stored plan-board tally was edited out-of-band as corrupt, never repaired by dropping the field', async () => {
+    expect((await store.append(makeInput(1, { planBoard: makeTally() }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    const good = listed.entries[0]!;
+    // A negative count cannot come from any live scorecard; the tally is unprovable.
+    await putRawRow(factory, {
+      ...good,
+      planBoard: { ...good.planBoard, missedCount: -1 },
+    });
+    const after = await store.list();
+    if (after.status !== 'listed') throw new Error('expected listed');
+    expect(after.entries).toHaveLength(0);
+    expect(after.corruptCount).toBe(1);
+  });
+
+  it('leaves the sibling rewind, outcome, and restore point untouched alongside a plan-board tally', async () => {
+    const outcome = agentOutcomeRecordV1(
+      evaluateAgentOutcomeExpectationV1(
+        {
+          version: 'agent-image-inspection-v1',
+          scope: 'document',
+          sampleCount: 4096,
+          metrics: { 'luminance-percentiles': { p01: 1, p50: 1, p99: 1 } },
+          digest: 'a'.repeat(64),
+        } as unknown as AgentImageInspectionV1,
+        {
+          version: 'agent-image-inspection-v1',
+          scope: 'document',
+          sampleCount: 4096,
+          metrics: { 'luminance-percentiles': { p01: 2, p50: 2, p99: 2 } },
+          digest: 'b'.repeat(64),
+        } as unknown as AgentImageInspectionV1,
+        null,
+        (() => {
+          const parsed = parseAgentOutcomeExpectationV1(
+            JSON.stringify({
+              version: AGENT_OUTCOME_EXPECTATION_V1,
+              scope: 'whole-image',
+              assertions: [{ metric: 'luminance-p50', comparator: 'increase', rangeBp: [1, 5_000] }],
+            }),
+          );
+          if (!parsed.ok) throw new Error(`expected an expectation, got ${parsed.reasonCode}`);
+          return parsed.expectation;
+        })(),
+      ),
+    );
+    const planBoard = makeTally();
+    expect((await store.append(makeInput(1, { outcome, planBoard }))).status).toBe('stored');
+    const listed = await store.list();
+    if (listed.status !== 'listed') throw new Error('expected listed');
+    expect(listed.entries[0]!.outcome).toEqual(outcome);
+    expect(listed.entries[0]!.planBoard).toEqual(planBoard);
+    expect(listed.entries[0]!.rewind).toBeUndefined();
+    expect(listed.entries[0]!.restorePoint).toBeUndefined();
   });
 });
