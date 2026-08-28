@@ -177,6 +177,23 @@ export interface LibraryDocumentPlaceholderSource {
   reason: 'remote-handle' | 'remote-pending';
 }
 
+/** Operator-authored standing context for future work on one Library project. */
+export interface LibraryProjectBriefV1 {
+  readonly objective: string;
+  readonly keep: readonly string[];
+  readonly avoid: readonly string[];
+  readonly successChecks: readonly string[];
+  readonly updatedAt: number;
+}
+
+/** One operator-authored result recorded in a project's bounded decision ledger. */
+export interface LibraryProjectDecisionV1 {
+  readonly id: string;
+  readonly at: number;
+  readonly verdict: 'kept' | 'undone';
+  readonly note: string;
+}
+
 /**
  * Persisted cloud-backup bookkeeping for a single project. Present only once a
  * project has been opted into Cloud backup; absent (undefined) means "Local
@@ -203,7 +220,8 @@ export interface LibraryProjectSyncMeta {
 /**
  * A durable, named collection of documents (Pro Projects panel + the free IMP7
  * Projects browser). All IMP7 fields (`notes`, `colorTag`, `lastOpenedAt`,
- * `openCount`, `sync`) are optional so v1 records load unchanged.
+ * `openCount`, `sync`) and AX15 fields (`brief`, `decisions`) are optional so
+ * older records load unchanged.
  */
 export interface LibraryProject {
   id: string;
@@ -216,6 +234,10 @@ export interface LibraryProject {
    * (`MAX_LIBRARY_PROJECT_NOTES_CHARS`). Undefined for notes-less/v1 records.
    */
   notes?: string;
+  /** Standing project brief (AX15). Local-only: excluded from the Cloud allowlist. */
+  brief?: LibraryProjectBriefV1;
+  /** Bounded settled-decision ledger (AX15), newest last. */
+  decisions?: readonly LibraryProjectDecisionV1[];
   /** One of the eight fixed color-tag swatches, or undefined for "no color". */
   colorTag?: ProjectColorTag;
   /** Epoch ms the project was last opened; drives "Last opened" analytics. */

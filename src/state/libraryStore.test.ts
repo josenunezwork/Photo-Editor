@@ -2,7 +2,10 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  MAX_LIBRARY_PROJECT_DECISIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
+  MAX_PROJECT_BRIEF_OBJECTIVE_CHARS,
+  MAX_PROJECT_DECISION_NOTE_CHARS,
   loadTileMaintenanceRecords,
   loadProject,
   loadProjects,
@@ -321,6 +324,16 @@ describe('useLibraryStore', () => {
   it('duplicateProject clones metadata + refs, sharing sources without copying pixels', async () => {
     const source = await useLibraryStore.getState().createProject('Shoot');
     await useLibraryStore.getState().setProjectNotes(source.id, 'beach day');
+    await useLibraryStore.getState().setProjectBrief(source.id, {
+      objective: 'Deliver a warm editorial campaign.',
+      keep: ['Natural skin texture'],
+      avoid: ['Clipped highlight detail'],
+      successChecks: ['Hero frames share one grade'],
+    });
+    await useLibraryStore.getState().appendProjectDecision(source.id, {
+      verdict: 'kept',
+      note: 'The first proof set the direction.',
+    });
     await useLibraryStore.getState().setProjectColor(source.id, 'blue');
     await useLibraryStore.getState().updateProjectSyncMeta(source.id, {
       enabled: true,
@@ -338,6 +351,10 @@ describe('useLibraryStore', () => {
     expect(dup!.id).not.toBe(source.id);
     expect(dup!.name).toBe('Shoot copy');
     expect(dup!.notes).toBe('beach day');
+    expect(dup!.brief).toEqual(useLibraryStore.getState().projects.find((project) => project.id === source.id)?.brief);
+    expect(dup!.decisions).toEqual(
+      useLibraryStore.getState().projects.find((project) => project.id === source.id)?.decisions,
+    );
     expect(dup!.colorTag).toBe('blue');
     // Sync meta is Local-only for duplicates — never copied.
     expect(dup!.sync).toBeUndefined();
@@ -701,6 +718,138 @@ describe('useLibraryStore', () => {
 
   it('setProjectNotes is a no-op for an unknown id', async () => {
     await useLibraryStore.getState().setProjectNotes('missing', 'nope');
+    expect(useLibraryStore.getState().projects).toEqual([]);
+  });
+
+  it('sets and clears a standing project brief without sharing caller arrays', async () => {
+    const project = await useLibraryStore.getState().createProject('Briefed');
+    await useLibraryStore.getState().appendProjectDecision(project.id, {
+      verdict: 'kept',
+      note: 'The first proof set the direction.',
+    });
+    const keep = ['Natural skin texture'];
+    const avoid = ['Clipped highlight detail'];
+    const successChecks = ['Hero frames share one grade'];
+
+    await useLibraryStore.getState().setProjectBrief(project.id, {
+      objective: 'Deliver a warm editorial campaign.',
+      keep,
+      avoid,
+      successChecks,
+    });
+
+    const cached = useLibraryStore.getState().projects.find((candidate) => candidate.id === project.id)!;
+    expect(cached.brief).toEqual({
+      objective: 'Deliver a warm editorial campaign.',
+      keep,
+      avoid,
+      successChecks,
+      updatedAt: cached.updatedAt,
+    });
+    expect(cached.brief?.keep).not.toBe(keep);
+    keep.push('Caller-side mutation');
+    expect(cached.brief?.keep).toEqual(['Natural skin texture']);
+    expect(await loadProject(project.id)).toEqual(cached);
+
+    const decisionsBeforeClear = cached.decisions;
+    await useLibraryStore.getState().clearProjectBrief(project.id);
+    const cleared = await loadProject(project.id);
+    expect(cleared?.brief).toBeUndefined();
+    expect('brief' in (cleared ?? {})).toBe(false);
+    expect(cleared?.decisions).toEqual(decisionsBeforeClear);
+  });
+
+  it('rejects an over-cap brief and clamps appended decision prose', async () => {
+    const project = await useLibraryStore.getState().createProject('Exact prose');
+
+    await expect(useLibraryStore.getState().setProjectBrief(project.id, {
+      objective: 'x'.repeat(MAX_PROJECT_BRIEF_OBJECTIVE_CHARS + 1),
+      keep: [],
+      avoid: [],
+      successChecks: [],
+    })).rejects.toThrow(/brief objective exceeds/);
+    const oversizedNote = 'x'.repeat(MAX_PROJECT_DECISION_NOTE_CHARS + 1);
+    await useLibraryStore.getState().appendProjectDecision(project.id, {
+      verdict: 'kept',
+      note: oversizedNote,
+    });
+
+    const stored = await loadProject(project.id);
+    expect(stored?.brief).toBeUndefined();
+    expect(stored?.decisions?.[0]?.note).toBe(oversizedNote.slice(0, MAX_PROJECT_DECISION_NOTE_CHARS));
+    expect(useLibraryStore.getState().projects[0]).toEqual(stored);
+  });
+
+  it('mints decision provenance and ignores caller-supplied extra fields', async () => {
+    const project = await useLibraryStore.getState().createProject('Decision');
+    const input = {
+      verdict: 'undone' as const,
+      note: 'The cooler proof was reverted.',
+      id: 'caller-controlled',
+      at: -1,
+    };
+
+    await useLibraryStore.getState().appendProjectDecision(project.id, input);
+
+    const decision = (await loadProject(project.id))?.decisions?.[0];
+    expect(decision).toMatchObject({ verdict: 'undone', note: input.note });
+    expect(decision?.id).not.toBe(input.id);
+    expect(decision?.id.startsWith('library-project-decision-')).toBe(true);
+    expect(decision?.at).toBeGreaterThanOrEqual(project.updatedAt);
+  });
+
+  it('evicts settled decisions oldest-first past the project ledger cap', async () => {
+    const project = await useLibraryStore.getState().createProject('Ledger');
+    const evictedIds: string[] = [];
+
+    for (let index = 0; index < MAX_LIBRARY_PROJECT_DECISIONS + 3; index += 1) {
+      await useLibraryStore.getState().appendProjectDecision(project.id, {
+        verdict: index % 2 === 0 ? 'kept' : 'undone',
+        note: `Decision ${index.toString()}`,
+      });
+      if (index < 3) {
+        const decisions = useLibraryStore.getState().projects[0]?.decisions ?? [];
+        evictedIds.push(decisions[decisions.length - 1]!.id);
+      }
+    }
+
+    const decisions = (await loadProject(project.id))?.decisions ?? [];
+    expect(decisions).toHaveLength(MAX_LIBRARY_PROJECT_DECISIONS);
+    expect(decisions.map((decision) => decision.note)).toEqual(
+      Array.from(
+        { length: MAX_LIBRARY_PROJECT_DECISIONS },
+        (_unused, index) => `Decision ${(index + 3).toString()}`,
+      ),
+    );
+    expect(decisions.map((decision) => decision.id)).not.toEqual(expect.arrayContaining(evictedIds));
+  });
+
+  it('retains concurrent settled-decision appends through the durable transaction', async () => {
+    const project = await useLibraryStore.getState().createProject('Concurrent ledger');
+
+    await Promise.all(Array.from({ length: 8 }, (_unused, index) => (
+      useLibraryStore.getState().appendProjectDecision(project.id, {
+        verdict: 'kept',
+        note: `Concurrent ${index.toString()}`,
+      })
+    )));
+
+    const decisions = (await loadProject(project.id))?.decisions ?? [];
+    expect(decisions).toHaveLength(8);
+    expect(decisions.map((decision) => decision.note).sort()).toEqual(
+      Array.from({ length: 8 }, (_unused, index) => `Concurrent ${index.toString()}`).sort(),
+    );
+  });
+
+  it('standing brief actions are no-ops for an unknown project id', async () => {
+    await useLibraryStore.getState().setProjectBrief('missing', {
+      objective: 'Missing',
+      keep: [],
+      avoid: [],
+      successChecks: [],
+    });
+    await useLibraryStore.getState().clearProjectBrief('missing');
+    await useLibraryStore.getState().appendProjectDecision('missing', { verdict: 'kept', note: 'Missing' });
     expect(useLibraryStore.getState().projects).toEqual([]);
   });
 

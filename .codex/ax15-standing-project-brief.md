@@ -292,6 +292,39 @@ ranked procedure-skill retrieval (`rankProcedureSkillsForGoalV1`, `MAX_RETRIEVED
 - **`ProjectDetail.test.ts`** (59 lines) pins exported copy constants by value (`:17-38`). Export the
   string, assert it in the unit test — follow that idiom for all new copy.
 
+> **DEVIATION (implementation, 2026-08-28):** The claim that ADR 0064 exists and owns goal-text
+> composition is stale. `.codex/north-star-agent-experience.md:51,245` records that AX10 declined it
+> and the number was released unused. The AX15a amendment defers every composer and handoff surface,
+> so this falsification changes no code in this half-lane.
+
+> **DEVIATION (implementation, 2026-08-28):** The budget figures in §1I and the amendment predate the
+> live `f89c6e5c` build. The required clean same-HEAD baseline measured entry `298.14/340`, boot
+> `521.25/522`, install-precached `1117.94/1120`, Agent on-demand `316.06/355`, and non-Agent on-demand
+> `214.72/220` kB. AX15a uses those measured figures, not the stale forecast, for its landing decision.
+
+> **DEVIATION (implementation, 2026-08-28):** The additive-record design omitted the Library's explicit
+> duplicate projection at `src/state/libraryStore.ts:416-430`. Without an in-scope correction, Duplicate
+> Project would silently discard both new persisted fields. AX15a preserves `brief` and `decisions`
+> there while continuing to omit device-local Cloud `sync` state, and extends the existing duplicate test.
+
+> **DEVIATION (implementation, 2026-08-28):** §1E misattributes `AGENTS.md:406-409`'s user-supplied
+> provider-key rule to “notes-class metadata.” The governing basis for brief locality is instead ADR 0002's
+> fixed Cloud metadata grant, restated at `AGENTS.md:410-418`, together with the exact outbound allowlist at
+> `src/lib/hosted/syncEngine.ts:157-182`. AX15a pins that seven-key projection and makes no provider claim.
+
+> **DEVIATION (implementation, 2026-08-28):** The amendment's `+0.55 kB boot, 0.00 precache`
+> forecast is not borne out by the built artifact. A same-HEAD counterfactual pair at `cb47aff3` measured
+> `521.24` → `522.03` kB boot (`+0.79`) and `1117.96` → `1118.68` kB install-precached (`+0.72`).
+> This exceeds AX15a's `+0.60` / `0.00` allocations and makes the 522 kB boot gate red. Moving the code
+> into a dormant module cannot preserve the amended mandate: `libraryDb` validation and `libraryStore`
+> actions are themselves the required live persistence surface. AX15a therefore stops at the budget gate.
+
+> **DEVIATION (implementation, 2026-08-28):** The required Creative Studio handoff cites stale source
+> locations and overstates the use-site count. The shipped `Avoid` row is now
+> `src/app/creativeStudioAgentRunHandoff.ts:150`, and the negative screen is
+> `src/lib/automation/agent/agentExecutionPolicy.ts:679-680`. A current symbol scan finds fifteen
+> `normalizedPositiveGoal(...)` calls, plus its definition and one prose mention—not sixteen call sites.
+
 ---
 
 ## 2. Authority

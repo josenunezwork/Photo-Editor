@@ -26,6 +26,8 @@ import type {
   LibraryDocumentSource,
   LibraryDocumentVersion,
   LibraryProject,
+  LibraryProjectBriefV1,
+  LibraryProjectDecisionV1,
   LibraryProjectSyncMeta,
   ProjectColorTag,
   RecentAsset,
@@ -68,6 +70,16 @@ export const MAX_LIBRARY_THUMBNAIL_BYTES = 48 * 1024;
 export const MAX_LIBRARY_PROJECT_BYTES = 4 * 1024 * 1024;
 /** Hard cap on a project's free-form `notes` field. */
 export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
+/** Hard cap on the standing brief's objective. */
+export const MAX_PROJECT_BRIEF_OBJECTIVE_CHARS = 400;
+/** Hard cap on each standing-brief list entry. */
+export const MAX_PROJECT_BRIEF_LINE_CHARS = 240;
+/** Hard cap on entries in each standing-brief list. */
+export const MAX_PROJECT_BRIEF_LINES = 6;
+/** Hard cap on one settled-decision note. */
+export const MAX_PROJECT_DECISION_NOTE_CHARS = 160;
+/** Hard cap on settled decisions retained per project. */
+export const MAX_LIBRARY_PROJECT_DECISIONS = 24;
 /** Residency cap for the recent-asset side-table. */
 export const MAX_RECENT_ASSETS = 24;
 /** Hard cap on retained per-document versions (oldest-`savedAt` LRU evicted). */
@@ -265,6 +277,10 @@ function assertProjectStorable(project: LibraryProject): void {
   if (project.colorTag !== undefined && !PROJECT_COLOR_TAGS.has(project.colorTag)) {
     throw new Error(`Library project color tag "${String(project.colorTag)}" is not one of the eight allowed swatches.`);
   }
+
+  const structuredMetadataError = projectBriefStorageError(project.brief)
+    ?? projectDecisionsStorageError(project.decisions);
+  if (structuredMetadataError) throw new Error(structuredMetadataError);
 
   if (!isNonEmptyString(project.id) || isReservedLibraryProjectId(project.id) || !isLibraryProject(project)) {
     throw new Error('Cannot store a malformed library project.');
@@ -1370,6 +1386,86 @@ function isLibraryProjectSyncMeta(value: unknown): value is LibraryProjectSyncMe
       || (typeof meta.replacedRemoteAt === 'number' && Number.isFinite(meta.replacedRemoteAt)));
 }
 
+function hasExactEnumerableDataProperties(value: object, keys: readonly string[]): boolean {
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  return Reflect.ownKeys(value).length === keys.length
+    && keys.every((key) => {
+      const descriptor = descriptors[key];
+      return descriptor !== undefined && descriptor.enumerable && 'value' in descriptor;
+    });
+}
+
+function isDenseStringArray(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value) || Reflect.ownKeys(value).length !== value.length + 1) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, index.toString());
+    if (!descriptor?.enumerable || !('value' in descriptor) || typeof descriptor.value !== 'string') {
+      return false;
+    }
+  }
+  return true;
+}
+
+function projectBriefStorageError(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return 'Cannot store a malformed library project brief.';
+  }
+
+  const brief = value as Partial<LibraryProjectBriefV1>;
+  const keep = brief.keep;
+  const avoid = brief.avoid;
+  const successChecks = brief.successChecks;
+  if (!hasExactEnumerableDataProperties(brief, ['objective', 'keep', 'avoid', 'successChecks', 'updatedAt'])
+    || typeof brief.objective !== 'string'
+    || typeof brief.updatedAt !== 'number'
+    || !Number.isFinite(brief.updatedAt)
+    || !isDenseStringArray(keep)
+    || !isDenseStringArray(avoid)
+    || !isDenseStringArray(successChecks)) {
+    return 'Cannot store a malformed library project brief.';
+  }
+  const lists = [keep, avoid, successChecks];
+  if (brief.objective.length > MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) {
+    return `Library project brief objective exceeds the ${MAX_PROJECT_BRIEF_OBJECTIVE_CHARS}-character cap.`;
+  }
+  if (lists.some((lines) => lines.length > MAX_PROJECT_BRIEF_LINES)) {
+    return `Library project brief list exceeds the ${MAX_PROJECT_BRIEF_LINES}-line cap.`;
+  }
+  if (lists.some((lines) => lines.some((line) => line.length > MAX_PROJECT_BRIEF_LINE_CHARS))) {
+    return `Library project brief line exceeds the ${MAX_PROJECT_BRIEF_LINE_CHARS}-character cap.`;
+  }
+  return null;
+}
+
+function projectDecisionsStorageError(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value)) return 'Cannot store a malformed library project decision ledger.';
+  if (value.length > MAX_LIBRARY_PROJECT_DECISIONS) {
+    return `Library project decision ledger exceeds the ${MAX_LIBRARY_PROJECT_DECISIONS}-entry cap.`;
+  }
+  for (const valueDecision of value) {
+    if (!valueDecision || typeof valueDecision !== 'object' || Array.isArray(valueDecision)) {
+      return 'Cannot store a malformed library project decision ledger.';
+    }
+    const decision = valueDecision as Partial<LibraryProjectDecisionV1>;
+    if (decision.verdict !== 'kept' && decision.verdict !== 'undone') {
+      return 'Library project decision verdict must be “kept” or “undone”.';
+    }
+    if (!hasExactEnumerableDataProperties(decision, ['id', 'at', 'verdict', 'note'])
+      || !isNonEmptyString(decision.id)
+      || typeof decision.at !== 'number'
+      || !Number.isFinite(decision.at)
+      || typeof decision.note !== 'string') {
+      return 'Cannot store a malformed library project decision ledger.';
+    }
+    if (decision.note.length > MAX_PROJECT_DECISION_NOTE_CHARS) {
+      return `Library project decision note exceeds the ${MAX_PROJECT_DECISION_NOTE_CHARS}-character cap.`;
+    }
+  }
+  return null;
+}
+
 function isLibraryProject(value: unknown): value is LibraryProject {
   if (!value || typeof value !== 'object') {
     return false;
@@ -1387,6 +1483,8 @@ function isLibraryProject(value: unknown): value is LibraryProject {
     && project.documents.every(isLibraryDocumentRef)
     // Optional IMP7 fields: absent on v1 records, well-typed when present.
     && (project.notes === undefined || typeof project.notes === 'string')
+    && projectBriefStorageError(project.brief) === null
+    && projectDecisionsStorageError(project.decisions) === null
     && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAGS.has(project.colorTag)))
     && isOptionalFiniteNumber(project.lastOpenedAt)
     && isOptionalFiniteNumber(project.openCount)

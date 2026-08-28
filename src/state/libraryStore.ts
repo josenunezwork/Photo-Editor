@@ -24,7 +24,9 @@ import {
   duplicateProjectWithTileIntegrity,
   loadProjectsStrict,
   loadRecentAssetsStrict,
+  MAX_LIBRARY_PROJECT_DECISIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
+  MAX_PROJECT_DECISION_NOTE_CHARS,
   materializeRemotePendingProjectDocument,
   mutateProject,
   pushProjectDocumentVersion,
@@ -39,6 +41,8 @@ import { reconcileProjectDocumentTileIntegrity } from '@/lib/library/projectDocu
 import type {
   LibraryDocumentRef,
   LibraryProject,
+  LibraryProjectBriefV1,
+  LibraryProjectDecisionV1,
   LibraryProjectSyncMeta,
   ProjectColorTag,
   RecentAsset,
@@ -162,12 +166,12 @@ interface LibraryState {
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<void>;
   /**
-   * Duplicates a project: clones its name (+ " copy"), notes, color tag, and
-   * every document ref (fresh ref ids, but the SAME sources — snapshot refs
-   * share `tileDocumentId`, handle refs share the handle, so no pixels are
-   * copied). Sync meta is deliberately NOT cloned — duplicates are Local-only
-   * and must never double-consume the cloud project cap. Returns the new record,
-   * or `null` if the source project is missing.
+   * Duplicates a project: clones its name (+ " copy"), notes, standing brief,
+   * decision ledger, color tag, and every document ref (fresh ref ids, but the
+   * SAME sources — snapshot refs share `tileDocumentId`, handle refs share the
+   * handle, so no pixels are copied). Sync meta is deliberately NOT cloned —
+   * duplicates are Local-only and must never double-consume the cloud project
+   * cap. Returns the new record, or `null` if the source project is missing.
    */
   duplicateProject: (projectId: string) => Promise<LibraryProject | null>;
   /** Deletes a project, cascading snapshot-backed document deletions. */
@@ -234,6 +238,18 @@ interface LibraryState {
    * persists, and re-sorts. No-op if the project is missing.
    */
   setProjectNotes: (projectId: string, notes: string) => Promise<void>;
+  /** Sets a bounded standing brief, minting its durable update time in the store. */
+  setProjectBrief: (
+    projectId: string,
+    brief: Omit<LibraryProjectBriefV1, 'updatedAt'>,
+  ) => Promise<void>;
+  /** Removes the standing brief while leaving the settled-decision ledger intact. */
+  clearProjectBrief: (projectId: string) => Promise<void>;
+  /** Appends one settled decision and evicts complete oldest entries beyond the cap. */
+  appendProjectDecision: (
+    projectId: string,
+    decision: Pick<LibraryProjectDecisionV1, 'verdict' | 'note'>,
+  ) => Promise<void>;
   /**
    * Sets (or, with `null`, clears) a project's color tag, bumps `updatedAt`, and
    * persists. No-op if the project is missing.
@@ -408,6 +424,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         documents: existing.documents.map((document) => ({ ...document, id: createId('library-doc-ref') })),
       };
       if (existing.notes !== undefined) next.notes = existing.notes;
+      if (existing.brief !== undefined) next.brief = existing.brief;
+      if (existing.decisions !== undefined) next.decisions = existing.decisions;
       if (existing.colorTag !== undefined) next.colorTag = existing.colorTag;
       return next;
     }, now);
@@ -522,6 +540,54 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       notes: boundedNotes,
       updatedAt: bumpedUpdatedAt(project, now),
     }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+  },
+
+  setProjectBrief: async (projectId, brief) => {
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      const updatedAt = Math.max(
+        bumpedUpdatedAt(project, now),
+        (project.brief?.updatedAt ?? 0) + 1,
+      );
+      return {
+        ...project,
+        brief: {
+          objective: brief.objective,
+          keep: [...brief.keep],
+          avoid: [...brief.avoid],
+          successChecks: [...brief.successChecks],
+          updatedAt,
+        },
+        updatedAt,
+      };
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+  },
+
+  clearProjectBrief: async (projectId) => {
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      if (project.brief === undefined) return null;
+      const next: LibraryProject = { ...project, updatedAt: bumpedUpdatedAt(project, now) };
+      delete next.brief;
+      return next;
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+  },
+
+  appendProjectDecision: async (projectId, decision) => {
+    const now = Date.now();
+    const id = createId('library-project-decision');
+    const result = await mutateProject(projectId, (project) => {
+      const lastAt = project.decisions?.[project.decisions.length - 1]?.at ?? 0;
+      const at = Math.max(bumpedUpdatedAt(project, now), lastAt + 1);
+      const decisions: readonly LibraryProjectDecisionV1[] = [
+        ...(project.decisions ?? []),
+        { id, at, verdict: decision.verdict, note: decision.note.slice(0, MAX_PROJECT_DECISION_NOTE_CHARS) },
+      ].slice(-MAX_LIBRARY_PROJECT_DECISIONS);
+      return { ...project, decisions, updatedAt: at };
+    });
     set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
