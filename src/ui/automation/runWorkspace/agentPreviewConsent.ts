@@ -1,7 +1,8 @@
 import { AGENT_RUN_PLAN_MAX_AGE_MS, type AgentRunPlanStateV1 } from '@/lib/automation/agent/agentRunPlan';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
-/** The only two preview-consent tempos. Generation remains the default. */
-export type AgentPreviewConsentScopeV1 = 'generation' | 'plan';
+/** The three preview-consent tempos. Generation remains the default. */
+export type AgentPreviewConsentScopeV1 = 'generation' | 'plan' | 'segment';
 
 export interface AgentPlanPreviewConsentGrantV1 {
   readonly scope: 'plan';
@@ -117,4 +118,131 @@ export function agentPlanPreviewConsentIsLiveV1(
   )
     return false;
   return scope.nowMs - grant.approvedAtMs < AGENT_RUN_PLAN_MAX_AGE_MS;
+}
+
+// ---------------------------------------------------------------------------
+// ADR 0061 — segment-scoped preview consent.
+//
+// A segment grant auto-consents the prepared exact preview TRANSFER only, for
+// a bounded, explicitly counted number of observations inside one run. It is
+// deliberately narrower than the plan grant above: it carries no antecedent
+// operation approval, so it must never touch `planConsentGenerationRef` (the
+// marker that lets an approved plan also skip the Review & Continue click at
+// `AgentRunWorkspace.tsx`'s auto-continue effect). "I consent to sending this
+// preview" is not "I approve this edit" — see docs/adr/0061-*.md Decision 1.
+// ---------------------------------------------------------------------------
+
+/** Hard ceiling, independent of budget: a grant may never cover more. */
+export const AGENT_SEGMENT_PREVIEW_CONSENT_MAX_OBSERVATIONS_V1 = 4;
+export const AGENT_SEGMENT_PREVIEW_CONSENT_MAX_AGE_MS = 30 * 60_000;
+
+export interface AgentSegmentPreviewConsentGrantV1 {
+  readonly scope: 'segment';
+  readonly documentId: string;
+  readonly runId: string;
+  readonly authorityProfile: 'interactive-s';
+  readonly runSource: AgentRunSourceV1;
+  readonly providerTransportKind: 'companion' | 'hosted' | null;
+  readonly grantedAtMs: number;
+  /** Auto-consented observations this grant may still cover. Immutable. */
+  readonly observationAllowance: number;
+}
+
+export interface AgentSegmentPreviewConsentGrantInputV1 {
+  /** The operator consented to the preview in front of them first. */
+  readonly primaryConsentGiven: boolean;
+  readonly documentId: string;
+  readonly runId: string;
+  readonly authorityProfile: 'interactive-s';
+  readonly runSource: AgentRunSourceV1;
+  readonly providerTransportKind: 'companion' | 'hosted' | null;
+  readonly nowMs: number;
+  /** `budget.maxVisualObservations - visualsUsed`; never a grant concern beyond this. */
+  readonly remainingObservationBudget: number;
+}
+
+export interface AgentSegmentPreviewConsentScopeV1 {
+  readonly documentId: string;
+  readonly runId: string;
+  readonly authorityProfile: 'interactive-s' | 'procedure-m';
+  readonly runSource: AgentRunSourceV1;
+  readonly providerTransportKind: 'companion' | 'hosted' | null;
+  readonly nowMs: number;
+  /** Observations auto-consented under this grant so far. */
+  readonly observationsSpent: number;
+  /** True once the run reaches `finished` | `stopped` | `idle`. */
+  readonly terminal: boolean;
+}
+
+/**
+ * The checkbox is intentionally an explicit argument, mirroring
+ * `grantAgentPlanPreviewConsentV1`. There is no exported implicit/default
+ * grant path: absent or false is always a generation grant. The allowance is
+ * a consent counter, never a budget — it is clamped to the module's hard
+ * ceiling AND to the segment's own remaining observation budget, and it is
+ * never grown after grant time (ADR 0061 Decision 4).
+ */
+export function grantAgentSegmentPreviewConsentV1(
+  checkboxChecked: boolean,
+  input: AgentSegmentPreviewConsentGrantInputV1,
+): AgentSegmentPreviewConsentGrantV1 | null {
+  if (
+    checkboxChecked !== true ||
+    input.primaryConsentGiven !== true ||
+    !validIdentifier(input.documentId) ||
+    !validIdentifier(input.runId) ||
+    input.authorityProfile !== 'interactive-s' ||
+    !validTime(input.nowMs)
+  )
+    return null;
+  const allowance = Math.min(
+    input.remainingObservationBudget,
+    AGENT_SEGMENT_PREVIEW_CONSENT_MAX_OBSERVATIONS_V1,
+  );
+  if (!Number.isFinite(allowance) || allowance < 1) return null;
+  return Object.freeze({
+    scope: 'segment' as const,
+    documentId: input.documentId,
+    runId: input.runId,
+    authorityProfile: input.authorityProfile,
+    runSource: input.runSource,
+    providerTransportKind: input.providerTransportKind,
+    grantedAtMs: input.nowMs,
+    observationAllowance: allowance,
+  });
+}
+
+/**
+ * Pure, fail-closed, no clock of its own. The grant is live only while every
+ * one of its binding fields still matches the current scope, the run has not
+ * reached a terminal stage, the grant has not aged out, and the counted
+ * allowance is not exhausted. Reaching the allowance is what returns the run
+ * to `'generation'` scope without any further gesture (ADR 0061 Decision 4).
+ */
+export function agentSegmentPreviewConsentIsLiveV1(
+  grant: AgentSegmentPreviewConsentGrantV1 | null | undefined,
+  scope: AgentSegmentPreviewConsentScopeV1,
+): boolean {
+  if (!grant || grant.scope !== 'segment' || scope.terminal) return false;
+  if (
+    scope.documentId !== grant.documentId ||
+    scope.runId !== grant.runId ||
+    scope.authorityProfile !== grant.authorityProfile ||
+    scope.runSource !== grant.runSource ||
+    scope.providerTransportKind !== grant.providerTransportKind
+  )
+    return false;
+  if (!validTime(scope.nowMs) || scope.nowMs < grant.grantedAtMs) return false;
+  if (scope.nowMs - grant.grantedAtMs >= AGENT_SEGMENT_PREVIEW_CONSENT_MAX_AGE_MS)
+    return false;
+  return scope.observationsSpent < grant.observationAllowance;
+}
+
+/** Clamped remaining count for the revocation chip. Never negative, never above the allowance. */
+export function agentSegmentPreviewConsentRemainingV1(
+  grant: AgentSegmentPreviewConsentGrantV1 | null | undefined,
+  observationsSpent: number,
+): number {
+  if (!grant) return 0;
+  return Math.max(0, Math.min(grant.observationAllowance, grant.observationAllowance - observationsSpent));
 }
