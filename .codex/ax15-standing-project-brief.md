@@ -781,3 +781,72 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 > **Your boot delta is the number to defend.** Quote it as a same-HEAD pair, and if it exceeds
 > 0.60 kB stop and escalate — boot is the budget `check-bundle-budget.ts` calls the one to defend
 > hardest, and 0.85 kB is all that is left.
+
+---
+
+> **OWNER RULING (2026-08-28) — AX15b is UNDEFERRED. Build it. This supersedes the split amendment
+> above, which stands as the record of why AX15a shipped alone.**
+>
+> **Read this first, because it is why the lane exists.** AX15a landed on 2026-08-28 and **boot was
+> repriced 522 → 524 kB to fit it** — about **85% of that day's boot growth (+0.77 of +0.90 kB)** for a
+> persistence layer **no user can reach**. That trade was recorded as *debt*, not as a win, in three
+> places: the `BOOT_GZIP_BUDGET_BYTES` comment in `scripts/check-bundle-budget.ts`, the doc comment on
+> `LibraryProjectBriefV1` in `src/lib/library/types.ts`, and a new `AGENTS.md` rule ("Dormant code does
+> not get boot bytes"). The debt resolves exactly two ways: **AX15b ships and the bytes become
+> reachable, or AX15a is deleted.** The owner chose ship. **You are the payment.**
+>
+> **Therefore the binding constraint on this lane is the opposite of the last round's: NOTHING MAY
+> SHIP DORMANT.** The dormant-substrate pattern that AX16, AX17, AX20 and AX31 correctly used is
+> **forbidden here**. If any part of what you build cannot be reached by a person through the shipped
+> UI, it does not land. A dormant AX15b would deepen the debt it exists to clear.
+>
+> **AX15a ALREADY EXISTS — DO NOT REBUILD IT.** `LibraryProjectBriefV1` / `LibraryProjectDecisionV1`
+> and the optional `brief` / `decisions` fields are in `src/lib/library/types.ts`; the caps and strict
+> validation are in `libraryDb.ts`; and `setProjectBrief`, `clearProjectBrief` and
+> `appendProjectDecision` are live in `src/state/libraryStore.ts:242-249` (implementations at
+> `:546-590`). **Your job is §3C, §3D, §3E and §3F only** — the compiler, the editor and ledger UI, the
+> inheritance gesture, and the ledger boundary. If you find yourself writing a type, a cap, or a store
+> action, stop: it is already there and you are duplicating landed work.
+>
+> **Budget, measured at your branch point `80894b78`.** Boot `522.69`/**524**, install-precached
+> `1119.71`/**1122**, on-demand Agent Run `324.62`/**355**, entry `298.12`/340, non-Agent
+> `214.86`/220. **Your allocation: 0.00 kB boot, ≤0.60 kB install-precache, ≤10 kB Agent on-demand.**
+>
+> **THE FENCES DO NOT MOVE AGAIN.** They were raised once for AX28, which earned it by shipping a
+> reachable capability, and once for AX15a, which did not. Do not propose a reprice, do not argue for
+> one, and do not read the recent movement as precedent. If you cannot fit, make more of it lazy or
+> stop and report — never raise a fence.
+>
+> **Routing, already checked for you so you do not spend a cycle on it.** The `agent-brief` pin is
+> `{ chunk: 'agent-brief', match: 'prefix', path: 'src/lib/automation/agent/agentBrief' }`
+> (`vite.config.ts:316`) — a **path prefix, not a directory**, and `src/lib/automation/agent/agentBrief/`
+> does not exist. So a *file* named `src/lib/automation/agent/agentBriefProjectCompiler.ts` matches the
+> pin, lands in `agent-brief-lazy/`, needs **no new pin and no new directory** (which also keeps
+> `check-docs.ts` quiet). Put the **pure compiler** there. The React editor may live in the existing
+> `src/ui/automation/agentBrief/` (AX13's directory); it will fold into `agent-lazy`, which is fine —
+> all Agent roots sum against the one fence. **Do not add a chunk pin:** AX19 measured a new pinned
+> root at ~+0.11 kB of install-precache in preload-edge strings alone, and a value-importing pinned
+> chunk hoisted `agentLocalPlanner` into a precached chunk, taking the gate RED at 1146.68 kB.
+>
+> **The precache trap is the whole difficulty of this lane, and §3D already names the answer.**
+> `ProjectDetail.tsx` is lazy but **install-precached**, so only the **mount, the toggle, and the
+> exported copy constants** may live there — editor body, ledger list, compiler and handoff all sit
+> behind `lazy()`. Watch for the AX19 hoist: if your lazy module shares value imports with a precached
+> chunk, Rollup may hoist the shared graph into precache and the +0.60 kB allocation will vanish.
+> Measure install-precache as a same-HEAD pair and quote both gate lines.
+>
+> **Two import bans from §3C/§3E stand, and both exist to stop exactly that hoist:** do **not** import
+> `agentExecutionPolicy.ts` (write the negative-construction regex out locally with its pin test, the
+> `agentWorkspaceGoalDraft.ts:29-34` precedent), and do **not** import
+> `creativeStudioAgentRunHandoff.ts` (pinned into `creative-studio-artifacts`).
+>
+> **Check AX16 before you add a project-surface gesture.** AX16 landed a scope pill whose hub entry
+> point was deliberately deferred, and it did **not** edit `ProjectDetail.tsx`. Your "Brief the agent"
+> gesture is a different thing from its scope handoff — but read `AgentBriefScopePill.tsx` first and
+> say in your report whether the two should share one entry point rather than growing two.
+>
+> **One lesson from two lanes ago, paid for in a shipped defect:** a surface added **above** a primary
+> action is a mobile-layout regression only the browser gate can see. AX13 mounted a strip between the
+> goal and its primary action and pushed it ~35 px past the fold at 390×720 while 12,273 unit tests
+> stayed green. Put new surfaces below the primary action, and run `npm run test:e2e:agent-run`
+> (**91/91** today; never `test:e2e:agent-run:live`, which is billed).
