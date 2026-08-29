@@ -325,6 +325,20 @@ ranked procedure-skill retrieval (`rankProcedureSkillsForGoalV1`, `MAX_RETRIEVED
 > `src/lib/automation/agent/agentExecutionPolicy.ts:679-680`. A current symbol scan finds fifteen
 > `normalizedPositiveGoal(...)` calls, plus its definition and one prose mention—not sixteen call sites.
 
+> **DEVIATION (implementation, 2026-08-28):** The OWNER RULING's claim that the lowercase React
+> editor at `src/ui/automation/agentBrief/ProjectBriefEditor.tsx` “will fold into `agent-lazy`” is
+> false in the live bundle policy. `manualChunkForPinnedSource` matches paths case-sensitively
+> (`vite.config.ts:319-324`), `onlyExplicitManualChunks` is enabled (`vite.config.ts:387`), and an
+> unrecognized chunk name falls through to install-precached `assets/` (`vite.config.ts:397-431`). A
+> production-build probe with the required `ProjectDetail.tsx` `lazy()` mount and a deliberately tiny
+> 296-byte-gzip editor shell emitted `dist/assets/ProjectBriefEditor-pD2SeYn6.js`, included it in
+> `dist/precache-manifest.json`, and moved install precache from `1119.79` to `1120.69` kB (`+0.90`
+> kB) before the actual editor or ledger existed; boot stayed `522.71` kB. That already exceeds this
+> lane's `+0.60` kB allocation. Routing the UI on demand requires either moving it under an existing
+> case-sensitive Agent source prefix or changing the source pins/chunk policy, both outside this
+> lane's file ownership (and the latter explicitly forbidden). The probe was restored byte-identically,
+> and the partial compiler/handoff work was removed rather than leaving a dormant AX15b substrate.
+
 ---
 
 ## 2. Authority
