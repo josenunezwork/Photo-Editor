@@ -1,0 +1,64 @@
+import {
+  compileLibraryProjectBriefGoalBlockV1,
+} from '@/lib/automation/agent/agentBriefProjectCompiler';
+import {
+  publishAgentWorkspaceGoalDraft,
+  useAgentWorkspaceGoalDraftStore,
+} from '@/lib/agentWorkspaceGoalDraft';
+import {
+  openAgentWorkspace,
+  useAgentWorkspaceStore,
+} from '@/lib/agentWorkspaceLayout';
+import type {
+  LibraryProjectBriefV1,
+  LibraryProjectDecisionV1,
+} from '@/lib/library/types';
+
+export interface ProjectBriefHandoffRuntimeV1 {
+  /** Optional test/host lock in addition to the three shared-store signals. */
+  readonly isAgentRunLocked?: () => boolean;
+  /** Test seams retain the production order: publish once, then focus once. */
+  readonly publishDraft?: (text: string) => void;
+  readonly openWorkspace?: () => void;
+}
+
+export type ProjectBriefHandoffResultV1 =
+  | Readonly<{ readonly code: 'draft-published'; readonly text: string }>
+  | Readonly<{ readonly code: 'draft-published-open-failed'; readonly text: string }>
+  | Readonly<{ readonly code: 'brief-invalid' | 'resume-required' }>;
+
+function defaultLocked(): boolean {
+  return useAgentWorkspaceStore.getState().liveRunGuard
+    || useAgentWorkspaceGoalDraftStore.getState().pending !== null
+    || useAgentWorkspaceGoalDraftStore.getState().composerOccupied;
+}
+
+/**
+ * Copy one compiled standing brief into the ordinary visible goal mailbox.
+ * Drafting starts nothing; a busy workspace is never replaced or appended to.
+ */
+export function handoffLibraryProjectBriefToAgentRunV1(
+  projectName: string,
+  brief: LibraryProjectBriefV1,
+  decisions: readonly LibraryProjectDecisionV1[] = [],
+  runtime: ProjectBriefHandoffRuntimeV1 = {},
+): ProjectBriefHandoffResultV1 {
+  const text = compileLibraryProjectBriefGoalBlockV1(projectName, brief, decisions);
+  if (text === null) return Object.freeze({ code: 'brief-invalid' });
+
+  try {
+    if (defaultLocked() || (runtime.isAgentRunLocked?.() ?? false)) {
+      return Object.freeze({ code: 'resume-required' });
+    }
+    (runtime.publishDraft ?? publishAgentWorkspaceGoalDraft)(text);
+  } catch {
+    return Object.freeze({ code: 'resume-required' });
+  }
+
+  try {
+    (runtime.openWorkspace ?? openAgentWorkspace)();
+  } catch {
+    return Object.freeze({ code: 'draft-published-open-failed', text });
+  }
+  return Object.freeze({ code: 'draft-published', text });
+}
