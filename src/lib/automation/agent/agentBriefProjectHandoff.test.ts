@@ -63,8 +63,31 @@ describe('standing project brief handoff', () => {
       label: 'an occupied composer',
       lock: () => useAgentWorkspaceGoalDraftStore.setState({ composerOccupied: true }),
     },
-  ])('refuses direct publication during $label', ({ lock }) => {
+  ])('queues without direct publication during $label', ({ lock }) => {
     lock();
+    const publishDraft = vi.fn();
+    const openWorkspace = vi.fn();
+    const queueBrief = vi.fn(() => ({ ok: true as const, position: 2 }));
+    const expected = compileLibraryProjectBriefGoalBlockV1('Autumn Portraits', brief());
+
+    expect(
+      handoffLibraryProjectBriefToAgentRunV1(
+        'Autumn Portraits',
+        brief(),
+        [],
+        { publishDraft, openWorkspace, queueBrief },
+      ),
+    ).toEqual({ code: 'brief-queued', position: 2, text: expected });
+    expect(queueBrief).toHaveBeenCalledWith({
+      origin: 'workspace',
+      goalText: expected,
+    });
+    expect(publishDraft).not.toHaveBeenCalled();
+    expect(openWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the brief inbox cannot accept a busy-workspace draft', () => {
+    useAgentWorkspaceGoalDraftStore.setState({ composerOccupied: true });
     const publishDraft = vi.fn();
     const openWorkspace = vi.fn();
 
@@ -73,7 +96,11 @@ describe('standing project brief handoff', () => {
         'Autumn Portraits',
         brief(),
         [],
-        { publishDraft, openWorkspace },
+        {
+          publishDraft,
+          openWorkspace,
+          queueBrief: () => ({ ok: false }),
+        },
       ),
     ).toEqual({ code: 'resume-required' });
     expect(publishDraft).not.toHaveBeenCalled();

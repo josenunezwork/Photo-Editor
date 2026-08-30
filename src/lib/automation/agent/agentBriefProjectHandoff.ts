@@ -11,6 +11,7 @@ import type {
   LibraryProjectDecisionV1,
 } from '@/lib/library/types';
 
+import { queueAgentBriefV1 } from './agentBriefPump';
 import { compileLibraryProjectBriefGoalBlockV1 } from './agentBriefProjectCompiler';
 
 export interface ProjectBriefHandoffRuntimeV1 {
@@ -19,11 +20,20 @@ export interface ProjectBriefHandoffRuntimeV1 {
   /** Test seams retain the production order: publish once, then focus once. */
   readonly publishDraft?: (text: string) => void;
   readonly openWorkspace?: () => void;
+  /** A busy workspace queues the draft through AX5; queueing starts nothing. */
+  readonly queueBrief?: (input: Readonly<{
+    readonly origin: 'workspace';
+    readonly goalText: string;
+  }>) => Readonly<
+    | { readonly ok: true; readonly position: number }
+    | { readonly ok: false }
+  >;
 }
 
 export type ProjectBriefHandoffResultV1 =
   | Readonly<{ readonly code: 'draft-published'; readonly text: string }>
   | Readonly<{ readonly code: 'draft-published-open-failed'; readonly text: string }>
+  | Readonly<{ readonly code: 'brief-queued'; readonly position: number; readonly text: string }>
   | Readonly<{ readonly code: 'brief-invalid' | 'resume-required' }>;
 
 function defaultLocked(): boolean {
@@ -47,7 +57,13 @@ export function handoffLibraryProjectBriefToAgentRunV1(
 
   try {
     if (defaultLocked() || (runtime.isAgentRunLocked?.() ?? false)) {
-      return Object.freeze({ code: 'resume-required' });
+      const queued = (runtime.queueBrief ?? queueAgentBriefV1)({
+        origin: 'workspace',
+        goalText: text,
+      });
+      return queued.ok
+        ? Object.freeze({ code: 'brief-queued', position: queued.position, text })
+        : Object.freeze({ code: 'resume-required' });
     }
     (runtime.publishDraft ?? publishAgentWorkspaceGoalDraft)(text);
   } catch {
