@@ -864,3 +864,40 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 > goal and its primary action and pushed it ~35 px past the fold at 390×720 while 12,273 unit tests
 > stayed green. Put new surfaces below the primary action, and run `npm run test:e2e:agent-run`
 > (**91/91** today; never `test:e2e:agent-run:live`, which is billed).
+
+> **OWNER RULING, AMENDMENT 1 (2026-08-28) — the routing guidance above was WRONG, and the ownership
+> list is widened by exactly one path to fix it.**
+>
+> The deviation immediately above is correct and the orchestrator's ruling was not. The claim that a
+> lowercase `src/ui/automation/agentBrief/` editor "will fold into `agent-lazy`, which is fine" is
+> **false**: `manualChunkForPinnedSource` matches **case-sensitively** (`vite.config.ts:319-324`),
+> `onlyExplicitManualChunks` is on (`:387`), and an unmatched chunk falls through to
+> install-precached `assets/`. A 296-byte editor shell behind the required `ProjectDetail.tsx`
+> `lazy()` mount emitted `dist/assets/ProjectBriefEditor-*.js` **into the precache manifest** and cost
+> **+0.90 kB** — over the 0.60 kB allocation before the real editor existed. The lane was right to
+> stop, and right to delete its prototypes rather than leave them dormant.
+>
+> **The fix is the one the lane proposed, and it needs no new pin and no chunk-policy edit.**
+> `vite.config.ts:305` already pins `{ chunk: 'agent-run', match: 'prefix', path:
+> 'src/ui/automation/Agent' }`, and files matching it (`AgentCandidateContactSheet.tsx`,
+> `AgentConversationThread.tsx`, …) land in `agent-lazy/agent-run-*.js` — charged to the **Agent
+> on-demand fence**, which has ~30 kB free, not to precache.
+>
+> **Ownership is therefore amended: `src/ui/automation/agentBrief/ProjectBriefEditor.tsx` and its
+> test are REPLACED by**
+> - `src/ui/automation/AgentProjectBriefEditor.tsx`
+> - `src/ui/automation/AgentProjectBriefEditor.test.tsx`
+>
+> **Capital `A`, directly under `src/ui/automation/`. The casing is load-bearing** — lowercase
+> `agentBrief` does not match the prefix and lands in precache, which is the whole defect above.
+> The pure compiler stays where the earlier ruling put it
+> (`src/lib/automation/agent/agentBriefProject*.ts`, matching the `agent-brief` prefix at `:316`).
+>
+> Everything else in the ruling stands unchanged — **nothing may ship dormant**, the fences do not
+> move, no new chunk pin, no `agentExecutionPolicy.ts` or `creativeStudioAgentRunHandoff.ts` import,
+> and only the mount/toggle/copy constants may live in the precached `ProjectDetail.tsx`. Your
+> allocation is unchanged: **0.00 kB boot, ≤0.60 kB install-precache, ≤10 kB Agent on-demand.**
+>
+> Two of your three commits from the first attempt (`76c282d3` the compiler, `9d9d3b6d` the handoff)
+> are on this branch's history and were reverted by `2f0c50fe`. **Recover them rather than rewriting
+> from scratch** — the revert was a scope decision, not a quality one.
