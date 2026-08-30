@@ -10898,3 +10898,57 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `1119.71`/**1122**, on-demand Agent Run `324.62`/355, non-Agent `214.86`/220 ·
 docs/automation/artifacts/parity/ui-contract clean. **34 lanes merged**, AX15b deferred with a
 recorded bill, and **no AX lane remains blocked.**
+
+## Agent-experience AX15b — the standing project brief editor, and the debt it repaid (2026-08-30)  ✅
+
+**This lane existed to pay a debt, and it did — then found the bug the debt was hiding.**
+
+AX15a had landed on a boot fence raised for it, with ~85% of that day's boot growth going to a
+persistence layer no user could reach. `AGENTS.md`, the `BOOT_GZIP_BUDGET_BYTES` comment, and
+`LibraryProjectBriefV1` all recorded the same two-way resolution: **AX15b ships and the bytes become
+reachable, or AX15a is deleted.** The owner chose ship. AX15b was briefed with the constraint inverted
+from every recent lane — **nothing may ship dormant** — because a dormant AX15b would have deepened the
+debt it existed to clear.
+
+**What shipped, reachable.** A Standing Project Brief disclosure in Project Detail: an unconditional
+section with a real toggle, the editor behind `lazy()`, and the compiler/handoff in the Agent graph.
+The mount, toggle and copy constants are the only things living in the install-precached
+`ProjectDetail.tsx`. `agent-brief-lazy` grew `2.31 → 4.19 kB`; **nothing brief-related appears in
+`dist/precache-manifest.json`.** Measured: **+0.03 kB boot, +0.60 kB install-precache** (exactly its
+allocation), **+5.30 kB Agent on-demand** against ~30 kB free.
+
+**The bug it found, and why it was invisible.** AX15a's `setProjectBrief` / `clearProjectBrief` /
+`appendProjectDecision` advanced the project-wide `updatedAt`. That field is Cloud backup's
+**project-granularity last-write-wins arbiter** (`syncEngine.ts:17`, sent at `:179`) — even though
+`brief` and `decisions` are excluded from the upload allowlist. So a local-only brief edit on a stale
+device could make its **stale allowed metadata overwrite a newer remote project.** The lane stopped
+advancing that clock and stopped re-sorting on autosave. **Orchestrator-verified by mutation**:
+restoring the `bumpedUpdatedAt` call and `reorder: true` turns two `libraryStore` tests red. Restored
+byte-identically (sha256 match). **The bug shipped in AX15a and was unobservable precisely because
+nothing could reach it** — the concrete case for the rule the reprice produced.
+
+**It corrected the orchestrator twice, and was right both times.**
+1. *First attempt, stopped without shipping.* The ruling claimed a lowercase
+   `src/ui/automation/agentBrief/` editor "will fold into `agent-lazy`, which is fine". False:
+   `manualChunkForPinnedSource` matches **case-sensitively** and an unmatched chunk falls through to
+   install-precached `assets/`. A 296-byte editor shell behind the required `lazy()` mount emitted into
+   the precache manifest at **+0.90 kB**, over allocation before the real editor existed. It measured
+   it, reported it, and **deleted its own working prototypes rather than leave dormant substrate** —
+   obeying the rule it had been given even at the cost of its own work.
+2. *Second attempt.* Capital-`A` routing (`src/ui/automation/AgentProjectBriefEditor.tsx`, matching the
+   existing `src/ui/automation/Agent` prefix at `vite.config.ts:305`) was **necessary but not
+   sufficient**: a direct `ProjectDetail` → editor lazy edge still expanded Vite's precached
+   dependency-name map for the whole Agent Run graph, `1119.75 → 1120.57 kB`. It used a **two-stage
+   edge through an existing root** instead.
+
+**Four further live-tree corrections**, each recorded as a dated deviation rather than silently
+absorbed: §3E/AC-8 predate AX5's shipped brief inbox, so the handoff queues `{ origin: 'workspace' }`
+instead of publishing; §1F's "no document-to-project provenance exists" is stale
+(`projectDocumentLinkage.ts` carries a session-only witness); §3D's editor-owned disclosure would have
+mounted the Agent lazy graph on **every** Project Detail open, breaking cold-offline first use, so the
+shell and toggle stay precached and collapsed; and AX5's three volatile busy signals are **not** the
+complete FIFO condition after a reload — a durable inbox entry can survive with all three clear, so a
+direct publish would overtake an older draft. A non-empty persisted inbox is now a queue condition.
+
+**The AX15a debt is closed.** The boot bytes are reachable, and the latent sync defect they were
+hiding is fixed and pinned.
