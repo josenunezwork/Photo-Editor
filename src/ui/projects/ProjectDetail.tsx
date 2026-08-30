@@ -1,4 +1,4 @@
-import { forwardRef, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, forwardRef, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
@@ -81,9 +81,24 @@ import {
   shouldShowSourceBadge,
 } from './detailModel';
 
+function AgentProjectBriefLoadFailure(_props: Readonly<{
+  consentCopy: string;
+  project: Pick<LibraryProject, 'brief' | 'decisions' | 'id' | 'name'>;
+}>) {
+  return (
+    <p
+      className="border-t border-danger bg-danger-surface px-3 py-2 text-[11px] leading-4 text-primary"
+      role="alert"
+    >
+      {PROJECT_BRIEF_LOAD_FAILURE_COPY}
+    </p>
+  );
+}
+
 const AgentProjectBriefEditor = lazy(() =>
   import('@/lib/automation/agent/agentBriefProjectHandoff')
-    .then((module) => module.loadAgentProjectBriefEditorV1()),
+    .then((module) => module.loadAgentProjectBriefEditorV1())
+    .catch(() => ({ default: AgentProjectBriefLoadFailure })),
 );
 
 /** Keep unavailable project actions in the Tab order and explain their prerequisite. */
@@ -138,6 +153,7 @@ export const PROJECT_AUTOMATION_LAUNCH_LABEL = 'AI & Automation';
 export const PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME = 'Open AI and automation for this project';
 export const PROJECT_AUTOMATION_LAUNCH_TOOLTIP = 'Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe';
 export const PROJECT_BRIEF_CONSENT_COPY = 'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.';
+export const PROJECT_BRIEF_LOAD_FAILURE_COPY = 'The standing brief editor is not available offline. Reconnect and reload GIMPshop Web to edit it.';
 
 /**
  * Project automation snapshots the selected project documents for its review
@@ -228,6 +244,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   const [titleDraft, setTitleDraft] = useState(project.name);
   const [notesDraft, setNotesDraft] = useState(project.notes ?? '');
+  // The optional Agent graph is on-demand and intentionally absent from the
+  // offline precache. Keep it unmounted until the operator opens this row so
+  // cold-offline Project Detail remains fully usable.
+  const [briefOpen, setBriefOpen] = useState(false);
   // Notes is a collapsible disclosure (IMP10 D1): default open only when the
   // project already carries a note, so a fresh project keeps the documents grid
   // higher up. Re-seeded on project switch alongside the other per-project drafts.
@@ -324,6 +344,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   useEffect(() => {
     setTitleDraft(project.name);
     setNotesDraft(project.notes ?? '');
+    setBriefOpen(false);
     setNotesOpen(notesDefaultOpen(project.notes));
     // Culling view state is ephemeral and per-project: reset it so a stale filter
     // never carries across into a different project's grid.
@@ -805,6 +826,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
   const notesLength = notesDraft.length;
+  const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = cullFilter !== 'all';
   const canPickFolder = supportsDirectoryPicker();
@@ -1533,11 +1555,42 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
-      <AgentProjectBriefEditor
-        consentCopy={PROJECT_BRIEF_CONSENT_COPY}
-        key={project.id}
-        project={project}
-      />
+      <div className="mt-5 overflow-hidden rounded border border-border bg-input" data-project-brief-section="true">
+        <button
+          aria-controls="project-brief-editor"
+          aria-expanded={briefOpen}
+          className="focus-ring flex min-h-11 w-full items-center gap-2 bg-panel-raised px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+          data-project-brief-toggle="true"
+          onClick={() => setBriefOpen((open) => !open)}
+          type="button"
+        >
+          <BriefChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+          <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">
+            Standing Project Brief
+          </span>
+          <span className="text-[10px] text-muted">
+            {project.brief ? 'Brief set' : project.decisions?.length ? 'Decisions only' : 'Not set'}
+          </span>
+        </button>
+        {briefOpen ? (
+          <Suspense
+            fallback={(
+              <p
+                className="border-t border-border px-3 py-2 text-[11px] text-secondary"
+                role="status"
+              >
+                Loading standing project brief…
+              </p>
+            )}
+          >
+            <AgentProjectBriefEditor
+              consentCopy={PROJECT_BRIEF_CONSENT_COPY}
+              key={project.id}
+              project={project}
+            />
+          </Suspense>
+        ) : null}
+      </div>
 
       {/* Notes — collapsible disclosure (IMP10 D1), default open iff notes exist.
           Autosave/flush logic and the data-project-notes* contract are unchanged. */}

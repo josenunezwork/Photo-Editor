@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 
 import {
   MAX_LIBRARY_PROJECT_DECISIONS,
@@ -24,6 +23,7 @@ import {
 import { handoffLibraryProjectBriefToAgentRunV1 } from '@/lib/automation/agent/agentBriefProjectHandoff';
 
 const BRIEF_SAVE_DELAY_MS = 600;
+const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);
 
 interface ProjectBriefDraftV1 {
   readonly objective: string;
@@ -151,26 +151,30 @@ export function AgentProjectBriefEditor({
   project,
 }: AgentProjectBriefEditorProps) {
   const { brief, id: projectId, name: projectName } = project;
-  const decisions = project.decisions ?? [];
+  const decisions = project.decisions ?? EMPTY_PROJECT_DECISIONS;
   const setProjectBrief = useLibraryStore((state) => state.setProjectBrief);
   const clearProjectBrief = useLibraryStore((state) => state.clearProjectBrief);
   const appendProjectDecision = useLibraryStore((state) => state.appendProjectDecision);
   const activeDocument = useEditorStore((state) => state.document);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
 
-  const [open, setOpen] = useState(() => Boolean(brief || decisions.length));
   const [draft, setDraft] = useState<ProjectBriefDraftV1>(() => draftFromBrief(brief));
   const [decisionNote, setDecisionNote] = useState('');
   const [decisionVerdict, setDecisionVerdict] = useState<LibraryProjectDecisionV1['verdict']>('kept');
   const [decisionBusy, setDecisionBusy] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
+  const [publishBusy, setPublishBusy] = useState(false);
   const [notice, setNotice] = useState<EditorNotice | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
 
   const mounted = useRef(true);
+  const draftRevision = useRef(0);
   const saveTimer = useRef<number | null>(null);
+  const saveInFlight = useRef<Promise<boolean> | null>(null);
   const pendingSave = useRef<Readonly<{
     readonly draft: ProjectBriefDraftV1;
     readonly projectId: string;
+    readonly revision: number;
   }> | null>(null);
 
   const cancelScheduledSave = useCallback(() => {
@@ -181,28 +185,53 @@ export function AgentProjectBriefEditor({
     pendingSave.current = null;
   }, []);
 
-  const flushBrief = useCallback(() => {
+  const flushBrief = useCallback((): Promise<boolean> => {
     if (saveTimer.current !== null) {
       window.clearTimeout(saveTimer.current);
       saveTimer.current = null;
     }
     const pending = pendingSave.current;
     pendingSave.current = null;
-    if (!pending) return;
+    if (!pending) return saveInFlight.current ?? Promise.resolve(true);
 
-    const operation = draftHasContent(pending.draft)
-      ? setProjectBrief(pending.projectId, briefFieldsFromDraft(pending.draft))
-      : clearProjectBrief(pending.projectId);
-    void operation.catch(() => {
-      if (mounted.current) {
-        setPersistenceError('The standing brief could not be saved on this device.');
+    const prior = saveInFlight.current;
+    const operation = (async () => {
+      if (prior) await prior;
+      try {
+        if (draftHasContent(pending.draft)) {
+          await setProjectBrief(pending.projectId, briefFieldsFromDraft(pending.draft));
+        } else {
+          await clearProjectBrief(pending.projectId);
+        }
+        if (mounted.current && pending.revision === draftRevision.current) {
+          setPersistenceError(null);
+        }
+        return true;
+      } catch {
+        if (pendingSave.current === null && pending.revision === draftRevision.current) {
+          pendingSave.current = pending;
+        }
+        if (mounted.current && pending.revision === draftRevision.current) {
+          setPersistenceError('The standing brief could not be saved on this device.');
+        }
+        return false;
+      }
+    })();
+    const tracked = operation.finally(() => {
+      if (saveInFlight.current === tracked) {
+        saveInFlight.current = null;
       }
     });
+    saveInFlight.current = tracked;
+    return tracked;
   }, [clearProjectBrief, setProjectBrief]);
 
-  useEffect(() => () => {
-    mounted.current = false;
-    flushBrief();
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void flushBrief();
+    };
   }, [flushBrief]);
 
   const evaluation = useMemo(() => {
@@ -216,6 +245,8 @@ export function AgentProjectBriefEditor({
   }, [brief?.updatedAt, decisions, draft, projectName]);
 
   const editDraft = (next: ProjectBriefDraftV1) => {
+    const revision = draftRevision.current + 1;
+    draftRevision.current = revision;
     setDraft(next);
     setNotice(null);
     setPersistenceError(null);
@@ -231,8 +262,10 @@ export function AgentProjectBriefEditor({
     if (nextStorageError !== null) return;
     if (draftHasContent(next) && !nextInspection.ok) return;
 
-    pendingSave.current = { draft: next, projectId };
-    saveTimer.current = window.setTimeout(flushBrief, BRIEF_SAVE_DELAY_MS);
+    pendingSave.current = { draft: next, projectId, revision };
+    saveTimer.current = window.setTimeout(() => {
+      void flushBrief();
+    }, BRIEF_SAVE_DELAY_MS);
   };
 
   const invalidCopy = evaluation.storageError
@@ -243,12 +276,17 @@ export function AgentProjectBriefEditor({
         : compilerFailureCopy(evaluation.inspection.code));
   const canPublish = evaluation.storageError === null && evaluation.inspection.ok;
 
-  const publishBrief = () => {
-    if (!canPublish) {
+  const publishBrief = async () => {
+    if (!canPublish || publishBusy || clearBusy) {
       setNotice({ tone: 'error', text: invalidCopy ?? 'The standing brief is not ready.' });
       return;
     }
-    flushBrief();
+    setPublishBusy(true);
+    const saved = await flushBrief();
+    if (!saved) {
+      setPublishBusy(false);
+      return;
+    }
     const result = handoffLibraryProjectBriefToAgentRunV1(
       projectName,
       evaluation.nextBrief,
@@ -259,22 +297,24 @@ export function AgentProjectBriefEditor({
         ? getProjectDocumentLink(activeDocument.id)
         : undefined;
       const revealed = link?.projectId === projectId;
-      if (revealed) {
-        setHubOpen(false);
-      }
       setNotice({
         tone: 'success',
         text: revealed
           ? 'Brief copied into the visible Agent Run goal. Nothing started.'
           : 'Brief copied into Agent Run. Open a document from this project to review it; nothing started.',
       });
+      setPublishBusy(false);
+      if (revealed) {
+        setHubOpen(false);
+      }
       return;
     }
     if (result.code === 'brief-queued') {
       setNotice({
         tone: 'neutral',
-        text: `Brief inbox position ${result.position.toString()}. Nothing started; it will enter the goal when the current run and composer are clear.`,
+        text: `Brief inbox position ${result.position.toString()}. Nothing started; it is waiting locally while Agent Run is busy.`,
       });
+      setPublishBusy(false);
       return;
     }
     if (result.code === 'draft-published-open-failed') {
@@ -282,6 +322,7 @@ export function AgentProjectBriefEditor({
         tone: 'error',
         text: 'The brief reached the goal, but Agent Run could not open. Open Agent Run to review it; nothing started.',
       });
+      setPublishBusy(false);
       return;
     }
     setNotice({
@@ -290,11 +331,16 @@ export function AgentProjectBriefEditor({
         ? 'The brief inbox could not accept this draft. Finish or park the current Agent Run, then try again.'
         : invalidCopy ?? 'The standing brief could not be copied into the goal.',
     });
+    setPublishBusy(false);
   };
 
   const clearBrief = async () => {
+    if (clearBusy || publishBusy) return;
+    setClearBusy(true);
+    draftRevision.current += 1;
     cancelScheduledSave();
     try {
+      await saveInFlight.current;
       await clearProjectBrief(projectId);
       setDraft(draftFromBrief(undefined));
       setPersistenceError(null);
@@ -304,6 +350,8 @@ export function AgentProjectBriefEditor({
       });
     } catch {
       setPersistenceError('The standing brief could not be cleared on this device.');
+    } finally {
+      setClearBusy(false);
     }
   };
 
@@ -329,6 +377,8 @@ export function AgentProjectBriefEditor({
     }
   };
 
+  const draftBusy = clearBusy || publishBusy;
+
   const listField = (
     key: 'keep' | 'avoid' | 'successChecks',
     label: string,
@@ -347,7 +397,8 @@ export function AgentProjectBriefEditor({
           aria-label={`Project brief ${label.toLocaleLowerCase('en-US')}`}
           className="focus-ring mt-1 min-h-[78px] w-full resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] leading-5 text-primary placeholder:text-muted"
           data-project-brief-field={key}
-          onBlur={flushBrief}
+          disabled={draftBusy}
+          onBlur={() => void flushBrief()}
           onChange={(event) => editDraft({ ...draft, [key]: event.currentTarget.value })}
           placeholder="One item per line"
           value={draft[key]}
@@ -357,28 +408,8 @@ export function AgentProjectBriefEditor({
     );
   };
 
-  const DisclosureChevron = open ? ChevronDown : ChevronRight;
-
   return (
-    <div className="mt-5 overflow-hidden rounded border border-border bg-input" data-project-brief-section="true">
-      <button
-        aria-controls="project-brief-editor"
-        aria-expanded={open}
-        className="focus-ring flex min-h-11 w-full items-center gap-2 bg-panel-raised px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-        data-project-brief-toggle="true"
-        onClick={() => setOpen((value) => !value)}
-        type="button"
-      >
-        <DisclosureChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-        <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">
-          Standing Project Brief
-        </span>
-        <span className="text-[10px] text-muted">
-          {brief ? 'Saved' : decisions.length ? 'Decisions only' : 'Not set'}
-        </span>
-      </button>
-      {open ? (
-      <div className="border-t border-border p-3" data-project-brief-editor="true" id="project-brief-editor">
+    <div className="border-t border-border p-3" data-project-brief-editor="true" id="project-brief-editor">
       <p className="text-[11px] leading-4 text-secondary" id="project-brief-consent-copy">
         {consentCopy}
       </p>
@@ -394,7 +425,8 @@ export function AgentProjectBriefEditor({
           aria-label="Project brief objective"
           className="focus-ring mt-1 min-h-[64px] w-full resize-y rounded border border-border bg-input px-2 py-1.5 text-[12px] leading-5 text-primary placeholder:text-muted"
           data-project-brief-field="objective"
-          onBlur={flushBrief}
+          disabled={draftBusy}
+          onBlur={() => void flushBrief()}
           onChange={(event) => editDraft({ ...draft, objective: event.currentTarget.value })}
           placeholder="Describe the result this project should achieve"
           value={draft.objective}
@@ -444,24 +476,26 @@ export function AgentProjectBriefEditor({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           aria-describedby="project-brief-consent-copy"
-          aria-disabled={!canPublish}
+          aria-disabled={!canPublish || draftBusy}
           className={
             'focus-ring inline-flex min-h-11 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-action-hover ' +
-            (!canPublish ? 'cursor-not-allowed opacity-50' : '')
+            (!canPublish || draftBusy ? 'cursor-not-allowed opacity-50' : '')
           }
           data-project-brief-publish="true"
-          onClick={publishBrief}
+          disabled={draftBusy}
+          onClick={() => void publishBrief()}
           type="button"
         >
-          Brief the Agent
+          {publishBusy ? 'Copying Brief…' : 'Brief the Agent'}
         </button>
         <button
           className="focus-ring inline-flex min-h-11 items-center rounded border border-border bg-input px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-project-brief-clear="true"
+          disabled={draftBusy}
           onClick={() => void clearBrief()}
           type="button"
         >
-          Clear Brief
+          {clearBusy ? 'Clearing…' : 'Clear Brief'}
         </button>
       </div>
 
@@ -515,6 +549,7 @@ export function AgentProjectBriefEditor({
             <select
               aria-label="Project decision verdict"
               className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
+              disabled={decisionBusy}
               onChange={(event) => setDecisionVerdict(event.currentTarget.value as LibraryProjectDecisionV1['verdict'])}
               value={decisionVerdict}
             >
@@ -532,6 +567,7 @@ export function AgentProjectBriefEditor({
             <input
               aria-label="Project decision note"
               className="focus-ring mt-1 h-11 w-full rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted"
+              disabled={decisionBusy}
               maxLength={MAX_PROJECT_DECISION_NOTE_CHARS}
               onChange={(event) => setDecisionNote(event.currentTarget.value)}
               placeholder="Warm grade at twelve"
@@ -552,8 +588,6 @@ export function AgentProjectBriefEditor({
           </button>
         </div>
       </section>
-      </div>
-      ) : null}
     </div>
   );
 }

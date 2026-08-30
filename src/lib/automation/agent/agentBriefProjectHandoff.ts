@@ -11,6 +11,7 @@ import type {
   LibraryProjectDecisionV1,
 } from '@/lib/library/types';
 
+import { peekAgentBriefInboxHeadV1 } from './agentBriefInbox';
 import { queueAgentBriefV1 } from './agentBriefPump';
 import { compileLibraryProjectBriefGoalBlockV1 } from './agentBriefProjectCompiler';
 
@@ -20,6 +21,8 @@ export interface ProjectBriefHandoffRuntimeV1 {
   /** Test seams retain the production order: publish once, then focus once. */
   readonly publishDraft?: (text: string) => void;
   readonly openWorkspace?: () => void;
+  /** A durable older draft keeps FIFO priority even after a page reload. */
+  readonly hasQueuedBrief?: () => boolean;
   /** A busy workspace queues the draft through AX5; queueing starts nothing. */
   readonly queueBrief?: (input: Readonly<{
     readonly origin: 'workspace';
@@ -64,7 +67,8 @@ export function handoffLibraryProjectBriefToAgentRunV1(
   if (text === null) return Object.freeze({ code: 'brief-invalid' });
 
   try {
-    if (defaultLocked() || (runtime.isAgentRunLocked?.() ?? false)) {
+    const hasQueuedBrief = (runtime.hasQueuedBrief ?? (() => peekAgentBriefInboxHeadV1() !== null))();
+    if (defaultLocked() || hasQueuedBrief || (runtime.isAgentRunLocked?.() ?? false)) {
       const queued = (runtime.queueBrief ?? queueAgentBriefV1)({
         origin: 'workspace',
         goalText: text,

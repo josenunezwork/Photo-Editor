@@ -15,6 +15,7 @@ import {
   PROJECT_AUTOMATION_LAUNCH_LABEL,
   PROJECT_AUTOMATION_LAUNCH_TOOLTIP,
   PROJECT_BRIEF_CONSENT_COPY,
+  PROJECT_BRIEF_LOAD_FAILURE_COPY,
   rememberHubSnapshotOpenLink,
 } from './ProjectDetail';
 
@@ -47,6 +48,9 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_BRIEF_CONSENT_COPY).toBe(
       'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.',
     );
+    expect(PROJECT_BRIEF_LOAD_FAILURE_COPY).toBe(
+      'The standing brief editor is not available offline. Reconnect and reload GIMPshop Web to edit it.',
+    );
   });
 
   it('keeps the capital-A editor behind the measured two-stage Agent lazy boundary', () => {
@@ -57,6 +61,10 @@ describe('ProjectDetail empty-state and culling affordances', () => {
       'module.loadAgentProjectBriefEditorV1()',
     );
     expect(PROJECT_DETAIL_SOURCE).toContain('<AgentProjectBriefEditor');
+    expect(PROJECT_DETAIL_SOURCE).toContain('{briefOpen ? (');
+    expect(PROJECT_DETAIL_SOURCE).toContain('setBriefOpen(false);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('<Suspense');
+    expect(PROJECT_DETAIL_SOURCE).toContain('.catch(() => ({ default: AgentProjectBriefLoadFailure }))');
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(
       /import\s+AgentProjectBriefEditor\s+from/u,
     );

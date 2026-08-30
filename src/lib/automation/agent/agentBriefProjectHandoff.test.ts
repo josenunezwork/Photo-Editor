@@ -107,6 +107,30 @@ describe('standing project brief handoff', () => {
     expect(openWorkspace).not.toHaveBeenCalled();
   });
 
+  it('queues behind an older persisted inbox entry even when volatile gates are clear', () => {
+    const publishDraft = vi.fn();
+    const openWorkspace = vi.fn();
+    const queueBrief = vi.fn(() => ({ ok: true as const, position: 2 }));
+    const expected = compileLibraryProjectBriefGoalBlockV1('Autumn Portraits', brief());
+
+    expect(
+      handoffLibraryProjectBriefToAgentRunV1(
+        'Autumn Portraits',
+        brief(),
+        [],
+        {
+          hasQueuedBrief: () => true,
+          publishDraft,
+          openWorkspace,
+          queueBrief,
+        },
+      ),
+    ).toEqual({ code: 'brief-queued', position: 2, text: expected });
+    expect(queueBrief).toHaveBeenCalledWith({ origin: 'workspace', goalText: expected });
+    expect(publishDraft).not.toHaveBeenCalled();
+    expect(openWorkspace).not.toHaveBeenCalled();
+  });
+
   it('refuses an over-cap block without publishing any prefix', () => {
     const publishDraft = vi.fn();
     const longPhrase = 'soft tonal transitions '.repeat(10).trim();

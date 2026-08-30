@@ -932,3 +932,28 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 > `agentBriefProjectHandoff.ts`, whose loader then imports the capital-`A` editor. No root or pin was
 > added. The probe reduced the same-HEAD install charge to `+0.26` kB while leaving the editor,
 > ledger, compiler, and handoff reachable in the existing Agent on-demand family.
+
+> **DEVIATION (implementation, 2026-08-29):** §3B's instruction to advance the project-wide
+> `updatedAt` clock for brief and decision writes is unsafe once AX15b makes those writes reachable.
+> Cloud backup watches that same clock and uses it as its project-granularity LWW arbiter even though
+> `brief` and `decisions` are excluded from the upload allowlist. A local-only edit on a stale device
+> could therefore make stale allowed metadata overwrite a newer remote project. The three existing
+> store actions now advance only `brief.updatedAt` or decision `at`, preserve the Cloud-content clock
+> and list order, and have a frozen-clock persistence test. This narrows behavior in favor of ADR 0002's
+> upload boundary without adding a schema or editing the hosted sync engine.
+
+> **DEVIATION (implementation, 2026-08-29):** §3D's suggested editor-owned disclosure would mount
+> the Agent lazy graph on every Project Detail open, even while visually collapsed. Those on-demand
+> roots are intentionally absent from the offline precache, so the arrangement blocked an otherwise
+> local Project Detail on a cold offline first use. The small shell and toggle therefore stay in the
+> precached `ProjectDetail.tsx`, default collapsed on every project, while only an explicit expansion
+> mounts the two-stage lazy body. A local load-failure body contains the optional-chunk failure instead
+> of replacing the project surface.
+
+> **DEVIATION (implementation, 2026-08-29):** AX5's three volatile busy signals are not the complete
+> FIFO condition after a reload: an older durable inbox entry can remain while all three signals are
+> clear. Directly publishing a new project brief in that state would overtake the older draft. AX15b
+> now treats a non-empty persisted inbox as a queue condition too, so the new exact goal appends behind
+> its head and the existing pump retains publication order. The inherited pump can still repeat a draft
+> if its post-publication dequeue write fails; fixing that requires `agentBriefPump.ts`, which this lane
+> does not own.

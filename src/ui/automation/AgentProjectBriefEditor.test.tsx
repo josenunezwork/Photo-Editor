@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,6 +57,16 @@ const DECISIONS: readonly LibraryProjectDecisionV1[] = [
 
 type ProjectProp = AgentProjectBriefEditorProps['project'];
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((nextResolve, nextReject) => {
+    resolve = nextResolve;
+    reject = nextReject;
+  });
+  return { promise, reject, resolve };
+}
+
 function project(overrides: Partial<ProjectProp> = {}): ProjectProp {
   return {
     id: 'project-1',
@@ -83,25 +94,17 @@ afterEach(() => {
 });
 
 describe('AgentProjectBriefEditor', () => {
-  it('keeps a fresh project collapsed until the disclosure is explicitly opened', () => {
+  it('renders the lazy editor body after Project Detail opens its disclosure', () => {
     renderEditor();
 
-    const toggle = screen.getByRole('button', { name: /Standing Project Brief Not set/i });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText(CONSENT_COPY)).toBeNull();
-
-    fireEvent.click(toggle);
-
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText(CONSENT_COPY)).not.toBeNull();
     expect(screen.getByLabelText('Project brief objective')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Brief the Agent' })).not.toBeNull();
   });
 
-  it('opens persisted context, renders every field, and lists decisions newest first without ranking them', () => {
+  it('renders persisted context and lists decisions newest first without ranking them', () => {
     renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
 
-    expect(screen.getByRole('button', { name: /Standing Project Brief Saved/i }).getAttribute('aria-expanded')).toBe('true');
     expect((screen.getByLabelText('Project brief objective') as HTMLTextAreaElement).value).toBe(BRIEF.objective);
     expect((screen.getByLabelText('Project brief keep') as HTMLTextAreaElement).value).toBe('Natural skin texture');
     expect((screen.getByLabelText('Project brief constraints') as HTMLTextAreaElement).value).toBe('Highlight detail remains visible');
@@ -116,7 +119,6 @@ describe('AgentProjectBriefEditor', () => {
   it('debounces a bounded draft and sends the store no caller-authored update time', () => {
     vi.useFakeTimers();
     renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: /Standing Project Brief/i }));
     fireEvent.change(screen.getByLabelText('Project brief objective'), {
       target: { value: 'Refine the warm portrait' },
     });
@@ -133,14 +135,14 @@ describe('AgentProjectBriefEditor', () => {
     });
   });
 
-  it('flushes a pending valid draft on blur and under the outgoing project id on remount', () => {
-    vi.useFakeTimers();
+  it('flushes a pending valid draft on blur and under the outgoing project id on remount', async () => {
     const view = renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: /Standing Project Brief/i }));
     const objective = screen.getByLabelText('Project brief objective');
     fireEvent.change(objective, { target: { value: 'First project result' } });
     fireEvent.blur(objective);
-    expect(libraryState.setProjectBrief).toHaveBeenLastCalledWith('project-1', expect.any(Object));
+    await waitFor(() => {
+      expect(libraryState.setProjectBrief).toHaveBeenLastCalledWith('project-1', expect.any(Object));
+    });
 
     fireEvent.change(objective, { target: { value: 'Outgoing project result' } });
     view.rerender(
@@ -151,18 +153,33 @@ describe('AgentProjectBriefEditor', () => {
       />,
     );
 
-    expect(libraryState.setProjectBrief).toHaveBeenLastCalledWith('project-1', {
-      objective: 'Outgoing project result',
-      keep: [],
-      avoid: [],
-      successChecks: [],
+    await waitFor(() => {
+      expect(libraryState.setProjectBrief).toHaveBeenLastCalledWith('project-1', {
+        objective: 'Outgoing project result',
+        keep: [],
+        avoid: [],
+        successChecks: [],
+      });
     });
+  });
+
+  it('reports an autosave failure after the development StrictMode effect replay', async () => {
+    libraryState.setProjectBrief.mockRejectedValueOnce(new Error('storage unavailable'));
+    render(
+      <StrictMode>
+        <AgentProjectBriefEditor consentCopy={CONSENT_COPY} project={project()} />
+      </StrictMode>,
+    );
+    const objective = screen.getByLabelText('Project brief objective');
+    fireEvent.change(objective, { target: { value: 'A durable local result' } });
+    fireEvent.blur(objective);
+
+    expect(await screen.findByText('The standing brief could not be saved on this device.')).not.toBeNull();
   });
 
   it('cancels an earlier valid save when the visible draft becomes unsafe', () => {
     vi.useFakeTimers();
     renderEditor();
-    fireEvent.click(screen.getByRole('button', { name: /Standing Project Brief/i }));
     const constraints = screen.getByLabelText('Project brief constraints');
     fireEvent.change(constraints, { target: { value: 'Highlight detail remains visible' } });
     fireEvent.change(constraints, { target: { value: 'no blown highlights' } });
@@ -209,35 +226,82 @@ describe('AgentProjectBriefEditor', () => {
     expect(screen.getByText('Decision recorded on this device.')).not.toBeNull();
   });
 
-  it('reveals Agent Run only for an exact same-project document link after direct publication', () => {
+  it('settles the pending local save before handing off or navigating away', async () => {
+    libraryState.setProjectBrief.mockRejectedValueOnce(new Error('storage unavailable'));
+    renderEditor();
+    fireEvent.change(screen.getByLabelText('Project brief objective'), {
+      target: { value: 'A durable handoff result' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
+
+    expect(await screen.findByText('The standing brief could not be saved on this device.')).not.toBeNull();
+    expect(handoff).not.toHaveBeenCalled();
+    expect(editorState.setHubOpen).not.toHaveBeenCalled();
+  });
+
+  it('prevents newer brief and decision input from racing slow destructive completions', async () => {
+    const clear = deferred<undefined>();
+    libraryState.clearProjectBrief.mockReturnValueOnce(clear.promise);
+    const view = renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Brief' }));
+    const objective = screen.getByLabelText('Project brief objective') as HTMLTextAreaElement;
+    expect(objective.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Clearing…' })).not.toBeNull();
+    clear.resolve(undefined);
+    await waitFor(() => expect(objective.value).toBe(''));
+
+    view.unmount();
+    const append = deferred<undefined>();
+    libraryState.appendProjectDecision.mockReturnValueOnce(append.promise);
+    renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
+    const note = screen.getByLabelText('Project decision note') as HTMLInputElement;
+    fireEvent.change(note, { target: { value: 'A pending local decision' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record Decision' }));
+    expect(note.disabled).toBe(true);
+    expect(screen.getByLabelText('Project decision verdict')).toHaveProperty('disabled', true);
+    append.resolve(undefined);
+    await waitFor(() => expect(note.value).toBe(''));
+  });
+
+  it('reveals Agent Run only for an exact same-project document link after direct publication', async () => {
     editorState.document = { id: 'document-1' };
     getProjectDocumentLink.mockReturnValue({ projectId: 'project-1', refId: 'ref-1' });
     renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
     fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
 
-    expect(handoff).toHaveBeenCalledWith('Autumn Portraits', BRIEF, DECISIONS);
+    await waitFor(() => expect(handoff).toHaveBeenCalledWith('Autumn Portraits', BRIEF, DECISIONS));
     expect(editorState.setHubOpen).toHaveBeenCalledWith(false);
     expect(screen.getByText('Brief copied into the visible Agent Run goal. Nothing started.')).not.toBeNull();
   });
 
-  it('keeps the Hub visible for an unlinked document and reports queued and refused inbox outcomes', () => {
+  it('states when the exact goal was published but Agent Run could not open', async () => {
+    handoff.mockReturnValue({ code: 'draft-published-open-failed', text: 'compiled' });
+    renderEditor(project({ brief: BRIEF }));
+    fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
+
+    expect(await screen.findByText(/brief reached the goal, but Agent Run could not open/i)).not.toBeNull();
+    expect(editorState.setHubOpen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Hub visible for an unlinked document and reports queued and refused inbox outcomes', async () => {
     editorState.document = { id: 'document-1' };
     getProjectDocumentLink.mockReturnValue({ projectId: 'project-2', refId: 'ref-2' });
     const first = renderEditor(project({ brief: BRIEF }));
     fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
+    expect(await screen.findByText(/Open a document from this project to review it/)).not.toBeNull();
     expect(editorState.setHubOpen).not.toHaveBeenCalled();
-    expect(screen.getByText(/Open a document from this project to review it/)).not.toBeNull();
 
     first.unmount();
     handoff.mockReturnValue({ code: 'brief-queued', position: 2, text: 'compiled' });
     const second = renderEditor(project({ brief: BRIEF }));
     fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-    expect(screen.getByText(/Brief inbox position 2/)).not.toBeNull();
+    expect(await screen.findByText(/Brief inbox position 2/)).not.toBeNull();
     second.unmount();
 
     handoff.mockReturnValue({ code: 'resume-required' });
     renderEditor(project({ brief: BRIEF }));
     fireEvent.click(screen.getByRole('button', { name: 'Brief the Agent' }));
-    expect(screen.getByText(/brief inbox could not accept this draft/i)).not.toBeNull();
+    expect(await screen.findByText(/brief inbox could not accept this draft/i)).not.toBeNull();
   });
 });

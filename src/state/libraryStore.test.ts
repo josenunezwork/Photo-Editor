@@ -744,8 +744,9 @@ describe('useLibraryStore', () => {
       keep,
       avoid,
       successChecks,
-      updatedAt: cached.updatedAt,
+      updatedAt: expect.any(Number),
     });
+    expect(cached.updatedAt).toBe(project.updatedAt);
     expect(cached.brief?.keep).not.toBe(keep);
     keep.push('Caller-side mutation');
     expect(cached.brief?.keep).toEqual(['Natural skin texture']);
@@ -757,6 +758,49 @@ describe('useLibraryStore', () => {
     expect(cleared?.brief).toBeUndefined();
     expect('brief' in (cleared ?? {})).toBe(false);
     expect(cleared?.decisions).toEqual(decisionsBeforeClear);
+    expect(cleared?.updatedAt).toBe(project.updatedAt);
+  });
+
+  it('keeps local-only brief and decision clocks off the Cloud LWW timestamp', async () => {
+    const project = await useLibraryStore.getState().createProject('Local context');
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(project.updatedAt);
+    try {
+      await useLibraryStore.getState().setProjectBrief(project.id, {
+        objective: 'First local objective',
+        keep: [],
+        avoid: [],
+        successChecks: [],
+      });
+      const firstBriefAt = useLibraryStore.getState().projects[0]!.brief!.updatedAt;
+      await useLibraryStore.getState().setProjectBrief(project.id, {
+        objective: 'Second local objective',
+        keep: [],
+        avoid: [],
+        successChecks: [],
+      });
+      const secondBriefAt = useLibraryStore.getState().projects[0]!.brief!.updatedAt;
+      await useLibraryStore.getState().appendProjectDecision(project.id, {
+        verdict: 'kept',
+        note: 'First local decision',
+      });
+      await useLibraryStore.getState().appendProjectDecision(project.id, {
+        verdict: 'undone',
+        note: 'Second local decision',
+      });
+
+      const withContext = useLibraryStore.getState().projects[0]!;
+      expect(secondBriefAt).toBeGreaterThan(firstBriefAt);
+      expect(withContext.decisions?.[1]?.at).toBeGreaterThan(withContext.decisions?.[0]?.at ?? 0);
+      expect(withContext.updatedAt).toBe(project.updatedAt);
+
+      await useLibraryStore.getState().clearProjectBrief(project.id);
+      const cleared = await loadProject(project.id);
+      expect(cleared?.brief).toBeUndefined();
+      expect(cleared?.decisions).toHaveLength(2);
+      expect(cleared?.updatedAt).toBe(project.updatedAt);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('rejects an over-cap brief and clamps appended decision prose', async () => {

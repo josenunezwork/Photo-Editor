@@ -257,8 +257,9 @@ order top to bottom:
 - **Standing Project Brief** — a device-only disclosure for an Objective, details to Keep, positively phrased
   Constraints, and visible Success Checks. Valid edits autosave; unsafe, over-cap, path-like, credential-like, or
   negatively phrased text stays visible for correction and is not saved or handed off. **Brief the Agent** copies
-  the screened block into the ordinary visible Agent Run goal without starting a run. If Agent Run is busy, the
-  draft enters its local brief inbox instead of replacing the active goal. The adjacent **Settled Decisions** ledger
+  the screened block into the ordinary visible Agent Run goal without starting a run. If Agent Run is busy or an
+  older brief is already waiting, the draft enters its local FIFO inbox instead of replacing or overtaking it. The
+  adjacent **Settled Decisions** ledger
   records up to 24 manual **Kept** or **Undone** notes, newest first; it does not learn preferences or re-rank work.
 - **Notes** — a collapsible plain-text area at the bottom, autosaved about half a second after you stop typing and
   capped at 10,000 characters (a counter appears as you approach the cap). It starts **collapsed** on a project with
@@ -430,8 +431,8 @@ MiB**; a document larger than that is skipped with a visible notice rather than 
 **What never uploads:** documents backed by an on-disk **File** handle — those are your own files and stay on the
 device that holds them; remotely they appear flagged "on another device", and the detail view hints that
 snapshotting such a document will include it in the backup. Your analytics counters, sync bookkeeping, recents,
-undo history, crash-recovery data, standing project briefs, settled decisions, and file handles never leave the
-device under any circumstances.
+undo history, crash-recovery data, standing project briefs, settled decisions, and file handles are never included
+in Cloud backup. A brief can leave only as approved Agent Run goal text under the separate consent described above.
 
 **Delete semantics.** Deleting a backed-up project locally offers the **Also delete cloud backup** checkbox above;
 leave it unchecked to keep an **In cloud** card you can download later. **Delete from cloud** on a remote card is a
