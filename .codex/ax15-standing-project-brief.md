@@ -901,3 +901,34 @@ Do not claim a suite is green that you did not run, and do not run `test:e2e:age
 > Two of your three commits from the first attempt (`76c282d3` the compiler, `9d9d3b6d` the handoff)
 > are on this branch's history and were reverted by `2f0c50fe`. **Recover them rather than rewriting
 > from scratch** — the revert was a scope decision, not a quality one.
+
+> **DEVIATION (implementation, 2026-08-29):** The live checkout did not start at either budget
+> branch point named by the older rulings. Its clean starting HEAD was `20e82d0b`, where the required
+> pre-edit build measured entry `298.12`, boot `522.69`, install-precache `1119.77`, Agent on-demand
+> `324.63`, and non-Agent on-demand `214.88` kB. This lane uses measured clean endpoints and a
+> same-HEAD counterfactual pair rather than subtracting either remembered baseline.
+
+> **DEVIATION (implementation, 2026-08-29):** §3E and acceptance criterion 8 predate AX5's shipped
+> brief inbox. The live Creative Studio precedent queues the exact unsent goal whenever any of
+> `liveRunGuard`, a pending goal draft, or `composerOccupied` is present. AX15b therefore queues with
+> `{ origin: 'workspace', goalText }`, starts and opens nothing on that path, and returns
+> `resume-required` only when the local inbox refuses the draft. Its tests drive all three signals
+> independently; restoring the old direct-refusal behavior would regress AX5.
+
+> **DEVIATION (implementation, 2026-08-29):** §1F's absolute claim that no document-to-project
+> provenance exists is stale. `projectDocumentLinkage.ts` now carries an exact, session-only
+> `{ projectId, refId }` witness for snapshot opens and Add Current Document, while handle-source
+> opens remain deliberately unlinked. Also, `openAgentWorkspace()` stays hidden while Project Hub
+> owns the stage. A direct AX15b handoff therefore closes the Hub only when the active document has
+> an exact link to the same project; otherwise it leaves the Hub visible and asks the operator to
+> open a project document. It never guesses by title, and the incomplete provenance still cannot
+> support automatic inheritance.
+
+> **DEVIATION (implementation, 2026-08-29):** Correct capital-`A` source routing was necessary but
+> not sufficient for the ≤0.60 kB install allocation. A same-HEAD probe of a direct
+> `ProjectDetail.tsx` → `AgentProjectBriefEditor.tsx` lazy edge expanded Vite's precached dependency-
+> name map for the full Agent Run graph and moved install-precache `1119.75` → `1120.57` kB
+> (`+0.82`). AX15b instead uses a two-stage existing-root edge: Project Detail lazily reaches
+> `agentBriefProjectHandoff.ts`, whose loader then imports the capital-`A` editor. No root or pin was
+> added. The probe reduced the same-HEAD install charge to `+0.26` kB while leaving the editor,
+> ledger, compiler, and handoff reachable in the existing Agent on-demand family.
