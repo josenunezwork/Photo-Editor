@@ -37,6 +37,8 @@ export interface AgentBriefAttachmentV1 {
   readonly digest: string;
   /** Generic, bounded local facts. Never a filename, title, path, or Library id. */
   readonly factsText: string;
+  /** Plain-language local review copy; never substituted for the exact goal text. */
+  readonly summaryText: string;
   readonly previewUrl: string | null;
   /** True only for URLs minted with `URL.createObjectURL` by the attachment strip. */
   readonly ownsPreviewUrl: boolean;
@@ -159,12 +161,21 @@ export function appendAgentBriefDescriptionToGoalV1(
         'The full local description would exceed the 2,000-character goal limit, so nothing was inserted or truncated.',
     });
   }
-  if (!insertedDescriptionFragments.includes(description)) {
-    insertedDescriptionFragments = Object.freeze([
-      ...insertedDescriptionFragments,
+  const projectedSpans = projectInsertedDescriptionSpans(
+    currentGoalSnapshot,
+    currentGoal,
+    insertedDescriptionSpans,
+  );
+  insertedDescriptionSpans = Object.freeze([
+    ...projectedSpans,
+    Object.freeze({
+      start: nextGoal.length - description.length,
+      end: nextGoal.length,
       description,
-    ]);
-  }
+    }),
+  ]);
+  currentGoalSnapshot = nextGoal;
+  emitAttachments();
   return Object.freeze({
     status: 'added' as const,
     nextGoal,
@@ -186,15 +197,90 @@ function goalContainsDescriptionBlock(goal: string, description: string): boolea
   return false;
 }
 
+export function agentBriefGoalContainsDescriptionV1(
+  goal: string,
+  description: string,
+): boolean {
+  return goalContainsDescriptionBlock(goal, description);
+}
+
 type AttachmentListener = () => void;
+
+interface InsertedDescriptionSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly description: string;
+}
 
 let boundDocumentId: string | null | undefined;
 let attachmentOperationEpoch = 0;
 let attachmentSnapshot: readonly AgentBriefAttachmentV1[] = Object.freeze([]);
 let attachmentRevision = 0;
 let currentGoalSnapshot = '';
-let insertedDescriptionFragments: readonly string[] = Object.freeze([]);
+let insertedDescriptionSpans: readonly InsertedDescriptionSpan[] = Object.freeze([]);
 const attachmentListeners = new Set<AttachmentListener>();
+
+function projectInsertedDescriptionSpans(
+  priorGoal: string,
+  nextGoal: string,
+  spans: readonly InsertedDescriptionSpan[],
+): readonly InsertedDescriptionSpan[] {
+  if (priorGoal === nextGoal || spans.length === 0) return spans;
+  let prefix = 0;
+  const prefixLimit = Math.min(priorGoal.length, nextGoal.length);
+  while (
+    prefix < prefixLimit &&
+    priorGoal.charCodeAt(prefix) === nextGoal.charCodeAt(prefix)
+  ) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  const suffixLimit = Math.min(
+    priorGoal.length - prefix,
+    nextGoal.length - prefix,
+  );
+  while (
+    suffix < suffixLimit &&
+    priorGoal.charCodeAt(priorGoal.length - suffix - 1) ===
+      nextGoal.charCodeAt(nextGoal.length - suffix - 1)
+  ) {
+    suffix += 1;
+  }
+  const priorEditEnd = priorGoal.length - suffix;
+  const nextEditEnd = nextGoal.length - suffix;
+  const delta = nextGoal.length - priorGoal.length;
+  const projected: InsertedDescriptionSpan[] = [];
+  for (const span of spans) {
+    if (span.end <= prefix) {
+      projected.push(span);
+      continue;
+    }
+    if (span.start >= priorEditEnd) {
+      projected.push(
+        Object.freeze({
+          start: span.start + delta,
+          end: span.end + delta,
+          description: span.description,
+        }),
+      );
+      continue;
+    }
+    const keptBefore = Math.max(0, Math.min(span.end, prefix) - span.start);
+    const keptAfter = Math.max(
+      0,
+      span.end - Math.max(span.start, priorEditEnd),
+    );
+    if (keptBefore === 0 && keptAfter === 0) continue;
+    projected.push(
+      Object.freeze({
+        start: keptBefore > 0 ? span.start : nextEditEnd,
+        end: keptAfter > 0 ? span.end + delta : nextEditEnd,
+        description: span.description,
+      }),
+    );
+  }
+  return Object.freeze(projected);
+}
 
 function emitAttachments(): void {
   attachmentRevision += 1;
@@ -253,16 +339,36 @@ export function agentBriefAttachmentOperationIsCurrentV1(
 
 export function setAgentBriefGoalSnapshotV1(goal: string): void {
   if (currentGoalSnapshot === goal) return;
+  insertedDescriptionSpans = projectInsertedDescriptionSpans(
+    currentGoalSnapshot,
+    goal,
+    insertedDescriptionSpans,
+  );
   currentGoalSnapshot = goal;
   emitAttachments();
 }
 
 export function countAgentBriefInsertedDescriptionsV1(goal: string): number {
-  let count = 0;
-  for (const description of insertedDescriptionFragments) {
-    if (goalContainsDescriptionBlock(goal, description)) count += 1;
+  const projected = projectInsertedDescriptionSpans(
+    currentGoalSnapshot,
+    goal,
+    insertedDescriptionSpans,
+  );
+  const represented = new Set(projected.map(({ description }) => description));
+  let exactUntracked = 0;
+  for (let index = 0; index < attachmentSnapshot.length; index += 1) {
+    const description = describeAgentBriefAttachmentV1(
+      attachmentSnapshot[index]!,
+      index + 1,
+    );
+    if (
+      !represented.has(description) &&
+      goalContainsDescriptionBlock(goal, description)
+    ) {
+      exactUntracked += 1;
+    }
   }
-  return count;
+  return projected.length + exactUntracked;
 }
 
 /** Clear local handles when the active document identity changes. */
@@ -275,7 +381,7 @@ export function bindAgentBriefAttachmentsToDocumentV1(
   for (const attachment of attachmentSnapshot) revokePreview(attachment);
   attachmentSnapshot = Object.freeze([]);
   currentGoalSnapshot = '';
-  insertedDescriptionFragments = Object.freeze([]);
+  insertedDescriptionSpans = Object.freeze([]);
   emitAttachments();
 }
 
@@ -356,10 +462,10 @@ export function clearAgentBriefAttachmentsV1(): void {
   const changed =
     attachmentSnapshot.length > 0 ||
     currentGoalSnapshot.length > 0 ||
-    insertedDescriptionFragments.length > 0;
+    insertedDescriptionSpans.length > 0;
   attachmentSnapshot = Object.freeze([]);
   currentGoalSnapshot = '';
-  insertedDescriptionFragments = Object.freeze([]);
+  insertedDescriptionSpans = Object.freeze([]);
   if (changed) emitAttachments();
   boundDocumentId = undefined;
   attachmentOperationEpoch += 1;

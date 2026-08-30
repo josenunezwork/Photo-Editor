@@ -6,9 +6,11 @@ import {
   addAgentBriefAttachmentV1,
   appendAgentBriefDescriptionToGoalV1,
   clearAgentBriefAttachmentsV1,
+  countAgentBriefInsertedDescriptionsV1,
   describeAgentBriefAttachmentV1,
   describeAgentBriefWorkedExampleV1,
   getAgentBriefAttachmentsSnapshotV1,
+  setAgentBriefGoalSnapshotV1,
   type AgentBriefAttachmentV1,
 } from './agentBriefAttachment';
 
@@ -42,6 +44,7 @@ function attachment(overrides: Partial<AgentBriefAttachmentV1> = {}): AgentBrief
     decodedByteLength: 640 * 480 * 4,
     digest: '0'.repeat(64),
     factsText: 'size=640x480 | palette=[#0 #102030 coverageBp=10000]',
+    summaryText: 'landscape; medium contrast; cool-leaning; muted colour',
     previewUrl: null,
     ownsPreviewUrl: false,
     ...overrides,
@@ -97,6 +100,23 @@ describe('Agent brief attachment descriptions', () => {
     const refused = appendAgentBriefDescriptionToGoalV1(full, description);
     expect(refused.status).toBe('refused');
     expect(refused.nextGoal).toBe(full);
+  });
+
+  it('keeps edited local facts counted until their whole inserted span is removed', () => {
+    const prior = 'Keep this opening.';
+    setAgentBriefGoalSnapshotV1(prior);
+    const added = appendAgentBriefDescriptionToGoalV1(
+      prior,
+      'Style reference 1\ncontrast=high',
+    );
+    expect(added.status).toBe('added');
+    const edited = added.nextGoal.replace('contrast=high', 'contrast=medium');
+
+    setAgentBriefGoalSnapshotV1(edited);
+    expect(countAgentBriefInsertedDescriptionsV1(edited)).toBe(1);
+
+    setAgentBriefGoalSnapshotV1(prior);
+    expect(countAgentBriefInsertedDescriptionsV1(prior)).toBe(0);
   });
 });
 

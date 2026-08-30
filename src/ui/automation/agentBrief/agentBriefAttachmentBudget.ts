@@ -102,7 +102,7 @@ export function admitAgentBriefAttachmentBudgetV1(
     return refused(
       attachments,
       'attachment-count',
-      'A brief can hold at most 4 attachments. This attachment was not added, and the 4 existing attachments remain.',
+      'A brief can hold at most 4 attachments. This attachment would exceed that limit by 1 attachment, so it was not added and the 4 existing attachments remain.',
     );
   }
 
