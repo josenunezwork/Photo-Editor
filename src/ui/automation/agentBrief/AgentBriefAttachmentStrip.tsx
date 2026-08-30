@@ -8,19 +8,17 @@ import {
   type DragEvent,
 } from 'react';
 
-import { FileImage, History, Images, X } from 'lucide-react';
-
 import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
-import { IntakeDisclosure } from '../runWorkspace/intakeDisclosure';
 import type { PreparedPreview } from '../runWorkspace/types';
 import {
   AGENT_BRIEF_ATTACHMENT_CAPTION_CHAR_CAP_V1,
   AGENT_BRIEF_IMAGE_ROLES_V1,
   addAgentBriefAttachmentV1,
+  agentBriefGoalContainsDescriptionV1,
   agentBriefAttachmentBudgetItemsV1,
   agentBriefAttachmentOperationIsCurrentV1,
   appendAgentBriefDescriptionToGoalV1,
@@ -50,6 +48,7 @@ import { agentBriefAttachmentDisclosureV1 } from './agentBriefAttachmentDisclosu
 import {
   agentBriefAttachmentBlobFromDataUrlV1,
   inspectAgentBriefAttachmentImageV1,
+  summarizeAgentBriefAttachmentFactsV1,
 } from './agentBriefAttachmentFacts';
 
 const EMPTY_ATTACHMENTS: readonly AgentBriefAttachmentV1[] = Object.freeze([]);
@@ -109,7 +108,7 @@ export function AgentBriefAttachmentConsentDisclosure({
   return (
     <p
       className={
-        'rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary ' +
+        'rounded border border-accent bg-accent-surface p-2 text-[12px] leading-4 text-secondary ' +
         className
       }
       data-testid="agent-brief-attachment-disclosure"
@@ -132,11 +131,12 @@ function imageCandidate(
     { status: 'ready' }
   >,
   source: Exclude<AgentBriefAttachmentSourceV1, 'run-history'>,
+  briefRef?: AgentBriefAttachmentV1['briefRef'],
 ): AgentBriefAttachmentV1 {
   const id = `attachment-${inspection.digest.slice(0, 64)}`;
   return {
     id,
-    briefRef: { kind: 'reference-image', ref: id },
+    briefRef: briefRef ?? { kind: 'reference-image', ref: id },
     source,
     role: 'style-reference',
     caption: '',
@@ -146,6 +146,7 @@ function imageCandidate(
     decodedByteLength: inspection.decodedByteLength,
     digest: inspection.digest,
     factsText: inspection.factsText,
+    summaryText: summarizeAgentBriefAttachmentFactsV1(inspection.facts),
     previewUrl: inspection.previewDataUrl,
     ownsPreviewUrl: false,
   };
@@ -178,14 +179,29 @@ export function AgentBriefAttachmentStrip({
   const [historyChoices, setHistoryChoices] = useState<
     readonly HistoryOutcomeChoice[]
   >(Object.freeze([]));
-  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoadState, setHistoryLoadState] = useState<
+    'idle' | 'loaded' | 'loading' | 'unavailable'
+  >('idle');
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [stripOpen, setStripOpen] = useState(attachments.length > 0);
   const [pendingAdmissions, setPendingAdmissions] = useState(0);
   const [status, setStatus] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const documentIdRef = useRef(documentId);
   const readOnlyRef = useRef(readOnly);
   const admissionQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const nextReservationIdRef = useRef(0);
+  const pendingReservationsRef = useRef(
+    new Map<
+      number,
+      Readonly<{
+        id: string;
+        sourceByteLength: number;
+        decodedByteLength: number;
+      }>
+    >(),
+  );
 
   documentIdRef.current = documentId;
   readOnlyRef.current = readOnly;
@@ -199,9 +215,20 @@ export function AgentBriefAttachmentStrip({
 
   useEffect(() => {
     bindAgentBriefAttachmentsToDocumentV1(documentId);
-    setAgentBriefGoalSnapshotV1(goal);
+    pendingReservationsRef.current.clear();
+    setPendingAdmissions(0);
+    setHistoryOpen(false);
+    setLibraryOpen(false);
     setStatus(null);
-  }, [documentId, goal]);
+  }, [documentId]);
+
+  useEffect(() => {
+    setAgentBriefGoalSnapshotV1(goal);
+  }, [goal]);
+
+  useEffect(() => {
+    if (attachments.length > 0) setStripOpen(true);
+  }, [attachments.length]);
 
   const libraryChoices = useMemo(
     () =>
@@ -224,6 +251,7 @@ export function AgentBriefAttachmentStrip({
   const queueImageAdmission = (
     blob: Blob,
     source: Exclude<AgentBriefAttachmentSourceV1, 'run-history'>,
+    briefRef?: AgentBriefAttachmentV1['briefRef'],
   ): void => {
     if (readOnlyRef.current) {
       setStatus('Attachments cannot change while the run holds the goal read-only.');
@@ -235,12 +263,34 @@ export function AgentBriefAttachmentStrip({
       return;
     }
     bindAgentBriefAttachmentsToDocumentV1(capturedDocumentId);
+    const reservationId = nextReservationIdRef.current;
+    nextReservationIdRef.current += 1;
+    const reservation = Object.freeze({
+      id: `pending-local-image-${reservationId.toString()}`,
+      sourceByteLength: blob.size,
+      decodedByteLength: 0,
+    });
+    const reservationAdmission = admitAgentBriefAttachmentBudgetV1(
+      [
+        ...agentBriefAttachmentBudgetItemsV1(
+          getAgentBriefAttachmentsSnapshotV1(),
+        ),
+        ...pendingReservationsRef.current.values(),
+      ],
+      reservation,
+    );
+    if (reservationAdmission.status === 'refused') {
+      setStatus(reservationAdmission.reason);
+      return;
+    }
+    pendingReservationsRef.current.set(reservationId, reservation);
     const capturedEpoch = getAgentBriefAttachmentOperationEpochV1();
-    setPendingAdmissions((count) => count + 1);
+    setPendingAdmissions(pendingReservationsRef.current.size);
 
     const admit = async (): Promise<void> => {
       try {
         if (
+          !mountedRef.current ||
           !agentBriefAttachmentOperationIsCurrentV1(
             capturedDocumentId,
             capturedEpoch,
@@ -285,16 +335,17 @@ export function AgentBriefAttachmentStrip({
           return;
         }
         const result = addAgentBriefAttachmentV1(
-          imageCandidate(inspection, source),
+          imageCandidate(inspection, source, briefRef),
         );
         setStatus(
           result.status === 'accepted'
-            ? 'The local reference attachment is ready. Review its facts before adding them to your goal.'
+            ? 'The local reference description is ready. Review this exact text before adding it.'
             : result.reason,
         );
       } finally {
+        pendingReservationsRef.current.delete(reservationId);
         if (mountedRef.current) {
-          setPendingAdmissions((count) => Math.max(0, count - 1));
+          setPendingAdmissions(pendingReservationsRef.current.size);
         }
       }
     };
@@ -309,6 +360,7 @@ export function AgentBriefAttachmentStrip({
   const attachDataUrl = (
     dataUrl: string,
     source: 'active-document' | 'library-thumbnail',
+    briefRef?: AgentBriefAttachmentV1['briefRef'],
   ): void => {
     const blob = agentBriefAttachmentBlobFromDataUrlV1(dataUrl);
     if (!blob) {
@@ -319,12 +371,16 @@ export function AgentBriefAttachmentStrip({
       );
       return;
     }
-    queueImageAdmission(blob, source);
+    queueImageAdmission(blob, source, briefRef);
   };
 
   const attachWorkedExample = (choice: HistoryOutcomeChoice): void => {
     if (readOnlyRef.current) {
       setStatus('Attachments cannot change while the run holds the goal read-only.');
+      return;
+    }
+    if (!documentIdRef.current) {
+      setStatus('Open or create a document before adding a local reference attachment.');
       return;
     }
     const factsText = describeAgentBriefWorkedExampleV1(choice.outcome);
@@ -340,6 +396,7 @@ export function AgentBriefAttachmentStrip({
       decodedByteLength: 0,
       digest: `worked:${choice.id}`,
       factsText,
+      summaryText: `${choice.outcome.verdict === 'pass' ? 'Passed' : choice.outcome.verdict === 'fail' ? 'Failed' : 'Unverified'} outcome · ${choice.outcome.assertions.length.toString()} closed ${choice.outcome.assertions.length === 1 ? 'assertion' : 'assertions'}`,
       previewUrl: null,
       ownsPreviewUrl: false,
     };
@@ -352,24 +409,38 @@ export function AgentBriefAttachmentStrip({
   };
 
   const loadHistoryChoices = (): void => {
-    if (historyLoaded) return;
-    setHistoryLoaded(true);
-    void historyStore.list().then((result) => {
-      if (!mountedRef.current) return;
-      if (result.status === 'unavailable') {
-        setStatus('Run History is unavailable, so no worked examples were loaded.');
-        return;
-      }
-      setHistoryChoices(
-        Object.freeze(
-          result.entries.flatMap((entry) =>
-            entry.outcome
-              ? [Object.freeze({ id: entry.id, outcome: entry.outcome })]
-              : [],
+    setHistoryLoadState('loading');
+    void historyStore.list().then(
+      (result) => {
+        if (!mountedRef.current) return;
+        if (result.status === 'unavailable') {
+          setHistoryLoadState('unavailable');
+          setStatus('Run History is unavailable, so no worked examples were loaded.');
+          return;
+        }
+        setHistoryChoices(
+          Object.freeze(
+            result.entries.flatMap((entry) =>
+              entry.outcome
+                ? [Object.freeze({ id: entry.id, outcome: entry.outcome })]
+                : [],
+            ),
           ),
-        ),
-      );
-    });
+        );
+        setHistoryLoadState('loaded');
+      },
+      () => {
+        if (!mountedRef.current) return;
+        setHistoryLoadState('unavailable');
+        setStatus('Run History is unavailable, so no worked examples were loaded.');
+      },
+    );
+  };
+
+  const toggleHistoryChoices = (): void => {
+    const nextOpen = !historyOpen;
+    setHistoryOpen(nextOpen);
+    if (nextOpen && historyLoadState === 'idle') loadHistoryChoices();
   };
 
   const fileInputChanged = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -380,42 +451,66 @@ export function AgentBriefAttachmentStrip({
 
   const filesDropped = (event: DragEvent<HTMLDivElement>): void => {
     event.preventDefault();
+    if (readOnly || documentId === null) return;
     for (const file of Array.from(event.dataTransfer.files)) {
       queueImageAdmission(file, 'file-drop');
     }
   };
 
+  const attachmentsDisabled = readOnly || documentId === null;
+  const preparedPreviewForDocument = Boolean(
+    renderedPreview && renderedPreview.document.id === documentId,
+  );
+
   return (
-    // Collapsed by default, via the same shared disclosure the four sibling
-    // intake controls use. Rendering this strip always-expanded pushed the
-    // primary action below the fold at 390x720 and broke the shipped
-    // first-screen guarantee (`agent-run.browser.spec.ts`'s "keeps the Agent
-    // Run goal and current next action together on the first screen"), which
-    // no unit test covers. Progressive disclosure keeps every word of the
-    // explanation rather than trimming copy to win back vertical space.
-    <IntakeDisclosure
-      className="mt-2"
-      meta={<Images aria-hidden="true" className="h-4 w-4 text-muted" />}
-      summaryLabel="Reference attachments"
-      supporting="Inspect images locally, review the bounded description, then choose whether to append it to your goal."
-      testId="agent-brief-attachment-strip"
-      title="Reference Attachments"
+    <details
+      aria-busy={pendingAdmissions > 0}
+      aria-labelledby="agent-brief-attachments-heading"
+      className="mt-2 rounded border border-border bg-panel p-2"
+      data-testid="agent-brief-attachment-strip"
+      onToggle={(event) => setStripOpen(event.currentTarget.open)}
+      open={stripOpen}
     >
+      <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded px-2 text-[12px] text-primary hover:bg-hover">
+        <span className="font-medium" id="agent-brief-attachments-heading">
+          Local Reference Descriptions
+        </span>
+        <span className="text-right tabular-nums text-secondary">
+          {attachments.length.toString()}/4 · attachment pixels stay local
+          {preparedPreviewForDocument ? (
+            <span className="block">Prepared preview uses separate consent</span>
+          ) : null}
+        </span>
+      </summary>
+      <div className="mt-2 border-t border-border pt-2">
+        <p className="text-[12px] leading-4 text-secondary">
+          Describe images locally, inspect the exact text, then choose whether
+          to add that text to your goal. Source pixels are never attached to the
+          run request.
+        </p>
+
       <div
-        className="mt-2 rounded border border-dashed border-control bg-input p-2 text-center text-[11px] leading-4 text-secondary"
+        aria-disabled={attachmentsDisabled}
+        className={
+          'mt-2 rounded border border-dashed bg-input p-2 text-center text-[12px] leading-4 text-secondary ' +
+          (attachmentsDisabled ? 'border-border' : 'border-control')
+        }
         data-testid="agent-brief-file-drop"
         onDragOver={(event) => event.preventDefault()}
         onDrop={filesDropped}
       >
-        <FileImage aria-hidden="true" className="mx-auto mb-1 h-4 w-4" />
-        Drop PNG, JPEG, or WebP files here
-        <label className="focus-within:focus-ring mt-2 inline-flex min-h-11 cursor-pointer items-center rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
-          Choose Local Images…
+        {documentId === null
+          ? 'Open or create a document to add local reference descriptions'
+          : readOnly
+            ? 'The run holds the goal read-only; local references cannot change'
+            : 'Drop PNG, JPEG, or WebP images here to describe them locally'}
+        <label className="focus-ring-within mt-2 inline-flex min-h-11 cursor-pointer items-center rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+          Describe Local Images…
           <input
             accept="image/png,image/jpeg,image/webp"
             className="sr-only"
             data-testid="agent-brief-file-input"
-            disabled={readOnly || documentId === null}
+            disabled={attachmentsDisabled}
             multiple
             onChange={fileInputChanged}
             type="file"
@@ -423,14 +518,10 @@ export function AgentBriefAttachmentStrip({
         </label>
       </div>
 
-      <div className="mt-2 grid gap-1 sm:grid-cols-3">
+      <div className="mt-2 grid gap-1">
         <button
-          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={
-            readOnly ||
-            !renderedPreview ||
-            renderedPreview.document.id !== documentId
-          }
+          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+          disabled={attachmentsDisabled || !preparedPreviewForDocument}
           onClick={() => {
             if (renderedPreview) {
               attachDataUrl(renderedPreview.dataUrl, 'active-document');
@@ -438,32 +529,30 @@ export function AgentBriefAttachmentStrip({
           }}
           type="button"
         >
-          Attach Prepared Preview
+          Describe Prepared Preview Locally
         </button>
         <button
+          aria-controls="agent-brief-library-choices"
           aria-expanded={libraryOpen}
-          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={readOnly || documentId === null}
+          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] leading-4 text-primary hover:bg-hover"
           onClick={() => setLibraryOpen((open) => !open)}
           type="button"
         >
-          <Images aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />
-          Library Thumbnails
+          Browse Library Thumbnails
         </button>
         <button
-          aria-expanded={historyLoaded}
-          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={readOnly || documentId === null}
-          onClick={loadHistoryChoices}
+          aria-controls="agent-brief-history-choices"
+          aria-expanded={historyOpen}
+          className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[12px] leading-4 text-primary hover:bg-hover"
+          onClick={toggleHistoryChoices}
           type="button"
         >
-          <History aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />
-          Finished Outcomes
+          Browse Finished Outcomes
         </button>
       </div>
 
-      {!renderedPreview ? (
-        <p className="mt-1 text-[10px] leading-4 text-muted">
+      {!preparedPreviewForDocument ? (
+        <p className="mt-1 text-[12px] leading-4 text-muted">
           Prepare an exact preview to use the active document as a local
           reference. Adding its description later invalidates that preview and
           requires a fresh one.
@@ -471,9 +560,12 @@ export function AgentBriefAttachmentStrip({
       ) : null}
 
       {libraryOpen ? (
-        <div className="mt-2 max-h-40 overflow-y-auto rounded border border-border bg-input p-1">
+        <div
+          className="mt-2 max-h-40 overflow-y-auto rounded border border-border bg-input p-1"
+          id="agent-brief-library-choices"
+        >
           {libraryChoices.length === 0 ? (
-            <p className="p-2 text-[11px] leading-4 text-secondary">
+            <p className="p-2 text-[12px] leading-4 text-secondary">
               No local Library documents have a stored thumbnail. Versions are
               deliberately not attachment sources.
             </p>
@@ -482,16 +574,26 @@ export function AgentBriefAttachmentStrip({
               {libraryChoices.map((choice) => (
                 <li key={choice.key}>
                   <button
-                    className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                    disabled={readOnly}
+                    className="focus-ring flex min-h-11 w-full items-center gap-2 rounded border border-border bg-panel px-2 py-1 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                    disabled={attachmentsDisabled}
                     onClick={() =>
-                      attachDataUrl(choice.dataUrl, 'library-thumbnail')
+                      attachDataUrl(choice.dataUrl, 'library-thumbnail', {
+                        kind: 'library-document',
+                        ref: choice.key,
+                      })
                     }
                     type="button"
                   >
-                    {choice.label}
-                    <span className="block text-[10px] text-muted">
-                      Local thumbnail · at most 192 px on its longest edge
+                    <img
+                      alt=""
+                      className="h-10 w-10 shrink-0 rounded border border-border object-cover"
+                      src={choice.dataUrl}
+                    />
+                    <span>
+                      {choice.label}
+                      <span className="block text-[12px] text-muted">
+                        Local thumbnail · at most 192 px on its longest edge
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -501,38 +603,60 @@ export function AgentBriefAttachmentStrip({
         </div>
       ) : null}
 
-      {historyLoaded ? (
-        <div className="mt-2 max-h-40 overflow-y-auto rounded border border-border bg-input p-1">
-          {historyChoices.length === 0 ? (
-            <p className="p-2 text-[11px] leading-4 text-secondary">
+      {historyOpen ? (
+        <div
+          aria-busy={historyLoadState === 'loading'}
+          className="mt-2 max-h-40 overflow-y-auto rounded border border-border bg-input p-1"
+          id="agent-brief-history-choices"
+        >
+          {historyLoadState === 'loading' ? (
+            <p className="p-2 text-[12px] leading-4 text-secondary" role="status">
+              Loading finished outcomes…
+            </p>
+          ) : historyLoadState === 'unavailable' ? (
+            <div className="grid gap-1 p-1">
+              <p className="p-1 text-[12px] leading-4 text-secondary" role="status">
+                Run History is unavailable.
+              </p>
+              <button
+                className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover"
+                onClick={loadHistoryChoices}
+                type="button"
+              >
+                Retry Finished Outcomes
+              </button>
+            </div>
+          ) : historyLoadState === 'loaded' && historyChoices.length === 0 ? (
+            <p className="p-2 text-[12px] leading-4 text-secondary">
               No finished run has a closed outcome record to attach.
             </p>
-          ) : (
+          ) : historyLoadState === 'loaded' ? (
             <ul className="grid gap-1">
               {historyChoices.map((choice, index) => (
                 <li key={choice.id}>
                   <button
-                    className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 py-1 text-left text-[11px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
-                    disabled={readOnly}
+                    className="focus-ring min-h-11 w-full rounded border border-border bg-panel px-2 py-1 text-left text-[12px] leading-4 text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                    disabled={attachmentsDisabled}
                     onClick={() => attachWorkedExample(choice)}
                     type="button"
                   >
                     Finished outcome {(index + 1).toString()} ·{' '}
                     {choice.outcome.verdict}
-                    <span className="block text-[10px] text-muted">
+                    <span className="block text-[12px] text-muted">
                       Outcome metrics only · earlier goal and receipt excluded
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
-          )}
+          ) : null}
         </div>
       ) : null}
 
       <p
-        className="mt-2 text-[10px] tabular-nums text-muted"
+        className="mt-2 text-[12px] tabular-nums text-muted"
         data-testid="agent-brief-attachment-ledger"
+        role={pendingAdmissions > 0 ? 'status' : undefined}
       >
         {agentBriefAttachmentBudgetLabelV1(
           agentBriefAttachmentBudgetItemsV1(attachments),
@@ -545,12 +669,19 @@ export function AgentBriefAttachmentStrip({
       {attachments.length > 0 ? (
         <ul className="mt-2 grid gap-2">
           {attachments.map((attachment, index) => {
+            const ordinal = index + 1;
             const description = describeAgentBriefAttachmentV1(
               attachment,
-              index + 1,
+              ordinal,
             );
+            const descriptionIsInGoal = agentBriefGoalContainsDescriptionV1(
+              goal,
+              description,
+            );
+            const headingId = `agent-brief-attachment-heading-${index.toString()}`;
             return (
               <li
+                aria-labelledby={headingId}
                 className="rounded border border-border bg-input p-2"
                 data-testid={`agent-brief-attachment-${index.toString()}`}
                 key={attachment.id}
@@ -558,18 +689,22 @@ export function AgentBriefAttachmentStrip({
                 <div className="flex items-start gap-2">
                   {attachment.previewUrl ? (
                     <img
-                      alt={`Local reference ${(index + 1).toString()} preview`}
+                      alt={`Local reference ${ordinal.toString()} preview`}
                       className="h-14 w-14 shrink-0 rounded border border-border object-cover"
                       src={attachment.previewUrl}
                     />
                   ) : (
                     <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded border border-border bg-panel">
-                      <History aria-hidden="true" className="h-4 w-4 text-muted" />
+                      <span className="text-[12px] text-muted">Outcome</span>
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="text-[11px] font-medium text-primary">
+                      <p
+                        className="text-[12px] font-medium text-primary"
+                        id={headingId}
+                      >
+                        Reference {ordinal.toString()} ·{' '}
                         {attachment.role === 'worked-example'
                           ? 'Worked example'
                           : roleLabel(attachment.role)}
@@ -578,29 +713,38 @@ export function AgentBriefAttachmentStrip({
                           : ''}
                       </p>
                       <button
-                        aria-label={`Remove local reference ${(index + 1).toString()}`}
-                        className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+                        aria-label={`Remove local reference ${ordinal.toString()}`}
+                        className="focus-ring flex min-h-11 shrink-0 items-center justify-center rounded border border-border px-2 text-[12px] text-secondary hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
                         disabled={readOnly}
                         onClick={() => {
                           removeAgentBriefAttachmentV1(attachment.id);
                           setStatus(
-                            'The local attachment was removed. Any description already in your goal was left unchanged.',
+                            'The local attachment was removed. Any description already in your goal was left unchanged; edit the goal directly if you also want to remove that text.',
                           );
                         }}
                         type="button"
                       >
-                        <X aria-hidden="true" className="h-3.5 w-3.5" />
+                        Remove
                       </button>
                     </div>
-                    <p className="mt-1 break-words font-mono text-[10px] leading-4 text-secondary">
-                      {attachment.factsText}
+                    <p className="mt-1 break-words text-[12px] leading-4 text-secondary">
+                      {attachment.summaryText}
                     </p>
                   </div>
                 </div>
 
+                <details className="mt-2 rounded border border-border bg-panel p-2">
+                  <summary className="focus-ring min-h-11 cursor-pointer rounded text-[12px] text-secondary">
+                    Show Exact Goal Text
+                  </summary>
+                  <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-[12px] leading-4 text-secondary">
+                    {description}
+                  </pre>
+                </details>
+
                 {attachment.role !== 'worked-example' ? (
-                  <label className="mt-2 block text-[10px] text-secondary">
-                    Role
+                  <label className="mt-2 block text-[12px] text-secondary">
+                    Role for reference {ordinal.toString()}
                     <select
                       className="focus-ring mt-1 min-h-11 w-full rounded border border-control bg-panel px-2 text-[12px] text-primary disabled:cursor-not-allowed disabled:opacity-45"
                       disabled={readOnly}
@@ -621,8 +765,9 @@ export function AgentBriefAttachmentStrip({
                   </label>
                 ) : null}
 
-                <label className="mt-2 block text-[10px] text-secondary">
-                  Optional caption · {attachment.caption.length.toString()}/
+                <label className="mt-2 block text-[12px] text-secondary">
+                  Optional caption for reference {ordinal.toString()} ·{' '}
+                  {attachment.caption.length.toString()}/
                   {AGENT_BRIEF_ATTACHMENT_CAPTION_CHAR_CAP_V1.toString()}
                   <input
                     className="focus-ring mt-1 min-h-11 w-full rounded border border-control bg-panel px-2 text-[12px] text-primary placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-45"
@@ -647,6 +792,7 @@ export function AgentBriefAttachmentStrip({
                 </label>
 
                 <button
+                  aria-label={`Add reference ${ordinal.toString()} description to my goal`}
                   className="focus-ring mt-2 min-h-11 w-full rounded border border-action-border bg-action px-2 text-[12px] font-medium text-white hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45"
                   disabled={readOnly}
                   onClick={() => {
@@ -663,6 +809,13 @@ export function AgentBriefAttachmentStrip({
                 >
                   Add This Description to My Goal
                 </button>
+                {descriptionIsInGoal ? (
+                  <p className="mt-1 text-[12px] leading-4 text-secondary">
+                    This exact description is already in the goal. Role or
+                    caption changes create new text; earlier text stays until
+                    you edit the goal.
+                  </p>
+                ) : null}
               </li>
             );
           })}
@@ -671,7 +824,7 @@ export function AgentBriefAttachmentStrip({
 
       {status ? (
         <p
-          className="mt-2 rounded border border-border bg-panel-raised p-2 text-[11px] leading-4 text-primary"
+          className="mt-2 rounded border border-border bg-panel-raised p-2 text-[12px] leading-4 text-primary"
           data-testid="agent-brief-attachment-status"
           role="status"
         >
@@ -682,9 +835,10 @@ export function AgentBriefAttachmentStrip({
       <AgentBriefAttachmentConsentDisclosure
         className="mt-2"
         documentId={documentId}
-        preparedPreview={renderedPreview !== null}
+        preparedPreview={preparedPreviewForDocument}
         recipientLabel={recipientLabel}
       />
-    </IntakeDisclosure>
+      </div>
+    </details>
   );
 }

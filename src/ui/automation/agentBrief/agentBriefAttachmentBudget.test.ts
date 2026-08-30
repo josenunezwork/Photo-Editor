@@ -38,6 +38,7 @@ describe('Agent brief attachment budget', () => {
     if (result.status === 'refused') {
       expect(result.limit).toBe('attachment-count');
       expect(result.reason).toContain('at most 4 attachments');
+      expect(result.reason).toContain('by 1 attachment');
       expect(result.reason).toContain('4 existing attachments remain');
     }
   });

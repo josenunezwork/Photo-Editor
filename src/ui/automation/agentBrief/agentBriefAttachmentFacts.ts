@@ -75,6 +75,9 @@ export interface AgentBriefAttachmentRgbaSampleV1 {
   readonly width: number;
   readonly height: number;
   readonly rgba: Uint8ClampedArray;
+  /** Oriented browser-display dimensions; omitted by narrow test seams. */
+  readonly displayWidth?: number;
+  readonly displayHeight?: number;
   readonly previewDataUrl?: string | null;
 }
 
@@ -531,7 +534,7 @@ export function computeAgentBriefAttachmentFactsV1(
     return null;
   }
   const aspectBp = Math.round((encoded.width * 10_000) / encoded.height);
-  if (!Number.isSafeInteger(aspectBp) || aspectBp < 1 || aspectBp > 1_000_000) {
+  if (!Number.isSafeInteger(aspectBp) || aspectBp < 1) {
     return null;
   }
 
@@ -697,6 +700,40 @@ export function describeAgentBriefAttachmentFactsV1(
   );
 }
 
+/** Human review copy paired with, but deliberately not substituted for, the exact grammar. */
+export function summarizeAgentBriefAttachmentFactsV1(
+  facts: AgentBriefAttachmentFactsV1,
+): string {
+  const orientation =
+    facts.aspectBp >= 12_500
+      ? 'landscape'
+      : facts.aspectBp <= 8_000
+        ? 'portrait'
+        : 'near-square';
+  const warmth =
+    facts.warmthBp >= 500
+      ? 'warm-leaning'
+      : facts.warmthBp <= -500
+        ? 'cool-leaning'
+        : 'balanced warmth';
+  const colour =
+    facts.saturation.trimmedMeanChromaBp <= 1_500
+      ? 'muted colour'
+      : facts.saturation.trimmedMeanChromaBp <= 4_000
+        ? 'moderate colour'
+        : 'vivid colour';
+  const palette = facts.palette
+    .map(
+      (entry) =>
+        `${entry.hex} ${Math.round(entry.coverageBp / 100).toString()}%`,
+    )
+    .join(', ');
+  return (
+    `${orientation}; ${facts.contrastClass} contrast; ${warmth}; ${colour}` +
+    (palette.length > 0 ? `; leading sampled colours ${palette}` : '')
+  );
+}
+
 export async function decodeAgentBriefAttachmentSampleV1(
   blob: Blob,
   dimensionsValue: Readonly<{ width: number; height: number }>,
@@ -704,15 +741,19 @@ export async function decodeAgentBriefAttachmentSampleV1(
   if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
     throw new Error('Browser image decoding is unavailable.');
   }
-  const scale = Math.min(
-    1,
-    MAX_AGENT_BRIEF_ATTACHMENT_SAMPLE_EDGE_V1 /
-      Math.max(dimensionsValue.width, dimensionsValue.height),
-  );
-  const width = Math.max(1, Math.round(dimensionsValue.width * scale));
-  const height = Math.max(1, Math.round(dimensionsValue.height * scale));
-  const bitmap = await createImageBitmap(blob);
+  const bitmap = await createImageBitmap(blob, {
+    imageOrientation: 'from-image',
+  });
   try {
+    const displayWidth = bitmap.width || dimensionsValue.width;
+    const displayHeight = bitmap.height || dimensionsValue.height;
+    const scale = Math.min(
+      1,
+      MAX_AGENT_BRIEF_ATTACHMENT_SAMPLE_EDGE_V1 /
+        Math.max(displayWidth, displayHeight),
+    );
+    const width = Math.max(1, Math.round(displayWidth * scale));
+    const height = Math.max(1, Math.round(displayHeight * scale));
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -730,6 +771,8 @@ export async function decodeAgentBriefAttachmentSampleV1(
       width,
       height,
       rgba: image.data.slice(),
+      displayWidth,
+      displayHeight,
       previewDataUrl,
     });
   } finally {
@@ -790,7 +833,11 @@ export async function inspectAgentBriefAttachmentImageV1(
     const sample = await (
       dependencies.decode ?? decodeAgentBriefAttachmentSampleV1
     )(blob, probe);
-    const facts = computeAgentBriefAttachmentFactsV1(probe, sample);
+    const displayDimensions = Object.freeze({
+      width: sample.displayWidth ?? probe.width,
+      height: sample.displayHeight ?? probe.height,
+    });
+    const facts = computeAgentBriefAttachmentFactsV1(displayDimensions, sample);
     if (!facts) {
       return Object.freeze({
         status: 'refused' as const,
@@ -802,8 +849,8 @@ export async function inspectAgentBriefAttachmentImageV1(
     return Object.freeze({
       status: 'ready' as const,
       mime: probe.mime,
-      width: probe.width,
-      height: probe.height,
+      width: displayDimensions.width,
+      height: displayDimensions.height,
       sourceByteLength: blob.size,
       decodedByteLength,
       digest,

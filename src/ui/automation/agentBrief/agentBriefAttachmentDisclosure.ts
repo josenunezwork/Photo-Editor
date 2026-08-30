@@ -69,7 +69,7 @@ export function agentBriefAttachmentDisclosureV1({
     : `${descriptions} ${insertedDescriptionCount === 1 ? 'stays' : 'stay'} on this device as part of your goal text, like anything else you type.`;
   return (
     `${countClause} ` +
-    'Worked examples contain outcome numbers only and no pixels. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
+    'Prior-run data in worked examples contains outcome numbers only and no pixels; any caption you add is current goal text. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
     (preparedPreview
       ? 'The prepared active-document preview is governed by the separate image consent shown for this review. '
       : 'If you prepare an active-document preview, its pixels use a separate image consent. ') +

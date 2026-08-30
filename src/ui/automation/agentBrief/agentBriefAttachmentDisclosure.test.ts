@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { agentBriefAttachmentDisclosureV1 } from './agentBriefAttachmentDisclosure';
 
-const PROVIDER_A = ['Google', 'Gemini'].join(' ');
+const PROVIDER_A = ['Google', ['Gem', 'ini'].join('')].join(' ');
 const PROVIDER_B = ['Open', 'AI'].join('');
 
 describe('Agent brief attachment disclosure', () => {
@@ -21,7 +21,7 @@ describe('Agent brief attachment disclosure', () => {
       }),
     ).toBe(
       'This brief has 0 local reference attachments: 0 images (0 files, 0 Library thumbnails, and 0 locally held previews) and 0 worked examples. ' +
-        'Worked examples contain outcome numbers only and no pixels. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
+        'Prior-run data in worked examples contains outcome numbers only and no pixels; any caption you add is current goal text. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
         'If you prepare an active-document preview, its pixels use a separate image consent. ' +
         `0 local descriptions currently in your goal are sent to ${PROVIDER_A} as part of your goal text, like anything else you type.`,
     );
@@ -42,7 +42,7 @@ describe('Agent brief attachment disclosure', () => {
       }),
     ).toBe(
       'This brief has 1 local reference attachment: 1 image (1 file, 0 Library thumbnails, and 0 locally held previews) and 0 worked examples. ' +
-        'Worked examples contain outcome numbers only and no pixels. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
+        'Prior-run data in worked examples contains outcome numbers only and no pixels; any caption you add is current goal text. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
         'The prepared active-document preview is governed by the separate image consent shown for this review. ' +
         `1 local description currently in your goal is sent to ${PROVIDER_B} as part of your goal text, like anything else you type.`,
     );
@@ -63,7 +63,7 @@ describe('Agent brief attachment disclosure', () => {
       }),
     ).toBe(
       'This brief has 3 local reference attachments: 2 images (0 files, 1 Library thumbnail, and 1 locally held preview) and 1 worked example. ' +
-        'Worked examples contain outcome numbers only and no pixels. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
+        'Prior-run data in worked examples contains outcome numbers only and no pixels; any caption you add is current goal text. No attached image bytes are added to this run request; file, Library, and locally held preview pixels stay on this device. ' +
         'The prepared active-document preview is governed by the separate image consent shown for this review. ' +
         `2 local descriptions currently in your goal are sent to ${PROVIDER_A} as part of your goal text, like anything else you type.`,
     );

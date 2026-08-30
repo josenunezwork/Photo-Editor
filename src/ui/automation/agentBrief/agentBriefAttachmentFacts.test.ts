@@ -7,6 +7,7 @@ import {
   describeAgentBriefAttachmentFactsV1,
   inspectAgentBriefAttachmentImageV1,
   probeAgentBriefAttachmentHeaderV1,
+  summarizeAgentBriefAttachmentFactsV1,
   type AgentBriefAttachmentRgbaSampleV1,
 } from './agentBriefAttachmentFacts';
 
@@ -194,6 +195,34 @@ describe('Agent brief local reference facts', () => {
     expect(text).toContain('size=400x200 aspectBp=20000');
     expect(text).toContain('coverageBp=');
     expect(text).toContain('units: Bp values use 10000 as one full unit');
+    expect(summarizeAgentBriefAttachmentFactsV1(first!)).toMatch(
+      /landscape; (?:high|low|medium) contrast; .*leading sampled colours #[0-9a-f]{6} \d+%/u,
+    );
+  });
+
+  it('uses oriented browser-display dimensions for the visible facts', async () => {
+    const result = await inspectAgentBriefAttachmentImageV1(
+      jpegHeader(640, 480),
+      'image/jpeg',
+      () => null,
+      {
+        digest: async () => 'a'.repeat(64),
+        decode: async () => ({
+          width: 1,
+          height: 1,
+          displayWidth: 480,
+          displayHeight: 640,
+          rgba: new Uint8ClampedArray([20, 30, 40, 255]),
+        }),
+      },
+    );
+
+    expect(result).toMatchObject({
+      status: 'ready',
+      width: 480,
+      height: 640,
+      facts: { width: 480, height: 640, aspectBp: 7_500 },
+    });
   });
 
   it('refuses to describe an all-transparent sample', () => {
