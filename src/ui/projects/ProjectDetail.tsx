@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Sparkles, Star, Trash2, Upload, X } from 'lucide-react';
@@ -81,6 +81,11 @@ import {
   shouldShowSourceBadge,
 } from './detailModel';
 
+const AgentProjectBriefEditor = lazy(() =>
+  import('@/lib/automation/agent/agentBriefProjectHandoff')
+    .then((module) => module.loadAgentProjectBriefEditorV1()),
+);
+
 /** Keep unavailable project actions in the Tab order and explain their prerequisite. */
 const DisabledProjectAction = forwardRef<HTMLSpanElement, {
   ariaLabel: string;
@@ -132,6 +137,7 @@ export const AUTOMATE_PROJECT_INGEST_BUSY_REASON = 'Finish adding files before a
 export const PROJECT_AUTOMATION_LAUNCH_LABEL = 'AI & Automation';
 export const PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME = 'Open AI and automation for this project';
 export const PROJECT_AUTOMATION_LAUNCH_TOOLTIP = 'Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe';
+export const PROJECT_BRIEF_CONSENT_COPY = 'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.';
 
 /**
  * Project automation snapshots the selected project documents for its review
@@ -1526,6 +1532,12 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
+
+      <AgentProjectBriefEditor
+        consentCopy={PROJECT_BRIEF_CONSENT_COPY}
+        key={project.id}
+        project={project}
+      />
 
       {/* Notes — collapsible disclosure (IMP10 D1), default open iff notes exist.
           Autosave/flush logic and the data-project-notes* contract are unchanged. */}

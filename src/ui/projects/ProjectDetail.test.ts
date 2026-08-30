@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -11,8 +14,18 @@ import {
   PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME,
   PROJECT_AUTOMATION_LAUNCH_LABEL,
   PROJECT_AUTOMATION_LAUNCH_TOOLTIP,
+  PROJECT_BRIEF_CONSENT_COPY,
   rememberHubSnapshotOpenLink,
 } from './ProjectDetail';
+
+const PROJECT_DETAIL_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/ui/projects/ProjectDetail.tsx'),
+  'utf8',
+);
+const PROJECT_BRIEF_HANDOFF_SOURCE = readFileSync(
+  resolve(process.cwd(), 'src/lib/automation/agent/agentBriefProjectHandoff.ts'),
+  'utf8',
+);
 
 describe('ProjectDetail empty-state and culling affordances', () => {
   it('keeps project automation unavailable during ingest so its selected subset cannot go stale', () => {
@@ -28,6 +41,28 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_AUTOMATION_LAUNCH_LABEL).toBe('AI & Automation');
     expect(PROJECT_AUTOMATION_LAUNCH_ACCESSIBLE_NAME).toBe('Open AI and automation for this project');
     expect(PROJECT_AUTOMATION_LAUNCH_TOOLTIP).toBe('Choose an AI treatment, planning-only project request, local region treatment, or reusable recipe');
+  });
+
+  it('pins the visible goal-transfer consent copy without naming a provider', () => {
+    expect(PROJECT_BRIEF_CONSENT_COPY).toBe(
+      'The brief becomes part of the visible Agent Run goal text. It leaves this device only after you approve the run’s exact preview.',
+    );
+  });
+
+  it('keeps the capital-A editor behind the measured two-stage Agent lazy boundary', () => {
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      "import('@/lib/automation/agent/agentBriefProjectHandoff')",
+    );
+    expect(PROJECT_DETAIL_SOURCE).toContain(
+      'module.loadAgentProjectBriefEditorV1()',
+    );
+    expect(PROJECT_DETAIL_SOURCE).toContain('<AgentProjectBriefEditor');
+    expect(PROJECT_DETAIL_SOURCE).not.toMatch(
+      /import\s+AgentProjectBriefEditor\s+from/u,
+    );
+    expect(PROJECT_BRIEF_HANDOFF_SOURCE).toContain(
+      "return import('@/ui/automation/AgentProjectBriefEditor');",
+    );
   });
 
   it('leads an empty project with tab-free add and drop options', () => {

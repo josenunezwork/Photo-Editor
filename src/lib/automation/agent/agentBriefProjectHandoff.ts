@@ -36,6 +36,14 @@ export type ProjectBriefHandoffResultV1 =
   | Readonly<{ readonly code: 'brief-queued'; readonly position: number; readonly text: string }>
   | Readonly<{ readonly code: 'brief-invalid' | 'resume-required' }>;
 
+/**
+ * Preserve a two-stage lazy edge so Project Detail does not precache Agent Run's
+ * full dependency-name map merely to expose the standing-brief disclosure.
+ */
+export function loadAgentProjectBriefEditorV1() {
+  return import('@/ui/automation/AgentProjectBriefEditor');
+}
+
 function defaultLocked(): boolean {
   return useAgentWorkspaceStore.getState().liveRunGuard
     || useAgentWorkspaceGoalDraftStore.getState().pending !== null
