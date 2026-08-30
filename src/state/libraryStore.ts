@@ -238,14 +238,14 @@ interface LibraryState {
    * persists, and re-sorts. No-op if the project is missing.
    */
   setProjectNotes: (projectId: string, notes: string) => Promise<void>;
-  /** Sets a bounded standing brief, minting its durable update time in the store. */
+  /** Sets a bounded local-only brief without advancing the Cloud-content clock. */
   setProjectBrief: (
     projectId: string,
     brief: Omit<LibraryProjectBriefV1, 'updatedAt'>,
   ) => Promise<void>;
-  /** Removes the standing brief while leaving the settled-decision ledger intact. */
+  /** Removes the local-only brief without advancing the Cloud-content clock. */
   clearProjectBrief: (projectId: string) => Promise<void>;
-  /** Appends one settled decision and evicts complete oldest entries beyond the cap. */
+  /** Appends one local-only decision without advancing the Cloud-content clock. */
   appendProjectDecision: (
     projectId: string,
     decision: Pick<LibraryProjectDecisionV1, 'verdict' | 'note'>,
@@ -546,8 +546,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   setProjectBrief: async (projectId, brief) => {
     const now = Date.now();
     const result = await mutateProject(projectId, (project) => {
-      const updatedAt = Math.max(
-        bumpedUpdatedAt(project, now),
+      const briefUpdatedAt = Math.max(
+        now,
         (project.brief?.updatedAt ?? 0) + 1,
       );
       return {
@@ -557,23 +557,21 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           keep: [...brief.keep],
           avoid: [...brief.avoid],
           successChecks: [...brief.successChecks],
-          updatedAt,
+          updatedAt: briefUpdatedAt,
         },
-        updatedAt,
       };
     });
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
   },
 
   clearProjectBrief: async (projectId) => {
-    const now = Date.now();
     const result = await mutateProject(projectId, (project) => {
       if (project.brief === undefined) return null;
-      const next: LibraryProject = { ...project, updatedAt: bumpedUpdatedAt(project, now) };
+      const next: LibraryProject = { ...project };
       delete next.brief;
       return next;
     });
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
   },
 
   appendProjectDecision: async (projectId, decision) => {
@@ -581,14 +579,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const id = createId('library-project-decision');
     const result = await mutateProject(projectId, (project) => {
       const lastAt = project.decisions?.[project.decisions.length - 1]?.at ?? 0;
-      const at = Math.max(bumpedUpdatedAt(project, now), lastAt + 1);
+      const at = Math.max(now, lastAt + 1);
       const decisions: readonly LibraryProjectDecisionV1[] = [
         ...(project.decisions ?? []),
         { id, at, verdict: decision.verdict, note: decision.note.slice(0, MAX_PROJECT_DECISION_NOTE_CHARS) },
       ].slice(-MAX_LIBRARY_PROJECT_DECISIONS);
-      return { ...project, decisions, updatedAt: at };
+      return { ...project, decisions };
     });
-    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
   },
 
   setProjectColor: async (projectId, colorTag) => {

@@ -254,10 +254,24 @@ order top to bottom:
 - **Metadata & analytics strip** — one compact strip: Created, Updated, Last opened, Times opened, plus Documents,
   Total size on this device, Total megapixels, Layers, and a device-storage meter (shown only where the browser
   exposes `navigator.storage.estimate()`, styled like the History panel's memory meter).
+- **Standing Project Brief** — a device-only disclosure for an Objective, details to Keep, positively phrased
+  Constraints, and visible Success Checks. Valid edits autosave; unsafe, over-cap, path-like, credential-like, or
+  negatively phrased text stays visible for correction and is not saved or handed off. **Brief the Agent** copies
+  the screened block into the ordinary visible Agent Run goal without starting a run. If Agent Run is busy or an
+  older brief is already waiting, the draft enters its local FIFO inbox instead of replacing or overtaking it. The
+  adjacent **Settled Decisions** ledger
+  records up to 24 manual **Kept** or **Undone** notes, newest first; it does not learn preferences or re-rank work.
 - **Notes** — a collapsible plain-text area at the bottom, autosaved about half a second after you stop typing and
   capped at 10,000 characters (a counter appears as you approach the cap). It starts **collapsed** on a project with
   no notes yet and **expanded** when the project already has notes, so an empty notes field never pushes the
   documents down.
+
+The standing brief and decision ledger remain in this browser's Library storage. They enter Agent Run only through
+the explicit **Brief the Agent** gesture as visible, editable, unsent goal text; that text leaves the device only
+after you approve the run's exact preview under the ordinary Agent Run consent. Publishing or queueing the draft
+starts nothing and grants no edit, file, network, project-batch, or provider authority. When the active document has
+an exact session link to this project, the direct handoff reveals Agent Run; otherwise the Hub stays visible and asks
+you to open a document from the project rather than guessing ownership by title. There is no automatic inheritance.
 
 **Honest, local analytics.** Every number in the analytics strip is computed on your device from data the app
 already stores — the project's document list, each snapshot's stored byte estimate, and the document revision
@@ -372,7 +386,8 @@ document's tile. Search is entirely in-memory and is not saved between sessions.
 between devices or browsers with no account and no cloud. It contains the project's metadata (name, notes, color
 tag, timestamps, and per-document metadata **including each document's rating and flag**), a full-fidelity
 `.gimpshop` archive for each readable snapshot document, and original bytes for readable File-backed documents.
-The result dialog identifies every included and skipped document before you continue.
+The result dialog identifies every included and skipped document before you continue. Standing project briefs and
+settled decisions are deliberately excluded from the portable archive.
 
 This is a portable transfer, not an unconditional complete-backup guarantee. Remote-only and unreadable documents
 are skipped with reasons; per-document **version history** stays local by design. Archive parsing and writing are
@@ -416,7 +431,8 @@ MiB**; a document larger than that is skipped with a visible notice rather than 
 **What never uploads:** documents backed by an on-disk **File** handle — those are your own files and stay on the
 device that holds them; remotely they appear flagged "on another device", and the detail view hints that
 snapshotting such a document will include it in the backup. Your analytics counters, sync bookkeeping, recents,
-undo history, crash-recovery data, and file handles never leave the device under any circumstances.
+undo history, crash-recovery data, standing project briefs, settled decisions, and file handles are never included
+in Cloud backup. A brief can leave only as approved Agent Run goal text under the separate consent described above.
 
 **Delete semantics.** Deleting a backed-up project locally offers the **Also delete cloud backup** checkbox above;
 leave it unchecked to keep an **In cloud** card you can download later. **Delete from cloud** on a remote card is a
