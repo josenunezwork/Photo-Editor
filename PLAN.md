@@ -10952,3 +10952,53 @@ direct publish would overtake an older draft. A non-empty persisted inbox is now
 
 **The AX15a debt is closed.** The boot bytes are reachable, and the latent sync defect they were
 hiding is fixed and pinned.
+
+## AX13 recovery — the finished lane work the orchestrator lost, and the consent defect it was hiding (2026-08-30)  ✅
+
+**This is an orchestrator error, found while auditing which branches were still unmerged.** AX13's
+process appeared to have crashed with an empty report, so its dirty working tree was snapshotted at
+**10:06** and merged. The lane was in fact still alive: it committed its finished work at **11:08** in
+three proper commits on a ref that was never merged. Main therefore shipped **AX13's mid-work state**,
+and `git branch --no-merged` was the only thing that ever said so.
+
+**What that cost, and why it mattered.** The merged snapshot counted an inserted description only on
+an **exact whole-block match** (`goalContainsDescriptionBlock`). Editing a single character of an
+inserted description dropped it from `countAgentBriefInsertedDescriptionsV1` — while the edited text
+**still travelled to the provider inside the goal**. The Reference Attachments disclosure ("N local
+descriptions … sent to X") could therefore **understate what was actually sent**. That is a consent
+surface, so an undercount is the failure direction that matters. The finished lane fixes it with span
+projection, keeping an edited description counted until its whole inserted span is removed.
+**Orchestrator-verified by mutation**: reverting the counter to the shipped exact-match behaviour turns
+**11 tests red** across two files. Restored byte-identically (sha256 match).
+
+**Five further behaviours were recovered with it**, none present in the snapshot: multi-file overflow
+refused **before** any header read; one serial queue for stale and current document decodes; a Run
+History retry after a transient `unavailable` result; EXIF-**oriented** browser-display dimensions; and
+honest strip copy — the section is now **"Local Reference Descriptions"**, carries an `N/4 · attachment
+pixels stay local` counter, states that a prepared preview uses separate consent, and says plainly that
+**source pixels are never attached to the run request**.
+
+**Integration was manual, not a merge.** The branch is stale by 30+ lanes, so merging it directly
+proposed 17,578 deletions. Main had only ever touched one of the ten files
+(`AgentBriefAttachmentStrip.tsx`), so the other nine were taken wholesale and the strip was resolved by
+three-way merge. The conflict was instructive: **the lane had independently solved the same mobile
+first-screen problem**, using a raw `<details>` where the orchestrator had used the shared
+`intakeDisclosure`. The lane's version won on merit — its tests require `aria-busy` on the strip, which
+the shared component does not accept, and its copy is more honest about what leaves the device. The
+orchestrator's own fix survives where it was actually load-bearing: the strip still sits **below** the
+primary action in `AgentRunIntakeRegion.tsx`, which is what the e2e proved was necessary.
+
+**Bundle improved**, because the finished strip imports **no lucide icon at all** — the `Paperclip`
+overrun that cost a post-merge fix is moot. Boot `522.74 → 522.66`, install-precache
+`1120.39 → 1120.17`, Agent on-demand `329.93 → 331.42`.
+
+**The lesson, recorded because it will recur:** an orchestrator snapshot of a *running* lane's dirty
+tree is not that lane's output. `produced_work=NO` and an empty last-message meant the process had not
+*reported*, not that it had stopped working. Before merging a rescued snapshot, confirm the process is
+actually dead — and audit `git branch --no-merged` at the end of a program, which is the only reason
+this was found at all.
+
+Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **968 files / 12,381 tests
+(12,381 passed, 1 skipped)** · Agent Run e2e **91 passed** · bundle entry `298.14`/340, boot
+`522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
+`214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
