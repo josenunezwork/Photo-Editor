@@ -4,9 +4,46 @@ Everything here is **measured**, not suspected. Each item cites how it was found
 by the IMP30 lanes were deliberately left unfixed because they crossed a lane's ownership boundary;
 they are not new work, they are deferred work coming due.
 
-A second section will be appended once the user-manual workflow reports — 21 writers reading every
-user-facing surface will produce a list of things they could not verify, and that list is a defect
-catalog by another name.
+The historical section below records the original 19-agent discovery pass plus a 20-agent SOL
+review across the user-facing workflows. It is retained as a dated method record, not as current
+runtime proof; IMP31R rechecked the manual and recaptured the atlas against the 2026-08-31 product.
+Its unverified claims and source/runtime disagreements form a defect catalog rather than being
+smoothed over as documentation assumptions.
+
+---
+
+## Manual truth and workflow pass — 2026-08-12 (historical method record)
+
+The documentation workflow slice now makes the current boundaries actionable through
+`docs/manual/common-workflows.md` and cross-linked chapter corrections. It warns about the following
+verified product behaviour without representing any of it as fixed:
+
+- Dismissing **Restore previous tabs?** through **Discard**, Escape, the close control, or outside
+  click deletes the listed recovery checkpoints; Restore is the safer first choice.
+- Project batch delivery can assign planned `.png` names to original handle-backed JPEG or WebP
+  bytes. Use **Export for Web…** or verify the downloaded type when output type matters.
+- The Editor Handoff Pack payload can represent no document, but the Project Hub currently gates
+  the command until a document is opened or continued.
+- Exported diagnostics are local until shared, but are not pre-sanitized: page URL, raw browser
+  errors and stacks, module filenames, build identity, and user agent may be present.
+- **Done** is the reliable Preferences close route; when its initial close-control tooltip is open,
+  the first Escape can dismiss only that tooltip.
+- Accessibility documentation was revalidated against the merged sources. The old Jobs narration,
+  Agent Run arrival, budget narration, replay target, preview-revoke target, and goal-description
+  gaps are not retained as current defects; remaining gaps stay in the accessibility chapter.
+- Agent Run's stale consolidated references now match the shipped split: the deterministic local
+  planner ships in every build; only the optional loopback Gemini companion is local-development-only.
+- Perspective quads are not yet consistently remapped by document crop/resize/flip/quarter-turn and
+  several layer geometry paths; the manual no longer implies those combinations are reliable.
+- Recent Notifications does not move focus inside when opened, and the narrow Agent Run sheet does
+  not yet satisfy the modal semantics it declares.
+
+These are product-fix candidates, not documentation fixes. No product source, authority, provider,
+or hosted-upload behaviour changed in this pass. The screenshot harness now also requires byte-stable
+whole-window frames, rejects stray raster assets, and restores the prior atlas if promotion fails.
+The workflow documentation slice is complete:
+`git diff --check`, `npm run docs:check`, and `npm run typecheck` passed on 2026-08-12. The
+documented product fixes remain separately planned.
 
 ---
 

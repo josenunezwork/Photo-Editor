@@ -11011,3 +11011,39 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 (12,381 passed, 1 skipped)** · Agent Run e2e **91 passed** · bundle entry `298.14`/340, boot
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
+
+## IMP31R — re-landed manual, current atlas, and dated Gemini evidence (2026-08-31)  ⚠️
+
+The original IMP31 documentation/evidence lane was lost from main. IMP31R reconstructed its durable
+parts without merging the stale source branch: historical artifacts were read only with explicit
+`git show codex/live-gemini-manual:<path>`, while every manual claim and all twelve canonical atlas
+states were rechecked against the current AX-expanded product. The new Common Workflows chapter,
+26-chapter index, provider/privacy corrections, and screenshot homes now describe current behavior;
+the per-chapter kept/corrected/dropped record lives in the lane spec.
+
+The 2026-08-12 live-Gemini archive is restored byte-for-byte as **dated historical evidence**, with
+an append-only ledger and fail-closed checks for exact tree shape, pinned manifests, evaluator-source
+attestations, JPEG dimensions/size/digests, and manual embedding. It is not presented as a current
+provider observation. The current atlas was freshly captured transactionally from this worktree;
+the final capture reproduced every committed JPEG with no diff.
+
+The owned offline live-evaluation boundary is materially harder: a mode-0600 unlinked one-use
+descriptor primitive and an atomic, strict-child, symlink-resistant evidence publisher now have 21
+focused tests. Mutation checks proved the one-use, outside-root, repository-root, and symlink-root
+tests each go red when their guard is removed. Adversarial review found and fixed the repository-root
+equality gap, then reported no remaining correctness or security finding in the owned files.
+
+**One acceptance item remains blocked by the spec's absolute ownership boundary.** The config,
+live scenario, and wrapper test needed to replace the ambient admission marker and publish evidence
+from the billed browser path are out of scope. The lane did not install a decorative unused
+descriptor or make a provider call; both live playbooks say not to run that path until those files are
+explicitly admitted. Full details are in DEVIATION 1.
+
+Gate sweep: lint **0 errors / 33 warnings** · typecheck · production build · focused live hardening
+**21/21** · Vitest **969 files / 12,402 passed / 1 skipped** · docs check **104 Markdown / 12 current
+atlas / 12 dated evidence frames** · fresh atlas **1 passed (59.0 s)** · shipped Agent Run browser
+artifact **7/7** · standalone privacy inspection clean · bundle entry `298.15`/340, boot
+`522.67`/524, install-precache `1120.14`/1122, Agent on-demand `331.42`/355, non-Agent on-demand
+`214.87`/220. A fixed-build-identity comparison against pre-lane `80e136f3` produced **176/176
+byte-identical dist files** and byte-identical bundle-gate output. No `src/**` file changed and no
+live provider command ran.
