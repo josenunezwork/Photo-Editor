@@ -145,6 +145,18 @@ describe('live browser evaluation admission', () => {
     await malformed.close().catch(() => undefined);
   });
 
+  it('leaves a non-file descriptor open after a failed production read', async () => {
+    const now = 1_800_000_000_000;
+    const directory = await mkdtemp(join(tmpdir(), 'gimpshop-live-admission-test-'));
+    cleanupDirectories.push(directory);
+    const directoryHandle = await open(directory, 'r');
+    const descriptor = directoryHandle.fd;
+
+    expect(consumeLiveBrowserEvaluationAdmissionTitle(descriptor, now)).toBeNull();
+    expect(() => fstatSync(descriptor)).not.toThrow();
+    await directoryHandle.close();
+  });
+
   it('rejects invalid creation titles before allocating a descriptor', async () => {
     await expect(createLiveBrowserEvaluationAdmission('', 1_800_000_000_000)).rejects.toThrow(
       /title or time is invalid/u,

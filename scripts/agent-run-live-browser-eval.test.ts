@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
+import { createLiveBrowserEvaluationAdmission } from './agent-run-live-admission';
 import {
   LIVE_BROWSER_EVALUATION_TEST_TITLES,
   exactLiveBrowserEvaluationTitlePattern,
@@ -13,6 +14,53 @@ import {
 } from './agent-run-live-browser-eval';
 
 const execFileAsync = promisify(execFile);
+
+interface PlaywrightListResult {
+  readonly code: number;
+  readonly stderr: string;
+  readonly stdout: string;
+}
+
+async function runPlaywrightListWithAdmission(
+  fileDescriptor: number,
+  expectedTitle: string,
+): Promise<PlaywrightListResult> {
+  return new Promise((resolve, reject) => {
+    const providerFreeEnvironment = { ...process.env };
+    delete providerFreeEnvironment.GEMINI_API_KEY;
+    delete providerFreeEnvironment.GOOGLE_API_KEY;
+    const child = spawn(
+      process.execPath,
+      [
+        './node_modules/@playwright/test/cli.js',
+        'test',
+        '--config=playwright.agent-live.config.ts',
+        '--list',
+        '--reporter=json',
+        '--grep',
+        exactLiveBrowserEvaluationTitlePattern(expectedTitle),
+      ],
+      {
+        cwd: process.cwd(),
+        env: providerFreeEnvironment,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe', fileDescriptor],
+      },
+    );
+    let stderr = '';
+    let stdout = '';
+    child.stderr.on('data', (chunk: Buffer | string) => {
+      stderr += chunk.toString();
+    });
+    child.stdout.on('data', (chunk: Buffer | string) => {
+      stdout += chunk.toString();
+    });
+    child.once('error', reject);
+    child.once('close', (code) =>
+      resolve({ code: code ?? 1, stderr, stdout }),
+    );
+  });
+}
 
 describe('live browser evaluation wrapper', () => {
   it('does not resolve/check or launch without both literal flags', async () => {
@@ -29,7 +77,7 @@ describe('live browser evaluation wrapper', () => {
     expect(launch).not.toHaveBeenCalled();
     expect(lines.join()).not.toContain('must-not-leak');
   });
-  it('strips wrapper flags and passes only one safe selector plus the evaluation opt-in environment', async () => {
+  it('strips wrapper flags and passes one safe selector plus the admission descriptor', async () => {
     const child = {
       once: vi.fn((event: string, listener: (value?: number) => void) => {
         if (event === 'exit') listener(0);
@@ -37,6 +85,11 @@ describe('live browser evaluation wrapper', () => {
       }),
     };
     const launch = vi.fn(() => child);
+    const dispose = vi.fn(async () => undefined);
+    const createAdmission = vi.fn(async () => ({
+      dispose,
+      fileDescriptor: 43,
+    }));
     expect(
       await runLiveBrowserEvaluation(
         [
@@ -49,6 +102,7 @@ describe('live browser evaluation wrapper', () => {
         launch as never,
         undefined,
         async () => true,
+        createAdmission,
       ),
     ).toBe(0);
     const call = launch.mock.calls[0]!;
@@ -65,11 +119,13 @@ describe('live browser evaluation wrapper', () => {
     );
     expect(call[2]).toMatchObject({
       shell: false,
-      env: expect.objectContaining({
-        GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: '1',
-        SAFE: 'yes',
-      }),
+      env: { GEMINI_API_KEY: 'not-printed', SAFE: 'yes' },
+      stdio: ['inherit', 'inherit', 'inherit', 43],
     });
+    expect(createAdmission).toHaveBeenCalledWith(
+      LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
+    );
+    expect(dispose).toHaveBeenCalledOnce();
   });
   it('rejects unknown, repeated, and malformed Playwright overrides before launch', async () => {
     for (const args of [
@@ -149,35 +205,68 @@ describe('live browser evaluation wrapper', () => {
     ).toBe(false);
   });
   it('provider-free discovery selects exactly one current allowlisted spec', async () => {
-    const result = await execFileAsync(
-      process.execPath,
-      [
-        './node_modules/@playwright/test/cli.js',
-        'test',
-        '--config=playwright.agent-live.config.ts',
-        '--list',
-        '--reporter=json',
-        '--grep',
-        exactLiveBrowserEvaluationTitlePattern(
-          LIVE_BROWSER_EVALUATION_TEST_TITLES[2],
-        ),
-      ],
-      {
-        cwd: process.cwd(),
-        env: (() => {
-          const providerFreeEnvironment = { ...process.env };
-          delete providerFreeEnvironment.GEMINI_API_KEY;
-          delete providerFreeEnvironment.GOOGLE_API_KEY;
-          return providerFreeEnvironment;
-        })(),
-      },
+    const expectedTitle = LIVE_BROWSER_EVALUATION_TEST_TITLES[2];
+    const admission = await createLiveBrowserEvaluationAdmission(expectedTitle);
+    const result = await runPlaywrightListWithAdmission(
+      admission.fileDescriptor,
+      expectedTitle,
     );
-    expect(
-      listsExactlyOneLiveBrowserEvaluation(
-        result.stdout,
-        LIVE_BROWSER_EVALUATION_TEST_TITLES[2],
+    await admission.dispose();
+    expect(result.code).toBe(0);
+    expect(listsExactlyOneLiveBrowserEvaluation(result.stdout, expectedTitle)).toBe(
+      true,
+    );
+  });
+  it('consumes config admission once and fails closed on a second load', async () => {
+    const expectedTitle = LIVE_BROWSER_EVALUATION_TEST_TITLES[1];
+    const admission = await createLiveBrowserEvaluationAdmission(expectedTitle);
+    try {
+      const first = await runPlaywrightListWithAdmission(
+        admission.fileDescriptor,
+        expectedTitle,
+      );
+      expect(first.code).toBe(0);
+      expect(
+        listsExactlyOneLiveBrowserEvaluation(first.stdout, expectedTitle),
+      ).toBe(true);
+      expect(first.stdout).toContain('liveBrowserEvaluationAdmission');
+
+      const second = await runPlaywrightListWithAdmission(
+        admission.fileDescriptor,
+        expectedTitle,
+      );
+      expect(second.code).not.toBe(0);
+      expect(second.stderr).toContain('scripts/agent-run-live-browser-eval.ts');
+      expect(
+        listsExactlyOneLiveBrowserEvaluation(second.stdout, expectedTitle),
+      ).toBe(false);
+    } finally {
+      await admission.dispose();
+    }
+  });
+  it('collects zero tests and names the wrapper without an admission', async () => {
+    await expect(
+      execFileAsync(
+        process.execPath,
+        [
+          './node_modules/@playwright/test/cli.js',
+          'test',
+          '--config=playwright.agent-live.config.ts',
+        ],
+        {
+          cwd: process.cwd(),
+          env: (() => {
+            const providerFreeEnvironment = { ...process.env };
+            delete providerFreeEnvironment.GEMINI_API_KEY;
+            delete providerFreeEnvironment.GOOGLE_API_KEY;
+            return providerFreeEnvironment;
+          })(),
+        },
       ),
-    ).toBe(true);
+    ).rejects.toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('scripts/agent-run-live-browser-eval.ts'),
+    });
   });
   it('refuses a failed provider-free selection before any live launch', async () => {
     const launch = vi.fn();
@@ -207,7 +296,7 @@ describe('live browser evaluation wrapper', () => {
     });
     const listed = {
       once: vi.fn((event: string, listener: (value?: number) => void) => {
-        if (event === 'exit') listener(0);
+        if (event === 'close') listener(0);
         return listed;
       }),
       stdout: {
@@ -226,6 +315,18 @@ describe('live browser evaluation wrapper', () => {
     const launch = vi.fn()
       .mockImplementationOnce(() => listed)
       .mockImplementationOnce(() => executed);
+    const disposeDiscovery = vi.fn(async () => undefined);
+    const disposeExecution = vi.fn(async () => undefined);
+    const createAdmission = vi
+      .fn()
+      .mockResolvedValueOnce({
+        dispose: disposeDiscovery,
+        fileDescriptor: 44,
+      })
+      .mockResolvedValueOnce({
+        dispose: disposeExecution,
+        fileDescriptor: 45,
+      });
     expect(
       await runLiveBrowserEvaluation(
         [
@@ -236,6 +337,9 @@ describe('live browser evaluation wrapper', () => {
         ],
         { GEMINI_API_KEY: 'gemini-sentinel', GOOGLE_API_KEY: 'google-sentinel' },
         launch as never,
+        undefined,
+        undefined,
+        createAdmission,
       ),
     ).toBe(0);
     const discoveryEnvironment = launch.mock.calls[0]![2].env as NodeJS.ProcessEnv;
@@ -245,8 +349,98 @@ describe('live browser evaluation wrapper', () => {
     expect(liveEnvironment).toMatchObject({
       GEMINI_API_KEY: 'gemini-sentinel',
       GOOGLE_API_KEY: 'google-sentinel',
-      GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: '1',
     });
+    expect(launch.mock.calls[0]![2].stdio).toEqual([
+      'ignore',
+      'pipe',
+      'pipe',
+      44,
+    ]);
+    expect(launch.mock.calls[1]![2].stdio).toEqual([
+      'inherit',
+      'inherit',
+      'inherit',
+      45,
+    ]);
+    expect(createAdmission).toHaveBeenCalledTimes(2);
+    expect(disposeDiscovery).toHaveBeenCalledOnce();
+    expect(disposeExecution).toHaveBeenCalledOnce();
+  });
+  it('disposes discovery admission without creating live admission when the key is absent', async () => {
+    const listOutput = JSON.stringify({
+      suites: [{ specs: [{ title: LIVE_BROWSER_EVALUATION_TEST_TITLES[0] }] }],
+    });
+    const listed = {
+      once: vi.fn((event: string, listener: (value?: number) => void) => {
+        if (event === 'close') listener(0);
+        return listed;
+      }),
+      stdout: {
+        on: vi.fn((event: string, listener: (value: string) => void) => {
+          if (event === 'data') listener(listOutput);
+          return undefined;
+        }),
+      },
+    };
+    const launch = vi.fn(() => listed);
+    const dispose = vi.fn(async () => undefined);
+    const createAdmission = vi.fn(async () => ({
+      dispose,
+      fileDescriptor: 46,
+    }));
+    const lines: string[] = [];
+
+    expect(
+      await runLiveBrowserEvaluation(
+        [
+          '--live',
+          '--allow-remote-content',
+          '--grep',
+          LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
+        ],
+        {},
+        launch as never,
+        (line) => lines.push(line),
+        undefined,
+        createAdmission,
+      ),
+    ).toBe(2);
+    expect(lines).toEqual([
+      JSON.stringify({
+        status: 'skipped',
+        classification: 'provider-key-unavailable',
+      }),
+    ]);
+    expect(launch).toHaveBeenCalledOnce();
+    expect(createAdmission).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+  it('disposes live admission when the Playwright spawn throws', async () => {
+    const dispose = vi.fn(async () => undefined);
+    const createAdmission = vi.fn(async () => ({
+      dispose,
+      fileDescriptor: 47,
+    }));
+    const launch = vi.fn(() => {
+      throw new Error('spawn failed');
+    });
+
+    expect(
+      await runLiveBrowserEvaluation(
+        [
+          '--live',
+          '--allow-remote-content',
+          '--grep',
+          LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
+        ],
+        { GEMINI_API_KEY: 'not-printed' },
+        launch as never,
+        undefined,
+        async () => true,
+        createAdmission,
+      ),
+    ).toBe(1);
+    expect(dispose).toHaveBeenCalledOnce();
   });
   it('uses a direct entry seam rather than ambient VITEST suppression', () => {
     const moduleUrl = new URL('./agent-run-live-browser-eval.ts', import.meta.url)
@@ -314,25 +508,48 @@ describe('live browser evaluation wrapper', () => {
       stdout: expect.stringContaining('provider-key-unavailable'),
     });
   });
-  it('keeps the billed config artifact-free and the spec fuse/gate source explicit', () => {
+  it('keeps the billed config artifact-free and admission wiring source explicit', () => {
     const config = readFileSync(
       new URL('../playwright.agent-live.config.ts', import.meta.url),
+      'utf8',
+    );
+    const wrapper = readFileSync(
+      new URL('./agent-run-live-browser-eval.ts', import.meta.url),
       'utf8',
     );
     const spec = readFileSync(
       new URL('../tests/e2e/agent-run.live-gemini.spec.ts', import.meta.url),
       'utf8',
     );
+    const packageSource = readFileSync(
+      new URL('../package.json', import.meta.url),
+      'utf8',
+    );
+    const retiredAmbientMarker =
+      ['GIMPSHOP', 'AGENT', 'LIVE', 'BROWSER', 'EVAL'].join('_');
+    for (const source of [config, wrapper, spec, packageSource]) {
+      expect(source).not.toContain(retiredAmbientMarker);
+    }
     expect(config).toMatch(/screenshot:\s*["']off["']/u);
     expect(config).toMatch(/preserveOutput:\s*["']never["']/u);
     expect(config).toMatch(/serviceWorkers:\s*["']block["']/u);
     expect(config).toMatch(/trace:\s*["']off["']/u);
     expect(config).toMatch(/video:\s*["']off["']/u);
-    // Quote-agnostic, matching the three regex assertions just above: IMP56's lint tier
-    // renormalised the spec to single quotes, and these three were the only ones here still
-    // pinned to a double-quoted spelling of the same code.
+    expect(config).toMatch(
+      /consumeLiveBrowserEvaluationAdmissionTitle\(3\)/u,
+    );
+    expect(config).toContain("typeof process.send === 'function'");
+    expect(config).toContain('liveBrowserEvaluationAdmission');
+    expect(wrapper).toContain('createLiveBrowserEvaluationAdmission');
+    expect(wrapper).toMatch(
+      /stdio:\s*\['inherit', 'inherit', 'inherit', fileDescriptor\]/u,
+    );
     expect(spec).toMatch(
-      /process\.env\.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== ["']1["']/u,
+      /testInfo\.config\.metadata\.liveBrowserEvaluationAdmission/u,
+    );
+    expect(spec).toMatch(/title:\s*testInfo\.title,\s*version:\s*1/u);
+    expect(packageSource).toContain(
+      '"test:e2e:agent-run:live": "vite-node scripts/agent-run-live-browser-eval.ts"',
     );
     expect(spec.search(/context\.route\(["']\*\*\/\*["']/u)).toBeLessThan(
       spec.search(/await page\.goto\(["']\/["']\)/u),

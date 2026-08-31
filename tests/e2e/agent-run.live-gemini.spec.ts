@@ -265,10 +265,11 @@ async function compactReceiptScore(
 }
 
 test.describe.configure({ mode: 'serial' });
-test.skip(
-  process.env.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL !== '1',
-  'Run only through the explicit live evaluation wrapper.',
-);
+test.beforeEach(({}, testInfo) => {
+  const admission: unknown =
+    testInfo.config.metadata.liveBrowserEvaluationAdmission;
+  expect(admission).toEqual({ title: testInfo.title, version: 1 });
+});
 
 test('live Gemini applies the exact active-layer opacity request with a reviewed local mutation', async ({
   page,

@@ -3,14 +3,14 @@ import { mkdtemp, open, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-const ADMISSION_VERSION = 1;
+export const LIVE_BROWSER_EVALUATION_ADMISSION_VERSION = 1;
 const ADMISSION_LIFETIME_MS = 10 * 60 * 1_000;
 const ADMISSION_PREFIX = 'gimpshop-agent-live-admission-';
 
 interface LiveBrowserEvaluationAdmissionPayload {
   readonly expiresAt: number;
   readonly title: string;
-  readonly version: typeof ADMISSION_VERSION;
+  readonly version: typeof LIVE_BROWSER_EVALUATION_ADMISSION_VERSION;
 }
 
 export interface LiveBrowserEvaluationAdmission {
@@ -72,7 +72,7 @@ export async function createLiveBrowserEvaluationAdmission(
   const payload: LiveBrowserEvaluationAdmissionPayload = Object.freeze({
     expiresAt: now + ADMISSION_LIFETIME_MS,
     title,
-    version: ADMISSION_VERSION,
+    version: LIVE_BROWSER_EVALUATION_ADMISSION_VERSION,
   });
   let handle: Awaited<ReturnType<typeof open>> | null = null;
   try {
@@ -105,10 +105,13 @@ export function consumeLiveBrowserEvaluationAdmissionTitle(
   closeAfterRead = true,
 ): string | null {
   if (!Number.isSafeInteger(fileDescriptor) || fileDescriptor < 3) return null;
+  let shouldClose = false;
   try {
     if (!Number.isSafeInteger(now) || now < 0) return null;
     const file = fstatSync(fileDescriptor);
-    if (!file.isFile() || file.size < 1 || file.size > 4_096) return null;
+    if (!file.isFile()) return null;
+    shouldClose = true;
+    if (file.size < 1 || file.size > 4_096) return null;
     if (process.platform !== 'win32' && (file.mode & 0o077) !== 0) return null;
     const raw = readFileSync(fileDescriptor, 'utf8');
     if (!raw) return null;
@@ -117,7 +120,7 @@ export function consumeLiveBrowserEvaluationAdmissionTitle(
     const record = value as Record<string, unknown>;
     if (!hasExactAdmissionKeys(record)) return null;
     if (
-      record.version !== ADMISSION_VERSION ||
+      record.version !== LIVE_BROWSER_EVALUATION_ADMISSION_VERSION ||
       !isValidAdmissionTitle(record.title) ||
       typeof record.expiresAt !== 'number' ||
       !Number.isSafeInteger(record.expiresAt) ||
@@ -129,7 +132,7 @@ export function consumeLiveBrowserEvaluationAdmissionTitle(
   } catch {
     return null;
   } finally {
-    if (closeAfterRead) {
+    if (closeAfterRead && shouldClose) {
       try {
         closeSync(fileDescriptor);
       } catch {

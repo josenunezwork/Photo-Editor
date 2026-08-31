@@ -19,7 +19,7 @@
     "test:e2e": "playwright test",
     "test:e2e:agent-run": "playwright test --config=playwright.agent.config.ts",
     "test:e2e:agent-run:shipped": "playwright test --config=playwright.shipped-agent-run.config.ts",
-    "test:e2e:agent-run:live": "GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1 playwright test --config=playwright.agent-live.config.ts",
+    "test:e2e:agent-run:live": "vite-node scripts/agent-run-live-browser-eval.ts",
     "test:e2e:agent-run:agentic": "playwright test --config=playwright.agentic.config.ts",
     "test:e2e:install": "playwright install chromium",
     "docs:check": "vite-node scripts/check-docs.ts",

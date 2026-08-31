@@ -2,8 +2,22 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
+import {
+  createLiveBrowserEvaluationAdmission,
+  type LiveBrowserEvaluationAdmission,
+} from './agent-run-live-admission';
 
 type Spawn = typeof spawn;
+type CreateAdmission = (
+  title: string,
+) => Promise<LiveBrowserEvaluationAdmission>;
+type Preflight = (
+  playwrightArgs: readonly string[],
+  expectedTitle: string,
+  environment: NodeJS.ProcessEnv,
+  processLaunch: Spawn,
+  createAdmission: CreateAdmission,
+) => Promise<boolean>;
 const REQUIRED = ['--live', '--allow-remote-content'] as const;
 const GREP_FLAGS = ['--grep', '-g'] as const;
 const INVALID_OVERRIDE = 'invalid-playwright-override';
@@ -70,36 +84,110 @@ async function listLiveBrowserEvaluation(
   expectedTitle: string,
   env: NodeJS.ProcessEnv,
   launch: Spawn,
+  createAdmission: CreateAdmission,
 ): Promise<boolean> {
-  return new Promise((resolve) => {
-    const providerFreeEnvironment = { ...env };
-    delete providerFreeEnvironment.GEMINI_API_KEY;
-    delete providerFreeEnvironment.GOOGLE_API_KEY;
-    const child = launch(
-      process.execPath,
-      [
-        './node_modules/@playwright/test/cli.js',
-        'test',
-        '--config=playwright.agent-live.config.ts',
-        '--list',
-        '--reporter=json',
-        ...playwrightArgs,
-      ],
-      {
-        env: providerFreeEnvironment,
-        shell: false,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
+  try {
+    return await withLiveBrowserEvaluationAdmission(
+      expectedTitle,
+      createAdmission,
+      (fileDescriptor) =>
+        new Promise((resolve) => {
+          const providerFreeEnvironment = { ...env };
+          delete providerFreeEnvironment.GEMINI_API_KEY;
+          delete providerFreeEnvironment.GOOGLE_API_KEY;
+          const child = launch(
+            process.execPath,
+            [
+              './node_modules/@playwright/test/cli.js',
+              'test',
+              '--config=playwright.agent-live.config.ts',
+              '--list',
+              '--reporter=json',
+              ...playwrightArgs,
+            ],
+            {
+              env: providerFreeEnvironment,
+              shell: false,
+              stdio: ['ignore', 'pipe', 'pipe', fileDescriptor],
+            },
+          );
+          let output = '';
+          let settled = false;
+          const finish = (admitted: boolean) => {
+            if (settled) return;
+            settled = true;
+            resolve(admitted);
+          };
+          child.stdout?.on('data', (chunk: Buffer | string) => {
+            output += chunk.toString();
+          });
+          child.once('error', () => finish(false));
+          child.once('close', (code) =>
+            finish(
+              code === 0 &&
+                listsExactlyOneLiveBrowserEvaluation(output, expectedTitle),
+            ),
+          );
+        }),
     );
-    let output = '';
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      output += chunk.toString();
-    });
-    child.once('error', () => resolve(false));
-    child.once('exit', (code) =>
-      resolve(code === 0 && listsExactlyOneLiveBrowserEvaluation(output, expectedTitle)),
+  } catch {
+    return false;
+  }
+}
+
+async function withLiveBrowserEvaluationAdmission<Result>(
+  title: string,
+  createAdmission: CreateAdmission,
+  useAdmission: (fileDescriptor: number) => Promise<Result>,
+): Promise<Result> {
+  const admission = await createAdmission(title);
+  try {
+    return await useAdmission(admission.fileDescriptor);
+  } finally {
+    await admission.dispose().catch(() => undefined);
+  }
+}
+
+async function launchAdmittedLiveBrowserEvaluation(
+  playwrightArgs: readonly string[],
+  expectedTitle: string,
+  env: NodeJS.ProcessEnv,
+  launch: Spawn,
+  createAdmission: CreateAdmission,
+): Promise<number> {
+  try {
+    return await withLiveBrowserEvaluationAdmission(
+      expectedTitle,
+      createAdmission,
+      (fileDescriptor) =>
+        new Promise((resolve) => {
+          const child = launch(
+            process.execPath,
+            [
+              './node_modules/@playwright/test/cli.js',
+              'test',
+              '--config=playwright.agent-live.config.ts',
+              ...playwrightArgs,
+            ],
+            {
+              env: { ...env },
+              shell: false,
+              stdio: ['inherit', 'inherit', 'inherit', fileDescriptor],
+            },
+          );
+          let settled = false;
+          const finish = (code: number) => {
+            if (settled) return;
+            settled = true;
+            resolve(code);
+          };
+          child.once('error', () => finish(1));
+          child.once('exit', (code) => finish(code === 0 ? 0 : 1));
+        }),
     );
-  });
+  } catch {
+    return 1;
+  }
 }
 
 /**
@@ -160,12 +248,8 @@ export async function runLiveBrowserEvaluation(
   env: NodeJS.ProcessEnv = process.env,
   launch: Spawn = spawn,
   write: (line: string) => void = console.log,
-  preflight: (
-    playwrightArgs: readonly string[],
-    expectedTitle: string,
-    environment: NodeJS.ProcessEnv,
-    processLaunch: Spawn,
-  ) => Promise<boolean> = listLiveBrowserEvaluation,
+  preflight: Preflight = listLiveBrowserEvaluation,
+  createAdmission: CreateAdmission = createLiveBrowserEvaluationAdmission,
 ): Promise<number> {
   const parsed = parseLiveBrowserEvaluationArguments(args);
   if (!parsed) {
@@ -188,7 +272,13 @@ export async function runLiveBrowserEvaluation(
   );
   if (
     !expectedTitle ||
-    !(await preflight(parsed.playwrightArgs, expectedTitle, env, launch))
+    !(await preflight(
+      parsed.playwrightArgs,
+      expectedTitle,
+      env,
+      launch,
+      createAdmission,
+    ))
   ) {
     write(
       JSON.stringify({ status: 'skipped', classification: 'test-selection-invalid' }),
@@ -205,24 +295,13 @@ export async function runLiveBrowserEvaluation(
     );
     return 2;
   }
-  return new Promise((resolve) => {
-    const child = launch(
-      process.execPath,
-      [
-        './node_modules/@playwright/test/cli.js',
-        'test',
-        '--config=playwright.agent-live.config.ts',
-        ...parsed.playwrightArgs,
-      ],
-      {
-        env: { ...env, GIMPSHOP_AGENT_LIVE_BROWSER_EVAL: '1' },
-        shell: false,
-        stdio: 'inherit',
-      },
-    );
-    child.once('error', () => resolve(1));
-    child.once('exit', (code) => resolve(code === 0 ? 0 : 1));
-  });
+  return launchAdmittedLiveBrowserEvaluation(
+    parsed.playwrightArgs,
+    expectedTitle,
+    env,
+    launch,
+    createAdmission,
+  );
 }
 
 /** Explicit command seam; tests can call it without import-time side effects. */
