@@ -8,6 +8,7 @@ import {
   nodeLiveEvidenceFileSystem,
   publishLiveEvidenceScenario,
   type LiveEvidenceFileSystem,
+  type LiveEvidenceScenario,
 } from './live-gemini-evidence-publication';
 
 const cleanupDirectories: string[] = [];
@@ -20,7 +21,7 @@ afterEach(async () => {
   );
 });
 
-function frames(scenario: 'opacity-42') {
+function frames(scenario: LiveEvidenceScenario) {
   return expectedLiveEvidenceFileNames(scenario).map((fileName, index) => ({
     bytes: jpegFrameBytes(index),
     fileName,
@@ -51,6 +52,13 @@ const summary = Object.freeze({
   testTitle:
     'live Gemini applies the exact active-layer opacity request with a reviewed local mutation',
   upstreamGeminiDispatches: 1,
+});
+
+const flipSummary = Object.freeze({
+  ...summary,
+  proof: 'row-local-pixel-mirror-revision-1-to-2-history-0-to-1',
+  testTitle:
+    'live Gemini flips the active raster layer horizontally with one checked revision',
 });
 
 describe('live Gemini evidence publication', () => {
@@ -378,6 +386,38 @@ describe('live Gemini evidence publication', () => {
     expect(await readdir(outsideDirectory)).toEqual([]);
   });
 
+  it('rejects an evidence root outside the trusted repository before creating a run', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'gimpshop-live-evidence-test-'));
+    cleanupDirectories.push(directory);
+    const repositoryRoot = join(directory, 'repository');
+    const outsideRoot = join(directory, 'outside-root');
+    const runDirectory = join(outsideRoot, '2026-08-12-test');
+    await mkdir(repositoryRoot);
+    await mkdir(outsideRoot);
+
+    await expect(
+      assertLiveEvidenceScenarioIsFresh(
+        runDirectory,
+        'opacity-42',
+        nodeLiveEvidenceFileSystem,
+        outsideRoot,
+        repositoryRoot,
+      ),
+    ).rejects.toThrow(/child of its trusted repository root/u);
+    await expect(
+      publishLiveEvidenceScenario(
+        runDirectory,
+        'opacity-42',
+        frames('opacity-42'),
+        summary,
+        nodeLiveEvidenceFileSystem,
+        outsideRoot,
+        repositoryRoot,
+      ),
+    ).rejects.toThrow(/child of its trusted repository root/u);
+    expect(await readdir(outsideRoot)).toEqual([]);
+  });
+
   it('rejects a staged frame replaced by a symlink and publishes nothing', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'gimpshop-live-evidence-test-'));
     cleanupDirectories.push(directory);
@@ -473,5 +513,51 @@ describe('live Gemini evidence publication', () => {
     expect((await readdir(join(runDirectory, 'opacity-42'))).sort()).toEqual(
       [...expectedLiveEvidenceFileNames('opacity-42'), 'capture.json'].sort(),
     );
+  });
+
+  it('fails closed when distinct scenario locks overlap', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'gimpshop-live-evidence-test-'));
+    cleanupDirectories.push(directory);
+    const runDirectory = join(directory, '2026-08-12-test');
+    let lockWrites = 0;
+    let releaseLocks: (() => void) | null = null;
+    const bothLocksWritten = new Promise<void>((resolve) => {
+      releaseLocks = resolve;
+    });
+    const overlappingFileSystem: LiveEvidenceFileSystem = {
+      ...nodeLiveEvidenceFileSystem,
+      writeFile: (async (...args: Parameters<LiveEvidenceFileSystem['writeFile']>) => {
+        const result = await nodeLiveEvidenceFileSystem.writeFile(...args);
+        if (String(args[0]).includes('/.lock-')) {
+          lockWrites += 1;
+          if (lockWrites === 2) releaseLocks?.();
+          await bothLocksWritten;
+        }
+        return result;
+      }) as LiveEvidenceFileSystem['writeFile'],
+    };
+
+    const attempts = await Promise.allSettled([
+      publishLiveEvidenceScenario(
+        runDirectory,
+        'opacity-42',
+        frames('opacity-42'),
+        summary,
+        overlappingFileSystem,
+        directory,
+        directory,
+      ),
+      publishLiveEvidenceScenario(
+        runDirectory,
+        'flip-horizontal',
+        frames('flip-horizontal'),
+        flipSummary,
+        overlappingFileSystem,
+        directory,
+        directory,
+      ),
+    ]);
+    expect(attempts.every((attempt) => attempt.status === 'rejected')).toBe(true);
+    expect(await readdir(runDirectory)).toEqual([]);
   });
 });
