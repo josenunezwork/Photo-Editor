@@ -11016,16 +11016,27 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 
 The original IMP31 documentation/evidence lane was lost from main. IMP31R reconstructed its durable
 parts without merging the stale source branch: historical artifacts were read only with explicit
-`git show codex/live-gemini-manual:<path>`, while every manual claim and all twelve canonical atlas
-states were rechecked against the current AX-expanded product. The new Common Workflows chapter,
-26-chapter index, provider/privacy corrections, and screenshot homes now describe current behavior;
-the per-chapter kept/corrected/dropped record lives in the lane spec.
+`git show codex/live-gemini-manual:<path>`. The first round then claimed that every manual claim had
+been rechecked against the current AX-expanded product. A separate adversarial audit disproved that
+claim with 39 confirmed defects, including a blocker where correct whole-layer selection semantics
+from main had been replaced with the opposite behavior. Its per-chapter kept/corrected/dropped table
+and closure attestation are therefore historical failed-review records, not manual-truth evidence.
 
-The 2026-08-12 live-Gemini archive is restored byte-for-byte as **dated historical evidence**, with
-an append-only ledger and fail-closed checks for exact tree shape, pinned manifests, evaluator-source
-attestations, JPEG dimensions/size/digests, and manual embedding. It is not presented as a current
-provider observation. The current atlas was freshly captured transactionally from this worktree;
-the final capture reproduced every committed JPEG with no diff.
+IMP31R-b performed the missing source pass with parallel read-only audits over all manual chapters,
+then repaired all 39 findings and the cross-file contradictions those audits exposed. The repair
+restores whole-layer photo-action semantics, current accessibility and Agent Run consent/reference
+surfaces, the three build/privacy modes, 24-record recovery, Standing Project Brief and Jobs controls,
+complete Select/text/color/shortcut enumerations, current save destinations, and the 474 × 152 export
+caption. It also shortens the root Agent Run overview to stable current boundaries instead of
+retaining obsolete provider budgets.
+
+The 2026-08-12 live-Gemini manifests, capture records, and JPEGs remain byte-for-byte **dated
+historical evidence**. IMP31R-b adds explicit historical-scope warnings to the two narrative wrappers
+and repins their digests. `docs:check` validates the retained tree, pinned artifacts, capture records,
+and frame hashes; the seven evaluator-source digests remain recorded attestations and are not
+reconstructed with `git show`. The current atlas was freshly captured transactionally in the first
+round; IMP31R-b strengthens the state assertions and re-runs that transaction rather than treating
+`docs:check` as freshness proof.
 
 The owned offline live-evaluation boundary is materially harder: a mode-0600 unlinked one-use
 descriptor primitive and an atomic, strict-child, symlink-resistant evidence publisher now have 21
@@ -11039,7 +11050,8 @@ from the billed browser path are out of scope. The lane did not install a decora
 descriptor or make a provider call; both live playbooks say not to run that path until those files are
 explicitly admitted. Full details are in DEVIATION 1.
 
-Gate sweep: lint **0 errors / 33 warnings** · typecheck · production build · focused live hardening
+First-round reported gate sweep (useful regression evidence, but not proof of the failed manual
+truth pass): lint **0 errors / 33 warnings** · typecheck · production build · focused live hardening
 **21/21** · Vitest **969 files / 12,402 passed / 1 skipped** · docs check **104 Markdown / 12 current
 atlas / 12 dated evidence frames** · fresh atlas **1 passed (59.0 s)** · shipped Agent Run browser
 artifact **7/7** · standalone privacy inspection clean · bundle entry `298.15`/340, boot
@@ -11047,3 +11059,16 @@ artifact **7/7** · standalone privacy inspection clean · bundle entry `298.15`
 `214.87`/220. A fixed-build-identity comparison against pre-lane `80e136f3` produced **176/176
 byte-identical dist files** and byte-identical bundle-gate output. No `src/**` file changed and no
 live provider command ran.
+
+Post-repair gate sweep (the evidence for IMP31R-b): lint **0 errors / 33 pre-existing warnings** ·
+typecheck · production build over **2,632 modules** · serial Vitest **969 passed / 1 skipped files,
+12,402 passed / 1 skipped tests** · repair-focused Vitest **105/105** · live admission **21/21** ·
+shipped artifact **7/7** · evidence publication **15/15** · docs check **104 Markdown / 12 current
+atlas / 12 dated evidence frames** · final strengthened atlas **1 passed (58.3 s)** ·
+`git diff --check` clean. The repair contains no `src/**` change and made no provider call.
+
+One deliberately unclaimed documentation boundary remains: the explicit ownership grant allowed
+only two dimension fixes in `docs/USER_GUIDE.md`. A verifier found older three-section Project Hub,
+eight-document, Agent Run budget, and static/hosted-availability prose there; IMP31R-b records those
+as out of scope instead of widening the checkout. The out-of-scope billed browser-entry integration
+also remains blocked under DEVIATION 1.

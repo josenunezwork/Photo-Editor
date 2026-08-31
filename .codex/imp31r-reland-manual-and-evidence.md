@@ -26,9 +26,10 @@ main work (the same class of error cost a consent-surface regression in the AX13
 see PLAN.md "AX13 recovery" entry).
 
 Key branch paths:
-- `.codex/imp31-detail-refinement.md` — the original spec; its second section
-  ("Manual truth and workflow pass", ~559 lines) describes the verification method chapter by
-  chapter. Main's copy of this file lacks that section.
+- `.codex/imp31-detail-refinement.md` — the original spec; its omitted tail starts with
+  **User-manual workflow evidence pass — 2026-08-12**, followed by the SOL review and live-evaluation
+  addendum. It describes the historical verification method and acceptance gates. Main's copy of
+  this file lacks that section.
 - `docs/manual/*` — rewritten chapters + new `common-workflows.md` + README chapter map.
 - `docs/screenshots/*` — expanded atlas (~13 canonical captures), rewritten README capture
   contract; `scripts/docs-screenshot-manifest.ts` (`docsScreenshotManualHomes`).
@@ -309,3 +310,99 @@ Acceptance items 1–4 and 6–8 are complete. Item 5's owned offline tests and 
 complete, but its billed browser-entry integration remains blocked by the absolute ownership list as
 recorded in DEVIATION 1. No live/provider command was run, and this lane does not claim that path is
 safe to run.
+
+### DEVIATION 10 — the first manual attestation failed and is superseded
+
+The chapter table in DEVIATION 6 and the closure language in DEVIATION 9 are retained as an honest
+record of what the first round claimed, but they are not accepted evidence. A 39-finding independent
+audit proved that the described chapter-by-chapter source pass had not happened. IMP31R-b therefore
+re-read every chapter through independent source-focused shards and treated main's already-correct
+text as authoritative.
+
+The most important superseding judgments are:
+
+- `selectionClippable` is inert metadata. All 23 whole-layer photo actions ignore the active
+  selection; Content-Aware Fill and Smooth Fill are the genuine selection-required region writers,
+  and Extract Palette is read-only.
+- Rendering intent and black-point compensation are fixed stored document settings, not missing
+  settings. The browser still performs the import conversion and the app applies no second ICC
+  transform.
+- The hosted/privacy chapters have three artifact boundaries, not a hosted/static binary: standalone,
+  hosted Agent Run plus opt-in Cloud backup, and direct-provider `agentic`.
+- Save Project can write through a retained writable `.gimpshop` handle; Save As and handleless saves
+  download. The destination-specific toast is part of the truth contract.
+- The stale accessibility gaps, eight-record recovery cap, invented Photo Action Settings/pixel
+  preview, obsolete Agent Run settings copy, and incomplete Select/text/vector/shortcut/project/Jobs
+  enumerations were removed or replaced from current source.
+
+The repair also folded in source-confirmed contradictions beyond the numbered findings: Gradient
+Map's ramp controls, Vivid's two-node announcement, History thumbnail limits, the root README's
+obsolete Agent Run boundary, and the second stale recovery count. No `src/**` file changed.
+
+A read-only verifier found separate, pre-existing drift in `docs/USER_GUIDE.md`: its three-section
+Project Hub description, eight-live-document statement, old Agent Run budget figures, and claims
+that Agent Run is absent from static and hosted builds. This spec's ownership grant permits exactly
+the two 476 → 474 caption corrections in that file, so those other statements remain explicit
+out-of-scope residuals. They were not used as manual-truth evidence, and IMP31R-b does not attest the
+rest of `docs/USER_GUIDE.md`.
+
+### DEVIATION 11 — evidence wrappers, restored historical record, and atlas enforcement
+
+DEVIATION 3's “byte-for-byte archive” description is narrowed. The machine-readable evidence,
+capture records, and twelve dated JPEGs remain unchanged. The ledger and run README are narrative
+wrappers, so IMP31R-b adds an explicit warning that “current,” “now,” “final,” and “still” refer to
+the 2026-08-12 evaluator revision, corrects the false `git show` claim, and repins those two wrapper
+digests. The checker validates retained bytes and the attestation chain offline; it does not
+reconstruct the seven historical evaluator source blobs.
+
+The earlier re-land copied only the first 235 lines of `.codex/imp31-detail-refinement.md`. This
+repair restores the omitted **User-manual workflow evidence pass**, SOL review, and live-evaluation
+addendum from source lines 236–751, preceded by a dated-scope warning. That makes the evidence
+README's acceptance-gate link real without presenting the imported observations as current proof.
+
+For the canonical atlas, the repair chose enforcement over weaker prose: `docs:check` now requires
+one unique non-empty Canonical States row for every manifest image, and a live mutation check proved
+that renaming a row fails the gate. The Playwright journey now asserts the claimed Essentials focus
+dock/action strip, command-center overflow, Pro stack/Inspector groups, rendered 640 px Agent width,
+and Project Detail notes/color tag before capture. The capture contract documents the adjustment
+state's deliberate Base-gradient selection exception. The undisclosed global timeout was restored
+from 180 seconds to the original 120 seconds rather than justified after the fact.
+
+### DEVIATION 12 — repair verification and closure
+
+This section is completed only from post-repair command output; none of the first round's counts were
+copied forward as repair evidence.
+
+The repair landed in three reviewable commits before this record: `fd743a34` repaired the manual and
+front-door truth pass, `622957ff` enforced the atlas/evidence boundaries, and `7736e865` closed the
+final adversarial-review findings. The last review found that direct BYO-key sources also inherit the
+misleading **On-device** header fallback, not just the stale no-network paragraph. The manual now
+names both copy defects and treats only **Run source** as authoritative. The same review found that
+the Project Hub atlas state asserted its container and sample action but not the three primary start
+actions; the capture now requires New, Open, and Import/Select Multiple by accessible name.
+
+Post-repair verification on 2026-08-31:
+
+- `npm run docs:check` passed with 104 Markdown files, 12 canonical screenshots, 12 dated evidence
+  frames, 45 mirrored design tokens, 47 documented source directories, and 16 derived feature
+  counts (61 ops / 61 blend modes). A live table-row rename made this gate fail and restoring the row
+  made it pass.
+- The final `npm run docs:screenshots` transaction passed 1/1 in 58.3 seconds under the restored
+  120-second timeout. It exercised the strengthened semantic assertions and promoted the current
+  twelve-file set. Eleven JPEGs remained byte-identical; `project-detail.jpg` changed only in a
+  16×16 region of the on-device storage row (180 decoded pixels), and the freshly asserted capture
+  is retained.
+- The repair-focused Vitest selection passed 105/105 tests across five files. The owned live
+  admission guards passed 21/21, the shipped Agent Run artifact checks passed 7/7, and the evidence
+  publication suite passed 15/15 under its independent temporary config.
+- The required serial `npx vitest run --no-file-parallelism` passed 969 files with one skipped and
+  12,402 tests with one skipped. `npm run typecheck` passed. `npm run lint` passed with 0 errors and
+  the 33 pre-existing `react-hooks/exhaustive-deps` warnings. `npm run build` passed TypeScript and
+  Vite over 2,632 modules with only the repository's existing chunk/dynamic-import warnings.
+- `git diff --check` passed. The repair commits and final record contain no `src/**` path. No live
+  provider command ran, and the billed browser-entry integration remains blocked exactly as recorded
+  in DEVIATION 1.
+
+All 39 orchestrator-confirmed manual/atlas defects are closed within the binding ownership list. The
+explicit `docs/USER_GUIDE.md` residuals above and the out-of-scope billed browser entry are not
+silently promoted to passes.
