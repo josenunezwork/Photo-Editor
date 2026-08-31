@@ -1,5 +1,5 @@
 import { fstatSync } from 'node:fs';
-import { chmod, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,6 +24,37 @@ afterEach(async () => {
 });
 
 describe('live browser evaluation admission', () => {
+  it('removes the admission path and directory while preserving the open descriptor', async () => {
+    const now = 1_800_000_000_000;
+    let createdDirectory: string | null = null;
+    const admission = await createLiveBrowserEvaluationAdmission(
+      'unlinked exact billed title',
+      now,
+      {
+        makeTemporaryDirectory: async (prefix) => {
+          const directory = await mkdtemp(prefix);
+          createdDirectory = directory;
+          cleanupDirectories.push(directory);
+          return directory;
+        },
+      },
+    );
+    if (!createdDirectory) throw new Error('Admission directory was not observed.');
+
+    await expect(stat(join(createdDirectory, 'admission.json'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    await expect(stat(createdDirectory)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(
+      consumeLiveBrowserEvaluationAdmissionTitle(
+        admission.fileDescriptor,
+        now + 1,
+        false,
+      ),
+    ).toBe('unlinked exact billed title');
+    await admission.dispose();
+  });
+
   it('consumes one exact title once from the wrapper-owned descriptor', async () => {
     const now = 1_800_000_000_000;
     const admission = await createLiveBrowserEvaluationAdmission(

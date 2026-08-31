@@ -18,6 +18,10 @@ export interface LiveBrowserEvaluationAdmission {
   readonly fileDescriptor: number;
 }
 
+interface LiveBrowserEvaluationAdmissionDependencies {
+  readonly makeTemporaryDirectory?: (prefix: string) => Promise<string>;
+}
+
 function hasExactAdmissionKeys(
   value: Record<string, unknown>,
 ): value is Record<keyof LiveBrowserEvaluationAdmissionPayload, unknown> {
@@ -51,6 +55,7 @@ function isValidAdmissionTitle(value: unknown): value is string {
 export async function createLiveBrowserEvaluationAdmission(
   title: string,
   now = Date.now(),
+  dependencies: LiveBrowserEvaluationAdmissionDependencies = {},
 ): Promise<LiveBrowserEvaluationAdmission> {
   if (
     !isValidAdmissionTitle(title) ||
@@ -60,7 +65,9 @@ export async function createLiveBrowserEvaluationAdmission(
   ) {
     throw new Error('Live browser evaluation admission title or time is invalid.');
   }
-  const directory = await mkdtemp(join(tmpdir(), ADMISSION_PREFIX));
+  const directory = await (dependencies.makeTemporaryDirectory ?? mkdtemp)(
+    join(tmpdir(), ADMISSION_PREFIX),
+  );
   const filePath = join(directory, 'admission.json');
   const payload: LiveBrowserEvaluationAdmissionPayload = Object.freeze({
     expiresAt: now + ADMISSION_LIFETIME_MS,
