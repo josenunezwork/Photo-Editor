@@ -412,8 +412,9 @@ export async function assertLiveEvidenceScenarioIsFresh(
 /**
  * Writes all four frames into a private sibling directory, then publishes the
  * complete scenario with one same-filesystem directory rename. A cooperative
- * exclusive lock serializes ordinary concurrent publishers; inode checks keep
- * cleanup from deleting a path replaced by another process.
+ * exclusive lock excludes duplicate publishers and fails overlapping runs
+ * closed; inode checks keep cleanup from deleting a path replaced by another
+ * process.
  */
 export async function publishLiveEvidenceScenario(
   runDirectory: string,
