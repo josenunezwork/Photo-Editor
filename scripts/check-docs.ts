@@ -521,11 +521,13 @@ const evidenceKeys = [
 ].sort();
 const sourceRevision = evidenceValue.sourceRevision;
 const browserViewport = evidenceValue.browserViewport;
+// The historical model value is covered by the pinned evidence.json digest.
+// Do not duplicate today's provider-registry literal here: importing the
+// current default would also make a dated archive fail after a future rename.
 if (
   canonicalJson(Object.keys(evidenceValue).sort()) !== canonicalJson(evidenceKeys) ||
   evidenceValue.version !== 2 ||
   evidenceValue.capturedOn !== '2026-08-12' ||
-  evidenceValue.model !== 'gemini-3.6-flash' ||
   evidenceValue.profile !== 'agentic-reasoning-v1' ||
   evidenceValue.fixture !== 'generated-opaque-rgba-64x48' ||
   evidenceValue.reviewerDisposition !==
