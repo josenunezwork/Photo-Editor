@@ -260,6 +260,7 @@ async function validateLiveEvidenceRoot(
   const resolvedRepositoryRoot = resolve(repositoryRoot);
   const rootWithinRepository = relative(resolvedRepositoryRoot, resolvedRoot);
   if (
+    rootWithinRepository === '' ||
     isAbsolute(rootWithinRepository) ||
     rootWithinRepository.startsWith('..')
   ) {

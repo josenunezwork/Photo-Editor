@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -73,7 +73,7 @@ describe('live Gemini evidence publication', () => {
       summary,
       nodeLiveEvidenceFileSystem,
       directory,
-      directory,
+      dirname(directory),
     );
     expect((await readdir(runDirectory)).sort()).toEqual(['opacity-42']);
     expect((await readdir(join(runDirectory, 'opacity-42'))).sort()).toEqual(
@@ -95,7 +95,7 @@ describe('live Gemini evidence publication', () => {
         'opacity-42',
         nodeLiveEvidenceFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toThrow(/append-only/u);
   });
@@ -116,7 +116,7 @@ describe('live Gemini evidence publication', () => {
       mutableSummary,
       nodeLiveEvidenceFileSystem,
       directory,
-      directory,
+      dirname(directory),
     );
     mutableFrames[0]!.fileName = '../../../escaped.jpg';
     mutableFrames[0]!.bytes.fill(0);
@@ -157,7 +157,7 @@ describe('live Gemini evidence publication', () => {
       summaryWithOverrides,
       nodeLiveEvidenceFileSystem,
       directory,
-      directory,
+      dirname(directory),
     );
     const capture = JSON.parse(
       await readFile(join(runDirectory, 'opacity-42', 'capture.json'), 'utf8'),
@@ -177,7 +177,7 @@ describe('live Gemini evidence publication', () => {
         { ...summary, testTitle: 'live Gemini title for a different scenario' },
         nodeLiveEvidenceFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toThrow(/out of policy/u);
   });
@@ -202,7 +202,7 @@ describe('live Gemini evidence publication', () => {
       accessorSummary,
       nodeLiveEvidenceFileSystem,
       directory,
-      directory,
+      dirname(directory),
     );
     const capture = JSON.parse(
       await readFile(join(runDirectory, 'opacity-42', 'capture.json'), 'utf8'),
@@ -244,7 +244,7 @@ describe('live Gemini evidence publication', () => {
           summary,
           nodeLiveEvidenceFileSystem,
           directory,
-          directory,
+          dirname(directory),
         ),
       ).rejects.toThrow(/must be a 1440 × 900 structurally valid Playwright JPEG/u);
     }
@@ -272,7 +272,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         failingFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toThrow('injected-write-failure');
     expect(await readdir(runDirectory)).toEqual([]);
@@ -282,7 +282,7 @@ describe('live Gemini evidence publication', () => {
         'opacity-42',
         nodeLiveEvidenceFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).resolves.toBeUndefined();
   });
@@ -308,7 +308,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         failingFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toMatchObject({
       errors: expect.arrayContaining([
@@ -337,7 +337,7 @@ describe('live Gemini evidence publication', () => {
         'opacity-42',
         nodeLiveEvidenceFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toThrow(/real directory/u);
     await expect(
@@ -348,7 +348,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         nodeLiveEvidenceFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toThrow(/real directory/u);
     expect(await readdir(outsideDirectory)).toEqual([]);
@@ -418,6 +418,34 @@ describe('live Gemini evidence publication', () => {
     expect(await readdir(outsideRoot)).toEqual([]);
   });
 
+  it('rejects the repository root itself as an evidence root', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'gimpshop-live-evidence-test-'));
+    cleanupDirectories.push(directory);
+    const runDirectory = join(directory, '2026-08-12-test');
+
+    await expect(
+      assertLiveEvidenceScenarioIsFresh(
+        runDirectory,
+        'opacity-42',
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
+      ),
+    ).rejects.toThrow(/child of its trusted repository root/u);
+    await expect(
+      publishLiveEvidenceScenario(
+        runDirectory,
+        'opacity-42',
+        frames('opacity-42'),
+        summary,
+        nodeLiveEvidenceFileSystem,
+        directory,
+        directory,
+      ),
+    ).rejects.toThrow(/child of its trusted repository root/u);
+    expect(await readdir(directory)).toEqual([]);
+  });
+
   it('rejects a staged frame replaced by a symlink and publishes nothing', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'gimpshop-live-evidence-test-'));
     cleanupDirectories.push(directory);
@@ -447,7 +475,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         replacingFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toThrow(/non-regular file/u);
     expect(await readdir(runDirectory)).toEqual([]);
@@ -477,7 +505,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         mutatingFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ).rejects.toThrow(/changed after rename/u);
     expect(await readdir(runDirectory)).toEqual([]);
@@ -495,7 +523,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         nodeLiveEvidenceFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
       publishLiveEvidenceScenario(
         runDirectory,
@@ -504,7 +532,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         nodeLiveEvidenceFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ]);
     expect(attempts.filter((attempt) => attempt.status === 'fulfilled')).toHaveLength(1);
@@ -545,7 +573,7 @@ describe('live Gemini evidence publication', () => {
         summary,
         overlappingFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
       publishLiveEvidenceScenario(
         runDirectory,
@@ -554,7 +582,7 @@ describe('live Gemini evidence publication', () => {
         flipSummary,
         overlappingFileSystem,
         directory,
-        directory,
+        dirname(directory),
       ),
     ]);
     expect(attempts.every((attempt) => attempt.status === 'rejected')).toBe(true);
