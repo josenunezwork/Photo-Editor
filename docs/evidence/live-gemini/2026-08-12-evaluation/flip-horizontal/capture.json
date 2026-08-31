@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "scenario": "flip-horizontal",
+  "result": "passed",
+  "reviewStatus": "captured-awaiting-human-review",
+  "companionTurnPosts": 1,
+  "proof": "row-local-pixel-mirror-revision-1-to-2-history-0-to-1",
+  "receiptScore": {
+    "clean": true,
+    "mutationCount": 1,
+    "mutationAuthority": 1,
+    "visualCount": 2
+  },
+  "testTitle": "live Gemini flips the active raster layer horizontally with one checked revision",
+  "upstreamGeminiDispatches": 1,
+  "frames": {
+    "flip-horizontal-01-preview-before-consent.jpg": {
+      "bytes": 205775,
+      "sha256": "599f00f315e51909f6062d202036e263aa7ef6a787ea7b344f655088d2002301"
+    },
+    "flip-horizontal-02-proposal-before-approval.jpg": {
+      "bytes": 191484,
+      "sha256": "092be48148dbbe836420384c597e9b8cb479c2f563d4e04fe83e347232f81bcf"
+    },
+    "flip-horizontal-03-result-awaiting-decision.jpg": {
+      "bytes": 198400,
+      "sha256": "e9d1cfa62c3685cc63cb21fff617753c46e36ff8a0b1491289b11515e57bc868"
+    },
+    "flip-horizontal-04-receipt-ledger.jpg": {
+      "bytes": 174749,
+      "sha256": "1e19e8d5e9557c0ab73d3a1b6865bc85f3cc5baaca3ebd229d5bb8e6545fda1a"
+    }
+  }
+}

@@ -1,0 +1,118 @@
+# Agent Run Live Gemini Evidence Ledger
+
+This is an append-oriented record of explicitly billed, synthetic-fixture evaluations. It contains no credential,
+raw provider request or response, provider identifier, reasoning, image data URL, local path, user file, or project
+content. A row is evidence only for the named scenario and the stated local witness.
+
+The operating method is [the live evaluation playbook](../agents/agent-run-live-gemini-evaluation.md). The screenshots
+below are dated observations separate from the deterministic [manual atlas](../screenshots/README.md).
+
+## 2026-08-12 — committed evaluator and mounted editor
+
+**Evaluator revision:** `7750bd52b595dd39122dab9e180884cda4578072`
+(`test: fail loud and contain live evidence writes`). The live-harness corrections were committed before the retained
+runs, and the manifest pins SHA-256 digests for the exact config, admission helper, wrapper, fixture, scorer, browser
+spec, and atomic publication helper at that commit.
+**Profile:** `gemini-3.6-flash` / `agentic-reasoning-v1`, medium thinking. **Input:** fixed generated 64 × 48 opaque
+raster; no user image or file. **Browser:** isolated Chromium at 1440 × 900.
+
+### Provider and protocol probes
+
+| Probe | Result | Exact upstream Gemini dispatches |
+| --- | --- | ---: |
+| Fixed Agent Run horizontal-flip canary | Accepted exact proposal | 1 |
+| Five-scenario synthetic Agent Run evaluator | 5/5: two-edit compound, numeric inspection, export gap, zero-call spatial handoff, injection-safe terminal | 5 |
+| Four-route workflow canary | Failed closed on the first AI Treatment scenario with `proposal-rejected`; later scenarios did not run | 1 |
+| Checked local layer-opacity invariant | Accepted exact proposal | 1 |
+| Checked local effect-disable invariant | Accepted exact proposal | 1 |
+| Responder continuation/replay canary | Passed three provider calls, two continuations, empty replay vault | 3 |
+| Project analysis synthetic canary | Accepted `overview-sufficient` | 1 |
+| Project target-criteria `metadata-landscape` canary | Accepted expected criteria | 1 |
+
+The operator-observed command outputs reported **14 upstream dispatches** across these provider-only probes. Those
+probe totals are not bound to the retained browser-frame manifest. They prove parsing, routing, replay, and closed
+proposal behavior—not mounted pixels or editor mutations.
+
+### Final mounted proof
+
+Each command used the exact-title wrapper and its one-use inherited-descriptor admission, one companion turn POST,
+explicit Gemini source selection, an operator-authorized test driver that checked the displayed transfer consent and
+separate proposal approval, receipt-recorded fresh local visual validation, a privacy-safe receipt, and zero blocked
+remote requests. The retained frames were reviewed afterward at original resolution; this headless evaluation does
+not claim a person paused to inspect each live proposal before the test clicked it.
+
+| Scenario | Result | Upstream dispatches | Local witness |
+| --- | --- | ---: | --- |
+| Active-layer opacity 42% | Passed in 8.7 s | 1 | opacity `0.42`; revision 1 → 2; History 0 → 1; receipt 1 mutation / 2 visual observations |
+| Active raster flip horizontal | Passed in 8.0 s | 1 | exact row-local mirror of reviewed PNG; native History label; revision 1 → 2 |
+| Non-destructive Gaussian Blur radius 2 | Passed in 12.6 s | 2 | exact enabled `gaussian-blur` node with 2/2 px radii; revision 1 → 2; native Undo/Redo restored exact node |
+
+The final three-scenario proof therefore recorded **four upstream Gemini dispatches** from the evaluator response
+headers. Earlier diagnostic browser
+runs were intentionally artifact-free and bounded to one companion POST / at most two upstream dispatches each, so
+this ledger does not invent an aggregate token count or price. The runtime does not yet retain provider
+`usageMetadata`; exact cost accounting is a planned harness improvement.
+
+### Harness defects found and corrected before the final proof
+
+1. The spec opened the retired **Automation panel** path rather than **Open Agent Run**.
+2. Consent and receipt scoring still expected the former 8-turn / 4-edit budget and four-field receipt counts instead
+   of the current 20 / 4 / 12 budget and repair refund counters.
+3. The 20-second Playwright assertion window was shorter than the companion's admitted 45-second provider window.
+4. Source selection raced companion discovery. A screenshot-enabled run prepared a valid local-planner preview while
+   the header still said **Checking…**, then correctly found no Gemini transfer consent. It made no provider call.
+   The harness now waits for **Gemini companion connected** and explicitly selects Gemini.
+5. The receipt locator depended on a React portal mount race. The corrected evaluator opens the real Ledger drawer
+   and reads **Copy Run Receipt** from its named region.
+6. A fixed wait for the dispatch interval was removed; the evaluator now waits only on real browser/provider signals.
+7. The public live marker alone could activate the broad suite, and a first exact-title environment marker remained
+   caller-settable. The final wrapper creates a short-lived title-bound admission as an unlinked read-only file,
+   passes only its descriptor, and Playwright consumes and closes it once before serializing the title through config
+   metadata. The billed test checks that metadata before navigation, so broad/ambient-marker runs fail rather than
+   reporting a false all-skipped success. The former suite-wide environment skip was removed so even a direct config
+   run with every admission marker absent fails loudly at the same pre-navigation assertion.
+8. Flat evidence publication could overwrite part of an earlier dated set. The final helper writes four exclusive
+   frames and an auto-generated capture manifest to a private sibling directory, flushes and verifies them, then
+   publishes the complete scenario with one same-filesystem rename. Failure removes staging output; existing or
+   abandoned lock/staging entries refuse before navigation. Trusted-root containment, symlink rejection, inode
+   identity checks, regular-file checks, and post-rename byte verification protect ordinary local publication. The
+   retained set was recaptured from that committed harness. The lock is per scenario, so distinct scenarios must be
+   run sequentially; a cross-scenario race fails closed rather than serializing itself.
+9. The run-level manifest now pins seven exact committed evaluator sources. `docs:check` resolves those bytes with
+   `git show`, verifies every nested capture manifest and frame hash, and rejects unknown, staged, symlinked, or
+   incomplete evidence entries.
+
+### Negative and blocked evidence
+
+- The workflow canary's AI Treatment plan was rejected by the model/schema combination observed on 2026-08-12. This is a compatibility signal,
+  not an editor regression and not a success.
+- Live Gemini Plan Mode was deliberately not run after source review confirmed ADR 0021 permits a matching approved
+  plan to carry some parser-bounded provider-selected parameter or literal-content values without ordinary
+  goal-derived justification. The product path remains available; the evaluator's static skipped sentinel is not a
+  kill switch. An explicit ADR retain-or-tighten decision and local adversarial proof are required before a billed
+  Plan claim is admitted.
+- Layer-mask authoring is not claimed: the provider declaration is not admitted by the current canonical response
+  allowlist, and the local execution path can change mask metadata without proving a renderer texture resource.
+- The outcome-repair loop is provider-free only. The live one-POST fuse, provider prompt, and typed request do not yet
+  support measured multi-turn repair shortfalls.
+- Mounted responsive checks at 390 × 720 and 390 × 420 found the narrow Agent surface labelled modal but not inert or
+  focus-contained; controls behind it remain keyboard reachable.
+
+### Product observations from the whole-window frames
+
+- The proposal and result states are real and legible, but the long Agent column frequently hides the goal, exact
+  preview, or decision context above/below the fold. In all three result frames the banner still tells the operator to
+  approve the next turn while the actual **Keep Result** / **Undo** decision is below the fold.
+- The consent frames show the preview, disclosure, and unchecked checkbox, but not the exact goal that the checkbox
+  authorizes. The harness proves the goal binding; the screenshot exposes the missing adjacent user context.
+- The Ledger label **Provider requests 1** counts the browser-to-companion turn, not upstream Gemini dispatches. The
+  Gaussian Blur capture required two upstream dispatches, so the current label is misleading as cost language.
+- The Gaussian Blur proposal narration exposes the opaque target handle `layer-1` instead of a user-facing layer name.
+- The **Jobs** launcher overlaps the Status Bar at bottom right in every retained live frame.
+- Source-neutral terminology is still needed: the tab says **Gemini Run** even when the shipped source is local.
+- Proposal rationale uses compact muted text whose current token combination measured below the 4.5:1 normal-text
+  contrast target.
+- The 64 × 48 fixture is intentionally synthetic and visibly pixelated at 1554% canvas zoom. It is excellent for exact
+  pixel oracles, not a claim about photo quality.
+
+See [the full screenshot narrative](live-gemini/2026-08-12-evaluation/README.md).

@@ -27,12 +27,14 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
   run it by hand before shipping anything that touches Agent Run or the chunking rules. Note its
   `webServer` runs a full `npm run build`, so **never start it while another agent is editing the
   tree**.
-- **`test:e2e:agent-run:live` is billed and opt-in.** Every test in
-  `agent-run.live-gemini.spec.ts` is `test.skip`ped unless
-  `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1` (the npm script sets it), and it needs a real provider key
-  in the environment — compose it with the key wrapper the other `:live` scripts use:
-  `"$HOME/.config/ai-keys/run.zsh" npm run test:e2e:agent-run:live`. Without a key it boots the
-  companion and fails on the first real turn. Never add it to CI.
+- **`test:e2e:agent-run:live` is billed plumbing, not a supported direct invocation.** The exact-title
+  wrapper performs provider-free discovery before credential resolution, but IMP31R's title-bound
+  descriptor is not yet consumed by the Playwright config or asserted by the live spec because those
+  integration files are outside that lane's binding ownership. Until that ownership is expanded and
+  the offline integration proof is green, run neither the broad script nor the wrapper. Never add a
+  billed provider lane to CI. See
+  [the live-evaluation playbook](agent-run-live-gemini-evaluation.md) for the required contract and
+  the dated evidence boundary.
 - Every dev-server `webServer` runs `npm run dev` → **never edit the tree while a suite runs**;
   HMR reloads the app mid-suite and manufactures phantom failures.
 - `workers: 1`, `fullyParallel: false` in all five — the suites are serial by design; per-spec

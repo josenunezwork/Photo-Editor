@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "scenario": "opacity-42",
+  "result": "passed",
+  "reviewStatus": "captured-awaiting-human-review",
+  "companionTurnPosts": 1,
+  "proof": "opacity-0.42-revision-1-to-2-history-0-to-1",
+  "receiptScore": {
+    "clean": true,
+    "mutationCount": 1,
+    "mutationAuthority": 1,
+    "visualCount": 2
+  },
+  "testTitle": "live Gemini applies the exact active-layer opacity request with a reviewed local mutation",
+  "upstreamGeminiDispatches": 1,
+  "frames": {
+    "opacity-42-01-preview-before-consent.jpg": {
+      "bytes": 205775,
+      "sha256": "599f00f315e51909f6062d202036e263aa7ef6a787ea7b344f655088d2002301"
+    },
+    "opacity-42-02-proposal-before-approval.jpg": {
+      "bytes": 191052,
+      "sha256": "5aff4a8744e6d8fdce0051833b28c2e90b0408b3e3ab0bc3dc4bc92e342f0014"
+    },
+    "opacity-42-03-result-awaiting-decision.jpg": {
+      "bytes": 212756,
+      "sha256": "4917d14b64637bbe7e6a6b498b0bae0104531d31e1802d108fe55ae41f0a1d70"
+    },
+    "opacity-42-04-receipt-ledger.jpg": {
+      "bytes": 183028,
+      "sha256": "0fb9ee4bc0edb319586b2a17b910a4ba09372155325e6f024a6a53d7fe2a4799"
+    }
+  }
+}

@@ -547,6 +547,12 @@ state, image quality, cost, availability, or deployment.
 
 #### Opt-In Live Gemini Browser Evaluation
 
+> **IMP31R integration hold (2026-08-31):** do not run this billed command from the current branch.
+> Exact-title discovery still works, but the restored one-use descriptor and atomic evidence
+> publisher cannot be wired without three integration files omitted from IMP31R's binding ownership.
+> The historical 2026-08-12 evidence remains a dated observation, not proof of current wiring. See
+> [the live-evaluation playbook](agents/agent-run-live-gemini-evaluation.md).
+
 Use the following development-only command when the question is whether a real
 Gemini proposal can pass the mounted browser/editor boundary. It starts an
 isolated loopback Agent Run companion and runs the dedicated Chromium suite;

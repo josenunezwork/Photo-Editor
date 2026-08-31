@@ -1,0 +1,119 @@
+{
+  "version": 2,
+  "capturedOn": "2026-08-12",
+  "model": "gemini-3.6-flash",
+  "profile": "agentic-reasoning-v1",
+  "fixture": "generated-opaque-rgba-64x48",
+  "sourceRevision": {
+    "commit": "7750bd52b595dd39122dab9e180884cda4578072",
+    "state": "clean-committed-harness",
+    "evaluatorSourceSha256": {
+      "playwright.agent-live.config.ts": "8fd2660da27dbf02a1509795d953d8ca86d9acff35ff08d3f2977073c2437c68",
+      "scripts/agent-run-live-admission.ts": "bfe328901faa726fbfae31efb6ba6d034319280e98da887330dc9d395f94779d",
+      "scripts/agent-run-live-browser-eval.ts": "153dea6aeab48328ea83a70fb66bcca27f5cf2e157401a2a5359e906b314c503",
+      "tests/e2e/agent-run-live-fixtures.ts": "2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae",
+      "tests/e2e/agent-run-live-score.ts": "a4e7c3f8bf172e0ca549ac7462e860172fffc7a4c7e3d3de79403b043c110fe5",
+      "tests/e2e/agent-run.live-gemini.spec.ts": "65681c84c261767835768c3d6efed2f11f9270d67dcaa7ea9fd3586a1d8df54b",
+      "tests/e2e/live-gemini-evidence-publication.ts": "0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d"
+    }
+  },
+  "reviewerDisposition": "retained-after-fresh-recapture-from-fail-loud-contained-committed-harness-and-independent-security-visual-review",
+  "browserViewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "scenarios": [
+    {
+      "slug": "opacity-42",
+      "testTitle": "live Gemini applies the exact active-layer opacity request with a reviewed local mutation",
+      "result": "passed",
+      "companionTurnPosts": 1,
+      "upstreamGeminiDispatches": 1,
+      "proof": "opacity-0.42-revision-1-to-2-history-0-to-1",
+      "receiptScore": {
+        "clean": true,
+        "mutationCount": 1,
+        "mutationAuthority": 1,
+        "visualCount": 2
+      }
+    },
+    {
+      "slug": "flip-horizontal",
+      "testTitle": "live Gemini flips the active raster layer horizontally with one checked revision",
+      "result": "passed",
+      "companionTurnPosts": 1,
+      "upstreamGeminiDispatches": 1,
+      "proof": "row-local-pixel-mirror-revision-1-to-2-history-0-to-1",
+      "receiptScore": {
+        "clean": true,
+        "mutationCount": 1,
+        "mutationAuthority": 1,
+        "visualCount": 2
+      }
+    },
+    {
+      "slug": "gaussian-blur-2",
+      "testTitle": "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation",
+      "result": "passed",
+      "companionTurnPosts": 1,
+      "upstreamGeminiDispatches": 2,
+      "proof": "gaussian-blur-2x2-revision-1-to-2-history-0-to-1-undo-redo",
+      "receiptScore": {
+        "clean": true,
+        "mutationCount": 1,
+        "mutationAuthority": 1,
+        "visualCount": 2
+      }
+    }
+  ],
+  "frames": {
+    "flip-horizontal/flip-horizontal-01-preview-before-consent.jpg": {
+      "bytes": 205775,
+      "sha256": "599f00f315e51909f6062d202036e263aa7ef6a787ea7b344f655088d2002301"
+    },
+    "flip-horizontal/flip-horizontal-02-proposal-before-approval.jpg": {
+      "bytes": 191484,
+      "sha256": "092be48148dbbe836420384c597e9b8cb479c2f563d4e04fe83e347232f81bcf"
+    },
+    "flip-horizontal/flip-horizontal-03-result-awaiting-decision.jpg": {
+      "bytes": 198400,
+      "sha256": "e9d1cfa62c3685cc63cb21fff617753c46e36ff8a0b1491289b11515e57bc868"
+    },
+    "flip-horizontal/flip-horizontal-04-receipt-ledger.jpg": {
+      "bytes": 174749,
+      "sha256": "1e19e8d5e9557c0ab73d3a1b6865bc85f3cc5baaca3ebd229d5bb8e6545fda1a"
+    },
+    "gaussian-blur-2/gaussian-blur-2-01-preview-before-consent.jpg": {
+      "bytes": 205775,
+      "sha256": "599f00f315e51909f6062d202036e263aa7ef6a787ea7b344f655088d2002301"
+    },
+    "gaussian-blur-2/gaussian-blur-2-02-proposal-before-approval.jpg": {
+      "bytes": 191045,
+      "sha256": "6c7a8d47698bd378d2fe15d034c3f705147d5d1ebcef55920e11ad492cd4371a"
+    },
+    "gaussian-blur-2/gaussian-blur-2-03-result-awaiting-decision.jpg": {
+      "bytes": 193979,
+      "sha256": "efca8ff9e601c88953e4afb03fd72c5a08b0f0749fdfe9c9da7a08cfcac08653"
+    },
+    "gaussian-blur-2/gaussian-blur-2-04-receipt-ledger.jpg": {
+      "bytes": 174302,
+      "sha256": "f313a923be7e3ee26d010c80349544de9d48cd40e5d24915f46749752ae6dbf8"
+    },
+    "opacity-42/opacity-42-01-preview-before-consent.jpg": {
+      "bytes": 205775,
+      "sha256": "599f00f315e51909f6062d202036e263aa7ef6a787ea7b344f655088d2002301"
+    },
+    "opacity-42/opacity-42-02-proposal-before-approval.jpg": {
+      "bytes": 191052,
+      "sha256": "5aff4a8744e6d8fdce0051833b28c2e90b0408b3e3ab0bc3dc4bc92e342f0014"
+    },
+    "opacity-42/opacity-42-03-result-awaiting-decision.jpg": {
+      "bytes": 212756,
+      "sha256": "4917d14b64637bbe7e6a6b498b0bae0104531d31e1802d108fe55ae41f0a1d70"
+    },
+    "opacity-42/opacity-42-04-receipt-ledger.jpg": {
+      "bytes": 183028,
+      "sha256": "0fb9ee4bc0edb319586b2a17b910a4ba09372155325e6f024a6a53d7fe2a4799"
+    }
+  }
+}
