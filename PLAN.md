@@ -10998,6 +10998,15 @@ tree is not that lane's output. `produced_work=NO` and an empty last-message mea
 actually dead — and audit `git branch --no-merged` at the end of a program, which is the only reason
 this was found at all.
 
+**Docs followed on 2026-08-31.** The lane's fourth deliverable — commit `70f36f6e`, the documentation
+of the recovered feature — was found still unlanded by the branch-triage sweep and cherry-picked to
+main as `4f6c5ec0`: the USER_GUIDE "Add optional local reference descriptions" section, the
+AUTOMATION.md contributor note, the corrected CHANGELOG wording (the shipped strip is **Local
+Reference Descriptions**, not the snapshot-era "Reference Attachments"), and the lane's DEVIATION
+records in `.codex/ax13-reference-attachments.md`. Conflicts resolved by keeping main's newer
+"Project-scope handoff status" paragraph alongside the feature docs. `docs:check` and lint (0/33)
+green. With this, every commit on `ax13-attachments` is content-landed.
+
 Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **968 files / 12,381 tests
 (12,381 passed, 1 skipped)** · Agent Run e2e **91 passed** · bundle entry `298.14`/340, boot
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
