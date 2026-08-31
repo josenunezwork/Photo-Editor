@@ -109,6 +109,10 @@ The dialog is titled **Export for Web** and describes itself as: *"Preview, meas
 responsive document exports without changing the canvas."* Nothing you do inside it modifies the
 document.
 
+[![Export for Web preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
+
+<sub>Layer-scope PNG · transparent 474 × 152 source capture · live preview and measured encoded size · click for full resolution</sub>
+
 ### The preview pane
 
 The left half renders a live preview built from a real compositor snapshot of the current document
@@ -460,10 +464,11 @@ stay local.
 **Agent Run itself ships** — since [ADR 0024](../adr/0024-keyless-agent-run-ships.md) the keyless
 local planner is in the normal build, opened from **Window ▸ Panels ▸ Agent Run…** into its own full-height
 workspace — but **no export path in it is autonomous**, and an agent-requested export is still
-local-development only. The shipped keyless planner cannot ask for one at all: *export*, *save*, and
+provider-only. The shipped keyless planner cannot ask for one at all: *export*, *save*, and
 *download* are refused terms in its lexicon, and its only tools change adjustments and layer
-properties. A `request_export` proposal can therefore only arrive on the provider path, which stays
-behind the dev-only local companion.
+properties. A `request_export` proposal can therefore arrive only from a provider source — a local
+companion, configured hosted service, or explicitly selected `agentic` BYO-key route where that
+artifact offers one.
 
 Even then, Agent Run can only *request* one bounded export; it cannot perform one. The **Review
 Export Request** card states the boundary in its own words:

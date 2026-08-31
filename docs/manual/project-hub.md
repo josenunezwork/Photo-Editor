@@ -10,6 +10,10 @@ Everything described here is stored in your browser on this device. The one exce
 **Cloud backup**, which exists only in hosted builds and only for projects you personally
 opt in; it is called out explicitly in its own section.
 
+[![Project Hub Start section with New Canvas, Open File, folder import, and sample actions](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
+
+<sub>Clean-profile Start section in Essentials · primary ways to begin plus local sample and quick-canvas actions · click for full resolution</sub>
+
 ## Getting to the hub, and back to the editor
 
 Every boot lands on the hub. The section you land on depends on what you have: with at
@@ -45,13 +49,13 @@ disabled with the reason *"Continue editing before using this command."*
 
 ## The hub layout
 
-**Navigation rail.** On screens 640 px and wider a left rail lists the three sections in
-fixed order: **Projects**, **Recents**, **Start**. Below that width the rail collapses into
+**Navigation rail.** On screens 640 px and wider a left rail lists four sections in
+fixed order: **Projects**, **Recents**, **Start**, **Review**. Below that width the rail collapses into
 a horizontal segmented row. Either way the rail is one Tab stop: arrow keys move between
 sections and carry focus with them, **Home** / **End** jump to the first / last section,
 and movement wraps at the ends. When the hub opens, focus lands on the active rail item.
 
-**Header quick actions.** On **Projects** and **Recents** the header carries three buttons:
+**Header quick actions.** On **Projects**, **Recents**, and **Review** the header carries three buttons:
 
 | Button | What it does |
 |---|---|
@@ -73,6 +77,17 @@ is deliberately text-only, not a gallery.
 Your current section is remembered while you move in and out of the editor during a
 session. It is not persisted across reloads, and neither is the project grid's sort order
 or colour filter.
+
+### Review: a read-only waiting list
+
+**Review** opens **Waiting on You**, a navigation-only projection of parked assignments and
+Automation Jobs that need attention. Each row states what is waiting, how long it has waited, and
+what remains unchanged until you act. **Open in Agent Run** and **Open in Jobs** take you to the
+existing decision surface; opening a row does not approve, apply, resume, or alter it.
+
+This is intentionally not a complete inbox. Its empty state says **No waiting items are currently
+available here** and explains that deferred Agent Run decisions and repair offers are not included
+yet. The list shows at most 50 rows and reports any additional waiting count separately.
 
 ## Recents
 
@@ -111,7 +126,7 @@ scans do not admit RAW files, and the app never opens an embedded preview while 
 the RAW itself was decoded.
 
 **Open** accepts more than one file at once; each supported image opens in its own tab,
-bounded by the eight-tab live-document limit. When a batch exceeds it you get an
+bounded by the 24-tab live-document limit. When a batch exceeds it you get an
 informational toast: *"N files skipped — document tab limit."*
 
 **Open Folder…** (File menu, command id `editor.file.open-folder`) opens every supported
@@ -176,6 +191,10 @@ yet present here appear in a separate **In cloud** group of dimmed, dashed cards
 **Download** and delete actions.
 
 ## Inside a project
+
+[![Scene Study project with three local sample documents, notes, rating, pick, and reject metadata](../screenshots/project-detail.jpg)](../screenshots/project-detail.jpg)
+
+<sub>Three bundled local samples · blue project tag and review notes · Standing Project Brief not set · one four-star image, one pick, and one reject · click for full resolution</sub>
 
 Click a card to open the detail view. **Esc**, or the **All projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
@@ -574,7 +593,7 @@ rows below. **New Project** sits in the panel header.
 
 Local projects have no fixed document-count quota, but they are bounded by the library's
 per-project metadata budget (4 MiB), per-snapshot and aggregate storage checks, the
-browser's own quota, the eight-live-document limit, and the 512-document ceiling on
+browser's own quota, the 24-live-document limit, and the 512-document ceiling on
 portable archives.
 
 ## What can go wrong

@@ -21,8 +21,9 @@ visibility, or your dock layout**.
 
 **It is:**
 
-- A local planner (or, in local development only, a Gemini companion) that proposes one bounded,
-  named editor operation per turn.
+- A local planner or an explicitly selected provider source that proposes one bounded, named editor
+  operation per turn. Provider sources exist only in their documented hosted, local-companion, or
+  `agentic` artifact boundary.
 - A review pipeline. Every proposal is validated on your device against the document as it actually
   is, presented to you with its exact values, and applied only after you approve it.
 - Reversible. Each applied edit is a native history command, so **Undo** works normally, and the
@@ -37,7 +38,8 @@ visibility, or your dock layout**.
 - A promise of quality. A verdict badge says whether an edit hit the measurement it claimed, not
   whether the picture looks better.
 
-The shipped build's agent makes **no network request at all**. See
+The default keyless planner makes **no network request at all**. Provider-backed sources are
+separate, explicitly selected routes with their own transfer consent. See
 [Keyless on-device planning versus provider runs](#keyless-on-device-planning-versus-provider-runs).
 
 ---
@@ -255,10 +257,15 @@ used.
   consent for this source names the hosted service explicitly. If the service is unavailable, is
   disabled, or a turn fails, the workspace falls back to the local planner exactly as it does with
   an absent companion, and nothing is sent without the segment consent below.
+- **OpenAI (your API key)** / **Gemini (your API key)** — offered only by the `agentic` artifact
+  after the matching key has been stored on this device. The option says which company receives the
+  goal and bounded observations, that the request is billed to the stored key, and that every edit
+  still needs local review.
 
-Where both exist and the choice is automatic, the disclosure says so: "Chosen automatically: the
-local planner is used while the Gemini companion is unavailable." (with the hosted service named
-instead where it is the provider path). The selector locks once a run is live — a source never
+Where a companion or hosted service is eligible for automatic fallback, the disclosure says so:
+"Chosen automatically: the local planner is used while the Gemini companion is unavailable." (with
+the hosted service named instead where it is the provider path). A BYO-key source is never selected
+by `auto`; you must choose it yourself. The selector locks once a run is live — a source never
 changes mid-run — and changing it tears down preview and consent exactly as editing the goal does.
 
 ### Starters and recent goals
@@ -451,10 +458,15 @@ anything, and continuing always starts with a fresh exact preview and your conse
 
 ### Google Gemini Transfer Details
 
-This disclosure exists only where the local companion is enabled. It is the full, itemised statement
-of what a provider turn sends: the displayed goal, an exact bounded preview (never more than
+This disclosure exists for the local companion and hosted Gemini routes. It is the full, itemised
+statement of what that provider turn sends: the displayed goal, an exact bounded preview (never more than
 1024 px on an edge), a name-, text-, path- and local-ID-free observation, bounded numeric read
 results, and up to 24 sanitized progress receipts, with the ceilings for the run spelled out.
+
+The `agentic` artifact puts its direct-provider boundary under **Provider keys** instead. The key
+field is write-only; storing a key authorizes nothing. After you select **OpenAI (your API key)** or
+**Gemini (your API key)**, a separate per-run checkbox names the recipient, the turn/request ceiling,
+the goal and bounded observations that may ride, and that every edit still needs review.
 
 Two more things ride a provider run since the IMP43 round, both bounded and both named where they
 happen:
@@ -470,8 +482,8 @@ happen:
   it fell — or the closed reason a proposal was refused. These are numbers computed on this device
   from the same receipts you can read; the agent can never write them, and they grant nothing.
 
-In the shipped build there is no such disclosure, because there is no such transfer; in its place
-is a plain statement:
+When the selected source is the local planner there is no transfer disclosure; in its place is a
+plain statement:
 
 > Local planner is deterministic and on-device. It makes no network request, needs no account, and
 > every proposed edit still goes through the same review and native Undo.
@@ -501,6 +513,10 @@ When it succeeds: "The exact preview is ready. Review what will be sent, then ap
 Watch then shows the preview image with its exact encoded size — "Encoded preview: *W* × *H* px.
 Inspect the full canvas at 100% for fine artifacts."
 
+[![Agent Run exact preview with the local no-network acknowledgement still unchecked](../screenshots/agent-run-local-preview.jpg)](../screenshots/agent-run-local-preview.jpg)
+
+<sub>Keyless local planner · exact reviewed preview prepared · no-network acknowledgement still unchecked · no proposal or edit has run · click for full resolution</sub>
+
 ### The consent checkbox
 
 Under the preview, the consent control. Its wording depends entirely on the run source.
@@ -525,6 +541,12 @@ observations, and sanitized receipts, and that typed mid-run feedback also leave
 consumes a turn. The limit on Stop is stated in **Google Gemini Transfer Details** rather than here:
 "Stop can discard a late result and prevent new local actions, but it cannot retract content already
 sent to Google."
+
+**Direct OpenAI or Gemini source (`agentic` artifact only):** the **Provider keys** arming checkbox
+first authorizes spending the selected stored key for this run. The exact-preview consent then names
+the real recipient, the bounded image parts and observations that may leave the device, and the
+per-turn review boundary. Changing the source, document, or run withdraws the arming grant; storing a
+key never substitutes for either arming or preview consent.
 
 Under a provider source, when the review about to be consented would carry more than the single
 current image, one extra sentence appears above the checkbox naming exactly what rides — for
@@ -616,6 +638,10 @@ edit then pauses at Applied — Review Result."
 ## Decide: reviewing a proposal and a result
 
 ### The proposal card
+
+[![Agent Run local proposal decision with the predicted effect, Approve, and Start Over visible](../screenshots/agent-run-local-proposal-review.jpg)](../screenshots/agent-run-local-proposal-review.jpg)
+
+<sub>The shipped keyless planner stopped before approving the proposed edit · the exact 0.1 Brightness and Contrast values are asserted in the review region above this card · revision and History remain unchanged, with zero requests to a non-app origin · click for full resolution</sub>
 
 When a proposal arrives, Decide shows its exact bounded values under **Exact proposal review
 details** — **Target**, **Operation**, and every bounded value, or "Bounded values: none" — closing
@@ -967,10 +993,10 @@ Points worth knowing:
 
 This is the single most important boundary on the surface.
 
-**What ships in a built app (hosted, installed, or offline):** the whole Agent Run workspace, driven
-by the **deterministic on-device local planner**. No API key, no account, no companion process, no
-backend, and **no network request of any kind**. This became true in ADR 0024; before it, every
-production build tree-shook Agent Run away entirely.
+**What ships in the default built app (hosted, installed, or offline):** the whole Agent Run
+workspace, with the **deterministic on-device local planner** always available. That source needs no
+API key, account, companion process, backend, or network request. This became true in ADR 0024;
+before it, every production build tree-shook Agent Run away entirely.
 
 **What is local development only:** the **Gemini companion**. It requires a local Vite `serve`
 server started with the Keychain-backed wrapper —
@@ -980,12 +1006,21 @@ server started with the Keychain-backed wrapper —
 ```
 
 — and its transport, provider endpoint, and model identity are **absent from build output**. In a
-built app the **Run source** disclosure offers only **Local planner**, the header pill reads
-**On-device**, and the Google Gemini transfer disclosure does not exist.
+built standalone app the **Run source** disclosure offers only **Local planner**, the header pill
+reads **On-device**, and the Google Gemini transfer disclosure does not exist.
 
-Agent Run's UI is gated by `__AGENT_RUNS__`, which defaults on in every build; the provider path is
-gated separately by `__LOCAL_AI_COMPANION__`, which is only ever true under `serve` with
-`GIMPSHOP_LOCAL_AI=1`.
+**Separate `agentic` artifact:** ADR 0046 defines an opt-in build that can offer browser-native
+OpenAI and Gemini sources using a key the operator supplies. Those transports are compiled out of
+standalone and hosted artifacts. Saving a key only makes its source selectable; it does not grant a
+request. A run still needs its explicit source choice, exact preview, arming/consent gesture, and
+per-edit review. The key stays in the client-only Library database and is never written to a project,
+recipe, receipt, export, or Cloud backup; its only purposeful egress is to the provider the operator
+selected. See [ADR 0046](../adr/0046-byo-key-browser-provider-transport.md).
+
+Agent Run's UI is gated by `__AGENT_RUNS__`, which defaults on in every build. The same-device
+companion is gated separately by `__LOCAL_AI_COMPANION__`, which is only ever true under `serve`
+with `GIMPSHOP_LOCAL_AI=1`; direct BYO-key transports additionally require the distinct
+`__AGENTIC_PROVIDERS__` artifact gate.
 
 **A cost you should know about.** Agent Run's code is downloaded on demand, not at install: the
 feature body (about 196 kB gzip) arrives the first time you open the workspace and is cached from

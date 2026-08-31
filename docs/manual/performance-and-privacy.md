@@ -173,7 +173,7 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
 | History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
 | Per-document-tab session | **512 MB** | One tab's document + its history. |
 | All open tabs | **1 GB** | The whole live session across tabs. |
-| Open document tabs | **8** | Maximum simultaneously live documents. |
+| Open document tabs | **24** | Maximum simultaneously live documents. |
 | Effected-layer cache | **256 MiB** | Cached per-layer effect output in VRAM. |
 | Byte-admission ceiling | **1 GB** | Growth gate on geometry/creation gestures (see below). |
 
@@ -466,27 +466,32 @@ sync — last write wins. Cloud deletion removes the row and the objects; accoun
 The control is disabled with a **Cloud backup unavailable** tooltip when the backend is not
 configured, and the whole section renders nothing in standalone builds.
 
-### Local development only: the Agent Run companion
+### Agent Run provider routes
 
-Connecting Agent Run to a remote model provider (Google Gemini) requires a local Vite `serve`
-companion process and an existing Keychain-backed credential. It is absent from every built
-artifact: static and hosted builds omit the companion route even if the flags are present during
-`vite build`.
+**Agent Run itself ships in built apps** and always offers a keyless, provider-free local planner —
+no API key, companion process, account, or network request (ADR 0024). Opening Agent Run does not
+switch your workspace to Pro.
 
-**Agent Run itself ships in the built app** and runs a keyless, provider-free local planner — no
-API key, no companion process, no account, no network request (ADR 0024). Opening Agent Run does
-not switch your workspace to Pro.
+The optional same-device **Gemini companion** remains local-development-only. It requires a Vite
+`serve` process and a Keychain-backed credential, and its route is absent from built artifacts.
+Where an owner has configured ADR 0029's hosted Agent Run service, the hosted source instead sends
+the same bounded turn through that service; the service, not the browser, holds the provider key.
 
-When the companion *is* running locally, what crosses the boundary is bounded and reviewed: the
-displayed goal, the exact low-resolution preview you reviewed and consented to, bounded
-instructions and schemas. Pixels at full resolution, local paths, project identities, layer names,
-IDs, and undo-history counts stay local. `docs/CAPABILITY_MATRIX.md` is authoritative on those
-limits.
+For either Gemini route, what crosses the boundary is bounded and reviewed: the displayed goal, the
+exact reduced preview you reviewed and consented to, provider-safe observations, bounded progress
+receipts, and the closed instruction/schema envelope. Full-resolution pixels, local paths, project
+identities, layer names, local IDs, and undo-history counts stay local.
 
-The browser itself never receives a provider key or provider endpoint — the local companion
-authenticates separately — and no shipped CSP projection permits a browser-to-provider connection.
+The separate `agentic` artifact is the purposeful browser-key exception (ADR 0046). It can store an
+operator-supplied OpenAI or Gemini key in the client-only Library database and send a reviewed turn
+directly to the selected provider. A stored key does not authorize a request: the operator must
+select the source, arm that run, and consent to the exact preview. The key is never written to a
+project, recipe, receipt, export, or Cloud backup; its only purposeful egress is to the provider.
+Standalone and hosted artifacts compile these direct browser transports out.
+
 Outside the browser entirely, the external Node CLI does its own live provider planning, and only
-with both `--live` and `--allow-remote-content`.
+with both `--live` and `--allow-remote-content`. `docs/CAPABILITY_MATRIX.md` and the Agent Run
+chapter carry the detailed authority and transfer limits.
 
 ### The diagnostic log
 

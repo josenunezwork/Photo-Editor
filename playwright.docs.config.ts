@@ -12,7 +12,10 @@ export default defineConfig({
   retries: 0,
   testDir: './tests/e2e',
   testMatch: /docs-screenshots\.spec\.ts/,
-  timeout: 120_000,
+  // This is one transactional, twelve-state journey with pixel-delta,
+  // reversibility, no-network, and byte-stability proofs. Keep a measured
+  // suite budget here instead of weakening any individual evidence gate.
+  timeout: 180_000,
   use: {
     baseURL: `http://127.0.0.1:${port.toString()}`,
     browserName: 'chromium',

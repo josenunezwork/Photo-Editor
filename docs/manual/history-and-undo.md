@@ -129,6 +129,10 @@ entries permanently, and any resources they owned are released.
 
 This is the newest part of the panel. It lets you *look* at a past state without moving to it.
 
+[![Pro History panel previewing an earlier opacity state as a visibly soft enlarged canvas preview](../screenshots/history-scrubber.jpg)](../screenshots/history-scrubber.jpg)
+
+<sub>Two real history steps · earlier opacity state previewed without changing the current revision or undo stack · the current 112 px thumbnail is visibly soft when enlarged · click for full resolution</sub>
+
 ### How do I preview a past state?
 
 **Hover** a history row, or **Tab** to it so it takes keyboard focus. If a thumbnail for that state
@@ -414,7 +418,8 @@ clears history.
 ### Agent Run and history
 
 Agent Run ships in every build — it is opt-*out*, not opt-in — so a static or hosted build has the
-workspace and its keyless on-device planner; only the Gemini companion needs a local Vite `serve`.
+workspace and its keyless on-device planner. The Gemini companion needs a local Vite `serve`; the
+separate `agentic` artifact may offer explicitly selected BYO-key browser sources.
 Wherever it runs, it is bound to the same native history you use:
 its admitted mutations create ordinary undoable commands, and its checked whole-layer flip
 transaction is one history command with byte-exact undo and redo on the current renderer.

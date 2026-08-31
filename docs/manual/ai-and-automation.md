@@ -580,7 +580,8 @@ no arbitrary recipe steps — see the *Adaptive Batch Treatment (Project L local
 | **Planning Quality**, **Gemini Request Preflight**, **What Gemini Sees** | Local development only (they describe a provider request) |
 
 Note that Agent Run is a different surface with different availability — it and its keyless
-on-device planner ship everywhere; only its Gemini companion is development-only. See
+on-device planner ship everywhere. Its Gemini companion is development-only; the separate
+`agentic` artifact may offer explicitly selected BYO-key sources. See
 [Agent Run](agent-run.md). `docs/CAPABILITY_MATRIX.md` is authoritative if any table here disagrees
 with it.
 

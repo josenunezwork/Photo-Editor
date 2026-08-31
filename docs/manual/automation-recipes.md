@@ -8,7 +8,8 @@ ledger, pause, cancel, and recovery.
 
 Everything here runs in your browser. Recipes are validated locally, executed against the same
 editor actions you drive by hand, and exported through the ordinary browser download path. No
-recipe step contacts a model provider, and no browser code path accepts a provider key.
+recipe step contacts a model provider, and this recipe surface accepts no provider key. Agent Run's
+separate `agentic` artifact boundary is described in its own chapter.
 
 Two neighbouring surfaces are deliberately *not* covered here:
 
@@ -646,7 +647,7 @@ browser. A valid CLI plan is not proof that the browser applied it.
 | Thing | Boundary |
 | --- | --- |
 | Automation panel | Pro workspace only. The bridge, editor-command registry, DOM events, and `window.gimpshopAutomation` stay mounted in Essentials |
-| **Open Agent Run** button in the panel | Compiled in unless `GIMPSHOP_AGENT_RUNS=0` is set, so it is present in ordinary production builds as well as local `serve`. What stays local-development-only is Agent Run's optional provider companion, not the surface itself. Opening it does **not** switch the workspace to Pro |
+| **Open Agent Run** button in the panel | Compiled in unless `GIMPSHOP_AGENT_RUNS=0` is set, so it is present in ordinary production builds as well as local `serve`. The optional companion stays local-development-only; the separate `agentic` artifact can offer operator-selected BYO-key sources. Opening Agent Run does **not** switch the workspace to Pro |
 | **External · MCP** inbox | Local development only (`GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1` under Vite `serve`); tree-shaken out of static and hosted builds |
 | Project batches | Require the Web Locks API; unavailable rather than degraded without it |
 | Content-Aware Fill / Match Color To Below / Extract Palette | Usable in single and picked-file runs; refused in project batches |

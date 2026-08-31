@@ -513,8 +513,9 @@ to confirm which step introduced the selection you want back.
 
 This section describes a boundary, not a feature you need to use.
 
-**Agent Run** — which ships in every build, opt-*out* rather than opt-in; only the Gemini
-companion needs a local Vite `serve` — includes a closed, non-spatial
+**Agent Run** — which ships in every build, opt-*out* rather than opt-in; the Gemini companion needs
+a local Vite `serve`, while the separate `agentic` artifact may offer explicitly selected BYO-key
+sources — includes a closed, non-spatial
 selection vocabulary: `select-all`, `clear`, `invert`, `feather`, `grow`, `shrink`, `border`,
 `load-saved-selection`, `color-range`, and `selection-from-geometry`.
 

@@ -9,8 +9,9 @@ differently enough that it is worth getting the distinction straight before you 
   They live in the **Filter** menu, the bottom of the **Image** menu, and the Inspector's **Add**
   button.
 - **Photo actions** (25 of them). These are one-shot operations that run a from-scratch CPU
-  algorithm and write the result into the active raster layer's pixels. They have no adjustable
-  parameters in the UI and land as a single undoable history command. Twenty-three live in the
+  algorithm and write the result into the active raster layer's pixels. Twenty-one expose
+  **Photo Action Settings** with adjustable values and a local preview; every one lands as a single
+  undoable history command. Twenty-three live in the
   **Image** menu, **Content-Aware Fill** lives in the **Edit** menu, and **Extract palette from
   image** is a button in the Color panel. A closely related Edit-menu command, **Smooth Fill
   (Poisson)**, works the same way but is not one of the 25 automation-addressable photo actions.
@@ -225,9 +226,12 @@ Practical consequences:
 
 - **It bakes pixels.** Unlike an effect node, the result is stored in the layer. `Cmd/Ctrl+Z` is
   the only way back.
-- **It covers the whole layer.** A photo action ignores the active selection. The only exceptions
-  are **Content-Aware Fill** and **Smooth Fill**, which *require* a selection and operate only
-  inside it.
+- **Selection handling is declared per action.** Surface Blur, Pixel Sort, Superpixel Mosaic, Low
+  Poly, Ink Sketch, Denoise, Edge-Preserving Smooth, Painterly, CMYK Halftone, Normal Map, Total
+  Variation Denoise, Crosshatch, Median Filter, and the other actions marked selection-clippable
+  limit their write to the active selection. Global and palette-style actions ignore it.
+  **Content-Aware Fill** and **Smooth Fill** are different again: they *require* a selection and
+  operate only inside it.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
   layer is a group, an adjustment layer, or is locked. Text and shape layers are raster layers
   carrying a live text or vector sidecar, so photo actions *are* enabled on them. **Match Color to
@@ -411,7 +415,8 @@ the provider-safe set. You can still run all 25 yourself from the menus and the 
 **Agent Run availability.** The Agent Run workspace — a full-height column with **Ask**, **Watch**,
 and **Decide** regions plus a **Ledger** drawer — **ships in every build**, opt-*out* rather than
 opt-in. Opening it no longer switches the workspace to Pro. A static or hosted build gets the
-workspace and its keyless on-device planner; only the Gemini companion needs a local Vite `serve`.
+workspace and its keyless on-device planner. The Gemini companion needs a local Vite `serve`; the
+separate `agentic` artifact may offer explicitly selected BYO-key browser sources.
 It can propose one bounded photo action at a time and
 every mutation still gets a fresh exact preview and your explicit review; a failed edit that missed a
 stated measurement can be undone and re-attempted through **Undo & Try Again**. See

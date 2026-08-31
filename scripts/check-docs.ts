@@ -1,4 +1,5 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, readFile, readdir, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -6,7 +7,9 @@ import { BLEND_MODES, type BlendModeDefinition } from '../src/engine/blendModes'
 import { LAYER_STYLE_PRESETS } from '../src/engine/layerStylePresets';
 import { OP_DEFINITIONS, opDefinitionsByCategory } from '../src/engine/ops/registry';
 import { OP_PRESETS } from '../src/engine/ops/presets';
+import { isRecord } from '../src/lib/guards';
 import { LAYER_STYLE_LABELS } from '../src/lib/layerStyleMeta';
+import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -169,13 +172,57 @@ async function docsMarkdownFiles(): Promise<string[]> {
 }
 
 const markdownFiles: readonly string[] = ['README.md', ...(await docsMarkdownFiles())];
-// The three surfaces a reader actually lands on; only these may claim a screenshot.
-const userFacingMarkdownFiles = ['README.md', 'docs/ARCHITECTURE.md', 'docs/USER_GUIDE.md'] as const;
-const expectedScreenshots = [
-  'essentials-workspace.jpg',
-  'export-for-web.jpg',
-  'pro-workspace.jpg',
+
+type ExpectedEntryType = 'directory' | 'file';
+
+const LIVE_EVIDENCE_RUN = '2026-08-12-evaluation';
+const LIVE_EVIDENCE_SOURCE_COMMIT = '7750bd52b595dd39122dab9e180884cda4578072';
+const LIVE_EVIDENCE_SCENARIOS = [
+  {
+    companionTurnPosts: 1,
+    proof: 'opacity-0.42-revision-1-to-2-history-0-to-1',
+    receiptScore: { clean: true, mutationAuthority: 1, mutationCount: 1, visualCount: 2 },
+    result: 'passed',
+    slug: 'opacity-42',
+    testTitle: 'live Gemini applies the exact active-layer opacity request with a reviewed local mutation',
+    upstreamGeminiDispatches: 1,
+  },
+  {
+    companionTurnPosts: 1,
+    proof: 'row-local-pixel-mirror-revision-1-to-2-history-0-to-1',
+    receiptScore: { clean: true, mutationAuthority: 1, mutationCount: 1, visualCount: 2 },
+    result: 'passed',
+    slug: 'flip-horizontal',
+    testTitle: 'live Gemini flips the active raster layer horizontally with one checked revision',
+    upstreamGeminiDispatches: 1,
+  },
+  {
+    companionTurnPosts: 1,
+    proof: 'gaussian-blur-2x2-revision-1-to-2-history-0-to-1-undo-redo',
+    receiptScore: { clean: true, mutationAuthority: 1, mutationCount: 1, visualCount: 2 },
+    result: 'passed',
+    slug: 'gaussian-blur-2',
+    testTitle: 'live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation',
+    upstreamGeminiDispatches: 2,
+  },
 ] as const;
+const LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
+  'playwright.agent-live.config.ts': '8fd2660da27dbf02a1509795d953d8ca86d9acff35ff08d3f2977073c2437c68',
+  'scripts/agent-run-live-admission.ts': 'bfe328901faa726fbfae31efb6ba6d034319280e98da887330dc9d395f94779d',
+  'scripts/agent-run-live-browser-eval.ts': '153dea6aeab48328ea83a70fb66bcca27f5cf2e157401a2a5359e906b314c503',
+  'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
+  'tests/e2e/agent-run-live-score.ts': 'a4e7c3f8bf172e0ca549ac7462e860172fffc7a4c7e3d3de79403b043c110fe5',
+  'tests/e2e/agent-run.live-gemini.spec.ts': '65681c84c261767835768c3d6efed2f11f9270d67dcaa7ea9fd3586a1d8df54b',
+  'tests/e2e/live-gemini-evidence-publication.ts': '0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d',
+});
+const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
+  'docs/evidence/agent-run-live-gemini-ledger.md': '3a5d895252f21b7dce9143736201b763aecff91e12cea5b5e5835344bcf349db',
+  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'f7d943f1b526f205ac935f4bd3b3b97ab29ffb8ebc88faeab2be1c32c18ffec8',
+  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
+  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',
+  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/gaussian-blur-2/capture.json`]: 'e311d0cb8d02e37ecfbc57c77c4c709f6ce996e0e81b3eace67a2380a9f54565',
+  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/opacity-42/capture.json`]: 'd711055e7ae395d2b9dad30293d424d1c93d0dd326c3a46ab04820bd166b8d13',
+});
 
 interface ImageSize {
   height: number;
@@ -190,7 +237,19 @@ interface LocalReference {
 function markdownReferences(markdown: string): LocalReference[] {
   const references: LocalReference[] = [];
   const markdownPattern = /(!?)\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
+  const markdownImagePattern = /!\[([^\]]*)\]\((?:<([^>]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\)/g;
   const htmlPattern = /<(a|img)\b[^>]*?\b(?:href|src)="([^"]+)"[^>]*>/gi;
+
+  // Parse images independently as well as through the generic reference
+  // pattern. In the common `[![alt](image)](image)` thumbnail idiom, the
+  // generic regex consumes the outer link and otherwise hides the nested image
+  // from manual-home and alt-text validation.
+  for (const match of markdown.matchAll(markdownImagePattern)) {
+    references.push({
+      alt: match[1] ?? '',
+      target: match[2] ?? match[3] ?? '',
+    });
+  }
 
   for (const match of markdown.matchAll(markdownPattern)) {
     references.push({
@@ -243,9 +302,66 @@ async function assertExactPath(absolutePath: string): Promise<void> {
     }
 
     current = join(current, part);
+    const currentStats = await lstat(current);
+    if (currentStats.isSymbolicLink()) {
+      throw new Error(`Documentation target must not traverse a symbolic link: ${current}`);
+    }
   }
 
   await stat(absolutePath);
+}
+
+async function assertDirectoryShape(
+  repositoryPath: string,
+  expectedEntries: Readonly<Record<string, ExpectedEntryType>>,
+): Promise<void> {
+  const absolutePath = resolve(root, repositoryPath);
+  await assertExactPath(absolutePath);
+  const entries = await readdir(absolutePath, { withFileTypes: true });
+  const expectedNames = Object.keys(expectedEntries).sort();
+  const actualNames = entries.map((entry) => entry.name).sort();
+  if (JSON.stringify(actualNames) !== JSON.stringify(expectedNames)) {
+    throw new Error(
+      `${repositoryPath} must contain exactly its reviewed entries. Found: ${actualNames.join(', ')}`,
+    );
+  }
+  for (const entry of entries) {
+    const expectedType = expectedEntries[entry.name];
+    const valid =
+      !entry.isSymbolicLink() &&
+      (expectedType === 'file' ? entry.isFile() : entry.isDirectory());
+    if (!valid) {
+      throw new Error(`${repositoryPath}/${entry.name} must be a real ${expectedType ?? 'entry'}.`);
+    }
+  }
+}
+
+function sha256(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`;
+  }
+  if (isRecord(value)) {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+async function assertPinnedSha256(
+  repositoryPath: string,
+  expectedDigest: string,
+): Promise<void> {
+  await assertExactPath(resolve(root, repositoryPath));
+  const actualDigest = sha256(await readFile(resolve(root, repositoryPath)));
+  if (actualDigest !== expectedDigest) {
+    throw new Error(`${repositoryPath} no longer matches its reviewed historical SHA-256 digest.`);
+  }
 }
 
 function jpegSize(bytes: Buffer): ImageSize {
@@ -306,11 +422,14 @@ async function assertJpeg(path: string, expected: ImageSize, maxBytes: number): 
 }
 
 const markdownByFile = new Map<string, string>();
+const markdownImageTargetsByFile = new Map<string, Set<string>>();
 
 for (const file of markdownFiles) {
   const absoluteFile = resolve(root, file);
   const markdown = await readFile(absoluteFile, 'utf8');
   markdownByFile.set(file, markdown);
+  const imageTargets = new Set<string>();
+  markdownImageTargetsByFile.set(file, imageTargets);
 
   for (const reference of markdownReferences(markdown)) {
     if (reference.alt !== null && !reference.alt.trim()) {
@@ -320,24 +439,206 @@ for (const file of markdownFiles) {
     const target = localTarget(reference.target);
 
     if (target) {
-      await assertExactPath(resolve(dirname(absoluteFile), target));
+      const absoluteTarget = resolve(dirname(absoluteFile), target);
+      await assertExactPath(absoluteTarget);
+      if (reference.alt !== null) imageTargets.add(absoluteTarget);
     }
   }
 }
 
 const screenshotDirectory = resolve(root, 'docs/screenshots');
-const actualScreenshots = (await readdir(screenshotDirectory)).filter((name) => name.endsWith('.jpg')).sort();
-
-if (JSON.stringify(actualScreenshots) !== JSON.stringify([...expectedScreenshots])) {
-  throw new Error(`docs/screenshots must contain exactly the canonical JPG set. Found: ${actualScreenshots.join(', ')}`);
+if (
+  canonicalScreenshotNames.length !== 12 ||
+  new Set(canonicalScreenshotNames).size !== canonicalScreenshotNames.length ||
+  JSON.stringify([...canonicalScreenshotNames].sort()) !== JSON.stringify(canonicalScreenshotNames) ||
+  canonicalScreenshotNames.some((name) => !/^[a-z0-9]+(?:-[a-z0-9]+)*\.jpg$/u.test(name)) ||
+  JSON.stringify(docsScreenshotManualHomes.map(({ name }) => name)) !==
+    JSON.stringify(canonicalScreenshotNames)
+) {
+  throw new Error('The canonical screenshot manifest must contain exactly 12 unique sorted JPEG mappings.');
 }
+await assertDirectoryShape(
+  'docs/screenshots',
+  Object.fromEntries([
+    ['README.md', 'file'],
+    ...canonicalScreenshotNames.map((name) => [name, 'file'] as const),
+  ]),
+);
 
-for (const screenshot of expectedScreenshots) {
+for (const { name: screenshot, manual } of docsScreenshotManualHomes) {
   await assertJpeg('docs/screenshots/' + screenshot, { height: 720, width: 1280 }, 500_000);
-  const referenced = userFacingMarkdownFiles.some((file) => markdownByFile.get(file)?.includes('screenshots/' + screenshot));
+  const referenced = markdownImageTargetsByFile
+    .get(manual)
+    ?.has(resolve(screenshotDirectory, screenshot)) ?? false;
 
   if (!referenced) {
-    throw new Error('Orphaned documentation screenshot: ' + screenshot);
+    throw new Error(`Documentation screenshot ${screenshot} must be embedded in its manual home: ${manual}`);
+  }
+}
+
+// Historical live-provider evidence is a dated, immutable observation, never
+// a canonical product screenshot. Its metadata and prose are pinned directly
+// so the check works offline and in a depth-1 clone where the 2026-08-12 source
+// commit is intentionally unavailable. The manifest's reviewed evaluator
+// digests remain an attestation; this gate does not pretend to reconstruct
+// those historical source blobs.
+await assertDirectoryShape('docs/evidence', {
+  'agent-run-live-gemini-ledger.md': 'file',
+  'live-gemini': 'directory',
+});
+await assertDirectoryShape('docs/evidence/live-gemini', {
+  [LIVE_EVIDENCE_RUN]: 'directory',
+});
+const liveEvidenceRunPath = `docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}`;
+await assertDirectoryShape(liveEvidenceRunPath, {
+  'README.md': 'file',
+  'evidence.json': 'file',
+  'flip-horizontal': 'directory',
+  'gaussian-blur-2': 'directory',
+  'opacity-42': 'directory',
+});
+for (const [path, digest] of Object.entries(PINNED_HISTORICAL_EVIDENCE_SHA256)) {
+  await assertPinnedSha256(path, digest);
+}
+
+const evidenceValue = JSON.parse(
+  await readFile(resolve(root, liveEvidenceRunPath, 'evidence.json'), 'utf8'),
+) as unknown;
+if (!isRecord(evidenceValue)) {
+  throw new Error(`${liveEvidenceRunPath}/evidence.json must contain one evidence object.`);
+}
+const evidenceKeys = [
+  'browserViewport',
+  'capturedOn',
+  'fixture',
+  'frames',
+  'model',
+  'profile',
+  'reviewerDisposition',
+  'scenarios',
+  'sourceRevision',
+  'version',
+].sort();
+const sourceRevision = evidenceValue.sourceRevision;
+const browserViewport = evidenceValue.browserViewport;
+if (
+  canonicalJson(Object.keys(evidenceValue).sort()) !== canonicalJson(evidenceKeys) ||
+  evidenceValue.version !== 2 ||
+  evidenceValue.capturedOn !== '2026-08-12' ||
+  evidenceValue.model !== 'gemini-3.6-flash' ||
+  evidenceValue.profile !== 'agentic-reasoning-v1' ||
+  evidenceValue.fixture !== 'generated-opaque-rgba-64x48' ||
+  evidenceValue.reviewerDisposition !==
+    'retained-after-fresh-recapture-from-fail-loud-contained-committed-harness-and-independent-security-visual-review' ||
+  !isRecord(browserViewport) ||
+  browserViewport.width !== 1_440 ||
+  browserViewport.height !== 900 ||
+  !isRecord(sourceRevision) ||
+  sourceRevision.commit !== LIVE_EVIDENCE_SOURCE_COMMIT ||
+  sourceRevision.state !== 'clean-committed-harness' ||
+  canonicalJson(sourceRevision.evaluatorSourceSha256) !==
+    canonicalJson(LIVE_EVALUATOR_SOURCE_SHA256) ||
+  canonicalJson(evidenceValue.scenarios) !== canonicalJson(LIVE_EVIDENCE_SCENARIOS) ||
+  !isRecord(evidenceValue.frames)
+) {
+  throw new Error(
+    `${liveEvidenceRunPath}/evidence.json no longer matches its reviewed date, evaluator attestation, viewport, or scenario policy.`,
+  );
+}
+
+const expectedLiveFramePaths = LIVE_EVIDENCE_SCENARIOS.flatMap(({ slug }) =>
+  [1, 2, 3, 4].map((ordinal) => {
+    const suffix = [
+      'preview-before-consent',
+      'proposal-before-approval',
+      'result-awaiting-decision',
+      'receipt-ledger',
+    ][ordinal - 1];
+    return `${slug}/${slug}-${ordinal.toString().padStart(2, '0')}-${suffix}.jpg`;
+  }),
+).sort();
+if (
+  canonicalJson(Object.keys(evidenceValue.frames).sort()) !==
+  canonicalJson(expectedLiveFramePaths)
+) {
+  throw new Error(`${liveEvidenceRunPath}/evidence.json must list exactly the 12 reviewed frames.`);
+}
+
+const runReadmeImageTargets = markdownImageTargetsByFile.get(`${liveEvidenceRunPath}/README.md`);
+let liveEvidenceFrameCount = 0;
+for (const scenario of LIVE_EVIDENCE_SCENARIOS) {
+  const expectedBasenames = expectedLiveFramePaths
+    .filter((path) => path.startsWith(`${scenario.slug}/`))
+    .map((path) => path.slice(scenario.slug.length + 1));
+  const scenarioPath = `${liveEvidenceRunPath}/${scenario.slug}`;
+  await assertDirectoryShape(
+    scenarioPath,
+    Object.fromEntries([
+      ['capture.json', 'file'],
+      ...expectedBasenames.map((name) => [name, 'file'] as const),
+    ]),
+  );
+
+  const captureValue = JSON.parse(
+    await readFile(resolve(root, scenarioPath, 'capture.json'), 'utf8'),
+  ) as unknown;
+  if (!isRecord(captureValue) || !isRecord(captureValue.frames)) {
+    throw new Error(`${scenarioPath}/capture.json must contain one capture object and frame map.`);
+  }
+  const captureKeys = [
+    'companionTurnPosts',
+    'frames',
+    'proof',
+    'receiptScore',
+    'result',
+    'reviewStatus',
+    'scenario',
+    'testTitle',
+    'upstreamGeminiDispatches',
+    'version',
+  ].sort();
+  if (
+    canonicalJson(Object.keys(captureValue).sort()) !== canonicalJson(captureKeys) ||
+    captureValue.version !== 1 ||
+    captureValue.scenario !== scenario.slug ||
+    captureValue.result !== scenario.result ||
+    captureValue.reviewStatus !== 'captured-awaiting-human-review' ||
+    captureValue.testTitle !== scenario.testTitle ||
+    captureValue.companionTurnPosts !== scenario.companionTurnPosts ||
+    captureValue.upstreamGeminiDispatches !== scenario.upstreamGeminiDispatches ||
+    captureValue.proof !== scenario.proof ||
+    canonicalJson(captureValue.receiptScore) !== canonicalJson(scenario.receiptScore) ||
+    canonicalJson(Object.keys(captureValue.frames).sort()) !==
+      canonicalJson(expectedBasenames.sort())
+  ) {
+    throw new Error(`${scenarioPath}/capture.json no longer matches its reviewed scenario record.`);
+  }
+
+  for (const basename of expectedBasenames) {
+    const relativeFramePath = `${scenario.slug}/${basename}`;
+    const manifestFrame = evidenceValue.frames[relativeFramePath];
+    const captureFrame = captureValue.frames[basename];
+    if (!isRecord(manifestFrame) || !isRecord(captureFrame)) {
+      throw new Error(`${scenarioPath}/${basename} has no complete manifest record.`);
+    }
+    const repositoryFramePath = `${liveEvidenceRunPath}/${relativeFramePath}`;
+    await assertJpeg(repositoryFramePath, { height: 900, width: 1_440 }, 500_000);
+    const bytes = await readFile(resolve(root, repositoryFramePath));
+    const digest = sha256(bytes);
+    if (
+      canonicalJson(Object.keys(manifestFrame).sort()) !== canonicalJson(['bytes', 'sha256']) ||
+      canonicalJson(Object.keys(captureFrame).sort()) !== canonicalJson(['bytes', 'sha256']) ||
+      manifestFrame.bytes !== bytes.length ||
+      manifestFrame.sha256 !== digest ||
+      captureFrame.bytes !== bytes.length ||
+      captureFrame.sha256 !== digest
+    ) {
+      throw new Error(`${repositoryFramePath} no longer matches both reviewed manifests.`);
+    }
+    if (!runReadmeImageTargets?.has(resolve(root, repositoryFramePath))) {
+      throw new Error(`${repositoryFramePath} must be embedded in ${liveEvidenceRunPath}/README.md.`);
+    }
+    liveEvidenceFrameCount += 1;
   }
 }
 
@@ -480,5 +781,5 @@ assertSourceDirectoryLayout(agentsSource, actualSourceDirectories);
 const documentedDirectoryCount = documentedSourceDirectories(agentsSource).length;
 
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${expectedScreenshots.length.toString()} screenshots, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );

@@ -62,6 +62,10 @@ footer says so: *Tab through controls and actions* and *Type to search N command
 Favorites and Recents rows are hidden on this calm home. They still exist, and they still influence
 ranking as soon as you type.
 
+[![Essentials command center showing contextual next-action cards over the sample document](../screenshots/command-center.jpg)](../screenshots/command-center.jpg)
+
+<sub>Outcome-first home on an editable text layer · type to search the full catalog or Tab through the suggested actions · click for full resolution</sub>
+
 ### Pro: the palette home
 
 With no query typed, Pro shows, in order: your **Favorites** row, your **Recent** row, and a row of
@@ -198,7 +202,7 @@ Its tooltip is *Clear recent commands*.
 
 Press **?** (Shift+/) or **F1** from anywhere, or choose **Help ▸ Keyboard Shortcuts**. The dialog
 opens with focus already in a **Search shortcuts** field, and a counter on the right shows how many
-of the **79** rows currently match. Searching checks both the action name and the key chord, so
+of the **80** rows currently match. Searching checks both the action name and the key chord, so
 `Cmd+E` and `merge` both find Merge Down; matching a section title shows that whole section.
 
 With no match the dialog shows **No matching shortcuts** — *No shortcut actions or key chords match
@@ -572,7 +576,8 @@ split is on screen, that is **Y**; press **Y** again or **Esc**.
 - Nothing in this chapter needs a network. The palette, the shortcut map, favorites, and recents all
   work in a fully offline build.
 - The **Agent Run** UI ships in the default build. Its optional local companion is a separate,
-  development-only boundary: what is documented above is the workspace's keyboard surface, not a claim
+  development-only boundary, and the `agentic` artifact has distinct BYO-key consent controls: what
+  is documented above is the workspace's keyboard surface, not a claim
   about what any provider-backed run can do. For the authoritative statement of Agent Run's authority,
   budgets, and refusals — including outcome repair under ADR 0026 — see
   [Capability Matrix](../CAPABILITY_MATRIX.md).

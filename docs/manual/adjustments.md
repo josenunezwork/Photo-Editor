@@ -8,6 +8,10 @@ Nothing here is Pro-only. The Inspector is one of the four panels in the Essenti
 (Layers, Inspector, History, Color) and is also present in the Pro dock. The Image, Layer, and Filter
 menus and the command palette are identical in both workspaces.
 
+[![Pro Inspector with a newly added Brightness-Contrast node selected beside the layered sample](../screenshots/non-destructive-adjustment.jpg)](../screenshots/non-destructive-adjustment.jpg)
+
+<sub>A real non-destructive edit through Inspector at Brightness 0.1 and Contrast 0.1 · the capture scenario proves a pixel delta, native Undo and Redo, and exact pixel restoration · click for full resolution</sub>
+
 ---
 
 ## The model: an editable stack per layer
@@ -64,7 +68,8 @@ them — **Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel So
 **Canny Edges**, **Normal Map**, **Total Variation Denoise**, **Crosshatch Sketch**,
 **Median Filter**, **Pixel Art**, **Equalize**, and **Match Color to Layer Below** — writes pixels
 into the active unlocked raster layer. They are undoable from History, but they are not editable
-afterwards and they have no parameter panel.
+afterwards. Twenty-one parameterized actions open **Photo Action Settings** with a local preview;
+fixed actions such as Equalize run without a parameter dialog.
 
 ---
 
@@ -646,9 +651,10 @@ Adjustment nodes are one of the few things a local Agent Run may touch, and the 
 
 - Agent Run itself **ships in every build**. `__AGENT_RUNS__` is opt-*out*
   (`GIMPSHOP_AGENT_RUNS !== '0'`, `scripts/agent-run-build-flags.ts:10`), so a static or hosted build
-  gets the workspace and its keyless on-device planner. What is local-development only is the
-  **Gemini companion** — `command === 'serve' && GIMPSHOP_LOCAL_AI === '1'` — so provider-backed
-  runs need a local Vite `serve`, while the surface does not.
+  gets the workspace and its keyless on-device planner. The **Gemini companion** is
+  local-development-only (`command === 'serve' && GIMPSHOP_LOCAL_AI === '1'`); the separate
+  `agentic` artifact can instead offer explicitly selected BYO-key OpenAI or Gemini browser sources.
+  Neither route changes the adjustment allowlist or review requirements.
 - The effect vocabulary exposed to a provider is **derived from this same registry** and deliberately
   narrowed: operations that spawn with a random procedural seed (RGB Noise, HSV Noise, Spread, Film
   Grain, Clouds, Glitch) and **Curves** are excluded. The recorded rationale for Curves is that *"Curve-map params

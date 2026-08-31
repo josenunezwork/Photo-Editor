@@ -293,8 +293,9 @@ left to chance.
 ## Agent Run with assistive technology
 
 Agent Run — the natural-language automation surface — **ships in every build**: hosted, installed,
-offline, and static, with its keyless on-device planner. Only the optional Gemini companion is
-local-development-only. For the authoritative statement of what it may and may not do, see
+offline, and static, with its keyless on-device planner. The optional Gemini companion is
+local-development-only; the separate `agentic` artifact may additionally expose operator-selected
+BYO-key sources. For the authoritative statement of what it may and may not do, see
 [Capability Matrix](../CAPABILITY_MATRIX.md); this section is only about operating it.
 
 Open it from the **Agent Run** button in the top bar or **Window ▸ Panels ▸ Agent Run…**.
@@ -537,8 +538,9 @@ is keyboard-contained by design and blocks editing until you choose one of its t
 
 - **Everything here works offline and in every build.** No accessibility feature depends on a hosted
   build, a subscription, a developer flag, or a network call.
-- **Agent Run's UI ships in the default build**, with its keyless on-device planner. Only the optional
-  Gemini companion is local-development-only. For what Agent Run may and may not do — authority,
+- **Agent Run's UI ships in the default build**, with its keyless on-device planner. The optional
+  Gemini companion is local-development-only, while the separate `agentic` artifact has its own
+  BYO-key consent controls. For what Agent Run may and may not do — authority,
   budgets, consent, refusals — defer to [Capability Matrix](../CAPABILITY_MATRIX.md).
 - **There is no shortcut rebinding.** Chords are derived from the platform at load time; the published
   map is the whole map.

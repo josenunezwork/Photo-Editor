@@ -42,7 +42,7 @@ workspace's own `agent-lazy/` chunks ([ADR 0024](../adr/0024-keyless-agent-run-s
 future RAW decoder. The worker caches each on that first load, so they keep working offline
 afterwards.
 
-**The two exceptions, both explicit:**
+**The network exceptions are explicit:**
 
 - **Hosted builds only.** An optional commercial hosted build adds sign-in, an admission lease, and
   billing. That build deliberately removes the manifest and replaces the offline worker with a
@@ -50,10 +50,14 @@ afterwards.
   lease. A signed-in hosted user may opt an *individual* project into **Cloud backup**; it is off by
   default and absent from standalone builds. Analytics, recents, undo, recovery, and on-disk file
   handles are never uploaded in any build.
-- **Local development only.** Connecting a remote model provider (Google Gemini) to Agent Run is a
-  developer-only path that requires a local Vite `serve` companion; it is absent from the shipped
-  build entirely. Agent Run itself ships in the built app and runs an on-device planner with no API
-  key, no companion process, no account, and no network request.
+- **Local development companion.** A local Vite `serve` session can connect Agent Run to Google
+  Gemini through the Keychain-backed same-device companion. The companion path is absent from built
+  artifacts. Agent Run itself still ships in built apps with an on-device planner that needs no API
+  key, companion process, account, or network request.
+- **Separate `agentic` artifact.** ADR 0046's opt-in build can offer direct OpenAI or Gemini browser
+  sources after the operator stores their own key, selects that source, and arms the run. Storing a
+  key alone authorizes nothing; exact-preview consent and per-edit review still apply. Standalone
+  and hosted artifacts compile these browser transports out.
 
 ## Your first five minutes
 
@@ -87,12 +91,16 @@ afterwards.
    bar (its accessible name is **Open the Project Hub**), or press **Cmd+Shift+P**. Your open tabs,
    pixels, layers, history, and view are all preserved.
 
+[![Essentials workspace with the Focus Dock and contextual next-action strip](../screenshots/essentials-workspace.jpg)](../screenshots/essentials-workspace.jpg)
+
+<sub>Layered sample at 47% · editable text selected · Focus Dock and contextual actions stay beside the canvas · click for full resolution</sub>
+
 ## The Project Hub is the front door
 
 The editor is a space you *enter* by opening a document and *leave* again. Every boot lands on the
 hub — fresh profile, recovered session, or signed-in hosted build alike.
 
-A left navigation rail (a segmented row on narrow screens) switches three sections:
+A left navigation rail (a segmented row on narrow screens) switches four sections:
 
 - **Projects** — every project and every document in it, with inline rename, color tags, notes,
   device-local analytics, and per-document Open / Remove / Export.
@@ -100,6 +108,9 @@ A left navigation rail (a segmented row on narrow screens) switches three sectio
   most-recent files.
 - **Start** — the New / Open / Import tiles, guided sample tours, quick canvas, paste, and canvas
   presets described above.
+- **Review** — a read-only **Waiting on You** projection that routes parked assignments and Jobs
+  needing attention back to their existing decision surfaces. Deferred Agent Run decisions and
+  repair offers are not included yet.
 
 A **Continue editing** strip appears above the active section whenever at least one document is
 open, with one card per tab.

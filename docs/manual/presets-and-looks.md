@@ -446,8 +446,8 @@ history command — but there is no hover audition from the palette.
 
 This section describes what happens to presets **outside** the interactive editor. Read
 `docs/CAPABILITY_MATRIX.md` for the authoritative availability and authority boundaries; the
-Agent Run surface in particular **ships in every build** — only its Gemini companion is local
-Vite `serve` only.
+Agent Run surface in particular **ships in every build**. Its Gemini companion is local Vite
+`serve` only; the separate `agentic` artifact may offer explicitly selected BYO-key sources.
 
 **Recipes.** Automation recipes have `apply-look-preset`, `apply-layer-style-preset`, and
 `apply-text-style-preset` steps, each taking a `presetId`. Several built-in recipes use looks

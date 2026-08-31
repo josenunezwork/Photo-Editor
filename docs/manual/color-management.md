@@ -251,8 +251,6 @@ it:
 | Working space | linear sRGB |
 | Working precision | 16-bit float |
 | Display space | sRGB |
-| Rendering intent | relative colorimetric |
-| Black point compensation | on |
 | Import conversion | browser-managed sRGB (embedded profile) or assumed sRGB |
 
 Compositing and filtering happen in linear-light RGB on RGBA16F textures, with a
@@ -260,6 +258,10 @@ linear→sRGB conversion for display. Transparent document pixels are also compo
 on-document checkerboard in linear light before that final conversion, so semi-transparent edges
 keep their intended brightness. When the device's WebGL2 lacks
 `EXT_color_buffer_float`, the engine falls back to RGBA8 intermediates.
+
+There is no app-level rendering-intent or black-point-compensation setting. The browser performs
+the import conversion before GIMPshop Web receives the pixels; the app retains the embedded profile
+bytes and name as metadata but does not apply a second ICC transform.
 
 **Where you can read this.** The **Pro** status bar shows a colour pipeline chip
 on wide windows (1280 px and up). Essentials does not show it, and with no

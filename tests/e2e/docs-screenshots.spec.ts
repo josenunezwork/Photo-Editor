@@ -1,28 +1,101 @@
-import { mkdir } from 'node:fs/promises';
+import { access, copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
+
+import {
+  canonicalScreenshotNames,
+  type CanonicalScreenshotName,
+} from '../../scripts/docs-screenshot-manifest';
 
 import {
   assertNoViewportOverflow,
+  canvasArtifact,
   collectBrowserErrors,
+  expectCanvasArtifactsEqual,
   getStatus,
+  libraryApi,
   openFreshEditor,
   openLayeredSample,
   settleRender,
 } from './helpers';
 
 const screenshotDirectory = resolve('docs/screenshots');
-
-async function capture(page: Page, name: string): Promise<void> {
-  await page.screenshot({
-    animations: 'disabled',
-    caret: 'hide',
+async function capture(page: Page, directory: string, name: CanonicalScreenshotName): Promise<void> {
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
+  await settleRender(page);
+  const screenshotOptions = {
+    animations: 'disabled' as const,
+    caret: 'hide' as const,
     fullPage: false,
-    path: resolve(screenshotDirectory, name),
     quality: 90,
-    type: 'jpeg',
-  });
+    type: 'jpeg' as const,
+  };
+  const hash = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+  const deadline = Date.now() + 10_000;
+  let previous = await page.screenshot(screenshotOptions);
+  let identicalRuns = 0;
+
+  // DOM/fonts/animation quiet does not prove that the newest WebGL frame has
+  // reached the page compositor. Promote only after consecutive whole-window
+  // captures are byte-identical, so a slow GPU cannot leave a stale canvas in
+  // an otherwise current dialog or panel screenshot.
+  while (identicalRuns < 2) {
+    if (Date.now() > deadline) {
+      throw new Error(`The page never stopped changing while capturing ${name}.`);
+    }
+
+    await page.evaluate(() => new Promise<void>((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => done()));
+    }));
+    const current = await page.screenshot(screenshotOptions);
+    identicalRuns = hash(current) === hash(previous) ? identicalRuns + 1 : 0;
+    previous = current;
+  }
+
+  await mkdir(directory, { recursive: true });
+  await writeFile(resolve(directory, name), previous);
+}
+
+async function promoteCaptures(directory: string, backupDirectory: string): Promise<void> {
+  await mkdir(screenshotDirectory, { recursive: true });
+  await mkdir(backupDirectory, { recursive: true });
+
+  // Prove that the complete staged set exists before touching any canonical
+  // byte. Missing output is a capture failure, not a reason to publish a
+  // subset.
+  await Promise.all(canonicalScreenshotNames.map((name) => access(resolve(directory, name))));
+
+  const existingCanonicalNames: CanonicalScreenshotName[] = [];
+  for (const name of canonicalScreenshotNames) {
+    try {
+      await access(resolve(screenshotDirectory, name));
+      await copyFile(resolve(screenshotDirectory, name), resolve(backupDirectory, name));
+      existingCanonicalNames.push(name);
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+    }
+  }
+
+  // Canonical files remain untouched until every browser assertion and every
+  // staged capture has succeeded. Promotion itself is rollback-safe as well:
+  // an I/O failure restores every previous byte and removes any newly created
+  // canonical file.
+  try {
+    for (const name of canonicalScreenshotNames) {
+      await copyFile(resolve(directory, name), resolve(screenshotDirectory, name));
+    }
+  } catch (error) {
+    for (const name of canonicalScreenshotNames) {
+      if (existingCanonicalNames.includes(name)) {
+        await copyFile(resolve(backupDirectory, name), resolve(screenshotDirectory, name));
+      } else {
+        await rm(resolve(screenshotDirectory, name), { force: true });
+      }
+    }
+    throw error;
+  }
 }
 
 async function setCanvasZoom(page: Page, percent: number): Promise<void> {
@@ -33,20 +106,68 @@ async function setCanvasZoom(page: Page, percent: number): Promise<void> {
   await settleRender(page);
 }
 
-test('refresh the canonical documentation screenshots', async ({ page }) => {
+test('refresh the canonical documentation screenshots', async ({ page }, testInfo) => {
   const browserErrors = collectBrowserErrors(page);
-  await mkdir(screenshotDirectory, { recursive: true });
+  const stagedScreenshotDirectory = testInfo.outputPath('canonical-screenshots');
+  await mkdir(stagedScreenshotDirectory, { recursive: true });
   await openFreshEditor(page);
+  await expect(page.locator('[data-hub-section="start"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open the layered sample document' })).toBeVisible();
+  await settleRender(page);
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'project-hub.jpg');
+
   await openLayeredSample(page);
   await setCanvasZoom(page, 47);
   await expect(page.getByText('Opened layered sample project', { exact: true })).toBeHidden({ timeout: 8_000 });
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Editable headline text');
+  const baselineRevision = (await getStatus(page)).document?.revision;
+  expect(baselineRevision).toBeGreaterThanOrEqual(0);
+  if (baselineRevision === undefined) {
+    throw new Error('The layered sample did not expose a document revision.');
+  }
+  let expectedReadOnlyRevision = baselineRevision;
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await expect(page.locator('[data-essential-focus-dock="true"]')).toBeVisible();
   await assertNoViewportOverflow(page);
-  await capture(page, 'essentials-workspace.jpg');
+  await capture(page, stagedScreenshotDirectory, 'essentials-workspace.jpg');
+
+  await page.getByRole('button', { name: /^Open command center,/ }).click();
+  const commandCenter = page.getByRole('dialog', { name: 'What do you want to do?', exact: true });
+  await expect(commandCenter).toBeVisible();
+  await expect(page.locator('[data-command-center-home="true"]')).toBeVisible();
+  await expect(commandCenter.getByRole('button', { name: /^Run suggested action Focus Inspector Panel\./ })).toBeVisible();
+  await expect(commandCenter.getByRole('button', { name: /^Run suggested action Fit Text to Canvas\./ })).toBeVisible();
+  await expect(commandCenter.getByRole('button', { name: /^Run suggested action Center Text in Canvas\./ })).toBeVisible();
+  await settleRender(page);
+  await capture(page, stagedScreenshotDirectory, 'command-center.jpg');
+  await page.keyboard.press('Escape');
+  await expect(commandCenter).toBeHidden();
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Preferences…/ }).click();
+  const preferencesDialog = page.getByRole('dialog', { name: 'Preferences', exact: true });
+  await expect(preferencesDialog).toBeVisible();
+  await expect(preferencesDialog.getByText('Current preferences', { exact: true })).toBeVisible();
+  await expect(preferencesDialog.getByRole('button', { name: 'Use Essentials workspace', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(preferencesDialog.getByRole('button', { name: 'dark', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(preferencesDialog.getByRole('checkbox', { name: 'Show rulers', exact: true })).toBeChecked();
+  await expect(preferencesDialog.getByRole('checkbox', { name: /Show pixel grid/ })).not.toBeChecked();
+  await assertNoViewportOverflow(page);
+  await page.mouse.move(420, 700);
+  await preferencesDialog.getByRole('button', { name: 'Use Essentials workspace', exact: true }).focus();
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await capture(page, stagedScreenshotDirectory, 'preferences.jpg');
+  await preferencesDialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(preferencesDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'Switch to Pro workspace. Current workspace: Essentials.', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
   await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('pro');
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
   await expect(page.getByText('Pro workspace enabled. Full tools, precision panels, and automation.', { exact: true })).toBeHidden({ timeout: 8_000 });
   await expect(page.getByRole('complementary', { name: 'Pro workspace panel dock', exact: true })).toBeVisible();
   const dockResizeHandle = page.getByRole('separator', { name: /Resize panel dock/ });
@@ -63,29 +184,353 @@ test('refresh the canonical documentation screenshots', async ({ page }) => {
   const widenedDockWidth = Number(await dockResizeHandle.getAttribute('aria-valuenow'));
   expect(widenedDockWidth).toBeGreaterThanOrEqual(380);
   expect(widenedDockWidth).toBeLessThanOrEqual(390);
+  const dockSplitHandle = page.getByRole('separator', { name: /Resize Pro dock groups/ });
+  await dockSplitHandle.focus();
+  await dockSplitHandle.press('End');
+  await expect(dockSplitHandle).toHaveAttribute('aria-valuenow', '72');
+  const selectedLayerRow = page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { name: 'Editable headline text', exact: true });
+  await selectedLayerRow.scrollIntoViewIfNeeded();
+  await expect(selectedLayerRow).toBeInViewport();
   await page.mouse.move(600, 640);
   await page.locator('#canvas-workspace').focus();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('tooltip')).toBeHidden({ timeout: 3_000 });
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
   await expect(page.getByText('State: No unsaved changes', { exact: true })).toBeVisible();
   await settleRender(page);
   await assertNoViewportOverflow(page);
-  await capture(page, 'pro-workspace.jpg');
+  await capture(page, stagedScreenshotDirectory, 'pro-workspace.jpg');
+
+  // Make one explicit, reversible edit through the same Inspector route the
+  // outcome-first manual teaches. The selected node, exact controls, revision,
+  // History, and pixels must all agree that a real document change landed.
+  const baselineEffectCount = (await getStatus(page)).structure.effectCount;
+  const baseLayerRow = page
+    .getByRole('treegrid', { name: 'Layers' })
+    .getByRole('row', { name: 'Base gradient plate', exact: true });
+  await baseLayerRow.click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Base gradient plate');
+  await dockSplitHandle.focus();
+  await dockSplitHandle.press('Home');
+  await expect(dockSplitHandle).toHaveAttribute('aria-valuenow', '28');
+  await libraryApi(page).runEditorCommand('editor.window.focus-properties-panel');
+  const effectInspector = page.locator('[data-inspector-primary="effects"]');
+  await expect(effectInspector).toBeVisible();
+  await page.mouse.move(600, 640);
+  await page.locator('#canvas-workspace').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
+  const adjustmentBefore = await canvasArtifact(page, testInfo, 'docs-adjustment-before');
+  await effectInspector.getByRole('button', { name: 'Add', exact: true }).click();
+  const effectSearch = page.getByRole('textbox', { name: 'Search filters and adjustments', exact: true });
+  await effectSearch.fill('Brightness-Contrast');
+  await page.getByRole('button', { name: /^Add Brightness-Contrast to Base gradient plate\./ }).click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.effectCount).toBe(3);
+  await expect.poll(async () => (await getStatus(page)).structure.effectCount).toBe(baselineEffectCount + 1);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  const adjustmentRevision = (await getStatus(page)).document?.revision;
+  expect(adjustmentRevision).toBeGreaterThan(expectedReadOnlyRevision);
+  const selectedBrightnessContrast = page
+    .locator('[data-inspector-primary="effects"]')
+    .getByText('Brightness-Contrast', { exact: true })
+    .last();
+  await expect(selectedBrightnessContrast).toBeVisible();
+  const brightnessValue = page.getByRole('slider', { name: 'Brightness value', exact: true });
+  const contrastValue = page.getByRole('slider', { name: 'Contrast value', exact: true });
+  await expect(brightnessValue).toBeVisible();
+  await expect(contrastValue).toBeVisible();
+  await brightnessValue.press('Shift+ArrowRight');
+  await expect(brightnessValue).toHaveAttribute('aria-valuenow', '0.1');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(2);
+  await contrastValue.press('Shift+ArrowRight');
+  await expect(contrastValue).toHaveAttribute('aria-valuenow', '0.1');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(3);
+  await settleRender(page);
+  const adjustmentAfter = await canvasArtifact(page, testInfo, 'docs-adjustment-after');
+  expect(adjustmentAfter.hash).not.toBe(adjustmentBefore.hash);
+  await page.locator('#canvas-workspace').focus();
+  await page.mouse.move(600, 640);
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'non-destructive-adjustment.jpg');
+
+  // Undo/Redo is part of this teaching state even though the final screenshot
+  // is taken before the keys are exercised. Reset afterward so later read-only
+  // screenshots keep their zero-history baseline.
+  await page.keyboard.press('Control+z');
+  await expect(contrastValue).toHaveAttribute('aria-valuenow', '0');
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({ redoCount: 1, undoCount: 2 });
+  await page.keyboard.press('Control+Shift+z');
+  await expect(contrastValue).toHaveAttribute('aria-valuenow', '0.1');
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.effectCount).toBe(3);
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({ redoCount: 0, undoCount: 3 });
+  for (let undoIndex = 0; undoIndex < 3; undoIndex += 1) {
+    await page.keyboard.press('Control+z');
+  }
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.effectCount).toBe(2);
+  await expect.poll(async () => (await getStatus(page)).history).toEqual({ redoCount: 3, undoCount: 0 });
+  expectCanvasArtifactsEqual(
+    await canvasArtifact(page, testInfo, 'docs-adjustment-undone'),
+    adjustmentBefore,
+  );
+  const resetRevision = (await getStatus(page)).document?.revision;
+  if (resetRevision === undefined) {
+    throw new Error('Undoing the documentation adjustment removed the active document.');
+  }
+  expectedReadOnlyRevision = resetRevision;
+  await dockSplitHandle.focus();
+  await dockSplitHandle.press('End');
+  await expect(dockSplitHandle).toHaveAttribute('aria-valuenow', '72');
+  await libraryApi(page).runEditorCommand('editor.window.focus-layers-panel');
+  await expect(page.getByRole('treegrid', { name: 'Layers' })).toBeVisible();
+  await selectedLayerRow.scrollIntoViewIfNeeded();
+  await selectedLayerRow.click();
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.name).toBe('Editable headline text');
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  // Matched on the stable prefix, deliberately. This locator used to spell the ellipsis as three
-  // ASCII dots, which silently stopped matching when the menu migrated to the Unicode `…` that
-  // `check-ui-contract` rule 2 now requires — and nothing caught it, because `docs:check` validates
-  // the screenshot FILES (dimensions, alt text, byte budget) rather than the capture that produces
-  // them. The refresh script was dead for weeks while the images quietly went stale.
-  await page.getByRole('menuitem', { name: /^Export for Web/ }).click();
+  await page.getByRole('menuitem', { name: /^Export for Web…/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Export for Web', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('radio', { name: 'Layer', exact: true }).click();
-  await expect(dialog).toContainText('476 × 152');
+  await expect(dialog.getByRole('combobox', { name: 'Export format', exact: true })).toHaveText('PNG');
+  await expect(dialog.getByRole('radio', { name: 'Grid', exact: true })).toBeChecked();
+  await expect(dialog).toContainText('474 × 152');
   await expect(dialog).toContainText('Output is cropped to the selected layer bounds on transparency.');
   await expect(dialog).not.toContainText('Rendering preview…');
-  await capture(page, 'export-for-web.jpg');
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'export-for-web.jpg');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  // A read-only GPU provenance inspection: the document coordinate is derived
+  // from the actual viewport transform instead of a brittle screen coordinate.
+  await page.getByRole('button', { name: 'View', exact: true }).click();
+  const viewMenu = page.getByRole('menu').filter({ hasText: 'Inspect Pixel Provenance…' });
+  await expect(viewMenu).toBeVisible();
+  await viewMenu.getByRole('menuitem', { name: /^Inspect Pixel Provenance…/ }).click();
+  await expect(viewMenu).toBeHidden();
+  const provenancePrompt = page.getByText('Click the image to inspect its pixel provenance.', { exact: true });
+  await expect(provenancePrompt).toBeVisible();
+  const inspectionStatus = await getStatus(page);
+  const inspectionDocument = inspectionStatus.document;
+  const canvasWorkspace = page.locator('#canvas-workspace');
+  const canvasWorkspaceBox = await canvasWorkspace.boundingBox();
+
+  if (!inspectionDocument || !canvasWorkspaceBox) {
+    throw new Error('The layered sample canvas is not available for provenance inspection.');
+  }
+
+  const inspectionDocumentPoint = {
+    x: Math.floor(inspectionDocument.width * 0.55),
+    y: Math.floor(inspectionDocument.height * 0.48),
+  };
+  await canvasWorkspace.click({
+    position: {
+      x: inspectionStatus.viewport.panX + (inspectionDocumentPoint.x + 0.5) * inspectionStatus.viewport.zoom,
+      y: inspectionStatus.viewport.panY + (inspectionDocumentPoint.y + 0.5) * inspectionStatus.viewport.zoom,
+    },
+  });
+  const provenanceDialog = page.getByRole('dialog', { name: 'Pixel Provenance Inspector', exact: true });
+  await expect(provenanceDialog).toBeVisible({ timeout: 30_000 });
+  await expect(provenanceDialog.getByText(
+    `Pixel ${inspectionDocumentPoint.x.toString()}, ${inspectionDocumentPoint.y.toString()}`,
+    { exact: true },
+  )).toBeVisible();
+  await expect(provenanceDialog.getByRole('table').first()).toBeVisible();
+  await expect(provenancePrompt).toBeHidden({ timeout: 8_000 });
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await assertNoViewportOverflow(page);
+  await provenanceDialog.focus();
+  await capture(page, stagedScreenshotDirectory, 'pixel-provenance.jpg');
+  await provenanceDialog.getByRole('button', { name: 'Close Pixel Provenance Inspector dialog', exact: true }).click();
+  await expect(provenanceDialog).toBeHidden();
+
+  // The shipped, credential-free Agent Run path stops at the unchecked local
+  // exact-preview acknowledgement. Nothing is proposed or changed in this state,
+  // and every HTTP request must remain on the app origin.
+  const appOrigin = new URL(page.url()).origin;
+  const agentRunExternalRequests: string[] = [];
+  const observeAgentRunRequest = (request: Request): void => {
+    const requestUrl = new URL(request.url());
+    if ((requestUrl.protocol === 'http:' || requestUrl.protocol === 'https:') && requestUrl.origin !== appOrigin) {
+      agentRunExternalRequests.push(request.url());
+    }
+  };
+  page.on('request', observeAgentRunRequest);
+  await page.getByRole('button', { name: 'Open Agent Run', exact: true }).click();
+  const agentWorkspace = page.getByRole('region', { name: 'Interactive Agent Run', exact: true });
+  await expect(agentWorkspace).toBeVisible();
+  const agentResizeHandle = page.getByRole('separator', {
+    name: /Resize the Agent workspace, \d+ px wide/,
+  });
+  await agentResizeHandle.press('End');
+  await expect(agentResizeHandle).toHaveAttribute('aria-valuenow', '640');
+  const runSource = agentWorkspace.getByTestId('agent-run-source-disclosure');
+  await runSource.locator("summary[aria-label='Run source']").click();
+  const localPlanner = agentWorkspace.getByTestId('agent-run-source-local-planner');
+  await expect(localPlanner).toBeEnabled();
+  await localPlanner.check();
+  await agentWorkspace.getByRole('textbox', { name: 'Agent Run goal', exact: true })
+    .fill('Add a brightness contrast adjustment to the whole image with brightness 0.1 and contrast 0.1.');
+  await agentWorkspace.getByRole('button', { name: 'Prepare Exact Preview', exact: true }).click();
+  const exactRunPreview = agentWorkspace.getByRole('img', {
+    name: 'Exact reviewed Agent Run preview',
+    exact: true,
+  });
+  await expect(exactRunPreview).toBeVisible({ timeout: 30_000 });
+  const localConsent = agentWorkspace.getByTestId('agent-run-interactive-s-consent');
+  await expect(localConsent).toBeVisible();
+  await expect(localConsent).not.toBeChecked();
+  await expect(localConsent).toHaveAccessibleName(/Nothing leaves the browser/);
+  await expect(agentWorkspace.getByText(/Interactive S sends Google Gemini/)).toHaveCount(0);
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await assertNoViewportOverflow(page);
+  await exactRunPreview.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  await localConsent.evaluate((element) => element.focus({ preventScroll: true }));
+  await expect(exactRunPreview).toBeInViewport();
+  await expect(localConsent).toBeInViewport();
+  await capture(page, stagedScreenshotDirectory, 'agent-run-local-preview.jpg');
+
+  // Continue through the shipped local planner only as far as exact proposal
+  // review. The proposal remains unapplied; the same request observer proves
+  // this second Agent Run evidence state is credential-free and local.
+  await localConsent.check();
+  const agentPrimaryAction = agentWorkspace.locator('[data-agent-run-primary-action]');
+  await expect(agentPrimaryAction).toHaveAccessibleName('Ask Local Planner For A Proposal');
+  await agentPrimaryAction.click();
+  const agentConversation = agentWorkspace.getByRole('region', {
+    name: 'Agent Run Conversation',
+    exact: true,
+  });
+  const approveProposal = agentConversation.getByRole('button', { name: 'Approve', exact: true });
+  await expect(agentConversation).toBeVisible();
+  await expect(approveProposal).toBeVisible();
+  await expect(agentConversation.getByRole('button', { name: 'Start Over', exact: true })).toBeVisible();
+  await approveProposal.click();
+  await expect(agentWorkspace.getByTestId('agent-run-local-planner-intent'))
+    .toContainText('proposing the one bounded edit');
+  await expect(approveProposal).toBeVisible();
+  const exactProposalDetails = agentWorkspace.getByRole('region', {
+    name: 'Exact proposal review details',
+    exact: true,
+  });
+  await expect(exactProposalDetails).toContainText('Add Non-destructive Adjustment');
+  await expect(exactProposalDetails).toContainText(/brightness:\s*0\.1/i);
+  await expect(exactProposalDetails).toContainText(/contrast:\s*0\.1/i);
+  await approveProposal.scrollIntoViewIfNeeded();
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(expectedReadOnlyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
+  await page.mouse.move(600, 640);
+  await approveProposal.evaluate((element) => element.focus({ preventScroll: true }));
+  await expect(approveProposal).toBeInViewport();
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'agent-run-local-proposal-review.jpg');
+  expect(agentRunExternalRequests, 'keyless local Agent Run must not contact a non-app origin').toEqual([]);
+  page.off('request', observeAgentRunRequest);
+  await page.getByRole('button', { name: 'Close the Agent workspace', exact: true }).click();
+  const closeAgentWorkspaceDialog = page.getByRole('alertdialog', {
+    name: 'Close the Agent Workspace?',
+    exact: true,
+  });
+  await expect(closeAgentWorkspaceDialog).toBeVisible();
+  await closeAgentWorkspaceDialog
+    .getByRole('button', { name: 'Close & Discard Run', exact: true })
+    .click();
+  await expect(closeAgentWorkspaceDialog).toBeHidden();
+  await expect(agentWorkspace).toBeHidden();
+
+  // Build a small real timeline, then hover its retained first-edit thumbnail.
+  // The overlay must leave the current document/revision/history untouched.
+  const layersTreegrid = page.getByRole('treegrid', { name: 'Layers' });
+  if (!(await layersTreegrid.isVisible())) {
+    await libraryApi(page).runEditorCommand('editor.window.focus-layers-panel');
+  }
+  const opacityValue = page.getByRole('slider', {
+    name: 'Opacity for layer Editable headline text value',
+    exact: true,
+  });
+  await expect(opacityValue).toBeVisible();
+  await opacityValue.press('Home');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(1);
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.opacity).toBe(0);
+  await settleRender(page);
+  await libraryApi(page).runEditorCommand('editor.window.focus-history-panel');
+  const opacityHistoryRow = page.getByRole('button', {
+    name: 'Current state: Change layer opacity',
+    exact: true,
+  });
+  await expect(opacityHistoryRow).toBeVisible();
+  await expect(opacityHistoryRow.locator('img')).toBeVisible({ timeout: 10_000 });
+  await libraryApi(page).runEditorCommand('editor.window.focus-layers-panel');
+  await opacityValue.press('End');
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(2);
+  await expect.poll(async () => (await getStatus(page)).activeLayer?.opacity).toBe(1);
+  await settleRender(page);
+  await libraryApi(page).runEditorCommand('editor.window.focus-history-panel');
+  await expect(page.getByRole('button', { name: 'Current state: Change layer opacity', exact: true })).toBeVisible();
+  const retainedOpacityRow = page.getByRole('button', {
+    name: 'Undo to this state: Change layer opacity',
+    exact: true,
+  });
+  const historyRevision = (await getStatus(page)).document?.revision;
+  await retainedOpacityRow.focus();
+  await expect(page.locator('#canvas-workspace')).toHaveAttribute('data-history-scrub-active', 'true');
+  await expect(page.locator('[data-history-scrub-preview="true"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0);
+  await expect(page.locator('#canvas-workspace')).toHaveAttribute('data-history-scrub-active', 'true');
+  await expect.poll(async () => (await getStatus(page)).document?.revision).toBe(historyRevision);
+  await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(2);
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'history-scrubber.jpg');
+  await page.locator('#canvas-workspace').focus();
+  await expect(page.locator('#canvas-workspace')).toHaveAttribute('data-history-scrub-active', 'false');
+
+  // Finish on a populated, entirely local project using real bundled samples.
+  const projectApi = libraryApi(page);
+  const project = await projectApi.createProject('Scene Study');
+  await projectApi.updateProjectMetadata(project.id, {
+    colorTag: 'blue',
+    notes: 'Review contrast, color balance, and overlay options before delivery.',
+  });
+  await projectApi.runEditorCommand('editor.window.project-hub');
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await page.locator('[data-hub-nav="projects"]').click();
+  await page.locator(`[data-project-card="${project.id}"]`).click();
+  const projectDetail = page.locator(`[data-project-detail="${project.id}"]`);
+  await expect(projectDetail).toBeVisible();
+  await projectDetail.locator('input[type="file"][accept*=".png"]').setInputFiles([
+    resolve('samples/scene.png'),
+    resolve('samples/colorchart.png'),
+    resolve('samples/overlay-light.png'),
+  ]);
+  await expect(projectDetail.locator('[data-project-doc-tile]')).toHaveCount(3, { timeout: 30_000 });
+  const populatedProject = (await projectApi.listProjects()).find((candidate) => candidate.id === project.id);
+
+  if (!populatedProject || populatedProject.documents.length !== 3) {
+    throw new Error('The documentation project fixture did not retain all three bundled samples.');
+  }
+
+  const firstTile = projectDetail.locator(`[data-project-doc-tile="${populatedProject.documents[0].id}"]`);
+  const secondTile = projectDetail.locator(`[data-project-doc-tile="${populatedProject.documents[1].id}"]`);
+  const thirdTile = projectDetail.locator(`[data-project-doc-tile="${populatedProject.documents[2].id}"]`);
+  await firstTile.locator('[data-project-doc-rating-star="4"]').click();
+  await expect(firstTile).toHaveAttribute('data-project-doc-rating', '4');
+  await secondTile.locator('[data-project-doc-flag-toggle]').click();
+  await expect(secondTile).toHaveAttribute('data-project-doc-flag', 'pick');
+  await thirdTile.locator('[data-project-doc-flag-toggle]').click();
+  await thirdTile.locator('[data-project-doc-flag-toggle]').click();
+  await expect(thirdTile).toHaveAttribute('data-project-doc-flag', 'reject');
+  await expect(page.getByText(/^Added 3/)).toBeHidden({ timeout: 8_000 });
+  await page.mouse.move(600, 640);
+  await assertNoViewportOverflow(page);
+  await capture(page, stagedScreenshotDirectory, 'project-detail.jpg');
 
   browserErrors.assertClean();
+  await promoteCaptures(stagedScreenshotDirectory, testInfo.outputPath('canonical-screenshot-backup'));
 });

@@ -1,9 +1,11 @@
 # The GIMPshop Web manual
 
-Twenty-five task-shaped chapters covering the editor as it actually ships. Everything here
-describes a browser-only application: your files are read by the browser, your pixels are
-processed on your GPU, and nothing is uploaded unless you are on a hosted build and have
-explicitly opted one project into Cloud backup.
+Twenty-six task-shaped chapters covering the editor as it actually ships. Everything here
+describes a browser application: your files are read by the browser and your pixels are processed
+on your GPU. The default standalone path does not upload them. The explicit exceptions are a
+hosted project's per-project **Cloud backup**, the separately built `agentic` artifact's
+operator-selected BYO-key provider source, and the documented development/hosted provider routes;
+each has its own review and consent boundary.
 
 This set is being split out of `docs/USER_GUIDE.md`. Where a chapter and the older guide
 disagree, the chapter is newer. Where a chapter and `docs/CAPABILITY_MATRIX.md` disagree about
@@ -14,15 +16,17 @@ the matrix has not yet been updated for ADR 0024.
 
 ## Start here
 
-A new user should read four chapters, in this order, and stop:
+A new user should read five chapters, in this order, and stop:
 
 1. **[Overview and first run](overview.md)** — what the app is, where your data lives, the two
    workspaces, and a five-minute first session.
-2. **[The Project Hub](project-hub.md)** — the front door. Every boot lands here; the editor is
+2. **[Common workflows](common-workflows.md)** — short, outcome-first routes through the most common
+   edits, reviews, and exports.
+3. **[The Project Hub](project-hub.md)** — the front door. Every boot lands here; the editor is
    something you enter from it.
-3. **[Documents, tabs, and file formats](documents-and-files.md)** — getting an image on screen
+4. **[Documents, tabs, and file formats](documents-and-files.md)** — getting an image on screen
    and understanding which format keeps your layers.
-4. **[Saving, exporting, and delivery](saving-and-export.md)** — getting work back out again.
+5. **[Saving, exporting, and delivery](saving-and-export.md)** — getting work back out again.
 
 Then read whichever of **[Layers, groups, and masks](layers.md)**,
 **[Selections and masks](selections.md)**, or **[Non-destructive adjustments](adjustments.md)**
@@ -39,6 +43,7 @@ matches what you are actually trying to do. Keep
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
 | [overview.md](overview.md) | What the app is and is not, the local-only data story, the Project Hub, Essentials vs Pro, a region-by-region tour of the window, and the failure states you might hit on day one | Everyone, first |
+| [common-workflows.md](common-workflows.md) | Eight outcome-first routes through opening and saving, editable tone work, spot healing, text boxes, the Review inbox, Agent Run, the agentic BYO-key boundary, and web export | Anyone who wants the shortest safe route to a result |
 | [project-hub.md](project-hub.md) | Recents, the project library, culling with star ratings and pick/reject flags, per-document version history, notes, search, portable `.gimpshoproj` archives, and Cloud backup | Anyone with more than a handful of files |
 | [shortcuts-and-command-palette.md](shortcuts-and-command-palette.md) | The command palette in both workspaces, search and pinning, the complete published keyboard map, and where shortcuts deliberately stop working | Keyboard-first users; anyone hunting a command |
 | [accessibility.md](accessibility.md) | Full keyboard operation of the editor and of Agent Run, landmarks and roving tab stops, what screen readers are actually told, reduced-motion behaviour, focus management, theme and contrast handling — and an honest list of the known gaps | Anyone using assistive technology, or reviewing this app for it |
@@ -49,7 +54,7 @@ matches what you are actually trying to do. Keep
 
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
-| [documents-and-files.md](documents-and-files.md) | Creating and opening documents, the 8-tab limit and document isolation, and every readable/writable format — `.gimpshop`, `.ora`, `.psd`, flat images, `.gimpshoproj` | Anyone asking "will this file open?" or "which format keeps my layers?" |
+| [documents-and-files.md](documents-and-files.md) | Creating and opening documents, the 24-tab limit and document isolation, and every readable/writable format — `.gimpshop`, `.ora`, `.psd`, flat images, `.gimpshoproj` | Anyone asking "will this file open?" or "which format keeps my layers?" |
 | [canvas-and-view.md](canvas-and-view.md) | Zoom, pan, fit and frame, the Navigator, rulers, guides and snapping, the pixel grid, before/after comparison, annotations, and view persistence | Everyone; read it early, it removes a lot of friction |
 | [layers.md](layers.md) | The five layer types, groups and pass-through, clipping masks, opacity and blend modes, layer masks, layer styles, merging and stamping, and stack search/filtering | Anyone doing composite work |
 | [selections.md](selections.md) | What a selection actually is, all four selection tools, selection algebra, feather/grow/shrink/border, Color Range, Quick Mask, and saved selections | Anyone masking or retouching |
@@ -93,8 +98,9 @@ Stated plainly, because a manual that hides its own holes is worse than a short 
 ### 1. Agent Run's availability is described inconsistently across the set
 
 Since [ADR 0024](../adr/0024-keyless-agent-run-ships.md), Agent Run's keyless on-device planner
-**ships in built apps** (hosted, installed, offline); only the optional Gemini companion stays
-local-development-only. `overview.md`, `agent-run.md`, `automation-recipes.md`,
+**ships in built apps** (hosted, installed, offline); the optional Gemini companion stays
+local-development-only. The separate `agentic` artifact can additionally offer direct OpenAI or
+Gemini browser sources backed by an operator-supplied key, as defined by ADR 0046. `overview.md`, `agent-run.md`, `automation-recipes.md`,
 `performance-and-privacy.md`, `saving-and-export.md`, `shortcuts-and-command-palette.md`, and
 `reviewed-procedures.md` say this correctly.
 
@@ -109,7 +115,9 @@ The root cause was `docs/CAPABILITY_MATRIX.md`, which most chapters defer to, an
 `GIMPSHOP_AGENT_RUNS !== '0'` — opt-*out*, in `serve` and `build` alike — while line 12 gates only
 `__LOCAL_AI_COMPANION__` on `command === 'serve' && GIMPSHOP_LOCAL_AI === '1'`. So the *surface*
 ships everywhere with its keyless on-device planner; the *Gemini companion* is what needs a local
-dev server. The matrix has been corrected, including its "How To Read" preamble.
+dev server. ADR 0046's direct browser transports are instead gated by the distinct
+`__AGENTIC_PROVIDERS__` artifact boundary. The matrix has been corrected, including its "How To
+Read" preamble.
 
 This is the most useful thing this audit found. An authoritative capability document told users a
 shipped feature did not exist in their build, and it propagated into a third of the manual set

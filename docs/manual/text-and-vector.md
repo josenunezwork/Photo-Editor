@@ -19,17 +19,19 @@ A text layer is a normal raster layer that carries an editable text sidecar. The
 change it. That is why a text layer composites, masks, clips, takes adjustments and layer
 styles, and warps through the perspective transform exactly like any other layer.
 
-One text layer carries **one** style. The stored fields are: content, font family, font
-size, color, alignment (`left` / `center` / `right`), bold, italic, optional numeric font
-weight, optional font width percentage, letter spacing, line height, and an x/y position in
-layer-local pixels.
+Every text layer has a layer-wide default style: content, font family, font size, color, alignment
+(`left` / `center` / `right`), bold, italic, optional numeric font weight, optional font width
+percentage, letter spacing, line height, paragraph spacing/indent, and an x/y position in
+layer-local pixels. The stored sidecar can also preserve bounded character-style runs and paragraph
+overrides. The Inspector edits the layer defaults; imported mixed runs remain represented rather
+than being erased from the model.
 
 Consequences worth knowing before you start:
 
-- **There are no character or paragraph runs.** You cannot bold one word inside a
-  paragraph. Use a second text layer.
-- **There is no text box and no automatic wrapping.** Lines break only where you typed a
-  newline. A long line runs off the canvas rather than reflowing.
+- **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
+  newlines. Set **Box W** and **Box H** in the Inspector to make a bounded text box; its width wraps
+  words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Return to point text** removes
+  that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
   `font size × line height` pixels lower.
 - **Alignment is anchored at `x`.** Left-aligned text starts at `x`; centered text is
@@ -787,8 +789,8 @@ Switching tools or documents abandons it deliberately, so stale anchors never fl
 unrelated pixels. Nothing was written to the document.
 
 **Text runs off the canvas.**
-There is no text box and no wrapping. Insert newlines yourself, reduce the font size, or use
-**Fit Text to Canvas** / **Fit Text to Canvas Width**.
+Point text has no fixed box. Insert newlines, reduce the font size, use **Fit text to canvas** /
+**Fit text to canvas width**, or set **Box W** and **Box H** and choose **Clip** or **Auto-fit**.
 
 **Width % has no visible effect.**
 The value is stored and exported, but rendering depends on the browser's 2D canvas supporting

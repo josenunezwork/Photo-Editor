@@ -81,8 +81,9 @@ lease you get: **"Another reviewed automation run is active."**
 Note that `docs/CAPABILITY_MATRIX.md` and the older `docs/USER_GUIDE.md` describe
 Reviewed Procedure as local-development only. That predates
 [ADR 0024](../adr/0024-keyless-agent-run-ships.md), which ships the Agent Run UI
-in production builds while keeping every provider transport dev-server-only. The
-authority boundaries those documents describe are unchanged.
+in production builds. Reviewed Procedures remain provider-free in every artifact; the companion,
+hosted, and `agentic` BYO-key sources belong only to Interactive Run. The authority boundaries those
+documents describe are unchanged.
 
 Every reviewed procedure surface states its own limits in the UI:
 

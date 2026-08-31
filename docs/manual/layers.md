@@ -9,6 +9,10 @@ default tab of the Essentials **Focus Dock**, and a full dock panel in Pro. Noth
 is Pro-only, hosted-only, or gated behind a developer flag. (The one gated surface named anywhere in
 this chapter is Agent Run, and only as something annotations stay out of.)
 
+[![Pro workspace showing the layered sample stack and selected text-layer Inspector](../screenshots/pro-workspace.jpg)](../screenshots/pro-workspace.jpg)
+
+<sub>Seven-layer sample stack with an editable text layer selected · stack controls above, selected-layer details below · click for full resolution</sub>
+
 ## Where the layer stack lives
 
 The **Layers** panel holds the whole stack. In Pro it is a dock panel titled **Layers**; in
@@ -600,8 +604,9 @@ Two related tools help when a stack does not look the way you expect:
 Canvas annotations (**View ▸ Add Annotation**) are review pins anchored to document coordinates.
 They are not layers, do not appear in the stack, and are never image content: they do not appear in
 exports, copied composites, flattened images, snapshots, or history thumbnails. They are likewise
-absent from Agent Run previews. (Agent Run itself ships in every build; only the Gemini companion
-is local-development only. See `docs/CAPABILITY_MATRIX.md`.) Annotations do save in native `.gimpshop` projects.
+absent from Agent Run previews. (Agent Run itself ships in every build; the Gemini companion is
+local-development-only, while the separate `agentic` artifact may offer explicitly selected BYO-key
+sources. See `docs/CAPABILITY_MATRIX.md`.) Annotations do save in native `.gimpshop` projects.
 
 ## What can go wrong
 

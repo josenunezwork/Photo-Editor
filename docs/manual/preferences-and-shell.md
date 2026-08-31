@@ -25,6 +25,10 @@ The dialog is titled **Preferences**. Close it with the **Done** button, the **�
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
+[![Preferences dialog showing workspace experience, theme, accent, and workspace controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+
+<sub>Preferences over the layered sample · current workspace, appearance, and workspace controls · click for full resolution</sub>
+
 ### The "Current preferences" line
 
 The first thing in the dialog is a read-only block labelled **Current preferences** with a single

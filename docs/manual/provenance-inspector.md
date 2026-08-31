@@ -10,6 +10,10 @@ It is a read-only tool. It makes no edit, adds no history entry, does not mark t
 and produces no file. It is also a one-shot tool: one click gives you one snapshot. Nothing keeps
 updating afterwards.
 
+[![Pixel Provenance Inspector showing ordered GPU checkpoints for one layered-sample texel](../screenshots/pixel-provenance.jpg)](../screenshots/pixel-provenance.jpg)
+
+<sub>Fixed layered-sample texel · compositor stages stay in pipeline order · inspection adds no edit or History entry · click for full resolution</sub>
+
 ## What the inspector is, and what it is not
 
 **It is** a set of real renders. Each row you see is a colour that the WebGL compositor actually
