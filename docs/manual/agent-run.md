@@ -119,17 +119,19 @@ Above the regions sit three things that belong to the whole surface:
   you, and what is manual only. Selecting an entry drafts a goal; it never runs anything.
 - **Agent Operation Policy** — opens the policy editor. Its summary line reads "*N* of *M*
   tightened", or "No classes tightened" when none are, or "Unreadable · reviewing everything".
-- A status pill: **On-device** for the local planner, **Hosted Gemini Ready** when the hosted source
-  is eligible, or **Gemini Ready** / **Checking…** / **Gemini Offline** where a companion is
-  configured.
+- A status pill: **Hosted Gemini Ready** when the hosted source is eligible,
+  **Gemini Ready** / **Checking…** / **Gemini Offline** where a companion is configured, and
+  **On-device** otherwise. That final fallback currently also covers direct BYO-key sources, so it
+  is not an independent transport indicator; see
+  [the current copy defect](#google-gemini-transfer-details).
 
 ### The two mode tabs
 
 Below that is a tab pair, **Interactive Run** and **Reviewed Procedure**. Everything in this
 chapter describes the first tab. The tab names the mode, not a vendor: in the shipped keyless build
 an Interactive Run is planned entirely on-device by the local planner, and where a Gemini companion
-is configured the same mode runs against it — the run-source disclosure and the header status pill
-tell you which is active. **Reviewed Procedure** is a separate workflow for human-imported
+is configured the same mode runs against it. The **Run source** disclosure tells you which source is
+active. **Reviewed Procedure** is a separate workflow for human-imported
 `agent-procedure-v1` / `v2` JSON, and the two are mutually exclusive — whichever holds the shared
 execution lease disables the other, with the explanation "The other automation mode is unavailable
 while the current action holds the shared execution lease."
@@ -510,9 +512,10 @@ plain statement:
 
 **Current copy defect:** the direct BYO-key sources also have no companion/hosted `providerVariant`,
 so this local-planner paragraph can currently appear beneath **OpenAI (your API key)** or **Gemini
-(your API key)**. Do not use that paragraph to determine the selected transport. The **Run source**
-value, **Provider keys** arming control, recipient-labelled preview consent, and header status are the
-authoritative indicators.
+(your API key)**. The header also falls back to **On-device** for those sources. Do not use either
+piece of copy to determine the selected transport. The **Run source** value is authoritative; the
+**Provider keys** arming control and recipient-labelled preview consent provide additional
+destination disclosure.
 
 ---
 

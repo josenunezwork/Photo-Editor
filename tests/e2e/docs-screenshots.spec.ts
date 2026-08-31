@@ -113,6 +113,17 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await openFreshEditor(page);
   await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('essentials');
   await expect(page.locator('[data-hub-section="start"]')).toBeVisible();
+  await expect(page.getByRole('button', {
+    name: 'Open New Document setup to choose canvas size, DPI, and fill',
+    exact: true,
+  })).toBeVisible();
+  await expect(page.getByRole('button', {
+    name: 'Open an image or GIMPshop project from disk',
+    exact: true,
+  })).toBeVisible();
+  await expect(page.getByRole('button', {
+    name: /^(?:Import a folder of images|Select multiple images)$/u,
+  })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open the layered sample document' })).toBeVisible();
   await settleRender(page);
   await assertNoViewportOverflow(page);
