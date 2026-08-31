@@ -119,8 +119,9 @@ Above the regions sit three things that belong to the whole surface:
   you, and what is manual only. Selecting an entry drafts a goal; it never runs anything.
 - **Agent Operation Policy** — opens the policy editor. Its summary line reads "*N* of *M*
   tightened", or "No classes tightened" when none are, or "Unreadable · reviewing everything".
-- A status pill: **On-device** in the shipped build, or **Gemini Ready** / **Checking…** /
-  **Gemini Offline** where a companion is configured.
+- A status pill: **On-device** for the local planner, **Hosted Gemini Ready** when the hosted source
+  is eligible, or **Gemini Ready** / **Checking…** / **Gemini Offline** where a companion is
+  configured.
 
 ### The two mode tabs
 
@@ -163,6 +164,23 @@ the button is the answer.
 Editing the goal is a teardown gesture: it revokes any exact preview you had prepared and any
 consent you had given. That is deliberate — consent is attached to the exact text and the exact
 preview it was granted for.
+
+### Local Reference Descriptions
+
+The **Local Reference Descriptions** disclosure turns local images into inspectable text that you
+may add to the goal. It accepts dropped or selected PNG, JPEG, and WebP files through **Describe
+Local Images…**, the prepared document preview through **Describe Prepared Preview Locally**, local
+Library thumbnails through **Browse Library Thumbnails**, and closed run outcomes through **Browse
+Finished Outcomes**. A brief holds at most four attachments, 8 MiB of encoded source bytes, and
+8 MiB of decoded RGBA bytes in total.
+
+For an image, choose **Style reference**, **Before example**, or **After example**, add an optional
+caption, expand **Show Exact Goal Text**, and then explicitly choose **Add This Description to My
+Goal**. The image bytes remain local and are never attached to an Agent Run request. A prepared
+active-document preview keeps its separate preview-consent boundary. A finished outcome contributes
+bounded outcome metrics only: its earlier goal and receipt are excluded. Once description text is
+added, it is ordinary editable goal text; a provider source may send that text under the run's normal
+source, arming, and exact-preview consent.
 
 ### The preflight badge
 
@@ -234,11 +252,13 @@ approving the plan approves exactly the displayed values. A step that later trie
 values different from the ones the card showed is treated as departing from the plan — the plan is
 dropped and everything remaining returns to one-at-a-time review.
 
-The card also carries an optional checkbox, **Keep sharing bounded previews while this plan runs**.
-Its note names what a shared preview can contain: "A review after an edit may send the current
-image, the pre-edit image, a change heatmap, and any requested close-up crop; together they count
-as one shared preview." It starts unchecked and is never persisted. While that consent is live, Ask
-shows a chip reading **Sharing previews · Stop** with its own **Stop** button.
+The card also carries an optional, initially unchecked preview checkbox. For a provider source it
+reads **Keep sharing bounded previews while this plan runs** and explains that the current image,
+pre-edit image, heatmap, and requested crop together count as one shared preview. For the local
+planner it instead reads **Keep using reviewed previews on this device while this plan runs** and
+says those same parts are used locally and nothing leaves the browser. The grant is never persisted.
+Its live chip reads **Sharing previews · Stop** for a provider or **Using previews on this device ·
+Stop** for the local planner, with a 44 px-high **Stop** button.
 
 ### Run source
 
@@ -354,7 +374,7 @@ Three profiles, presented as a pressed-button group:
 
 | Profile | Detail, as rendered |
 | --- | --- |
-| **Interactive S** | "Runs here · 20 turns, 4 edits, 12 views · review after every edit" |
+| **Interactive S** | Standard run: "Standard run · 20 turns, 4 edits, 12 views · review after every edit". An approved plan instead shows "Current approved plan" with that plan's displayed turn, edit, and view allowance and "listed steps only". |
 | **Procedure M** | "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits" |
 | **Project L** | "Durable Batch Treatment · route to Jobs · no interactive mutation" |
 
@@ -488,6 +508,12 @@ plain statement:
 > Local planner is deterministic and on-device. It makes no network request, needs no account, and
 > every proposed edit still goes through the same review and native Undo.
 
+**Current copy defect:** the direct BYO-key sources also have no companion/hosted `providerVariant`,
+so this local-planner paragraph can currently appear beneath **OpenAI (your API key)** or **Gemini
+(your API key)**. Do not use that paragraph to determine the selected transport. The **Run source**
+value, **Provider keys** arming control, recipient-labelled preview consent, and header status are the
+authoritative indicators.
+
 ---
 
 ## Consent and the exact preview
@@ -561,6 +587,19 @@ Both variants end with the same limit: **"This does not grant edit, region, trea
 authority."** Consent is permission to *proceed with the segment*, not permission to change the
 document. Each individual edit is still approved separately.
 
+### Keeping reviewed previews for the rest of a segment
+
+After at least one mutation, a post-commit review may offer a second, initially unchecked checkbox.
+It is disabled until you consent to the preview directly above it. For the local planner it offers
+to **Keep using reviewed previews on this device** for the displayed number of remaining edits; for
+a provider it offers to **Keep sending bounded previews to** the named recipient for that same
+count, without asking again. This is preview-use or preview-transfer consent only: every edit still
+needs **Keep** or **Undo**, and the grant never resolves a proposal or advances a paused run.
+
+A live chip shows the remaining count and a 44 px-high **Stop** button. Stop revokes it immediately;
+reaching zero returns to asking on every preview. Unticking the primary preview consent, changing
+the source or goal, ending the run, or any other consent teardown also removes the standing grant.
+
 ### What breaks consent
 
 Consent for a segment ends when any of these happens, and a fresh exact preview is then required:
@@ -572,8 +611,9 @@ Consent for a segment ends when any of these happens, and a fresh exact preview 
 - You change the authority profile ("You changed the profile, so the earlier preview and consent no
   longer apply.").
 - You press **Stop**, or the run ends.
-- A fresh visual check is needed ("Checking the result means sending a fresh picture of the
-  document. Prepare a new exact preview and give consent to continue.").
+- A fresh visual check is needed and neither a live plan-preview grant nor a live segment-preview
+  grant covers it ("Checking the result means sending a fresh picture of the document. Prepare a new
+  exact preview and give consent to continue.").
 
 ---
 
@@ -1022,9 +1062,10 @@ companion is gated separately by `__LOCAL_AI_COMPANION__`, which is only ever tr
 with `GIMPSHOP_LOCAL_AI=1`; direct BYO-key transports additionally require the distinct
 `__AGENTIC_PROVIDERS__` artifact gate.
 
-**A cost you should know about.** Agent Run's code is downloaded on demand, not at install: the
-feature body (about 196 kB gzip) arrives the first time you open the workspace and is cached from
-then on. Opening it for the first time **while offline** will therefore fail in the ordinary
+**A cost you should know about.** Agent Run's code is downloaded on demand, not at install. The
+current bundle gate reports its size; this manual does not pin that volatile build output. The
+feature body arrives the first time you open the workspace and is cached from then on. Opening it
+for the first time **while offline** will therefore fail in the ordinary
 "not cached" way rather than silently.
 
 **The on-device planner is small, and honest about it.** It serves a closed set of explicit

@@ -67,7 +67,7 @@ matches what you are actually trying to do. Keep
 | Chapter | What it covers | Who it is for |
 | --- | --- | --- |
 | [adjustments.md](adjustments.md) | The non-destructive per-layer effect stack, effects vs adjustment layers, the full 60-operation catalog with parameters, Curves and Levels, ordering/solo/bypass, and the auto corrections | Anyone doing tonal or colour work |
-| [filters.md](filters.md) | The same 60 effects from the Filter-menu side, plus the 25 destructive whole-layer **photo actions**, their working-resolution caps, and how to tell similar-sounding entries apart | Anyone reaching for a filter |
+| [filters.md](filters.md) | The same 60 effects from the Filter-menu side, plus the 25 **photo actions**: 23 destructive whole-layer operations, selection-bounded Content-Aware Fill, and read-only Extract Palette; their working-resolution caps; and how to tell similar-sounding entries apart | Anyone reaching for a filter |
 | [presets-and-looks.md](presets-and-looks.md) | The 24 built-in look presets and how auditioning works, the four Auto corrections, the 11 FX presets, Type Style presets, and saving/managing your own | Anyone who wants a starting point rather than a slider |
 | [color-management.md](color-management.md) | Foreground/background colour, the Color Picker and pinned readouts, contrast checking, palettes, the document's colour settings, embedded ICC profiles, the Scopes panel, and the histogram | Colour-critical work; print and web delivery |
 

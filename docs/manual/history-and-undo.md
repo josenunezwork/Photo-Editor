@@ -172,8 +172,9 @@ Practical consequences:
 - Thumbnail identity follows the **command**, not the row index, so a thumbnail survives undo and
   redo of that command rather than being mismatched after the timeline shifts.
 
-Capture parameters, from `src/lib/historyVisuals.ts` and the canvas capture path: longest edge 112
-px, a 48 KB encode budget per thumbnail, and a 64 px minimum edge.
+Capture parameters from `src/lib/historyVisuals.ts` and the canvas capture path cap the longest edge
+at 112 px. Completed data-URL thumbnails share a 32 MiB UTF-16 LRU cache; the source does not impose
+a separate 48 KB per-thumbnail encode budget or a 64 px minimum edge.
 
 ### Placeholder states
 

@@ -68,8 +68,9 @@ them — **Adaptive Equalize (CLAHE)**, **Dehaze**, **Surface Blur**, **Pixel So
 **Canny Edges**, **Normal Map**, **Total Variation Denoise**, **Crosshatch Sketch**,
 **Median Filter**, **Pixel Art**, **Equalize**, and **Match Color to Layer Below** — writes pixels
 into the active unlocked raster layer. They are undoable from History, but they are not editable
-afterwards. Twenty-one parameterized actions open **Photo Action Settings** with a local preview;
-fixed actions such as Equalize run without a parameter dialog.
+afterwards. Twenty-one parameterized actions open a dialog titled with the action's name. The dialog
+shows adjustable values and a preview of the History-entry label; it does not preview pixels on the
+canvas. Fixed actions such as Equalize run without a parameter dialog.
 
 ---
 
@@ -486,7 +487,7 @@ restores"*.
 - **Apply.** Click, **Enter**, or **Space** applies the exact previewed stack as one history command
   labelled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
   preview becomes editable. One undo removes the whole look. A live region announces, for example,
-  *"Vivid applied. 3 editable adjustment nodes added as one undoable step."*
+  *"Vivid applied. 2 editable adjustment nodes added as one undoable step."*
 - **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.

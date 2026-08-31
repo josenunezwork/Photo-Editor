@@ -199,7 +199,21 @@ yet present here appear in a separate **In cloud** group of dimmed, dashed cards
 Click a card to open the detail view. **Esc**, or the **All projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
 out top to bottom as: header, documents, the on-device analytics strip, Cloud backup
-(hosted only), and Notes. Documents lead, so the photos are the subject.
+(hosted and signed-in only), **Standing Project Brief**, and Notes. Documents lead, so the photos
+are the subject.
+
+**Standing Project Brief.** The disclosure is always present in Project Detail and summarizes
+itself as **Brief set**, **Decisions only**, or **Not set**. Open it to maintain an **Objective** and
+one-item-per-line lists for **Keep**, positively phrased **Constraints**, and **Success Checks**.
+Valid content autosaves to the device-local Library project. Content that exceeds its bounds or
+fails the closed safety/normalization checks stays visible with an error but is not saved or handed
+off.
+
+**Brief the Agent** compiles the screened brief and recent kept decisions into visible, editable
+Agent Run goal text. It starts no run, prepares no preview, and grants no authority. When Agent Run
+is busy the handoff waits in a local FIFO brief inbox; Project Detail reveals the goal directly only
+when the currently linked document belongs to this exact project. **Settled Decisions** retains up
+to 24 local **Kept** or **Undone** records. They do not teach, re-rank, or silently change a proposal.
 
 **Header.** The **All projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc reverts), a row of eight colour swatches

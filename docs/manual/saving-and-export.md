@@ -5,10 +5,11 @@ project, the **Export for Web** delivery workspace, every raster format the app 
 layered interchange formats, flattened snapshots, clipboard delivery, and project-level export from
 the Library. It also states, for each path, what survives and what does not.
 
-One fact governs all of it: **there is no server and no in-place file write.** Every "save" and
-every "export" produces a browser download. The browser — not the app — chooses where the file
-lands, and a completed download request is not proof that a file reached your disk. The app is
-deliberate about saying so in its own wording, and this chapter repeats it where it matters.
+One fact governs all of it: **there is no save server.** Exports and **Save Project As…** produce
+browser downloads. **Save Project** can instead write back to an opened `.gimpshop` when the browser
+provided a retained, writable File System Access handle and you grant write permission; without that
+handle it also downloads a copy. A completed browser download request is not proof that a file
+reached disk, so the app names the destination in its success message.
 
 ## Choosing a path
 
@@ -37,22 +38,27 @@ there — open a document first.
 
 ### How do I save?
 
-**File ▸ Save Project** (`Cmd+S`) writes the current document as a `.gimpshop` file and downloads
-it. **File ▸ Save Project As…** opens a small dialog with a **File name** field, a live preview line
+**File ▸ Save Project** (`Cmd+S`) writes the current document as a `.gimpshop` archive. If this tab
+retains the writable handle for the `.gimpshop` it opened, Save requests permission and writes that
+file in place; otherwise it downloads a copy. **File ▸ Save Project As…** always opens a small dialog
+with a **File name** field, a live preview line
 ("Downloads as …"), and the note: *"Project archives keep layers, masks, selections, and document
 state for offline editing."* Its action button is **Save**.
 
-There is no "save in place". Saving the same document twice produces two download requests; your
-browser will normally add `(1)`, `(2)` to the second file name. If you want a specific name, use
-**Save Project As…**.
+Without a writable opened-project handle, saving the same document twice produces two download
+requests; your browser will normally add `(1)`, `(2)` to the second file name. Use **Save Project
+As…** for a named download copy. That action deliberately detaches any existing in-place handle
+from the new saved identity.
 
 File names are sanitised: anything outside letters, digits, `.`, `_`, space, and `-` becomes `_`,
 runs of whitespace collapse to a single space, an empty name becomes `Untitled`, and the
 `.gimpshop` extension is enforced (a name that already ends in `.gimpshop`, even repeated, is not
 doubled).
 
-After a successful save the app shows **Saved <file name>**, marks that document tab as saved, and
-clears its automatic recovery snapshot.
+After an in-place save the app shows **Saved to <file name> · on disk**. After a download it shows
+**Downloaded <file name> — the browser owns the copy.** Either path marks the unchanged captured tab
+as saved and clears its automatic recovery snapshot. If the tab changed during encoding, the toast
+says **Saved** or **Downloaded** `<file name>, but the tab changed during save and remains unsaved.`
 
 ### What a `.gimpshop` file contains
 

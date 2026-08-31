@@ -162,10 +162,10 @@ shortcuts do not fire while you are navigating the stack.
 
 ### Numeric values are sliders
 
-Every scrubbable number in the app — tool options, effect parameters, layer opacity — is a
-`role="slider"` you can focus with Tab. It exposes `aria-valuemin`, `aria-valuemax`, `aria-valuenow`,
-and an `aria-valuetext` carrying the formatted display value with its suffix, and its accessible name
-is *"<label> value"*.
+Slider-backed scrubbable controls — including tool options, effect parameters, and layer opacity —
+use `role="slider"` and can be focused with Tab. They expose `aria-valuemin`, `aria-valuemax`,
+`aria-valuenow`, and an `aria-valuetext` carrying the formatted display value with its suffix, and
+their accessible name is *"<label> value"*. Other numeric fields remain ordinary inputs.
 
 | Action | Key |
 | --- | --- |
@@ -292,8 +292,9 @@ left to chance.
 
 ## Agent Run with assistive technology
 
-Agent Run — the natural-language automation surface — **ships in every build**: hosted, installed,
-offline, and static, with its keyless on-device planner. The optional Gemini companion is
+Agent Run — the natural-language automation surface — **ships by default in every build**: hosted,
+installed, offline, and static, with its keyless on-device planner. An operator can explicitly
+compile it out with `GIMPSHOP_AGENT_RUNS=0`. The optional Gemini companion is
 local-development-only; the separate `agentic` artifact may additionally expose operator-selected
 BYO-key sources. For the authoritative statement of what it may and may not do, see
 [Capability Matrix](../CAPABILITY_MATRIX.md); this section is only about operating it.
@@ -389,10 +390,10 @@ The replay dialog is keyboard-driven and states its own keys in visible copy: *�
 Home and End jump to the ends, and Page Up and Page Down jump between turns.* Under reduced motion the
 Play button is not rendered and auto-advance is withheld entirely.
 
-Each filmstrip frame is a button whose accessible name is *Step N of M: <headline>*, and a frame that
-consumed mutation authority appends *— consumed mutation authority* to that name. The colour is
-therefore not the only channel for "this step changed the image" — but the target itself is very small;
-see the gaps below.
+Each filmstrip frame is a 24×24 px button with 4 px between neighbours. Its accessible name is
+*Step N of M: <headline>*, and a frame that consumed mutation authority appends *— consumed mutation
+authority* to that name. The colour is therefore not the only channel for "this step changed the
+image", and the pointer target meets WCAG 2.2 SC 2.5.8's 24×24 px floor.
 
 ---
 
@@ -401,21 +402,15 @@ see the gaps below.
 These are measured, current, and named here rather than hidden. Some are being worked on; what is
 described is the state that is verifiable in the shipped source at the time of writing.
 
-**A batch job floods the polite channel.** In the Automation **Jobs** dialog, each job card carries an
-`aria-live="polite"` region whose text is a per-target progress string — *"Running. 412 of 1,000
-targets completed. Active target 413."* — that changes on **every completed target**. A 1,000-target
-batch therefore queues up to 1,000 announcements, and several running jobs open several simultaneous
-polite channels. While that is happening a screen-reader user may not hear anything else on the page,
-including a refusal or a consent prompt. If you are running a large batch with a screen reader, the
-practical workaround today is to close the Jobs dialog and reopen it to check progress rather than
-leaving it open.
+**Batch-job narration is milestone-gated (previously a gap).** A job card keeps visible per-target
+progress, but its polite live region swallows ordinary ticks and announces milestones only. The Jobs
+dialog's separate polite region announces summary counts. Large batches therefore do not enqueue one
+screen-reader announcement per completed target.
 
-**Some Agent Run arrivals are silent.** The narration channel announces proposals, stage transitions,
-and the advisory verdict. It does **not** announce the arrival of the plan-consent card, the deferred
-milestone review, the repair offer, or the reason a run reached a terminal state. Those surfaces do
-hand focus to their own heading — but the handoff correctly declines to move focus while you are
-typing, which is exactly when they tend to appear. If you are typing when one lands, nothing tells you
-it is there.
+**Agent Run attention narration is wired (previously a gap).** The narration channel announces the
+plan-review card, deferred milestone review, repair offer, and continuation reasons as well as
+proposals and stage transitions. Focus still stays where it is when you are typing; the live-region
+announcement is the non-stealing notification path.
 
 **Budget narration is unified (previously a gap).** An earlier version of this entry reported that
 the workspace did not pass budget pressure to the narration channel, leaving its two budget lines
@@ -424,21 +419,12 @@ narration, which announces *Run budget is getting low.* and *Run budget is nearl
 same projection the meters render — so the two surfaces cannot disagree, and the meters' own region
 deliberately stays silent to avoid a double announcement.
 
-**The replay filmstrip fails the minimum target size.** Each frame button is 24×12 px with 2 px
-between neighbours. That is below WCAG 2.2 SC 2.5.8's 24×24 minimum, and far below the 44 px the
-automation surfaces otherwise hold themselves to. Use ← and → to step rather than clicking frames.
+**Replay and consent targets now meet their documented floors (previously gaps).** Replay frames are
+24×24 px with 4 px gaps. Both plan- and segment-preview consent chips and their **Stop** buttons use a
+44 px minimum height.
 
-**One consent control is undersized.** The **Stop sharing previews** button inside the live
-preview-consent chip is 36 px tall, below the 44 px floor the rest of that surface keeps. Revoking
-consent should be the easiest control on the panel to hit, and it currently is not. It is fully
-keyboard-reachable.
-
-**Errors are not always associated with their control.** In several places a validation message or a
-preflight verdict is rendered next to the field that caused it without being wired to it via
-`aria-describedby`, and without `aria-invalid`. The most-used example is the Agent Run goal textarea:
-the preflight verdict, the at-cap warning, and the character counter are all beside the field, and a
-screen reader is not told they describe it. You will hear the message if you read the surrounding
-content; you will not hear it as part of the field.
+**The Agent Run goal's descriptive wiring is complete (previously a gap).** Its preflight verdict,
+at-cap warning, and character counter are all included in the textarea's `aria-describedby` value.
 
 **The streamed "Agent says" text is deliberately not announced.** It is a labelled `aside`, not a live
 region, because it re-renders on roughly 64 deltas per turn and making it live would be a textbook
@@ -511,9 +497,6 @@ progress or while focus is in a field or a modal.
 **A decision seems to be waiting but focus never moved to it.**
 Expected, if you were typing when it arrived: a focus handoff is declined rather than allowed to steal
 your caret. Move to the **Decide** region — it is a landmark and it is always present — to find it.
-
-**My screen reader is reading endless progress numbers.**
-A batch job is running with the **Jobs** dialog open. Close the dialog; the job keeps running.
 
 **Reduced motion is on but something still animates.**
 Check that it is not one of the three JavaScript-driven cases listed above (marching ants, replay

@@ -239,15 +239,17 @@ silently:
 
 ## What is stored on this device
 
-Everything below lives in your browser's storage for this origin, on this machine. None of it is
-uploaded in any build (the single exception, Cloud backup, is described later and does not include
-any of these stores).
+Everything below lives in your browser's storage for this origin, on this machine. Cloud backup can
+copy its explicitly listed project fields and snapshot archives; reviewed Agent Run turns can send
+their separately consented bounded payload. The `agentic` artifact's stored provider key has one
+purposeful egress: authenticating to the provider you selected. Neither route uploads a database or
+silently sweeps these stores.
 
 ### IndexedDB databases
 
 | Database | Contents | Survives an account erase? |
 | --- | --- | --- |
-| `gimpshop-library` | Your projects: names, notes, color tags, per-document metadata, ratings and flags, ≤48 KB thumbnails, and the recents side table (thumbnails plus re-grantable file handles). | **Yes** — projects are kept. The recents side table is emptied. |
+| `gimpshop-library` | Your projects: names, notes, color tags, per-document metadata, ratings and flags, ≤48 KB thumbnails, the recents side table (thumbnails plus re-grantable file handles), and `agentic`-artifact provider-key records. | **Yes** — projects are kept. The recents side table and provider keys are erased. |
 | `gimpshop-library-tiles` | Tiled pixel data for Library snapshot documents and saved versions. | **Yes.** |
 | `gimpshop-recovery` | Crash-recovery checkpoints for dirty tabs. | No — deleted. |
 | `gimpshop-tile-checkpoints` | The 256 px tile store backing those checkpoints. | No — deleted. |
@@ -269,13 +271,13 @@ any of these stores).
 
 - Per recovery record: **256 MB**.
 - All recovery records combined: **512 MB**.
-- Retained session records: **8**.
+- Retained session records: **24**.
 - Recovery metadata: **4 MB**.
 - The exact raw WebGL resource checkpoint (used for context-loss recovery): **512 MB**.
 
 ### localStorage keys
 
-Small preference and preset values, all prefixed `gimpshop:` or `gimpshop.`:
+Representative small preference and preset values, prefixed `gimpshop:` or `gimpshop.`:
 
 `gimpshop:appearance`, `gimpshop:experienceMode`, `gimpshop:panelDockWidth`,
 `gimpshop:panelDockLayout`, `gimpshop:proPanelDockSplit`, `gimpshop:inspectorDisclosure`,
@@ -425,7 +427,7 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 
 ## What leaves your device
 
-### Default / static build: nothing
+### Default standalone build: nothing
 
 There is no upload path of any kind. This is enforced at the network layer, not just by
 convention: the shipped Content-Security-Policy sets `connect-src 'self'` and `default-src 'self'`,
@@ -440,7 +442,7 @@ WebAssembly, without restoring JavaScript `eval`.
 The following **never leave the device under any circumstances, in any build**: analytics counters,
 the recents side table, undo history, recovery data, and captured File System Access file handles.
 
-### Hosted build: identity, admission, billing — and one opt-in
+### Hosted build: identity, admission, billing, and opt-in project backup
 
 A hosted build adds `https://*.supabase.co`, `wss://*.supabase.co`, and
 `https://challenges.cloudflare.com` to `connect-src`. Those carry:
@@ -449,7 +451,8 @@ A hosted build adds `https://*.supabase.co`, `wss://*.supabase.co`, and
 - Admission leases and heartbeats for the 10-concurrent-free-user pool.
 - Stripe Checkout / Customer Portal redirects for billing.
 
-Plus exactly one content path, **off by default and per project**:
+Plus exactly one **project-file and Library-project-content** path, **off by default and per
+project**:
 
 **Cloud backup.** In the Project Hub's project detail view, a **Cloud backup** section offers the
 toggle **Back up this project to your account**, and once enabled, a **Back up now** button (or

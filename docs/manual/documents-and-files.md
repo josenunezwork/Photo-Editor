@@ -242,21 +242,24 @@ Transient documents also refuse to start while other work owns the canvas, with 
 
 ### Saving
 
-- **File ▸ Save Project** (Cmd/Ctrl+S) writes the archive using the current project file name.
+- **File ▸ Save Project** (Cmd/Ctrl+S) writes the archive using the current project file name. It
+  writes back to a retained writable `.gimpshop` handle when one exists and permission is granted;
+  otherwise it downloads a copy.
 - **File ▸ Save Project As…** opens the **Save Project As** dialog: a **File name** field with a
   live preview (`Downloads as My Photo.gimpshop`, or `Blank names download as Untitled.gimpshop`),
   the note *"Project archives keep layers, masks, selections, and document state for offline
   editing."*, and a **Save** button.
 
-Saving produces a **browser download**. It does not write back over the file you opened, even when
-a file handle was captured. File names are sanitized: characters outside `a-z 0-9 . _ -` and space
+**Save Project As…** and saves without a writable opened-project handle produce a browser download.
+An ordinary **Save Project** with a retained writable handle requests permission and writes that
+opened `.gimpshop` in place. File names are sanitized: characters outside `a-z 0-9 . _ -` and space
 become `_`, runs of whitespace collapse, an empty name becomes `Untitled`, and a single `.gimpshop`
 suffix is applied.
 
-On success you get `Saved <file>` and the tab's dirty dot clears. If the tab changed while the
-archive was being built you get `Downloaded <file>, but the tab changed during save and remains
-unsaved.` — the file is on disk, but the save is deliberately not credited to a document that is no
-longer the one that was captured.
+An in-place success reports `Saved to <file> · on disk`; a download reports `Downloaded <file> — the
+browser owns the copy.` The dirty dot clears only when the captured document is still current. If
+the tab changed while the archive was being built, the corresponding `Saved` or `Downloaded` toast
+ends with `but the tab changed during save and remains unsaved.`
 
 ### What is inside
 
@@ -546,7 +549,7 @@ After a restore you get `Recovered N dirty tabs from 8-bit crash checkpoints. Un
 unavailable and float precision may have been reduced.`
 
 Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
-8 session records), it is cleared when you save that tab's project or close its tab, and it never
+24 session records), it is cleared when you save that tab's project or close its tab, and it never
 leaves your device. Live tab switching, by contrast, is lossless — the two mechanisms are not
 interchangeable.
 

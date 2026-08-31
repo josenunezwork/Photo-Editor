@@ -337,10 +337,12 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 | Control | When it appears | What it does |
 | --- | --- | --- |
 | **Pause** | Job is queued | Pauses before work starts |
+| **Start Now** | A queued job has a future start floor | Removes that floor so the queued job can start as soon as the local runner admits it |
 | **Pause After Current Target** | Job is running | Lets the active target finish at a safe checkpoint; reads **Pausing After Current Target…** once requested |
 | **Resume** | Job is eligible to resume | Resumes only the remaining pending targets |
 | **Cancel** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Cancel Requested** while pending |
 | **Review Project** | Job needs review and the project is available | Opens the project |
+| **Open Recovery in Agent Run** | An interactive recovery job has a continuable local checkpoint | Opens the recovery handoff in Agent Run; it does not resume or mutate by itself |
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
 | **Download Target Results CSV** | Project-batch jobs | Per-target results; reads **Preparing Target Results…** while it builds |
@@ -348,6 +350,10 @@ a summary row counts *N running*, *N queued*, *N need attention*.
 
 While a control is pending the row states it plainly: *Cancel request pending at the next safe
 checkpoint.* or *Pausing after the current target reaches a safe checkpoint.*
+
+A queued job with a future start floor displays **Starts no earlier than <time>.** **Start Now**
+removes only that scheduling floor; the normal local coordination, lease, and runner checks still
+decide when work begins.
 
 ### Cross-tab coordination is required
 

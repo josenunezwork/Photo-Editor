@@ -20,11 +20,12 @@ change it. That is why a text layer composites, masks, clips, takes adjustments 
 styles, and warps through the perspective transform exactly like any other layer.
 
 Every text layer has a layer-wide default style: content, font family, font size, color, alignment
-(`left` / `center` / `right`), bold, italic, optional numeric font weight, optional font width
-percentage, letter spacing, line height, paragraph spacing/indent, and an x/y position in
-layer-local pixels. The stored sidecar can also preserve bounded character-style runs and paragraph
-overrides. The Inspector edits the layer defaults; imported mixed runs remain represented rather
-than being erased from the model.
+(`left` / `center` / `right` / `justify`), bold, italic, optional numeric font weight and width,
+letter spacing, line height, baseline shift, underline, strikethrough, caps, paragraph spacing and
+indent, bounded-box width/height and overflow, and an x/y position in layer-local pixels. The stored
+sidecar can also preserve bounded character-style runs and paragraph overrides. The Inspector edits
+these layer defaults; imported mixed runs remain represented rather than being erased from the
+model.
 
 Consequences worth knowing before you start:
 
@@ -50,10 +51,10 @@ gradient), and a stroke (`#rrggbb`, alpha, width in source pixels, on/off, plus 
 caps, joins, miter limit, and an optional dash pattern). Shapes paint in array order — index
 0 first, so later shapes sit on top. Fill uses the nonzero winding rule.
 
-Every one of those style fields beyond the original colour/alpha/width is **optional**, and
-each one's default is the behaviour that shipped before it: a centred, solid, round-capped,
-round-joined stroke and a solid fill. A document saved before they existed opens and renders
-exactly as it did.
+Every one of those style fields beyond the original colour/alpha/width is **optional**. New vector
+shapes start with a solid fill and the stroke disabled. When a legacy or partial record enables a
+stroke without the newer fields, it normalizes to centred, solid, round-capped, and round-joined.
+A document saved before those fields existed therefore opens with its earlier rendering semantics.
 
 **Gradients are mixed in linear light.** The editor's working space is linear sRGB, and the
 browser's own gradients interpolate in sRGB — which is what produces the classic muddy

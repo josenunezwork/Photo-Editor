@@ -36,7 +36,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 
 | Surface | What it gives you |
 | --- | --- |
-| **Select** menu | All, None, Invert, Color Range…, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Delete Saved Selection… |
+| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
 | Status bar | `Selection:` followed by bounds size, canvas footprint percentage, and feather radius |
@@ -51,7 +51,7 @@ the canvas in Essentials and at the bottom-left in Pro.
 
 ## Local Subject, Background, and Sky selection
 
-The **Select** menu also offers **Select Subject**, **Select Background**, and **Select Sky**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection changes until you inspect the blue overlay and choose **Use Selection**. Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
+The **Select** menu also offers **Subject**, **Background**, and **Sky**. Each opens a local review dialog: the bundled model runs on the current device, the source image never leaves the browser, and no selection changes until you inspect the blue overlay and choose **Use Selection**. Transparent pixels are previewed over a checkerboard so the boundary remains understandable even where the source has alpha.
 
 The resulting mask is an ordinary document selection. You can refine it with the tools and commands in this chapter, and Undo removes its single History step. **Sky** is marked experimental because it is a top-edge local estimate rather than a separate model class; inspect it especially carefully around buildings, water, and bright foreground objects. Cancel, Escape, a changed document, or a recreated canvas discards the temporary candidate without changing the selection.
 

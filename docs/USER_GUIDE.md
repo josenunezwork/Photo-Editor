@@ -26,10 +26,10 @@ automation, scopes, and navigator controls.
 
 [![Export for Web preview cropped to the selected text layer](./screenshots/export-for-web.jpg)](./screenshots/export-for-web.jpg)
 
-<sub>Layer-scope PNG · transparent 476 × 152 crop · click for full resolution</sub>
+<sub>Layer-scope PNG · transparent 474 × 152 crop · click for full resolution</sub>
 
 **File > Export for Web** opens the live export workspace. This example uses **Layer** scope, so the 1600 × 1000
-document becomes a transparent 476 × 152 output cropped to the editable text layer. For TIFF output the workspace
+document becomes a transparent 474 × 152 output cropped to the editable text layer. For TIFF output the workspace
 also offers a **Bit depth** choice: 16-bit deep color is available when the editor runs on the float compositing
 pipeline, and it exports at the native document size.
 

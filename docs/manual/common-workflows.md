@@ -1,9 +1,11 @@
 # Common workflows
 
 Use these short routes when you know the result you want but not where GIMPshop Web puts the
-controls. They describe the current browser app: normal editing stays on this device. A hosted build
-can upload only a project you explicitly opt into Cloud backup; the separate `agentic` artifact can
-contact a provider only after you select that source and arm a run with your own key.
+controls. They describe the current browser app: normal editing stays on this device. Cloud backup
+is the hosted build's only project-file upload and is enabled per project. Separately, a configured
+hosted Agent Run can send one explicitly selected and consented bounded turn through its service;
+the `agentic` artifact can contact a provider only after you select that source and arm a run with
+your own key.
 
 Each workflow ends with the boundary that matters. Follow the linked reference chapter when you
 need every option or failure state.

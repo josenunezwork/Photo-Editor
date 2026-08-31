@@ -1,11 +1,11 @@
 # Hosted builds: accounts, seats, and billing
 
-**This entire chapter applies only to the optional commercial hosted build.** The default
-build — the static download, the self-hosted copy, the installed PWA, the app you run from
+**The account, seat, billing, and Cloud-backup sections apply only to the optional commercial hosted
+build.** The default standalone build — the static download, the self-hosted copy, the installed PWA, the app you run from
 `npm run dev` — has **no accounts at all**: no sign-in screen, no email, no seat, no
 subscription, no account button, and no code for any of it. If you have never seen a sign-in
-screen in front of the editor, nothing in this chapter is about your copy, and you can stop
-here.
+screen in front of the editor, those hosted-access sections are not about your copy. The final
+privacy comparison also distinguishes the separate non-hosted `agentic` artifact.
 
 In a hosted build, an *admission gate* sits in front of the whole application. You sign in with
 your email address, the deployment gives your account a short-lived access lease, and only then
@@ -25,7 +25,7 @@ own words:
 
 Three checks, any one of which is decisive:
 
-| Signal | Hosted build | Default / static build |
+| Signal | Hosted build | Non-hosted build (standalone or `agentic`) |
 | --- | --- | --- |
 | What you see on a cold load, before signing in | A sign-in card headed **Open your editing workspace** | The **Project Hub**, immediately |
 | The menu bar's right side | An account chip — **Pro**, or **3/10 free** — left of the Essentials/Pro control | No account chip |
@@ -391,20 +391,20 @@ occur in a correctly built artifact of either kind.)*
 
 ---
 
-## What leaves your device — hosted versus static
+## What leaves your device — three build modes
 
 This section is deliberately concrete, and agrees with
 [Performance, storage, offline, and privacy](performance-and-privacy.md); read that chapter for
 the full storage and network picture.
 
-### Static / default build: nothing
+### Default standalone build: nothing
 
 There is no upload path at all, and it is enforced at the network layer rather than by
 convention: the shipped Content-Security-Policy pins `connect-src` and `default-src` to `'self'`,
 so the page cannot open a connection to any other host. No analytics, no telemetry, no tracker,
 no account.
 
-### Hosted build: identity, admission, billing — plus one opt-in
+### Hosted build: identity, admission, billing, optional backup, and reviewed Agent Run
 
 A hosted build permits connections to the deployment's Supabase project and to Cloudflare's
 Turnstile endpoint, and nothing else. Across those connections travel:
@@ -417,17 +417,29 @@ Turnstile endpoint, and nothing else. Across those connections travel:
 | Your app's own return URL | When you open checkout or the billing portal | The deployment's billing function, then Stripe |
 | The confirmation email you typed | When you delete your account | The deployment's account-deletion function |
 | **Cloud backup content — opt-in, per project, off by default** | Only for a project you explicitly enable | Owner-scoped storage in your account |
+| **Bounded Agent Run turn — selected and consented per run** | Only when Hosted Gemini is configured, eligible, selected, armed, and the exact reduced preview is approved | The deployment's hosted Agent Run function, then Google Gemini |
 
 Payment details are never handled by the app: checkout and the portal are Stripe's own pages,
 reached by navigation.
 
-**Never uploaded, in any build:** your pixels and documents (outside a project you personally
-opted into Cloud backup), undo history, crash-recovery data, recents and their thumbnails,
-remembered file handles, per-document version history, and on-device analytics.
+Cloud backup is the only path that uploads project files or Library project content. A hosted Agent
+Run turn is separate: it can carry the displayed goal, provider-safe observations, bounded progress
+receipts, and the exact reduced preview you reviewed, but not full-resolution pixels or project
+files. Undo history, crash-recovery data, recents and their thumbnails, remembered file handles,
+per-document version history, and on-device analytics are never uploaded.
 
-Cloud backup is the one content path, and it is a per-project switch in the Project Hub, not an
-account setting — including which of your data it does and does not carry. It is covered in
+Cloud backup's project-content path is a per-project switch in the Project Hub, not an account
+setting — including which of your data it does and does not carry. It is covered in
 [The Project Hub](project-hub.md).
+
+### Agentic static artifact: direct, operator-keyed providers
+
+The separate `agentic` artifact is non-hosted but deliberately does not use the standalone CSP. Its
+`connect-src` also allows `https://api.openai.com` and
+`https://generativelanguage.googleapis.com`. A user-supplied key stored on this device can drive the
+matching direct source only after you select it, arm the run, and consent to the exact reduced
+preview. The key and reviewed bounded turn go only to the provider you selected. Standalone and
+hosted artifacts compile these direct browser transports out.
 
 ---
 

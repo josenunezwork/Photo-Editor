@@ -8,10 +8,12 @@ differently enough that it is worth getting the distinction straight before you 
   re-ordered, disabled, faded, or deleted at any time, and are clipped by the active selection.
   They live in the **Filter** menu, the bottom of the **Image** menu, and the Inspector's **Add**
   button.
-- **Photo actions** (25 of them). These are one-shot operations that run a from-scratch CPU
-  algorithm and write the result into the active raster layer's pixels. Twenty-one expose
-  **Photo Action Settings** with adjustable values and a local preview; every one lands as a single
-  undoable history command. Twenty-three live in the
+- **Photo actions** (25 of them). Twenty-three are one-shot CPU operations that process the whole
+  active raster layer and bake one undoable pixel change. **Content-Aware Fill** instead writes only
+  inside a required selection, while **Extract palette from image** reads the composite and changes
+  no pixels. Twenty-one parameterized actions open a dialog titled with that action's name; it shows
+  the adjustable values and the History-entry label, not a pixel or on-canvas preview. Twenty-three
+  actions live in the
   **Image** menu, **Content-Aware Fill** lives in the **Edit** menu, and **Extract palette from
   image** is a button in the Color panel. A closely related Edit-menu command, **Smooth Fill
   (Poisson)**, works the same way but is not one of the 25 automation-addressable photo actions.
@@ -129,7 +131,7 @@ Parameter names are the labels in the node editor; the value in parentheses is t
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (0), Tint (0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds (0.4), Yellows (0.6), Greens (0.4), Cyans (0.6), Blues (0.2), Magentas (0.8) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | A 3×3 grid of Red/Green/Blue ← Red/Green/Blue, Monochrome (off) |
-| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Shadow (#1b1b3a), Highlight (#f3d9a4), Mix (1) |
+| Gradient Map | Map perceptual luminance through a local editable colour ramp for duotone grading. | Gradient ramp with 2–32 ordered colour, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Use the node's Fade control for overall strength. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33), Midtones (#9c5f86), Highlights (#f4dbaa), Amount (1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (1) |
 | Photo Filter | Apply a color filter with density while optionally preserving luminosity. | Color (#ec8a00), Density (0.25), Preserve luminosity (on) |
@@ -226,12 +228,10 @@ Practical consequences:
 
 - **It bakes pixels.** Unlike an effect node, the result is stored in the layer. `Cmd/Ctrl+Z` is
   the only way back.
-- **Selection handling is declared per action.** Surface Blur, Pixel Sort, Superpixel Mosaic, Low
-  Poly, Ink Sketch, Denoise, Edge-Preserving Smooth, Painterly, CMYK Halftone, Normal Map, Total
-  Variation Denoise, Crosshatch, Median Filter, and the other actions marked selection-clippable
-  limit their write to the active selection. Global and palette-style actions ignore it.
-  **Content-Aware Fill** and **Smooth Fill** are different again: they *require* a selection and
-  operate only inside it.
+- **A photo action ignores an ordinary active selection.** The 23 whole-layer actions always process
+  the whole active layer. **Content-Aware Fill** and **Smooth Fill** are the exceptions: they
+  *require* a selection and operate only inside it. **Extract palette from image** reads the
+  composite and writes no pixels.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
   layer is a group, an adjustment layer, or is locked. Text and shape layers are raster layers
   carrying a live text or vector sidecar, so photo actions *are* enabled on them. **Match Color to

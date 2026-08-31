@@ -476,6 +476,7 @@ the produced character, so an Option chord on macOS still works even though it r
 
 | Phase | Action | macOS | Other |
 | --- | --- | --- | --- |
+| Before the run | Prepare the exact preview when it is the next primary action | ⌘↩ | Ctrl+Enter |
 | Before the run | Prepare or refresh the exact local preview | ⌥P | Alt+P |
 | While the run is working | Stop the active run | ⌥S | Alt+S |
 | When a proposal is waiting for you | Approve the proposal under review | ⌘↩ | Ctrl+Enter |
