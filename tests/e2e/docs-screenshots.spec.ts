@@ -111,6 +111,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   const stagedScreenshotDirectory = testInfo.outputPath('canonical-screenshots');
   await mkdir(stagedScreenshotDirectory, { recursive: true });
   await openFreshEditor(page);
+  await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('essentials');
   await expect(page.locator('[data-hub-section="start"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open the layered sample document' })).toBeVisible();
   await settleRender(page);
@@ -128,7 +129,13 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   }
   let expectedReadOnlyRevision = baselineRevision;
   await expect.poll(async () => (await getStatus(page)).history.undoCount).toBe(0);
-  await expect(page.locator('[data-essential-focus-dock="true"]')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'essentials');
+  await expect.poll(async () => (await getStatus(page)).experienceMode).toBe('essentials');
+  const essentialsFocusDock = page.locator('[data-essential-focus-dock="true"]');
+  await expect(essentialsFocusDock).toBeVisible();
+  await expect(essentialsFocusDock).toHaveAttribute('data-experience-mode', 'essentials');
+  await expect(essentialsFocusDock).toHaveAttribute('data-essential-panel', 'layers');
+  await expect(page.locator('[data-contextual-action-bar="true"]')).toBeVisible();
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'essentials-workspace.jpg');
 
@@ -140,6 +147,7 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await expect(commandCenter.getByRole('button', { name: /^Run suggested action Fit Text to Canvas\./ })).toBeVisible();
   await expect(commandCenter.getByRole('button', { name: /^Run suggested action Center Text in Canvas\./ })).toBeVisible();
   await settleRender(page);
+  await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'command-center.jpg');
   await page.keyboard.press('Escape');
   await expect(commandCenter).toBeHidden();
@@ -198,6 +206,8 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await page.keyboard.press('Escape');
   await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0, { timeout: 3_000 });
   await expect(page.getByText('State: No unsaved changes', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-pro-dock-group="stack"]')).toBeVisible();
+  await expect(page.locator('[data-pro-dock-group="inspector"]')).toBeVisible();
   await settleRender(page);
   await assertNoViewportOverflow(page);
   await capture(page, stagedScreenshotDirectory, 'pro-workspace.jpg');
@@ -369,6 +379,9 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   });
   await agentResizeHandle.press('End');
   await expect(agentResizeHandle).toHaveAttribute('aria-valuenow', '640');
+  const agentWorkspaceColumn = page.locator('[data-agent-workspace-column="column"]');
+  await expect(agentWorkspaceColumn).toBeVisible();
+  await expect.poll(async () => Math.round((await agentWorkspaceColumn.boundingBox())?.width ?? -1)).toBe(640);
   const runSource = agentWorkspace.getByTestId('agent-run-source-disclosure');
   await runSource.locator("summary[aria-label='Run source']").click();
   const localPlanner = agentWorkspace.getByTestId('agent-run-source-local-planner');
@@ -526,6 +539,12 @@ test('refresh the canonical documentation screenshots', async ({ page }, testInf
   await thirdTile.locator('[data-project-doc-flag-toggle]').click();
   await thirdTile.locator('[data-project-doc-flag-toggle]').click();
   await expect(thirdTile).toHaveAttribute('data-project-doc-flag', 'reject');
+  const notes = projectDetail.getByRole('textbox', { name: 'Project notes', exact: true });
+  await expect(notes).toHaveValue('Review contrast, color balance, and overlay options before delivery.');
+  await expect(notes).toBeInViewport();
+  const blueTag = projectDetail.getByRole('button', { name: 'Set project color blue', exact: true });
+  await expect(blueTag).toHaveAttribute('aria-pressed', 'true');
+  await expect(blueTag).toBeInViewport();
   await expect(page.getByText(/^Added 3/)).toBeHidden({ timeout: 8_000 });
   await page.mouse.move(600, 640);
   await assertNoViewportOverflow(page);

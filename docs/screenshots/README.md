@@ -9,7 +9,9 @@ Refresh them with `npm run docs:screenshots`; validate references, dimensions, a
 
 - Chromium, dark color scheme, animations disabled, and a clean browser profile.
 - 1600 × 900 CSS-pixel layout at device scale 0.8, producing 1280 × 720 JPEG files.
-- Editor-state captures use the bundled **Layered sample project**, canvas zoom 47%, and **Editable headline text** selected.
+- Editor-state captures use the bundled **Layered sample project** at canvas zoom 47%. Most select
+  **Editable headline text**; the non-destructive-adjustment state deliberately selects **Base
+  gradient plate**, the layer that receives the asserted effect.
 - The Project Hub capture uses the clean-profile **Start** section before any document is opened.
 - Project Detail uses three bundled sample images. Agent Run uses its shipped, keyless local planner: its first frame
   stops before acknowledgement, and its second checks the local-only acknowledgement but stops at exact proposal
@@ -22,6 +24,12 @@ Refresh them with `npm run docs:screenshots`; validate references, dimensions, a
   copy failure, so a late scenario never touches the canonical set and a handled promotion failure does not leave a subset.
 - A frame is written only after two consecutive whole-window captures are byte-identical. This complements DOM/font
   settling by proving that the current WebGL frame reached the page compositor.
+
+> **`docs:check` does not test the capture.** It validates the image files, their references,
+> dimensions, alt text, byte budgets, and the canonical-state table below, and passes just as happily
+> on months-old screenshots. The refresh script itself was broken for weeks and nothing noticed.
+> **Run the refresh, not just the check** — and if the refresh fails, fix the spec rather than
+> shipping stale images.
 
 The wider logical viewport keeps the complete Pro dock visible while retaining a compact 16:9 documentation asset.
 Do not replace these with crops: each image should show the editor state and the surrounding chrome honestly.
@@ -38,8 +46,8 @@ Do not replace these with crops: each image should show the editor state and the
 | `non-destructive-adjustment.jpg` | Pro Inspector after one real Brightness-Contrast node is added to Base gradient plate at Brightness 0.1 and Contrast 0.1; the scenario proves a canvas-pixel delta, native Undo/Redo, and exact pixel restoration before resetting. |
 | `export-for-web.jpg` | Pro mode, **File > Export for Web**, PNG, Grid preview, **Layer** scope, transparent 474 × 152 source capture. |
 | `pixel-provenance.jpg` | Read-only inspection of a fixed layered-sample texel, with real GPU checkpoint tables visible and no revision/history change. |
-| `agent-run-local-preview.jpg` | Keyless local planner with a goal and exact preview prepared; the no-network acknowledgement remains unchecked, no edit has run, and the scenario observed no request to a non-app origin. |
-| `agent-run-local-proposal-review.jpg` | The same keyless run after a reviewed local read-only check, stopped on its Brightness-Contrast proposal decision with the goal, predicted effect, Approve, and Start Over visible; the exact review region is asserted at 0.1/0.1, revision and History remain unchanged, and no request reached a non-app origin. |
+| `agent-run-local-preview.jpg` | 640 px-wide Agent workspace; keyless local planner with a goal and exact preview prepared; the no-network acknowledgement remains unchecked, no edit has run, and the scenario observed no request to a non-app origin. |
+| `agent-run-local-proposal-review.jpg` | The same 640 px-wide keyless run after a reviewed local read-only check, stopped on its Brightness-Contrast proposal decision with the goal, predicted effect, Approve, and Start Over visible; the exact review region is asserted at 0.1/0.1, revision and History remain unchanged, and no request reached a non-app origin. |
 | `history-scrubber.jpg` | Two real edits in History while the earlier opacity state is visually scrubbed; the current revision and undo stack remain unchanged. The visible enlargement blur records the current 112 px preview-cache behavior. |
 | `project-detail.jpg` | Local **Scene Study** project containing three bundled images, notes, a color tag, a rating, a pick, and a reject. |
 

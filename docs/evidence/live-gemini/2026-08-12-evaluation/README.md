@@ -7,6 +7,11 @@ proposal then waited for a separate **Approve** action before one local mutation
 non-evaluator network destination. Its semantic checks also proved that the local receipt omitted the goal, preview
 bytes, provider output, IDs, reasoning, credentials, and paths.
 
+> **Historical scope.** “Current,” “now,” “final,” and “still” below refer to evaluator revision
+> `7750bd52b595dd39122dab9e180884cda4578072` and the product observed on 2026-08-12. They do not
+> describe current evaluator wiring or prove the current billed entry point safe. IMP31R made no
+> provider call.
+
 The [machine-readable evidence manifest](evidence.json) pins the exact committed evaluator sources, model/profile,
 fixed fixture, test title, companion-turn and upstream-dispatch counts, local proof summary, dimensions, byte size,
 and SHA-256 of every retained frame. Each scenario directory was published only after all four frames and its

@@ -216,8 +216,8 @@ const LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'tests/e2e/live-gemini-evidence-publication.ts': '0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
-  'docs/evidence/agent-run-live-gemini-ledger.md': '3a5d895252f21b7dce9143736201b763aecff91e12cea5b5e5835344bcf349db',
-  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'f7d943f1b526f205ac935f4bd3b3b97ab29ffb8ebc88faeab2be1c32c18ffec8',
+  'docs/evidence/agent-run-live-gemini-ledger.md': '4930584d60f2f09142f5de99202ff28789c0725751548e10989f71c770eae3a9',
+  [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'd70c5a2fe3bc8c5ca9cd1208ab22dee2a4f6648766cad410343cf3c9b9487643',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/gaussian-blur-2/capture.json`]: 'e311d0cb8d02e37ecfbc57c77c4c709f6ce996e0e81b3eace67a2380a9f54565',
@@ -456,6 +456,32 @@ if (
     JSON.stringify(canonicalScreenshotNames)
 ) {
   throw new Error('The canonical screenshot manifest must contain exactly 12 unique sorted JPEG mappings.');
+}
+const screenshotReadme = markdownByFile.get('docs/screenshots/README.md');
+if (!screenshotReadme) {
+  throw new Error('docs/screenshots/README.md must be included in the Markdown inventory.');
+}
+const canonicalStatesSection = screenshotReadme.match(
+  /^## Canonical States\s*\n([\s\S]*?)(?=^## What the Atlas Proves\s*$)/mu,
+);
+if (!canonicalStatesSection) {
+  throw new Error('docs/screenshots/README.md must contain the Canonical States table.');
+}
+const canonicalStateRows = Array.from(
+  canonicalStatesSection[1].matchAll(/^\| `([^`]+\.jpg)` \|([^|]*)\|\s*$/gmu),
+  (match) => ({ name: match[1], requiredState: match[2].trim() }),
+);
+const canonicalStateNames = canonicalStateRows.map(({ name }) => name);
+if (
+  canonicalStateRows.length !== canonicalScreenshotNames.length
+  || new Set(canonicalStateNames).size !== canonicalStateNames.length
+  || canonicalStateRows.some(({ requiredState }) => requiredState.length === 0)
+  || JSON.stringify([...canonicalStateNames].sort()) !==
+    JSON.stringify([...canonicalScreenshotNames].sort())
+) {
+  throw new Error(
+    'The Canonical States table must contain one unique, non-empty required-state row for every canonical screenshot.',
+  );
 }
 await assertDirectoryShape(
   'docs/screenshots',

@@ -7,6 +7,12 @@ content. A row is evidence only for the named scenario and the stated local witn
 The operating method is [the live evaluation playbook](../agents/agent-run-live-gemini-evaluation.md). The screenshots
 below are dated observations separate from the deterministic [manual atlas](../screenshots/README.md).
 
+> **Historical scope.** “Current,” “now,” “final,” and “still” below refer to evaluator revision
+> `7750bd52b595dd39122dab9e180884cda4578072` and the product observed on 2026-08-12. They do not
+> describe current evaluator wiring or prove the current billed entry point safe. IMP31R made no
+> provider call; its config, browser scenario, and wrapper integration remain on hold under the
+> lane's ownership boundary.
+
 ## 2026-08-12 — committed evaluator and mounted editor
 
 **Evaluator revision:** `7750bd52b595dd39122dab9e180884cda4578072`
@@ -78,9 +84,14 @@ this ledger does not invent an aggregate token count or price. The runtime does 
    identity checks, regular-file checks, and post-rename byte verification protect ordinary local publication. The
    retained set was recaptured from that committed harness. The lock is per scenario, so distinct scenarios must be
    run sequentially; a cross-scenario race fails closed rather than serializing itself.
-9. The run-level manifest now pins seven exact committed evaluator sources. `docs:check` resolves those bytes with
-   `git show`, verifies every nested capture manifest and frame hash, and rejects unknown, staged, symlinked, or
-   incomplete evidence entries.
+9. The run-level manifest records SHA-256 attestations for seven exact evaluator sources. The current
+   `docs:check` works without the historical ref: it pins the retained evidence artifacts, verifies the exact tree,
+   nested capture records and frame hashes, and rejects unknown or incomplete entries. It does **not** reconstruct
+   the seven source blobs with `git show`; those recorded digests remain a historical attestation.
+
+**IMP31R current-state note:** items 7–9 describe the archived evaluator. The current billed browser entry did not
+receive the config/scenario/wrapper integration required to consume the owned one-use descriptor and publisher. Do
+not run it live until those files are explicitly brought into scope and reverified.
 
 ### Negative and blocked evidence
 
