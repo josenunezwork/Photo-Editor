@@ -11012,6 +11012,13 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## Branch estate retired — 195 refs to 1, zero loss (2026-08-31)  ✅
+
+Per the capability ledger's recipe, on the owner's instruction: 157 fully-main-reachable refs
+deleted; 38 unique tips archive-tagged (`archive/<branch>`) then deleted; the last three lane
+worktrees removed. `git fsck` clean; every commit ever referenced remains reachable. The
+capability record for what each branch held lives in `.codex/branch-capability-ledger.md`.
+
 ## Live-Gemini billed validation, second pass — opacity ✅, Gaussian Blur blocked on a real boundary (2026-08-31)  ✅
 
 Opacity scenario: **1 passed, 10.0 s**, first try, full chain. Gaussian Blur: **deterministic

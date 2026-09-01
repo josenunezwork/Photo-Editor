@@ -47,8 +47,13 @@ archive (blob-hash comparison is the audit's proof of provenance).
 
 ## 4. Clean retirement, when the owner wants it (not before)
 
-The owner's standing position (2026-08-31): keep all refs. When that changes, the zero-loss
-sequence per branch is:
+**Executed 2026-08-31 on the owner's "do all" instruction.** 195 branch refs retired: 157 whose
+tips were fully reachable from main were deleted outright (zero loss by definition), and all 38
+with unique commits were first preserved as `archive/<branch>` tags — every historical tip
+remains permanently reachable (`git tag -l 'archive/*'`), including the six dropped variants of
+§2 and the IMP31 source pair (whose content had been re-landed and merge-verified). The three
+remaining lane worktrees were removed. `git branch` now lists main alone. The recipe below is
+retained for future rounds:
 
 ```
 git tag archive/<branch> <branch>     # every commit stays permanently reachable
