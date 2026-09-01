@@ -206,7 +206,10 @@ const LIVE_EVIDENCE_SCENARIOS = [
     upstreamGeminiDispatches: 2,
   },
 ] as const;
-const LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
+// The dated manifest embeds these seven historical values byte-for-byte.
+// Current wiring is pinned separately so strengthening today's evaluator does
+// not rewrite the immutable 2026-08-12 evidence record.
+const HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'playwright.agent-live.config.ts': '8fd2660da27dbf02a1509795d953d8ca86d9acff35ff08d3f2977073c2437c68',
   'scripts/agent-run-live-admission.ts': 'bfe328901faa726fbfae31efb6ba6d034319280e98da887330dc9d395f94779d',
   'scripts/agent-run-live-browser-eval.ts': '153dea6aeab48328ea83a70fb66bcca27f5cf2e157401a2a5359e906b314c503',
@@ -215,8 +218,19 @@ const LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'tests/e2e/agent-run.live-gemini.spec.ts': '65681c84c261767835768c3d6efed2f11f9270d67dcaa7ea9fd3586a1d8df54b',
   'tests/e2e/live-gemini-evidence-publication.ts': '0a9d0985652a7a1e52081206ab03307e9d74e98e40b2f27b6f12ee53b4341e6d',
 });
+const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
+  'playwright.agent-live.config.ts': '0500f855e9cdc3024680bd5c6d61d78f96b044d8233d89d8c97b65acfea9f8fe',
+  'scripts/agent-run-live-admission.test.ts': '09ad6f9fa33c94bd3aaee16400d232a37118bbac96726808a062b2fb741b12f8',
+  'scripts/agent-run-live-admission.ts': '22947c16ee984ef82372ba7ee4b7cd8218c9fe6c88014b852716553f62b3d803',
+  'scripts/agent-run-live-browser-eval.test.ts': 'df2ad9d41b4904d3c4651f41bd497189fdcc500efb87c6c165a3de1d0c9e6124',
+  'scripts/agent-run-live-browser-eval.ts': '48941ffbd0dbb7bc526cf29837191867f4b9612394cfe744e24a1a8d7d2d0f4c',
+  'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
+  'tests/e2e/agent-run-live-score.ts': '351b7b99c8169b1a21e36386dccd7df7c5a46dadeb84eafafdeb66118cdf5b5a',
+  'tests/e2e/agent-run.live-gemini.spec.ts': '0ebf823ab05a12ff2d89fbcc5c6cd9fe6630aca3c3047b03171e8116d38d6836',
+  'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
+});
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
-  'docs/evidence/agent-run-live-gemini-ledger.md': '4930584d60f2f09142f5de99202ff28789c0725751548e10989f71c770eae3a9',
+  'docs/evidence/agent-run-live-gemini-ledger.md': '4422948d684de343ff1bb05e4849b1e34c5e075a8e8b82cb9e4064f37f82962c',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'd70c5a2fe3bc8c5ca9cd1208ab22dee2a4f6648766cad410343cf3c9b9487643',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',
@@ -360,7 +374,7 @@ async function assertPinnedSha256(
   await assertExactPath(resolve(root, repositoryPath));
   const actualDigest = sha256(await readFile(resolve(root, repositoryPath)));
   if (actualDigest !== expectedDigest) {
-    throw new Error(`${repositoryPath} no longer matches its reviewed historical SHA-256 digest.`);
+    throw new Error(`${repositoryPath} no longer matches its pinned SHA-256 digest.`);
   }
 }
 
@@ -526,6 +540,9 @@ await assertDirectoryShape(liveEvidenceRunPath, {
 for (const [path, digest] of Object.entries(PINNED_HISTORICAL_EVIDENCE_SHA256)) {
   await assertPinnedSha256(path, digest);
 }
+for (const [path, digest] of Object.entries(CURRENT_LIVE_EVALUATOR_SOURCE_SHA256)) {
+  await assertPinnedSha256(path, digest);
+}
 
 const evidenceValue = JSON.parse(
   await readFile(resolve(root, liveEvidenceRunPath, 'evidence.json'), 'utf8'),
@@ -565,7 +582,7 @@ if (
   sourceRevision.commit !== LIVE_EVIDENCE_SOURCE_COMMIT ||
   sourceRevision.state !== 'clean-committed-harness' ||
   canonicalJson(sourceRevision.evaluatorSourceSha256) !==
-    canonicalJson(LIVE_EVALUATOR_SOURCE_SHA256) ||
+    canonicalJson(HISTORICAL_LIVE_EVALUATOR_SOURCE_SHA256) ||
   canonicalJson(evidenceValue.scenarios) !== canonicalJson(LIVE_EVIDENCE_SCENARIOS) ||
   !isRecord(evidenceValue.frames)
 ) {

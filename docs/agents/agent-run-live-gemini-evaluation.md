@@ -4,20 +4,20 @@ Use this playbook only when the question requires current, billed evidence from 
 It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
 Read [e2e-discipline.md](e2e-discipline.md) first.
 
-## Current IMP31R integration status — do not run live
+## Current IMP31RC integration status — descriptor wired, billed validation blocked
 
-As of 2026-08-31, this branch is **not approved for a billed browser evaluation**. The strict wrapper
-still performs provider-free exact-title discovery before credential resolution, and the restored
-admission and evidence-publication primitives pass their offline tests. However, the binding IMP31R
-ownership list omits the Playwright config and live scenario spec that must consume the inherited
-descriptor, assert its exact title before navigation, and call the publisher. Those files therefore
-remain on the older ambient-marker path, and the new publisher is not reachable from a live run.
+As of 2026-08-31, the strict wrapper performs provider-free exact-title discovery with one inherited
+admission descriptor, creates a fresh descriptor for the selected run, and passes it as fd 3. The
+Playwright parent consumes that descriptor once, serializes the exact title through top-level config
+metadata, and collects zero tests without admission. Every owned integration check is provider-free;
+IMP31RC made no live provider call.
 
-Do not treat the commands below as currently executable instructions. They document the contract
-that must be restored after the lane owner explicitly expands ownership to
-`playwright.agent-live.config.ts`, `tests/e2e/agent-run.live-gemini.spec.ts`, and the wrapper's
-integration test. The dated 2026-08-12 archive remains valid historical evidence; it is not proof
-that current live wiring has these guards.
+One separate runtime boundary remains unresolved. The companion's counted-dispatch fuse still uses
+the retired ambient marker and is explicitly outside IMP31RC ownership. Without a follow-up wiring
+decision, the companion omits the dispatch-count headers required by all three billed scenarios.
+Do not spend a provider call until that fuse is migrated or deliberately re-admitted and the offline
+contract is reverified. The commands below are the required operator flow after that decision. The
+dated 2026-08-12 archive remains valid historical evidence; it does not prove today's wiring live.
 
 ## Evidence boundary
 
@@ -41,10 +41,11 @@ accuracy, secure redaction, project batching, or Jobs execution. Keep every clai
 - Keep credentials in the existing Keychain wrapper. Never print, inspect, copy, or persist their values.
 - Use only the fixed generated 64 × 48 fixture in `tests/e2e/agent-run-live-fixtures.ts`. Do not use user files,
   project names, EXIF, paths, hosted content, or private imagery.
-- Run `npm run typecheck`, the focused scorer/wrapper tests, and Playwright `--list` before spending a provider call.
+- Run `npm run typecheck` and the focused scorer/wrapper tests before spending a provider call. The wrapper performs
+  its own credential-free Playwright `--list`; a bare live config intentionally collects zero tests.
 - Never start a live run while another test owns port 4197 or while a writer is changing the worktree.
 
-## Required browser invocation after integration is restored
+## Required browser invocation after the companion-fuse decision
 
 Choose one exact title from `LIVE_BROWSER_EVALUATION_TEST_TITLES` in
 `scripts/agent-run-live-browser-eval.ts`, then run it through the strict wrapper:
@@ -61,15 +62,17 @@ The wrapper list-verifies that the selector resolves to exactly one allowlisted 
 credential. A missing flag, partial title, extra Playwright argument, or unlisted test stops without a provider call.
 Do not use the broad `test:e2e:agent-run:live` script for billed evaluation.
 
-The completed integration must, after validation, write a short-lived title-bound admission to a mode-0600 temporary file, open it
-read-only, unlinks the path, and passes only that descriptor as fd 3 to the Playwright parent. The config consumes and
-closes it once, removes the fd marker before any server or worker spawn, and serializes `{title, version}` through
-Playwright config metadata. The billed test checks that metadata at the start of its body, before navigation. No
-admission path, nonce, reusable bearer value, or admitted title enters the child environment. The admitted Node
-subprocess intentionally inherits the Keychain-loaded provider key so it can start the same-device companion; the
-harness never serializes that key into admission metadata, browser/static code, screenshots, or documentation.
-Provider-free discovery scrubs it. A broad script, copied environment marker, or worker-side config re-import cannot
-admit a scenario; it fails before browser or provider work instead of producing a misleading all-skipped success.
+The wrapper writes each short-lived title-bound admission to a mode-0600 temporary file, opens it read-only, unlinks
+the path, and passes only that descriptor as fd 3 to its Playwright parent. Discovery and execution use separate
+one-use descriptors because the first config read advances the shared file offset to EOF. The initial Playwright
+parent consumes and closes the regular admission file before server or worker spawn, while worker-side config reloads
+leave Playwright's non-file IPC descriptor untouched. Top-level config metadata carries `{title, version}` to the
+billed test, which checks it before navigation. No admission path, nonce, reusable bearer value, or admitted title
+enters the child environment. The admitted Node subprocess intentionally inherits the Keychain-loaded provider key
+so it can start the same-device companion; the harness never serializes that key into admission metadata,
+browser/static code, screenshots, or documentation. Provider-free discovery scrubs it. A broad script, copied
+environment marker, or worker-side config re-import cannot admit a scenario; it fails before browser or provider work
+instead of producing a misleading all-skipped success.
 
 The three admitted selectors are deliberately copyable and exhaustive:
 
@@ -79,11 +82,13 @@ The three admitted selectors are deliberately copyable and exhaustive:
 | Flip horizontal | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"` |
 | Gaussian Blur 2 px | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation"` |
 
-## Opt-in screenshot evidence after integration is restored
+## Opt-in screenshot evidence — publication wiring pending
 
-The default live suite must remain artifact-free. Once the admission and publication paths are wired, an operator may
-write explicit synthetic-fixture evidence frames by adding a safe
-run label:
+The default live suite must remain artifact-free. The hardened publisher is provider-free tested, but the current
+live scenario does not invoke it; setting a run label today does not authorize or create evidence. A future owned
+integration must collect all four frames, pass the admitted exact title into the allowlisted summary, and publish only
+after the semantic assertions pass. After that integration and the companion-fuse decision, the operator command
+form is:
 
 ```bash
 GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN=2026-08-12-gaussian-blur-01 \

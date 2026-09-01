@@ -96,3 +96,39 @@ may stay green (they are mutually covering — that is fine and expected).
 5. One live end-to-end run is explicitly **NOT** in this lane's acceptance: proving the wrapper
    against real Gemini is a billed, human-attended action the owner performs after merge, per
    the evaluation playbook. The lane must leave the playbook accurate about that.
+
+## 6. DEVIATION records — 2026-08-31 implementation
+
+> **DEVIATION (implementation, 2026-08-31): provider-free discovery needs its own admission.**
+> The suggested design describes one admission around the billed child, but the same fail-closed
+> config also serves the wrapper's credential-free `--list` preflight. An unadmitted preflight
+> correctly collects zero tests, while reusing its admitted descriptor for execution is impossible
+> because the first config read advances the shared file offset to EOF. The wrapper therefore
+> creates and disposes two title-identical one-use admissions: one for discovery before credential
+> resolution and one for the selected live child. The wrapper remains the only creator.
+
+> **DEVIATION (implementation, 2026-08-31): a worker reload receives IPC at fd 3, not the spent
+> admission.** Playwright reloads the config in forked worker/loader processes and uses their fd 3
+> for Node IPC. The config now consumes fd 3 only in the initial non-forked parent, omits the server
+> and tests on secondary/unadmitted loads, and carries the admitted title through serialized
+> top-level config metadata. The consumer closes only descriptors confirmed as regular files; a
+> focused production-mode test proves a non-file descriptor remains open. This is the concrete
+> fail-closed invariant behind the spec's shorthand “EOF ⇒ null” ordering requirement.
+
+> **DEVIATION (implementation, 2026-08-31): current source pins are separate from the immutable
+> historical attestation.** The retained `evidence.json` embeds the exact seven-source 2026-08-12
+> map and `check-docs.ts` requires canonical equality, while this spec both forbids changing that
+> manifest and asks to pin the rewritten wrapper test. Updating that map in place would falsify the
+> dated archive. `check-docs.ts` therefore preserves the historical seven-entry map and adds a
+> separate nine-entry current-source map, including the admission and wrapper tests whose bytes
+> are checked directly.
+
+> **DEVIATION (implementation, 2026-08-31): the out-of-scope companion fuse prevents an honest
+> live-ready claim.** The owned wrapper/config/spec/package path contains no
+> `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL`, as required. The unchanged companion plugin still uses that
+> variable to select its counted responder and emit the dispatch-count headers required by all
+> three billed scenarios. With the marker retired from every owned entry point, the documented
+> one-command run cannot arm that separate fuse. This lane neither hid the spelling, weakened the
+> scenario assertions, nor edited the out-of-scope plugin. The playbook records that descriptor
+> admission is wired and provider-free green, but a companion-fuse owner decision is still required
+> before spending a provider call.

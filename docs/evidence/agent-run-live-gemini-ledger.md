@@ -9,9 +9,9 @@ below are dated observations separate from the deterministic [manual atlas](../s
 
 > **Historical scope.** “Current,” “now,” “final,” and “still” below refer to evaluator revision
 > `7750bd52b595dd39122dab9e180884cda4578072` and the product observed on 2026-08-12. They do not
-> describe current evaluator wiring or prove the current billed entry point safe. IMP31R made no
-> provider call; its config, browser scenario, and wrapper integration remain on hold under the
-> lane's ownership boundary.
+> describe current evaluator wiring or prove the current billed entry point safe. IMP31RC wired and
+> proved the descriptor admission path offline without a provider call; a separate out-of-scope
+> companion-fuse decision still precedes any new billed evaluation.
 
 ## 2026-08-12 — committed evaluator and mounted editor
 
@@ -89,9 +89,10 @@ this ledger does not invent an aggregate token count or price. The runtime does 
    nested capture records and frame hashes, and rejects unknown or incomplete entries. It does **not** reconstruct
    the seven source blobs with `git show`; those recorded digests remain a historical attestation.
 
-**IMP31R current-state note:** items 7–9 describe the archived evaluator. The current billed browser entry did not
-receive the config/scenario/wrapper integration required to consume the owned one-use descriptor and publisher. Do
-not run it live until those files are explicitly brought into scope and reverified.
+**IMP31RC current-state note:** items 7–9 describe the archived evaluator. The current wrapper/config/scenario path
+now consumes a one-use descriptor, carries its exact title through config metadata, and fails closed without the
+wrapper; those properties were proved offline without a provider call. The separate companion counted-dispatch fuse
+remains outside this lane and must be resolved before another billed run.
 
 ### Negative and blocked evidence
 
