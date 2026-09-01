@@ -1754,6 +1754,7 @@ export function AutomationJobsDialog({
       );
       destination?.focus({ preventScroll: true });
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Feedback is a one-shot focus handoff; object identity must not retrigger focus after the semantic kind has been consumed.
   }, [
     focusAfterHealthRecovery,
     focusAttention,

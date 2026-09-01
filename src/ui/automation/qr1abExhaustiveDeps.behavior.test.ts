@@ -82,6 +82,7 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
     expect(memo).toContain(
       "default: (await import('./ProjectMissionWorkspace')).ProjectMissionWorkspace,",
     );
-    expect(memo).toContain('})), [attempt]);');
+    expect(memo).toContain('void attempt;');
+    expect(memo).toContain('}, [attempt]);');
   });
 });

@@ -829,6 +829,7 @@ export function ProjectMissionWorkspace({
     useState<ProjectTargetCriteriaCountsV1 | null>(() => counts ?? null);
   const projectWitness = useMemo(
     () => projectMissionPlannerProjectWitness(project),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- These three fields are the complete witness fingerprint; unrelated project identity changes must not reset criteria planning.
     [project.documents, project.id, project.updatedAt],
   );
   const criteriaPlannerInvalidationKey = useMemo(

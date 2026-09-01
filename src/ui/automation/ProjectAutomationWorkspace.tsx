@@ -421,6 +421,7 @@ export function ProjectAutomationWorkspace({
       return;
     }
     setVariables(projectAutomationDefaultVariables(selectedRecipe));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Reset defaults only when the selected recipe id changes; recipe-list refreshes may replace the object and must preserve user-edited variables.
   }, [selectedRecipe?.id]);
 
   useEffect(() => {
