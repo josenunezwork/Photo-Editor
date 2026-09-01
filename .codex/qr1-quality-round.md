@@ -69,6 +69,48 @@ quoting copy.
 green with mutation proof · vitest + docs:check green · Add-popover renders byte-identically
 (snapshot the accessible tree before/after).
 
+### DEVIATION records — QR1b (2026-09-01)
+
+- **DEVIATION — scanner mutation evidence.** The provider-recipient scanner was rewritten before
+  the copy move. Replacing one of the three derived-recipient template calls with a hardcoded
+  recipient made the anchored route count fail at 2 instead of 3; a forbidden recipient sentence
+  added to a temporary `.ts` presentation module also failed, while the same `.ts` module using
+  `agentRunProviderRecipientLabelV1` stayed green. The checkpoint scanner now parses the complete
+  `.ts`/`.tsx` presentation union: a literal `setCheckpointStatus(...)` failed, a table-driven
+  setter stayed green, deleting a sole real table read failed the dead-copy check, and moving that
+  read to a `.ts` presentation helper stayed green. All mutation probes were restored byte-for-byte.
+- **DEVIATION — the brief's edit-acknowledgement label was stale test scaffolding.** The quoted
+  `AGENT_EDIT_ACKNOWLEDGEMENT` sentence had no production renderer in this checkout. Its Playwright
+  helper conditionally checked a nonexistent control and was therefore a no-op. QR1b removed that
+  dead helper and its calls from the editable Agent Run specs instead of inventing a production copy
+  constant or widening authority; the immutable live-evaluator exception is recorded below.
+- **DEVIATION — live-evaluator hash pin blocks the test-import migration.** `docs:check` pins
+  `tests/e2e/agent-run.live-gemini.spec.ts` to SHA-256
+  `622e3e332607ea6f36ac71307c490256d12205abb2394050819c4747b06f81a3`. Updating the pin or its
+  evidence attestation would require `scripts/check-docs.ts` and historical-evidence ownership,
+  which QR1b explicitly does not have. The attempted copy import made `docs:check` fail, so that
+  evaluator was restored byte-for-byte; its budget-derived consent template and stale conditional
+  acknowledgement helper remain the one declared exception for a future pin-owning lane.
+- **DEVIATION — ADR 0068 PropertiesPanel evidence.** The file measured 4,283 lines before and 4,292
+  after; line count is not the win. With `PropertiesPanel.tsx` temporarily mode `000`, all eight
+  grep candidates were run: the three `PropertiesPanel.*` suites and `properties/lutImportBoundary`
+  failed on the unreadable source and are the four real readers, while `check-bundle-budget` and the
+  three `PanelDock.*` suites stayed green. The four real readers passed before and after (22 tests).
+  Temporary accessible-tree projections for both open Add popovers were captured before and after:
+  the main-effects projection was exactly equal (43,265 serialized characters) and the Layer Styles
+  projection was exactly equal (5,735 serialized characters). The shared shell is module-scope, adds no
+  wrapper, and changes no hook call sequence; the maintenance win is one Radix shell/fix point.
+- **DEVIATION — byte-identical provider wording preserved.** The existing provider-consent detail
+  says mid-run typed feedback leaves the device to Gemini even when the selected direct recipient is
+  OpenAI. QR1b deliberately preserved that rendered sentence to satisfy the byte-identical contract;
+  recipient-neutralizing it is a separate copy/product decision.
+- **DEVIATION — final quoted-copy inventory is lane-scoped.** Excluding the hash-pinned live
+  evaluator above, an AST inventory of Agent Run automation tests plus Agent Run/touch E2E specs
+  found zero string literals of 40 or more characters that duplicate a QR1b `copy.ts` sentence;
+  targeted searches also found zero expanded consent or authority templates. Repository-wide
+  protocol fixtures, error pins, and UI areas outside the owned Agent Run consent/authority class
+  remain out of scope and were not rewritten.
+
 ## QR1c — MenuBar margins: the five tail dialogs and color-range
 
 Per ADR 0068 §2 (MenuBar): (a) move the five tail dialog components (:4279–4726) to the
