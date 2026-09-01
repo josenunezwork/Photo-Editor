@@ -314,3 +314,55 @@ own appendix; nothing was dropped without a cited reason.
 > an `[Unreleased]` entry, but `CHANGELOG.md` is outside this lane's absolute ownership while sibling
 > worktrees are active. The orchestrator should add the round-level changelog entry during serial
 > integration; this lane made no out-of-bounds edit and did not touch `PLAN.md`.
+## IMP62 Wave 2 agent-half DEVIATION records — imp62-sidecar-agent (2026-09-01)
+
+> **DEVIATION (implementation, content-kind compatibility):** Current graph builders now emit the
+> closed `contentKind: 'pixels' | 'text' | 'vector'` classification for every layer and therefore
+> intentionally change `graphDigest`; no sidecar content, glyph, path, name, or local identifier is
+> disclosed. The V1 parser still admits legacy graphs that omit this additive field, preserves the
+> omission instead of guessing `pixels`, and rejects unknown values, dual text/vector local
+> sidecars, and impossible group/text or adjustment/vector wire combinations. The provider teaching
+> names the new key, its complete enum, the legacy omission, and the rule that
+> `apply_portable_look` requires an explicit `pixels` value.
+
+> **DEVIATION (implementation, action-specific refusal):** The shared active-target resolver remains
+> permissive for operations that need only a raster-family insertion context. Pixel-targeting
+> `apply_portable_look` opts into the new live-sidecar refusal and returns `target-incompatible`
+> before document/history mutation for either text or vector content. This preserves two deliberate
+> compatibilities: `add_text_layer` may still insert a sibling while live text/vector is selected,
+> and Smart Objects still accept the non-destructive effect-stack portable look. Focused positive
+> pins protect both edges.
+
+> **DEVIATION (mutation audit):** Desired-behavior pins landed before production edits. The first
+> scoped run showed portable looks committing on both live sidecars, no emitted graph classification,
+> and no provider teaching; after correcting the pin's iteration over the deliberately null-prototype
+> layer array, the graph assertion failed on three `undefined` values as intended. Post-implementation
+> mutants independently made the pins red when the action opt-in was removed (2 cases), all emitted
+> kinds were forced to `pixels`, the wire enum was widened, legacy omission was refused, dual
+> sidecars were admitted, impossible type/kind pairs were admitted, the teaching dropped either the
+> field name or its enum semantics, Smart Objects were treated as sidecars (1 case), and pixel-only
+> targeting became the shared resolver default (2 add-text cases). Restoration returned the three
+> production files byte-identically to SHA-256
+> `428028e4512ebfee4ba712fe3b4b5a86163c181943256e0ed949a115a4eebc68`,
+> `b49740fabc18c2f3adb5d01e24e65365982953a4e8c631317c217e8d90b00d76`, and
+> `92ff6c8db3239348d3328f70b47e2a30fa4a882c52bb1e78d923953448ad3046` for action execution,
+> document graph, and provider teaching respectively.
+
+> **DEVIATION (independent review):** Adversarial review found one fail-closed hole in the first
+> implementation: the strict wire parser admitted `type: 'group', contentKind: 'text'`. The parser
+> now rejects text/vector kinds on every non-raster type, with group/text and adjustment/vector pins.
+> The follow-up reviewer reported no remaining correctness blocker and independently confirmed the
+> Smart Object and add-text compatibility cases.
+
+> **DEVIATION (absolute ownership follow-up):** The originating sweep requires the provider-boundary
+> enumeration in `docs/adr/0004-agent-runs.md` and `docs/manual/performance-and-privacy.md` to name
+> `contentKind`, and the behavior-altering refusal normally receives an Unreleased changelog entry.
+> Those two documents and `CHANGELOG.md` are outside this lane's absolute ownership, so they were not
+> edited; the orchestrator must update them while integrating Wave 2. `PLAN.md` was not edited.
+
+> **DEVIATION (ADR 0068 and verification scope):** No ADR 0068 large file, source-text scanner, or
+> code location was moved, and no line-count claim is made. Final lane verification used only the
+> permitted file-scoped Vitest files: 4 files / 112 tests passed. `npm run lint` completed with 0
+> warnings and 0 errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105 Markdown
+> files. No full suite, Playwright, build, dev server, generated-artifact command, or billed/live
+> provider run was started.

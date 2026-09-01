@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, createSmartObjectContent, createTextContent } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -166,6 +166,70 @@ describe('closed Agent recipe action execution', () => {
     expect(useEditorStore.getState().document?.layers[0]?.effects[0]).toMatchObject({ params: { vibrance: .2, saturation: .1 } });
     useEditorStore.getState().undo(); expect(useEditorStore.getState().document?.layers[0]?.effects).toHaveLength(0);
     expect((await executeAgentApplyPortableLookV1(binding(document), layerBinding(document), { layer: 'layer-1', presetId: 'vivid' }, { ...snapshot, id: 'wrong' }, { gate: gate(), assessLiveCapability: () => 'ok' as const })).code).toBe('snapshot-invalid');
+  });
+
+  it.each(['text', 'vector'] as const)('refuses a portable look on live %s content without mutating the document', async (contentKind) => {
+    const document = fixture();
+    const layer = document.layers[0]!;
+    if (contentKind === 'text') layer.text = createTextContent(80, 40);
+    else layer.vector = { shapes: [] };
+    useEditorStore.getState().setDocument(document);
+    const snapshot = captureLookPresetSnapshotV1({ id: 'vivid', label: 'Vivid', nodes: [{ type: 'vibrance', params: { vibrance: .2, saturation: .1 } }] });
+
+    const outcome = await executeAgentApplyPortableLookV1(
+      binding(document),
+      layerBinding(document),
+      { layer: 'layer-1', presetId: 'vivid' },
+      snapshot,
+      { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const },
+    );
+
+    expect(outcome).toEqual({ code: 'target-incompatible' });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().document?.revision).toBe(8);
+    expect(useEditorStore.getState().document?.layers[0]?.effects).toHaveLength(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('keeps non-destructive portable looks available for Smart Objects', async () => {
+    const document = fixture();
+    document.layers[0]!.smartObject = createSmartObjectContent('Private source');
+    useEditorStore.getState().setDocument(document);
+    const snapshot = captureLookPresetSnapshotV1({ id: 'vivid', label: 'Vivid', nodes: [{ type: 'vibrance', params: { vibrance: .2, saturation: .1 } }] });
+
+    const outcome = await executeAgentApplyPortableLookV1(
+      binding(document),
+      layerBinding(document),
+      { layer: 'layer-1', presetId: 'vivid' },
+      snapshot,
+      { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const },
+    );
+
+    expect(outcome.code).toBe('committed');
+    expect(useEditorStore.getState().document?.layers[0]?.smartObject).toEqual(document.layers[0]!.smartObject);
+    expect(useEditorStore.getState().document?.layers[0]?.effects).toHaveLength(1);
+  });
+
+  it.each(['text', 'vector'] as const)('keeps add-text sibling insertion available when live %s content is selected', async (contentKind) => {
+    const document = fixture();
+    const layer = document.layers[0]!;
+    if (contentKind === 'text') layer.text = createTextContent(80, 40);
+    else layer.vector = { shapes: [] };
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().setResourceBridge(new Proxy({} as LayerResourceBridge, {
+      get: (_target, key) => key === 'installLayerPixelsChecked' ? () => true : () => undefined,
+    }));
+
+    const outcome = await executeAgentAddTextLayerV1(
+      binding(document),
+      layerBinding(document),
+      { content: 'New sibling' },
+      { expectedDocument: document, gate: gate(), assessLiveCapability: () => 'ok' as const },
+    );
+
+    expect(outcome.code).toBe('committed');
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    expect(useEditorStore.getState().document?.layers[1]?.text?.content).toBe('New sibling');
   });
 
   it('rejects a portable look while a document selection is active, then commits after it clears', async () => {

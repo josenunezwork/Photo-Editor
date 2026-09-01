@@ -67,7 +67,7 @@ function ownEnumerableDataString(binding: unknown, key: string): string | null {
   }
 }
 
-function activeOpaqueTarget(document: Document, binding: AgentLayerBindingV1 | unknown, requiredHandle?: string): Layer | AgentRecipeActionExecutionCodeV1 {
+function activeOpaqueTarget(document: Document, binding: AgentLayerBindingV1 | unknown, requiredHandle?: string, requirePixelContent = false): Layer | AgentRecipeActionExecutionCodeV1 {
   if (!document.activeLayerId) return 'target-incompatible';
   const resolved = resolveAgentLayerHandleV1(document, binding);
   if (!resolved.ok) return resolved.reason;
@@ -76,7 +76,9 @@ function activeOpaqueTarget(document: Document, binding: AgentLayerBindingV1 | u
   const layer = findLayerById(document.layers, resolved.layerId);
   if (!layer) return 'handle-invalid';
   if (layer.locked) return 'target-locked';
-  return layer.type === 'raster' ? layer : 'target-incompatible';
+  return layer.type === 'raster' && (!requirePixelContent || (layer.text === undefined && layer.vector === undefined))
+    ? layer
+    : 'target-incompatible';
 }
 
 function immutableSnapshot(input: unknown, presetId: AgentApplyPortableLookV1['presetId']): LookPresetSnapshotV1 | null {
@@ -264,7 +266,7 @@ export async function executeAgentApplyPortableLookV1(binding: AgentRecipeDocume
     rejectionCodes: ['document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'unsafe', 'no-op'] as const,
     build: (before) => {
     const current = bindingFailure(before, binding); if (current) return { ok: false, code: current };
-    const target = activeOpaqueTarget(before, layerBinding, action.layer);
+    const target = activeOpaqueTarget(before, layerBinding, action.layer, true);
     if (typeof target === 'string') return { ok: false, code: target };
     if (before.selection !== null) return { ok: false, code: 'selection-active' };
     const after = buildPortableLookDocumentV1(before, target, snapshot);
