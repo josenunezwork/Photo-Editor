@@ -11076,6 +11076,45 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## IMP62 wave 1 + LIVE1 + QR2 pilot — six lanes, one falsified hypothesis (2026-09-01)  ✅
+
+Six Codex lanes, concurrent in disjoint worktrees, all mutation-audited before merge.
+Gate sweep: **lint 0/0** · typecheck · build · docs:check · Vitest **12,488 passed / 1 skipped**.
+
+**A1 — the destroy-data fix (the sweep's #1).** Dismissing the crash-recovery notice was calling
+`discardRecoverySessions()`, destroying the checkpoints; it now clears only local UI state, so
+dismissal no longer destroys. The autosave tooltip stopped telling users to *"clear site data"* —
+which would have destroyed their uniquely-held projects — and now tells them to export first.
+Mutation-audited: restoring the destructive dismissal turns the new pin red.
+
+**A2 — the "intentionally absent" instruction.** Rather than deleting the false clause, the lane
+rewrote the teaching to enumerate the **actual** wire shape (graph/document/layer/transform key
+scopes, `effectParams` index-aligned with `effectTypes`, the optional-key compatibility nuance).
+Its pin builds a real graph through `buildAgentDocumentGraphV1` and set-compares the teaching
+against all four emitted key scopes, so the rest of the graph cannot drift silently either.
+
+**B3 — BYO-key legibility (arm 3).** `forgetProviderKey`'s boolean is no longer discarded: a
+storage failure can no longer make the UI claim a credential was forgotten while it is still
+stored. **B4 — repair honesty.** Give-ups no longer render as "Repaired"; the state→wording map is
+pinned so a new terminal state cannot silently inherit it.
+
+**QR2 pilot — VectorSection extracted**, with an ADR 0068 §4.2 finding worth recording: the
+mandatory chmod-000 probe found **eleven** source-text readers where grep found **one**. The ADR
+warned grep undercounts by ~4×; here it undercounted by 11×. Seven were class-A recursive walkers
+(no rewrite needed), the class-C LUT reader correctly stays parent-local. The advertised shared
+primitives were also wrong — `VectorSection` uses `TextActionButton`, not the two named — so the
+lane corrected the seam while keeping the no-duplication ruling.
+
+**LIVE1 — repaired, then its own hypothesis falsified by the billed run.** The scenario rewrite
+landed (the old `stdDev = 2` assertion was unrunnable since `45a82526`, so it could never have
+passed). But one billed acceptance run — against a main *already carrying A2* — still failed at
+`paused`: **the agent takes a second companion turn for an effect-add regardless**. Neither the
+parameter nor the instruction was the cause. Blur is reclassified as genuine multi-turn behaviour
+needing its own budgeted scenario id; the one-POST fuse on the three single-turn scenarios stays
+untouched. Spend: one attempt, ≤2 dispatches. The orchestrator also fixed two out-of-ownership
+blockers the lane flagged: the playbook still carried the retired admission title (its command
+would have failed admission) and PLAN's superseded fuse diagnosis is now marked as such.
+
 ## The last three open items, planned on evidence (2026-09-01)  ⬜
 
 A 30-agent investigation (every SHIPPED/SUPERSEDED call and every M/L still-open call adversarially
