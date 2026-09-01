@@ -230,7 +230,7 @@ const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
-  'docs/evidence/agent-run-live-gemini-ledger.md': '1cb8fa1b775b3057dc566fc96e49b0a6807a1a7cd78b3125ea5f6eb85b100848',
+  'docs/evidence/agent-run-live-gemini-ledger.md': '77db79b45294cbb74a760c3ad8fd7184d5433e09e56cbc0e399cce8318dea3de',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'd70c5a2fe3bc8c5ca9cd1208ab22dee2a4f6648766cad410343cf3c9b9487643',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',

@@ -4,7 +4,7 @@ Use this playbook only when the question requires current, billed evidence from 
 It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
 Read [e2e-discipline.md](e2e-discipline.md) first.
 
-## Current status — admission-gated live path billed-validated 2026-08-31 (flip-horizontal scenario)
+## Current status — billed-validated 2026-08-31: flip-horizontal and opacity; Gaussian Blur blocked on the one-POST evidence boundary (see ledger)
 
 As of 2026-08-31, the strict wrapper performs provider-free exact-title discovery with one inherited
 admission descriptor, creates a fresh descriptor for the selected run, and passes it as fd 3. The

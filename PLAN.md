@@ -11012,6 +11012,16 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## Live-Gemini billed validation, second pass — opacity ✅, Gaussian Blur blocked on a real boundary (2026-08-31)  ✅
+
+Opacity scenario: **1 passed, 10.0 s**, first try, full chain. Gaussian Blur: **deterministic
+failure ×2** — the current agent issues a second companion turn POST for the effect-add flow and
+the evaluation's designed one-POST evidence fuse aborts it; the 2026-08-12 evidence predates this
+behavior. Recorded as a bounded negative result in the ledger with the open decision: admit an
+asserted-observation second POST (weakens the one-POST evidence claim) or leave blur unvalidated
+live. Not a product defect; no product or fuse change made. Total second-pass spend ≤6 flash
+dispatches.
+
 ## Live-Gemini billed validation — the admission-gated path works (2026-08-31)  ✅
 
 Owner-authorized. One flip-horizontal scenario through the IMP31RC strict wrapper: **1 passed,
