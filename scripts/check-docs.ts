@@ -226,11 +226,11 @@ const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'scripts/agent-run-live-browser-eval.ts': '0c7c198e28b7263f45551a3c01da7d12493301dae6741f946ba994d8f157db73',
   'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
   'tests/e2e/agent-run-live-score.ts': '351b7b99c8169b1a21e36386dccd7df7c5a46dadeb84eafafdeb66118cdf5b5a',
-  'tests/e2e/agent-run.live-gemini.spec.ts': '4c6bdb0257ccad30b3a3c9b43d7da3efc355d467dd85a1d881cd8c9107740e9a',
+  'tests/e2e/agent-run.live-gemini.spec.ts': '622e3e332607ea6f36ac71307c490256d12205abb2394050819c4747b06f81a3',
   'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
-  'docs/evidence/agent-run-live-gemini-ledger.md': '109f37d42af3f2eba8765a5f386200155c37bb132d1898641d4983614d9f51e7',
+  'docs/evidence/agent-run-live-gemini-ledger.md': '1cb8fa1b775b3057dc566fc96e49b0a6807a1a7cd78b3125ea5f6eb85b100848',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'd70c5a2fe3bc8c5ca9cd1208ab22dee2a4f6648766cad410343cf3c9b9487643',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',

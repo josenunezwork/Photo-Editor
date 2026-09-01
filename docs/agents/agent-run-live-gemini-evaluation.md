@@ -4,7 +4,7 @@ Use this playbook only when the question requires current, billed evidence from 
 It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
 Read [e2e-discipline.md](e2e-discipline.md) first.
 
-## Current IMP31RC integration status — live path provider-free green, billed validation pending
+## Current status — admission-gated live path billed-validated 2026-08-31 (flip-horizontal scenario)
 
 As of 2026-08-31, the strict wrapper performs provider-free exact-title discovery with one inherited
 admission descriptor, creates a fresh descriptor for the selected run, and passes it as fd 3. The
@@ -16,8 +16,9 @@ snapshots it at startup: absence preserves general companion behavior and emits 
 headers. This wrapper-scoped legacy bridge is not admission and cannot make a bare Playwright config
 collect a test; the fd descriptor remains the only test admission. Focused offline tests prove the
 admitted bridge produces dispatch-count headers and preserves the one-use closed scenario set.
-IMP31RC made no live provider call, so the commands below are provider-free verified but not yet
-reconfirmed against current Gemini. The dated 2026-08-12 archive remains valid historical evidence;
+IMP31RC made no live provider call. On 2026-08-31 an owner-authorized billed run reconfirmed the
+flip-horizontal scenario end-to-end against current Gemini (see the ledger's dated entry); the
+other scenarios remain provider-free verified only. The dated 2026-08-12 archive remains valid historical evidence;
 it does not prove today's wiring live.
 
 ## Evidence boundary
