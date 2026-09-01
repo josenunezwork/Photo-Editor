@@ -99,3 +99,24 @@ you rewrite · `docs/adr/0068-deliberate-largeness.md` (the §2 correction above
   section's `Fill` label made both its text and button-name projections fail; restoring the parent
   byte-for-byte returned the pin green. These measurements establish the seam and proof surface;
   line count is not the claimed benefit.
+- **DEVIATION — the advertised shared-primitives seam was wrong, but its no-duplication ruling was
+  preserved.** `VectorSection` uses neither `TooltipButton` nor `InspectorInlineDisclosure`; the
+  actual shared dependency is `TextActionButton`. The two named primitives, `TextActionButton`, and
+  their common disclosure prop type now have one owner in `properties/inspectorPrimitives.tsx` as
+  required. `VectorStyleToggle` and `VectorColorField` moved with the vector-only section. The
+  parent-owned `InspectorDisclosure`, every disclosure wrapper, `LayerPositionSection`, and
+  `TextEditorSection` remain in `PropertiesPanel.tsx`.
+- **DEVIATION — source and accessible output parity are exact.** A TypeScript-AST comparison against
+  the pre-move commit found identical bodies and JSDoc for `VectorSection`, its two private helpers,
+  all three shared primitives, and `InspectorDisclosureProps` after normalizing only the new
+  `export` keyword. The parent call site is byte-identical. The pre-move accessible-tree projection
+  remained byte-identical after extraction, and the focused panel/vector/LUT suites remained green.
+  Independent structural verification and adversarial review found no discrepancy, hook-order
+  change, reverse dependency, or import cycle.
+- **DEVIATION — lane verification stayed inside the orchestrator's suite discipline.** The final
+  bounded Vitest command passed 16 files / 192 tests, including every empirical reader and control;
+  lint is 0 warnings / 0 errors, and typecheck and docs:check pass. This lane did not run the full
+  Vitest suite, build/bundle measurement, Playwright, or a billed live path; the serial merge
+  orchestrator owns those intentionally excluded gates. It did not edit `PLAN.md`, ADR 0068, bundle
+  constants, or any sibling-owned path. The delivered win is that **the panel's editing-session core
+  is now legible without scrolling past a self-contained section**, not that a file lost lines.
