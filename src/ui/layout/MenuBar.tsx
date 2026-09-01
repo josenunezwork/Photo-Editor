@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { AlertCircle, Box, Check, ClipboardList, FileDown, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { AlertCircle, Box, ClipboardList, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -12,7 +12,7 @@ import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, rea
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
-import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
+import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
 import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import { type ExportDownloadTarget } from '@/lib/export/workspace';
@@ -22,13 +22,9 @@ import { groupCollapseActionMeta } from '@/lib/groupCollapse';
 import { historySummaryPayload } from '@/lib/historySummary';
 import { guidePositionInBounds } from '@/lib/guides';
 import {
-  KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
   TOOL_LABELS,
   TOOL_SHORTCUTS,
-  countShortcutRows,
-  filterShortcutSections,
-  shortcutSearchEmptyState,
   useGlobalKeymap,
 } from '@/lib/keymap';
 import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/commandAliases';
@@ -60,7 +56,6 @@ import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } from '@/model/Layer';
-import { preferencesSummary } from '@/lib/preferences';
 // IMP30 Lane A — the Agent workspace's open/close state. Deliberately a tiny
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
@@ -77,30 +72,20 @@ import {
   loadAutomationPanelCollapsed,
   visiblePanelDockPanelIds,
 } from '@/lib/panelDock';
-import { ACCENT_PRESETS, appearanceSummary, resolveThemeMode, type AppearanceState, type ThemeMode } from '@/lib/appearance';
+import { resolveThemeMode } from '@/lib/appearance';
 import {
-  EXPERIENCE_MODE_OPTIONS,
   experienceModeOption,
-  experienceModeSummary,
   experienceModeToggleMeta,
   type ExperienceMode,
 } from '@/lib/experienceMode';
 import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/menuCommands';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
-import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import { recentFilesClearSummary } from '@/lib/recent';
 import { savedPaletteCssTokensText } from '@/lib/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selectionAdjust';
-import {
-  clampColorRangeFeather,
-  clampColorRangeThreshold,
-  colorRangeReference,
-  type ColorRangeSettings,
-} from '@/lib/colorRange';
-import { selectByColor } from '@/tools/select/fuzzy';
-import { applyFeatherRadius, type Selection, type SelectionBounds, type SelectionCombineMode } from '@/model/Selection';
+import type { ColorRangeSettings } from '@/lib/colorRange';
+import type { SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import type { PixelBuffer } from '@/lib/export/encode';
 import { selectionStatusCopyText } from '@/lib/selectionHud';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
@@ -114,10 +99,14 @@ import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspa
 import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
 import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
+import {
+  colorRangeSelectionFromPixels,
+  openColorRangeDialog as requestColorRangeDialogOpen,
+  useColorRangeDialogStore,
+} from '@/ui/dialogs/colorRangeDialogStore';
 import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
-import { ConfirmDialog, Dialog, DialogButtons, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
-import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { ConfirmDialog, Dropdown, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -177,14 +166,13 @@ export function CommandPaletteLoadFailureNotice({ onReload }: { onReload: () => 
   );
 }
 
-// IMP19 Lane F — the twelve MenuBar-owned dialogs resolve from one lazy barrel
+// IMP19 Lane F — the MenuBar-owned dialogs resolve from one lazy barrel
 // (`menuBarDialogs.ts`), so Rollup emits a single chunk for the group instead
 // of pinning ~55 kB of dialog source into the entry chunk of every cold boot.
 // Like ExportDialog above, the group mounts on first open and then stays
-// mounted; unlike ExportDialog, four open paths flip their open flags inline
-// in the `menus` literal and one dialog (SavedSelectionDialog) is
-// store-driven, so the render gate unions the mount latch with every open
-// flag rather than trusting open callbacks alone.
+// mounted; unlike ExportDialog, several open paths flip flags inline and two
+// dialogs are store-driven, so the render gate unions the mount latch with
+// every open request rather than trusting callbacks alone.
 const importMenuBarDialogs = () => import('@/ui/dialogs/menuBarDialogs');
 // Warm the dialog chunk once the browser is idle so the first open resolves
 // from cache (AppShell's `prefetchEditorChrome` precedent).
@@ -209,6 +197,11 @@ const RecentFilesDialog = lazy(async () => ({ default: (await importMenuBarDialo
 const SelectionAdjustDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SelectionAdjustDialog }));
 const ColorRangeDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ColorRangeDialog }));
 const SavedSelectionDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SavedSelectionDialog }));
+const EditorHandoffFallbackDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).EditorHandoffFallbackDialog }));
+const SaveProjectAsDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).SaveProjectAsDialog }));
+const PreferencesDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).PreferencesDialog }));
+const ShortcutsDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }));
+const AboutDialog = lazy(async () => ({ default: (await importMenuBarDialogs()).AboutDialog }));
 
 // The recipe catalog (~105 kB source) is menu-action data, not menu chrome:
 // only the copy/download recipe-pack and LLM-prompt actions read it. Loading
@@ -263,24 +256,12 @@ const layerAnchorItems: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-right', label: 'Bottom Right' },
 ];
 
-const DEFAULT_COLOR_RANGE_SETTINGS: ColorRangeSettings = {
-  antialias: true,
-  color: '#808080',
-  criterion: 'composite',
-  feather: 0,
-  mode: 'replace',
-  threshold: 15,
-};
-
 const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
   feather: 12,
   grow: 8,
   shrink: 8,
   border: 6,
 };
-
-/** Live-preview debounce; a full-document by-colour scan is CPU work. */
-const COLOR_RANGE_PREVIEW_DEBOUNCE_MS = 150;
 
 const visibleDialogCommandTitles = new Set([
   'About GIMPshop Web',
@@ -563,6 +544,7 @@ export function MenuBar() {
   // SavedSelectionDialog owns its open state in the store; the lazy dialog
   // group's mount gate must see it open even though no MenuBar callback runs.
   const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
+  const colorRangeDialogOpen = useColorRangeDialogStore((state) => state.open);
 
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -574,7 +556,7 @@ export function MenuBar() {
   // Latches on first open so the lazy dialog module only loads on demand, then
   // stays mounted for Radix close animations and focus return.
   const [exportDialogMounted, setExportDialogMounted] = useState(false);
-  // Same latch for the twelve-dialog `menuBarDialogs` group (IMP19 Lane F).
+  // Same latch for the `menuBarDialogs` group (IMP19 Lane F).
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
@@ -667,11 +649,6 @@ export function MenuBar() {
   const [textLayerLineHeight, setTextLayerLineHeight] = useState(1.25);
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
   const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
-  const [colorRangeDialogOpen, setColorRangeDialogOpen] = useState(false);
-  const [colorRangeSettings, setColorRangeSettings] = useState<ColorRangeSettings>(DEFAULT_COLOR_RANGE_SETTINGS);
-  const [colorRangePreviewBounds, setColorRangePreviewBounds] = useState<SelectionBounds | null>(null);
-  // One composite readback per dialog session; parameter tweaks reuse it.
-  const colorRangePixelsRef = useRef<PixelBuffer | null>(null);
   const [selectionAdjustDialogOpen, setSelectionAdjustDialogOpen] = useState(false);
   const [selectionAdjustKind, setSelectionAdjustKind] = useState<SelectionAdjustKind>('feather');
   const [selectionAdjustRadius, setSelectionAdjustRadius] = useState(12);
@@ -683,13 +660,14 @@ export function MenuBar() {
   // covers every open path that never runs a MenuBar open callback (the
   // `menus` literal's inline setters for Open Recent… / Image Size… /
   // Content-Aware Scale… / Canvas Size… and the store-driven saved-selection
-  // flag); the latch effect then keeps the group mounted after close so Radix
+  // flags); the latch effect then keeps the group mounted after close so Radix
   // close animations and focus return stay intact (the ExportDialog contract).
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || duplicateLayerDialogOpen || renameLayerDialogOpen || textLayerDialogOpen
     || canvasDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || selectionAdjustDialogOpen || recentDialogOpen || photoAction !== null
-    || savedSelectionDialogMode !== null;
+    || savedSelectionDialogMode !== null || handoffFallbackText !== null || saveAsDialogOpen
+    || preferencesDialogOpen || shortcutsDialogOpen || aboutDialogOpen;
   const menuDialogsVisible = menuDialogsMounted || menuDialogOpenRequested;
 
   useEffect(() => {
@@ -1277,93 +1255,8 @@ export function MenuBar() {
   }, [casAspectLocked, casAspectRatio]);
 
   const openColorRangeDialog = useCallback(() => {
-    const state = useEditorStore.getState();
-
-    if (!state.document) {
-      return;
-    }
-
-    colorRangePixelsRef.current = null;
-    setColorRangePreviewBounds(null);
-    setColorRangeSettings({
-      antialias: state.toolOptions.wandAntialias,
-      color: state.foregroundColor,
-      criterion: state.toolOptions.wandCriterion,
-      feather: state.toolOptions.featherRadius,
-      mode: state.toolOptions.selectionMode,
-      threshold: state.toolOptions.wandThreshold,
-    });
-    setMenuDialogsMounted(true);
-    setColorRangeDialogOpen(true);
+    requestColorRangeDialogOpen();
   }, []);
-
-  /**
-   * Runs the same `selectByColor` the wand's global mode uses, against an
-   * explicit reference colour rather than a clicked pixel (GIMP_ALGORITHMS.md
-   * §5.4). Pure: it produces a Selection and touches neither the document nor
-   * History.
-   */
-  const colorRangeSelectionFromPixels = useCallback((pixels: PixelBuffer, settings: ColorRangeSettings): Selection => {
-    const selection = selectByColor(pixels, colorRangeReference(settings.color), {
-      antialias: settings.antialias,
-      criterion: settings.criterion,
-      threshold: clampColorRangeThreshold(settings.threshold),
-    });
-
-    return applyFeatherRadius(selection, clampColorRangeFeather(settings.feather), true);
-  }, []);
-
-  const computeColorRangeSelection = useCallback((settings: ColorRangeSettings): Selection | null => {
-    if (!useEditorStore.getState().document) {
-      return null;
-    }
-
-    const pixels = colorRangePixelsRef.current ?? actions?.sampleMergedPixels() ?? null;
-
-    if (!pixels) {
-      return null;
-    }
-
-    colorRangePixelsRef.current = pixels;
-    return colorRangeSelectionFromPixels(pixels, settings);
-  }, [actions, colorRangeSelectionFromPixels]);
-
-  // Live preview on the canvas' private overlay channel. Presentation only —
-  // document.selection and History move exactly once, at submit.
-  useEffect(() => {
-    if (!colorRangeDialogOpen) {
-      actions?.previewSelectionOverlay(null);
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      const selection = computeColorRangeSelection(colorRangeSettings);
-      actions?.previewSelectionOverlay(selection);
-      setColorRangePreviewBounds(selection?.bounds ?? null);
-    }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
-
-    return () => window.clearTimeout(timer);
-  }, [actions, colorRangeDialogOpen, colorRangeSettings, computeColorRangeSelection]);
-
-  useEffect(() => () => {
-    colorRangePixelsRef.current = null;
-  }, []);
-
-  const updateColorRangeSettings = useCallback((patch: Partial<ColorRangeSettings>) => {
-    setColorRangeSettings((current) => ({ ...current, ...patch }));
-  }, []);
-
-  const submitColorRange = useCallback(() => {
-    const selection = computeColorRangeSelection(colorRangeSettings);
-
-    if (selection) {
-      useEditorStore.getState().applySelection(selection, colorRangeSettings.mode, 'Color range select');
-    } else {
-      actions?.showToast('Color Range needs a rendered document to sample.', 'error');
-    }
-
-    setColorRangeDialogOpen(false);
-  }, [actions, colorRangeSettings, computeColorRangeSelection]);
 
   /**
    * The headless sibling of `submitColorRange`, for a `run-editor-command` call
@@ -1374,8 +1267,8 @@ export function MenuBar() {
    * dialog and the parameterized run cannot drift. Two deliberate differences:
    * the reference colour is the caller's rather than the current foreground,
    * and the composite is sampled locally and dropped instead of being parked in
-   * `colorRangePixelsRef` — that cache is document-scoped and belongs to the
-   * open dialog's live preview, so a headless run must never leave it warm.
+   * the dialog's composite cache — that cache is document-scoped and belongs
+   * to the open live preview, so a headless run must never leave it warm.
    *
    * The parser upstream already proved every value is in range, so nothing here
    * clamps or defaults.
@@ -1418,7 +1311,7 @@ export function MenuBar() {
       documentRevisionBefore: before.revision,
       sideEffect: 'document',
     } as const;
-  }, [actions, colorRangeSelectionFromPixels]);
+  }, [actions]);
 
   /**
    * One command, two entry points. A human picks it from the Select menu and
@@ -3717,17 +3610,6 @@ export function MenuBar() {
             contextualActionBarPortal,
           )
         : null}
-      <EditorHandoffFallbackDialog
-        onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
-        onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
-        onOpenChange={(open) => {
-          if (!open) {
-            setHandoffFallbackText(null);
-          }
-        }}
-        open={handoffFallbackText !== null}
-        text={handoffFallbackText ?? ''}
-      />
       <header className="flex h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
         <button
           aria-disabled={hubOpen}
@@ -3863,9 +3745,9 @@ export function MenuBar() {
         </div>
       </header>
 
-      {/* IMP19 Lane F — the twelve MenuBar dialogs resolve from the lazy
+      {/* IMP19 Lane F — the MenuBar dialogs resolve from the lazy
           `menuBarDialogs` chunk. The group mounts on first open (any open
-          flag, or the store-driven saved-selection mode) and then stays
+          flag, or either store-driven dialog mode) and then stays
           mounted via the `menuDialogsMounted` latch. */}
       {menuDialogsVisible ? (
         <Suspense fallback={null}>
@@ -4043,16 +3925,7 @@ export function MenuBar() {
             orientation={newGuideOrientation}
             position={newGuidePosition}
           />
-          <ColorRangeDialog
-            documentHeight={document?.height ?? null}
-            documentWidth={document?.width ?? null}
-            onOpenChange={setColorRangeDialogOpen}
-            onSettingsChange={updateColorRangeSettings}
-            onSubmit={submitColorRange}
-            open={colorRangeDialogOpen}
-            previewBounds={colorRangePreviewBounds}
-            settings={colorRangeSettings}
-          />
+          <ColorRangeDialog />
           <SavedSelectionDialog />
           <SelectionAdjustDialog
             documentHeight={document?.height ?? null}
@@ -4089,6 +3962,51 @@ export function MenuBar() {
             }}
             open={recentDialogOpen}
           />
+          <EditorHandoffFallbackDialog
+            onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
+            onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
+            onOpenChange={(open) => {
+              if (!open) {
+                setHandoffFallbackText(null);
+              }
+            }}
+            open={handoffFallbackText !== null}
+            text={handoffFallbackText ?? ''}
+          />
+          <SaveProjectAsDialog
+            fileName={saveAsName}
+            onFileNameChange={setSaveAsName}
+            onOpenChange={setSaveAsDialogOpen}
+            onSubmit={() => {
+              void actions?.saveProject(saveAsName);
+              setSaveAsDialogOpen(false);
+            }}
+            open={saveAsDialogOpen}
+          />
+          <PreferencesDialog
+            appearance={appearance}
+            backgroundColor={backgroundColor}
+            experienceMode={experienceMode}
+            foregroundColor={foregroundColor}
+            canResetWorkspace={canResetWorkspace}
+            onAccentChange={setAppearanceAccent}
+            onBackgroundChange={setBackgroundColor}
+            onForegroundChange={setForegroundColor}
+            onExperienceModeChange={changeExperienceMode}
+            onOpenChange={setPreferencesDialogOpen}
+            onThemeChange={setAppearanceTheme}
+            onResetColors={resetColors}
+            onResetWorkspace={openResetWorkspaceDialog}
+            onTogglePanels={togglePanels}
+            onTogglePixelGrid={togglePixelGrid}
+            onToggleRulers={toggleRulers}
+            open={preferencesDialogOpen}
+            showPanels={showPanels}
+            showPixelGrid={showPixelGrid}
+            showRulers={showRulers}
+          />
+          <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
+          <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
         </Suspense>
       ) : null}
       <ConfirmDialog
@@ -4224,38 +4142,6 @@ export function MenuBar() {
           title={pendingClearRecent.title}
         />
       ) : null}
-      <SaveProjectAsDialog
-        fileName={saveAsName}
-        onFileNameChange={setSaveAsName}
-        onOpenChange={setSaveAsDialogOpen}
-        onSubmit={() => {
-          void actions?.saveProject(saveAsName);
-          setSaveAsDialogOpen(false);
-        }}
-        open={saveAsDialogOpen}
-      />
-      <PreferencesDialog
-        appearance={appearance}
-        backgroundColor={backgroundColor}
-        experienceMode={experienceMode}
-        foregroundColor={foregroundColor}
-        canResetWorkspace={canResetWorkspace}
-        onAccentChange={setAppearanceAccent}
-        onBackgroundChange={setBackgroundColor}
-        onForegroundChange={setForegroundColor}
-        onExperienceModeChange={changeExperienceMode}
-        onOpenChange={setPreferencesDialogOpen}
-        onThemeChange={setAppearanceTheme}
-        onResetColors={resetColors}
-        onResetWorkspace={openResetWorkspaceDialog}
-        onTogglePanels={togglePanels}
-        onTogglePixelGrid={togglePixelGrid}
-        onToggleRulers={toggleRulers}
-        open={preferencesDialogOpen}
-        showPanels={showPanels}
-        showPixelGrid={showPixelGrid}
-        showRulers={showRulers}
-      />
       {pendingResetWorkspace ? (
         <ConfirmDialog
           body={pendingResetWorkspace.body}
@@ -4270,457 +4156,6 @@ export function MenuBar() {
           title={pendingResetWorkspace.title}
         />
       ) : null}
-      <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
-      <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
     </>
-  );
-}
-
-function EditorHandoffFallbackDialog({
-  onCopyAgain,
-  onDownload,
-  onOpenChange,
-  open,
-  text,
-}: {
-  onCopyAgain: () => void;
-  onDownload: () => void;
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
-  text: string;
-}) {
-  const meta = editorHandoffFallbackMeta(text);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Editor Handoff Pack">
-      <div className="grid gap-3">
-        <p className="text-[12px] leading-5 text-secondary">{meta.description}</p>
-        <textarea
-          aria-label="Editor handoff pack text"
-          className="focus-ring h-72 w-full resize-none rounded border border-border bg-input p-2 font-mono text-[11px] leading-4 text-secondary"
-          onFocus={(event) => event.currentTarget.select()}
-          readOnly
-          spellCheck={false}
-          value={text}
-        />
-      </div>
-      <div className={DIALOG_SPLIT_FOOTER_CLASS}>
-        <span className="numeric self-center text-[11px] text-muted">{meta.statsLabel}</span>
-        <div className="flex justify-end gap-2">
-          <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            onClick={() => onOpenChange(false)}
-            type="button"
-          >
-            Close
-          </button>
-          <button
-            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            onClick={onDownload}
-            type="button"
-          >
-            <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
-            Save Text
-          </button>
-          <button
-            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-action hover:ring-1 hover:ring-inset hover:ring-action-border hover:text-white"
-            onClick={onCopyAgain}
-            type="button"
-          >
-            <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
-            Copy Again
-          </button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-function SaveProjectAsDialog({
-  fileName,
-  onFileNameChange,
-  onOpenChange,
-  onSubmit,
-  open,
-}: {
-  fileName: string;
-  onFileNameChange: (name: string) => void;
-  onOpenChange: (open: boolean) => void;
-  onSubmit: () => void;
-  open: boolean;
-}) {
-  const fileNamePreview = projectFileNamePreview(fileName);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Save Project As">
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSubmit();
-        }}
-      >
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">File name</span>
-          <div className="min-w-0">
-            <input
-              aria-describedby="save-project-file-name-preview"
-              className="focus-ring h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
-              onChange={(event) => onFileNameChange(event.currentTarget.value)}
-              value={fileName}
-            />
-            <div className="mt-1 min-w-0 text-[11px] text-muted" id="save-project-file-name-preview">
-              <span className="numeric block truncate text-secondary">{fileNamePreview.note}</span>
-            </div>
-          </div>
-        </div>
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          Project archives keep layers, masks, selections, and document state for offline editing.
-        </div>
-        <DialogButtons actionLabel="Save" onCancel={() => onOpenChange(false)} />
-      </form>
-    </Dialog>
-  );
-}
-
-function PreferencesDialog({
-  appearance,
-  backgroundColor,
-  canResetWorkspace,
-  experienceMode,
-  foregroundColor,
-  onAccentChange,
-  onBackgroundChange,
-  onForegroundChange,
-  onExperienceModeChange,
-  onOpenChange,
-  onResetColors,
-  onResetWorkspace,
-  onThemeChange,
-  onTogglePanels,
-  onTogglePixelGrid,
-  onToggleRulers,
-  open,
-  showPanels,
-  showPixelGrid,
-  showRulers,
-}: {
-  appearance: AppearanceState;
-  backgroundColor: string;
-  canResetWorkspace: boolean;
-  experienceMode: ExperienceMode;
-  foregroundColor: string;
-  onAccentChange: (accent: string) => void;
-  onBackgroundChange: (color: string) => void;
-  onForegroundChange: (color: string) => void;
-  onExperienceModeChange: (mode: ExperienceMode) => void;
-  onOpenChange: (open: boolean) => void;
-  onResetColors: () => void;
-  onResetWorkspace: () => void;
-  onThemeChange: (theme: ThemeMode) => void;
-  onTogglePanels: () => void;
-  onTogglePixelGrid: () => void;
-  onToggleRulers: () => void;
-  open: boolean;
-  showPanels: boolean;
-  showPixelGrid: boolean;
-  showRulers: boolean;
-}) {
-  const summary = preferencesSummary({
-    backgroundColor,
-    canResetWorkspace,
-    experienceMode,
-    foregroundColor,
-    showPanels,
-    showPixelGrid,
-    showRulers,
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Preferences">
-      <div className="space-y-4">
-        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
-          <div className="text-muted">Current preferences</div>
-          <div className="numeric break-words text-primary">{summary}</div>
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-[10px] uppercase tracking-normal text-muted">Workspace experience</div>
-            <div className="numeric truncate text-[10px] text-muted">{experienceModeSummary(experienceMode)}</div>
-          </div>
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Workspace experience">
-            {EXPERIENCE_MODE_OPTIONS.map((option) => {
-              const active = experienceMode === option.value;
-              const ModeIcon = option.value === 'essentials' ? Sparkles : SlidersHorizontal;
-
-              return (
-                <button
-                  aria-label={'Use ' + option.label + ' workspace'}
-                  aria-pressed={active}
-                  className={clsx(
-                    'focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
-                    active
-                      ? 'border-accent bg-accent-surface text-primary'
-                      : 'border-border bg-input text-secondary',
-                  )}
-                  key={option.value}
-                  onClick={() => onExperienceModeChange(option.value)}
-                  type="button"
-                >
-                  <span className="flex items-center gap-2 text-[12px] font-medium">
-                    <ModeIcon aria-hidden="true" className={clsx('h-4 w-4', active ? 'text-accent-hover' : 'text-muted')} />
-                    {option.label}
-                    {active ? <Check aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-accent-hover" /> : null}
-                  </span>
-                  <span className="mt-1.5 block text-[10px] leading-4 text-muted">{option.description}</span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-[10px] leading-4 text-muted">
-            Both workspaces use the same document, history, shortcuts, and file format. Only direct controls change.
-          </p>
-        </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-[10px] uppercase tracking-normal text-muted">Appearance</div>
-            <div className="numeric text-[10px] text-muted">{appearanceSummary(appearance)}</div>
-          </div>
-          <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
-            <span>Theme</span>
-            <div className="inline-flex overflow-hidden rounded border border-border bg-input">
-              {(['dark', 'light', 'system'] as const).map((mode) => (
-                <button
-                  aria-pressed={appearance.theme === mode}
-                  className={clsx(
-                    'focus-ring h-7 flex-1 px-3 text-[12px] capitalize transition-colors duration-150 ease-pro',
-                    appearance.theme === mode
-                      ? 'bg-active text-primary'
-                      : 'text-secondary hover:bg-hover hover:text-primary',
-                  )}
-                  key={mode}
-                  onClick={() => onThemeChange(mode)}
-                  type="button"
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="grid grid-cols-[88px_1fr] items-start gap-2 text-[12px] text-secondary">
-            <span className="pt-1">Accent</span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {ACCENT_PRESETS.map((preset) => {
-                const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
-
-                return (
-                  <Tooltip content={preset.name} key={preset.id} side="top">
-                    <button
-                      aria-label={'Accent ' + preset.name}
-                      aria-pressed={active}
-                      className={clsx(
-                        'focus-ring grid h-6 w-6 place-items-center rounded-full border transition-transform duration-150 ease-pro hover:scale-110',
-                        active ? 'border-primary' : 'border-border',
-                      )}
-                      onClick={() => onAccentChange(preset.value)}
-                      style={{ backgroundColor: preset.value }}
-                      type="button"
-                    >
-                      {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-white drop-shadow" /> : null}
-                    </button>
-                  </Tooltip>
-                );
-              })}
-              <label className="ml-1 flex h-6 cursor-pointer items-center gap-1.5 rounded border border-border bg-input px-1.5">
-                <input
-                  aria-label="Custom accent color"
-                  className="h-4 w-5 cursor-pointer rounded border border-border bg-transparent p-0"
-                  onChange={(event) => onAccentChange(event.currentTarget.value)}
-                  type="color"
-                  value={appearance.accent}
-                />
-                <span className="font-mono text-[10px] uppercase text-muted">{appearance.accent}</span>
-              </label>
-            </div>
-          </div>
-        </div>
-        <div className="space-y-2 border-t border-border pt-3">
-          <div className="text-[10px] uppercase tracking-normal text-muted">Workspace</div>
-          <PreferenceCheck checked={showRulers} label="Show rulers" onChange={onToggleRulers} />
-          <PreferenceCheck
-            checked={showPixelGrid}
-            description="Visible at 800% zoom and higher."
-            label="Show pixel grid"
-            onChange={onTogglePixelGrid}
-          />
-          <PreferenceCheck checked={showPanels} label="Show panels" onChange={onTogglePanels} />
-          <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={!canResetWorkspace}
-            onClick={onResetWorkspace}
-            type="button"
-          >
-            Reset Workspace
-          </button>
-        </div>
-        <div className="space-y-2 border-t border-border pt-3">
-          <div className="text-[10px] uppercase tracking-normal text-muted">Colors</div>
-          <ColorPreference label="Foreground" onChange={onForegroundChange} value={foregroundColor} />
-          <ColorPreference label="Background" onChange={onBackgroundChange} value={backgroundColor} />
-        </div>
-        <div className={DIALOG_SPLIT_FOOTER_CLASS}>
-          <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            onClick={onResetColors}
-            type="button"
-          >
-            Reset Colors
-          </button>
-          <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            onClick={() => onOpenChange(false)}
-            type="button"
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-function PreferenceCheck({
-  checked,
-  description,
-  label,
-  onChange,
-}: {
-  checked: boolean;
-  description?: string;
-  label: string;
-  onChange: () => void;
-}) {
-  return (
-    <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary focus-within:border-accent">
-      <input checked={checked} className="h-3.5 w-3.5 accent-[var(--accent)]" onChange={onChange} type="checkbox" />
-      <span className="min-w-0">
-        <span className="block leading-4">{label}</span>
-        {description ? <span className="block text-[10px] leading-3 text-muted">{description}</span> : null}
-      </span>
-    </label>
-  );
-}
-
-function ColorPreference({ label, onChange, value }: { label: string; onChange: (value: string) => void; value: string }) {
-  return (
-    <label className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
-      <span>{label}</span>
-      <span className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2">
-        <input className="h-4 w-7 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => onChange(event.currentTarget.value)} type="color" value={value} />
-        <span className="font-mono text-[11px] uppercase">{value}</span>
-      </span>
-    </label>
-  );
-}
-
-function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [shortcutSearch, setShortcutSearch] = useState('');
-  const filteredSections = useMemo(
-    () => filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, shortcutSearch),
-    [shortcutSearch],
-  );
-  const visibleShortcutCount = countShortcutRows(filteredSections);
-  const totalShortcutCount = countShortcutRows(KEYBOARD_SHORTCUT_SECTIONS);
-  const searching = shortcutSearch.trim().length > 0;
-  const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
-
-  useEffect(() => {
-    if (!open) {
-      setShortcutSearch('');
-    }
-  }, [open]);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Keyboard Shortcuts">
-      <div className="space-y-3">
-        <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
-          <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-          <input
-            aria-label="Search keyboard shortcuts"
-            autoFocus
-            className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
-            onChange={(event) => setShortcutSearch(event.currentTarget.value)}
-            placeholder="Search shortcuts"
-            type="search"
-            value={shortcutSearch}
-          />
-          <span className="numeric shrink-0 text-[10px] text-muted">
-            {visibleShortcutCount}/{totalShortcutCount}
-          </span>
-          {searching ? (
-            <button
-              aria-label="Clear shortcut search"
-              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => setShortcutSearch('')}
-              type="button"
-            >
-              <X aria-hidden="true" className="h-3 w-3" />
-            </button>
-          ) : null}
-        </div>
-        {emptyState ? (
-          <div className="rounded border border-dashed border-border bg-input px-3 py-8 text-center">
-            <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-            <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
-            <div className="mx-auto mt-1 max-w-[300px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
-            <button
-              className="focus-ring mt-3 h-8 rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => setShortcutSearch('')}
-              type="button"
-            >
-              {emptyState.actionLabel}
-            </button>
-          </div>
-        ) : (
-          <div className="grid max-h-[64vh] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
-            {filteredSections.map((section) => (
-              <div className="rounded border border-border bg-input px-3 py-2" key={section.title}>
-                <div className="text-[12px] font-medium text-primary">{section.title}</div>
-                <div className="mt-2 space-y-1">
-                  {section.rows.map((row) => (
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[11px]" key={row.action}>
-                      <span className="min-w-0 truncate text-secondary">{row.action}</span>
-                      <kbd className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-primary">{row.shortcut}</kbd>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </Dialog>
-  );
-}
-
-function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="About GIMPshop Web">
-      <div className="space-y-3 text-[12px] leading-5 text-secondary">
-        <div>
-          <div className="text-[15px] font-semibold text-primary">GIMPshop Web</div>
-          <div className="text-[11px] text-muted">Client-side, WebGL2 photo editor</div>
-          <div className="numeric mt-1 text-[10px] text-muted">
-            v{__APP_VERSION__} · build {__BUILD_SHA__}
-          </div>
-        </div>
-        <p>
-          Built with Vite, React 18, TypeScript, Zustand, Tailwind CSS, Radix UI, lucide-react, and a WebGL2 compositor.
-        </p>
-        <p>
-          Blend modes, color operations, filters, selections, and the non-destructive pipeline are modeled after GIMP and GEGL algorithms.
-        </p>
-      </div>
-    </Dialog>
   );
 }

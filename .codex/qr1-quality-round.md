@@ -187,6 +187,83 @@ chunk-policy/budget constants ONLY if the measured motion requires a reprice (re
 this spec + PLAN.md. **Acceptance:** menuTreePin byte-identical · memoDeps green · bundle gate
 output before/after quoted in the deviation log · vitest + e2e agent-run smoke green.
 
+### QR1c DEVIATIONS — qr1c-menubar-margins
+
+- **DEVIATION — empirical MenuBar reader discovery preceded every edit.** With
+  `src/ui/layout/MenuBar.tsx` temporarily mode `000`, twelve candidate suites were run one at a
+  time. Nine failed on `EACCES` and are the real readers:
+  `MenuBar.menuTreePin.test.tsx`, `MenuBar.commandCatalogPin.test.tsx`,
+  `MenuBar.memoDeps.test.ts`, `MenuBar.commandPaletteBoundary.test.ts`,
+  `MenuBar.commandPaletteFailure.test.tsx`, `MenuBar.lazyDialogs.test.tsx`,
+  `MenuBar.colorRange.test.tsx`, `MenuBar.test.tsx`, and `src/lib/toolStatus.test.ts`.
+  `AppShell.test.tsx`, `menuBar/paletteDisabledReason.test.ts`, and
+  `documentByteAdmissionWiring.test.ts` stayed green without read access and are controls, not
+  readers. The file was restored to `0644` before baseline testing or implementation.
+- **DEVIATION — no existing class-(b)/(c) scanner changed target.** The three source readers still
+  own live MenuBar-local contracts: `MenuBar.memoDeps.test.ts` audits the retained command-core
+  memo, `MenuBar.commandPaletteBoundary.test.ts` audits the unchanged palette import boundary, and
+  `src/lib/toolStatus.test.ts` audits the unchanged eager picker-label seam. Redirecting any of
+  them to a dialog file would have weakened locality, so all three remained untouched and green.
+  The introduced destination scanner is mutation-proven in both directions and across the mount
+  contract: removing the About barrel export, putting `KEYBOARD_SHORTCUT_SECTIONS` back in
+  MenuBar, deleting the About mount, and removing `preferencesDialogOpen` from the lazy-group gate
+  each made the focused scanner red; byte restoration returned its four cases green.
+- **DEVIATION — the five tail dialogs copy the established lazy-barrel precedent without a rendered
+  delta.** `EditorHandoffFallbackDialog`, `SaveProjectAsDialog`, `PreferencesDialog`,
+  `ShortcutsDialog`, and `AboutDialog` moved to individual files exported by
+  `menuBarDialogs.ts`; their normalized component bodies and MenuBar prop blocks compare equal to
+  the baseline. Every open flag participates in `menuDialogOpenRequested`, each component is
+  lazy-registered through the shared barrel, and shortcut-help data no longer appears in
+  MenuBar's source. `MenuBar.tsx` measures 4,726 → 4,161 lines, but the claimed win is the named
+  lazy margin and ownership boundary, not line count.
+- **DEVIATION — Color Range uses an owned UI-local request store plus a zero-prop lazy Host.** The
+  absolute edit list excludes `src/state/**`, so `colorRangeDialogStore.ts` is the tiny eager seam:
+  it seeds the current tool values, increments an explicit-open session, holds no `PixelBuffer` or
+  Canvas authority, and exposes the shared pure selection math needed by the retained headless
+  command. `ColorRangeDialogHost` owns the one-readback cache, 150 ms preview debounce, overlay,
+  submit, and toast lifecycle; the existing presentational leaf and the headless command's closed
+  parameter/refusal contract remain unchanged. Removing the session increment reused one sample
+  across two explicit opens and failed its test (one call instead of two); removing final teardown
+  left the global open flag true and failed its test. Both mutations were restored.
+- **DEVIATION — adversarial review found and closed a development StrictMode lifetime bug.** A
+  synchronous passive-effect cleanup would have interpreted React's initial
+  setup → cleanup → setup probe as a real Host unmount and dismissed an already-open Color Range
+  dialog. Teardown now waits one microtask and closes only when the Host is still inactive and the
+  open-session token is unchanged. The regression test opens before a `<StrictMode>` render and
+  proves the dialog stays open with one sample; removing the active-Host guard made it red
+  (`open=false`), while removing the real-unmount close made the teardown case red (`open=true`).
+  Independent final correctness and UX reviews report no remaining findings. Silent latency on a
+  deliberately cold first dialog-chunk load remains the existing `Suspense fallback={null}`
+  precedent and is left to a future shared loading/error-boundary lane.
+- **DEVIATION — both behavioral pins are byte-identical.** Before and after SHA-256 is
+  `f130730fe39cf1ee566be650cec173f15dbe829701ed85b9b26e0205cd7384fe` for the 1,230-row
+  `MenuBar.menuTreePin.json` and
+  `73e32f4f9eac6c65d15f246c3c47aa3cacf4520b0798c090e10f26d8bb18ce93` for
+  `editorCommandCatalogPin.ts`; neither file has a diff. Their focused suites pass without a pin
+  regeneration environment variable.
+- **DEVIATION — measured bundle motion requires no reprice.** Baseline gate output was:
+  `Bundle-size budget OK: entry index-6mwOD6RK.js 298.90 kB, boot 523.42 kB,
+  install-precached 1121.04 kB, on-demand Agent Run 331.33 kB [agent-lazy 319.02 kB,
+  agent-brief-lazy 4.20 kB, agent-learn-lazy 8.11 kB], non-Agent on-demand 214.89 kB gzip
+  (budgets 340.00 kB / 524.00 kB / 1122.00 kB / 355.00 kB / 220.00 kB); shape guard clean.`
+  Final gate output is: `Bundle-size budget OK: entry index-gPr61T6S.js 296.10 kB, boot
+  520.62 kB, install-precached 1121.18 kB, on-demand Agent Run 331.32 kB [agent-lazy 319.02 kB,
+  agent-brief-lazy 4.20 kB, agent-learn-lazy 8.10 kB], non-Agent on-demand 214.89 kB gzip
+  (budgets 340.00 kB / 524.00 kB / 1122.00 kB / 355.00 kB / 220.00 kB); shape guard clean.`
+  Entry and boot each shrink 2.80 kB, install-precache moves +0.14 kB, Agent on-demand moves
+  −0.01 kB, and non-Agent on-demand holds. WASM, install-precache, approved hash, and shape checks
+  are clean; no chunk policy or budget constant changed.
+- **DEVIATION — scoped verification and absolute ownership.** The permitted final Vitest matrix is
+  green at 15 files / 289 tests: all nine empirical readers, both new dialog-boundary suites,
+  Color Range math and parameter contracts, keymap behavior, and bundle-budget tests. Owned-file
+  ESLint is clean; repository `npm run lint` exits zero with 0 errors / 5 warnings, all in the five
+  sibling-owned QR1a files already recorded above. `npm run typecheck`, `npm run docs:check`,
+  `npm run build`, the bundle evaluator, pin hashes, and `git diff --check` pass. This lane changed
+  only `MenuBar.tsx`, `src/ui/dialogs/**`, and this spec; it did not edit sibling-owned files,
+  `PLAN.md`, bundle constants, or generated artifacts. Per suite discipline it did not run the
+  full Vitest suite, Playwright, or the agent-run smoke; the serial merge orchestrator owns those
+  browser/full-suite gates.
+
 ## QR1d — the session-machine template, deduplicated in place
 
 Per ADR 0068 §2 (useCanvasInteraction): convolve/smudge/clone/liquify are near-duplicate

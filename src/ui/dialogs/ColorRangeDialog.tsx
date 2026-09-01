@@ -9,9 +9,8 @@ import type { SelectCriterion } from '@/model/ToolValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 
 /**
- * Select ▸ Color Range. Presentational only: MenuBar owns the open state, the
- * live preview channel, and the submit that turns these settings into a
- * committed selection.
+ * Select ▸ Color Range. Presentational only: ColorRangeDialogHost owns the
+ * store-backed open state, live preview, and committed submit lifecycle.
  */
 export function ColorRangeDialog({
   documentHeight,
