@@ -71,3 +71,52 @@ you rewrite · `docs/adr/0068-deliberate-largeness.md` (the §2 correction above
   and do not reprice budgets silently) · docs:check · file-scoped vitest green.
 - **The win is stated as "the panel's editing-session core is now legible without scrolling past a
   self-contained section" — never as a line count.** ADR 0068 §4.5 binds.
+
+## Lane 1 DEVIATION records — qr2-vector-section (2026-09-01)
+
+- **DEVIATION — the empirical reader set is eleven, not four.** Before any source move,
+  `PropertiesPanel.tsx` was changed from mode `0644` to `000` and fifteen candidate suites were run
+  individually. Eleven failed with `EACCES`: the three direct `PropertiesPanel.*` render suites,
+  `properties/lutImportBoundary.test.ts`, `scripts/check-ui-contract.test.ts`,
+  `scripts/gemini-model-literal.test.ts`, `model/toolRegistry.contract.test.ts`,
+  `agentRunRollback.test.ts`, `agentProjectFanOutBoundary.test.ts`,
+  `localSegmentationAcceptedStore.test.ts`, and `providerRecipientCopy.test.ts`. Four controls stayed
+  green: `check-bundle-budget.test.ts` and the three `PanelDock.*` suites. Permissions were restored
+  to `0644` immediately after the probe. The original eight-file grep candidate set therefore
+  undercounted seven recursive source readers.
+- **DEVIATION — no class-B scanner needs a pre-move rewrite.** The seven newly discovered
+  source-text readers are class-A recursive walkers over production `src/**`, so the destination
+  remains inside each scanner's universe. The one class-C reader,
+  `properties/lutImportBoundary.test.ts`, pins a dynamic LUT import that remains parent-local and
+  must stay pointed at `PropertiesPanel.tsx`; widening it to a source union would weaken locality.
+  The other three `EACCES` failures are runtime module imports, not scanners. All four direct readers
+  passed after mode restoration (4 files / 22 tests).
+- **DEVIATION — the pre-move seam and accessible output were measured and pinned.** The parent was
+  4,292 lines before the move; the live section has one `layer` prop and four store subscriptions.
+  Audit also found an unpriced shared dependency: `TextActionButton` is used by both the vector
+  section and parent-resident sections. A focused owned test snapshots the vector subtree's static
+  accessible text plus DOM-ordered roles, names, values, and ARIA/disabled states. Mutating the
+  section's `Fill` label made both its text and button-name projections fail; restoring the parent
+  byte-for-byte returned the pin green. These measurements establish the seam and proof surface;
+  line count is not the claimed benefit.
+- **DEVIATION — the advertised shared-primitives seam was wrong, but its no-duplication ruling was
+  preserved.** `VectorSection` uses neither `TooltipButton` nor `InspectorInlineDisclosure`; the
+  actual shared dependency is `TextActionButton`. The two named primitives, `TextActionButton`, and
+  their common disclosure prop type now have one owner in `properties/inspectorPrimitives.tsx` as
+  required. `VectorStyleToggle` and `VectorColorField` moved with the vector-only section. The
+  parent-owned `InspectorDisclosure`, every disclosure wrapper, `LayerPositionSection`, and
+  `TextEditorSection` remain in `PropertiesPanel.tsx`.
+- **DEVIATION — source and accessible output parity are exact.** A TypeScript-AST comparison against
+  the pre-move commit found identical bodies and JSDoc for `VectorSection`, its two private helpers,
+  all three shared primitives, and `InspectorDisclosureProps` after normalizing only the new
+  `export` keyword. The parent call site is byte-identical. The pre-move accessible-tree projection
+  remained byte-identical after extraction, and the focused panel/vector/LUT suites remained green.
+  Independent structural verification and adversarial review found no discrepancy, hook-order
+  change, reverse dependency, or import cycle.
+- **DEVIATION — lane verification stayed inside the orchestrator's suite discipline.** The final
+  bounded Vitest command passed 16 files / 192 tests, including every empirical reader and control;
+  lint is 0 warnings / 0 errors, and typecheck and docs:check pass. This lane did not run the full
+  Vitest suite, build/bundle measurement, Playwright, or a billed live path; the serial merge
+  orchestrator owns those intentionally excluded gates. It did not edit `PLAN.md`, ADR 0068, bundle
+  constants, or any sibling-owned path. The delivered win is that **the panel's editing-session core
+  is now legible without scrolling past a self-contained section**, not that a file lost lines.
