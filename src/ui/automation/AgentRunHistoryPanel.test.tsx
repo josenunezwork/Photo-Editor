@@ -4,11 +4,16 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
 
 import {
   AgentRunHistoryPanel,
   type AgentRunHistoryPanelStore,
 } from './AgentRunHistoryPanel';
+import {
+  REPAIR_TERMINAL_PRESENTATION_COPY,
+  repairAccountingPresentationV1,
+} from './runWorkspace/repairLedgerCopy';
 
 const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));
@@ -51,6 +56,35 @@ vi.mock('@/lib/library/projectDocuments', () => ({
 }));
 
 const NOW = 1_750_000_000_000;
+type OutcomeVerdict = NonNullable<
+  AgentRunHistoryEntryV1['outcome']
+>['verdict'];
+
+function validOutcomeRecord(
+  verdict: OutcomeVerdict,
+): NonNullable<AgentRunHistoryEntryV1['outcome']> {
+  const unavailable = verdict === 'unverifiable';
+  const matched = verdict === 'pass';
+  const afterBp = unavailable ? null : matched ? 3_400 : 3_250;
+  const parsed = parseAgentOutcomeRecordV1({
+    version: 'agent-outcome-record-v1',
+    verdict,
+    assertions: [
+      {
+        metric: 'luminance-p50',
+        comparator: 'increase',
+        rangeBp: [100, 500],
+        beforeBp: 3_200,
+        afterBp,
+        deltaBp: afterBp === null ? null : afterBp - 3_200,
+        ok: matched,
+        unverifiable: unavailable,
+      },
+    ],
+  });
+  if (!parsed) throw new Error('expected a valid stored outcome fixture');
+  return parsed;
+}
 
 function makeReceipt(
   overrides: Partial<Record<string, unknown>> = {},
@@ -467,10 +501,24 @@ describe('AgentRunHistoryPanel', () => {
  * refunded run's counts are numerically identical to a first-try success.
  */
 describe('AgentRunHistoryPanel repair accounting (ADR 0026)', () => {
-  function repairedEntry(): AgentRunHistoryEntryV1 {
+  function repairAttemptEntry(
+    terminalStatus = 'result-kept',
+    outcomeVerdict: OutcomeVerdict | null = 'pass',
+  ): AgentRunHistoryEntryV1 {
+    const terminalStage =
+      terminalStatus === 'agent-completed' ||
+      terminalStatus === 'local-agent-completed' ||
+      terminalStatus === 'repair-repaired' ||
+      terminalStatus === 'result-kept'
+        ? 'finished'
+        : 'stopped';
     return makeEntry({
       id: 'run-repaired',
       endedAt: NOW - 60_000,
+      ...(outcomeVerdict === null
+        ? {}
+        : { outcome: validOutcomeRecord(outcomeVerdict) }),
+      terminalStatus,
       receipt: makeReceipt({
         counts: {
           turns: 6,
@@ -480,6 +528,7 @@ describe('AgentRunHistoryPanel repair accounting (ADR 0026)', () => {
           attemptsReverted: 2,
           mutationAuthorityRefunded: 2,
         },
+        terminal: { stage: terminalStage, status: terminalStatus },
         journal: [
           {
             turn: 1,
@@ -508,24 +557,91 @@ describe('AgentRunHistoryPanel repair accounting (ADR 0026)', () => {
     });
   }
 
-  it('marks a repaired run in the list so it never scans as a first-try success', async () => {
-    const store = fakeStore([repairedEntry()]);
+  it('marks a kept repair as successful only when its stored outcome passed', async () => {
+    const copy = repairAccountingPresentationV1({
+      attemptsReverted: 2,
+      mutationAuthorityRefunded: 2,
+      outcomeVerdict: 'pass',
+      terminalStatus: 'result-kept',
+    });
+    const store = fakeStore([repairAttemptEntry()]);
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
-    expect(within(list).getByRole('button').textContent).toContain(
-      'Repaired · 2 reverted attempts',
+    expect(within(list).getByRole('button').textContent).toContain(copy.badge);
+    expect(
+      within(list)
+        .getByRole('button')
+        .querySelector('[data-agent-run-repair-state]')
+        ?.getAttribute('data-agent-run-repair-state'),
+    ).toBe('repaired');
+  });
+
+  it('never presents a closed unsuccessful repair as successful', async () => {
+    const stoppedRepairs = Object.entries(REPAIR_TERMINAL_PRESENTATION_COPY).filter(
+      ([, copy]) => copy.disposition !== 'repaired',
     );
+    const store = fakeStore(
+      stoppedRepairs.map(([terminalStatus], index) => ({
+        ...repairAttemptEntry(terminalStatus, 'fail'),
+        id: `run-give-up-${index}`,
+        endedAt: NOW - index * 60_000,
+      })),
+    );
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    const list = await screen.findByRole('list', { name: 'Stored Agent Runs' });
+
+    for (const [terminalStatus] of stoppedRepairs) {
+      const copy = repairAccountingPresentationV1({
+        attemptsReverted: 2,
+        mutationAuthorityRefunded: 2,
+        outcomeVerdict: 'fail',
+        terminalStatus,
+      });
+      expect(within(list).getByText(copy.badge)).toBeTruthy();
+    }
+    expect(
+      [...list.querySelectorAll('[data-agent-run-repair-state]')].some(
+        (marker) =>
+          marker.getAttribute('data-agent-run-repair-state') === 'repaired',
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps a failed result neutral even when the operator kept it', async () => {
+    const copy = repairAccountingPresentationV1({
+      attemptsReverted: 2,
+      mutationAuthorityRefunded: 2,
+      outcomeVerdict: 'fail',
+      terminalStatus: 'result-kept',
+    });
+    const store = fakeStore([repairAttemptEntry('result-kept', 'fail')]);
+    render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
+    const button = within(
+      await screen.findByRole('list', { name: 'Stored Agent Runs' }),
+    ).getByRole('button');
+    expect(button.textContent).toContain(copy.badge);
+    expect(
+      button
+        .querySelector('[data-agent-run-repair-state]')
+        ?.getAttribute('data-agent-run-repair-state'),
+    ).toBe('recorded');
   });
 
   it("leaves an unrepaired run's row free of any repair marker", async () => {
     const store = fakeStore([makeEntry({ id: 'run-clean', endedAt: NOW })]);
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await screen.findByRole('list', { name: 'Stored Agent Runs' });
-    expect(document.querySelector('[data-agent-run-repaired]')).toBeNull();
+    expect(document.querySelector('[data-agent-run-repair-state]')).toBeNull();
   });
 
   it('states the reverted attempts in the detail view and keeps each one in the journal', async () => {
-    const store = fakeStore([repairedEntry()]);
+    const copy = repairAccountingPresentationV1({
+      attemptsReverted: 2,
+      mutationAuthorityRefunded: 2,
+      outcomeVerdict: 'pass',
+      terminalStatus: 'result-kept',
+    });
+    const store = fakeStore([repairAttemptEntry()]);
     const user = userEvent.setup();
     render(<AgentRunHistoryPanel now={() => NOW} store={store} />);
     await user.click(
@@ -535,10 +651,8 @@ describe('AgentRunHistoryPanel repair accounting (ADR 0026)', () => {
     );
 
     expect(
-      document.querySelector('[data-agent-run-repaired]')?.textContent,
-    ).toContain(
-      'Repair: 2 reverted attempts, 2 edit allowances returned. Each was proven undone and left nothing to review.',
-    );
+      document.querySelector('[data-agent-run-repair-state]')?.textContent,
+    ).toContain(copy.figures);
 
     // The refund is visible in the authority count, and the record it was
     // refunded against is still there in full.

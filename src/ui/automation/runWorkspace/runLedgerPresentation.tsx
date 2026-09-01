@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
 
+import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
 import {
   AGENT_RUN_ATTEMPT_JOURNAL_COPY,
   AGENT_RUN_APPROVED_STEPS_ONLY_COPY,
   AGENT_RUN_UNSERVED_HEADING_COPY,
 } from './copy';
+import { repairAccountingPresentationV1 } from './repairLedgerCopy';
 
 /**
  * Shared presentation for the LEDGER region — everything a person looks at
@@ -206,36 +208,53 @@ export function UnservedClausesNotice({
 
 export function RepairAccountingNotice({
   counts,
+  outcomeVerdict,
   testId,
+  terminalStatus,
 }: {
   readonly counts: AgentRunReceiptV1['counts'];
+  readonly outcomeVerdict?: AgentOutcomeVerdictV1;
   /** Applied to the figures line, whose text is asserted verbatim elsewhere. */
   readonly testId?: string;
+  /**
+   * Optional because the fresh receipt tail historically passes only counts.
+   * Without a status, the notice stays neutral rather than guessing success.
+   */
+  readonly terminalStatus?: string;
 }) {
   // Written as a positive test, not `<= 0`: a receipt stored before ADR 0026
   // carries no `attemptsReverted` at all, and `undefined <= 0` is false — which
   // would render this notice reading "undefined reverted attempts".
   if (!(counts.attemptsReverted > 0)) return null;
+  const copy = repairAccountingPresentationV1({
+    attemptsReverted: counts.attemptsReverted,
+    mutationAuthorityRefunded: counts.mutationAuthorityRefunded,
+    outcomeVerdict,
+    terminalStatus,
+  });
   return (
     <div
-      className="mt-2 rounded border border-warn-border bg-warn-surface p-3"
-      data-agent-run-repaired="true"
+      className={
+        'mt-2 rounded border p-3 ' +
+        (copy.state === 'attention'
+          ? 'border-danger bg-danger-surface'
+          : 'border-warn-border bg-warn-surface')
+      }
+      data-agent-run-repair-state={copy.state}
     >
       <p className="text-[13px] font-medium text-primary">
-        Repaired run
+        {copy.heading}
       </p>
-      {/* The sentence below is asserted verbatim by RunReceiptTail's tests and
-          must stay the only text inside this element. */}
+      {/* The sentence below must stay the only text inside this element. */}
       <p
         className="numeric mt-2 text-[12px] text-secondary"
         data-testid={testId}
       >
-        Repair: {counts.attemptsReverted} reverted{' '}
-        {counts.attemptsReverted === 1 ? 'attempt' : 'attempts'},{' '}
-        {counts.mutationAuthorityRefunded} edit{' '}
-        {counts.mutationAuthorityRefunded === 1 ? 'allowance' : 'allowances'}{' '}
-        returned. Each was proven undone and left nothing to review.
+        {copy.figures}
       </p>
+      {copy.recovery ? (
+        <p className="mt-2 text-[12px] text-primary">{copy.recovery}</p>
+      ) : null}
       <p className="mt-2 text-[11px] text-muted">
         {AGENT_RUN_ATTEMPT_JOURNAL_COPY}
       </p>

@@ -36,6 +36,7 @@ import {
   RepairAccountingNotice,
   UnservedClausesNotice,
 } from './runWorkspace/runLedgerPresentation';
+import { repairAccountingPresentationV1 } from './runWorkspace/repairLedgerCopy';
 import {
   agentOutcomeMetCountV1,
   type AgentOutcomeRecordV1,
@@ -775,7 +776,18 @@ export function AgentRunHistoryPanel({
                 {view.entries.map((entry) => {
                   const tone = terminalStatusTone(entry.terminalStatus);
                   const prefix = goalPrefix(entry.goalText);
-                  const repaired = entry.receipt.counts.attemptsReverted;
+                  const attemptsReverted =
+                    entry.receipt.counts.attemptsReverted;
+                  const repairPresentation =
+                    attemptsReverted > 0
+                      ? repairAccountingPresentationV1({
+                          attemptsReverted,
+                          mutationAuthorityRefunded:
+                            entry.receipt.counts.mutationAuthorityRefunded,
+                          outcomeVerdict: entry.outcome?.verdict,
+                          terminalStatus: entry.terminalStatus,
+                        })
+                      : null;
                   return (
                     <li
                       className={compareMode ? 'flex items-stretch gap-2' : undefined}
@@ -820,7 +832,7 @@ export function AgentRunHistoryPanel({
                         {/* Two facts a person scanning history must not have to
                             open a run to learn: whether it hit what it aimed
                             at, and whether it got there first try (ADR 0026). */}
-                        {entry.outcome || repaired > 0 ? (
+                        {entry.outcome || repairPresentation ? (
                           <span className="mt-1 flex flex-wrap gap-1">
                             {entry.outcome ? (
                               <span
@@ -835,13 +847,19 @@ export function AgentRunHistoryPanel({
                                 {OUTCOME_VERDICT_LABEL[entry.outcome.verdict]}
                               </span>
                             ) : null}
-                            {repaired > 0 ? (
+                            {repairPresentation ? (
                               <span
-                                className="numeric rounded border border-warn-border bg-warn-surface px-1.5 py-0.5 text-[11px] text-primary"
-                                data-agent-run-repaired="true"
+                                className={
+                                  'numeric rounded border px-1.5 py-0.5 text-[11px] text-primary ' +
+                                  (repairPresentation.state === 'attention'
+                                    ? 'border-danger bg-danger-surface'
+                                    : 'border-warn-border bg-warn-surface')
+                                }
+                                data-agent-run-repair-state={
+                                  repairPresentation.state
+                                }
                               >
-                                Repaired · {repaired} reverted{' '}
-                                {repaired === 1 ? 'attempt' : 'attempts'}
+                                {repairPresentation.badge}
                               </span>
                             ) : null}
                           </span>
@@ -903,7 +921,11 @@ export function AgentRunHistoryPanel({
           {selectedEntry.outcome ? (
             <StoredOutcomeCard record={selectedEntry.outcome} />
           ) : null}
-          <RepairAccountingNotice counts={selectedEntry.receipt.counts} />
+          <RepairAccountingNotice
+            counts={selectedEntry.receipt.counts}
+            outcomeVerdict={selectedEntry.outcome?.verdict}
+            terminalStatus={selectedEntry.terminalStatus}
+          />
           {/* ADR 0024 amendment: a stored partitioned run states the clauses
               it did NOT serve, in the plan card's own wording. */}
           <UnservedClausesNotice

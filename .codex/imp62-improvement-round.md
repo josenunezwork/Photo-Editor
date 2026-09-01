@@ -177,3 +177,82 @@ own appendix; nothing was dropped without a cited reason.
 > sibling lanes are merging concurrently.** The lane did not make that out-of-bounds edit; the
 > orchestrator should add the round-level changelog entry when it serially integrates the Wave 3
 > branches.
+> **DEVIATION (implementation, 2026-09-01, B4 repair truth):** The current UI does not derive
+> “Repaired” from a successful repair outcome. `RepairAccountingNotice` and the stored-run row
+> derive it solely from `receipt.counts.attemptsReverted > 0`, so every terminal status can inherit
+> that claim after a proven revert — including the five repair give-ups (`non-converging`,
+> `retry-budget-exhausted`, `refund-cap-reached`, `revert-failed`, and `not-retry-eligible`), budget
+> stops, failures, and future status codes. The repair/outcome state machine itself already keeps
+> those outcomes distinct and requires proven revert journal evidence, so B4 needs no edit under
+> `src/lib/automation/agent/`. The presentation will explicitly whitelist repaired completion,
+> give each closed repair give-up status its own wording, and use neutral reverted-attempt wording
+> for every other or future status.
+
+> **DEVIATION (implementation, 2026-09-01, B4 movement evidence):** Attempt movement is measured
+> transiently as `distanceBp` versus `previousDistanceBp` and is already shown by the live
+> `AgentRepairOfferCard`. Those values are not recorded in `AgentRunReceiptV1` or
+> `AgentRunHistoryEntryV1`; the durable journal records proven revert rows and revision movement,
+> but not per-attempt distance or an attempt grouping from which it can be reconstructed. Compare
+> Runs is run-over-run evidence and explicitly carries no document identity, so it cannot be
+> relabeled as attempt-over-attempt repair movement. B4 therefore ships only the honest terminal
+> wording, as its brief requires when movement data is not already recorded. Persisting a bounded
+> per-attempt movement record would require producer/schema files outside this lane's absolute
+> ownership and is left for a separately owned follow-up.
+
+> **DEVIATION (implementation, 2026-09-01, B4 changelog ownership):** This is a user-visible copy
+> correction, but `CHANGELOG.md` is outside B4's absolute ownership while sibling lanes are active.
+> The lane will not corrupt the merge boundary to add it; the orchestrator must add the Unreleased
+> entry when integrating the wave.
+
+> **DEVIATION (implementation, 2026-09-01, B4 pin evidence):** Desired-behavior pins were added
+> before either surface changed; the scoped run failed 6 assertions while 30 neighboring assertions
+> stayed green. After implementation, changing only `repair-non-converging` from `gave-up` to
+> `repaired` made the exhaustive mapping pin fail (`expected 'repaired' to be 'gave-up'`). Restoring
+> it returned `repairLedgerCopy.ts` to the exact pre-mutation SHA-256
+> `d2e01d75ab8e8ce85e8aa95956e7bfd1ed9d54b603f081d0973b061f5ab40bbd`; the four owned/consumer
+> test files then passed 49/49.
+
+> **DEVIATION (implementation review, 2026-09-01, B4 success evidence):** A generic
+> `agent-completed` status is not repair-success evidence, and the durable `result-kept` status is
+> also ambiguous: it can follow either a repair that matched its declared outcome or an operator
+> choosing to keep a result after declining an unsuccessful repair offer. The transient
+> `repair-repaired` terminal is explicit; a stored completed/kept row is presented as repaired only
+> when its persisted outcome verdict is `pass`. Completed/kept rows with no outcome, a failed
+> outcome, or an unverifiable outcome retain neutral reverted-attempt accounting. Explicit closed
+> repair failure terminals still take precedence over any sibling outcome field.
+
+> **DEVIATION (integration follow-up, 2026-09-01, B4 shared consumers):** The exact history-row
+> badge and detail card are inside this lane and now use the repair terminal projection. The broader
+> row heading/tone still comes from `agentRunInsights.ts`, whose shared classifier is outside B4's
+> absolute ownership, so a stopped `repair-*` row can still lead with the generic “Run Update”
+> heading until an integration-owned follow-up changes that single source of truth. Likewise,
+> `RunReceiptTail.tsx` is outside the ownership list and currently passes counts without terminal
+> or outcome evidence; it deliberately receives neutral reverted-attempt copy rather than guessing
+> success. Threading richer evidence into that fresh-run consumer belongs to its owning lane or the
+> orchestrator.
+
+> **DEVIATION (implementation review, 2026-09-01, B4 final mutation evidence):** After the review
+> hardening, changing only the completed/kept success guard from `outcomeVerdict === 'pass'` to the
+> weaker `outcomeVerdict !== undefined` made the focused copy pin fail on a failed stored outcome
+> (`expected 'repaired' to be 'recorded'`; 4 neighboring assertions stayed green). Restoring the
+> guard returned `repairLedgerCopy.ts` to its exact pre-mutation SHA-256
+> `59864b0363c0754c4847fa9cfd7efd5acba24c8e5ef931ea379cd5e17bdf2f6d`.
+
+> **DEVIATION (integration follow-up, 2026-09-01, B4 outcome producer):** In this lane's checkout,
+> `AgentRunWorkspace` does not yet persist the locally evaluated outcome beside its history entry.
+> That producer is outside B4's absolute ownership and is part of the concurrent stored-row work.
+> Until that sibling change is integrated, real completed/kept rows fail closed to neutral
+> reverted-attempt accounting even when a live repair succeeded; they never guess success from the
+> terminal alone. The orchestrator must verify that the merged producer supplies the final `pass`
+> verdict and that local-planner completion is covered before calling the integrated success path
+> reachable.
+
+> **DEVIATION (implementation review, 2026-09-01, B4 settled mutation evidence):** The final
+> review added three fail-closed pins: `local-agent-completed` joins the pass-evidence completion
+> set; a contradictory `repair-repaired` plus failed/unverifiable outcome becomes neutral; and a
+> partial legacy receipt reports an unavailable allowance count instead of printing `undefined`.
+> Removing the local completion, bypassing the contradiction guard, and bypassing the missing-count
+> branch made exactly those three focused tests fail while 5 neighboring copy tests stayed green.
+> Restoring all three returned `repairLedgerCopy.ts` byte-identically to SHA-256
+> `d1ed07b4d324e73e952aa2436eb94531b43b0710774305b390cdca875e603174`; the four scoped files then
+> passed 56/56.
