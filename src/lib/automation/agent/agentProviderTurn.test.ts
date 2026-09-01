@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { installPrototypePoison } from '@/test/prototypePoison';
 
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
+import { buildAgentDocumentGraphV1 } from './agentDocumentGraph';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, fingerprintAgentProposalV1 } from './agentRunProtocol';
 import { buildAgentObservationV1 } from './agentObservation';
 import type { AutomationEditorStatus } from '../recipe/status';
@@ -73,6 +76,72 @@ function run(response: unknown, overrides: Partial<Parameters<typeof runAgentPro
 }
 
 describe('agent provider turn v1', () => {
+  it('keeps documentGraph teaching bidirectionally aligned with the graph sent to the provider', async () => {
+    const background = createRasterLayer({ id: 'private-background-id', name: 'Private background name', width: 640, height: 480 });
+    const raster = createRasterLayer({ id: 'private-layer-id', name: 'Private layer name', width: 120, height: 100 });
+    raster.effects = [{
+      enabled: true,
+      id: 'private-effect-id',
+      params: { stdDevX: 4, stdDevY: 2 },
+      type: 'gaussian-blur',
+    }] as typeof raster.effects;
+    const document = createDocument({
+      activeLayerId: raster.id,
+      height: 480,
+      id: 'private-document-id',
+      layers: [background, raster],
+      name: 'Private document name',
+      width: 640,
+    });
+    document.revision = 4;
+    const emittedGraph = await buildAgentDocumentGraphV1(document);
+    expect(emittedGraph).not.toBeNull();
+    if (!emittedGraph) throw new Error('Expected the complete provider graph fixture to build.');
+
+    const seen: OpenAiResponsesRequest[] = [];
+    const graphRequest = {
+      ...request,
+      observation: { ...request.observation, documentGraph: emittedGraph },
+    };
+    await run(call('gimpshop_get_status'), {
+      request: graphRequest,
+      responder: async (providerRequest) => {
+        seen.push(structuredClone(providerRequest));
+        return call('gimpshop_get_status');
+      },
+    });
+    const content = (seen[0]?.input[0] as { content: Array<{ text: string }> }).content[0].text;
+    const serialized = JSON.parse(content.slice('Edit instruction:\n'.length)) as {
+      observation: {
+        documentGraph: {
+          document: Record<string, unknown>;
+          layers: Array<Record<string, unknown>>;
+        } & Record<string, unknown>;
+      };
+    };
+    const sentGraph = serialized.observation.documentGraph;
+    const sentLayer = sentGraph.layers[1]!;
+    const sentTransform = sentLayer.transform as Record<string, unknown>;
+    const instructions = agentProviderSystemInstructionsV1();
+    const taughtKeys = (pattern: RegExp): string[] => {
+      const list = instructions.match(pattern)?.[1];
+      return list ? list.replace(/,? and /u, ', ').split(', ') : [];
+    };
+
+    // IMP62 A2's first direction: every emitted wire key is named in the
+    // teaching, and every key named by that teaching really rides the wire.
+    expect.soft(taughtKeys(/documentGraph carries ([^.]+)\./u).sort()).toEqual(Object.keys(sentGraph).sort());
+    expect.soft(taughtKeys(/document carries ([^.]+)\./u).sort()).toEqual(Object.keys(sentGraph.document).sort());
+    expect.soft(taughtKeys(/Every layer carries ([^.]+)\./u).sort()).toEqual(Object.keys(sentLayer).sort());
+    expect.soft(taughtKeys(/transform carries ([^.]+)\./u).sort()).toEqual(Object.keys(sentTransform).sort());
+
+    // IMP62 A2's reverse-direction mutant: `effectParams` is actually sent,
+    // so the privacy sentence must never classify effect parameters as absent.
+    expect.soft(Object.prototype.hasOwnProperty.call(sentLayer, 'effectParams')).toBe(true);
+    const absenceTeaching = instructions.split('\n').find((line) => line.includes('intentionally absent')) ?? '';
+    expect.soft(absenceTeaching).not.toContain('effect parameters');
+  });
+
   it('keeps the live provider effect wire lifecycle-only while the local parser remains exact', () => {
     const add = { action: 'add', target: 'layer', layer: 'layer-2', op: 'gaussian-blur' };
     const update = { action: 'update', target: 'layer', layer: 'layer-2', effectIndex: 0, op: 'gaussian-blur', opacityBps: 7000 };
