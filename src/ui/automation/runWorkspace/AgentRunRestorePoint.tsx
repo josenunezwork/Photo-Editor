@@ -17,6 +17,7 @@ import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
 import { mintAgentRunRestorePointV1 } from './agentRunRestorePointMint';
+import { AGENT_RUN_RESTORE_POINT_SAVED_COPY } from './copy';
 import type { AgentRunStage } from './types';
 
 /*
@@ -183,7 +184,7 @@ export function AgentRunRestorePoint({
       role="status"
     >
       {notice.kind === 'minted'
-        ? 'Restore point saved — the version this document had before the run.'
+        ? AGENT_RUN_RESTORE_POINT_SAVED_COPY
         : 'This run is not snapshot-protected — ' +
           AGENT_RUN_RESTORE_POINT_REFUSAL_COPY[notice.reason]}
     </p>

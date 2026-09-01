@@ -17,6 +17,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 import { AgentRunRestorePoint, type AgentRunRestorePointProps } from './AgentRunRestorePoint';
+import { AGENT_RUN_RESTORE_POINT_SAVED_COPY } from './copy';
 
 const POINT: AgentRunRestorePointV1 = {
   version: AGENT_RUN_RESTORE_POINT_VERSION,
@@ -108,7 +109,7 @@ describe('AgentRunRestorePoint trigger', () => {
     const notice = await screen.findByTestId('agent-run-restore-point-notice');
     expect(notice.getAttribute('role')).toBe('status');
     expect(notice.textContent).toBe(
-      'Restore point saved — the version this document had before the run.',
+      AGENT_RUN_RESTORE_POINT_SAVED_COPY,
     );
   });
 

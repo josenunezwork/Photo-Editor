@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
+import { AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY } from './copy';
 import { formatDurationMs } from './runDurationFormat';
 import type { AgentRunFailureStoryV1 } from './runFailureStory';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
@@ -70,9 +71,7 @@ export function AgentRunWaitEstimate({ estimate }: AgentRunWaitEstimateProps) {
           {estimate.kind === 'longer-than-typical' ? (
             <>
               {' '}
-              This turn stops on this device if nothing arrives within its
-              45-second limit. That stops this browser waiting; it cannot stop
-              work already started at the provider.
+              {AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY}
             </>
           ) : null}
         </>

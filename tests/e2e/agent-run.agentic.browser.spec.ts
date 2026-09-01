@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '../../src/ui/automation/runWorkspace/copy';
 
 /* -------------------------------------------------------------------------- *
  * FA1 stage F — the `agentic` artifact (ADR 0046).
@@ -362,7 +363,7 @@ async function startStandingConsentPlan(workspace: Locator): Promise<void> {
   await expect(steps).toHaveCount(5);
   await card
     .getByRole('checkbox', {
-      name: 'Keep using reviewed previews on this device while this plan runs',
+      name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
     })
     .check();
   await card.getByRole('button', { name: 'Approve Plan' }).click();

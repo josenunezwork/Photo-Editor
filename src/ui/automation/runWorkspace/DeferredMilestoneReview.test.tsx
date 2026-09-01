@@ -9,6 +9,7 @@ import {
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import { createBlankDocument } from '@/model/Document';
 import { DeferredMilestoneReview } from './DeferredMilestoneReview';
+import { AGENT_MILESTONE_UNDO_RECOMMENDED_COPY } from './copy';
 import { EMPTY_RESULT_DIFF, type DeferredMilestoneResult } from './types';
 
 afterEach(cleanup);
@@ -67,7 +68,7 @@ describe('DeferredMilestoneReview fail-verdict advice', () => {
       'agent-run-milestone-fail-advice',
     );
     expect(advice.textContent).toBe(
-      'Undo is the recommended answer for this card.',
+      AGENT_MILESTONE_UNDO_RECOMMENDED_COPY,
     );
     expect(advice.className).toContain('text-secondary');
   });

@@ -9,6 +9,7 @@ import {
   type AgentRunShortcutGroupV1,
 } from '@/lib/automation/agent/agentRunKeymap';
 import { Dialog } from '@/ui/primitives';
+import { AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY } from './copy';
 
 /**
  * The Agent Run keyboard cheat sheet, plus the visible affordance that opens
@@ -189,8 +190,7 @@ export function AgentRunShortcutsDialog({
           </section>
         ))}
         <p className="mt-3 text-[11px] leading-4 text-muted">
-          A shortcut whose control is unavailable right now does nothing at all;
-          it never queues an action for later.
+          {AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY}
         </p>
       </Dialog>
     </>

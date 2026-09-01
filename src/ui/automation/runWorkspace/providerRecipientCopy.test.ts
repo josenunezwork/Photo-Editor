@@ -6,7 +6,14 @@ import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
   type AgentRunSourceV1,
 } from '@/lib/automation/agent/agentLocalPlanner';
-import { agentRunProviderRecipientLabelV1 } from './copy';
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
+import {
+  AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY,
+  agentRunDirectProviderConsentSentenceV1,
+  agentRunDirectProviderTransferSentenceV1,
+  agentRunProviderRecipientLabelV1,
+  agentRunProviderSegmentConsentSentenceV1,
+} from './copy';
 
 /**
  * ADR 0046 regression pin.
@@ -62,29 +69,102 @@ describe('the workspace consent copy derives its recipient', () => {
     path,
     source: readFileSync(path, 'utf8'),
   }));
+  const normalizedProductionSources = productionSources.map(({ path, source }) => ({
+    path,
+    source: source.replace(/\s+/gu, ' '),
+  }));
+  const streamRegionSource = readFileSync(
+    new URL('./AgentRunStreamRegion.tsx', import.meta.url),
+    'utf8',
+  ).replace(/\s+/gu, ' ');
+  const runDerivedStateSource = readFileSync(
+    new URL('./runDerivedState.ts', import.meta.url),
+    'utf8',
+  ).replace(/\s+/gu, ' ');
 
-  it('writes no company name inline in a consent or transfer sentence', () => {
+  it('writes no company name inline in a routed consent or transfer sentence', () => {
     // Scoped deliberately to the sentences that make a claim about where bytes
     // went. Other Gemini mentions (the local companion's own status copy, the
     // connection-help block) name a real, correct thing and are left alone.
     const offenders = [
-      /sending this exact preview,[^;]*?to Google Gemini/,
-      /Interactive S sends Google Gemini this exact preview/,
-      /not sent to Google\./,
-      /nothing was sent to Google\./,
-      /before this Gemini turn can continue/,
+      /sending this exact preview,[^;]*?to (?:Google Gemini|OpenAI) for this segment/,
+      /Interactive S sends (?:Google Gemini|OpenAI) this exact preview/,
+      /not sent to (?:Google|OpenAI)\./,
+      /nothing was sent to (?:Google|OpenAI)\./,
+      /before this (?:Gemini|OpenAI) turn can continue/,
     ];
-    for (const { path, source } of productionSources)
+    for (const { path, source } of normalizedProductionSources)
       for (const pattern of offenders)
         expect(source, `${pattern} was reintroduced in ${path}`).not.toMatch(
           pattern,
         );
   });
 
-  it('routes those sentences through the shared label instead', () => {
-    const production = productionSources.map(({ source }) => source).join('\n');
-    expect(production).toContain('agentRunProviderRecipientLabelV1(');
-    expect(production).toContain('providerRecipientLabel');
+  it('quarantines the byte-identical legacy Gemini feedback disclosure', () => {
+    // QR1b must preserve rendered bytes, so the pre-existing direct-OpenAI
+    // mismatch cannot be repaired in this relocation. Keep the exact debt in
+    // one copy-table value and prove presentation references that value rather
+    // than letting a second recipient-specific copy grow unnoticed.
+    const owners = normalizedProductionSources.filter(({ source }) =>
+      source.includes(AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY),
+    );
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.path.endsWith(join('runWorkspace', 'copy.ts'))).toBe(true);
+    expect(AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY).toContain('to Gemini');
+    expect(streamRegionSource).toContain('AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY');
+  });
+
+  it('derives the active recipient at the run-state boundary', () => {
+    expect(runDerivedStateSource).toMatch(
+      /const providerRecipientLabel = agentRunProviderRecipientLabelV1\(activeRunSource\)/u,
+    );
+  });
+
+  it('routes every direct-provider transfer claim through that derived label', () => {
+    // Before QR1b the direct transfer, generation consent, and segment-consent
+    // sentences called the label helper in JSX. After the legitimate
+    // copy-module move they call the three named copy templates with the
+    // already-derived prop. Count the anchored owners, not a repo-wide
+    // identifier that unrelated status code could satisfy.
+    const inlineLabelCalls = streamRegionSource.match(
+      /agentRunProviderRecipientLabelV1\( renderedPreview\.runSource,? \)/gu,
+    )?.length ?? 0;
+    const copyTemplateCalls = streamRegionSource.match(
+      /agentRun(?:DirectProvider(?:Transfer|Consent)|ProviderSegmentConsent)SentenceV1\( providerRecipientLabel,/gu,
+    )?.length ?? 0;
+    expect(inlineLabelCalls + copyTemplateCalls).toBe(3);
+
+    // The post-dispatch reassurance is another recipient-bearing sentence and
+    // remains bound to the same derived prop.
+    expect(streamRegionSource).toMatch(
+      /agentRunProviderDispatchSentenceV1\( providerRecipientLabel,? \)/u,
+    );
+  });
+});
+
+describe('recipient-bound consent copy', () => {
+  it('names the supplied recipient in every direct-provider sentence', () => {
+    const openai = [
+      agentRunDirectProviderTransferSentenceV1('OpenAI', true),
+      agentRunDirectProviderConsentSentenceV1(
+        'OpenAI',
+        AGENT_RUN_DEFAULT_BUDGET_V1,
+      ),
+      agentRunProviderSegmentConsentSentenceV1('OpenAI', 2),
+    ];
+    for (const sentence of openai) {
+      expect(sentence).toMatch(/OpenAI/);
+      expect(sentence).not.toMatch(/Gemini|Google/);
+    }
+  });
+
+  it('keeps the direct browser disclosure attached to the transfer route only', () => {
+    expect(agentRunDirectProviderTransferSentenceV1('OpenAI', true)).toMatch(
+      /directly from this browser, billed to your stored API key/,
+    );
+    expect(agentRunDirectProviderTransferSentenceV1('Google Gemini', false)).not.toMatch(
+      /stored API key/,
+    );
   });
 });
 

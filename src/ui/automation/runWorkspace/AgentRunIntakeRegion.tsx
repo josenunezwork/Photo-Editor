@@ -40,6 +40,7 @@ import {
   agentBrowserProviderTurnAvailable,
 } from './browserProviderTransport';
 import {
+  AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
   agentRunProviderRecipientLabelV1,
   candidateOpacityAppliedMessage,
@@ -337,9 +338,7 @@ export function AgentRunIntakeRegion({
           data-testid="agent-run-segment-source-changed"
           role="status"
         >
-          The run source is different from the previous segment&rsquo;s, so
-          continuing was stopped before anything was sent. Start the run again
-          to use the source now selected, or switch back first.
+          {AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY}
         </p>
       ) : null}
       {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (

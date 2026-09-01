@@ -11,6 +11,10 @@ import {
   type PreparedAgentExportReview,
 } from '@/app/agentOutputCoordinator';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
+import {
+  AGENT_EXPORT_REQUEST_AUTHORITY_COPY,
+  agentExportPreparedArtifactAuthoritySentenceV1,
+} from './copy';
 
 /**
  * The operator's decision on one agent-requested local export.
@@ -140,8 +144,7 @@ export function AgentExportRequestCard({
         Review Export Request
       </h3>
       <p className="mt-2 text-[12px] leading-5 text-muted">
-        The agent requested one local export. Approving encoding does not request a download;
-        browser destination and persistence stay under your control.
+        {AGENT_EXPORT_REQUEST_AUTHORITY_COPY}
       </p>
       <p className="numeric mt-3 rounded border border-border bg-panel-raised px-2 py-2 text-[12px] leading-5 text-primary">
         “{filename}” · {request.format.toUpperCase()} · {request.scope} · {request.scale}× · at most{' '}
@@ -157,8 +160,9 @@ export function AgentExportRequestCard({
       {prepared ? (
         <>
           <p className="mt-3 text-[12px] leading-5 text-primary">
-            Exact local artifact prepared for “{prepared.prepared[0]?.fileName}”. A browser download
-            request is not proof of disk persistence.
+            {agentExportPreparedArtifactAuthoritySentenceV1(
+              prepared.prepared[0]?.fileName,
+            )}
           </p>
           {preparedPreview?.objectUrl || preparedPreview?.dataUrl ? (
             <img

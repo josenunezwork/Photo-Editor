@@ -7,6 +7,10 @@ import {
 } from '../../src/lib/automation/agent/agentRunProtocol';
 import { fingerprintAgentResponseCorrelationV2 } from '../../src/lib/automation/provider/agentCompanion';
 import {
+  agentDeferredMilestoneWaitingSentenceV1,
+  agentRunDirectProviderConsentSentenceV1,
+} from '../../src/ui/automation/runWorkspace/copy';
+import {
   assertNoViewportOverflow,
   collectBrowserErrors,
   openFreshEditor,
@@ -41,9 +45,10 @@ const EXPECTATION_ALWAYS_PASS = JSON.stringify({
   ],
 });
 
-const AGENT_CONSENT = `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to ${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()} turns and ${AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations.toString()} edits. Review is required after every edit.`;
-const AGENT_EDIT_ACKNOWLEDGEMENT =
-  'I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.';
+const AGENT_CONSENT = agentRunDirectProviderConsentSentenceV1(
+  'Google Gemini',
+  AGENT_RUN_DEFAULT_BUDGET_V1,
+);
 
 interface AgentRequest {
   readonly observation: { readonly observationDigest: string };
@@ -189,13 +194,6 @@ async function activeAgentLayerHandle(page: Page): Promise<string> {
 
 function primaryAgentAction(workspace: Locator): Locator {
   return workspace.locator('[data-agent-run-primary-action]');
-}
-
-async function acknowledgeInitialAgentEdit(workspace: Locator): Promise<void> {
-  const acknowledgement = workspace.getByRole('checkbox', {
-    name: AGENT_EDIT_ACKNOWLEDGEMENT,
-  });
-  if (await acknowledgement.isVisible()) await acknowledgement.check();
 }
 
 /**
@@ -420,7 +418,6 @@ test('triages a milestone review at 375px with real touch input and no gesture c
     .fill('Set the active layer opacity to 42%, then hide the active layer.');
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   const conversation = workspace.getByRole('region', {
@@ -475,7 +472,6 @@ test('triages a milestone review at 375px with real touch input and no gesture c
     .getByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview/u })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await workspace.getByRole('button', { name: 'Review & Continue' }).click();
 
   const milestone = page.getByRole('region', { name: 'Milestone review' });
@@ -580,7 +576,7 @@ test('triages a milestone review at 375px with real touch input and no gesture c
   await expect(milestone.locator('ol > li')).toHaveCount(1);
   await expect(milestone.getByRole('button', { name: 'Undo Edit' })).toHaveCount(1);
   await expect(milestone.getByTestId('agent-run-milestone-block-reason')).toHaveText(
-    'The next run is waiting on this decision.',
+    agentDeferredMilestoneWaitingSentenceV1(1),
   );
   browserErrors.assertClean();
 

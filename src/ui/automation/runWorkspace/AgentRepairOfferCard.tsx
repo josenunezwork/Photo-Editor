@@ -5,7 +5,13 @@ import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
 } from '../agentProposalHumanization';
-import { repairOutlookV1, type RepairTrendV1 } from './repairOutlook';
+import { repairOutlookV1 } from './repairOutlook';
+import {
+  AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,
+  AGENT_REPAIR_OFFER_AUTHORITY_COPY,
+  AGENT_REPAIR_TREND_COPY,
+  agentRepairCorrectionSentenceV1,
+} from './copy';
 
 /**
  * AX25 — closed trend copy for the retry outlook. Two nulls render as
@@ -13,16 +19,6 @@ import { repairOutlookV1, type RepairTrendV1 } from './repairOutlook';
  * a null distance is "unmeasurable", and neither may masquerade as a
  * measured 0 bp.
  */
-const REPAIR_TREND_COPY: Readonly<Record<RepairTrendV1, string>> = {
-  'first-attempt':
-    'There is no earlier measurement to compare this attempt against.',
-  closer: 'This attempt measured closer to its target than the one before it.',
-  'no-closer':
-    'This attempt measured no closer to its target than the one before it.',
-  unmeasured:
-    'The distance between this attempt and its target could not be measured.',
-};
-
 /**
  * The default-posture (Review Every Change) half of ADR 0026.
  *
@@ -100,10 +96,7 @@ export function AgentRepairOfferCard({
           the choice costs in the operator's terms; the economics stay in the
           receipts and the manual's Repair economics section. */}
       <p className="mt-2 text-[12px] leading-5 text-secondary">
-        This edit didn&rsquo;t do what it said it would. You can undo it and
-        let the planner try a different approach &mdash; an undone attempt
-        doesn&rsquo;t count against this run&rsquo;s edit limit. Nothing is
-        undone until you choose, and a new attempt still waits for your review.
+        {AGENT_REPAIR_OFFER_AUTHORITY_COPY}
       </p>
       <p
         className="numeric mt-2 text-[11px] leading-4 text-muted"
@@ -176,7 +169,7 @@ export function AgentRepairOfferCard({
         data-testid="agent-run-repair-outlook"
       >
         <p className="text-[11px] leading-4 text-secondary">
-          {REPAIR_TREND_COPY[outlook.trend]}
+          {AGENT_REPAIR_TREND_COPY[outlook.trend]}
         </p>
         {typeof outlook.distanceBp === 'number' ? (
           <p
@@ -186,21 +179,28 @@ export function AgentRepairOfferCard({
             Measured {outlook.distanceBp} bp outside the expected band overall.
           </p>
         ) : null}
-        {outlook.corrections.map((correction) => (
-          <p
-            className="mt-1 text-[11px] leading-4 text-secondary"
-            key={correction.metric}
-          >
-            If you undo, the planner will be asked to{' '}
-            <span className="font-medium text-primary">
-              {correction.direction}
-            </span>{' '}
-            {humanizeAgentOutcomeMetric(correction.metric)}.
-          </p>
-        ))}
+        {outlook.corrections.map((correction) => {
+          const metricLabel = humanizeAgentOutcomeMetric(correction.metric);
+          const sentence = agentRepairCorrectionSentenceV1(
+            correction.direction,
+            metricLabel,
+          );
+          const directionStart = sentence.indexOf(correction.direction);
+          return (
+            <p
+              className="mt-1 text-[11px] leading-4 text-secondary"
+              key={correction.metric}
+            >
+              {sentence.slice(0, directionStart)}
+              <span className="font-medium text-primary">
+                {correction.direction}
+              </span>
+              {sentence.slice(directionStart + correction.direction.length)}
+            </p>
+          );
+        })}
         <p className="mt-1 text-[11px] leading-4 text-muted">
-          If the next attempt does not get closer, the run stops rather than
-          trying again.
+          {AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY}
         </p>
       </div>
       <div className="mt-3 grid gap-2">

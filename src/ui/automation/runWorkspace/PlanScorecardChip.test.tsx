@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
 import { emptyAgentPlanScorecardV1, type AgentPlanScorecardV1 } from '@/lib/automation/agent/agentPlanScorecard';
+import { AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY } from './copy';
 import { PlanScorecardChip } from './PlanScorecardChip';
 
 afterEach(cleanup);
@@ -45,7 +46,7 @@ describe('PlanScorecardChip', () => {
   it('announces a revocation in words when one fired', () => {
     render(<PlanScorecardChip revoked scorecard={scorecard()} />);
     expect(screen.getByTestId('agent-run-plan-scorecard-revocation').textContent).toBe(
-      'A prediction missed, so the standing approval was withdrawn; each remaining change is reviewed.',
+      AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY,
     );
   });
 

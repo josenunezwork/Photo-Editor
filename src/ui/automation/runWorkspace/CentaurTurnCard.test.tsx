@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CentaurTurnCard } from './CentaurTurnCard';
+import { AGENT_CENTAUR_CANCEL_COPY } from './copy';
 
 afterEach(cleanup);
 
@@ -59,7 +60,7 @@ describe('CentaurTurnCard', () => {
     });
     expect(region.textContent).toContain('Keep this document open');
     expect(region.textContent).toContain(
-      'Cancel closes this manual step; it does not undo changes already made.',
+      AGENT_CENTAUR_CANCEL_COPY,
     );
     fireEvent.click(within(region).getByRole('button', { name: 'Done' }));
     fireEvent.click(

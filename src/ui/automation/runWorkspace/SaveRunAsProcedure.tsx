@@ -28,6 +28,15 @@ import {
   useAutomationMemoryStore,
   type AutomationMemoryState,
 } from '@/state/automationMemoryStore';
+import {
+  AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY,
+  AGENT_PROCEDURE_JSON_COPIED_COPY,
+  AGENT_PROCEDURE_JSON_COPY_FAILED_COPY,
+  AGENT_PROCEDURE_LINEAGE_AUTHORITY_COPY,
+  AGENT_PROCEDURE_PARTIAL_REUSE_AUTHORITY_COPY,
+  AGENT_PROCEDURE_PORTABLE_SOURCE_AUTHORITY_COPY,
+  agentRunProcedureSourceSentenceV1,
+} from './copy';
 
 /**
  * Terminal-row control for reusing one exact, proven run.
@@ -119,14 +128,12 @@ export function SaveRunAsProcedure({
     setFeedback(null);
     try {
       await copyTextToClipboard(recording.canonicalJson);
-      setFeedback(
-        'Procedure JSON copied locally. Nothing was imported or run.',
-      );
+      setFeedback(AGENT_PROCEDURE_JSON_COPIED_COPY);
     } catch (error) {
       setFeedback(
         clipboardErrorMessage(
           error,
-          'Could not copy the procedure JSON. You can download it instead.',
+          AGENT_PROCEDURE_JSON_COPY_FAILED_COPY,
         ),
       );
     } finally {
@@ -140,9 +147,7 @@ export function SaveRunAsProcedure({
         new Blob([recording.canonicalJson], { type: 'application/json' }),
         AGENT_RUN_PROCEDURE_FILENAME,
       );
-      setFeedback(
-        'Procedure download requested. Confirm it saved; nothing was imported or run.',
-      );
+      setFeedback(AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY);
     } catch {
       setFeedback('Could not download the procedure JSON.');
     }
@@ -263,12 +268,11 @@ export function SaveRunAsProcedure({
       {recording.status === 'recorded' ? (
         <>
           <p className="mt-2 text-[12px] text-secondary">
-            This run’s {recording.stepCount} accepted layer{' '}
-            {recording.stepCount === 1 ? 'edit' : 'edits'} can become one
-            source-only Procedure V3 document with {recording.roleCount}{' '}
-            symbolic layer {recording.roleCount === 1 ? 'role' : 'roles'} and{' '}
-            {parameterCount} adjustable {parameterCount === 1 ? 'value' : 'values'}.
-            No layer identity, goal text, pixels, or run authority is included.
+            {agentRunProcedureSourceSentenceV1({
+              parameterCount,
+              roleCount: recording.roleCount,
+              stepCount: recording.stepCount,
+            })}
           </p>
           {allowLocalSkillSave ? (
             <div
@@ -327,9 +331,7 @@ export function SaveRunAsProcedure({
                 className="mt-1 text-[11px] leading-4 text-muted"
                 id="agent-run-local-skill-name-help"
               >
-                Choose a meaningful lineage name using lowercase letters,
-                numbers, and hyphens. Saving never binds a target or runs the
-                procedure.
+                {AGENT_PROCEDURE_LINEAGE_AUTHORITY_COPY}
               </p>
               {nameError ? (
                 <p
@@ -363,9 +365,7 @@ export function SaveRunAsProcedure({
               className="mt-2 rounded border border-border bg-input p-2 text-[11px] leading-4 text-secondary"
               data-testid="agent-run-local-skill-ineligible"
             >
-              Skill Library saving unlocks only for a fully finished, settled
-              run. This proven partial procedure can still be copied or
-              downloaded without loading or running it.
+              {AGENT_PROCEDURE_PARTIAL_REUSE_AUTHORITY_COPY}
             </p>
           )}
           <div
@@ -380,9 +380,7 @@ export function SaveRunAsProcedure({
               Portable Procedure JSON
             </h4>
             <p className="mt-1 text-[11px] leading-5 text-muted">
-              Portable JSON is source only. Importing it later still requires
-              admission, role binding, an exact preview, and review of every
-              mutation.
+              {AGENT_PROCEDURE_PORTABLE_SOURCE_AUTHORITY_COPY}
             </p>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <button

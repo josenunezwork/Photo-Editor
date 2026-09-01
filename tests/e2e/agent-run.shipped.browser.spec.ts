@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '../../src/ui/automation/runWorkspace/copy';
 
 const R2_BACKGROUND_GOAL = 'Select the background, mask it, and add a vignette.';
 
@@ -31,9 +32,10 @@ function expectMergedArtifact(): void {
  *
  * The helpers below are deliberately LOCAL rather than imported from
  * `tests/e2e/helpers.ts`. Those helpers belong to the dev-server suites, which
- * may legitimately grow a `/src/**` import at any time; this file must be
- * provably free of one, so it keeps its own copies and imports nothing but
- * `@playwright/test` and Node's fs/path.
+ * may legitimately grow a `/src/**` browser import at any time; this file must
+ * be provably free of one, so it keeps its runtime helpers local. Its one
+ * source import is a test-runner copy contract and is never evaluated by the
+ * shipped page.
  * -------------------------------------------------------------------------- */
 
 /** The slice of the shipped automation status this suite reads. */
@@ -221,12 +223,12 @@ async function startStandingConsentPlan(workspace: Locator): Promise<void> {
   );
   await card
     .getByRole('checkbox', {
-      name: 'Keep using reviewed previews on this device while this plan runs',
+      name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
     })
     .check();
   await expect(
     card.getByRole('checkbox', {
-      name: 'Keep using reviewed previews on this device while this plan runs',
+      name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
     }),
   ).toBeFocused();
   await card.getByRole('button', { name: 'Approve Plan' }).click();

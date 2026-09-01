@@ -26,6 +26,11 @@ import {
   resetGoalComposerStartersSessionState,
   type GoalComposerHistoryStore,
 } from './GoalComposer';
+import {
+  AGENT_GOAL_CHOICES_DISABLED_COPY,
+  AGENT_MANUAL_GESTURE_REQUIRED_COPY,
+  AGENT_MANUAL_REGION_CHOICE_COPY,
+} from './copy';
 import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
@@ -963,7 +968,7 @@ describe('Goal composer — brief clarifiers (append-only interview)', () => {
     expect(onChangeSpy).toHaveBeenCalledTimes(1);
     expect(
       within(clarifiers()!).getByText(
-        'Choices already in your goal are disabled.',
+        AGENT_GOAL_CHOICES_DISABLED_COPY,
       ),
     ).toBeTruthy();
   });
@@ -1085,7 +1090,7 @@ describe('Goal composer — boundary meaning line', () => {
     render(<Harness initialValue="Merge the layers and flatten everything." />);
     await awaitVerdict('outside-agent-run', /matches work Agent Run cannot do/u);
     expect(boundaryLine()?.textContent).toBe(
-      'You choose the area or the source; the agent can explain the workflow but cannot pick it.',
+      AGENT_MANUAL_REGION_CHOICE_COPY,
     );
   });
 
@@ -1096,7 +1101,7 @@ describe('Goal composer — boundary meaning line', () => {
       /matches work that needs a step from you/u,
     );
     expect(boundaryLine()?.textContent).toBe(
-      'This needs your own gesture — a picker or a download — which the agent cannot make.',
+      AGENT_MANUAL_GESTURE_REQUIRED_COPY,
     );
   });
 

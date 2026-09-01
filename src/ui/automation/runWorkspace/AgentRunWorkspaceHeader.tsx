@@ -10,6 +10,7 @@ import {
   AgentRunHeaderRail,
   AgentRunHeaderStatus,
 } from './AgentRunHeaderControls';
+import { AGENT_RUN_HEADER_SUMMARY_COPY } from './copy';
 import { GOAL_HELP_DISCLOSURE_ID } from './GoalComposer';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
@@ -63,7 +64,7 @@ export function AgentRunWorkspaceHeader({
       <div className="min-w-0">
         <h2 className="text-[12px] font-medium text-primary">Agent Run</h2>
         <p className="mt-0.5 text-[11px] leading-4 text-muted">
-          Describe an outcome, then review the exact preview and every edit.
+          {AGENT_RUN_HEADER_SUMMARY_COPY}
         </p>
       </div>
       {/* IMP31 item 13 — the header's four control idioms, harmonized.

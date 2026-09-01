@@ -40,7 +40,14 @@ import {
   type CanvasActions,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { CHECKPOINT_STATUS_COPY } from './runWorkspace/copy';
+import {
+  AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
+  AGENT_OUTCOME_FAIL_LABEL_COPY,
+  AGENT_PROPOSAL_PREVIEW_ALT_COPY,
+  CHECKPOINT_STATUS_COPY,
+  OPERATOR_FEEDBACK_COPY,
+  STATUS_COPY,
+} from './runWorkspace/copy';
 
 const companion = vi.hoisted(() => {
   class Failure extends Error {
@@ -1011,7 +1018,7 @@ describe('Agent Run operational authority', () => {
     );
 
     expect(goal.value).toBe(
-      'Blur the background after I approve the exact local mask.',
+      AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
     );
     expect(
       screen.getByRole('heading', { name: 'Continue in Local Region Review' }),
@@ -1079,7 +1086,7 @@ describe('Agent Run operational authority', () => {
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(
       screen.getByText(
-        'Stopping. Nothing new will start and any late results are thrown away, though an action already running may finish first. Anything already sent to Google cannot be taken back.',
+        STATUS_COPY['stop-requested'],
       ),
     ).toBeTruthy();
     expect(screen.queryByText('Applied — Review Result')).toBeNull();
@@ -1624,7 +1631,7 @@ describe('Agent Run operational authority', () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          'The turn failed before Gemini produced a proposal, so nothing was applied. Prepare a new exact preview to try again.',
+          STATUS_COPY['provider-turn-failed'],
         ).length,
       ).toBeGreaterThan(0),
     );
@@ -1689,7 +1696,7 @@ describe('Agent Run operational authority', () => {
     });
     expect(
       screen.getByText(
-        'Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.',
+        STATUS_COPY['operator-feedback-turn'],
       ),
     ).toBeTruthy();
     expect(localExecution.execute).not.toHaveBeenCalled();
@@ -1720,7 +1727,7 @@ describe('Agent Run operational authority', () => {
 
     expect(
       await screen.findByText(
-        'Feedback must be plain text of 1–500 characters.',
+        OPERATOR_FEEDBACK_COPY.feedback_invalid,
       ),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
@@ -1730,7 +1737,7 @@ describe('Agent Run operational authority', () => {
 
   it.each([
     ['pass', 1300, 'Matched expectation'],
-    ['fail', 2000, 'Did not match expectation — undo recommended'],
+    ['fail', 2000, AGENT_OUTCOME_FAIL_LABEL_COPY],
   ] as const)(
     'evaluates a proposal expectation to %s after the checked commit',
     async (verdict, afterP50, badgeCopy) => {
@@ -2096,7 +2103,7 @@ describe('Agent Run operational authority', () => {
 
     expect(
       await screen.findByRole('img', {
-        name: 'Uncommitted local preview of this proposal',
+        name: AGENT_PROPOSAL_PREVIEW_ALT_COPY,
       }),
     ).toBeTruthy();
     expect(fake.requestPreview).toHaveBeenCalledOnce();
@@ -2121,7 +2128,7 @@ describe('Agent Run operational authority', () => {
     expect(fake.dispose).toHaveBeenCalled();
     expect(
       screen.queryByRole('img', {
-        name: 'Uncommitted local preview of this proposal',
+        name: AGENT_PROPOSAL_PREVIEW_ALT_COPY,
       }),
     ).toBeNull();
   }, 15000);

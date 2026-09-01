@@ -68,6 +68,7 @@ import {
   AgentRunWorkspace,
   resetAgentRunPrepareTeachingSessionState,
 } from './AgentRunWorkspace';
+import { STATUS_COPY } from './runWorkspace/copy';
 
 const PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
@@ -286,7 +287,7 @@ describe('Agent Run workspace — goal composer seam', () => {
     await user.type(goalBox(), 'Set the active layer opacity to 50%.');
     expect(
       await screen.findByText(
-        'Open or create a document before preparing an Agent Run preview.',
+        STATUS_COPY['document-or-canvas-unavailable'],
       ),
     ).toBeTruthy();
     fireEvent.keyDown(goalBox(), { key: 'Enter', metaKey: true });

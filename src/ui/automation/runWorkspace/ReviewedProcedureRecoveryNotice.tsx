@@ -1,4 +1,8 @@
 import type { ReviewedProcedureV3RunPresentation } from '@/app/reviewedProcedureV3RunCoordinator';
+import {
+  REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY,
+  REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY,
+} from './copy';
 
 type ReviewedProcedureRecoveryNoticeProps = Readonly<{
   busy: boolean;
@@ -23,9 +27,7 @@ export function ReviewedProcedureRecoveryNotice({
           A previous Reviewed Procedure run needs exact recovery.
         </p>
         <p className="mt-1">
-          Further Gemini and Procedure acquisition is blocked. Revert the exact
-          native History span, or inspect History if recovery becomes
-          quarantined.
+          {REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY}
         </p>
         <button
           className="focus-ring mt-2 min-h-11 rounded border border-danger px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
@@ -45,9 +47,7 @@ export function ReviewedProcedureRecoveryNotice({
         className="mt-2 rounded border border-danger bg-panel p-2 text-[11px] leading-4 text-secondary"
         role="status"
       >
-        Reviewed Procedure recovery was quarantined because the exact History
-        witness drifted or reverted only partially. Inspect History before any
-        further automation.
+        {REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY}
       </p>
     );
   }

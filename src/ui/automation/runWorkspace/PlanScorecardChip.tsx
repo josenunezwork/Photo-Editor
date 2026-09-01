@@ -1,4 +1,5 @@
 import type { AgentPlanScorecardV1 } from '@/lib/automation/agent/agentPlanScorecard';
+import { AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY } from './copy';
 
 /**
  * AX26 — the plan prediction scorecard chip.
@@ -38,8 +39,7 @@ export function PlanScorecardChip({
       </p>
       {revoked ? (
         <p className="mt-1 font-medium text-primary" data-testid="agent-run-plan-scorecard-revocation">
-          A prediction missed, so the standing approval was withdrawn; each
-          remaining change is reviewed.
+          {AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY}
         </p>
       ) : null}
     </div>

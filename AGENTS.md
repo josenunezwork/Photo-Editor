@@ -260,6 +260,10 @@ Sized variants (`rounded-lg`, `rounded-full`, etc.) are fine where a deliberatel
 
 ### Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:
+
+User-facing sentences live in a copy module and are interpolated at render sites. Tests import those
+copy constants or template functions; they never quote the sentence.
+
 - **Ellipsis** — always the Unicode `…` (U+2026), never three ASCII dots. A trailing `…` is purely
   cosmetic "opens further input"; it never drives behavior (menu/command logic reads an explicit
   `opensDialog` field, not the label suffix).

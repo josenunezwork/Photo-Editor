@@ -281,6 +281,45 @@ function PropertiesEmptyActionIcon({ kind }: { kind: PropertiesPanelEmptyAction[
   return <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />;
 }
 
+interface AddPopoverProps {
+  readonly children: ReactNode;
+  readonly contentClassName: string;
+  readonly iconClassName: string;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly triggerClassName: string;
+}
+
+function AddPopover({
+  children,
+  contentClassName,
+  iconClassName,
+  onOpenChange,
+  open,
+  triggerClassName,
+}: AddPopoverProps) {
+  return (
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Popover.Trigger asChild>
+        <button className={triggerClassName} type="button">
+          <Plus aria-hidden="true" className={iconClassName} />
+          Add
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          className={contentClassName}
+          data-gimpshop-focus-layer="true"
+          sideOffset={6}
+        >
+          {children}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
@@ -854,7 +893,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 Solo
               </button>
             </Tooltip>
-            <Popover.Root
+            <AddPopover
+              contentClassName="z-50 w-[292px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+              iconClassName="h-3.5 w-3.5"
               open={addPopoverOpen}
               onOpenChange={(open) => {
                 setAddPopoverOpen(open);
@@ -862,23 +903,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   setActiveOpType(null);
                 }
               }}
+              triggerClassName="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             >
-              <Popover.Trigger asChild>
-                <button
-                  className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  type="button"
-                >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Add
-                </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  align="end"
-                  className="z-50 w-[292px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
-                  data-gimpshop-focus-layer="true"
-                  sideOffset={6}
-                >
                   <input
                     accept=".cube,text/plain"
                     aria-label="Import 3D LUT"
@@ -1007,9 +1033,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       </div>
                     ))}
                   </div>
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
+            </AddPopover>
           </div>
         </div>
         <p
@@ -3603,7 +3627,9 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           >
             <LayerStylesToggleIcon aria-hidden="true" className="h-3 w-3" />
           </TooltipIconButton>
-          <Popover.Root
+          <AddPopover
+            contentClassName="z-50 w-[278px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+            iconClassName="h-3 w-3"
             open={styleAddPopoverOpen}
             onOpenChange={(open) => {
               setStyleAddPopoverOpen(open);
@@ -3611,23 +3637,8 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                 setActiveStyleType(null);
               }
             }}
+            triggerClassName="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           >
-            <Popover.Trigger asChild>
-              <button
-                className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                type="button"
-              >
-                <Plus aria-hidden="true" className="h-3 w-3" />
-                Add
-              </button>
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                align="end"
-                className="z-50 w-[278px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
-                data-gimpshop-focus-layer="true"
-                sideOffset={6}
-              >
                 <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
                   <input
                     aria-label="Search layer styles"
@@ -3713,9 +3724,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     );
                   })}
                 </div>
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
+          </AddPopover>
         </div>
       </div>
 

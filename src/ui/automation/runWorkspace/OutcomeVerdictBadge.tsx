@@ -8,6 +8,10 @@ import {
   agentBpAsPercent,
   humanizeAgentOutcomeMetric,
 } from '../agentProposalHumanization';
+import {
+  AGENT_OUTCOME_ADVISORY_COPY,
+  AGENT_OUTCOME_FAIL_LABEL_COPY,
+} from './copy';
 
 /**
  * Compact closed-copy rendering of one parsed outcome assertion.
@@ -120,7 +124,7 @@ export function OutcomeVerdictBadge({
     verdict === 'pass'
       ? 'Matched expectation'
       : verdict === 'fail'
-        ? 'Did not match expectation — undo recommended'
+        ? AGENT_OUTCOME_FAIL_LABEL_COPY
         : 'Not verifiable';
   const tone = VERDICT_PRESENTATION[verdict];
   const { Icon } = tone;
@@ -138,7 +142,7 @@ export function OutcomeVerdictBadge({
       <div className="min-w-0">
         <p className={`text-[12px] font-medium leading-4 ${tone.label}`}>{label}</p>
         <p className="mt-1 text-[11px] leading-4 text-muted">
-          This check is advisory. It never keeps or reverts an edit by itself.
+          {AGENT_OUTCOME_ADVISORY_COPY}
         </p>
       </div>
     </div>

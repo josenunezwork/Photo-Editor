@@ -10,6 +10,13 @@ import type {
 import type { AgentTrustPolicyChangeV1 } from '@/lib/automation/agent/agentTrustPolicy';
 import { AgentTrustDial } from '../AgentTrustDial';
 
+import {
+  AGENT_AUTHORITY_PROFILE_LOCKED_COPY,
+  AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY,
+  AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
+  agentOperationPolicyDegradedSentenceV1,
+  agentRunTransferDetailsCopyV1,
+} from './copy';
 import { IntakeDisclosure } from './intakeDisclosure';
 
 /**
@@ -124,6 +131,17 @@ export function AgentRunSettingsDisclosure({
       : providerVariant === 'companion'
         ? 'Gemini companion'
         : 'On-device';
+  const transferDetails =
+    providerVariant === null
+      ? null
+      : agentRunTransferDetailsCopyV1({
+          budget,
+          maxProviderRequestsPerTurn:
+            MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1,
+          providerVariant,
+        });
+  const transferDetailsStoreFalseParts =
+    transferDetails?.firstParagraph.split('store:false') ?? [];
   return (
       <IntakeDisclosure
         className="mt-2 text-[12px] text-secondary"
@@ -207,8 +225,7 @@ export function AgentRunSettingsDisclosure({
               className="mt-2 text-[12px] leading-4 text-secondary"
               id="agent-authority-profile-unavailable"
             >
-              Authority profiles are temporarily unavailable while a bounded
-              action or exact recovery holds the execution lease.
+              {AGENT_AUTHORITY_PROFILE_LOCKED_COPY}
             </p>
           ) : null}
           {authorityProfile === 'interactive-s' ? (
@@ -239,7 +256,7 @@ export function AgentRunSettingsDisclosure({
                   <span>
                     {providerConnected
                       ? 'Connected · Hosted Gemini'
-                      : 'This run used Hosted Gemini · not connected now'}
+                      : AGENT_HOSTED_GEMINI_DISCONNECTED_COPY}
                   </span>
                   <button
                     className="focus-ring min-h-11 rounded border-l border-border px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
@@ -272,8 +289,7 @@ export function AgentRunSettingsDisclosure({
                     <code>
                       ~/.config/ai-keys/run.zsh npm run automation:agent-companion
                     </code>
-                    , then choose Recheck Connection. Your provider key stays in
-                    the local wrapper.
+                    {AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY}
                   </p>
                 </details>
               )}
@@ -291,10 +307,9 @@ export function AgentRunSettingsDisclosure({
                   data-testid="agent-run-settings-policy-degraded"
                   role="alert"
                 >
-                  Your saved agent operation policy could not be read
-                  ({operationPolicyDegradedCode}), so every operation is reviewed
-                  before it runs and nothing is blocked. Open Agent Operation
-                  Policy to repair or reset it.
+                  {agentOperationPolicyDegradedSentenceV1(
+                    operationPolicyDegradedCode,
+                  )}
                 </p>
               ) : (
                 <p className="mt-2 text-[11px] leading-4 text-muted">
@@ -310,79 +325,18 @@ export function AgentRunSettingsDisclosure({
                 onOpenProcedureSetup={onOpenProcedureSetup}
                 onTrustPolicyChange={onTrustPolicyChange}
               />
-              {providerVariant !== null && !spatialGoal ? (
+              {providerVariant !== null && !spatialGoal && transferDetails ? (
                 <details className="mt-2 rounded border border-border bg-input px-2 text-[12px] leading-4 text-secondary">
                   <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded text-[13px] font-medium text-primary">
                     Google Gemini Transfer Details
                   </summary>
                   <p className="mt-2">
-                    The displayed goal, the exact reviewed preview images you
-                    consent to, a provider-safe editor observation, and bounded
-                    run-progress receipts are sent to Google Gemini{' '}
-                    {providerVariant === 'hosted' ? (
-                      <>
-                        through the GIMPshop hosted service. The service holds
-                        the provider key; this browser never does.
-                      </>
-                    ) : (
-                      <>through your local Gemini API key.</>
-                    )}{' '}
-                    One consented visual observation can carry up to four
-                    labeled image parts — the current view, a before/after pair,
-                    an amplified difference heatmap, and any requested 1:1
-                    close-up crop — each at most 1024 px on its long edge, plus
-                    a small manifest naming exactly which parts ride the request
-                    and the document dimensions they map to. The app requests
-                    stateless turns (<code>store:false</code>) and does not
-                    persist raw provider output locally. After approval, this
-                    bounded run segment may send the displayed goal, later
-                    provider-safe observations, and sanitized progress receipts
-                    for up to {budget.maxTurns} turns, until
-                    a new exact preview, a goal edit, Stop, or run end. When a
-                    reply fails one of the closed call-shape checks, one taught
-                    corrective request may follow in the same turn — at most{' '}
-                    {MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1} Gemini requests
-                    per turn — and that corrective request
-                    may retransmit the same consented image parts. Stop can
-                    discard a late result and prevent new local actions, but it
-                    cannot retract content already sent to Google. Google
-                    project/account settings and paid or unpaid terms still apply;
-                    on unpaid quota, content may be used to improve Google
-                    products.
+                    {transferDetailsStoreFalseParts[0]}
+                    <code>store:false</code>
+                    {transferDetailsStoreFalseParts[1]}
                   </p>
                   <p className="mt-2 pb-2">
-                    Each turn sends a name-, text-, path-, and local-ID-free
-                    observation: canvas dimensions; exact selection bounds; layer
-                    counts; and an opaque graph for every layer’s order, nesting,
-                    transforms, mask/clipping state, effect/style types,
-                    visibility, read-only lock state, opacity, and blend mode. A
-                    local inspection can add up to four bounded numeric-only read
-                    results (for example luminance, channel means, clipping,
-                    contrast, noise, edge sharpness, alpha coverage, zone
-                    statistics, white-balance ratios, saturation, selection
-                    coverage, and color-difference summaries); it never sends
-                    pixels, coordinates, local IDs, names, paths, or inspection
-                    source imagery. After a measured edit, the next request may
-                    also carry harness-computed feedback: the pre-edit numeric
-                    baseline reads, a measured-outcome verdict with bounded
-                    before/after numbers and signed shortfalls, and a fixed
-                    policy-hint code naming why a proposal was refused — closed
-                    codes and bounded numbers only, never free text. Up to 24
-                    sanitized run-progress receipts may also be resent; they
-                    contain only tool type, outcome, side-effect class, document
-                    revision numbers, and fixed summary/error codes—not local
-                    IDs, names, pixels, provider prose, or raw errors. Recognized
-                    spatial goals are forced into local review before provider
-                    dispatch. Maximum:{' '}
-                    {budget.maxTurns} agent turns,{' '}
-                    {budget.maxTurns * MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1} Gemini requests,{' '}
-                    {budget.maxMutations} local mutations, and{' '}
-                    {budget.maxVisualObservations}{' '}
-                    visual observations. Corrective requests stay within a turn’s
-                    {MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1}-request cap; there
-                    is no automatic transport retry.
-                    Hidden reasoning and raw provider output are not shown or
-                    stored.
+                    {transferDetails.secondParagraph}
                   </p>
                 </details>
               ) : null}

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { CENTAUR_TURN_COPY } from './CentaurTurnCard';
+import {
+  AGENT_CENTAUR_CANCEL_COPY,
+  AGENT_CENTAUR_CONTINUE_COPY,
+  AGENT_CENTAUR_UNUSABLE_REQUEST_COPY,
+} from './copy';
 
 describe('centaur turn copy policy', () => {
   it('states the rollback trade and surviving History path before opening', () => {
@@ -15,19 +20,18 @@ describe('centaur turn copy policy', () => {
     const open = CENTAUR_TURN_COPY['centaur-turn-open'];
     expect(open.secondaryAction).toBe('Cancel Manual Step');
     expect(open.cancelNote).toBe(
-      'Cancel closes this manual step; it does not undo changes already made.',
+      AGENT_CENTAUR_CANCEL_COPY,
     );
   });
 
   it('refuses to substitute a guessed request when intent is unavailable', () => {
     expect(CENTAUR_TURN_COPY['centaur-turn-offered'].missingIntent).toBe(
-      'The agent did not provide a usable request. End this run instead of guessing what to change.',
+      AGENT_CENTAUR_UNUSABLE_REQUEST_COPY,
     );
   });
 
   it('requires a fresh exact preview and approval after either outcome', () => {
-    const instruction =
-      'Prepare a fresh exact preview, review it, and approve the next turn to continue.';
+    const instruction = AGENT_CENTAUR_CONTINUE_COPY;
     expect(CENTAUR_TURN_COPY['centaur-turn-recorded'].continuation).toBe(
       instruction,
     );

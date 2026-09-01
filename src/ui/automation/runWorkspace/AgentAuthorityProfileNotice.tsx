@@ -1,6 +1,6 @@
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 
-import { statusMessage } from './copy';
+import { AGENT_PROJECT_L_MUTATION_AUTHORITY_COPY, statusMessage } from './copy';
 
 type AgentAuthorityProfileNoticeProps = Readonly<{
   authorityProfile: AgentAuthorityProfileId;
@@ -37,8 +37,7 @@ export function AgentAuthorityProfileNotice({
           className="mt-3 rounded border border-border bg-panel p-3 text-[12px] leading-5 text-secondary"
           role="status"
         >
-          Project L opens durable Batch Treatment in Jobs. It never grants
-          interactive Agent Run mutation authority.
+          {AGENT_PROJECT_L_MUTATION_AUTHORITY_COPY}
         </p>
       ) : null}
     </>

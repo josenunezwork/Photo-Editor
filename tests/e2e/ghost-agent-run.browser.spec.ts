@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY } from '../../src/ui/automation/runWorkspace/copy';
 
 import {
   collectBrowserErrors,
@@ -252,8 +253,7 @@ test('fails quietly when the on-device preview chunk cannot load', async ({
 
   await expect(
     workspace.getByRole('status').filter({
-      hasText:
-        'On-device preview is unavailable right now. Change the goal to try loading it again.',
+      hasText: AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY,
     }),
   ).toBeVisible();
   await expect(storyboard).toHaveCount(0);

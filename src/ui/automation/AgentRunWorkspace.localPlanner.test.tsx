@@ -61,6 +61,14 @@ vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
 }));
 
 import { AgentRunWorkspace } from './AgentRunWorkspace';
+import {
+  AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
+  STATUS_COPY,
+} from './runWorkspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();
@@ -430,7 +438,7 @@ describe('Agent Run local planner wiring', () => {
     // the ADR 0009 "Agent says" model block never renders for a local turn.
     const localBlock = screen.getByTestId('agent-run-local-planner-intent');
     expect(localBlock.textContent).toContain(
-      'Local planner · generated on this device',
+      AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
     );
     expect(localBlock.textContent).toContain('Nothing leaves the browser.');
     expect(localBlock.textContent).toContain('proposing the one bounded edit');
@@ -548,7 +556,7 @@ describe('Agent Run local planner wiring', () => {
     expect(screen.queryByText(/error details from the provider/u)).toBeNull();
     expect(
       screen.queryByText(
-        'The document changed while the action was running, so the run stopped.',
+        STATUS_COPY['document-changed-during-action'],
       ),
     ).toBeNull();
     expect(localExecution.execute).toHaveBeenCalledTimes(1);
@@ -728,7 +736,7 @@ describe('Agent Run local planner wiring', () => {
       'agent-run-plan-preview-consent',
     ) as HTMLInputElement;
     expect(previewConsent.parentElement?.textContent).toContain(
-      'Keep using reviewed previews on this device while this plan runs',
+      AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
     );
     expect(previewConsent.parentElement?.textContent).toContain(
       'nothing leaves this browser',
@@ -746,14 +754,14 @@ describe('Agent Run local planner wiring', () => {
       'agent-run-plan-preview-consent-chip',
     );
     expect(consentChip.getAttribute('aria-label')).toBe(
-      'Using reviewed previews on this device while this plan runs',
+      AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
     );
     expect(consentChip.textContent).toContain(
-      'Using previews on this device · Stop',
+      AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY,
     );
     expect(
       within(consentChip).getByRole('button', {
-        name: 'Stop using reviewed previews',
+        name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
       }),
     ).toBeTruthy();
     const settings = screen.getByTestId('agent-run-settings');

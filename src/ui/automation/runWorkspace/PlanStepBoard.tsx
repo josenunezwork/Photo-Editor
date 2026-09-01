@@ -4,6 +4,7 @@ import {
   withAgentPlanStepPostureV1,
   type AgentPlanEditV1,
 } from '@/lib/automation/agent/agentPlanEdit';
+import { AGENT_PLAN_DROPPED_STEP_COPY } from './copy';
 
 /**
  * AX26 — the per-step plan-editing controls.
@@ -97,7 +98,7 @@ export function PlanStepBoard({
       ) : null}
       {!kept ? (
         <p className="text-[11px] leading-4 text-muted" data-testid="agent-run-plan-step-dropped">
-          Not part of this approval — reviewed one at a time if the agent proposes it.
+          {AGENT_PLAN_DROPPED_STEP_COPY}
         </p>
       ) : null}
     </div>
