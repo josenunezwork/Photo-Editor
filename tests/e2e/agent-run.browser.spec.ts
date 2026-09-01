@@ -18,6 +18,22 @@ import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '../../src/lib/automation/ag
 import { AGENT_CAPABILITY_STARTERS_V1 } from '../../src/lib/automation/agent/agentCapabilityStarters';
 import type { AgentSelectRectProposalV2 } from '../../src/lib/automation/agent/agentObservationContractV2';
 import {
+  AGENT_COMPLETED_STATUS_COPY,
+  AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+  AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
+  AGENT_PLAN_PREDICTION_NOTE_COPY,
+  AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY,
+  AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
+  AGENT_RUN_LOCAL_FINAL_REVIEW_COPY,
+  CAPABILITY_GAP_COPY,
+  CHECKPOINT_STATUS_COPY,
+  PROPOSAL_PREVIEW_COPY,
+  STATUS_COPY,
+  agentLocalRegionSuggestedRectSentenceV1,
+  agentRunDirectProviderConsentSentenceV1,
+} from '../../src/ui/automation/runWorkspace/copy';
+import {
   canvasArtifact,
   collectBrowserErrors,
   expectCanvasArtifactsEqual,
@@ -348,18 +364,10 @@ async function expectFreshPreviewRecapture(
 // The consent checkbox names the live operational budget (ADR 0025 raised the
 // segment to 20 turns). Derived from the same protocol constant the workspace
 // renders so a future budget change fails here loudly, not silently.
-const AGENT_CONSENT = `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to ${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()} turns and ${AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations.toString()} edits. Review is required after every edit.`;
-const AGENT_EDIT_ACKNOWLEDGEMENT =
-  'I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.';
-
-async function acknowledgeInitialAgentEdit(
-  workspace: ReturnType<Page['getByRole']>,
-): Promise<void> {
-  const acknowledgement = workspace.getByRole('checkbox', {
-    name: AGENT_EDIT_ACKNOWLEDGEMENT,
-  });
-  if (await acknowledgement.isVisible()) await acknowledgement.check();
-}
+const AGENT_CONSENT = agentRunDirectProviderConsentSentenceV1(
+  'Google Gemini',
+  AGENT_RUN_DEFAULT_BUDGET_V1,
+);
 
 /**
  * A provider response is only a proposed local action.  This helper keeps the
@@ -431,7 +439,6 @@ async function prepareAndRunAgentGoal(
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 }
@@ -1105,14 +1112,14 @@ test('recaptures consent on authority-profile changes and returns focus from Pro
   // ("Waiting for you") beside the status sentence, so assert the exact
   // sentence by containment rather than whole-node text.
   await expect(recaptureStatus).toContainText(
-    'You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.',
+    STATUS_COPY['profile-changed-recapture-required'],
   );
   await expect(recaptureStatus).toBeVisible();
   await workspace.getByRole('tab', { name: 'Interactive Run' }).click();
   await expect(goal).toHaveValue(goalText);
   await expect(recaptureStatus).toHaveCount(1);
   await expect(recaptureStatus).toContainText(
-    'You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.',
+    STATUS_COPY['profile-changed-recapture-required'],
   );
 
   await workspace
@@ -1122,7 +1129,7 @@ test('recaptures consent on authority-profile changes and returns focus from Pro
   const projectL = workspace.getByRole('button', { name: /Project L/u });
   await projectL.click();
   await expect(workspace).toContainText(
-    'Project L is a durable Jobs route. Interactive Gemini and Reviewed Procedure execution are unavailable here.',
+    AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
   );
   const jobs = page.getByRole('dialog', { name: 'Automation Jobs' });
   await expect(jobs).toBeVisible();
@@ -1487,7 +1494,6 @@ test('keeps a matching local outcome-memory note inert and reachable at 390px', 
     .fill('Set the active layer opacity to 50%.');
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   const conversation = workspace.getByRole('region', {
@@ -1550,7 +1556,7 @@ test('keeps the settled Procedure M recapture status visible at 390px', async ({
       '[data-agent-run-status-code="profile-changed-recapture-required"]',
     ),
   ).toContainText(
-    'You changed the profile, so the earlier preview and consent no longer apply. Prepare a new exact preview to continue with the profile you picked.',
+    STATUS_COPY['profile-changed-recapture-required'],
   );
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
@@ -1888,7 +1894,6 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await parkedWorkspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(parkedWorkspace);
   await primaryAgentAction(parkedWorkspace).click();
   await approvePendingAgentProposal(page, parkedWorkspace);
   await expect(
@@ -1896,7 +1901,7 @@ test('guards a live paused Agent Run behind a confirmed, cost-stating close', as
   ).toBeVisible();
   // The auto-save signal: this pause is a real safe boundary, so Park can be.
   await expect(parkedWorkspace).toContainText(
-    "The recovery checkpoint in Jobs now covers this run's progress",
+    CHECKPOINT_STATUS_COPY['checkpoint-saved'],
   );
 
   await parkedSheet
@@ -2064,11 +2069,10 @@ test('revokes checked preview consent synchronously while a replacement capture 
   const freshConsent = workspace.getByTestId('agent-run-interactive-s-consent');
   await expect(freshConsent).toBeVisible();
   await freshConsent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
@@ -2123,7 +2127,7 @@ test('returns latest-first bounded numeric inspection receipts to the next Gemin
   await approvePendingAgentProposal(page, workspace);
 
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(3);
   expect(receivedReads[0]).toEqual([]);
@@ -2205,7 +2209,7 @@ test('reads a bounded rect through the mounted Canvas and preserves document his
   await releaseNextHeldTurn();
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(2);
   expect(requests[1]?.readResults).toHaveLength(1);
@@ -2260,12 +2264,12 @@ test('routes a provider rectangle selection to Local Region Review without mutat
     'Select the rectangle at x 8 y 8 with width 32 and height 24 for a local region review.',
   );
   await expect(workspace).toContainText(
-    'This goal needs you to mark the regions yourself and choose how to treat them. Gemini did not select or change any area of the image.',
+    STATUS_COPY['local-region-review-required'],
   );
   await expect(
     workspace.getByTestId('agent-select-rect-suggestion'),
   ).toHaveText(
-    'Suggested review outline: x 8, y 8, width 32, height 24. Redraw or explicitly accept it in Local Region Review before any selection or treatment.',
+    agentLocalRegionSuggestedRectSentenceV1({ height: 24, width: 32, x: 8, y: 8 }),
   );
   expect(requestCount()).toBe(1);
   const after = await page.evaluate(async () => {
@@ -2424,13 +2428,13 @@ test('adds one explicit non-destructive adjustment and pauses on an unchecked fr
 
   await workspace.getByRole('button', { name: 'Undo' }).click();
   await expect(workspace).toContainText(
-    'The change was undone. That run is closed; prepare a fresh exact preview to start another.',
+    STATUS_COPY['result-undone'],
   );
   // A prefix, not the whole sentence: a negative assertion gets weaker the
   // longer its needle, so this stays the shortest fragment unique to the
   // document-switch teardown.
   await expect(workspace).not.toContainText(
-    'You switched documents, so the previous run was cleared',
+    CHECKPOINT_STATUS_COPY['active-document-switched'],
   );
   const revertedState = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -2461,7 +2465,6 @@ test('adds one explicit non-destructive adjustment and pauses on an unchecked fr
     workspace.getByRole('checkbox', { name: AGENT_CONSENT }),
   ).not.toBeChecked();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await expect(
     workspace
@@ -2631,7 +2634,6 @@ test('flips the layered sample active raster through the checked resource bridge
 
   await settleRender(page);
   const before = await canvasArtifact(page, testInfo, 'agent-raster-before');
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   const ledger = await openAgentRunLedger(page);
@@ -2640,7 +2642,7 @@ test('flips the layered sample active raster through the checked resource bridge
     'Flipped the active raster layer horizontally. Undo is available.',
   );
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
@@ -2867,7 +2869,7 @@ test('adds a visible text layer through the local WebGL bridge with one undoable
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.getByRole('checkbox', { name: AGENT_CONSENT }),
@@ -2977,7 +2979,6 @@ test('reverts the exact preceding Agent mutation and pauses for a fresh review',
     workspace.locator('[data-agent-run-stage="paused"]'),
   ).toBeVisible();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect(
@@ -3058,7 +3059,6 @@ test('restores a resource-backed Agent photo action into a local-only final revi
     .click();
   const consent = workspace.getByRole('checkbox', { name: AGENT_CONSENT });
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await expect(consent).toBeChecked();
   await expect(primaryAgentAction(workspace)).toBeEnabled();
   await settleRender(page);
@@ -3137,7 +3137,7 @@ test('restores a resource-backed Agent photo action into a local-only final revi
     workspace.locator('[data-agent-run-stage="stopped"]'),
   ).toBeVisible();
   await expect(workspace).toContainText(
-    'Local-only final review. These preview bytes were not sent to any provider.',
+    AGENT_RUN_LOCAL_FINAL_REVIEW_COPY,
   );
   await expect(
     workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
@@ -3285,7 +3285,6 @@ test('stops a queued provider proposal before it can commit local work', async (
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await proposalReceived;
   // The transport is still pending, so no conversation card nor local edit
@@ -3350,7 +3349,6 @@ test('clears stale authority when the document changes during provider transport
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await proposalReceived;
 
@@ -3361,7 +3359,7 @@ test('clears stale authority when the document changes during provider transport
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
+    CHECKPOINT_STATUS_COPY['active-document-switched'],
   );
   await expect(
     workspace.getByRole('region', {
@@ -3418,7 +3416,6 @@ test('removes an exact proposal when the document changes during local review', 
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   const conversation = workspace.getByRole('region', {
     exact: true,
@@ -3435,7 +3432,7 @@ test('removes an exact proposal when the document changes during local review', 
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
+    CHECKPOINT_STATUS_COPY['active-document-switched'],
   );
   await expect(conversation).toHaveCount(0);
   await expect(
@@ -3511,7 +3508,6 @@ test('aborts a queued local mutation when the exact document object changes', as
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
@@ -3522,7 +3518,7 @@ test('aborts a queued local mutation when the exact document object changes', as
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
+    CHECKPOINT_STATUS_COPY['active-document-switched'],
   );
   await expect(
     workspace.getByRole('region', {
@@ -3580,7 +3576,6 @@ test('keeps a mutating proposal inert until one approval and makes Revise requir
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   const beforeReview = await page.evaluate(async () => {
@@ -3686,7 +3681,6 @@ test('keeps an in-flight post-commit capture as an exact local-only Stop review'
     };
   });
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect
@@ -3861,15 +3855,14 @@ test('runs a reversible edit through fresh consent and verifies it with a new ex
   });
   await expect(refreshedConsent).not.toBeChecked();
   await refreshedConsent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
   await expect(ledger).toContainText(
-    "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.",
+    AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
   );
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.getByRole('button', { name: 'Review & Continue' }),
@@ -3878,13 +3871,13 @@ test('runs a reversible edit through fresh consent and verifies it with a new ex
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(consent).not.toBeChecked();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(3);
   browserErrors.assertClean();
@@ -4017,12 +4010,11 @@ test('pauses after the first confirmed mutation instead of dispatching an unrevi
       name: AGENT_CONSENT,
     })
     .check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
@@ -4105,7 +4097,6 @@ test('pauses before a turn-eight visual check after a confirmed mutation', async
       name: AGENT_CONSENT,
     })
     .check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   // Approving each held turn: the follow-on dispatch parks at the gate, so
   // the Approve control genuinely unmounts between reviews and the helper's
@@ -4117,7 +4108,7 @@ test('pauses before a turn-eight visual check after a confirmed mutation', async
   }
 
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.getByRole('checkbox', { name: AGENT_CONSENT }),
@@ -4161,12 +4152,11 @@ test('runs a whole-image denoise recipe with a witnessed local edit and fresh vi
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect(ledger).toContainText('Applied Denoise. Undo is available.');
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.getByRole('button', { name: 'Review & Continue' }),
@@ -4175,13 +4165,13 @@ test('runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(consent).not.toBeChecked();
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(3);
   browserErrors.assertClean();
@@ -4217,7 +4207,6 @@ test('creates a fresh consent checkpoint immediately after the first local mutat
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
@@ -4228,7 +4217,7 @@ test('creates a fresh consent checkpoint immediately after the first local mutat
   // over: verbatim in the ledger's durable timeline here, and structurally by
   // the paused stage plus the unchecked consent checkbox asserted below.
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.getByRole('button', { name: 'Review & Continue' }),
@@ -4248,7 +4237,7 @@ test('creates a fresh consent checkpoint immediately after the first local mutat
   // Let the successful asynchronous Jobs checkpoint settle. Its redacted
   // projection must never consume the in-tab raw handoff receipt.
   await expect(workspace).toContainText(
-    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
+    CHECKPOINT_STATUS_COPY['checkpoint-saved'],
   );
   const receiptHandoff = ledger.getByRole('region', {
     name: 'Run receipt handoff',
@@ -4292,7 +4281,7 @@ test('creates a fresh consent checkpoint immediately after the first local mutat
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
+    CHECKPOINT_STATUS_COPY['active-document-switched'],
   );
   await expect(
     ledger.getByRole('region', { name: 'Run receipt handoff' }),
@@ -4341,7 +4330,6 @@ test('sends exactly one numeric checkpoint diff after native commit and fresh co
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect(ledger).toContainText('Applied Denoise. Undo is available.');
@@ -4350,12 +4338,12 @@ test('sends exactly one numeric checkpoint diff after native commit and fresh co
   ).toBeVisible();
   await expect(consent).not.toBeChecked();
   await expect(workspace).toContainText(
-    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
+    CHECKPOINT_STATUS_COPY['checkpoint-saved'],
   );
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(2);
   expect(requests[1]?.journal).toHaveLength(2);
@@ -4424,25 +4412,24 @@ test('prepares an exact local-only review when a provider turn fails after a con
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
 
   await expect(ledger).toContainText('Applied Denoise. Undo is available.');
   await expect(ledger).toContainText(
-    'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+    STATUS_COPY['visual-check-required'],
   );
   await expect(
     workspace.getByRole('button', { name: 'Review & Continue' }),
   ).toBeVisible();
   await expect(consent).not.toBeChecked();
   await expect(workspace).toContainText(
-    "The recovery checkpoint in Jobs now covers this run's progress, and nothing in your document changed. Continuing it later always starts with a fresh reviewed preview and consent.",
+    CHECKPOINT_STATUS_COPY['checkpoint-saved'],
   );
   await consent.check();
   await workspace.getByRole('button', { name: 'Review & Continue' }).click();
   await expect(workspace).toContainText(
-    'Local-only final review. These preview bytes were not sent to any provider.',
+    AGENT_RUN_LOCAL_FINAL_REVIEW_COPY,
   );
   await expect(
     workspace.getByRole('img', { name: 'Exact reviewed Agent Run preview' }),
@@ -4468,7 +4455,7 @@ for (const terminal of [
     name: 'capability gap',
     proposal: { kind: 'capability-gap', reasonCode: 'unsupported-command' },
     finalCopy:
-      'Agent Run has no command for that. Rephrase it as an edit it supports, or make the change yourself in the editor.',
+      CAPABILITY_GAP_COPY['unsupported-command'],
     statusCodePrefix: 'capability-gap-',
   },
 ] as const) {
@@ -4502,7 +4489,6 @@ for (const terminal of [
       .getByRole('button', { name: 'Prepare Exact Preview' })
       .click();
     await consent.check();
-    await acknowledgeInitialAgentEdit(workspace);
     await primaryAgentAction(workspace).click();
     await approvePendingAgentProposal(page, workspace);
 
@@ -4510,7 +4496,7 @@ for (const terminal of [
       'Applied Denoise. Undo is available.',
     );
     await expect(ledger).toContainText(
-      'Checking the result means sending a fresh picture of the document. Prepare a new exact preview and give consent to continue.',
+      STATUS_COPY['visual-check-required'],
     );
     await expect(
       workspace.getByRole('button', { name: 'Review & Continue' }),
@@ -4708,7 +4694,6 @@ test('streams closed turn stages and a live labeled Agent says preview that fina
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   const release = (upTo: number) =>
@@ -4825,7 +4810,6 @@ test('rides rejected-proposal feedback on the next turn request and refuses feed
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   const conversation = workspace.getByRole('region', {
@@ -4852,7 +4836,7 @@ test('rides rejected-proposal feedback on the next turn request and refuses feed
     .getByRole('button', { name: 'Send Feedback & Continue' })
     .click();
   await expect(ledger).toContainText(
-    'Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.',
+    STATUS_COPY['operator-feedback-turn'],
   );
   await expect(
     conversation.getByRole('button', { name: 'Approve' }),
@@ -4885,7 +4869,7 @@ test('rides rejected-proposal feedback on the next turn request and refuses feed
     editor.useEditorStore.setState({ document: { ...current } });
   });
   await expect(workspace).toContainText(
-    "You switched documents, so the previous run was cleared. Anything it already changed is still in the other document's History. Prepare a new exact preview to run against this one.",
+    CHECKPOINT_STATUS_COPY['active-document-switched'],
   );
   await expect(conversation).toHaveCount(0);
   await expect(
@@ -4941,7 +4925,6 @@ for (const verdict of [
       .getByRole('button', { name: 'Prepare Exact Preview' })
       .click();
     await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-    await acknowledgeInitialAgentEdit(workspace);
     await primaryAgentAction(workspace).click();
 
     // The compact closed-copy expectation line and the labeled narration ride
@@ -5039,7 +5022,7 @@ test('auto-undoes a milestone-deferred mutation whose expectation failed and sur
   );
   // The first mutation committed and paused for its exact result review.
   await expect(ledger).toContainText(
-    "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.",
+    AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
   );
   await expect(
     workspace.locator('[data-agent-run-stage="paused"]'),
@@ -5073,7 +5056,6 @@ test('auto-undoes a milestone-deferred mutation whose expectation failed and sur
     .getByRole('button', { name: /Prepare Exact Preview|Refresh Exact Preview/u })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await workspace.getByRole('button', { name: 'Review & Continue' }).click();
 
   // The allowlisted turn-2 mutation executes without an Approve pause and its
@@ -5084,7 +5066,7 @@ test('auto-undoes a milestone-deferred mutation whose expectation failed and sur
   // OPEN for a re-attempt under fresh preview + consent — it no longer closes
   // as it did before the repair loop shipped.
   await expect(workspace).toContainText(
-    'That edit did not match its stated expectation, so it was undone and its edit allowance was returned. The run is still open; prepare a fresh preview and consent to let it try a different approach.',
+    STATUS_COPY['repair-attempt-reverted'],
   );
   // The repair pause surfaces the measured miss itself: per-metric shortfall
   // in plain percent, with the basis-point telemetry behind the collapsed
@@ -5168,7 +5150,6 @@ test('previews an uncommitted proposal capture and stages one exact local option
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   const conversation = workspace.getByRole('region', {
@@ -5294,7 +5275,7 @@ test('previews an uncommitted proposal capture and stages one exact local option
   // is still the same consent object, so the original proposal action id stays
   // bound while the model's expectation is dropped.
   await expect(workspace).toContainText(
-    'Staged a different option. Nothing was applied and no budget was used — review the exact values, then approve when you are ready.',
+    PROPOSAL_PREVIEW_COPY['variant-selected'],
   );
   await expect(
     workspace.getByRole('region', { name: 'Exact proposal review details' }),
@@ -5336,7 +5317,6 @@ test('reviews a committed result through the visual comparator with wipe and hea
     .getByRole('button', { name: 'Prepare Exact Preview' })
     .click();
   await workspace.getByRole('checkbox', { name: AGENT_CONSENT }).check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   const conversation = workspace.getByRole('region', {
@@ -5478,7 +5458,7 @@ test('stores a terminal run in history, drafts Use as New Goal without starting 
   await prepareAndRunAgentGoal(page, workspace, storedGoal);
   await approvePendingAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(2);
 
@@ -5597,7 +5577,6 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
   );
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ selectionActive: true });
@@ -5611,7 +5590,7 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(3);
 
@@ -5625,7 +5604,6 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
   );
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ selectionActive: false });
@@ -5633,7 +5611,7 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(5);
 
@@ -5646,7 +5624,6 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
   );
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ effectTypes: expect.arrayContaining(['brightness-contrast']) });
@@ -5656,7 +5633,7 @@ test('runs Color Range, selection mask, then a whole-image effect across reviewe
   await consent.check();
   await reviewAndApproveAgentProposal(page, workspace);
   await expect(workspace).toContainText(
-    'Gemini says it is done, judged against the last verified look at the document.',
+    AGENT_COMPLETED_STATUS_COPY,
   );
   expect(requestCount()).toBe(7);
   browserErrors.assertClean();
@@ -5697,7 +5674,6 @@ test('authors an adjustment layer, applies clarity-pop, and renders a closed ref
   );
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
   await expect.poll(() => agentRunDocumentFacts(page)).toMatchObject({ adjustmentLayerCount: before.adjustmentLayerCount + 1 });
@@ -5791,7 +5767,6 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
     .fill('Set the active layer opacity to 80%.');
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByTestId('agent-run-interactive-s-consent').check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
   const proposalHeading = workspace.getByRole('heading', {
     name: 'Change Layer Properties',
@@ -5818,7 +5793,7 @@ test('applies exact opacity to a fresh transparent Quick Canvas without inventin
     }),
   ).toBe(true);
   await expect(workspace).not.toContainText(
-    'The document changed while the action was running, so the run stopped.',
+    STATUS_COPY['document-changed-during-action'],
   );
   await approvePendingAgentProposal(page, workspace);
   await expect(
@@ -5875,7 +5850,6 @@ test('stops one unavailable image-dependent check truthfully on a transparent Qu
     .fill('Add an exposure adjustment to the whole image with exposure 0.5.');
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByTestId('agent-run-interactive-s-consent').check();
-  await acknowledgeInitialAgentEdit(workspace);
   const before = await editorMutationState(page);
   await primaryAgentAction(workspace).click();
   await approvePendingAgentProposal(page, workspace);
@@ -5886,7 +5860,7 @@ test('stops one unavailable image-dependent check truthfully on a transparent Qu
   );
   await expect(workspace).not.toContainText('error details from the provider');
   await expect(workspace).not.toContainText(
-    'The document changed while the action was running, so the run stopped.',
+    STATUS_COPY['document-changed-during-action'],
   );
   await expect(
     workspace.getByRole('button', { exact: true, name: 'Approve' }),
@@ -5923,7 +5897,6 @@ async function startPlanEligibleLocalGoal(
   await expect(previewConsent).toBeVisible();
   await expect(previewConsent).toBeEnabled();
   await previewConsent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await waitForAgentRunQuietGround(workspace);
   await primaryAgentAction(workspace).click();
   // Keep Page in this helper's contract so callers cannot silently omit the
@@ -5973,7 +5946,7 @@ async function expectPlanReviewCard(
     'checked-later',
   );
   await expect(predictions.first()).toHaveText(
-    'No reliable direction predicted; review the result after this edit.',
+    AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
   );
   await expect(steps.last()).toHaveAttribute(
     'data-agent-plan-step-prediction',
@@ -5983,7 +5956,7 @@ async function expectPlanReviewCard(
     'Agent predicts: median brightness decreases',
   );
   await expect(card.getByTestId('agent-run-plan-prediction-note')).toHaveText(
-    'Predictions guide review; they do not guarantee the result or approve an edit.',
+    AGENT_PLAN_PREDICTION_NOTE_COPY,
   );
   return card;
 }
@@ -6052,11 +6025,11 @@ test('keeps previews standing-consented only for the checked plan', async ({ pag
   await startPlanEligibleLocalGoal(page, workspace);
   const card = await expectPlanReviewCard(workspace);
   const standingConsent = card.getByRole('checkbox', {
-    name: 'Keep using reviewed previews on this device while this plan runs',
+    name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   });
   await expect(
     card.getByRole('checkbox', {
-      name: 'Keep sharing bounded previews while this plan runs',
+      name: AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY,
     }),
   ).toHaveCount(0);
   await expect(standingConsent).not.toBeChecked();
@@ -6091,7 +6064,7 @@ test('revoking standing preview consent restores the next generation acknowledge
   const card = await expectPlanReviewCard(workspace);
   await card
     .getByRole('checkbox', {
-      name: 'Keep using reviewed previews on this device while this plan runs',
+      name: AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
     })
     .check();
   // The rendered card (asserted above) is the quiet ground for this click;
@@ -6154,7 +6127,6 @@ test('tears down an operation-drifting plan before that operation executes', asy
     .fill('Add a vignette effect, then an exposure effect: exposure 0.25.');
   await workspace.getByRole('button', { name: 'Prepare Exact Preview' }).click();
   await workspace.getByTestId('agent-run-interactive-s-consent').check();
-  await acknowledgeInitialAgentEdit(workspace);
   await waitForAgentRunQuietGround(workspace);
   await primaryAgentAction(workspace).click();
   const card = await expectCompanionPlanCard(workspace);
@@ -6196,7 +6168,6 @@ test('saves a completed local edit as a device-only Procedure Skill and reopens 
     .click();
   const consent = workspace.getByTestId('agent-run-interactive-s-consent');
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await primaryAgentAction(workspace).click();
 
   // The exact document graph is sufficient: approve the one property edit
@@ -6342,7 +6313,6 @@ test('refuses a negated composite goal without a silent partial plan', async ({ 
   await expect(consent).toBeVisible();
   await expect(consent).toBeEnabled();
   await consent.check();
-  await acknowledgeInitialAgentEdit(workspace);
   await waitForAgentRunQuietGround(workspace);
   await primaryAgentAction(workspace).click();
   await expect(workspace.getByTestId('agent-run-plan-review')).toHaveCount(0);

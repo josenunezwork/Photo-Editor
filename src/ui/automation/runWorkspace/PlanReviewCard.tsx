@@ -6,6 +6,22 @@ import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner'
 import type { AgentRunPlanViewV1 } from '@/lib/automation/agent/agentRunPlan';
 import { agentPlanEditSummaryV1, type AgentPlanEditV1 } from '@/lib/automation/agent/agentPlanEdit';
 import { humanizeAgentOutcomeMetric } from '../agentProposalHumanization';
+import {
+  AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
+  AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_DETAIL_COPY,
+  AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
+  AGENT_PLAN_PREDICTION_NOTE_COPY,
+  AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY,
+  AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_DETAIL_COPY,
+  AGENT_PLAN_UNSERVED_SCOPE_COPY,
+  agentPlanAllowanceSentenceV1,
+  agentPlanApprovalAuthoritySentenceV1,
+  agentPlanBudgetSentenceV1,
+  agentPlanEditedScopeSentenceV1,
+  agentPlanReviewTimingSentenceV1,
+} from './copy';
 import { PlanStepBoard } from './PlanStepBoard';
 
 function predictionClause(
@@ -117,11 +133,7 @@ export function PlanReviewCard({
             Review This Plan
           </h3>
           <p className="mt-1 text-[12px] leading-4 text-secondary">
-            The agent described {view.stepCount} ordered steps before changing
-            anything. Approving authorizes only these listed steps and replaces
-            the ordinary segment allowance with this plan’s bounded allowance.
-            It grants no new tools or targets, and every change still takes its
-            own checkpoint and exact review — now or at the milestone.
+            {agentPlanApprovalAuthoritySentenceV1(view.stepCount)}
           </p>
         </div>
       </div>
@@ -132,15 +144,10 @@ export function PlanReviewCard({
           data-testid="agent-run-plan-allowance"
         >
           <p className="font-medium">
-            This approval authorizes {view.budget.mutationsRemaining}{' '}
-            {view.budget.mutationsRemaining === 1 ? 'listed edit' : 'listed edits'}.
-            The segment has up to {view.budget.turnsRemaining} turns and{' '}
-            {view.budget.visualsRemaining} visual checks remaining.
+            {agentPlanAllowanceSentenceV1(view.budget)}
           </p>
           <p className="mt-1 text-[11px] text-secondary">
-            Plan budget: {view.budget.requiredTurns} turns for{' '}
-            {view.budget.mutationSteps}{' '}
-            {view.budget.mutationSteps === 1 ? 'editing step' : 'editing steps'}.
+            {agentPlanBudgetSentenceV1(view.budget)}
           </p>
         </div>
       ) : null}
@@ -227,7 +234,7 @@ export function PlanReviewCard({
                     {step.predictions.map(predictionClause).join(' · ')}
                   </>
                 ) : (
-                  'No reliable direction predicted; review the result after this edit.'
+                  AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY
                 )}
               </span>
             ) : null}
@@ -247,24 +254,18 @@ export function PlanReviewCard({
         className="mt-2 text-[11px] leading-4 text-muted"
         data-testid="agent-run-plan-prediction-note"
       >
-        Predictions guide review; they do not guarantee the result or approve an edit.
+        {AGENT_PLAN_PREDICTION_NOTE_COPY}
       </p>
       <p className="mt-3 text-[12px] leading-4 text-secondary">
-        {editedMutationStepCount === 0
-          ? 'None of these steps changes the document.'
-          : editedMutationStepCount === 1
-            ? 'One of these steps changes the document, and it is reversible.'
-            : String(editedMutationStepCount) +
-              ' of these steps change the document, and each is reversible.'}{' '}
-        If the agent departs from this order, the plan is dropped and every
-        remaining change is reviewed one at a time.
+        {agentPlanReviewTimingSentenceV1(editedMutationStepCount)}
         {editSummary && editSummary.droppedCount > 0 ? (
           <>
-            {' '}This approval covers {editedStepCount} of the agent’s{' '}
-            {view.stepCount} proposed steps; {editSummary.droppedCount}{' '}
-            {editSummary.droppedCount === 1 ? 'step is' : 'steps are'} not
-            included and would be reviewed one at a time if the agent
-            proposes them later.
+            {' '}
+            {agentPlanEditedScopeSentenceV1({
+              droppedCount: editSummary.droppedCount,
+              editedStepCount,
+              proposedStepCount: view.stepCount,
+            })}
           </>
         ) : null}
       </p>
@@ -291,7 +292,7 @@ export function PlanReviewCard({
             ))}
           </ul>
           <p className="mt-1 text-[11px] leading-4 text-muted">
-            Approving runs only the listed steps. Nothing here is queued, guessed, or done for you.
+            {AGENT_PLAN_UNSERVED_SCOPE_COPY}
           </p>
         </div>
       ) : null}
@@ -305,14 +306,14 @@ export function PlanReviewCard({
         />
         <span>
           {runSource === 'local-planner'
-            ? 'Keep using reviewed previews on this device while this plan runs'
-            : 'Keep sharing bounded previews while this plan runs'}
+            ? AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY
+            : AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY}
           {/* ADR 0033: the standing grant names the same enumerated parts a
               per-generation consent names — one review, one shared preview. */}
           <span className="block text-[11px] leading-4 text-muted">
             {runSource === 'local-planner'
-              ? 'A review after an edit may use the current image, the pre-edit image, a change heatmap, and any requested close-up crop locally; nothing leaves this browser, and together they count as one reviewed preview.'
-              : 'A review after an edit may send the current image, the pre-edit image, a change heatmap, and any requested close-up crop; together they count as one shared preview.'}
+              ? AGENT_PLAN_LOCAL_PREVIEW_CONSENT_DETAIL_COPY
+              : AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_DETAIL_COPY}
           </span>
         </span>
       </label>
@@ -363,8 +364,6 @@ export function PlanModeToggle({
 }) {
   const compactDescriptionId = 'agent-run-plan-mode-description';
   const fullDescriptionId = 'agent-run-plan-mode-full-description';
-  const fullExplanation =
-    'Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down';
 
   return (
     <div className="mt-2 rounded border border-border bg-panel">
@@ -396,7 +395,7 @@ export function PlanModeToggle({
           id={compactDescriptionId}
         >
           {disabledReason ??
-            'Review an ordered plan before its listed reversible edits.'}
+            AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY}
         </span>
       </div>
       {armed ? (
@@ -404,7 +403,7 @@ export function PlanModeToggle({
           className="border-t border-border px-2 py-2 text-[11px] leading-4 text-secondary"
           id={fullDescriptionId}
         >
-          {fullExplanation}
+          {AGENT_PLAN_MODE_FULL_EXPLANATION_COPY}
         </p>
       ) : disabledReason ? null : (
         <details className="border-t border-border px-2 py-1.5">
@@ -412,7 +411,7 @@ export function PlanModeToggle({
             How plan review works
           </summary>
           <p className="pb-1 text-[11px] leading-4 text-secondary">
-            {fullExplanation}
+            {AGENT_PLAN_MODE_FULL_EXPLANATION_COPY}
           </p>
         </details>
       )}

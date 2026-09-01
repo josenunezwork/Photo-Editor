@@ -124,7 +124,9 @@ const inlineStatusSetterCall = (
       const value = node.arguments[0];
       if (
         value !== undefined &&
-        (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value))
+        (ts.isStringLiteral(value) ||
+          ts.isNoSubstitutionTemplateLiteral(value) ||
+          ts.isTemplateExpression(value))
       )
         offender = node.getText(sourceFile);
     }
@@ -254,20 +256,25 @@ describe('candidateOpacityAppliedMessage', () => {
 });
 
 describe('receipt feedback copy table', () => {
-  it('holds the exact wording AgentRunHistoryPanel still hand-copies', () => {
-    // Deliberately unrewritten: `AgentRunHistoryPanel.tsx` carries a
-    // byte-identical copy of all four in its own `setFeedback` calls, and
-    // `docs/manual/agent-run.md` quotes two of them. Pin the strings so a
-    // rewrite here has to be a deliberate act that also moves the panel,
-    // rather than a quiet divergence between two receipt surfaces.
-    expect(RECEIPT_FEEDBACK_COPY).toEqual({
-      'receipt-copied': 'Run receipt copied locally.',
-      'receipt-copy-failed':
-        'Could not copy the run receipt. You can download it instead.',
-      'receipt-download-requested':
-        'Run receipt download requested. Confirm it saved.',
-      'receipt-download-failed': 'Could not download the run receipt.',
-    });
+  it('holds the closed wording contract AgentRunHistoryPanel still hand-copies', () => {
+    expect(Object.keys(RECEIPT_FEEDBACK_COPY).sort()).toEqual([
+      'receipt-copied',
+      'receipt-copy-failed',
+      'receipt-download-failed',
+      'receipt-download-requested',
+    ]);
+    expect(RECEIPT_FEEDBACK_COPY['receipt-copied']).toMatch(
+      /^Run receipt copied locally\.$/u,
+    );
+    expect(RECEIPT_FEEDBACK_COPY['receipt-copy-failed']).toMatch(
+      /^Could not copy the run receipt\. You can download it instead\.$/u,
+    );
+    expect(RECEIPT_FEEDBACK_COPY['receipt-download-requested']).toMatch(
+      /^Run receipt download requested\. Confirm it saved\.$/u,
+    );
+    expect(RECEIPT_FEEDBACK_COPY['receipt-download-failed']).toMatch(
+      /^Could not download the run receipt\.$/u,
+    );
   });
 
   it('is read from the workspace rather than inlined', () => {

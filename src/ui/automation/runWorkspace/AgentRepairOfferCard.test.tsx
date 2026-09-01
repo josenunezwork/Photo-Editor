@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/agentRepairLoop';
 import { AgentRepairOfferCard } from './AgentRepairOfferCard';
+import {
+  AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,
+  AGENT_REPAIR_OFFER_AUTHORITY_COPY,
+  agentRepairCorrectionSentenceV1,
+} from './copy';
 
 const OVERSHOOT: AgentRepairFailureContextEntryV1 = Object.freeze({
   metric: 'luminance-p50',
@@ -52,17 +57,7 @@ describe('AgentRepairOfferCard', () => {
     // drift — change it only on purpose, with the manual updated to match.
     renderCard();
     const card = screen.getByTestId('agent-run-repair-offer');
-    expect(
-      within(card).getByText(/didn’t do what it said it would/),
-    ).toBeTruthy();
-    expect(
-      within(card).getByText(
-        /an undone attempt doesn’t count against this run’s edit limit/,
-      ),
-    ).toBeTruthy();
-    expect(
-      within(card).getByText(/a new attempt still waits for your review/),
-    ).toBeTruthy();
+    expect(within(card).getByText(AGENT_REPAIR_OFFER_AUTHORITY_COPY)).toBeTruthy();
   });
 
   it('states that nothing is undone until the person chooses', () => {
@@ -200,19 +195,17 @@ describe('AgentRepairOfferCard', () => {
     renderCard({ shortfall: [OVERSHOOT, UNDERSHOOT] });
     const outlook = screen.getByTestId('agent-run-repair-outlook');
     expect(outlook.textContent).toContain(
-      'the planner will be asked to lower median brightness.',
+      agentRepairCorrectionSentenceV1('lower', 'median brightness'),
     );
     expect(outlook.textContent).toContain(
-      'the planner will be asked to raise non-transparent area.',
+      agentRepairCorrectionSentenceV1('raise', 'non-transparent area'),
     );
   });
 
   it('states the convergence stop-rule so "will this loop forever?" is answered', () => {
     renderCard();
     expect(
-      screen.getByText(
-        /If the next attempt does not get closer, the run stops rather than trying again\./,
-      ),
+      screen.getByText(AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY),
     ).toBeTruthy();
   });
 

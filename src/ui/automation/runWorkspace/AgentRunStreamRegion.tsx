@@ -25,7 +25,20 @@ import {
 import { agentRunFailureStoryV1 } from './runFailureStory';
 import { AgentRunStatusPanel } from './AgentRunStatusPanel';
 import {
-  agentRunProviderRecipientLabelV1,
+  AGENT_RUN_HOSTED_TRANSFER_COPY,
+  AGENT_RUN_LOCAL_FINAL_REVIEW_COPY,
+  AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY,
+  AGENT_RUN_LOCAL_PLANNER_TRANSFER_COPY,
+  AGENT_RUN_LOCAL_PREVIEW_USE_COPY,
+  AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY,
+  AGENT_RUN_SEGMENT_CONSENT_DETAIL_COPY,
+  agentRunDirectProviderConsentSentenceV1,
+  agentRunDirectProviderTransferSentenceV1,
+  agentRunHostedConsentSentenceV1,
+  agentRunLocalPlannerConsentSentenceV1,
+  agentRunLocalSegmentConsentSentenceV1,
+  agentRunProviderDispatchSentenceV1,
+  agentRunProviderSegmentConsentSentenceV1,
   statusMessage,
 } from './copy';
 import { RunContinuationCard } from './RunContinuationCard';
@@ -240,33 +253,18 @@ export function AgentRunStreamRegion({
                 <>
                   {activeRunSource === 'local-planner' ? (
                     <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
-                      The local planner runs entirely in this browser: this
-                      exact preview, your goal, and observations are used only
-                      on this device. No network request is made and nothing is
-                      sent to any provider.
+                      {AGENT_RUN_LOCAL_PLANNER_TRANSFER_COPY}
                     </p>
                   ) : renderedPreview.providerTransportKind === 'hosted' ? (
                     <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
-                      Interactive S sends your displayed goal text,
-                      provider-safe observations, bounded progress receipts,
-                      and this exact preview to Google Gemini through the
-                      GIMPshop hosted service for this reviewed segment. The
-                      service holds the provider key; this browser never does.
-                      Do not send sensitive imagery.
+                      {AGENT_RUN_HOSTED_TRANSFER_COPY}
                     </p>
                   ) : (
                     <p className="mt-2 rounded border border-accent bg-accent-surface p-2 text-[11px] leading-4 text-secondary">
-                      Interactive S sends{' '}
-                      {agentRunProviderRecipientLabelV1(
-                        renderedPreview.runSource,
-                      )}{' '}
-                      this exact preview, your displayed goal, provider-safe
-                      observations, and bounded progress receipts for this
-                      reviewed segment.
-                      {isAgentBrowserProviderSourceV1(renderedPreview.runSource)
-                        ? ' The request goes directly from this browser, billed to your stored API key.'
-                        : ''}{' '}
-                      Do not send sensitive imagery.
+                      {agentRunDirectProviderTransferSentenceV1(
+                        providerRecipientLabel,
+                        isAgentBrowserProviderSourceV1(renderedPreview.runSource),
+                      )}
                     </p>
                   )}
                   {activeRunSource !== 'local-planner' ? (
@@ -327,63 +325,23 @@ export function AgentRunStreamRegion({
                       type="checkbox"
                     />
                     {activeRunSource === 'local-planner' ? (
-                      <>
-                        I approve running the deterministic local planner
-                        against this reviewed exact preview for a segment of up
-                        to {activeRunBudget.maxTurns}{' '}
-                        turns and {activeRunBudget.maxMutations}{' '}
-                        edits. Nothing leaves the
-                        browser, and review is required after every edit.
-                      </>
+                      agentRunLocalPlannerConsentSentenceV1(activeRunBudget)
                     ) : renderedPreview.providerTransportKind === 'hosted' ? (
-                      <>
-                        I approve Interactive S sending this exact preview, the
-                        displayed goal text, provider-safe observations, and
-                        bounded run progress to Google
-                        Gemini through the hosted service for this segment of up to{' '}
-                        {activeRunBudget.maxTurns} turns and{' '}
-                        {activeRunBudget.maxMutations} edits. Review is required
-                        after every edit.
-                      </>
+                      agentRunHostedConsentSentenceV1(activeRunBudget)
                     ) : (
-                      <>
-                        I approve Interactive S sending this exact preview, the
-                        displayed goal, provider-safe observations, and bounded
-                        run progress to{' '}
-                        {agentRunProviderRecipientLabelV1(
-                          renderedPreview.runSource,
-                        )}{' '}
-                        for this segment of up to{' '}
-                        {activeRunBudget.maxTurns} turns and{' '}
-                        {activeRunBudget.maxMutations} edits. Review
-                        is required after every edit.
-                      </>
+                      agentRunDirectProviderConsentSentenceV1(
+                        providerRecipientLabel,
+                        activeRunBudget,
+                      )
                     )}
                   </label>
                   <p
                     className="mt-1 text-[10px] leading-4 text-muted"
                     id="agent-run-provider-consent-detail"
                   >
-                    {activeRunSource === 'local-planner' ? (
-                      <>
-                        This run makes no network request: the goal, preview,
-                        observations, and progress stay on this device. A fresh
-                        visual preview always requires fresh review. This does
-                        not grant edit, region, treatment, or UI authority.
-                      </>
-                    ) : (
-                      <>
-                        Until a new exact preview is prepared, the goal is
-                        edited, you Stop, or this run ends, later turns may send
-                        the displayed goal, provider-safe observations, and
-                        sanitized progress receipts. If you type mid-run
-                        feedback on a proposal, your typed feedback text leaves
-                        the device to Gemini within this consented segment and
-                        consumes one turn. A fresh visual preview always
-                        requires fresh consent. This does not grant edit,
-                        region, treatment, or UI authority.
-                      </>
-                    )}
+                    {activeRunSource === 'local-planner'
+                      ? AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY
+                      : AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY}
                   </p>
                   {/*
                     ADR 0061 — the segment-scoped standing-consent offer. It
@@ -418,37 +376,21 @@ export function AgentRunStreamRegion({
                           type="checkbox"
                         />
                         {activeRunSource === 'local-planner' ? (
-                          <>
-                            Keep using reviewed previews on this device for
-                            the next {segmentPreviewConsentOfferAllowance}{' '}
-                            {segmentPreviewConsentOfferAllowance === 1
-                              ? 'edit'
-                              : 'edits'}{' '}
-                            in this segment. Nothing leaves the browser; each
-                            edit still needs your Keep or Undo.
-                          </>
+                          agentRunLocalSegmentConsentSentenceV1(
+                            segmentPreviewConsentOfferAllowance,
+                          )
                         ) : (
-                          <>
-                            Keep sending bounded previews to{' '}
-                            {agentRunProviderRecipientLabelV1(
-                              renderedPreview.runSource,
-                            )}{' '}
-                            for the next {segmentPreviewConsentOfferAllowance}{' '}
-                            {segmentPreviewConsentOfferAllowance === 1
-                              ? 'edit'
-                              : 'edits'}{' '}
-                            in this segment, without asking again. Each edit
-                            still needs your Keep or Undo.
-                          </>
+                          agentRunProviderSegmentConsentSentenceV1(
+                            providerRecipientLabel,
+                            segmentPreviewConsentOfferAllowance,
+                          )
                         )}
                       </label>
                       <p
                         className="mt-1 text-[10px] leading-4 text-muted"
                         id="agent-run-segment-preview-consent-detail"
                       >
-                        Revoke at any time from the chip near the top of this
-                        panel. Reaching the count returns to asking on every
-                        preview, with no further gesture from you.
+                        {AGENT_RUN_SEGMENT_CONSENT_DETAIL_COPY}
                       </p>
                     </>
                   ) : null}
@@ -457,11 +399,11 @@ export function AgentRunStreamRegion({
                 <p className="mt-1 text-[10px] leading-4 text-muted">
                   {previewTransferState === 'local-only'
                     ? renderedResultConversation || mutations > 0
-                      ? 'Local-only final review. These preview bytes were not sent to any provider. Review the result and use Undo if you do not want to keep this local edit.'
-                      : 'This exact preview stayed on this device. The on-device planner used it locally; nothing was sent to any provider.'
-                    : 'Provider dispatch began for this bounded turn. These preview bytes were sent or may have been sent to ' +
-                      providerRecipientLabel +
-                      '.'}
+                      ? AGENT_RUN_LOCAL_FINAL_REVIEW_COPY
+                      : AGENT_RUN_LOCAL_PREVIEW_USE_COPY
+                    : agentRunProviderDispatchSentenceV1(
+                        providerRecipientLabel,
+                      )}
                 </p>
               )}
             </>

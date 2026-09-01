@@ -7,7 +7,12 @@ import {
   MIN_PROVIDER_KEY_CHARS,
 } from '@/lib/library/providerKeyStore';
 
-import { agentRunProviderRecipientLabelV1 } from './copy';
+import {
+  AGENT_BROWSER_PROVIDER_KEY_AUTHORITY_COPY,
+  agentBrowserProviderArmSentenceV1,
+  agentBrowserProviderSpendSentenceV1,
+  agentRunProviderRecipientLabelV1,
+} from './copy';
 import { IntakeDisclosure } from './intakeDisclosure';
 
 /**
@@ -80,11 +85,7 @@ export function AgentBrowserProviderControl({
     >
       <div className="grid gap-2">
         <p className="text-[11px] leading-4 text-muted">
-          A key you paste here stays on this device, in the same client-only
-          storage as your projects. It is never written into a project file, a
-          recipe, a receipt, an export, or a backup, and it travels only to the
-          provider you chose. Storing one lets you pick that source; each run
-          still asks before it spends the key.
+          {AGENT_BROWSER_PROVIDER_KEY_AUTHORITY_COPY}
         </p>
         {sources.map((source) => {
           const stored = storedSources.includes(source);
@@ -170,10 +171,10 @@ export function AgentBrowserProviderControl({
                 type="checkbox"
               />
               <span className="min-w-0">
-                Send this run to {PROVIDER_LABELS[effectiveSource]} using my
-                stored key, for up to {maxTurns} turns. Each turn sends the
-                displayed goal and bounded observations; every edit still needs
-                my review here.
+                {agentBrowserProviderArmSentenceV1(
+                  PROVIDER_LABELS[effectiveSource],
+                  maxTurns,
+                )}
               </span>
             </label>
             {/*
@@ -193,13 +194,10 @@ export function AgentBrowserProviderControl({
                   className="rounded border border-border bg-input p-2 text-[11px] leading-4 text-secondary"
                   data-testid="agent-browser-provider-spend"
                 >
-                  This run can send at most {spend.maxProviderRequests} requests
-                  to {recipient} — up to {spend.maxTurns} turns, and up to{' '}
-                  {spend.maxProviderRequestsPerTurn} requests in a turn when a
-                  reply has to be corrected. Each request can carry the goal, a
-                  bounded observation, and the consented preview images. These
-                  are request counts, never a cost or a price: GIMPshop Web
-                  cannot see what your provider charges for them.
+                  {agentBrowserProviderSpendSentenceV1({
+                    ...spend,
+                    recipientLabel: recipient,
+                  })}
                 </p>
               );
             })()}

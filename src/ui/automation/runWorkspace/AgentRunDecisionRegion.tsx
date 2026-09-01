@@ -51,7 +51,10 @@ import type { AvailableRunRollbackPlan } from './RunRollbackControl';
 import type { RunCheckpointOfferV1 } from './RunCheckpointList';
 import type { RunRollbackWorkspaceContext } from './runRollback';
 import { StepExplanationCard } from './StepExplanationCard';
-import { statusMessage } from './copy';
+import {
+  AGENT_RUN_DECISION_REGION_SUMMARY_COPY,
+  statusMessage,
+} from './copy';
 import type {
   DeferredMilestoneResult,
   ProposalDecision,
@@ -251,7 +254,7 @@ export function AgentRunDecisionRegion({
     <AgentRunRegion
       region="decision"
       headingRef={focus.bind('decisionHeading')}
-      summary="Every edit is reviewable and reversible from here."
+      summary={AGENT_RUN_DECISION_REGION_SUMMARY_COPY}
     >
       {pendingPlanReview ? (
         <PlanReviewCard

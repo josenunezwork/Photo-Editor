@@ -40,7 +40,11 @@ import {
   type CanvasActions,
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { CHECKPOINT_STATUS_COPY } from './runWorkspace/copy';
+import {
+  CHECKPOINT_STATUS_COPY,
+  OPERATOR_FEEDBACK_COPY,
+  STATUS_COPY,
+} from './runWorkspace/copy';
 
 const companion = vi.hoisted(() => {
   class Failure extends Error {
@@ -1079,7 +1083,7 @@ describe('Agent Run operational authority', () => {
     expect(localExecution.execute).not.toHaveBeenCalled();
     expect(
       screen.getByText(
-        'Stopping. Nothing new will start and any late results are thrown away, though an action already running may finish first. Anything already sent to Google cannot be taken back.',
+        STATUS_COPY['stop-requested'],
       ),
     ).toBeTruthy();
     expect(screen.queryByText('Applied — Review Result')).toBeNull();
@@ -1624,7 +1628,7 @@ describe('Agent Run operational authority', () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          'The turn failed before Gemini produced a proposal, so nothing was applied. Prepare a new exact preview to try again.',
+          STATUS_COPY['provider-turn-failed'],
         ).length,
       ).toBeGreaterThan(0),
     );
@@ -1689,7 +1693,7 @@ describe('Agent Run operational authority', () => {
     });
     expect(
       screen.getByText(
-        'Your feedback went to Gemini as the next turn of this run. It used one turn and gave no permission to change anything.',
+        STATUS_COPY['operator-feedback-turn'],
       ),
     ).toBeTruthy();
     expect(localExecution.execute).not.toHaveBeenCalled();
@@ -1720,7 +1724,7 @@ describe('Agent Run operational authority', () => {
 
     expect(
       await screen.findByText(
-        'Feedback must be plain text of 1–500 characters.',
+        OPERATOR_FEEDBACK_COPY.feedback_invalid,
       ),
     ).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();

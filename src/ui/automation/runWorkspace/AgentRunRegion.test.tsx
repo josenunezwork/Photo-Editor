@@ -10,6 +10,7 @@ import {
   AgentRunLedgerRegion,
   AgentRunRegion,
 } from '@/ui/automation/runWorkspace/AgentRunRegion';
+import { AGENT_RUN_DECISION_REGION_SUMMARY_COPY } from './copy';
 
 beforeEach(() => {
   useAgentWorkspaceStore.setState({
@@ -47,12 +48,12 @@ describe('AgentRunRegion', () => {
       <AgentRunRegion
         heading="Decide"
         region="decision"
-        summary="Every edit is reviewable and reversible from here."
+        summary={AGENT_RUN_DECISION_REGION_SUMMARY_COPY}
       />,
     );
 
     const summary = screen.getByText(
-      'Every edit is reviewable and reversible from here.',
+      AGENT_RUN_DECISION_REGION_SUMMARY_COPY,
     );
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Decide');
     // Truncation is a bug, not a style: a region summary must never be

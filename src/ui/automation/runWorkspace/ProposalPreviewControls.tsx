@@ -1,6 +1,7 @@
 import type { ProposalStrengthVariantEntryV1 } from '@/app/proposalPreviewCoordinator';
 import { AgentProposalVariantContactSheet } from '../AgentCandidateContactSheet';
 import type { ProposalPlanRelation } from './types';
+import { AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY } from './copy';
 
 /** The bounded raster one local preview branch produced, never committed. */
 export type ProposalPreviewImage = Readonly<{
@@ -66,9 +67,7 @@ export function ProposalPreviewControls({
         </button>
       </div>
       <p className="mt-2 text-[12px] leading-5 text-muted">
-        Previews render locally in a disposable branch that is
-        restored before anything else happens. They apply nothing
-        and consume no run budget.
+        {AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY}
       </p>
       {busy ? (
         <p className="mt-2 text-[12px] leading-5 text-secondary" role="status">

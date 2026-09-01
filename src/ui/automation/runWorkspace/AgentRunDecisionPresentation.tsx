@@ -17,6 +17,17 @@ import {
   PROPOSAL_CONFIDENCE_REASON_COPY_V1,
   type ProposalConfidenceV1,
 } from './proposalConfidence';
+import {
+  AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY,
+  AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
+  AGENT_PLANNING_EXAMPLE_OPT_IN_DETAIL_COPY,
+  AGENT_PLANNING_EXAMPLE_OPT_IN_LABEL_COPY,
+  AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY,
+  AGENT_PROPOSAL_EXACT_VALUES_AUTHORITY_COPY,
+  AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_DETAIL_COPY,
+  AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_LABEL_COPY,
+  agentLocalRegionSuggestedRectSentenceV1,
+} from './copy';
 import { buildRunRefineSeedV1, type RunRefineSeedV1 } from './runRefineSeed';
 import type { ProposalReviewDetails } from './types';
 
@@ -57,8 +68,7 @@ export function ProposalReviewDetailsBody({
         ))}
       </dl>
       <p className="mt-2 text-[11px] leading-4 text-secondary">
-        These exact bounded local values will be checked again before this
-        reversible edit can run.
+        {AGENT_PROPOSAL_EXACT_VALUES_AUTHORITY_COPY}
       </p>
     </>
   );
@@ -109,12 +119,10 @@ export function AgentPlanningExampleOptIn({
       />
       <span>
         <span className="font-medium text-primary">
-          Save a local planning example
+          {AGENT_PLANNING_EXAMPLE_OPT_IN_LABEL_COPY}
         </span>
         <br />
-        Optional and off by default. Stores only closed local capability/action
-        classifications and fixed result counts for future local planning; never
-        your goal, provider text, document IDs, pixels, previews, or receipts.
+        {AGENT_PLANNING_EXAMPLE_OPT_IN_DETAIL_COPY}
       </span>
     </label>
   );
@@ -174,13 +182,10 @@ export function AgentRepairPreauthorizationOptIn({
       />
       <span>
         <span className="font-medium text-primary">
-          Undo automatically if this misses the prediction above
+          {AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_LABEL_COPY}
         </span>
         <br />
-        Optional and off by default. If this misses the prediction above, the
-        edit is undone and the planner tries once more — the new attempt still
-        comes back to you for review. Applies to this one proposal only and
-        never carries over.
+        {AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_DETAIL_COPY}
       </span>
     </label>
   );
@@ -271,7 +276,7 @@ export function LocalRegionReviewIntroduction({
           id="agent-run-local-region-review-announcement"
           role="status"
         >
-          This goal requires Local Region Review; nothing was sent to Gemini
+          {AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY}
         </p>
       ) : null}
       <h3
@@ -281,18 +286,14 @@ export function LocalRegionReviewIntroduction({
         Continue in Local Region Review
       </h3>
       <p className="mt-1 text-secondary">
-        Region processing stays local. This workflow starts with no mask,
-        treatment, approval, or execution authority from Gemini.
+        {AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY}
       </p>
       {suggestedRect ? (
         <p
           className="mt-1 text-secondary"
           data-testid="agent-select-rect-suggestion"
         >
-          Suggested review outline: x {suggestedRect.x}, y {suggestedRect.y},
-          width {suggestedRect.width}, height {suggestedRect.height}. Redraw or
-          explicitly accept it in Local Region Review before any selection or
-          treatment.
+          {agentLocalRegionSuggestedRectSentenceV1(suggestedRect)}
         </p>
       ) : null}
     </>
@@ -427,8 +428,7 @@ export function ProposalConfidenceChip({
       {confidence.reasons
         .map((reason) => PROPOSAL_CONFIDENCE_REASON_COPY_V1[reason])
         .join('; ')}
-      . A guess from local evidence only; it approves nothing and blocks
-      nothing.
+      . {AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY}
     </p>
   );
 }

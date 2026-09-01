@@ -67,6 +67,7 @@ vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
 }));
 
 import { AgentRunWorkspace } from './AgentRunWorkspace';
+import { AGENT_RUN_HOSTED_ROUTE_COPY } from './runWorkspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();
@@ -263,7 +264,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     expect(within(settings).getByText('Connected · Hosted Gemini')).toBeTruthy();
     expect(within(settings).getByText('Google Gemini Transfer Details')).toBeTruthy();
     expect(settings.textContent).toContain(
-      'through the GIMPshop hosted service. The service holds the provider key; this browser never does.',
+      AGENT_RUN_HOSTED_ROUTE_COPY,
     );
     expect(settings.textContent).not.toContain('no network request');
     expect(settings.textContent).not.toContain('through your local Gemini API key');

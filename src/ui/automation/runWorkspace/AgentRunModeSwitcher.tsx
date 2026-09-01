@@ -3,6 +3,10 @@ import type { KeyboardEvent, Ref } from 'react';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 
 import { AgentRunModeTab, AgentRunModeTabList } from './AgentRunHeaderControls';
+import {
+  AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
+  AGENT_RUN_MODE_LEASE_AUTHORITY_COPY,
+} from './copy';
 import type {
   AgentExecutionOwner,
   AgentWorkspaceMode,
@@ -33,8 +37,7 @@ export function AgentRunModeSwitcher({
   return authorityProfile !== 'project-l' ? (
     <AgentRunModeTabList ariaLabel="Agent automation mode">
       <p className="sr-only" id="agent-run-mode-lease-reason">
-        The other automation mode is unavailable while the current action holds
-        the shared execution lease.
+        {AGENT_RUN_MODE_LEASE_AUTHORITY_COPY}
       </p>
       <AgentRunModeTab
         buttonRef={geminiTabRef}
@@ -85,9 +88,7 @@ export function AgentRunModeSwitcher({
       className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary"
       role="status"
     >
-      Project L is a durable Jobs route. Interactive Gemini and Reviewed
-      Procedure execution are unavailable here. Open Jobs to plan or monitor
-      Batch Treatment.
+      {AGENT_PROJECT_L_EXECUTION_ROUTE_COPY}
     </section>
   );
 }

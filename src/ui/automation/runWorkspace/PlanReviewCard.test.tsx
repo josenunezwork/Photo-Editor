@@ -27,7 +27,17 @@ import { AGENT_PLAN_PRESETS_V1 } from '@/lib/automation/agent/agentPlanPresets';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { identityAgentPlanEditV1, withAgentPlanKeptStepCountV1 } from '@/lib/automation/agent/agentPlanEdit';
 
-import { statusMessage } from './copy';
+import {
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
+  AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
+  AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
+  AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
+  AGENT_PLAN_PREDICTION_NOTE_COPY,
+  AGENT_PLAN_UNSERVED_SCOPE_COPY,
+  agentPlanEditedScopeSentenceV1,
+  agentPlanReviewTimingSentenceV1,
+  statusMessage,
+} from './copy';
 import { admitAgentPresetPlanStepV1 } from './presetPlanAdmission';
 import { PlanModeToggle, PlanReviewCard } from './PlanReviewCard';
 
@@ -152,7 +162,7 @@ describe('PlanReviewCard', () => {
     );
     expect(card.textContent).not.toContain('channel-mean-red');
     expect(screen.getByTestId('agent-run-plan-prediction-note').textContent).toBe(
-      'Predictions guide review; they do not guarantee the result or approve an edit.',
+      AGENT_PLAN_PREDICTION_NOTE_COPY,
     );
   });
 
@@ -174,7 +184,7 @@ describe('PlanReviewCard', () => {
       'checked-later',
     );
     expect(editPrediction?.textContent).toBe(
-      'No reliable direction predicted; review the result after this edit.',
+      AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
     );
     expect(editPrediction?.textContent).not.toContain('Agent predicts');
   });
@@ -198,7 +208,7 @@ describe('PlanReviewCard', () => {
       'checked-later',
     );
     expect(editRow?.textContent).toContain(
-      'No reliable direction predicted; review the result after this edit.',
+      AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
     );
     expect(editRow?.textContent).not.toContain('Agent predicts');
   });
@@ -346,8 +356,14 @@ describe('PlanReviewCard', () => {
     const list = card.querySelector('ol[data-agent-plan-step-count]');
     expect(list?.getAttribute('data-agent-plan-step-count')).toBe('2');
     const text = card.textContent ?? '';
-    expect(text).toContain('One of these steps changes the document');
-    expect(text).toContain('This approval covers 2 of the agent’s 3 proposed steps');
+    expect(text).toContain(agentPlanReviewTimingSentenceV1(1));
+    expect(text).toContain(
+      agentPlanEditedScopeSentenceV1({
+        droppedCount: 1,
+        editedStepCount: 2,
+        proposedStepCount: 3,
+      }),
+    );
     expect(text).toContain('1 step is not included');
   });
 
@@ -379,7 +395,7 @@ describe('PlanReviewCard', () => {
     );
     const card = screen.getByTestId('agent-run-plan-review');
     expect(card.textContent).toContain(
-      'Keep using reviewed previews on this device while this plan runs',
+      AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
     );
     expect(card.textContent).toContain('nothing leaves this browser');
     expect(card.textContent).not.toContain('Keep sharing bounded previews');
@@ -604,8 +620,7 @@ describe('PlanModeToggle', () => {
     const toggle = screen.getByTestId('agent-run-plan-mode-toggle') as HTMLInputElement;
     expect(
       screen.getByRole('checkbox', {
-        description:
-          'Review an ordered plan before its listed reversible edits.',
+        description: AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
         name: 'Plan Mode',
       }),
     ).toBe(toggle);
@@ -626,11 +641,11 @@ describe('PlanModeToggle', () => {
     render(<PlanModeToggle armed={false} disabled={false} onChange={() => undefined} />);
     expect(
       screen.getByText(
-        'Review an ordered plan before its listed reversible edits.',
+        AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY,
       ),
     ).toBeTruthy();
     fireEvent.click(screen.getByText('How plan review works'));
-    const text = screen.getByText(/Let the agent describe two to eight/u).textContent ?? '';
+    const text = screen.getByText(AGENT_PLAN_MODE_FULL_EXPLANATION_COPY).textContent ?? '';
     // ADR 0021 §Decision 4: approval itself re-times review; the copy names
     // the reversible-class envelope instead of a dial precondition.
     expect(text).toContain('approve them once');
@@ -646,7 +661,7 @@ describe('PlanModeToggle', () => {
     render(<PlanModeToggle armed disabled={false} onChange={() => undefined} />);
 
     const fullExplanation = screen.getByText(
-      /Let the agent describe two to eight/u,
+      AGENT_PLAN_MODE_FULL_EXPLANATION_COPY,
     );
     expect(fullExplanation).toBeTruthy();
     expect(
@@ -686,7 +701,7 @@ describe('PlanModeToggle', () => {
     expect(block.textContent).toContain('crop to square');
     expect(block.textContent).toContain('needs you');
     expect(block.textContent).toContain('make it pop');
-    expect(block.textContent).toContain('Approving runs only the listed steps');
+    expect(block.textContent).toContain(AGENT_PLAN_UNSERVED_SCOPE_COPY);
 
     rerender(
       <PlanReviewCard onApprove={() => undefined} onDecline={() => undefined} view={planView()} />,

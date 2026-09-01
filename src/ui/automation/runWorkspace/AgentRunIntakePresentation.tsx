@@ -1,5 +1,18 @@
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
+import {
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
+  AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
+  AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_CHIP_COPY,
+  AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_CHIP_LABEL,
+  AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_STOP_LABEL,
+  AGENT_SEGMENT_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
+  AGENT_SEGMENT_PROVIDER_PREVIEW_CONSENT_STOP_LABEL,
+  agentRunSegmentConsentChipCopyV1,
+  agentRunSegmentConsentChipLabelV1,
+} from './copy';
+
 export interface PlanPreviewConsentChipProps {
   readonly onStop: () => void;
   readonly runSource: AgentRunSourceV1;
@@ -14,22 +27,22 @@ export function PlanPreviewConsentChip({
     <div
       aria-label={
         runSource === 'local-planner'
-          ? 'Using reviewed previews on this device while this plan runs'
-          : 'Sharing previews while this plan runs'
+          ? AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL
+          : AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_CHIP_LABEL
       }
       className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
       data-testid="agent-run-plan-preview-consent-chip"
     >
       <span>
         {runSource === 'local-planner'
-          ? 'Using previews on this device · Stop'
-          : 'Sharing previews · Stop'}
+          ? AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY
+          : AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_CHIP_COPY}
       </span>
       <button
         aria-label={
           runSource === 'local-planner'
-            ? 'Stop using reviewed previews'
-            : 'Stop sharing previews'
+            ? AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL
+            : AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_STOP_LABEL
         }
         className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
         onClick={onStop}
@@ -59,27 +72,21 @@ export function SegmentPreviewConsentChip({
   remaining,
   runSource,
 }: SegmentPreviewConsentChipProps) {
-  const noun = remaining === 1 ? 'edit' : 'edits';
+  const localPlanner = runSource === 'local-planner';
   return (
     <div
-      aria-label={
-        runSource === 'local-planner'
-          ? `Using reviewed previews on this device · ${String(remaining)} ${noun} left`
-          : `Sharing previews · ${String(remaining)} ${noun} left`
-      }
+      aria-label={agentRunSegmentConsentChipLabelV1(localPlanner, remaining)}
       className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded border border-accent bg-accent-surface px-2 text-[11px] text-primary"
       data-testid="agent-run-segment-preview-consent-chip"
     >
       <span>
-        {runSource === 'local-planner'
-          ? `Using previews on this device · ${String(remaining)} left · Stop`
-          : `Sharing previews · ${String(remaining)} left · Stop`}
+        {agentRunSegmentConsentChipCopyV1(localPlanner, remaining)}
       </span>
       <button
         aria-label={
           runSource === 'local-planner'
-            ? 'Stop using reviewed previews for this segment'
-            : 'Stop sharing previews for this segment'
+            ? AGENT_SEGMENT_LOCAL_PREVIEW_CONSENT_STOP_LABEL
+            : AGENT_SEGMENT_PROVIDER_PREVIEW_CONSENT_STOP_LABEL
         }
         className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
         onClick={onStop}

@@ -9,6 +9,7 @@ import {
 } from '@/lib/automation/agent/agentLocalPlanner';
 import type {
   AgentProposalV1,
+  AgentRunBudgetV1,
   AgentTurnStreamStageV1,
 } from '@/lib/automation/agent/agentRunProtocol';
 import type {
@@ -626,8 +627,7 @@ export function statusMessage(
     code === 'agent-no-safe-action'
   ) {
     const outcome = code.slice('agent-'.length);
-    if (outcome === 'completed')
-      return 'Gemini says it is done, judged against the last verified look at the document.';
+    if (outcome === 'completed') return AGENT_COMPLETED_STATUS_COPY;
     if (outcome === 'needs-user-input')
       return 'Nothing more was changed. Gemini needs a clearer outcome or limit — update the goal and prepare a new exact preview. Anything already sent to Google cannot be taken back.';
     if (outcome === 'budget-exhausted')
@@ -649,7 +649,7 @@ export function localMutationDetail(
   proposal: Extract<AgentProposalV1, { kind: 'tool-call' }>,
 ): string {
   if (proposal.tool === 'gimpshop.set_layer_properties')
-    return "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.";
+    return AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY;
   if (proposal.tool === 'gimpshop.manage_effect') {
     const action =
       typeof proposal.args.action === 'string'
@@ -732,6 +732,313 @@ export function agentRunProviderRecipientLabelV1(
   runSource: AgentRunSourceV1,
 ): string {
   return runSource === 'openai-browser' ? 'OpenAI' : 'Google Gemini';
+}
+
+type AgentRunConsentBudgetCopyV1 = Readonly<
+  Pick<AgentRunBudgetV1, 'maxMutations' | 'maxTurns'>
+>;
+
+/** Provider-transfer and authority copy rendered by the Agent Run review surfaces. */
+export const AGENT_RUN_LOCAL_PLANNER_TRANSFER_COPY =
+  'The local planner runs entirely in this browser: this exact preview, your goal, and observations are used only on this device. No network request is made and nothing is sent to any provider.';
+export const AGENT_RUN_HOSTED_TRANSFER_COPY =
+  'Interactive S sends your displayed goal text, provider-safe observations, bounded progress receipts, and this exact preview to Google Gemini through the GIMPshop hosted service for this reviewed segment. The service holds the provider key; this browser never does. Do not send sensitive imagery.';
+export function agentRunDirectProviderTransferSentenceV1(
+  recipientLabel: string,
+  directFromBrowser: boolean,
+): string {
+  return (
+    `Interactive S sends ${recipientLabel} this exact preview, your displayed goal, provider-safe observations, and bounded progress receipts for this reviewed segment.` +
+    (directFromBrowser
+      ? ' The request goes directly from this browser, billed to your stored API key.'
+      : '') +
+    ' Do not send sensitive imagery.'
+  );
+}
+
+export function agentRunLocalPlannerConsentSentenceV1(
+  budget: AgentRunConsentBudgetCopyV1,
+): string {
+  return `I approve running the deterministic local planner against this reviewed exact preview for a segment of up to ${budget.maxTurns.toString()} turns and ${budget.maxMutations.toString()} edits. Nothing leaves the browser, and review is required after every edit.`;
+}
+
+export function agentRunHostedConsentSentenceV1(
+  budget: AgentRunConsentBudgetCopyV1,
+): string {
+  return `I approve Interactive S sending this exact preview, the displayed goal text, provider-safe observations, and bounded run progress to Google Gemini through the hosted service for this segment of up to ${budget.maxTurns.toString()} turns and ${budget.maxMutations.toString()} edits. Review is required after every edit.`;
+}
+
+export function agentRunDirectProviderConsentSentenceV1(
+  recipientLabel: string,
+  budget: AgentRunConsentBudgetCopyV1,
+): string {
+  return `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to ${recipientLabel} for this segment of up to ${budget.maxTurns.toString()} turns and ${budget.maxMutations.toString()} edits. Review is required after every edit.`;
+}
+
+export const AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY =
+  'This run makes no network request: the goal, preview, observations, and progress stay on this device. A fresh visual preview always requires fresh review. This does not grant edit, region, treatment, or UI authority.';
+export const AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY =
+  'Until a new exact preview is prepared, the goal is edited, you Stop, or this run ends, later turns may send the displayed goal, provider-safe observations, and sanitized progress receipts. If you type mid-run feedback on a proposal, your typed feedback text leaves the device to Gemini within this consented segment and consumes one turn. A fresh visual preview always requires fresh consent. This does not grant edit, region, treatment, or UI authority.';
+
+export function agentRunLocalSegmentConsentSentenceV1(
+  editAllowance: number,
+): string {
+  return `Keep using reviewed previews on this device for the next ${editAllowance.toString()} ${editAllowance === 1 ? 'edit' : 'edits'} in this segment. Nothing leaves the browser; each edit still needs your Keep or Undo.`;
+}
+
+export function agentRunProviderSegmentConsentSentenceV1(
+  recipientLabel: string,
+  editAllowance: number,
+): string {
+  return `Keep sending bounded previews to ${recipientLabel} for the next ${editAllowance.toString()} ${editAllowance === 1 ? 'edit' : 'edits'} in this segment, without asking again. Each edit still needs your Keep or Undo.`;
+}
+
+export const AGENT_RUN_SEGMENT_CONSENT_DETAIL_COPY =
+  'Revoke at any time from the chip near the top of this panel. Reaching the count returns to asking on every preview, with no further gesture from you.';
+export const AGENT_RUN_LOCAL_FINAL_REVIEW_COPY =
+  'Local-only final review. These preview bytes were not sent to any provider. Review the result and use Undo if you do not want to keep this local edit.';
+export const AGENT_RUN_LOCAL_PREVIEW_USE_COPY =
+  'This exact preview stayed on this device. The on-device planner used it locally; nothing was sent to any provider.';
+export function agentRunProviderDispatchSentenceV1(
+  recipientLabel: string,
+): string {
+  return `Provider dispatch began for this bounded turn. These preview bytes were sent or may have been sent to ${recipientLabel}.`;
+}
+
+export const AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY =
+  'Keep using reviewed previews on this device while this plan runs';
+export const AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY =
+  'Keep sharing bounded previews while this plan runs';
+export const AGENT_PLAN_LOCAL_PREVIEW_CONSENT_DETAIL_COPY =
+  'A review after an edit may use the current image, the pre-edit image, a change heatmap, and any requested close-up crop locally; nothing leaves this browser, and together they count as one reviewed preview.';
+export const AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_DETAIL_COPY =
+  'A review after an edit may send the current image, the pre-edit image, a change heatmap, and any requested close-up crop; together they count as one shared preview.';
+
+export const AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL =
+  'Using reviewed previews on this device while this plan runs';
+export const AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_CHIP_LABEL =
+  'Sharing previews while this plan runs';
+export const AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY =
+  'Using previews on this device · Stop';
+export const AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_CHIP_COPY =
+  'Sharing previews · Stop';
+export const AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL =
+  'Stop using reviewed previews';
+export const AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_STOP_LABEL =
+  'Stop sharing previews';
+
+export function agentRunSegmentConsentChipLabelV1(
+  localPlanner: boolean,
+  remaining: number,
+): string {
+  const noun = remaining === 1 ? 'edit' : 'edits';
+  return localPlanner
+    ? `Using reviewed previews on this device · ${remaining.toString()} ${noun} left`
+    : `Sharing previews · ${remaining.toString()} ${noun} left`;
+}
+
+export function agentRunSegmentConsentChipCopyV1(
+  localPlanner: boolean,
+  remaining: number,
+): string {
+  return localPlanner
+    ? `Using previews on this device · ${remaining.toString()} left · Stop`
+    : `Sharing previews · ${remaining.toString()} left · Stop`;
+}
+
+export const AGENT_SEGMENT_LOCAL_PREVIEW_CONSENT_STOP_LABEL =
+  'Stop using reviewed previews for this segment';
+export const AGENT_SEGMENT_PROVIDER_PREVIEW_CONSENT_STOP_LABEL =
+  'Stop sharing previews for this segment';
+
+export const AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY =
+  'The run source is different from the previous segment’s, so continuing was stopped before anything was sent. Start the run again to use the source now selected, or switch back first.';
+export const AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY =
+  'This goal requires Local Region Review; nothing was sent to Gemini';
+export const AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY =
+  'Region processing stays local. This workflow starts with no mask, treatment, approval, or execution authority from Gemini.';
+
+export function agentPlanApprovalAuthoritySentenceV1(
+  stepCount: number,
+): string {
+  return `The agent described ${stepCount.toString()} ordered steps before changing anything. Approving authorizes only these listed steps and replaces the ordinary segment allowance with this plan’s bounded allowance. It grants no new tools or targets, and every change still takes its own checkpoint and exact review — now or at the milestone.`;
+}
+
+export function agentPlanAllowanceSentenceV1(budget: {
+  readonly mutationsRemaining: number;
+  readonly turnsRemaining: number;
+  readonly visualsRemaining: number;
+}): string {
+  return `This approval authorizes ${budget.mutationsRemaining.toString()} ${budget.mutationsRemaining === 1 ? 'listed edit' : 'listed edits'}. The segment has up to ${budget.turnsRemaining.toString()} turns and ${budget.visualsRemaining.toString()} visual checks remaining.`;
+}
+
+export function agentPlanBudgetSentenceV1(budget: {
+  readonly mutationSteps: number;
+  readonly requiredTurns: number;
+}): string {
+  return `Plan budget: ${budget.requiredTurns.toString()} turns for ${budget.mutationSteps.toString()} ${budget.mutationSteps === 1 ? 'editing step' : 'editing steps'}.`;
+}
+
+export const AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY =
+  'No reliable direction predicted; review the result after this edit.';
+export const AGENT_PLAN_PREDICTION_NOTE_COPY =
+  'Predictions guide review; they do not guarantee the result or approve an edit.';
+
+export function agentPlanReviewTimingSentenceV1(
+  mutationStepCount: number,
+): string {
+  const mutationSummary =
+    mutationStepCount === 0
+      ? 'None of these steps changes the document.'
+      : mutationStepCount === 1
+        ? 'One of these steps changes the document, and it is reversible.'
+        : `${mutationStepCount.toString()} of these steps change the document, and each is reversible.`;
+  return `${mutationSummary} If the agent departs from this order, the plan is dropped and every remaining change is reviewed one at a time.`;
+}
+
+export function agentPlanEditedScopeSentenceV1({
+  droppedCount,
+  editedStepCount,
+  proposedStepCount,
+}: {
+  readonly droppedCount: number;
+  readonly editedStepCount: number;
+  readonly proposedStepCount: number;
+}): string {
+  return `This approval covers ${editedStepCount.toString()} of the agent’s ${proposedStepCount.toString()} proposed steps; ${droppedCount.toString()} ${droppedCount === 1 ? 'step is' : 'steps are'} not included and would be reviewed one at a time if the agent proposes them later.`;
+}
+
+export const AGENT_PLAN_UNSERVED_SCOPE_COPY =
+  'Approving runs only the listed steps. Nothing here is queued, guessed, or done for you.';
+export const AGENT_PLAN_MODE_FULL_EXPLANATION_COPY =
+  'Let the agent describe two to eight ordered, operation-named steps first, and approve them once. Approving re-times review for exactly those steps in reversible edit classes (selections, masks, text, non-destructive effects, layer properties); reads and everything else still pause, and any departure tears the plan down';
+export const AGENT_PLAN_MODE_COMPACT_DESCRIPTION_COPY =
+  'Review an ordered plan before its listed reversible edits.';
+
+export const AGENT_PROPOSAL_EXACT_VALUES_AUTHORITY_COPY =
+  'These exact bounded local values will be checked again before this reversible edit can run.';
+export const AGENT_PLANNING_EXAMPLE_OPT_IN_LABEL_COPY =
+  'Save a local planning example';
+export const AGENT_PLANNING_EXAMPLE_OPT_IN_DETAIL_COPY =
+  'Optional and off by default. Stores only closed local capability/action classifications and fixed result counts for future local planning; never your goal, provider text, document IDs, pixels, previews, or receipts.';
+export const AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_LABEL_COPY =
+  'Undo automatically if this misses the prediction above';
+export const AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_DETAIL_COPY =
+  'Optional and off by default. If this misses the prediction above, the edit is undone and the planner tries once more — the new attempt still comes back to you for review. Applies to this one proposal only and never carries over.';
+
+export function agentLocalRegionSuggestedRectSentenceV1({
+  height,
+  width,
+  x,
+  y,
+}: {
+  readonly height: number;
+  readonly width: number;
+  readonly x: number;
+  readonly y: number;
+}): string {
+  return `Suggested review outline: x ${x.toString()}, y ${y.toString()}, width ${width.toString()}, height ${height.toString()}. Redraw or explicitly accept it in Local Region Review before any selection or treatment.`;
+}
+
+export const AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY =
+  'A guess from local evidence only; it approves nothing and blocks nothing.';
+export const AGENT_RUN_DECISION_REGION_SUMMARY_COPY =
+  'Every edit is reviewable and reversible from here.';
+export const AGENT_COMPLETED_STATUS_COPY =
+  'Gemini says it is done, judged against the last verified look at the document.';
+export const AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY =
+  "Changed one layer's visibility, opacity, or blend mode. The layer was named by an opaque handle, never by its contents. Undo is available.";
+
+export const AGENT_BROWSER_PROVIDER_KEY_AUTHORITY_COPY =
+  'A key you paste here stays on this device, in the same client-only storage as your projects. It is never written into a project file, a recipe, a receipt, an export, or a backup, and it travels only to the provider you chose. Storing one lets you pick that source; each run still asks before it spends the key.';
+
+export function agentBrowserProviderArmSentenceV1(
+  recipientLabel: string,
+  maxTurns: number,
+): string {
+  return `Send this run to ${recipientLabel} using my stored key, for up to ${maxTurns.toString()} turns. Each turn sends the displayed goal and bounded observations; every edit still needs my review here.`;
+}
+
+export function agentBrowserProviderSpendSentenceV1({
+  maxProviderRequests,
+  maxProviderRequestsPerTurn,
+  maxTurns,
+  recipientLabel,
+}: {
+  readonly maxProviderRequests: number;
+  readonly maxProviderRequestsPerTurn: number;
+  readonly maxTurns: number;
+  readonly recipientLabel: string;
+}): string {
+  return `This run can send at most ${maxProviderRequests.toString()} requests to ${recipientLabel} — up to ${maxTurns.toString()} turns, and up to ${maxProviderRequestsPerTurn.toString()} requests in a turn when a reply has to be corrected. Each request can carry the goal, a bounded observation, and the consented preview images. These are request counts, never a cost or a price: GIMPshop Web cannot see what your provider charges for them.`;
+}
+
+export const AGENT_AUTHORITY_PROFILE_LOCKED_COPY =
+  'Authority profiles are temporarily unavailable while a bounded action or exact recovery holds the execution lease.';
+
+export function agentOperationPolicyDegradedSentenceV1(
+  refusalCode: string,
+): string {
+  return `Your saved agent operation policy could not be read (${refusalCode}), so every operation is reviewed before it runs and nothing is blocked. Open Agent Operation Policy to repair or reset it.`;
+}
+
+export interface AgentRunTransferDetailsCopyV1 {
+  readonly firstParagraph: string;
+  readonly secondParagraph: string;
+}
+
+export const AGENT_RUN_HOSTED_ROUTE_COPY =
+  'through the GIMPshop hosted service. The service holds the provider key; this browser never does.';
+
+export const AGENT_PROJECT_L_MUTATION_AUTHORITY_COPY =
+  'Project L opens durable Batch Treatment in Jobs. It never grants interactive Agent Run mutation authority.';
+export const AGENT_EXPORT_REQUEST_AUTHORITY_COPY =
+  'The agent requested one local export. Approving encoding does not request a download; browser destination and persistence stay under your control.';
+export function agentExportPreparedArtifactAuthoritySentenceV1(
+  filename: string | undefined,
+): string {
+  return `Exact local artifact prepared for “${filename ?? ''}”. A browser download request is not proof of disk persistence.`;
+}
+export const AGENT_RUN_MODE_LEASE_AUTHORITY_COPY =
+  'The other automation mode is unavailable while the current action holds the shared execution lease.';
+export const AGENT_PROJECT_L_EXECUTION_ROUTE_COPY =
+  'Project L is a durable Jobs route. Interactive Gemini and Reviewed Procedure execution are unavailable here. Open Jobs to plan or monitor Batch Treatment.';
+export const AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY =
+  'A prediction missed, so the standing approval was withdrawn; each remaining change is reviewed.';
+export const AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY =
+  'Previews render locally in a disposable branch that is restored before anything else happens. They apply nothing and consume no run budget.';
+export const REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY =
+  'Further Gemini and Procedure acquisition is blocked. Revert the exact native History span, or inspect History if recovery becomes quarantined.';
+export const REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY =
+  'Reviewed Procedure recovery was quarantined because the exact History witness drifted or reverted only partially. Inspect History before any further automation.';
+export const AGENT_REPAIR_OFFER_AUTHORITY_COPY =
+  'This edit didn’t do what it said it would. You can undo it and let the planner try a different approach — an undone attempt doesn’t count against this run’s edit limit. Nothing is undone until you choose, and a new attempt still waits for your review.';
+export function agentRepairCorrectionSentenceV1(
+  direction: string,
+  metricLabel: string,
+): string {
+  return `If you undo, the planner will be asked to ${direction} ${metricLabel}.`;
+}
+export const AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY =
+  'If the next attempt does not get closer, the run stops rather than trying again.';
+
+export function agentRunTransferDetailsCopyV1({
+  budget,
+  maxProviderRequestsPerTurn,
+  providerVariant,
+}: {
+  readonly budget: Readonly<AgentRunBudgetV1>;
+  readonly maxProviderRequestsPerTurn: number;
+  readonly providerVariant: 'companion' | 'hosted';
+}): AgentRunTransferDetailsCopyV1 {
+  const routeSentence =
+    providerVariant === 'hosted'
+      ? AGENT_RUN_HOSTED_ROUTE_COPY
+      : 'through your local Gemini API key.';
+  return Object.freeze({
+    firstParagraph: `The displayed goal, the exact reviewed preview images you consent to, a provider-safe editor observation, and bounded run-progress receipts are sent to Google Gemini ${routeSentence} One consented visual observation can carry up to four labeled image parts — the current view, a before/after pair, an amplified difference heatmap, and any requested 1:1 close-up crop — each at most 1024 px on its long edge, plus a small manifest naming exactly which parts ride the request and the document dimensions they map to. The app requests stateless turns (store:false) and does not persist raw provider output locally. After approval, this bounded run segment may send the displayed goal, later provider-safe observations, and sanitized progress receipts for up to ${budget.maxTurns.toString()} turns, until a new exact preview, a goal edit, Stop, or run end. When a reply fails one of the closed call-shape checks, one taught corrective request may follow in the same turn — at most ${maxProviderRequestsPerTurn.toString()} Gemini requests per turn — and that corrective request may retransmit the same consented image parts. Stop can discard a late result and prevent new local actions, but it cannot retract content already sent to Google. Google project/account settings and paid or unpaid terms still apply; on unpaid quota, content may be used to improve Google products.`,
+    secondParagraph: `Each turn sends a name-, text-, path-, and local-ID-free observation: canvas dimensions; exact selection bounds; layer counts; and an opaque graph for every layer’s order, nesting, transforms, mask/clipping state, effect/style types, visibility, read-only lock state, opacity, and blend mode. A local inspection can add up to four bounded numeric-only read results (for example luminance, channel means, clipping, contrast, noise, edge sharpness, alpha coverage, zone statistics, white-balance ratios, saturation, selection coverage, and color-difference summaries); it never sends pixels, coordinates, local IDs, names, paths, or inspection source imagery. After a measured edit, the next request may also carry harness-computed feedback: the pre-edit numeric baseline reads, a measured-outcome verdict with bounded before/after numbers and signed shortfalls, and a fixed policy-hint code naming why a proposal was refused — closed codes and bounded numbers only, never free text. Up to 24 sanitized run-progress receipts may also be resent; they contain only tool type, outcome, side-effect class, document revision numbers, and fixed summary/error codes—not local IDs, names, pixels, provider prose, or raw errors. Recognized spatial goals are forced into local review before provider dispatch. Maximum: ${budget.maxTurns.toString()} agent turns, ${(budget.maxTurns * maxProviderRequestsPerTurn).toString()} Gemini requests, ${budget.maxMutations.toString()} local mutations, and ${budget.maxVisualObservations.toString()} visual observations. Corrective requests stay within a turn’s ${maxProviderRequestsPerTurn.toString()}-request cap; there is no automatic transport retry. Hidden reasoning and raw provider output are not shown or stored.`,
+  });
 }
 
 /**
