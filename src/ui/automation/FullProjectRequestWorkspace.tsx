@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { AI_TREATMENT_REMOTE_DATA_DISCLOSURE } from './aiTreatmentWorkspaceModel';
@@ -261,6 +261,9 @@ export function FullProjectRequestWorkspace({
       document.thumbnail ?? null,
     ]),
   });
+  // The serialized fingerprint is the complete eligibility input and prevents
+  // a parent object rewrap from retriggering target reconciliation below.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- Recompute on project content, not render-local project identity.
   const targets = useMemo(() => eligible(project), [projectFingerprint]);
   const [goal, setGoal] = useState('');
   const [planningProfile, setPlanningProfile] =
@@ -793,8 +796,9 @@ export function FullProjectRequestWorkspace({
             isBoundedLocalLibraryThumbnail(target.thumbnail),
           )?.id ?? null);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Transfer is sampled only when the project fingerprint changes; adding it would rerun reconciliation after request-state transitions.
   }, [projectFingerprint, selectedIds, targets]);
-  const refreshCompanion = async () => {
+  const refreshCompanion = useCallback(async () => {
     if (!isDevelopment) return;
     const statusOperation = ++companionStatusOperation.current;
     setCheckingCompanion(true);
@@ -832,7 +836,9 @@ export function FullProjectRequestWorkspace({
       )
         setCheckingCompanion(false);
     }
-  };
+    // `isDevelopment` is a compile-time scalar; refs and useState setters are
+    // stable, so this callback does not acquire a per-render identity.
+  }, [isDevelopment]);
   useEffect(() => {
     // A hidden or unmounted retained surface must fence any request that was
     // started while it was active, even though the local review draft remains.
@@ -842,7 +848,12 @@ export function FullProjectRequestWorkspace({
     return () => {
       companionStatusOperation.current += 1;
     };
-  }, [active]);
+  }, [
+    active,
+    // `refreshCompanion` is stable for the compile-time development mode, so
+    // listing it preserves the active-only polling boundary.
+    refreshCompanion,
+  ]);
   useEffect(() => {
     if (!isDevelopment) return;
     let active = true;

@@ -53,7 +53,7 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     const effect = sourceRegion(
       workspace,
       'if (previousProjectFingerprint.current !== projectFingerprint) {',
-      'const refreshCompanion = async () =>',
+      'const refreshCompanion = useCallback(async () =>',
     );
 
     expect(effect).toContain('}, [projectFingerprint, selectedIds, targets]);');
@@ -78,6 +78,7 @@ describe('QR1a behavior-bearing hook dependencies', () => {
       "if (phase === 'review-criteria') reviewRef.current?.focus",
     );
 
+    expect(effect).toContain("if (phaseRef.current === 'requesting') {");
     expect(effect).toContain('}, [invalidationKey]);');
   });
 
@@ -121,11 +122,18 @@ describe('QR1a behavior-bearing hook dependencies', () => {
     const effect = sourceRegion(
       panel,
       'const currentEntry = entries.find(',
-      "useEffect(() => () => {\n    actions?.previewHistorySnapshot(null);",
+      'useEffect(() => () => {\n    actions?.previewHistorySnapshot(null);',
     );
 
     expect(effect).toContain(
       '}, [currentIndex, document?.id, entries, requestThumbnail, thumbnailCache]);',
+    );
+    expect(panel).toContain(
+      'const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [',
+    );
+    expect(panel).toContain('hasDocument,\n    history,\n  ]);');
+    expect(panel).toContain(
+      'hasDocument,\n    thumbnailCache,\n  ]);',
     );
   });
 

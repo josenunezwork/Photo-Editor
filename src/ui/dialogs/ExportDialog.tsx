@@ -336,6 +336,7 @@ export function ExportDialog({
       setPreview(INITIAL_EXPORT_PREVIEW_STATE);
       setExporting(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Defaults seed only on the closed-to-open edge; the following effect handles live scope availability without resetting other form state.
   }, [open]);
 
   useEffect(() => {

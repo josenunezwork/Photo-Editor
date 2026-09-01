@@ -65,6 +65,7 @@ export function SavedSelectionDialog() {
     // Keyed on `mode` alone on purpose: only a fresh open reseeds the form, so
     // a store update while the dialog stays open cannot discard what the user
     // has already typed or picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Saved-selection updates while open must not reseed the operator's in-progress form.
   }, [mode]);
 
   if (!mode) {

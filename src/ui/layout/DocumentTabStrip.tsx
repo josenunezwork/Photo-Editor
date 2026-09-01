@@ -5,9 +5,13 @@ import { documentTabStripKeyboardAction } from '@/lib/documentTabs';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+// A missing Canvas host has one stable empty tab inventory; keeping the
+// fallback at module scope prevents needless keyboard callback churn.
+const EMPTY_DOCUMENT_TABS = [] as const;
+
 export function DocumentTabStrip() {
   const actions = useCanvasActions();
-  const tabs = actions?.documentTabs ?? [];
+  const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());

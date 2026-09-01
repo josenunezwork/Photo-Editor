@@ -1055,29 +1055,33 @@ export function AiTreatmentWorkspace({
     planSource,
     planComparison !== null,
   );
-  const approvalContext: AiTreatmentApprovalContext =
-    planSource === 'local-companion'
-      ? {
-          planSource: 'local-companion',
-          intentMode: mode === 'example' ? 'teach-by-example' : 'describe-goal',
-          plannerRole: plannedProfile ?? selectedPlanningProfile,
-          ...(aiTreatmentPlanningActivityProvenance(
-            plannedProfile ?? selectedPlanningProfile,
-            finalPlanningActivity,
-          )
-            ? {
-                planningActivity: aiTreatmentPlanningActivityProvenance(
-                  plannedProfile ?? selectedPlanningProfile,
-                  finalPlanningActivity,
-                ),
-              }
-            : {}),
-        }
-      : {
-          planSource: 'imported-plan',
-          intentMode: 'unknown',
-          plannerRole: 'unknown',
-        };
+  const approvalContext = useMemo<AiTreatmentApprovalContext>(() => {
+    if (planSource !== 'local-companion') {
+      return {
+        planSource: 'imported-plan',
+        intentMode: 'unknown',
+        plannerRole: 'unknown',
+      };
+    }
+    const planningActivity = aiTreatmentPlanningActivityProvenance(
+      plannedProfile ?? selectedPlanningProfile,
+      finalPlanningActivity,
+    );
+    return {
+      planSource: 'local-companion',
+      intentMode: mode === 'example' ? 'teach-by-example' : 'describe-goal',
+      plannerRole: plannedProfile ?? selectedPlanningProfile,
+      ...(planningActivity ? { planningActivity } : {}),
+    };
+  }, [
+    // These are the direct scalar/immutable inputs to the derived context;
+    // memoization changes identity only when receipt content can change.
+    finalPlanningActivity,
+    mode,
+    plannedProfile,
+    planSource,
+    selectedPlanningProfile,
+  ]);
   const announcePlanningReceipt = useCallback((token: number, text: string) => {
     if (token !== planningReceiptActionTokenRef.current) return;
     setPlanningReceiptFeedback((current) => ({
@@ -1671,7 +1675,7 @@ export function AiTreatmentWorkspace({
     stage,
   ]);
 
-  const invalidatePreparedPreview = () => {
+  const invalidatePreparedPreview = useCallback(() => {
     previewOperationTokenRef.current += 1;
     planImportOperationTokenRef.current += 1;
     inputOperationTokenRef.current += 1;
@@ -1680,7 +1684,9 @@ export function AiTreatmentWorkspace({
     setPreparingPreview(false);
     setPreviewError(null);
     setPreviewTransferState('local-only');
-  };
+    // Every captured identity is a ref or useState setter, so the invalidator
+    // remains stable while still reading the live operation tokens.
+  }, []);
   const invalidate = () => {
     abandonPlanning();
     clearReviewAuthority();
