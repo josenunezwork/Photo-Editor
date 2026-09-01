@@ -1,0 +1,200 @@
+// @vitest-environment jsdom
+import { cleanup, getRoles, logRoles, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { TooltipProvider } from '@/ui/primitives';
+
+class ResizeObserverMock {
+  disconnect() {}
+  observe() {}
+  unobserve() {}
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+vi.stubGlobal('Path2D', class {
+  moveTo() {}
+  lineTo() {}
+  bezierCurveTo() {}
+  closePath() {}
+});
+
+/** jsdom has no 2D canvas; rendering the vector inspector only needs this shape. */
+function stubCanvas2D(): () => void {
+  const original = HTMLCanvasElement.prototype.getContext;
+  const context = {
+    canvas: { width: 1, height: 1 },
+    globalAlpha: 1,
+    fillStyle: '#000000',
+    strokeStyle: '#000000',
+    lineWidth: 1,
+    lineJoin: '',
+    lineCap: '',
+    miterLimit: 10,
+    lineDashOffset: 0,
+    globalCompositeOperation: 'source-over',
+    clearRect: () => {},
+    save: () => {},
+    restore: () => {},
+    clip: () => {},
+    setLineDash: () => {},
+    drawImage: () => {},
+    createLinearGradient: () => ({ addColorStop: () => {} }),
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    fill: () => {},
+    stroke: () => {},
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({
+      data: new Uint8ClampedArray(Math.max(4, width * height * 4)),
+    }),
+  };
+
+  HTMLCanvasElement.prototype.getContext =
+    (() => context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+  return () => {
+    HTMLCanvasElement.prototype.getContext = original;
+  };
+}
+
+function stateProjection(element: HTMLElement): string {
+  const states: string[] = [];
+
+  for (const attribute of ['aria-disabled', 'aria-expanded', 'aria-pressed', 'aria-selected', 'aria-checked']) {
+    if (element.hasAttribute(attribute)) {
+      states.push(`${attribute}=${element.getAttribute(attribute)}`);
+    }
+  }
+
+  if (element instanceof HTMLButtonElement && element.disabled) {
+    states.push('disabled=true');
+  }
+
+  if (element instanceof HTMLInputElement) {
+    states.push(`value=${JSON.stringify(element.value)}`);
+    if (element.disabled) states.push('disabled=true');
+    if (element.type === 'checkbox' || element.type === 'radio') {
+      states.push(`checked=${element.checked}`);
+    }
+  }
+
+  return states.length > 0 ? ` [${states.join(', ')}]` : '';
+}
+
+/**
+ * Testing Library's role logger uses the same accessible-name algorithm as
+ * `getByRole`. Pair those names with the DOM-ordered role nodes and the states
+ * a screen reader exposes, while leaving generated Radix ids out of the pin.
+ */
+function accessibleTreeProjection(root: HTMLElement): string {
+  let loggedRoles = '';
+  const log = vi.spyOn(console, 'log').mockImplementation((value) => {
+    loggedRoles += String(value);
+  });
+
+  try {
+    logRoles(root);
+  } finally {
+    log.mockRestore();
+  }
+
+  const namesByRole = new Map<string, string[]>();
+  let currentRole: string | null = null;
+  const withoutAnsi = loggedRoles.replace(/\u001B\[[0-?]*[ -/]*[@-~]/gu, '');
+
+  for (const line of withoutAnsi.split('\n')) {
+    const role = /^([a-z][a-z0-9-]*):$/u.exec(line)?.[1];
+    if (role) {
+      currentRole = role;
+      continue;
+    }
+
+    const name = /^Name "(.*)":$/u.exec(line)?.[1];
+    if (name !== undefined && currentRole) {
+      namesByRole.set(currentRole, [...(namesByRole.get(currentRole) ?? []), name]);
+    }
+  }
+
+  const roleByElement = new Map<HTMLElement, { name: string; role: string }>();
+  for (const [role, elements] of Object.entries(getRoles(root))) {
+    if (role === 'generic') continue;
+    const names = namesByRole.get(role) ?? [];
+    elements.forEach((element, index) => {
+      roleByElement.set(element, { name: names[index] ?? '', role });
+    });
+  }
+
+  const projected = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))]
+    .filter((element) => roleByElement.has(element))
+    .map((element) => {
+      const entry = roleByElement.get(element)!;
+      let depth = 0;
+      let ancestor = element.parentElement;
+      while (ancestor && root.contains(ancestor)) {
+        if (roleByElement.has(ancestor)) depth += 1;
+        if (ancestor === root) break;
+        ancestor = ancestor.parentElement;
+      }
+      return `${'  '.repeat(depth)}${entry.role} ${JSON.stringify(entry.name)}${stateProjection(element)}`;
+    });
+  const text = root.textContent?.replace(/\s+/gu, ' ').trim() ?? '';
+
+  return [`text ${JSON.stringify(text)}`, ...projected].join('\n');
+}
+
+let restoreCanvas: (() => void) | null = null;
+
+beforeEach(() => {
+  restoreCanvas = stubCanvas2D();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.getState().setVectorSelection(null);
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.getState().setVectorSelection(null);
+  restoreCanvas?.();
+  restoreCanvas = null;
+});
+
+describe('VectorSection accessible tree', () => {
+  it('keeps its rendered text, roles, names, values, and disabled states stable', () => {
+    useEditorStore.getState().newDocument(80, 60, 'transparent');
+    useEditorStore.getState().addShapeLayer('rect', { x: 10, y: 10, w: 20, h: 20 }, {
+      fill: createVectorFill({ color: '#ff0000' }),
+      stroke: createVectorStroke({ color: '#00ff00', width: 2, enabled: true }),
+    });
+
+    const { container } = render(
+      <CanvasActionsProvider>
+        <TooltipProvider>
+          <PropertiesPanel />
+        </TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+    const vectorSection = container.querySelector<HTMLElement>('[data-inspector-primary="vector"]');
+
+    expect(vectorSection).not.toBeNull();
+    expect(accessibleTreeProjection(vectorSection!)).toBe(
+      [
+        'text "Shape layer1 shape · 4 anchorsFillOnStrokeOn#FF0000#00FF00GradientOffLinearWidthStroke widthCenterRoundRoundDashStroke dashAnchor4 anchors · none selected"',
+        'button "Fill enabled" [aria-pressed=true]',
+        'button "Stroke enabled" [aria-pressed=true]',
+        'button "Gradient disabled" [aria-pressed=false]',
+        'combobox "Gradient kind" [aria-expanded=false, disabled=true]',
+        'spinbutton "Stroke width" [value="2"]',
+        'combobox "Stroke align" [aria-expanded=false]',
+        'combobox "Stroke cap" [aria-expanded=false]',
+        'combobox "Stroke join" [aria-expanded=false]',
+        'spinbutton "Stroke dash" [value="0"]',
+        'button "Vector path to selection"',
+        'button "Rasterize vector layer"',
+        'button "Convert anchor" [aria-disabled=true]',
+        'button "Delete anchor" [aria-disabled=true]',
+      ].join('\n'),
+    );
+  });
+});

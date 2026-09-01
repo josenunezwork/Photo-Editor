@@ -71,3 +71,31 @@ you rewrite · `docs/adr/0068-deliberate-largeness.md` (the §2 correction above
   and do not reprice budgets silently) · docs:check · file-scoped vitest green.
 - **The win is stated as "the panel's editing-session core is now legible without scrolling past a
   self-contained section" — never as a line count.** ADR 0068 §4.5 binds.
+
+## Lane 1 DEVIATION records — qr2-vector-section (2026-09-01)
+
+- **DEVIATION — the empirical reader set is eleven, not four.** Before any source move,
+  `PropertiesPanel.tsx` was changed from mode `0644` to `000` and fifteen candidate suites were run
+  individually. Eleven failed with `EACCES`: the three direct `PropertiesPanel.*` render suites,
+  `properties/lutImportBoundary.test.ts`, `scripts/check-ui-contract.test.ts`,
+  `scripts/gemini-model-literal.test.ts`, `model/toolRegistry.contract.test.ts`,
+  `agentRunRollback.test.ts`, `agentProjectFanOutBoundary.test.ts`,
+  `localSegmentationAcceptedStore.test.ts`, and `providerRecipientCopy.test.ts`. Four controls stayed
+  green: `check-bundle-budget.test.ts` and the three `PanelDock.*` suites. Permissions were restored
+  to `0644` immediately after the probe. The original eight-file grep candidate set therefore
+  undercounted seven recursive source readers.
+- **DEVIATION — no class-B scanner needs a pre-move rewrite.** The seven newly discovered
+  source-text readers are class-A recursive walkers over production `src/**`, so the destination
+  remains inside each scanner's universe. The one class-C reader,
+  `properties/lutImportBoundary.test.ts`, pins a dynamic LUT import that remains parent-local and
+  must stay pointed at `PropertiesPanel.tsx`; widening it to a source union would weaken locality.
+  The other three `EACCES` failures are runtime module imports, not scanners. All four direct readers
+  passed after mode restoration (4 files / 22 tests).
+- **DEVIATION — the pre-move seam and accessible output were measured and pinned.** The parent was
+  4,292 lines before the move; the live section has one `layer` prop and four store subscriptions.
+  Audit also found an unpriced shared dependency: `TextActionButton` is used by both the vector
+  section and parent-resident sections. A focused owned test snapshots the vector subtree's static
+  accessible text plus DOM-ordered roles, names, values, and ARIA/disabled states. Mutating the
+  section's `Fill` label made both its text and button-name projections fail; restoring the parent
+  byte-for-byte returned the pin green. These measurements establish the seam and proof surface;
+  line count is not the claimed benefit.
