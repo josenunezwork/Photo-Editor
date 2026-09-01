@@ -136,3 +136,9 @@ own appendix; nothing was dropped without a cited reason.
 > errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105 Markdown files. No
 > full Vitest suite, Playwright suite, live provider run, build, or dev server was started in this
 > concurrent lane.
+
+> **DEVIATION (changelog ownership, 2026-09-01): the user-visible failure message normally requires
+> an `[Unreleased]` entry, but `CHANGELOG.md` is outside B3's absolute file-ownership list and five
+> sibling lanes are merging concurrently.** The lane did not make that out-of-bounds edit; the
+> orchestrator should add the round-level changelog entry when it serially integrates the Wave 3
+> branches.
