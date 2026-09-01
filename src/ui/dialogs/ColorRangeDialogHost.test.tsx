@@ -1,0 +1,188 @@
+// @vitest-environment jsdom
+import { StrictMode } from 'react';
+
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ColorRangeSettings } from '@/lib/colorRange';
+
+const canvasActionsMock = vi.hoisted(() => ({
+  current: null as null | {
+    previewSelectionOverlay: (selection: unknown) => void;
+    sampleMergedPixels: () => { width: number; height: number; data: Uint8Array } | null;
+    showToast: (message: string, tone?: string) => void;
+  },
+}));
+
+const dialogPropsMock = vi.hoisted(() => ({
+  current: null as null | {
+    onOpenChange: (open: boolean) => void;
+    onSettingsChange: (patch: Partial<ColorRangeSettings>) => void;
+    onSubmit: () => void;
+    open: boolean;
+    previewBounds: { x: number; y: number; w: number; h: number } | null;
+    settings: ColorRangeSettings;
+  },
+}));
+
+vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
+  useCanvasActions: () => canvasActionsMock.current,
+}));
+vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({
+  ColorRangeDialog: (props: NonNullable<typeof dialogPropsMock.current>) => {
+    dialogPropsMock.current = props;
+    return null;
+  },
+}));
+
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { ColorRangeDialogHost } from '@/ui/dialogs/ColorRangeDialogHost';
+import {
+  colorRangeSelectionFromPixels,
+  openColorRangeDialog,
+  useColorRangeDialogStore,
+} from '@/ui/dialogs/colorRangeDialogStore';
+
+/** Left half red, right half white. */
+function splitPixels(width: number, height: number) {
+  const data = new Uint8Array(width * height * 4);
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * 4;
+      const red = x < width / 2;
+      data[index] = 255;
+      data[index + 1] = red ? 0 : 255;
+      data[index + 2] = red ? 0 : 255;
+      data[index + 3] = 255;
+    }
+  }
+
+  return { data, height, width };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  useColorRangeDialogStore.setState({ open: false, previewBounds: null, session: 0 });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  canvasActionsMock.current = null;
+  dialogPropsMock.current = null;
+  useEditorStore.setState({ document: null });
+  vi.clearAllMocks();
+});
+
+describe('ColorRangeDialogHost', () => {
+  it('keeps an already-open dialog live through the StrictMode effect replay', async () => {
+    const previewSelectionOverlay = vi.fn();
+    const sampleMergedPixels = vi.fn(() => splitPixels(16, 8));
+    canvasActionsMock.current = { previewSelectionOverlay, sampleMergedPixels, showToast: vi.fn() };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Color range StrictMode') });
+
+    act(() => {
+      expect(openColorRangeDialog()).toBe(true);
+    });
+    render(
+      <StrictMode>
+        <ColorRangeDialogHost />
+      </StrictMode>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(useColorRangeDialogStore.getState().open).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(sampleMergedPixels).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates its one-readback cache for every explicit open request', async () => {
+    const previewSelectionOverlay = vi.fn();
+    const sampleMergedPixels = vi.fn(() => splitPixels(16, 8));
+    canvasActionsMock.current = { previewSelectionOverlay, sampleMergedPixels, showToast: vi.fn() };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Color range host') });
+    useEditorStore.getState().setForegroundColor('#ff0000');
+    render(<ColorRangeDialogHost />);
+
+    act(() => {
+      expect(openColorRangeDialog()).toBe(true);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(sampleMergedPixels).toHaveBeenCalledTimes(1);
+    expect(dialogPropsMock.current?.previewBounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+
+    // A second command while already open starts a new seeded session. The
+    // previous PixelBuffer must not survive merely because `open` stayed true.
+    act(() => {
+      expect(openColorRangeDialog()).toBe(true);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+
+    expect(sampleMergedPixels).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears preview state on close and resets the global open flag on unmount', async () => {
+    const previewSelectionOverlay = vi.fn();
+    canvasActionsMock.current = {
+      previewSelectionOverlay,
+      sampleMergedPixels: vi.fn(() => splitPixels(16, 8)),
+      showToast: vi.fn(),
+    };
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Color range lifetime') });
+    const mounted = render(<ColorRangeDialogHost />);
+
+    act(() => {
+      openColorRangeDialog();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(useColorRangeDialogStore.getState().previewBounds).not.toBeNull();
+
+    act(() => {
+      dialogPropsMock.current?.onOpenChange(false);
+    });
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+    expect(useColorRangeDialogStore.getState().previewBounds).toBeNull();
+    const previewCalls = previewSelectionOverlay.mock.calls;
+    expect(previewCalls[previewCalls.length - 1]?.[0]).toBeNull();
+
+    act(() => {
+      openColorRangeDialog();
+    });
+    expect(useColorRangeDialogStore.getState().open).toBe(true);
+    mounted.unmount();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(useColorRangeDialogStore.getState().open).toBe(false);
+  });
+
+  it('keeps the shared headless math pure with respect to dialog state', () => {
+    const before = useColorRangeDialogStore.getState();
+    const selection = colorRangeSelectionFromPixels(splitPixels(16, 8), {
+      antialias: true,
+      color: '#ff0000',
+      criterion: 'composite',
+      feather: 0,
+      mode: 'replace',
+      threshold: 15,
+    });
+
+    expect(selection.bounds).toEqual({ h: 8, w: 8, x: 0, y: 0 });
+    expect(useColorRangeDialogStore.getState().open).toBe(before.open);
+    expect(useColorRangeDialogStore.getState().session).toBe(before.session);
+    expect(useColorRangeDialogStore.getState().settings).toBe(before.settings);
+  });
+});

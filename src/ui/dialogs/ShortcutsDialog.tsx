@@ -1,0 +1,91 @@
+import { useEffect, useMemo, useState } from 'react';
+
+import { Search, X } from 'lucide-react';
+
+import {
+  KEYBOARD_SHORTCUT_SECTIONS,
+  countShortcutRows,
+  filterShortcutSections,
+  shortcutSearchEmptyState,
+} from '@/lib/keymap';
+import { Dialog } from '@/ui/primitives';
+
+export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [shortcutSearch, setShortcutSearch] = useState('');
+  const filteredSections = useMemo(
+    () => filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, shortcutSearch),
+    [shortcutSearch],
+  );
+  const visibleShortcutCount = countShortcutRows(filteredSections);
+  const totalShortcutCount = countShortcutRows(KEYBOARD_SHORTCUT_SECTIONS);
+  const searching = shortcutSearch.trim().length > 0;
+  const emptyState = filteredSections.length === 0 ? shortcutSearchEmptyState(shortcutSearch) : null;
+
+  useEffect(() => {
+    if (!open) {
+      setShortcutSearch('');
+    }
+  }, [open]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Keyboard Shortcuts">
+      <div className="space-y-3">
+        <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
+          <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
+          <input
+            aria-label="Search keyboard shortcuts"
+            autoFocus
+            className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+            onChange={(event) => setShortcutSearch(event.currentTarget.value)}
+            placeholder="Search shortcuts"
+            type="search"
+            value={shortcutSearch}
+          />
+          <span className="numeric shrink-0 text-[10px] text-muted">
+            {visibleShortcutCount}/{totalShortcutCount}
+          </span>
+          {searching ? (
+            <button
+              aria-label="Clear shortcut search"
+              className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => setShortcutSearch('')}
+              type="button"
+            >
+              <X aria-hidden="true" className="h-3 w-3" />
+            </button>
+          ) : null}
+        </div>
+        {emptyState ? (
+          <div className="rounded border border-dashed border-border bg-input px-3 py-8 text-center">
+            <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+            <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
+            <div className="mx-auto mt-1 max-w-[300px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
+            <button
+              className="focus-ring mt-3 h-8 rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => setShortcutSearch('')}
+              type="button"
+            >
+              {emptyState.actionLabel}
+            </button>
+          </div>
+        ) : (
+          <div className="grid max-h-[64vh] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
+            {filteredSections.map((section) => (
+              <div className="rounded border border-border bg-input px-3 py-2" key={section.title}>
+                <div className="text-[12px] font-medium text-primary">{section.title}</div>
+                <div className="mt-2 space-y-1">
+                  {section.rows.map((row) => (
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[11px]" key={row.action}>
+                      <span className="min-w-0 truncate text-secondary">{row.action}</span>
+                      <kbd className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-primary">{row.shortcut}</kbd>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Dialog>
+  );
+}
