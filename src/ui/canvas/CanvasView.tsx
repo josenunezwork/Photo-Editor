@@ -7447,7 +7447,7 @@ export function CanvasView() {
         <Dialog
           onOpenChange={(next) => {
             if (!next) {
-              discardRecoverySessions();
+              setRecoverySessions([]);
             }
           }}
           open
