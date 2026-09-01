@@ -155,6 +155,12 @@ export function useAgentRunReceipt(
   // itself, and the projection recomputes only when its inputs change. (The
   // recorder is created at run start; `stage` covers that transition.)
   const telemetryLive: AgentRunTelemetryLiveViewV1 | null = useMemo(() => {
+    // These values deliberately invalidate the projection even when the
+    // immutable journal identity holds: recorder creation, status updates,
+    // and turn accounting can each change liveView() independently.
+    void stage;
+    void statusCode;
+    void turns;
     const telemetryRecorder = telemetryRef.current;
     if (!telemetryRecorder) return null;
     telemetryRecorder.observeJournal(fullRawJournal);

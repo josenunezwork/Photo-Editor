@@ -43,6 +43,53 @@ comment · gate-sweep documentation updated (the "0 errors / 33 warnings" baseli
 appears in PLAN gate sweeps and CLAUDE.md — the CLAUDE.md line is the orchestrator's to update,
 not the lane's).
 
+> **DEVIATION (implementation, 2026-09-01): authoritative lint inventory and absolute ownership.**
+> The branch-point lint run still had 33 warnings, but only 28 were in the warning-bearing files
+> assigned above. Five warnings omitted from the handoff inventory were already present in
+> unowned files: `src/app/AutomationJobCoordinatorProvider.tsx`,
+> `src/ui/automation/AutomationJobsDialog.tsx`, `ProjectAutomationWorkspace.tsx`,
+> `ProjectMissionWorkspace.tsx`, and `ProjectMissionWorkspaceBoundary.tsx`. This lane retired all
+> 28 owned warnings; a scoped ESLint run over every owned source and new pin is 0 errors / 0
+> warnings. The repository-wide `npm run lint` result is consequently 0 errors / 5 warnings, not
+> the requested 0/0. Editing those five files would violate the handoff's absolute ownership rule,
+> so they are left for their owners/orchestrator. This lane did not edit `PLAN.md`, `CLAUDE.md`, or
+> any sibling-owned path.
+
+> **DEVIATION (implementation, 2026-09-01): final classification is 16 class-(a), 11 class-(b),
+> and 1 class-(c), across 28 owned warning instances.** Eight of Agent Run's nine warnings proved
+> to be stable `useCallback([])` identities after the required authority-spine audit and moved to
+> class (a); its pending-goal mailbox effect stayed class (b). ESLint described the lazy local-
+> segmentation retry token and Agent Run telemetry stage/status/turn tokens as "unnecessary," but
+> both deliberately remint or refresh behavior, so they were classified (b) and consumed
+> explicitly instead of being deleted. The sole class-(c) removal is Agent Output's three review-
+> state dependencies from the tab-inventory memo. Every changed dependency array has an adjacent
+> stability, trigger-boundary, or safe-removal explanation; every retained omission has a
+> hand-written justification.
+
+> **DEVIATION (implementation, 2026-09-01): class-(b) pins are mutation-proven, with source pins
+> retained where no honest runtime seam exists.** `qr1ExhaustiveDeps.behavior.test.ts` was committed
+> before implementation and pins all 11 class-(b) trigger boundaries. Mutating all 11 disciplines
+> made all 11 cases fail; restoring the recorded bytes made all 11 pass. Runtime pins additionally
+> cover Project Target request invalidation, telemetry refresh, History capture/bookmark document
+> boundaries, Saved Selection mode reseeding, and Export's open edge; removing those four directly
+> observable dependency boundaries made all four runtime files fail, and SHA-256 restoration made
+> them pass. Existing Agent Output route-authority, Agent Run one-shot goal-mailbox, and local-
+> segmentation retry-boundary suites supply the corresponding runtime evidence. The two Full
+> Project decisions remain source-pinned: target eligibility is a private pure derivation keyed by
+> a complete serialized fingerprint, while transfer is sampled inside a private reconciliation
+> branch with no observable/injectable firing seam. Exporting production internals solely for call-
+> count tests would have enlarged the public surface without strengthening behavior proof.
+
+> **DEVIATION (implementation, 2026-09-01): ADR 0068 evidence and permitted verification.** Before
+> touching `AgentRunWorkspace.tsx`, chmod-000 discovery made eight real source-reader suites fail
+> with `EACCES`; permissions were restored to `0644`. The AST hook-call sequence is identical before
+> and after (268 calls / 268 calls), and no extraction or line-count win is claimed. Final serial,
+> explicitly file-scoped Vitest runs passed 45 files / 328 tests: 21 touched non-Agent Run files
+> (99 tests), all 12 `AgentRunWorkspace.*` files (125 tests), and the remaining seven empirical
+> readers plus five membership scanners (104 tests). `npm run typecheck`, `npm run docs:check`,
+> `git diff --check`, and owned-file ESLint are green. Per the handoff, the full Vitest suite and
+> Playwright were not run; the orchestrator owns those serial merge gates.
+
 ## QR1b — greppability: sentences live in copy modules, tests import constants
 
 **Goal:** a user-facing sentence is findable by one literal grep, and no test can rot by

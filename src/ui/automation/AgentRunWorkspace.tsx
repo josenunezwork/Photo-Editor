@@ -2053,11 +2053,15 @@ export function AgentRunWorkspace({
     ]);
     setCheckpointStatus(CHECKPOINT_STATUS_COPY['active-document-switched']);
   }, [
+    // Both additions are useCallback([]) identities over refs/setters; listing
+    // them cannot change when this document-boundary callback is recreated.
+    clearModelFeedbackState,
     commitDeferredResults,
     invalidatePreviewAuthority,
     resetRepairState,
     resolvePendingProposalReview,
     revokePreviewConsentGrants,
+    setStage,
   ]);
 
   // Document identity is an authority boundary. A same-id/revision object
@@ -2331,6 +2335,9 @@ export function AgentRunWorkspace({
       invalidatePreviewAuthority,
       planPreviewConsentIsLive,
       segmentPreviewConsentIsLive,
+      // `setStage` is a useCallback([]) identity over a ref and state setter;
+      // exhaustive-deps needs the stable local callback listed explicitly.
+      setStage,
       visuals,
     ],
   );
@@ -3073,11 +3080,15 @@ export function AgentRunWorkspace({
     [
       actions,
       addTimeline,
+      // Both additions are useCallback([]) identities over refs/setters; they
+      // make the authority callback complete without changing its identity.
+      clearModelFeedbackState,
       clearRunForDocumentChange,
       consumeRemainingMutationAuthority,
       prepareExactPreview,
       recordOneMutation,
       runtime,
+      setStage,
     ],
   );
 
@@ -6323,8 +6334,9 @@ export function AgentRunWorkspace({
     if (drafted === null) return;
     updateGoal(drafted);
     focus.afterFrame({ preventScroll: true, target: 'goalInput' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- updateGoal is a stable-by-content
-    // plain function of refs/setters; focus is the stable registry. Seq + lock are the triggers.
+    // `updateGoal` is stable by content over refs/setters and `focus` is the
+    // stable registry; sequence and lock changes are the only mailbox triggers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Adding render-local updateGoal would consume the same pending draft again after unrelated renders.
   }, [pendingGoalDraftSeq, goalLocked]);
   const startContinuation = () => {
     if (!availableContinuationSeed) return;
@@ -6637,7 +6649,12 @@ export function AgentRunWorkspace({
     setResultConversation(null);
     setStage('finished');
     addTimeline('result-kept', 'ok');
-  }, [addTimeline, rememberKeptResult]);
+  }, [
+    addTimeline,
+    rememberKeptResult,
+    // `setStage` is a useCallback([]) identity over a ref and state setter.
+    setStage,
+  ]);
 
   const undoReviewedResult = useCallback(() => {
     const eligibility = resultEligibilityRef.current;
@@ -6688,7 +6705,13 @@ export function AgentRunWorkspace({
     resultEligibilityRef.current = null;
     commitRepairOffer(null);
     setResultConversation(null);
-  }, [addTimeline, commitRepairOffer, detachRunAuthority]);
+  }, [
+    addTimeline,
+    commitRepairOffer,
+    detachRunAuthority,
+    // `setStage` is a useCallback([]) identity over a ref and state setter.
+    setStage,
+  ]);
 
   /**
    * ADR 0026 default posture, accepted. This is the click the offer card
@@ -6833,6 +6856,8 @@ export function AgentRunWorkspace({
     invalidatePreviewAuthority,
     recordProvenRepairRevert,
     restoreRepairPlanCursor,
+    // `setStage` is a useCallback([]) identity over a ref and state setter.
+    setStage,
   ]);
 
   /** Declines the offer. Nothing is undone; the ordinary review card stays. */
@@ -7711,6 +7736,8 @@ export function AgentRunWorkspace({
     resetRepairState,
     resolvePendingProposalReview,
     restoreParkedGoalDraft,
+    // `setStage` is a useCallback([]) identity over a ref and state setter.
+    setStage,
   ]);
 
   const authorityProfileLabel =
@@ -8081,6 +8108,8 @@ export function AgentRunWorkspace({
       commitDeferredResults,
       detachRunAuthority,
       historyStore,
+      // `setStage` is a useCallback([]) identity over a ref and state setter.
+      setStage,
       stage,
     ],
   );

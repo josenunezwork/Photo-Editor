@@ -102,7 +102,12 @@ export function HistoryPanel() {
   // The panel re-renders on every document revision — including every coalesced
   // drag-preview frame — so the timeline walks below are memoized on the state
   // they actually read rather than rebuilt per render.
-  const entries = useMemo(() => (document ? historyTimelineEntries(history) : []), [document, history]);
+  const entries = useMemo(() => (hasDocument ? historyTimelineEntries(history) : []), [
+    // Timeline content reads only document presence plus history; using the
+    // boolean keeps same-document revision objects from reminting the array.
+    hasDocument,
+    history,
+  ]);
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
@@ -156,9 +161,15 @@ export function HistoryPanel() {
   };
 
   const requestThumbnail = useCallback((entryIndex: number, key: string) => {
-    if (!document || !actions) return;
+    if (!hasDocument || !actions) return;
     thumbnailCache.schedule(key, (signal) => actions.captureHistoryThumbnail({ entryIndex, signal }));
-  }, [actions, document, thumbnailCache]);
+  }, [
+    actions,
+    // Only presence is consulted; document identity belongs to the effect's
+    // explicit document-id dependency, not this stable scheduler callback.
+    hasDocument,
+    thumbnailCache,
+  ]);
 
   const previewHistoryRow = useCallback((entryIndex: number, key: string, label: string) => {
     if (!document || !actions) return;
@@ -183,6 +194,7 @@ export function HistoryPanel() {
     thumbnailCache.allowRetry(key);
     requestThumbnail(currentIndex, key);
     return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Document id is the capture boundary; the full document object changes on every revision and would duplicate thumbnail requests.
   }, [currentIndex, document?.id, entries, requestThumbnail, thumbnailCache]);
 
   useEffect(() => () => {
@@ -209,6 +221,7 @@ export function HistoryPanel() {
     setBookmarkNotice(reconciliation.prunedCount > 0
       ? staleBookmarkNotice(reconciliation.prunedCount)
       : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Initial bookmark load is document-id scoped; the following effect owns reconciliation for later history changes.
   }, [document?.id]);
 
   useEffect(() => {

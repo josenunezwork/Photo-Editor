@@ -539,9 +539,14 @@ export function LocalRegionCleanupWorkspace({
   const [segmentationBinding, setSegmentationBinding] =
     useState<LocalSegmentationSourceBinding | null>(null);
   const [segmentationPanelAttempt, setSegmentationPanelAttempt] = useState(0);
-  const LocalSegmentationMaskPanel = useMemo(() => lazy(() => import('./LocalSegmentationMaskPanel').then((module) => ({
-    default: module.LocalSegmentationMaskPanel,
-  }))), [segmentationPanelAttempt]);
+  const LocalSegmentationMaskPanel = useMemo(() => {
+    // The attempt is a behavior-bearing invalidation token: a rejected lazy
+    // import caches its rejection, so Try Again must mint a fresh lazy payload.
+    void segmentationPanelAttempt;
+    return lazy(() => import('./LocalSegmentationMaskPanel').then((module) => ({
+      default: module.LocalSegmentationMaskPanel,
+    })));
+  }, [segmentationPanelAttempt]);
   const stagedMaskRef = useRef<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const resultUrlRef = useRef<string | null>(null);
@@ -725,6 +730,9 @@ export function LocalRegionCleanupWorkspace({
   }, []);
 
   useEffect(() => {
+    // Capture the mount-owned store once so cleanup cannot observe a later ref
+    // value after React begins tearing this workspace down.
+    const store = storeRef.current;
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -734,7 +742,7 @@ export function LocalRegionCleanupWorkspace({
       if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
       const hash = stagedMaskRef.current;
       if (hash)
-        void storeRef.current
+        void store
           .delete(hash, { referencedSha256s: [] })
           .catch(() => undefined);
     };

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {
   approveLocalCopyReview,
@@ -68,13 +68,19 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
   const exportFirstControlRef = useRef<HTMLInputElement | null>(null);
   const copyFirstControlRef = useRef<HTMLSelectElement | null>(null);
   const statusRef = useRef<HTMLParagraphElement | null>(null);
-  const tabs = useMemo(() => runtime.openTabs(), [runtime, pending, prepared, copyReview]);
+  const tabs = useMemo(() => runtime.openTabs(), [
+    // Review state does not affect the runtime's tab inventory; removing those
+    // three dependencies avoids identical openTabs reads after review updates.
+    runtime,
+  ]);
   preparedRef.current = prepared;
-  const releasePreparedOnce = (review: PreparedAgentExportReview | null | undefined) => {
+  const releasePreparedOnce = useCallback((review: PreparedAgentExportReview | null | undefined) => {
     if (!review || releasedPreparedReviewsRef.current.has(review)) return;
     releasedPreparedReviewsRef.current.add(review);
     releasePreparedAgentExportReview(runtime, review);
-  };
+    // `runtime` is the only render-scoped authority captured by this helper;
+    // refs remain stable, so its identity changes exactly at that boundary.
+  }, [runtime]);
 
   const declaration = (): LocalExportDeclaration => ({
     filenamePrefix: prefix, filenamePattern: pattern, format, background, scope,
@@ -92,7 +98,12 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
   // A replaced canvas runtime is a new local authority boundary. Any earlier
   // encode completion must release its handles instead of publishing state.
   useEffect(() => { operationRef.current += 1; }, [runtime]);
-  useEffect(() => () => { releasePreparedOnce(prepared); }, [prepared, runtime]);
+  useEffect(() => () => { releasePreparedOnce(prepared); }, [
+    prepared,
+    // The callback changes exactly when `runtime` does, preserving the former
+    // prepared/runtime cleanup firing discipline without a duplicate dep.
+    releasePreparedOnce,
+  ]);
   useEffect(() => {
     // A new route is a new human-review boundary. Never retain a review from
     // an output task that is no longer visible, and release encoded artifact
@@ -124,6 +135,7 @@ export function AgentOutputWorkspace({ runId = 'local-output', runtime, task = '
       setStatus(`Output Assembly opened for ${task === 'export' ? 'local export' : 'embedded document copy'}.`);
     });
     return () => window.cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Route state resets only when task changes; helper identity follows the separately fenced runtime boundary.
   }, [task]);
   const prepare = async () => {
     const taskEpoch = taskEpochRef.current;

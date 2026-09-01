@@ -72,6 +72,10 @@ export function ProjectTargetCriteriaPlanner({ invalidationKey, onApply, onAppli
   const [criteriaText, setCriteriaText] = useState('');
   const [consented, setConsented] = useState(false);
   const [phase, setPhase] = useState<ProjectTargetCriteriaPlannerPhase>('draft');
+  // Invalidation samples the live phase but must not subscribe to phase
+  // transitions: only a changed key aborts and resets the planning attempt.
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
   const [result, setResult] = useState<ProjectTargetCriteriaPlanningResult | null>(null);
   const [sentCriteriaText, setSentCriteriaText] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -112,7 +116,7 @@ export function ProjectTargetCriteriaPlanner({ invalidationKey, onApply, onAppli
     onPlanningChangeRef.current?.(false);
     setConsented(false);
     setResult(null);
-    if (phase === 'requesting') {
+    if (phaseRef.current === 'requesting') {
       setPhase('cancelled');
     } else {
       setSentCriteriaText(null);

@@ -513,7 +513,7 @@ export function AutomationPanel() {
   }), [actions, customRecipes.length, hasDocument]);
   const automationExecution = automationExecutionGate.getCapability();
 
-  const currentAutomationStatus = () => {
+  const currentAutomationStatus = useCallback(() => {
     const state = useEditorStore.getState();
 
     return automationEditorStatus({
@@ -534,7 +534,9 @@ export function AutomationPanel() {
       snapToGuides: state.snapToGuides,
       viewport: state.viewport,
     });
-  };
+    // Recipe count is the sole render-scoped input; all editor values are read
+    // live from Zustand, so this identity is stable between inventory changes.
+  }, [customRecipes.length]);
 
   // Keep all Panel editor mutations on the same gate as the browser bridge.
   // UI reporting remains local below; the executor owns serialization only.
@@ -606,7 +608,12 @@ export function AutomationPanel() {
     if (lastExecution) {
       setAgentCommandText(lastExecution.agentCommandJson);
     }
-  }, []);
+  }, [
+    // Both helpers are useCallback([]) identities over refs and useState
+    // setters, so listing them cannot change this event handler's lifetime.
+    setAgentCommandErrors,
+    setAgentCommandResult,
+  ]);
 
 
   useEffect(() => {
