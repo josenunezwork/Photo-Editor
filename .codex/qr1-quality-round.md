@@ -103,6 +103,14 @@ PLAN.md. **Acceptance:** all four scanners green untouched or rewrite-proven · 
 green · the four machines' combined line count shrinks materially (report the number, but the
 WIN claimed in PLAN is "one template, four parameterisations — a fix lands once", never lines).
 
+### QR1d DEVIATIONS — qr1d-session-machine
+
+- **DEVIATION — reader discovery.** An empirical `chmod 000` probe confirmed exactly four source-text readers: `vectorEditInteraction.test.ts`, `nudgeListenerPhase.test.ts`, `spotHealBoundedWiring.test.ts`, and `transformCommitPredecessor.test.ts`. All four scanners remain untouched and green; the two filename mentions sampled as controls continued to run without read access.
+- **DEVIATION — behavior proof landed first.** Commit `97eb0996` added `sessionMachineWiring.test.ts` before production changed. Its 26 pins cover dispatch priority, each begin → continue → finish ref, publication timing, continuation extent, shared smoothing/flush, settlement order, exact callback dependencies, tool-specific readback/footprint/history, and cancellation order. Final-tree mutations changing Liquify to publish before its warp, removing its width/height continuation fence, and clearing a discarded ref before disposing its backup each made the pin red; restoring each mutation returned it green.
+- **DEVIATION — full factory shape.** One hook-free module-scope `createLayerSessionMachine` returns complete `begin`, `continue`, and `finish` methods for four module-scope parameterisations. The factory owns ref publication, pointer/layer identity, Liquify's continue-only size fence, document-to-source conversion, smoothed continuation/trailing flush, and discard/tile/snapshot settlement. Clone/heal, Convolve, Smudge, and Liquify keep their differing readback, pixel application, footprint, label, and history plans explicit. All 117 normalized hook calls, the 12 affected dependency arrays, dispatch ordering, and both cancellation paths match the baseline.
+- **DEVIATION — conservative measurement.** Counting all four definitions, all twelve hook adapters, `applyScopedRasterFrame`, and `brushOptionsForRasterEffect` gives 554 → 494 lines (−60, 10.8%); no introduced behavior helper is excluded. The whole source file is 5,367 → 5,603 lines (+236) because the shared lifecycle and phase-service contracts are explicit. These are facts, not the claimed win. The win is **a fix lands once instead of four times**.
+- **DEVIATION — scoped verification.** The permitted focused Vitest command is green at 9 files / 62 tests, including all four untouched scanners and all four pure paint suites. `npm run lint` is 0 errors / 33 pre-existing warnings; `npm run typecheck`, `npm run docs:check`, and `git diff --check` pass. Per QR1 suite discipline, this lane did not run the full Vitest suite or Playwright; live pointer-capture/WebGL gesture proof remains for the serial merge orchestrator.
+
 ---
 
 ## Sequencing and effort
