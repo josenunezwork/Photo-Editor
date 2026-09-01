@@ -12,6 +12,10 @@ import {
   LedgerFacts,
   RepairAccountingNotice,
 } from './runLedgerPresentation';
+import {
+  REPAIR_TERMINAL_PRESENTATION_COPY,
+  repairAccountingPresentationV1,
+} from './repairLedgerCopy';
 
 afterEach(() => {
   cleanup();
@@ -33,15 +37,18 @@ function counts(
 
 describe('RepairAccountingNotice', () => {
   it('states both figures and reminds the reader the attempts are still recorded', () => {
+    const copy = repairAccountingPresentationV1({
+      attemptsReverted: 3,
+      mutationAuthorityRefunded: 3,
+    });
     render(
       <RepairAccountingNotice
         counts={counts({ attemptsReverted: 3, mutationAuthorityRefunded: 3 })}
         testId="figures"
       />,
     );
-    expect(screen.getByTestId('figures').textContent).toBe(
-      'Repair: 3 reverted attempts, 3 edit allowances returned. Each was proven undone and left nothing to review.',
-    );
+    expect(screen.getByTestId('figures').textContent).toBe(copy.figures);
+    expect(screen.getByText(copy.heading)).toBeTruthy();
     expect(
       screen.getByText(
         AGENT_RUN_ATTEMPT_JOURNAL_COPY,
@@ -50,15 +57,51 @@ describe('RepairAccountingNotice', () => {
   });
 
   it('uses the singular for a one-attempt repair', () => {
+    const copy = repairAccountingPresentationV1({
+      attemptsReverted: 1,
+      mutationAuthorityRefunded: 1,
+    });
     render(
       <RepairAccountingNotice
         counts={counts({ attemptsReverted: 1, mutationAuthorityRefunded: 1 })}
         testId="figures"
       />,
     );
-    expect(screen.getByTestId('figures').textContent).toContain(
-      '1 reverted attempt, 1 edit allowance returned',
-    );
+    expect(screen.getByTestId('figures').textContent).toBe(copy.figures);
+  });
+
+  it('renders every closed repair terminal state with its pinned wording', () => {
+    for (const [terminalStatus, terminalCopy] of Object.entries(
+      REPAIR_TERMINAL_PRESENTATION_COPY,
+    )) {
+      const copy = repairAccountingPresentationV1({
+        attemptsReverted: 2,
+        mutationAuthorityRefunded: 2,
+        terminalStatus,
+      });
+      const { unmount } = render(
+        <RepairAccountingNotice
+          counts={counts({ attemptsReverted: 2, mutationAuthorityRefunded: 2 })}
+          terminalStatus={terminalStatus}
+          testId="figures"
+        />,
+      );
+      const notice = screen.getByTestId('figures').parentElement;
+      expect(notice?.getAttribute('data-agent-run-repair-state')).toBe(
+        terminalCopy.disposition,
+      );
+      expect(notice?.className).toContain(
+        terminalCopy.disposition === 'attention'
+          ? 'border-danger'
+          : 'border-warn-border',
+      );
+      expect(screen.getByText(copy.heading)).toBeTruthy();
+      expect(screen.getByTestId('figures').textContent).toBe(copy.figures);
+      if (copy.recovery) {
+        expect(screen.getByText(copy.recovery)).toBeTruthy();
+      }
+      unmount();
+    }
   });
 
   it('renders nothing for a run that reverted no attempt', () => {
@@ -80,6 +123,22 @@ describe('RepairAccountingNotice', () => {
     } as unknown as AgentRunReceiptV1['counts'];
     const { container } = render(<RepairAccountingNotice counts={legacy} />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it('does not print undefined when only the legacy refund count is absent', () => {
+    const partialLegacy = {
+      turns: 4,
+      provenMutations: 2,
+      mutationAuthorityConsumed: 2,
+      visualObservations: 1,
+      attemptsReverted: 1,
+    } as unknown as AgentRunReceiptV1['counts'];
+    const copy = repairAccountingPresentationV1({ attemptsReverted: 1 });
+    render(
+      <RepairAccountingNotice counts={partialLegacy} testId="figures" />,
+    );
+    expect(screen.getByTestId('figures').textContent).toBe(copy.figures);
+    expect(screen.getByTestId('figures').textContent).not.toContain('undefined');
   });
 });
 

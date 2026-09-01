@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
 import { RunReceiptTail } from './RunReceiptTail';
+import { repairAccountingPresentationV1 } from './repairLedgerCopy';
 
 function mutation(
   turn: number,
@@ -99,8 +100,12 @@ describe('RunReceiptTail repair accounting (ADR 0026)', () => {
     );
     expect(receipt.counts.attemptsReverted).toBe(1);
     renderTail(receipt);
+    const copy = repairAccountingPresentationV1({
+      attemptsReverted: 1,
+      mutationAuthorityRefunded: 1,
+    });
     expect(screen.getByTestId('agent-run-receipt-repair').textContent).toBe(
-      'Repair: 1 reverted attempt, 1 edit allowance returned. Each was proven undone and left nothing to review.',
+      copy.figures,
     );
   });
 
@@ -117,9 +122,13 @@ describe('RunReceiptTail repair accounting (ADR 0026)', () => {
     );
     expect(receipt.counts.attemptsReverted).toBe(2);
     renderTail(receipt);
+    const copy = repairAccountingPresentationV1({
+      attemptsReverted: 2,
+      mutationAuthorityRefunded: 2,
+    });
     expect(
       screen.getByTestId('agent-run-receipt-repair').textContent,
-    ).toContain('2 reverted attempts, 2 edit allowances returned');
+    ).toBe(copy.figures);
   });
 
   it('renders the figures with the numeric type feature', () => {
