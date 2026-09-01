@@ -98,3 +98,17 @@ warning is a build break.
 Not a decomposition round (ADR 0068). Not a re-run of the sweep — the ranked menu already exists;
 this is its execution plan. Proposals not listed above were screened and are recorded in the sweep's
 own appendix; nothing was dropped without a cited reason.
+
+> **DEVIATION (implementation, 2026-09-01):** A2's two named examples were not used as a
+> two-literal pin, because that would let the rest of the provider graph drift silently. The new
+> `agentProviderTurn.test.ts` case builds a real graph through `buildAgentDocumentGraphV1`, sends it
+> through the provider serializer, and set-compares the teaching with all four emitted key scopes:
+> graph, document, layer, and transform. It separately proves that the serialized layer owns
+> `effectParams` before rejecting any privacy sentence that calls effect parameters absent. The
+> production teaching therefore names the complete current wire and explains the real compatibility
+> nuance: builders emit `effectParams`, while the strict parser still admits older graphs that omit
+> the optional additive key. Both directions were mutation-proven independently (remove the emitted
+> `transform` field from the teaching; re-add “effect parameters” to the absence list); each mutant
+> failed the new test, and `agentProviderTurn.ts` was restored byte-identically at SHA-256
+> `d677a8f3ebc88104789a4be229d46d32d2427be17f9aedbf5cbf4fc8accd1cd8`. No file outside A2's
+> ownership set was edited.
