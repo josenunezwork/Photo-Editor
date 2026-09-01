@@ -3521,7 +3521,31 @@ describe('local Project Intent route', () => {
     expect(state.end).toHaveBeenCalledWith();
   });
 
-  it('keeps blocking JSON when the browser does not opt into streaming and for live-evaluation turns', async () => {
+  it('keeps a scenario header on the general path without the wrapper bridge and emits no evaluation headers', async () => {
+    const state = agentTurnState();
+    await agentTurnRoute({
+      providerResponses: [
+        agentProviderCall('gimpshop_finish_agent_run', {
+          outcomeCode: 'completed',
+        }),
+      ],
+    })(
+      agentRouteRequest(agentTurnBody, 'nonce', 'opacity-42'),
+      state.response(),
+    );
+
+    expect(state.head).toHaveBeenCalledWith(200, expect.any(Object));
+    const headers = state.head.mock.calls[0]?.[1] as Record<string, string>;
+    expect(headers).not.toHaveProperty(
+      'x-gimpshop-eval-gemini-dispatches',
+    );
+    expect(headers).not.toHaveProperty('x-gimpshop-eval-transport');
+    expect(envelopeFrom(state)).toMatchObject({
+      proposal: { kind: 'finish', outcomeCode: 'completed' },
+    });
+  });
+
+  it('uses the wrapper-scoped bridge to emit dispatch headers while keeping live evaluation on blocking JSON', async () => {
     // No Accept header: the pre-streaming wire stays byte-identical.
     const blocking = agentTurnState();
     await agentTurnRoute({
@@ -3591,7 +3615,7 @@ describe('local Project Intent route', () => {
     );
   });
 
-  it('makes live browser evaluation an agent-only closed-scenario fuse before responder work', async () => {
+  it('keeps the wrapper-scoped live fuse closed to one use per allowlisted scenario before responder work', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(10_000));
     const responderFactory = vi.fn(() => async () => ({ output: [] }));

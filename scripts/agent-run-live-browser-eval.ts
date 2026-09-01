@@ -21,6 +21,13 @@ type Preflight = (
 const REQUIRED = ['--live', '--allow-remote-content'] as const;
 const GREP_FLAGS = ['--grep', '-g'] as const;
 const INVALID_OVERRIDE = 'invalid-playwright-override';
+/**
+ * Compatibility spelling consumed only by the Vite companion descendant.
+ * The wrapper writes it into a copied execution environment after creating
+ * the one-use fd admission; it never mutates the operator's environment.
+ */
+export const LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE =
+  'GIMPSHOP_AGENT_LIVE_BROWSER_EVAL';
 export const LIVE_BROWSER_EVALUATION_TEST_TITLES = [
   'live Gemini applies the exact active-layer opacity request with a reviewed local mutation',
   'live Gemini flips the active raster layer horizontally with one checked revision',
@@ -95,6 +102,9 @@ async function listLiveBrowserEvaluation(
           const providerFreeEnvironment = { ...env };
           delete providerFreeEnvironment.GEMINI_API_KEY;
           delete providerFreeEnvironment.GOOGLE_API_KEY;
+          delete providerFreeEnvironment[
+            LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE
+          ];
           const child = launch(
             process.execPath,
             [
@@ -171,7 +181,14 @@ async function launchAdmittedLiveBrowserEvaluation(
               ...playwrightArgs,
             ],
             {
-              env: { ...env },
+              // Playwright consumes the non-reusable fd admission before it
+              // starts Vite. Its web-server surface cannot forward that fd,
+              // so this execution-child-only legacy bridge arms the companion
+              // fuse without exporting anything into the operator shell.
+              env: {
+                ...env,
+                [LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE]: '1',
+              },
               shell: false,
               stdio: ['inherit', 'inherit', 'inherit', fileDescriptor],
             },

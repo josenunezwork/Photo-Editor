@@ -1716,6 +1716,12 @@ export function localAiCompanionPlugin(
     options.planningDeadlineMs ?? DEFAULT_PLANNING_DEADLINE_MS;
   const planningGate = createLocalAiCompanionPlanningGate();
   const admittedLiveEvalScenarios = new Set<string>();
+  // The admitted live wrapper sets this legacy spelling only on its copied
+  // execution-child environment, after creating the one-use fd admission.
+  // Snapshot it at plugin construction: without that wrapper-scoped bridge,
+  // this remains the general companion and emits no evaluation headers.
+  const liveBrowserEvaluation =
+    environment.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL === '1';
   // Avoid loading provider code during config/build evaluation. The credential
   // is resolved only inside the local route, and never reaches Vite's client.
 
@@ -1749,11 +1755,9 @@ export function localAiCompanionPlugin(
             json(response, 403, { ready: false });
             return;
           }
-          const liveBrowserEvaluation =
-            environment.GIMPSHOP_AGENT_LIVE_BROWSER_EVAL === '1';
           // The explicit live wrapper turns this otherwise general local
-          // companion into a closed-scenario evaluation fuse before any module, key,
-          // or provider work is selected.
+          // companion into a closed-scenario evaluation fuse before any module,
+          // key, or provider work is selected.
           if (
             liveBrowserEvaluation &&
             !(

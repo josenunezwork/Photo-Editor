@@ -7,6 +7,7 @@ import {
   LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE,
 } from './agent-run-live-admission';
 import {
+  LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE,
   LIVE_BROWSER_EVALUATION_TEST_TITLES,
   exactLiveBrowserEvaluationTitlePattern,
   isDirectLiveBrowserEvaluationEntry,
@@ -120,7 +121,7 @@ describe('live browser evaluation wrapper', () => {
     expect(launch).not.toHaveBeenCalled();
     expect(lines.join()).not.toContain('must-not-leak');
   });
-  it('strips wrapper flags and passes one safe selector plus the admission descriptor', async () => {
+  it('passes one safe selector, fd admission, and child-only companion bridge without mutating the operator environment', async () => {
     const child = {
       once: vi.fn((event: string, listener: (value?: number) => void) => {
         if (event === 'exit') listener(0);
@@ -133,6 +134,10 @@ describe('live browser evaluation wrapper', () => {
       dispose,
       fileDescriptor: 43,
     }));
+    const operatorEnvironment = {
+      GEMINI_API_KEY: 'not-printed',
+      SAFE: 'yes',
+    };
     expect(
       await runLiveBrowserEvaluation(
         [
@@ -141,7 +146,7 @@ describe('live browser evaluation wrapper', () => {
           '--grep',
           LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
         ],
-        { GEMINI_API_KEY: 'not-printed', SAFE: 'yes' },
+        operatorEnvironment,
         launch as never,
         undefined,
         async () => true,
@@ -162,9 +167,20 @@ describe('live browser evaluation wrapper', () => {
     );
     expect(call[2]).toMatchObject({
       shell: false,
-      env: { GEMINI_API_KEY: 'not-printed', SAFE: 'yes' },
+      env: {
+        GEMINI_API_KEY: 'not-printed',
+        SAFE: 'yes',
+        [LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE]: '1',
+      },
       stdio: ['inherit', 'inherit', 'inherit', 43],
     });
+    expect(operatorEnvironment).toEqual({
+      GEMINI_API_KEY: 'not-printed',
+      SAFE: 'yes',
+    });
+    expect(operatorEnvironment).not.toHaveProperty(
+      LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE,
+    );
     expect(createAdmission).toHaveBeenCalledWith(
       LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
     );
@@ -388,6 +404,10 @@ describe('live browser evaluation wrapper', () => {
         dispose: disposeExecution,
         fileDescriptor: 45,
       });
+    const operatorEnvironment = {
+      GEMINI_API_KEY: 'gemini-sentinel',
+      GOOGLE_API_KEY: 'google-sentinel',
+    };
     expect(
       await runLiveBrowserEvaluation(
         [
@@ -396,7 +416,7 @@ describe('live browser evaluation wrapper', () => {
           '--grep',
           LIVE_BROWSER_EVALUATION_TEST_TITLES[0],
         ],
-        { GEMINI_API_KEY: 'gemini-sentinel', GOOGLE_API_KEY: 'google-sentinel' },
+        operatorEnvironment,
         launch as never,
         undefined,
         undefined,
@@ -407,7 +427,17 @@ describe('live browser evaluation wrapper', () => {
     const liveEnvironment = launch.mock.calls[1]![2].env as NodeJS.ProcessEnv;
     expect(discoveryEnvironment.GEMINI_API_KEY).toBeUndefined();
     expect(discoveryEnvironment.GOOGLE_API_KEY).toBeUndefined();
+    expect(
+      discoveryEnvironment[
+        LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE
+      ],
+    ).toBeUndefined();
     expect(liveEnvironment).toMatchObject({
+      GEMINI_API_KEY: 'gemini-sentinel',
+      GOOGLE_API_KEY: 'google-sentinel',
+      [LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE]: '1',
+    });
+    expect(operatorEnvironment).toEqual({
       GEMINI_API_KEY: 'gemini-sentinel',
       GOOGLE_API_KEY: 'google-sentinel',
     });
@@ -586,11 +616,23 @@ describe('live browser evaluation wrapper', () => {
       new URL('../package.json', import.meta.url),
       'utf8',
     );
+    const companion = readFileSync(
+      new URL('./local-ai-companion-plugin.ts', import.meta.url),
+      'utf8',
+    );
     const retiredAmbientMarker =
       ['GIMPSHOP', 'AGENT', 'LIVE', 'BROWSER', 'EVAL'].join('_');
-    for (const source of [config, wrapper, spec, packageSource]) {
+    for (const source of [config, spec, packageSource]) {
       expect(source).not.toContain(retiredAmbientMarker);
     }
+    expect(wrapper.match(new RegExp(retiredAmbientMarker, 'gu'))).toHaveLength(
+      1,
+    );
+    expect(companion.match(new RegExp(retiredAmbientMarker, 'gu'))).toHaveLength(
+      1,
+    );
+    expect(wrapper).toContain('execution-child-only legacy bridge');
+    expect(companion).toContain('wrapper-scoped bridge');
     expect(config).toMatch(/screenshot:\s*["']off["']/u);
     expect(config).toMatch(/preserveOutput:\s*["']never["']/u);
     expect(config).toMatch(/serviceWorkers:\s*["']block["']/u);
