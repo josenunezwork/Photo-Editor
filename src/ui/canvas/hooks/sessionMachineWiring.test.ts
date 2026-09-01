@@ -26,6 +26,13 @@ const machineBoundaries: Readonly<Record<MachineName, string>> = {
   Liquify: 'const runBucketFill',
 };
 
+const machineDefinitionBoundaries: Readonly<Record<MachineName, string>> = {
+  Clone: 'const convolveSessionMachine',
+  Convolve: 'const smudgeSessionMachine',
+  Smudge: 'const liquifySessionMachine',
+  Liquify: 'export interface CanvasKeyboardInteractionPorts',
+};
+
 function sliceRequired(haystack: string, start: string, end: string): string {
   const startIndex = haystack.indexOf(start);
   const endIndex = haystack.indexOf(end, startIndex + start.length);
@@ -35,7 +42,36 @@ function sliceRequired(haystack: string, start: string, end: string): string {
 }
 
 function machineRegion(name: MachineName): string {
+  return `${machineDefinitionRegion(name)}\n${machineAdapterRegion(name)}`;
+}
+
+function machineDefinitionRegion(name: MachineName): string {
+  const machineName = `${name[0]?.toLowerCase()}${name.slice(1)}SessionMachine`;
+  return sliceRequired(source, `const ${machineName}`, machineDefinitionBoundaries[name]);
+}
+
+function machineAdapterRegion(name: MachineName): string {
   return sliceRequired(source, `const begin${name}`, machineBoundaries[name]);
+}
+
+function physicalLineSpan(region: string): number {
+  return region.split('\n').length - 1;
+}
+
+function factoryRegion(): string {
+  return sliceRequired(
+    source,
+    'function createLayerSessionMachine',
+    'type CopyTargetPort',
+  );
+}
+
+function scopedRasterHelperRegion(): string {
+  return sliceRequired(source, 'function applyScopedRasterFrame', 'interface CloneBeginPorts');
+}
+
+function rasterBrushOptionsHelperRegion(): string {
+  return sliceRequired(source, 'function brushOptionsForRasterEffect', 'interface LayerSessionIdentity');
 }
 
 function phaseRegion(name: MachineName, phase: 'begin' | 'continue' | 'finish'): string {
@@ -61,6 +97,12 @@ function dispatchedCalls(region: string, prefix: 'begin' | 'continue' | 'finish'
   return [
     ...region.matchAll(new RegExp(`\\b(${prefix}[A-Z][A-Za-z]+)\\(`, 'g')),
   ].map((match) => match[1] ?? '');
+}
+
+function expectFinalId(region: string, prefix: string): void {
+  expect(region).toMatch(new RegExp(
+    `(?:createId\\('${prefix}'\\)|finalIdPrefix: '${prefix}'|resolveLayerSessionFinish\\([^,]+,\\s*'${prefix}')`,
+  ));
 }
 
 describe('raster session-machine behavior wiring', () => {
@@ -116,22 +158,125 @@ describe('raster session-machine behavior wiring', () => {
     const begin = phaseRegion(name, 'begin');
     const continuation = phaseRegion(name, 'continue');
     const finish = phaseRegion(name, 'finish');
-    const region = machineRegion(name);
-    const factory = source.includes('function createLayerSessionMachine')
-      ? sliceRequired(source, 'function createLayerSessionMachine', 'export interface CanvasKeyboardInteractionPorts')
-      : '';
-    const factoryWiring = region.includes(`sessionRef: ${refName}`)
-      && factory.includes('parameters.sessionRef.current = result')
-      && factory.includes('const session = parameters.sessionRef.current');
-    const beginsDirectly = new RegExp(`${refName}\\.current\\s*=\\s*(?!null)`).test(begin);
-    const continuesDirectly = continuation.includes(`const session = ${refName}.current`);
-    const finishesDirectly = finish.includes(`${refName}.current = null`);
+    const factory = factoryRegion();
+    const machineName = `${name[0]?.toLowerCase()}${name.slice(1)}SessionMachine`;
 
-    expect(beginsDirectly || factoryWiring).toBe(true);
-    expect(continuesDirectly || factoryWiring).toBe(true);
-    expect(finishesDirectly || (factoryWiring && finish.includes('clearSession()'))).toBe(true);
+    expectInOrder(begin, [`${machineName}.begin(`, refName, 'getDrawableTarget']);
+    expectInOrder(continuation, [`${machineName}.continue(`, refName, 'getDrawableTarget']);
+    expectInOrder(finish, [`${machineName}.finish(`, refName, 'getDrawableTarget']);
+    expect(factory).toContain('sessionRef.current = plan.session');
+    expect(factory).toContain('const session = sessionRef.current');
+    expect(factory).toContain('sessionRef.current = null');
     expect(source.indexOf(`const begin${name}`)).toBeLessThan(source.indexOf(`const continue${name}`));
     expect(source.indexOf(`const continue${name}`)).toBeLessThan(source.indexOf(`const finish${name}`));
+  });
+
+  it('uses one synchronous factory for the complete begin, continue, and finish envelope', () => {
+    const factory = factoryRegion();
+    const begin = sliceRequired(factory, 'const begin = (', 'const continueSession = (');
+    const continuation = sliceRequired(factory, 'const continueSession = (', 'const finish = (');
+    const finish = sliceRequired(factory, 'const finish = (', 'return { begin, continue: continueSession, finish }');
+    const parameterizations = [
+      ...source.matchAll(/createLayerSessionMachine<\s*(Clone|Convolve|Smudge|Liquify)Session/g),
+    ].map((match) => match[1] ?? '');
+
+    expect(parameterizations).toEqual(['Clone', 'Convolve', 'Smudge', 'Liquify']);
+    expectInOrder(begin, [
+      'definition.prepareBegin',
+      "definition.publishPoint === 'before-initial-apply'",
+      'sessionRef.current = plan.session',
+      'plan.apply()',
+      "definition.publishPoint === 'after-initial-apply'",
+      'sessionRef.current = plan.session',
+      'plan.afterApply?.()',
+    ]);
+    expectInOrder(continuation, [
+      'const session = sessionRef.current',
+      'const target = getTarget()',
+      'matchesIdentity(session, target, event.pointerId)',
+      "definition.continueExtent === 'identity-and-size'",
+      'documentToSourcePoint(target.layer, docPoint)',
+      "definition.motion.kind === 'direct'",
+      'definition.motion.advance',
+      'smoothSample',
+      'definition.motion.applySample',
+    ]);
+    expectInOrder(finish, [
+      'const session = sessionRef.current',
+      'const target = getTarget()',
+      'matchesIdentity(session, target, pointerId)',
+      "definition.motion.kind === 'smoothed'",
+      'flushSmoother',
+      'definition.motion.applySample',
+      'definition.planFinish',
+      'settle(sessionRef, ports, session, target, plan)',
+    ]);
+    expect(factory).toContain('return { begin, continue: continueSession, finish }');
+  });
+
+  it('preserves each initial publication point and Liquify dirty ordering', () => {
+    for (const name of ['Clone', 'Convolve', 'Smudge'] as const) {
+      expect(machineDefinitionRegion(name)).toContain("publishPoint: 'before-initial-apply'");
+    }
+    const liquify = machineDefinitionRegion('Liquify');
+    expect(liquify).toContain("publishPoint: 'after-initial-apply'");
+    expectInOrder(liquify, [
+      'apply: () => bridge.applyDisplacementWarp',
+      'afterApply:',
+      'ports.dirtyRef.current = true',
+    ]);
+  });
+
+  it('materially shrinks the four parameterizations without hiding extracted behavior helpers', () => {
+    const names = ['Clone', 'Convolve', 'Smudge', 'Liquify'] as const;
+    const currentLines = names.reduce(
+      (total, name) => total + physicalLineSpan(machineDefinitionRegion(name)) + physicalLineSpan(machineAdapterRegion(name)),
+      physicalLineSpan(scopedRasterHelperRegion())
+        + physicalLineSpan(rasterBrushOptionsHelperRegion()),
+    );
+
+    expect(currentLines).toBeLessThanOrEqual(500);
+    expect(554 - currentLines).toBeGreaterThanOrEqual(50);
+  });
+
+  it('settles discard, tile, and snapshot history in their original order', () => {
+    const factory = factoryRegion();
+    const discard = sliceRequired(factory, "if (plan.kind === 'discard' || plan.plan.status === 'no-op')", "if (plan.plan.status === 'tiles')");
+    const tiles = sliceRequired(factory, "if (plan.plan.status === 'tiles')", 'const finalId =');
+    const snapshot = sliceRequired(factory, 'const finalId =', 'const begin = (');
+
+    expectInOrder(discard, ['disposeBackup(session.backupId)', 'sessionRef.current = null']);
+    expectInOrder(tiles, [
+      'sessionRef.current = null',
+      'ports.commitRegionTileCommand',
+      'disposeBackup(session.backupId)',
+    ]);
+    expectInOrder(snapshot, [
+      'createId(plan.finalIdPrefix)',
+      'ports.copyTarget(target, finalId)',
+      'ports.commitCompletedResourceCommand',
+      'ports.restoreTarget(target, finalId)',
+      'ports.restoreTarget(target, session.backupId)',
+      'fullLayerHistoryBytes(target.width, target.height)',
+      'sessionRef.current = null',
+    ]);
+  });
+
+  it.each([
+    ['Clone', 'begin', '[applyBoundedSpotHeal, applyImage, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions]'],
+    ['Clone', 'continue', '[applyImage, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions]'],
+    ['Clone', 'finish', '[applyImage, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions]'],
+    ['Convolve', 'begin', '[applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
+    ['Convolve', 'continue', '[applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]'],
+    ['Convolve', 'finish', '[applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]'],
+    ['Smudge', 'begin', '[applyImageReplaceScoped, compositorRef, copyTarget, getDrawableTarget, smudgeOptions, smudgeRef]'],
+    ['Smudge', 'continue', '[applyImageReplaceScoped, getDrawableTarget, smudgeOptions, smudgeRef, toolOptions.brushSmoothing]'],
+    ['Smudge', 'finish', '[applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]'],
+    ['Liquify', 'begin', '[applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef]'],
+    ['Liquify', 'continue', '[applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef]'],
+    ['Liquify', 'finish', '[commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget]'],
+  ] as const)('keeps the %s %s callback dependency surface', (name, phase, dependencies) => {
+    expect(phaseRegion(name, phase)).toContain(dependencies);
   });
 
   it('preserves Clone source choice, backup restoration, footprint, and labels', () => {
@@ -145,34 +290,40 @@ describe('raster session-machine behavior wiring', () => {
       "createId('clone-backup')",
       'restoreTarget(target, session.backupId)',
       'clonePixelsFromStroke',
+      "kind: 'smoothed'",
+      "continueExtent: 'identity'",
       "'Healing brush' : 'Clone stamp'",
       'filterTileRectsByCoverage',
-      "createId('clone-final')",
       '{ consumesFreshCanvas: true }',
     ]) {
       expect(clone).toContain(token);
     }
+    expectFinalId(clone, 'clone-final');
   });
 
   it('preserves Convolve scoped replacement, fallback accounting, and dynamic label', () => {
     const convolve = machineRegion('Convolve');
+    const convolveImplementation = `${scopedRasterHelperRegion()}\n${convolve}`;
 
     for (const token of [
       'readLayerPixelsSrgb',
       "createId('convolve-backup')",
       'applyImageReplaceScoped',
       'session.wholeDrawableRewrite = true',
+      "kind: 'smoothed'",
+      "continueExtent: 'identity'",
       "'Blur stroke' : 'Sharpen stroke'",
       'filterTileRectsByCoverage',
-      "createId('convolve-final')",
       '{ consumesFreshCanvas: true }',
     ]) {
-      expect(convolve).toContain(token);
+      expect(convolveImplementation).toContain(token);
     }
+    expectFinalId(convolve, 'convolve-final');
   });
 
   it('preserves Smudge pickup updates, dirty footprint, and fixed label', () => {
     const smudge = machineRegion('Smudge');
+    const smudgeImplementation = `${scopedRasterHelperRegion()}\n${smudge}`;
 
     for (const token of [
       'readLayerPixelsSrgb',
@@ -181,34 +332,39 @@ describe('raster session-machine behavior wiring', () => {
       'extendSmudgeStroke',
       'applyImageReplaceScoped',
       'session.wholeDrawableRewrite = true',
+      "kind: 'smoothed'",
+      "continueExtent: 'identity'",
       'regionTileRects',
       "'Smudge stroke'",
-      "createId('smudge-final')",
       '{ consumesFreshCanvas: true }',
     ]) {
-      expect(smudge).toContain(token);
+      expect(smudgeImplementation).toContain(token);
     }
+    expectFinalId(smudge, 'smudge-final');
     expect(smudge).not.toContain('filterTileRectsByCoverage');
   });
 
   it('preserves Liquify stale-backup cleanup, dimensional fence, warp, and full history', () => {
     const liquify = machineRegion('Liquify');
+    const liquifyImplementation = `${factoryRegion()}\n${liquify}`;
 
     for (const token of [
-      'liquifyRef.current?.backupId',
-      'bridge.disposeBackup(liquifyRef.current.backupId)',
+      'sessionRef.current?.backupId',
+      'bridge.disposeBackup(sessionRef.current.backupId)',
       'createLiquifyField',
       "createId('liquify-backup')",
       'bridge.copyLayer',
       'applyDisplacementWarp',
+      "continueExtent: 'identity-and-size'",
       'target.width !== session.width',
       'target.height !== session.height',
-      "createId('liquify-final')",
+      "kind: 'direct'",
       "'Liquify'",
-      'fullLayerHistoryBytes',
     ]) {
-      expect(liquify).toContain(token);
+      expect(liquifyImplementation).toContain(token);
     }
+    expectFinalId(liquify, 'liquify-final');
+    expect(liquifyImplementation).toContain('fullLayerHistoryBytes');
     expect(liquify).not.toContain('{ consumesFreshCanvas: true }');
   });
 

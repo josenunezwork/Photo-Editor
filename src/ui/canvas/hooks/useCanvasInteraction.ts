@@ -89,7 +89,7 @@ import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient'
 import { healRegion } from '@/tools/paint/heal';
 import { findSpotHealSource, spotHealAutomaticSearchPlan, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
-import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
+import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import { beginSmudgeStroke, extendSmudgeStroke, smudgeStrokeDirtyRect, type SmudgeOptions } from '@/tools/paint/smudge';
 import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import { getStarterBrushTips } from '@/tools/paint/brushTip';
@@ -221,6 +221,694 @@ const SMART_OBJECT_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new S
   'pencil',
   'eraser',
 ]);
+
+function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): BrushOptions {
+  return {
+    size: toolOptions.brushSize,
+    hardness: toolOptions.brushHardness,
+    opacity: toolOptions.brushOpacity,
+    flow: toolOptions.brushFlow,
+    spacing: toolOptions.brushSpacing,
+    kind: 'brush',
+  };
+}
+
+interface LayerSessionIdentity {
+  readonly pointerId: number;
+  readonly layerId: string;
+  readonly backupId: string;
+  readonly width: number;
+  readonly height: number;
+  smoother?: StrokeSmoother;
+  lastRaw?: BrushSample;
+}
+
+type LayerSessionFinishPlan =
+  | Readonly<{ kind: 'discard' }>
+  | Readonly<{
+      kind: 'history';
+      label: string;
+      finalIdPrefix: string;
+      plan: RegionTileHistoryPlan;
+      options: CompletedResourceCommandOptions | undefined;
+    }>;
+
+type LayerSessionBeginPlan<Session extends LayerSessionIdentity> =
+  | null
+  | Readonly<{ kind: 'handled'; result: boolean }>
+  | Readonly<{
+      kind: 'session';
+      session: Session;
+      target: DrawableTarget;
+      apply: () => void;
+      afterApply?: () => void;
+    }>;
+
+interface LayerSessionSettlementPorts {
+  readonly copyTarget: (target: DrawableTarget, backupId: string) => void;
+  readonly restoreTarget: (target: DrawableTarget, backupId: string) => void;
+  readonly commitRegionTileCommand?: (label: string, target: DrawableTarget, diff: RegionTileDiff, options?: CompletedResourceCommandOptions) => void;
+  readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
+}
+
+type LayerSessionMotion<
+  Session extends LayerSessionIdentity,
+  FramePorts,
+  ContinuePorts extends FramePorts,
+> =
+  | Readonly<{
+      kind: 'smoothed';
+      smoothing: (ports: ContinuePorts) => number;
+      applySample: (ports: FramePorts, session: Session, target: DrawableTarget, sample: BrushSample) => void;
+    }>
+  | Readonly<{
+      kind: 'direct';
+      advance: (ports: ContinuePorts, session: Session, target: DrawableTarget, layerPoint: LocalPoint) => void;
+    }>;
+
+interface LayerSessionMachineDefinition<
+  Session extends LayerSessionIdentity,
+  BeginArguments extends readonly unknown[],
+  BeginPorts,
+  FramePorts,
+  ContinuePorts extends FramePorts,
+  FinishPorts extends FramePorts & LayerSessionSettlementPorts,
+> {
+  readonly publishPoint: 'before-initial-apply' | 'after-initial-apply';
+  readonly continueExtent: 'identity' | 'identity-and-size';
+  readonly prepareBegin: (
+    ports: BeginPorts,
+    sessionRef: MutableRefObject<Session | null>,
+    getTarget: () => DrawableTarget | null,
+    event: PointerEvent<HTMLElement>,
+    docPoint: LocalPoint,
+    ...args: BeginArguments
+  ) => LayerSessionBeginPlan<Session>;
+  readonly motion: LayerSessionMotion<Session, FramePorts, ContinuePorts>;
+  readonly planFinish: (
+    ports: FinishPorts,
+    session: Session,
+    target: DrawableTarget,
+  ) => LayerSessionFinishPlan;
+}
+
+/**
+ * The shared synchronous lifecycle for the four layer-backed raster gesture
+ * machines. Tool-specific readback, preview, footprint, and labels stay in
+ * explicit parameters; ref publication and history settlement live here so a
+ * lifecycle fix lands once instead of being copied into four handlers.
+ */
+function createLayerSessionMachine<
+  Session extends LayerSessionIdentity,
+  BeginArguments extends readonly unknown[],
+  BeginPorts,
+  FramePorts,
+  ContinuePorts extends FramePorts,
+  FinishPorts extends FramePorts & LayerSessionSettlementPorts,
+>(definition: LayerSessionMachineDefinition<Session, BeginArguments, BeginPorts, FramePorts, ContinuePorts, FinishPorts>) {
+  const matchesIdentity = (session: Session, target: DrawableTarget, pointerId: number): boolean => (
+    target.kind === 'layer'
+    && session.pointerId === pointerId
+    && session.layerId === target.layer.id
+  );
+
+  const settle = (
+    sessionRef: MutableRefObject<Session | null>,
+    ports: FinishPorts,
+    session: Session,
+    target: DrawableTarget,
+    plan: LayerSessionFinishPlan,
+  ): void => {
+    if (plan.kind === 'discard' || plan.plan.status === 'no-op') {
+      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+      sessionRef.current = null;
+      return;
+    }
+
+    if (plan.plan.status === 'tiles') {
+      if (!ports.commitRegionTileCommand) throw new Error('Tile history settlement requires a tile commit port.');
+      sessionRef.current = null;
+      ports.commitRegionTileCommand(plan.label, target, plan.plan.diff, plan.options);
+      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+      return;
+    }
+
+    const finalId = createId(plan.finalIdPrefix);
+    ports.copyTarget(target, finalId);
+    ports.commitCompletedResourceCommand(
+      plan.label,
+      () => ports.restoreTarget(target, finalId),
+      () => ports.restoreTarget(target, session.backupId),
+      [finalId, session.backupId],
+      fullLayerHistoryBytes(target.width, target.height),
+      plan.options,
+    );
+    sessionRef.current = null;
+  };
+
+  const begin = (
+    sessionRef: MutableRefObject<Session | null>,
+    getTarget: () => DrawableTarget | null,
+    ports: BeginPorts,
+    event: PointerEvent<HTMLElement>,
+    docPoint: LocalPoint,
+    ...args: BeginArguments
+  ): boolean => {
+    const plan = definition.prepareBegin(ports, sessionRef, getTarget, event, docPoint, ...args);
+    if (!plan) return false;
+    if (plan.kind === 'handled') return plan.result;
+
+    if (definition.publishPoint === 'before-initial-apply') {
+      sessionRef.current = plan.session;
+    }
+    plan.apply();
+    if (definition.publishPoint === 'after-initial-apply') {
+      sessionRef.current = plan.session;
+    }
+    plan.afterApply?.();
+    return true;
+  };
+
+  const continueSession = (
+    sessionRef: MutableRefObject<Session | null>,
+    getTarget: () => DrawableTarget | null,
+    ports: ContinuePorts,
+    event: PointerEvent<HTMLElement>,
+    docPoint: LocalPoint,
+  ): boolean => {
+    const session = sessionRef.current;
+    const target = getTarget();
+    if (!session || !target || !matchesIdentity(session, target, event.pointerId)
+      || (definition.continueExtent === 'identity-and-size'
+        && (target.width !== session.width || target.height !== session.height))) return false;
+
+    const layerPoint = documentToSourcePoint(target.layer, docPoint);
+    if (definition.motion.kind === 'direct') {
+      definition.motion.advance(ports, session, target, layerPoint);
+      return true;
+    }
+
+    if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
+    const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+    session.lastRaw = raw;
+    const smoothed = smoothSample(session.smoother, raw, definition.motion.smoothing(ports));
+    definition.motion.applySample(ports, session, target, smoothed);
+    return true;
+  };
+
+  const finish = (
+    sessionRef: MutableRefObject<Session | null>,
+    getTarget: () => DrawableTarget | null,
+    ports: FinishPorts,
+    pointerId: number,
+  ): void => {
+    const session = sessionRef.current;
+    const target = getTarget();
+    if (!session || !target || !matchesIdentity(session, target, pointerId)) return;
+
+    if (definition.motion.kind === 'smoothed') {
+      if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
+      const trailing = flushSmoother(session.smoother, session.lastRaw);
+      if (trailing) definition.motion.applySample(ports, session, target, trailing);
+    }
+    const plan = definition.planFinish(ports, session, target);
+    settle(sessionRef, ports, session, target, plan);
+  };
+
+  return { begin, continue: continueSession, finish } as const;
+}
+
+type CopyTargetPort = (target: DrawableTarget, backupId: string) => void;
+type RestoreTargetPort = (target: DrawableTarget, backupId: string) => void;
+type ApplyImagePort = (target: DrawableTarget, pixels: Uint8Array, opacity: number, replace?: boolean) => void;
+type ApplyImageReplaceScopedPort = (
+  target: DrawableTarget,
+  sourceId: string,
+  rect: PixelRegionRect | null,
+  pixels: Uint8Array,
+) => boolean;
+type PlanTileHistoryPort = (
+  target: DrawableTarget,
+  beforeSourceId: string,
+  rects: readonly TileCaptureRect[],
+) => RegionTileHistoryPlan;
+type ApplyLiquifyPathPort = (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => void;
+
+function applyScopedRasterFrame(
+  session: ConvolveSession | SmudgeSession,
+  target: DrawableTarget,
+  applyImageReplaceScoped: ApplyImageReplaceScopedPort,
+  rect: PixelRegionRect | null,
+  pixels: Uint8Array,
+): void {
+  if (!applyImageReplaceScoped(target, session.backupId, rect, pixels)) session.wholeDrawableRewrite = true;
+}
+
+interface CloneBeginPorts {
+  readonly applyBoundedSpotHeal: (docPoint: LocalPoint) => boolean;
+  readonly applyImage: ApplyImagePort;
+  readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
+  readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
+  readonly compositorRef: MutableRefObject<Compositor | null>;
+  readonly copyTarget: CopyTargetPort;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly toolOptions: EditorState['toolOptions'];
+}
+
+interface CloneContinuePorts {
+  readonly applyImage: ApplyImagePort;
+  readonly document: EditorDocument | null;
+  readonly restoreTarget: RestoreTargetPort;
+  readonly toolOptions: EditorState['toolOptions'];
+}
+
+interface CloneFinishPorts extends CloneContinuePorts, LayerSessionSettlementPorts {
+  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
+  readonly planTileHistory: PlanTileHistoryPort;
+}
+
+interface ConvolveBeginPorts {
+  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
+  readonly brushOptions: () => BrushOptions;
+  readonly compositorRef: MutableRefObject<Compositor | null>;
+  readonly copyTarget: CopyTargetPort;
+  readonly mode: EditorState['toolOptions']['blurSharpenMode'];
+  readonly rate: number;
+}
+
+interface ConvolveFramePorts {
+  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
+  readonly brushOptions: () => BrushOptions;
+  readonly document: EditorDocument | null;
+  readonly mode: EditorState['toolOptions']['blurSharpenMode'];
+  readonly rate: number;
+}
+
+interface ConvolveContinuePorts extends ConvolveFramePorts {
+  readonly smoothing: number;
+}
+
+interface ConvolveFinishPorts extends ConvolveFramePorts, LayerSessionSettlementPorts {
+  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
+  readonly planTileHistory: PlanTileHistoryPort;
+}
+
+interface SmudgeBeginPorts {
+  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
+  readonly compositorRef: MutableRefObject<Compositor | null>;
+  readonly copyTarget: CopyTargetPort;
+  readonly options: () => SmudgeOptions;
+}
+
+interface SmudgeFramePorts {
+  readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
+  readonly options: () => SmudgeOptions;
+}
+
+interface SmudgeContinuePorts extends SmudgeFramePorts {
+  readonly smoothing: number;
+}
+
+interface SmudgeFinishPorts extends SmudgeFramePorts, LayerSessionSettlementPorts {
+  readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
+  readonly planTileHistory: PlanTileHistoryPort;
+}
+
+interface LiquifyBeginPorts {
+  readonly applyPath: ApplyLiquifyPathPort;
+  readonly dirtyRef: MutableRefObject<boolean>;
+}
+
+interface LiquifyContinuePorts {
+  readonly applyPath: ApplyLiquifyPathPort;
+  readonly dirtyRef: MutableRefObject<boolean>;
+}
+
+type LiquifyFinishPorts = LayerSessionSettlementPorts;
+
+const cloneSessionMachine = createLayerSessionMachine<
+  CloneSession,
+  [mode?: 'clone' | 'heal'],
+  CloneBeginPorts,
+  CloneContinuePorts,
+  CloneContinuePorts,
+  CloneFinishPorts
+>({
+  publishPoint: 'before-initial-apply',
+  continueExtent: 'identity',
+  prepareBegin: (ports, _sessionRef, getTarget, event, docPoint, mode = 'clone') => {
+    if (mode === 'heal') {
+      return { kind: 'handled', result: ports.applyBoundedSpotHeal(docPoint) };
+    }
+
+    const compositor = ports.compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    const target = getTarget();
+    const sourcePoint = ports.cloneSourceRef.current;
+
+    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
+    if (!sourcePoint) {
+      ports.showToast('Alt-click the Clone tool to set a source point.', 'info');
+      return null;
+    }
+
+    const layerPoint = documentToSourcePoint(target.layer, docPoint);
+    if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
+    const sourcePixels = ports.toolOptions.cloneSampleMerged
+      ? compositor.readCompositePixelsSrgb(currentDocument)
+      : compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels) return null;
+
+    const sourceBufferPoint = ports.toolOptions.cloneSampleMerged
+      ? sourcePoint
+      : documentToSourcePoint(target.layer, sourcePoint);
+    if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourcePixels.width || sourceBufferPoint.y >= sourcePixels.height) {
+      ports.showToast(ports.toolOptions.cloneSampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
+      return null;
+    }
+
+    const backupId = createId('clone-backup');
+    ports.copyTarget(target, backupId);
+    const stroke = beginBrushStroke(
+      target.width,
+      target.height,
+      target.offset,
+      { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+      brushOptionsForRasterEffect(ports.toolOptions),
+      currentDocument.selection,
+      target.layer,
+    );
+    const destinationBufferPoint = ports.toolOptions.cloneSampleMerged ? docPoint : layerPoint;
+    const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
+      sourceBufferPoint,
+      destinationBufferPoint,
+      ports.cloneAlignedOffsetRef.current,
+      ports.toolOptions.cloneAligned,
+    );
+    ports.cloneAlignedOffsetRef.current = nextAlignedOffset;
+    const sampleSpace = ports.toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
+    const layerGeometry = {
+      offset: { ...target.layer.offset },
+      rotation: target.layer.rotation,
+      size: { ...target.layer.size },
+      sourceSize: { ...target.layer.sourceSize },
+    };
+    const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
+    const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+    const session: CloneSession = {
+      pointerId: event.pointerId,
+      layerId: target.layer.id,
+      mode,
+      width: target.width,
+      height: target.height,
+      backupId,
+      stroke,
+      sourcePixels,
+      destPixels: null,
+      outputPixels,
+      sampleOffset,
+      sampleSpace,
+      layerGeometry,
+      smoother: createSmoother(initialSample),
+      lastRaw: initialSample,
+    };
+    return {
+      kind: 'session',
+      target,
+      session,
+      apply: () => ports.applyImage(target, session.outputPixels, ports.toolOptions.brushOpacity / 100),
+    };
+  },
+  motion: {
+    kind: 'smoothed',
+    smoothing: (ports) => ports.toolOptions.brushSmoothing,
+    applySample: (ports, session, target, sample) => {
+      extendBrushStroke(
+        session.stroke,
+        sample,
+        brushOptionsForRasterEffect(ports.toolOptions),
+        ports.document?.selection ?? null,
+      );
+      ports.restoreTarget(target, session.backupId);
+      session.outputPixels = session.mode === 'heal' && session.destPixels
+        ? healPixelsFromStroke(
+            session.stroke,
+            session.sourcePixels,
+            session.destPixels,
+            session.sampleOffset,
+            session.sampleSpace,
+            session.layerGeometry,
+          )
+        : clonePixelsFromStroke(
+            session.stroke,
+            session.sourcePixels,
+            session.sampleOffset,
+            session.sampleSpace,
+            session.layerGeometry,
+          );
+      ports.applyImage(target, session.outputPixels, ports.toolOptions.brushOpacity / 100);
+    },
+  },
+  planFinish: (ports, session, target) => {
+    if (ports.toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) return { kind: 'discard' };
+    const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
+    const dirtyRect = strokeDirtyRect(session.stroke);
+    const plan = dirtyRect
+      ? ports.planTileHistory(
+          target,
+          session.backupId,
+          filterTileRectsByCoverage(
+            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
+            session.stroke.coverage,
+            target.width,
+          ),
+        )
+      : ({ status: 'unavailable' } as const);
+    return { kind: 'history', label, finalIdPrefix: 'clone-final', plan, options: { consumesFreshCanvas: true } };
+  },
+});
+
+const convolveSessionMachine = createLayerSessionMachine<
+  ConvolveSession,
+  [],
+  ConvolveBeginPorts,
+  ConvolveFramePorts,
+  ConvolveContinuePorts,
+  ConvolveFinishPorts
+>({
+  publishPoint: 'before-initial-apply',
+  continueExtent: 'identity',
+  prepareBegin: (ports, _sessionRef, getTarget, event, docPoint) => {
+    const compositor = ports.compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    const target = getTarget();
+    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
+    const point = documentToSourcePoint(target.layer, docPoint);
+    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return null;
+
+    const backupId = createId('convolve-backup');
+    ports.copyTarget(target, backupId);
+    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, ports.brushOptions(), currentDocument.selection, target.layer);
+    const outputPixels = convolveStroke(
+      sourcePixels.data,
+      target.width,
+      target.height,
+      stroke.coverage,
+      strokeDirtyRect(stroke),
+      ports.mode,
+      ports.rate,
+    );
+    const session: ConvolveSession = {
+      pointerId: event.pointerId,
+      layerId: target.layer.id,
+      width: target.width,
+      height: target.height,
+      backupId,
+      stroke,
+      sourcePixels,
+      outputPixels,
+      smoother: createSmoother(initial),
+      lastRaw: initial,
+    };
+    return {
+      kind: 'session',
+      target,
+      session,
+      apply: () => applyScopedRasterFrame(
+        session, target, ports.applyImageReplaceScoped, strokeDirtyRect(session.stroke), session.outputPixels,
+      ),
+    };
+  },
+  motion: {
+    kind: 'smoothed',
+    smoothing: (ports) => ports.smoothing,
+    applySample: (ports, session, target, sample) => {
+      extendBrushStroke(session.stroke, sample, ports.brushOptions(), ports.document?.selection ?? null);
+      session.outputPixels = convolveStroke(
+        session.sourcePixels.data,
+        session.width,
+        session.height,
+        session.stroke.coverage,
+        strokeDirtyRect(session.stroke),
+        ports.mode,
+        ports.rate,
+      );
+      applyScopedRasterFrame(session, target, ports.applyImageReplaceScoped, strokeDirtyRect(session.stroke), session.outputPixels);
+    },
+  },
+  planFinish: (ports, session, target) => {
+    if (!session.stroke.coverage.some((value) => value > 0)) return { kind: 'discard' };
+    const label = ports.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
+    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
+    const plan = dirtyRect
+      ? ports.planTileHistory(
+          target,
+          session.backupId,
+          filterTileRectsByCoverage(
+            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
+            session.stroke.coverage,
+            target.width,
+          ),
+        )
+      : ({ status: 'unavailable' } as const);
+    return { kind: 'history', label, finalIdPrefix: 'convolve-final', plan, options: { consumesFreshCanvas: true } };
+  },
+});
+
+const smudgeSessionMachine = createLayerSessionMachine<
+  SmudgeSession,
+  [],
+  SmudgeBeginPorts,
+  SmudgeFramePorts,
+  SmudgeContinuePorts,
+  SmudgeFinishPorts
+>({
+  publishPoint: 'before-initial-apply',
+  continueExtent: 'identity',
+  prepareBegin: (ports, _sessionRef, getTarget, event, docPoint) => {
+    const compositor = ports.compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    const target = getTarget();
+    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
+    const point = documentToSourcePoint(target.layer, docPoint);
+    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return null;
+
+    const backupId = createId('smudge-backup');
+    ports.copyTarget(target, backupId);
+    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    const stroke = beginSmudgeStroke(sourcePixels.data, target.width, target.height, target.layer, initial, ports.options(), currentDocument.selection);
+    const session: SmudgeSession = {
+      pointerId: event.pointerId,
+      layerId: target.layer.id,
+      width: target.width,
+      height: target.height,
+      backupId,
+      stroke,
+      smoother: createSmoother(initial),
+      lastRaw: initial,
+    };
+    return {
+      kind: 'session',
+      target,
+      session,
+      apply: () => applyScopedRasterFrame(
+        session, target, ports.applyImageReplaceScoped, smudgeStrokeDirtyRect(session.stroke), session.stroke.pixels,
+      ),
+    };
+  },
+  motion: {
+    kind: 'smoothed',
+    smoothing: (ports) => ports.smoothing,
+    applySample: (ports, session, target, sample) => {
+      extendSmudgeStroke(session.stroke, sample, ports.options());
+      applyScopedRasterFrame(
+        session,
+        target,
+        ports.applyImageReplaceScoped,
+        smudgeStrokeDirtyRect(session.stroke),
+        session.stroke.pixels,
+      );
+    },
+  },
+  planFinish: (ports, session, target) => {
+    const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
+    const plan = ports.planTileHistory(
+      target,
+      session.backupId,
+      dirtyRect ? regionTileRects(dirtyRect, target.width, target.height) : [],
+    );
+    return { kind: 'history', label: 'Smudge stroke', finalIdPrefix: 'smudge-final', plan, options: { consumesFreshCanvas: true } };
+  },
+});
+
+const liquifySessionMachine = createLayerSessionMachine<
+  LiquifySession,
+  [],
+  LiquifyBeginPorts,
+  unknown,
+  LiquifyContinuePorts,
+  LiquifyFinishPorts
+>({
+  publishPoint: 'after-initial-apply',
+  continueExtent: 'identity-and-size',
+  prepareBegin: (ports, sessionRef, getTarget, event, docPoint) => {
+    const target = getTarget();
+    const bridge = useEditorStore.getState().resourceBridge;
+    if (!bridge || !target || target.kind !== 'layer') return null;
+    const layerPoint = documentToSourcePoint(target.layer, docPoint);
+    if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) return null;
+
+    if (sessionRef.current?.backupId) {
+      bridge.disposeBackup(sessionRef.current.backupId);
+      sessionRef.current = null;
+    }
+
+    const grid = liquifyGridSize(target.width, target.height);
+    const field = createLiquifyField(grid.width, grid.height);
+    const gridScale = grid.width / target.width;
+    const backupId = createId('liquify-backup');
+    bridge.copyLayer(target.layer.id, backupId);
+    ports.applyPath(field, layerPoint, layerPoint, gridScale);
+    const session: LiquifySession = {
+      pointerId: event.pointerId,
+      layerId: target.layer.id,
+      width: target.width,
+      height: target.height,
+      backupId,
+      field,
+      gridScale,
+      lastLayerPoint: layerPoint,
+    };
+    return {
+      kind: 'session',
+      target,
+      session,
+      apply: () => bridge.applyDisplacementWarp(
+        target.layer.id, backupId, field.width, field.height, field.data,
+      ),
+      afterApply: () => {
+        ports.dirtyRef.current = true;
+      },
+    };
+  },
+  motion: {
+    kind: 'direct',
+    advance: (ports, session, _target, layerPoint) => {
+      ports.applyPath(session.field, session.lastLayerPoint, layerPoint, session.gridScale);
+      session.lastLayerPoint = layerPoint;
+      useEditorStore
+        .getState()
+        .resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data);
+      ports.dirtyRef.current = true;
+    },
+  },
+  planFinish: () => ({ kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan: { status: 'unavailable' }, options: undefined }),
+});
 
 export interface CanvasKeyboardInteractionPorts {
   readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
@@ -2009,262 +2697,39 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [cloneAlignedOffsetRef, cloneSourceRef, commitRegionTileCommand, compositorRef, dirtyRef, getDrawableTarget, showToast, toolOptions]);
 
   const beginClone = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
-      if (mode === 'heal') {
-        return applyBoundedSpotHeal(docPoint);
-      }
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    const target = getDrawableTarget();
-    const sourcePoint = cloneSourceRef.current;
-
-      if (!compositor || !currentDocument || !target || target.kind !== 'layer') {
-        return false;
-      }
-
-      if (!sourcePoint) {
-        showToast('Alt-click the Clone tool to set a source point.', 'info');
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-
-      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
-        return false;
-      }
-
-      const sourcePixels = toolOptions.cloneSampleMerged
-        ? compositor.readCompositePixelsSrgb(currentDocument)
-        : compositor.readLayerPixelsSrgb(target.layer);
-
-      if (!sourcePixels) {
-        return false;
-      }
-
-      const destPixels = null;
-
-      const sourceBufferPoint = toolOptions.cloneSampleMerged
-        ? sourcePoint
-        : documentToSourcePoint(target.layer, sourcePoint);
-
-      if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourcePixels.width || sourceBufferPoint.y >= sourcePixels.height) {
-        showToast(toolOptions.cloneSampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
-        return false;
-      }
-
-      const backupId = createId('clone-backup');
-      copyTarget(target, backupId);
-      const stroke = beginBrushStroke(
-        target.width,
-        target.height,
-        target.offset,
-        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
-        {
-          size: toolOptions.brushSize,
-          hardness: toolOptions.brushHardness,
-          opacity: toolOptions.brushOpacity,
-          flow: toolOptions.brushFlow,
-          spacing: toolOptions.brushSpacing,
-          kind: 'brush',
-        },
-        currentDocument.selection,
-        target.layer,
-      );
-      const destinationBufferPoint = toolOptions.cloneSampleMerged ? docPoint : layerPoint;
-      const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
-        sourceBufferPoint,
-        destinationBufferPoint,
-        cloneAlignedOffsetRef.current,
-        toolOptions.cloneAligned,
-      );
-      cloneAlignedOffsetRef.current = nextAlignedOffset;
-      const sampleSpace = toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
-      const layerGeometry = {
-        offset: { ...target.layer.offset },
-        rotation: target.layer.rotation,
-        size: { ...target.layer.size },
-        sourceSize: { ...target.layer.sourceSize },
-      };
-      const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
-      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
-      cloneRef.current = {
-        pointerId: event.pointerId,
-        layerId: target.layer.id,
-        mode,
-        width: target.width,
-        height: target.height,
-        backupId,
-        stroke,
-        sourcePixels,
-        destPixels,
-        outputPixels,
-        sampleOffset,
-        sampleSpace,
-        layerGeometry,
-        smoother: createSmoother(initialSample),
-        lastRaw: initialSample,
-      };
-      applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
-      return true;
-    },
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => cloneSessionMachine.begin(
+      cloneRef, getDrawableTarget,
+      {
+        applyBoundedSpotHeal, applyImage, cloneAlignedOffsetRef, cloneSourceRef,
+        compositorRef, copyTarget, showToast, toolOptions,
+      },
+      event, docPoint, mode,
+    ),
     [applyBoundedSpotHeal, applyImage, cloneAlignedOffsetRef, cloneRef, cloneSourceRef, compositorRef, copyTarget, getDrawableTarget, showToast, toolOptions],
   );
 
   const continueClone = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const session = cloneRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
-      session.lastRaw = rawSample;
-      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-      extendBrushStroke(
-        session.stroke,
-        smoothed,
-        {
-          size: toolOptions.brushSize,
-          hardness: toolOptions.brushHardness,
-          opacity: toolOptions.brushOpacity,
-          flow: toolOptions.brushFlow,
-          spacing: toolOptions.brushSpacing,
-          kind: 'brush',
-        },
-        document?.selection ?? null,
-      );
-      restoreTarget(target, session.backupId);
-      session.outputPixels = session.mode === 'heal' && session.destPixels
-        ? healPixelsFromStroke(
-            session.stroke,
-            session.sourcePixels,
-            session.destPixels,
-            session.sampleOffset,
-            session.sampleSpace,
-            session.layerGeometry,
-          )
-        : clonePixelsFromStroke(
-            session.stroke,
-            session.sourcePixels,
-            session.sampleOffset,
-            session.sampleSpace,
-            session.layerGeometry,
-          );
-      applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
-      return true;
-    },
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => cloneSessionMachine.continue(
+      cloneRef, getDrawableTarget,
+      { applyImage, document, restoreTarget, toolOptions },
+      event, docPoint,
+    ),
     [applyImage, cloneRef, document, getDrawableTarget, restoreTarget, toolOptions],
   );
 
   const finishClone = useCallback(
-    (pointerId: number) => {
-      const session = cloneRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
-        return;
-      }
-
-      // Flush the trailing gap so a smoothed clone/heal reaches the release point.
-      const flushSample = flushSmoother(session.smoother, session.lastRaw);
-
-      if (flushSample) {
-        extendBrushStroke(
-          session.stroke,
-          flushSample,
-          {
-            size: toolOptions.brushSize,
-            hardness: toolOptions.brushHardness,
-            opacity: toolOptions.brushOpacity,
-            flow: toolOptions.brushFlow,
-            spacing: toolOptions.brushSpacing,
-            kind: 'brush',
-          },
-          document?.selection ?? null,
-        );
-        restoreTarget(target, session.backupId);
-        session.outputPixels = session.mode === 'heal' && session.destPixels
-          ? healPixelsFromStroke(
-              session.stroke,
-              session.sourcePixels,
-              session.destPixels,
-              session.sampleOffset,
-              session.sampleSpace,
-              session.layerGeometry,
-            )
-          : clonePixelsFromStroke(
-              session.stroke,
-              session.sourcePixels,
-              session.sampleOffset,
-              session.sampleSpace,
-              session.layerGeometry,
-            );
-        applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
-      }
-
-      if (toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) {
-        useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-        cloneRef.current = null;
-        return;
-      }
-
-      const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
-      const backupId = session.backupId;
-      // Clone/heal composites a full-canvas buffer whose out-of-stroke texels
-      // are transparent, so the drawable outside the stroke is untouched and the
-      // stroke's tile pair is a complete description of the edit.
-      const dirtyRect = strokeDirtyRect(session.stroke);
-      const plan = dirtyRect
-        ? planTileHistory(
-            target,
-            backupId,
-            filterTileRectsByCoverage(
-              tileRectsForDirtyRect(dirtyRect, target.width, target.height),
-              session.stroke.coverage,
-              target.width,
-            ),
-          )
-        : ({ status: 'unavailable' } as const);
-
-      if (plan.status === 'no-op') {
-        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-        cloneRef.current = null;
-        return;
-      }
-
-      if (plan.status === 'tiles') {
-        cloneRef.current = null;
-        commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: true });
-        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-        return;
-      }
-
-      const finalId = createId('clone-final');
-      copyTarget(target, finalId);
-      commitCompletedResourceCommand(
-        label,
-        () => restoreTarget(target, finalId),
-        () => restoreTarget(target, backupId),
-        [finalId, backupId],
-        fullLayerHistoryBytes(target.width, target.height),
-        { consumesFreshCanvas: true },
-      );
-      cloneRef.current = null;
-    },
+    (pointerId: number) => cloneSessionMachine.finish(
+      cloneRef, getDrawableTarget,
+      {
+        applyImage, document, restoreTarget, toolOptions, copyTarget,
+        commitRegionTileCommand, commitCompletedResourceCommand, planTileHistory,
+      },
+      pointerId,
+    ),
     [applyImage, cloneRef, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions],
   );
 
-  const brushOptionsForEffect = useCallback((): BrushOptions => ({
-    size: toolOptions.brushSize,
-    hardness: toolOptions.brushHardness,
-    opacity: toolOptions.brushOpacity,
-    flow: toolOptions.brushFlow,
-    spacing: toolOptions.brushSpacing,
-    kind: 'brush',
-  }), [toolOptions]);
+  const brushOptionsForEffect = useCallback((): BrushOptions => brushOptionsForRasterEffect(toolOptions), [toolOptions]);
 
   const smudgeOptions = useCallback((): SmudgeOptions => ({
     size: toolOptions.brushSize,
@@ -2292,212 +2757,54 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [applyImage, applyImageRegion],
   );
 
-  const beginConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    const target = getDrawableTarget();
-    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return false;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return false;
-    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return false;
+  const beginConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => convolveSessionMachine.begin(
+    convolveRef, getDrawableTarget,
+    {
+      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, compositorRef, copyTarget,
+      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate,
+    },
+    event, docPoint,
+  ), [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
 
-    const backupId = createId('convolve-backup');
-    copyTarget(target, backupId);
-    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
-    const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, brushOptionsForEffect(), currentDocument.selection, target.layer);
-    const outputPixels = convolveStroke(
-      sourcePixels.data,
-      target.width,
-      target.height,
-      stroke.coverage,
-      strokeDirtyRect(stroke),
-      toolOptions.blurSharpenMode,
-      toolOptions.blurSharpenRate,
-    );
-    const session: ConvolveSession = {
-      pointerId: event.pointerId,
-      layerId: target.layer.id,
-      width: target.width,
-      height: target.height,
-      backupId,
-      stroke,
-      sourcePixels,
-      outputPixels,
-      smoother: createSmoother(initial),
-      lastRaw: initial,
-    };
-    convolveRef.current = session;
+  const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => convolveSessionMachine.continue(
+    convolveRef, getDrawableTarget,
+    {
+      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, document,
+      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate, smoothing: toolOptions.brushSmoothing,
+    },
+    event, docPoint,
+  ), [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
 
-    if (!applyImageReplaceScoped(target, backupId, strokeDirtyRect(stroke), outputPixels)) {
-      session.wholeDrawableRewrite = true;
-    }
+  const finishConvolve = useCallback((pointerId: number) => convolveSessionMachine.finish(
+    convolveRef, getDrawableTarget,
+    {
+      applyImageReplaceScoped, brushOptions: brushOptionsForEffect, copyTarget, restoreTarget,
+      commitRegionTileCommand, commitCompletedResourceCommand, document, planTileHistory,
+      mode: toolOptions.blurSharpenMode, rate: toolOptions.blurSharpenRate,
+    },
+    pointerId,
+  ), [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
 
-    return true;
-  }, [applyImageReplaceScoped, brushOptionsForEffect, compositorRef, convolveRef, copyTarget, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
+  const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.begin(
+    smudgeRef, getDrawableTarget,
+    { applyImageReplaceScoped, compositorRef, copyTarget, options: smudgeOptions },
+    event, docPoint,
+  ), [applyImageReplaceScoped, compositorRef, copyTarget, getDrawableTarget, smudgeOptions, smudgeRef]);
 
-  const continueConvolve = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-    const session = convolveRef.current;
-    const target = getDrawableTarget();
-    if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) return false;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    const raw: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
-    session.lastRaw = raw;
-    extendBrushStroke(session.stroke, smoothSample(session.smoother, raw, toolOptions.brushSmoothing), brushOptionsForEffect(), document?.selection ?? null);
-    session.outputPixels = convolveStroke(session.sourcePixels.data, session.width, session.height, session.stroke.coverage, strokeDirtyRect(session.stroke), toolOptions.blurSharpenMode, toolOptions.blurSharpenRate);
+  const continueSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => smudgeSessionMachine.continue(
+    smudgeRef, getDrawableTarget,
+    { applyImageReplaceScoped, options: smudgeOptions, smoothing: toolOptions.brushSmoothing },
+    event, docPoint,
+  ), [applyImageReplaceScoped, getDrawableTarget, smudgeOptions, smudgeRef, toolOptions.brushSmoothing]);
 
-    if (!applyImageReplaceScoped(target, session.backupId, strokeDirtyRect(session.stroke), session.outputPixels)) {
-      session.wholeDrawableRewrite = true;
-    }
-
-    return true;
-  }, [applyImageReplaceScoped, brushOptionsForEffect, convolveRef, document, getDrawableTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate, toolOptions.brushSmoothing]);
-
-  const finishConvolve = useCallback((pointerId: number) => {
-    const session = convolveRef.current;
-    const target = getDrawableTarget();
-    if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) return;
-    const trailing = flushSmoother(session.smoother, session.lastRaw);
-    if (trailing) {
-      extendBrushStroke(session.stroke, trailing, brushOptionsForEffect(), document?.selection ?? null);
-      session.outputPixels = convolveStroke(session.sourcePixels.data, session.width, session.height, session.stroke.coverage, strokeDirtyRect(session.stroke), toolOptions.blurSharpenMode, toolOptions.blurSharpenRate);
-
-      if (!applyImageReplaceScoped(target, session.backupId, strokeDirtyRect(session.stroke), session.outputPixels)) {
-        session.wholeDrawableRewrite = true;
-      }
-    }
-    if (!session.stroke.coverage.some((value) => value > 0)) {
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      convolveRef.current = null;
-      return;
-    }
-    const label = toolOptions.blurSharpenMode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
-    // Only a fully region-scoped gesture can be described by a stroke-scoped tile
-    // pair: a whole-drawable rewrite requantised texels outside the stroke, and a
-    // tile diff would leave them 8-bit on undo.
-    const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
-    const plan = dirtyRect
-      ? planTileHistory(
-          target,
-          session.backupId,
-          filterTileRectsByCoverage(tileRectsForDirtyRect(dirtyRect, target.width, target.height), session.stroke.coverage, target.width),
-        )
-      : ({ status: 'unavailable' } as const);
-
-    if (plan.status === 'no-op') {
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      convolveRef.current = null;
-      return;
-    }
-
-    if (plan.status === 'tiles') {
-      convolveRef.current = null;
-      commitRegionTileCommand(label, target, plan.diff, { consumesFreshCanvas: true });
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      return;
-    }
-
-    const finalId = createId('convolve-final');
-    copyTarget(target, finalId);
-    commitCompletedResourceCommand(
-      label,
-      () => restoreTarget(target, finalId),
-      () => restoreTarget(target, session.backupId),
-      [finalId, session.backupId],
-      fullLayerHistoryBytes(target.width, target.height),
-      { consumesFreshCanvas: true },
-    );
-    convolveRef.current = null;
-  }, [applyImageReplaceScoped, brushOptionsForEffect, commitCompletedResourceCommand, commitRegionTileCommand, convolveRef, copyTarget, document, getDrawableTarget, planTileHistory, restoreTarget, toolOptions.blurSharpenMode, toolOptions.blurSharpenRate]);
-
-  const beginSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-    const target = getDrawableTarget();
-    if (!compositor || !currentDocument || !target || target.kind !== 'layer') return false;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return false;
-    const sourcePixels = compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) return false;
-    const backupId = createId('smudge-backup');
-    copyTarget(target, backupId);
-    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
-    const stroke = beginSmudgeStroke(sourcePixels.data, target.width, target.height, target.layer, initial, smudgeOptions(), currentDocument.selection);
-    const session: SmudgeSession = {
-      pointerId: event.pointerId,
-      layerId: target.layer.id,
-      width: target.width,
-      height: target.height,
-      backupId,
-      stroke,
-      smoother: createSmoother(initial),
-      lastRaw: initial,
-    };
-    smudgeRef.current = session;
-
-    if (!applyImageReplaceScoped(target, backupId, smudgeStrokeDirtyRect(stroke), stroke.pixels)) {
-      session.wholeDrawableRewrite = true;
-    }
-
-    return true;
-  }, [applyImageReplaceScoped, compositorRef, copyTarget, getDrawableTarget, smudgeOptions, smudgeRef]);
-
-  const continueSmudge = useCallback((event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-    const session = smudgeRef.current;
-    const target = getDrawableTarget();
-    if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) return false;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    const raw: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
-    session.lastRaw = raw;
-    extendSmudgeStroke(session.stroke, smoothSample(session.smoother, raw, toolOptions.brushSmoothing), smudgeOptions());
-
-    if (!applyImageReplaceScoped(target, session.backupId, smudgeStrokeDirtyRect(session.stroke), session.stroke.pixels)) {
-      session.wholeDrawableRewrite = true;
-    }
-
-    return true;
-  }, [applyImageReplaceScoped, getDrawableTarget, smudgeOptions, smudgeRef, toolOptions.brushSmoothing]);
-
-  const finishSmudge = useCallback((pointerId: number) => {
-    const session = smudgeRef.current;
-    const target = getDrawableTarget();
-    if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) return;
-    const trailing = flushSmoother(session.smoother, session.lastRaw);
-    if (trailing) {
-      extendSmudgeStroke(session.stroke, trailing, smudgeOptions());
-
-      if (!applyImageReplaceScoped(target, session.backupId, smudgeStrokeDirtyRect(session.stroke), session.stroke.pixels)) {
-        session.wholeDrawableRewrite = true;
-      }
-    }
-    const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
-    const plan = planTileHistory(target, session.backupId, dirtyRect ? regionTileRects(dirtyRect, target.width, target.height) : []);
-
-    if (plan.status === 'no-op') {
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      smudgeRef.current = null;
-      return;
-    }
-
-    if (plan.status === 'tiles') {
-      smudgeRef.current = null;
-      commitRegionTileCommand('Smudge stroke', target, plan.diff, { consumesFreshCanvas: true });
-      useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-      return;
-    }
-
-    const finalId = createId('smudge-final');
-    copyTarget(target, finalId);
-    commitCompletedResourceCommand(
-      'Smudge stroke',
-      () => restoreTarget(target, finalId),
-      () => restoreTarget(target, session.backupId),
-      [finalId, session.backupId],
-      fullLayerHistoryBytes(target.width, target.height),
-      { consumesFreshCanvas: true },
-    );
-    smudgeRef.current = null;
-  }, [applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]);
+  const finishSmudge = useCallback((pointerId: number) => smudgeSessionMachine.finish(
+    smudgeRef, getDrawableTarget,
+    {
+      applyImageReplaceScoped, copyTarget, restoreTarget,
+      commitRegionTileCommand, commitCompletedResourceCommand, options: smudgeOptions, planTileHistory,
+    },
+    pointerId,
+  ), [applyImageReplaceScoped, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, getDrawableTarget, planTileHistory, restoreTarget, smudgeOptions, smudgeRef]);
 
   const applyLiquifyPath = useCallback(
     (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
@@ -2526,100 +2833,29 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   );
 
   const beginLiquify = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const target = getDrawableTarget();
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      if (!bridge || !target || target.kind !== 'layer') {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-
-      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
-        return false;
-      }
-
-      // Free any backup left behind by a prior stroke that never committed (e.g. a
-      // finishLiquify early-return) before this stroke overwrites the ref.
-      if (liquifyRef.current?.backupId) {
-        bridge.disposeBackup(liquifyRef.current.backupId);
-        liquifyRef.current = null;
-      }
-
-      const grid = liquifyGridSize(target.width, target.height);
-      const field = createLiquifyField(grid.width, grid.height);
-      const gridScale = grid.width / target.width;
-      const backupId = createId('liquify-backup');
-      bridge.copyLayer(target.layer.id, backupId);
-      applyLiquifyPath(field, layerPoint, layerPoint, gridScale);
-      bridge.applyDisplacementWarp(target.layer.id, backupId, grid.width, grid.height, field.data);
-      liquifyRef.current = {
-        pointerId: event.pointerId,
-        layerId: target.layer.id,
-        width: target.width,
-        height: target.height,
-        backupId,
-        field,
-        gridScale,
-        lastLayerPoint: layerPoint,
-      };
-      dirtyRef.current = true;
-      return true;
-    },
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => liquifySessionMachine.begin(
+      liquifyRef, getDrawableTarget,
+      { applyPath: applyLiquifyPath, dirtyRef },
+      event, docPoint,
+    ),
     [applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef],
   );
 
   const continueLiquify = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const session = liquifyRef.current;
-      const target = getDrawableTarget();
-
-      if (
-        !session ||
-        !target ||
-        target.kind !== 'layer' ||
-        session.pointerId !== event.pointerId ||
-        session.layerId !== target.layer.id ||
-        target.width !== session.width ||
-        target.height !== session.height
-      ) {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      applyLiquifyPath(session.field, session.lastLayerPoint, layerPoint, session.gridScale);
-      session.lastLayerPoint = layerPoint;
-      useEditorStore
-        .getState()
-        .resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data);
-      dirtyRef.current = true;
-      return true;
-    },
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => liquifySessionMachine.continue(
+      liquifyRef, getDrawableTarget,
+      { applyPath: applyLiquifyPath, dirtyRef },
+      event, docPoint,
+    ),
     [applyLiquifyPath, dirtyRef, getDrawableTarget, liquifyRef],
   );
 
   const finishLiquify = useCallback(
-    (pointerId: number) => {
-      const session = liquifyRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
-        return;
-      }
-
-      const finalId = createId('liquify-final');
-      copyTarget(target, finalId);
-      const backupId = session.backupId;
-      commitCompletedResourceCommand(
-        'Liquify',
-        () => restoreTarget(target, finalId),
-        () => restoreTarget(target, backupId),
-        [finalId, backupId],
-        fullLayerHistoryBytes(target.width, target.height),
-      );
-      liquifyRef.current = null;
-    },
+    (pointerId: number) => liquifySessionMachine.finish(
+      liquifyRef, getDrawableTarget,
+      { copyTarget, restoreTarget, commitCompletedResourceCommand },
+      pointerId,
+    ),
     [commitCompletedResourceCommand, copyTarget, getDrawableTarget, liquifyRef, restoreTarget],
   );
 
