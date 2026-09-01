@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
-import { createLiveBrowserEvaluationAdmission } from './agent-run-live-admission';
+import {
+  createLiveBrowserEvaluationAdmission,
+  LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE,
+} from './agent-run-live-admission';
 import {
   LIVE_BROWSER_EVALUATION_TEST_TITLES,
   exactLiveBrowserEvaluationTitlePattern,
@@ -36,6 +39,46 @@ async function runPlaywrightListWithAdmission(
         'test',
         '--config=playwright.agent-live.config.ts',
         '--list',
+        '--reporter=json',
+        '--grep',
+        exactLiveBrowserEvaluationTitlePattern(expectedTitle),
+      ],
+      {
+        cwd: process.cwd(),
+        env: providerFreeEnvironment,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe', fileDescriptor],
+      },
+    );
+    let stderr = '';
+    let stdout = '';
+    child.stderr.on('data', (chunk: Buffer | string) => {
+      stderr += chunk.toString();
+    });
+    child.stdout.on('data', (chunk: Buffer | string) => {
+      stdout += chunk.toString();
+    });
+    child.once('error', reject);
+    child.once('close', (code) =>
+      resolve({ code: code ?? 1, stderr, stdout }),
+    );
+  });
+}
+
+async function runPlaywrightWorkerWithAdmission(
+  fileDescriptor: number,
+  expectedTitle: string,
+): Promise<PlaywrightListResult> {
+  return new Promise((resolve, reject) => {
+    const providerFreeEnvironment = { ...process.env };
+    delete providerFreeEnvironment.GEMINI_API_KEY;
+    delete providerFreeEnvironment.GOOGLE_API_KEY;
+    const child = spawn(
+      process.execPath,
+      [
+        './node_modules/@playwright/test/cli.js',
+        'test',
+        '--config=playwright.agent-live.config.ts',
         '--reporter=json',
         '--grep',
         exactLiveBrowserEvaluationTitlePattern(expectedTitle),
@@ -267,6 +310,24 @@ describe('live browser evaluation wrapper', () => {
       code: 1,
       stderr: expect.stringContaining('scripts/agent-run-live-browser-eval.ts'),
     });
+  });
+  it('preserves exact admission metadata through a provider-free worker reload', async () => {
+    const admission = await createLiveBrowserEvaluationAdmission(
+      LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE,
+    );
+    try {
+      const result = await runPlaywrightWorkerWithAdmission(
+        admission.fileDescriptor,
+        LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE,
+      );
+      expect(result.code).toBe(0);
+      expect(result.stderr).not.toContain('Live browser evaluation was not admitted');
+      expect(result.stdout).toContain(
+        LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE,
+      );
+    } finally {
+      await admission.dispose();
+    }
   });
   it('refuses a failed provider-free selection before any live launch', async () => {
     const launch = vi.fn();

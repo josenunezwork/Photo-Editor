@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 export const LIVE_BROWSER_EVALUATION_ADMISSION_VERSION = 1;
+export const LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE =
+  'provider-free live admission metadata reaches the Playwright worker';
 const ADMISSION_LIFETIME_MS = 10 * 60 * 1_000;
 const ADMISSION_PREFIX = 'gimpshop-agent-live-admission-';
 

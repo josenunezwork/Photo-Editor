@@ -8,6 +8,7 @@ import {
 } from './agent-run-live-fixtures';
 import { scoreLiveAgentReceipt } from './agent-run-live-score';
 import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from '../../src/lib/automation/agent/agentRunBudget';
+import { LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE } from '../../scripts/agent-run-live-admission';
 
 const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
 const STATUS_PATH = '/__gimpshop/local-ai/agent/status';
@@ -269,6 +270,10 @@ test.beforeEach(({}, testInfo) => {
   const admission: unknown =
     testInfo.config.metadata.liveBrowserEvaluationAdmission;
   expect(admission).toEqual({ title: testInfo.title, version: 1 });
+});
+
+test(LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE, async () => {
+  expect(typeof process.send).toBe('function');
 });
 
 test('live Gemini applies the exact active-layer opacity request with a reviewed local mutation', async ({

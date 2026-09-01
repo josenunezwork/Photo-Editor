@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 import {
   consumeLiveBrowserEvaluationAdmissionTitle,
   LIVE_BROWSER_EVALUATION_ADMISSION_VERSION,
+  LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE,
 } from './scripts/agent-run-live-admission';
 
 const port = 4197;
@@ -9,6 +10,8 @@ const isPlaywrightSubprocess = typeof process.send === 'function';
 const admittedTitle = isPlaywrightSubprocess
   ? null
   : consumeLiveBrowserEvaluationAdmissionTitle(3);
+const isMetadataProbe =
+  admittedTitle === LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE;
 const noLiveBrowserEvaluation = /(?!)/u;
 
 if (admittedTitle === null && !isPlaywrightSubprocess) {
@@ -59,7 +62,7 @@ export default defineConfig({
     viewport: { height: 900, width: 1440 },
   },
   webServer:
-    admittedTitle === null
+    admittedTitle === null || isMetadataProbe
       ? undefined
       : {
           command: `npm run automation:agent-companion -- --port ${port.toString()} --strictPort`,

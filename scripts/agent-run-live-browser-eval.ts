@@ -121,6 +121,7 @@ async function listLiveBrowserEvaluation(
           child.stdout?.on('data', (chunk: Buffer | string) => {
             output += chunk.toString();
           });
+          child.stderr?.resume();
           child.once('error', () => finish(false));
           child.once('close', (code) =>
             finish(
@@ -144,7 +145,7 @@ async function withLiveBrowserEvaluationAdmission<Result>(
   try {
     return await useAdmission(admission.fileDescriptor);
   } finally {
-    await admission.dispose().catch(() => undefined);
+    await admission.dispose();
   }
 }
 
