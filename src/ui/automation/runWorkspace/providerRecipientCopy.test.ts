@@ -62,29 +62,62 @@ describe('the workspace consent copy derives its recipient', () => {
     path,
     source: readFileSync(path, 'utf8'),
   }));
+  const normalizedProductionSources = productionSources.map(({ path, source }) => ({
+    path,
+    source: source.replace(/\s+/gu, ' '),
+  }));
+  const streamRegionSource = readFileSync(
+    new URL('./AgentRunStreamRegion.tsx', import.meta.url),
+    'utf8',
+  ).replace(/\s+/gu, ' ');
+  const runDerivedStateSource = readFileSync(
+    new URL('./runDerivedState.ts', import.meta.url),
+    'utf8',
+  ).replace(/\s+/gu, ' ');
 
   it('writes no company name inline in a consent or transfer sentence', () => {
     // Scoped deliberately to the sentences that make a claim about where bytes
     // went. Other Gemini mentions (the local companion's own status copy, the
     // connection-help block) name a real, correct thing and are left alone.
     const offenders = [
-      /sending this exact preview,[^;]*?to Google Gemini/,
-      /Interactive S sends Google Gemini this exact preview/,
-      /not sent to Google\./,
-      /nothing was sent to Google\./,
-      /before this Gemini turn can continue/,
+      /sending this exact preview,[^;]*?to (?:Google Gemini|OpenAI) for this segment/,
+      /Interactive S sends (?:Google Gemini|OpenAI) this exact preview/,
+      /not sent to (?:Google|OpenAI)\./,
+      /nothing was sent to (?:Google|OpenAI)\./,
+      /before this (?:Gemini|OpenAI) turn can continue/,
     ];
-    for (const { path, source } of productionSources)
+    for (const { path, source } of normalizedProductionSources)
       for (const pattern of offenders)
         expect(source, `${pattern} was reintroduced in ${path}`).not.toMatch(
           pattern,
         );
   });
 
-  it('routes those sentences through the shared label instead', () => {
-    const production = productionSources.map(({ source }) => source).join('\n');
-    expect(production).toContain('agentRunProviderRecipientLabelV1(');
-    expect(production).toContain('providerRecipientLabel');
+  it('derives the active recipient at the run-state boundary', () => {
+    expect(runDerivedStateSource).toMatch(
+      /const providerRecipientLabel = agentRunProviderRecipientLabelV1\(activeRunSource\)/u,
+    );
+  });
+
+  it('routes every direct-provider transfer claim through that derived label', () => {
+    // Before QR1b the direct transfer, generation consent, and segment-consent
+    // sentences called the label helper in JSX. After the legitimate
+    // copy-module move they call the three named copy templates with the
+    // already-derived prop. Count the anchored owners, not a repo-wide
+    // identifier that unrelated status code could satisfy.
+    const inlineLabelCalls = streamRegionSource.match(
+      /agentRunProviderRecipientLabelV1\( renderedPreview\.runSource,? \)/gu,
+    )?.length ?? 0;
+    const copyTemplateCalls = streamRegionSource.match(
+      /agentRun(?:DirectProvider(?:Transfer|Consent)|ProviderSegmentConsent)SentenceV1\( providerRecipientLabel,/gu,
+    )?.length ?? 0;
+    expect(inlineLabelCalls + copyTemplateCalls).toBe(3);
+
+    // The post-dispatch reassurance is a third recipient-bearing sentence and
+    // remains bound to the same derived prop.
+    expect(streamRegionSource).toMatch(
+      /preview bytes were sent or may have been sent to [^}]*providerRecipientLabel/u,
+    );
   });
 });
 

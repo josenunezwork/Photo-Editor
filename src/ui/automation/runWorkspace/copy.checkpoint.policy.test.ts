@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -53,36 +54,91 @@ const productionSourceEntries = (
 // that union is the defect returning.
 const AGENT_RUN_PRESENTATION_SOURCES = [
   { path: '../AgentRunWorkspace.tsx', source: WORKSPACE_SOURCE },
-  ...productionSourceEntries(import.meta.dirname),
+  ...productionSourceEntries(import.meta.dirname).filter(
+    ({ path }) => path !== 'copy.ts',
+  ),
 ];
-const AGENT_RUN_PRESENTATION_SOURCE = AGENT_RUN_PRESENTATION_SOURCES.map(
-  ({ source }) => source,
-).join('\n');
 
 const CHECKPOINT_STATUS_CODES = Object.keys(
   CHECKPOINT_STATUS_COPY,
 ) as CheckpointStatusCodeV1[];
 
 /**
- * Whether the workspace actually reads `TABLE['code']`, matching any quote style.
+ * Whether presentation code actually evaluates `TABLE['code']`, matching any
+ * quote style and surviving a legitimate move into a `.ts` helper.
  *
- * This deliberately does not hardcode a quote character. IMP56's lint tier renormalised
- * `AgentRunWorkspace.tsx` from double to single quotes, and a literal `TABLE["code"]` search then
- * reported every live entry as dead copy. That is the dangerous direction for this guard: a false
- * "dead copy" alarm invites someone to delete a sentence the UI still renders. The sibling
- * assertion below already matched `["'\`]` for the same reason.
+ * Parse the source instead of searching a concatenated blob: comments, the
+ * table declaration in `copy.ts`, and unrelated prose must never make dead
+ * copy look reachable. The path-bearing source union remains the class-B/C
+ * boundary, so an extracted call site is admitted without losing locality.
  */
-const workspaceReadsTableKey = (table: string, code: string): boolean =>
-  new RegExp(
-    `${table}\\[["'\`]${code.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}["'\`]\\]`,
-    'u',
-  ).test(AGENT_RUN_PRESENTATION_SOURCE);
+const presentationReadsTableKey = (table: string, code: string): boolean => {
+  for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
+    const sourceFile = ts.createSourceFile(
+      path,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    );
+    let found = false;
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isElementAccessExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === table &&
+        node.argumentExpression !== undefined &&
+        (ts.isStringLiteral(node.argumentExpression) ||
+          ts.isNoSubstitutionTemplateLiteral(node.argumentExpression)) &&
+        node.argumentExpression.text === code
+      )
+        found = true;
+      if (!found) ts.forEachChild(node, visit);
+    };
+    visit(sourceFile);
+    if (found) return true;
+  }
+  return false;
+};
+
+const inlineStatusSetterCall = (
+  path: string,
+  source: string,
+): string | null => {
+  const sourceFile = ts.createSourceFile(
+    path,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  let offender: string | null = null;
+  const visit = (node: ts.Node): void => {
+    if (
+      offender === null &&
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      (node.expression.text === 'setCheckpointStatus' ||
+        node.expression.text === 'setReceiptFeedback')
+    ) {
+      const value = node.arguments[0];
+      if (
+        value !== undefined &&
+        (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value))
+      )
+        offender = node.getText(sourceFile);
+    }
+    if (offender === null) ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return offender;
+};
 
 describe('checkpoint status copy table', () => {
   it('renders every key from the workspace, so no entry is dead copy', () => {
     for (const code of CHECKPOINT_STATUS_CODES)
       expect(
-        workspaceReadsTableKey('CHECKPOINT_STATUS_COPY', code),
+        presentationReadsTableKey('CHECKPOINT_STATUS_COPY', code),
         `CHECKPOINT_STATUS_COPY[${code}] is never read by Agent Run presentation code`,
       ).toBe(true);
   });
@@ -93,10 +149,8 @@ describe('checkpoint status copy table', () => {
     // since IMP61D the setters travel into extracted modules, so every file
     // in the presentation union is scanned, each named on failure.
     for (const { path, source } of AGENT_RUN_PRESENTATION_SOURCES) {
-      const inlineLiteral =
-        /set(?:CheckpointStatus|ReceiptFeedback)\(\s*["'`]/.exec(source);
       expect(
-        inlineLiteral?.[0] ?? null,
+        inlineStatusSetterCall(path, source),
         `a status sentence was hardcoded back into ${path}`,
       ).toBeNull();
     }
@@ -219,7 +273,7 @@ describe('receipt feedback copy table', () => {
   it('is read from the workspace rather than inlined', () => {
     for (const code of Object.keys(RECEIPT_FEEDBACK_COPY))
       expect(
-        workspaceReadsTableKey('RECEIPT_FEEDBACK_COPY', code),
+        presentationReadsTableKey('RECEIPT_FEEDBACK_COPY', code),
         `RECEIPT_FEEDBACK_COPY[${code}] is never read by Agent Run presentation code`,
       ).toBe(true);
   });
