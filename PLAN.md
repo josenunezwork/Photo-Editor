@@ -11012,6 +11012,21 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## Live-Gemini billed validation — the admission-gated path works (2026-08-31)  ✅
+
+Owner-authorized. One flip-horizontal scenario through the IMP31RC strict wrapper: **1 passed,
+9.8 s** — fd-3 admission consumed once, companion source chosen through the real Run source
+disclosure, 20/4 segment consent, ≤2 upstream `gemini-3.6-flash` dispatches in one companion
+POST (header-asserted), one checked reversible revision, receipt validated and scored. It took
+five attempts: two free failures (dead pre-IMP30 Automation-panel entry; consent sentence
+templated wrong — the green suite's `AGENT_RUN_DEFAULT_BUDGET_V1` template is the fix), one
+billed attempt that completed its provider turn but failed at the receipt step (IMP30 portals
+the receipt into the Run ledger drawer), then the pass. All repairs were to the 19-day-stale
+billed spec — zero product changes; every UI string the spec depends on now comes from source
+constants or mirrors the daily-green suite's patterns, so the next drift shows up in the free
+suites first. Ledger carries the dated entry; the playbook status is flipped with the
+one-scenario scope caveat. Estimated spend: ≤4 flash dispatches on a 64 × 48 fixture.
+
 ## Suite-flake diagnosis — the prototype-poison / IPC collision (2026-08-31)  🔵
 
 The intermittent full-suite red (~1-in-5 runs; noted open in the IMP31R closeout) is **pinned**:

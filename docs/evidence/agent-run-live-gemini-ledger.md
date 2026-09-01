@@ -132,3 +132,19 @@ call; no new row or current-provider claim is added here.
   pixel oracles, not a claim about photo quality.
 
 See [the full screenshot narrative](live-gemini/2026-08-12-evaluation/README.md).
+
+## 2026-08-31 — billed validation of the admission-gated path (one scenario)
+
+One owner-authorized billed run through the IMP31RC strict wrapper validated the flip-horizontal
+scenario end-to-end against current main: fd-3 one-use admission consumed by the config, the
+Gemini companion source selected through the Run source disclosure, segment consent granted on
+the rendered 20-turn / 4-edit sentence, one companion turn POST carrying at most two upstream
+`gemini-3.6-flash` dispatches (asserted in-test via the `x-gimpshop-eval-*` headers), one checked
+reversible revision applied and reviewed, and the copied run receipt validated (`terminal.stage
+= paused`, proven-review status, exact key sets) and scored. Result: **1 passed, 9.8 s**. Two
+prior attempts that day failed pre- and post-dispatch on 19-day UI drift in the spec (dead
+Automation-panel entry route; unselected run source; receipt moved to the Run ledger drawer) —
+repaired in the spec, not the product, and one of those attempts spent dispatches without
+completing its evidence chain. Scope caveat unchanged: this validates one scenario's chain on
+one day; it is not a claim about the other scenarios, model quality, or availability.
+

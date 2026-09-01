@@ -8,13 +8,16 @@ import {
 } from './agent-run-live-fixtures';
 import { scoreLiveAgentReceipt } from './agent-run-live-score';
 import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from '../../src/lib/automation/agent/agentRunBudget';
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../../src/lib/automation/agent/agentRunProtocol';
 import { LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE } from '../../scripts/agent-run-live-admission';
 
 const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
 const STATUS_PATH = '/__gimpshop/local-ai/agent/status';
 const LOCAL_AI_PREFIX = '/__gimpshop/local-ai/';
-const CONSENT =
-  'I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns and 4 edits. Review is required after every edit.';
+// Mirrors the green suite (agent-run.browser.spec.ts): the consent sentence is
+// templated on the live default budget, so a budget reprice cannot silently
+// stale this billed spec again.
+const CONSENT = `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to ${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()} turns and ${AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations.toString()} edits. Review is required after every edit.`;
 const EDIT_ACKNOWLEDGEMENT =
   'I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.';
 
@@ -154,9 +157,23 @@ async function openLiveAgentRun(
     await api.openImageDataUrl({ dataUrl, name: 'live-agent-fixture.png' });
     editor.useEditorStore.getState().setExperienceMode('pro');
   }, liveAgentFixtureDataUrl());
-  await page.getByRole('button', { name: /Automation panel/u }).click();
+  // IMP30 moved Agent Run out of the Pro dock; the top-bar "Open Agent Run"
+  // (exact) is the only live entry point — the old Automation-panel route is
+  // dead. Mirrors openAgentRunWorkspace in agent-run.browser.spec.ts.
+  await page.getByRole('button', { exact: true, name: 'Open Agent Run' }).click();
   const workspace = page.getByRole('region', { exact: true, name: 'Interactive Agent Run' });
   await expect(workspace).toBeVisible();
+  // The 2026-08-12 app auto-selected the companion; today's workspace defaults
+  // to the keyless local planner, whose consent copy is a different sentence.
+  // Choose the Gemini companion source explicitly (green-suite disclosure
+  // pattern); enabled only once the live companion is connected.
+  const sourceDisclosure = workspace.getByTestId('agent-run-source-disclosure');
+  await sourceDisclosure.locator("summary[aria-label='Run source']").click();
+  const companionSource = workspace.getByTestId('agent-run-source-gemini');
+  await expect(companionSource).toBeEnabled();
+  await companionSource.check();
+  await expect(companionSource).toBeChecked();
+  await sourceDisclosure.locator("summary[aria-label='Run source']").click();
   await expect.poll(() => fuse.blockedRemoteRequests()).toBe(0);
   return { fuse, workspace };
 }
@@ -242,7 +259,16 @@ async function compactReceiptScore(
   workspace: ReturnType<Page['getByRole']>,
 ) {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await workspace.getByRole('button', { name: 'Copy Run Receipt' }).click();
+  // IMP30 portals the receipt handoff out of the workspace region into the
+  // shell's full-width Run ledger drawer, opened by the labelled Ledger header
+  // toggle (green-suite openAgentRunLedger pattern; drawer starts closed).
+  const ledgerToggle = page.getByRole('button', { exact: true, name: 'Ledger' });
+  await expect(ledgerToggle).toBeVisible();
+  if ((await ledgerToggle.getAttribute('aria-expanded')) !== 'true')
+    await ledgerToggle.click();
+  const ledger = page.getByRole('region', { exact: true, name: 'Run ledger' });
+  await expect(ledger).toHaveAttribute('data-agent-workspace-ledger', 'open');
+  await ledger.getByRole('button', { name: 'Copy Run Receipt' }).click();
   const value = await page.evaluate(() => navigator.clipboard.readText());
   const parsed = JSON.parse(value) as unknown;
   const terminalStatus =
