@@ -355,11 +355,13 @@ function createLayerSessionMachine<
 
     const finalId = createId(plan.finalIdPrefix);
     ports.copyTarget(target, finalId);
+    const restoreTarget = ports.restoreTarget;
+    const backupId = session.backupId;
     ports.commitCompletedResourceCommand(
       plan.label,
-      () => ports.restoreTarget(target, finalId),
-      () => ports.restoreTarget(target, session.backupId),
-      [finalId, session.backupId],
+      () => restoreTarget(target, finalId),
+      () => restoreTarget(target, backupId),
+      [finalId, backupId],
       fullLayerHistoryBytes(target.width, target.height),
       plan.options,
     );

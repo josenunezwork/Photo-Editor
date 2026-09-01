@@ -254,12 +254,16 @@ describe('raster session-machine behavior wiring', () => {
     expectInOrder(snapshot, [
       'createId(plan.finalIdPrefix)',
       'ports.copyTarget(target, finalId)',
+      'const restoreTarget = ports.restoreTarget',
+      'const backupId = session.backupId',
       'ports.commitCompletedResourceCommand',
-      'ports.restoreTarget(target, finalId)',
-      'ports.restoreTarget(target, session.backupId)',
+      'restoreTarget(target, finalId)',
+      'restoreTarget(target, backupId)',
       'fullLayerHistoryBytes(target.width, target.height)',
       'sessionRef.current = null',
     ]);
+    expect(snapshot).not.toContain('() => ports.restoreTarget');
+    expect(snapshot).not.toContain('() => restoreTarget(target, session.backupId)');
   });
 
   it.each([
