@@ -4,7 +4,7 @@ Use this playbook only when the question requires current, billed evidence from 
 It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
 Read [e2e-discipline.md](e2e-discipline.md) first.
 
-## Current status — billed-validated 2026-08-31: flip-horizontal and opacity; Gaussian Blur blocked on the one-POST evidence boundary (see ledger)
+## Current status — flip-horizontal and opacity billed-validated 2026-08-31; Gaussian Blur repaired 2026-09-01 (LIVE1) and awaiting its billed run
 
 As of 2026-08-31, the strict wrapper performs provider-free exact-title discovery with one inherited
 admission descriptor, creates a fresh descriptor for the selected run, and passes it as fd 3. The
@@ -85,7 +85,7 @@ The three admitted selectors are deliberately copyable and exhaustive:
 | --- | --- |
 | Opacity 42% | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini applies the exact active-layer opacity request with a reviewed local mutation"` |
 | Flip horizontal | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini flips the active raster layer horizontally with one checked revision"` |
-| Gaussian Blur 2 px | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation"` |
+| Gaussian Blur (registry defaults) | `~/.config/ai-keys/run.zsh npm run automation:agent-gemini-browser-eval -- --live --allow-remote-content --grep "live Gemini adds a non-destructive Gaussian Blur effect with registry defaults in one reviewed local mutation"` |
 
 ## Opt-in screenshot evidence — publication wiring pending
 
@@ -101,7 +101,7 @@ GIMPSHOP_AGENT_LIVE_EVIDENCE_RUN=2026-08-12-gaussian-blur-01 \
   npm run automation:agent-gemini-browser-eval -- \
   --live \
   --allow-remote-content \
-  --grep "live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation"
+  --grep "live Gemini adds a non-destructive Gaussian Blur effect with registry defaults in one reviewed local mutation"
 ```
 
 The label must be a date plus optional lowercase kebab suffix. The spec then writes one scenario directory containing
@@ -155,7 +155,7 @@ Do not loosen one of these constraints to make a model response pass. Classify t
 | --- | --- |
 | Opacity 42% | Active-layer opacity exactly `0.42`; revision 1 → 2; History 0 → 1; one mutation and two visual observations in the receipt. |
 | Flip horizontal | Reviewed PNG is a row-local mirror of the pre-edit PNG within the fixed byte tolerance; exact native History label; revision 1 → 2. |
-| Gaussian Blur 2 px | One enabled `gaussian-blur` node with `stdDevX=2`, `stdDevY=2`, opacity 1; exact Undo removes it and Redo restores it. |
+| Gaussian Blur (registry defaults) | One enabled `gaussian-blur` node at the registry default stdDev, opacity 1; exact Undo removes it and Redo restores it. |
 
 Record the companion POST count and the `x-gimpshop-eval-gemini-dispatches` header. Never infer token count or price:
 the current runtime does not retain Gemini `usageMetadata` in a redacted cost ledger.

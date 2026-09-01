@@ -11207,6 +11207,14 @@ asserted-observation second POST (weakens the one-POST evidence claim) or leave 
 live. Not a product defect; no product or fuse change made. Total second-pass spend ≤6 flash
 dispatches.
 
+> **Superseded 2026-09-01 (LIVE1).** The fuse diagnosis above is wrong and is retained only as the
+> record of what was believed. The scenario asserted an effect-parameter capability the product
+> **deliberately removed on 2026-08-17** (`45a82526`) — `manage_effect` is lifecycle-only — so the
+> goal was not expressible in one declared call and widening the fuse would not have fixed it (a
+> param-free add yields the registry default, not 2). Repaired by rewriting the goal to a single
+> turn; the fuse, the companion admission, and the ≤2-dispatch ceiling were never touched. See
+> `.codex/live1-blur-scenario-repair.md`.
+
 ## Live-Gemini billed validation — the admission-gated path works (2026-08-31)  ✅
 
 Owner-authorized. One flip-horizontal scenario through the IMP31RC strict wrapper: **1 passed,
