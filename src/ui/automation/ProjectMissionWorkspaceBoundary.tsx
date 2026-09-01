@@ -38,9 +38,14 @@ export class ProjectMissionLoadBoundary extends Component<{
 /** First-use host; reminting React.lazy gives a failed fetch one bounded retry. */
 export function LazyProjectMissionWorkspace(props: ProjectMissionWorkspaceProps) {
   const [attempt, setAttempt] = useState(0);
-  const Workspace = useMemo(() => lazy(async () => ({
-    default: (await import('./ProjectMissionWorkspace')).ProjectMissionWorkspace,
-  })), [attempt]);
+  const Workspace = useMemo(() => {
+    // The attempt is a behavior-bearing invalidation token: a rejected lazy
+    // import caches its rejection, so retry must mint a fresh lazy payload.
+    void attempt;
+    return lazy(async () => ({
+      default: (await import('./ProjectMissionWorkspace')).ProjectMissionWorkspace,
+    }));
+  }, [attempt]);
   return <ProjectMissionLoadBoundary onBack={props.onBack} onRetry={() => setAttempt((value) => value + 1)} retryKey={attempt}>
     <Suspense fallback={<section aria-live="polite" className="rounded border border-border bg-panel-raised p-4 text-[12px] text-secondary" role="status">Loading Batch Treatment…</section>}>
       <Workspace {...props} />

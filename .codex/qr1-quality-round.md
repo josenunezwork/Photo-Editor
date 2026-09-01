@@ -211,6 +211,43 @@ WIN claimed in PLAN is "one template, four parameterisations — a fix lands onc
 - **DEVIATION — conservative measurement.** Counting all four definitions, all twelve hook adapters, `applyScopedRasterFrame`, and `brushOptionsForRasterEffect` gives 554 → 494 lines (−60, 10.8%); no introduced behavior helper is excluded. The whole source file is 5,367 → 5,605 lines (+238) because the shared lifecycle and phase-service contracts are explicit. These are facts, not the claimed win. The win is **a fix lands once instead of four times**.
 - **DEVIATION — scoped verification.** The permitted focused Vitest command is green at 9 files / 62 tests, including all four untouched scanners and all four pure paint suites. `npm run lint` is 0 errors / 33 pre-existing warnings; `npm run typecheck`, `npm run docs:check`, and `git diff --check` pass. Per QR1 suite discipline, this lane did not run the full Vitest suite or Playwright; live pointer-capture/WebGL gesture proof remains for the serial merge orchestrator.
 
+### QR1a-b DEVIATION records — qr1ab-orphan-warnings (2026-09-01)
+
+- **DEVIATION — authoritative inventory and classification.** The branch-point
+  `npm run lint` reproduced exactly the five handed-off warnings. The final count is
+  **1 class-(a), 4 class-(b), and 0 class-(c)**. The class-(a) coordinator cleanup captures
+  `pendingJobChangeIdsRef.current` at effect setup; repository-wide inspection found no
+  assignment to that ref's `.current`, so cleanup still clears the same stable Set. The four
+  class-(b) boundaries deliberately retain one-shot recovery-focus firing, recipe-id-only
+  variable reseeding, the complete three-field project-witness fingerprint, and the lazy mission
+  retry remint token. No dependency was removed as genuinely unnecessary.
+- **DEVIATION — behavior pins landed before production and are mutation-proven.** Commit
+  `55634c34` added `qr1abExhaustiveDeps.behavior.test.ts` before the production edits. Mutating
+  all four firing disciplines to the lint-suggested bad shapes — adding the full health-feedback
+  object, replacing the selected-recipe id with object identity, replacing the project fingerprint
+  with object identity, and removing the retry-attempt dependency — made all four cases fail.
+  Restoring the recorded SHA-256 bytes made all four pass. After the retry token was consumed
+  explicitly, a separate mutation removing `void attempt` made its pin fail alone; SHA-256
+  restoration returned the file to green.
+- **DEVIATION — honest warning retirement.** The recovery-focus, recipe-default, and
+  project-witness dependency arrays keep adjacent hand-written `react-hooks/exhaustive-deps`
+  justifications because adding the reported object identities changes when their effects fire.
+  The mission boundary follows QR1a's existing local-segmentation precedent: it documents and
+  explicitly consumes `attempt` while retaining `[attempt]`, so an explicit retry remints the
+  rejected `React.lazy` payload instead of deleting the behavior-bearing token.
+- **DEVIATION — reviewer follow-up pins the consumers, not only the arrays.** The source pin also
+  requires the successful health refresh to mint its focus handoff, variable edits to preserve
+  sibling values, the witness to reach the planner invalidation key, and the retry control to
+  increment and publish `attempt`. Mutating those four connections to a false focus flag, a
+  replacement variable map, a constant planner key, and a no-op retry made all four cases fail;
+  byte-identical restoration returned the pin green.
+- **DEVIATION — scoped verification and ownership.** `npm run lint` is **0 errors / 0 warnings**.
+  Nine related file-scoped Vitest files pass at 84 tests, including the new four-case pin, the
+  source-reader check, and the two mounted provider consumers; `npm run typecheck`,
+  `npm run docs:check`, scoped ESLint, and `git diff --check` pass. Per the handoff, this lane did
+  not run the full Vitest suite or Playwright, did not edit `PLAN.md`,
+  and stayed within the five absolute-owned source files, one new pin file, and this deviation log.
+
 ---
 
 ## Sequencing and effort

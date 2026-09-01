@@ -532,6 +532,9 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
   };
 
   useEffect(() => {
+    // This Set has stable identity: pendingJobChangeIdsRef.current is never
+    // reassigned, so cleanup must clear the same collection captured at setup.
+    const pendingJobChangeIds = pendingJobChangeIdsRef.current;
     mountedRef.current = true;
     void (async () => {
       await useAutomationJobsStore.getState().hydrate();
@@ -564,7 +567,7 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       pumpScheduledRef.current = null;
       if (jobChangeTimerRef.current !== null) window.clearTimeout(jobChangeTimerRef.current);
       jobChangeTimerRef.current = null;
-      pendingJobChangeIdsRef.current.clear();
+      pendingJobChangeIds.clear();
       window.clearInterval(pollId);
       channelRef.current?.close();
       channelRef.current = null;
