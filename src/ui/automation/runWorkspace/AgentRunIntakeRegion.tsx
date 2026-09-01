@@ -1,4 +1,4 @@
-import { lazy, type MutableRefObject } from 'react';
+import { lazy, useState, type MutableRefObject } from 'react';
 
 import { Play } from 'lucide-react';
 
@@ -40,6 +40,7 @@ import {
   agentBrowserProviderTurnAvailable,
 } from './browserProviderTransport';
 import {
+  AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
   AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
   CHECKPOINT_STATUS_COPY,
   agentRunProviderRecipientLabelV1,
@@ -174,6 +175,8 @@ export function AgentRunIntakeRegion({
   storedBrowserProviders,
   updateGoal,
 }: AgentRunIntakeRegionProps) {
+  const [providerKeyForgetFailedFor, setProviderKeyForgetFailedFor] =
+    useState<AgentBrowserProviderSourceV1 | null>(null);
   const {
     activeRunSource,
     controllerRef,
@@ -410,41 +413,62 @@ export function AgentRunIntakeRegion({
             showCompanion={providerSourceOffered}
           />
           {agentBrowserProviderTurnAvailable() ? (
-            <AgentBrowserProviderControl
-              armed={browserProviderArmed}
-              disabled={goalLocked || Boolean(controllerRef.current)}
-              effectiveSource={
-                isAgentBrowserProviderSourceV1(draftRunSource)
-                  ? draftRunSource
-                  : null
-              }
-              maxTurns={activeRunBudget.maxTurns}
-              onArmedChange={setBrowserProviderArmed}
-              onForgetKey={(source) => {
-                void (async () => {
-                  await forgetProviderKey(
-                    AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
-                  );
-                  setBrowserProviderArmed(false);
-                  await refreshStoredBrowserProviders();
-                })();
-              }}
-              onSaveKey={(source, value) => {
-                void (async () => {
-                  try {
-                    await setProviderKey(
+            <>
+              <AgentBrowserProviderControl
+                armed={browserProviderArmed}
+                disabled={goalLocked || Boolean(controllerRef.current)}
+                effectiveSource={
+                  isAgentBrowserProviderSourceV1(draftRunSource)
+                    ? draftRunSource
+                    : null
+                }
+                maxTurns={activeRunBudget.maxTurns}
+                onArmedChange={setBrowserProviderArmed}
+                onForgetKey={(source) => {
+                  void (async () => {
+                    const forgotten = await forgetProviderKey(
                       AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
-                      value,
                     );
-                  } catch {
-                    setStatusCode('provider-key-rejected');
-                    return;
-                  }
-                  await refreshStoredBrowserProviders();
-                })();
-              }}
-              storedSources={storedBrowserProviders}
-            />
+                    if (!forgotten) {
+                      setProviderKeyForgetFailedFor(source);
+                      return;
+                    }
+                    setProviderKeyForgetFailedFor((failedSource) =>
+                      failedSource === source ? null : failedSource,
+                    );
+                    setBrowserProviderArmed(false);
+                    await refreshStoredBrowserProviders();
+                  })();
+                }}
+                onSaveKey={(source, value) => {
+                  void (async () => {
+                    try {
+                      await setProviderKey(
+                        AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
+                        value,
+                      );
+                    } catch {
+                      setStatusCode('provider-key-rejected');
+                      return;
+                    }
+                    setProviderKeyForgetFailedFor((failedSource) =>
+                      failedSource === source ? null : failedSource,
+                    );
+                    await refreshStoredBrowserProviders();
+                  })();
+                }}
+                storedSources={storedBrowserProviders}
+              />
+              {providerKeyForgetFailedFor ? (
+                <p
+                  className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
+                  data-testid="agent-browser-provider-forget-failed"
+                  role="alert"
+                >
+                  {AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY}
+                </p>
+              ) : null}
+            </>
           ) : null}
         </>
       ) : null}

@@ -951,6 +951,8 @@ export const AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY =
 
 export const AGENT_BROWSER_PROVIDER_KEY_AUTHORITY_COPY =
   'A key you paste here stays on this device, in the same client-only storage as your projects. It is never written into a project file, a recipe, a receipt, an export, or a backup, and it travels only to the provider you chose. Storing one lets you pick that source; each run still asks before it spends the key.';
+export const AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY =
+  'The provider key was not forgotten. The local key store could not complete that request, so the key may still be stored on this device. Try Forget again. If it still fails, revoke the key with the provider before using or sharing this browser.';
 
 export function agentBrowserProviderArmSentenceV1(
   recipientLabel: string,

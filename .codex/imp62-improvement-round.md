@@ -134,3 +134,46 @@ own appendix; nothing was dropped without a cited reason.
 > entry for this user-visible correction. Both documentation files are outside this lane's absolute
 > ownership and were left untouched for orchestrator-owned follow-up rather than corrupting a sibling
 > merge.
+## IMP62 B3 DEVIATION records — imp62-b3-byokey-legible (2026-09-01)
+
+> **DEVIATION (implementation, 2026-09-01): the failure notice is intake-owned, not a run or
+> checkpoint status.** `STATUS_COPY` is protocol-keyed and the shared checkpoint channel may already
+> hold a recovery or revert warning; clearing either after a later successful Forget would erase an
+> unrelated truth. `AgentRunIntakeRegion.tsx:178-179,427-470` therefore owns only the failed provider
+> source and renders the copy-module sentence as an alert beside the provider-key control. A false
+> store result preserves the armed indicator and stored-source presentation by returning before both
+> disarm and refresh; a confirmed retry, or a successful replacement save for the same source,
+> retires only this local alert.
+
+> **DEVIATION (recovery guidance, 2026-09-01): the survey's proposed account-erase fallback is not
+> reachable from the artifact that owns BYO keys.** `.codex/north-star-ux-agent-improvements.md:419`
+> proposed pointing at `clearProviderKeys`, but `vite.config.ts:47-58` makes `agentic` and `hosted`
+> mutually exclusive, while the only product caller of the all-key clear is the hosted local-workspace
+> erase at `src/lib/hosted/localPrivacy.ts:84-88`. Adding a destructive all-provider-key control would
+> require an out-of-ownership consent surface. The owned alert instead gives two available, safe
+> actions: retry Forget, then revoke the key with the provider before using or sharing the browser.
+> No `providerKeyStore.ts` or out-of-bounds UI edit was needed.
+
+> **DEVIATION (mutation audit, 2026-09-01): the false and recovery directions are both pinned.** The
+> new `AgentRunIntakeRegion.test.tsx:136-185` first failed against the shipped handler because the
+> `false` result still called `setBrowserProviderArmed(false)`. After implementation, inverting
+> `if (!forgotten)` made the same armed-state assertion red; separately replacing the successful
+> retry's source-matched alert clear with an identity update left the alert mounted and made the
+> recovery assertion red. Restoration returned the intake source, test, and copy module to SHA-256
+> `665050daef0d13eb6bafbe4b3f0970771ad26827b990cff553327222d4c71753`,
+> `0a536d47a198777d1b5fc742272e3a57ccd1c03fa5138bed3e84a66a66177976`, and
+> `889f99499bd6f629a28fda5623d31c8a3961ee995e7aa62196b92353f7ad68d6` respectively before the
+> file-scoped test returned green.
+
+> **DEVIATION (verification, 2026-09-01): suite discipline and binary lint were preserved.** The
+> permitted final Vitest matrix covered the new intake behavior, intake membership, and all five
+> copy policy files: 7 files / 43 tests passed. `npm run lint` completed with 0 warnings and 0
+> errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105 Markdown files. No
+> full Vitest suite, Playwright suite, live provider run, build, or dev server was started in this
+> concurrent lane.
+
+> **DEVIATION (changelog ownership, 2026-09-01): the user-visible failure message normally requires
+> an `[Unreleased]` entry, but `CHANGELOG.md` is outside B3's absolute file-ownership list and five
+> sibling lanes are merging concurrently.** The lane did not make that out-of-bounds edit; the
+> orchestrator should add the round-level changelog entry when it serially integrates the Wave 3
+> branches.
