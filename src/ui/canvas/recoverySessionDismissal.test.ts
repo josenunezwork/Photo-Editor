@@ -14,6 +14,10 @@ function sourceSlice(source: string, label: string, startAnchor: string, endAnch
   return source.slice(start, end);
 }
 
+function compactSource(source: string): string {
+  return source.replace(/\s+/g, ' ').trim();
+}
+
 describe('recovery-session dismissal boundary', () => {
   it('dismisses the prompt without deleting uniquely held checkpoints', () => {
     const recoveryDialog = sourceSlice(
@@ -28,9 +32,9 @@ describe('recovery-session dismissal boundary', () => {
       'onOpenChange={(next) => {',
       'open',
     );
-    expect(dismissWiring).toContain('setRecoverySessions([])');
-    expect(dismissWiring).not.toContain('discardRecoverySessions()');
-    expect(dismissWiring).not.toContain('clearRecoverySession(');
+    expect(compactSource(dismissWiring)).toBe(
+      'onOpenChange={(next) => { if (!next) { setRecoverySessions([]); } }}',
+    );
   });
 
   it('keeps checkpoint deletion behind the explicit discard action', () => {
@@ -40,7 +44,9 @@ describe('recovery-session dismissal boundary', () => {
       'const discardRecoverySessions = useCallback',
       '// Re-arm the debounced snapshot',
     );
-    expect(discardCallback).toContain('clearRecoverySession(');
+    expect(compactSource(discardCallback)).toBe(
+      "const discardRecoverySessions = useCallback(() => { const sessions = recoverySessions; setRecoverySessions([]); for (const session of sessions) void clearRecoverySession(session.tabId ?? 'current'); }, [recoverySessions]);",
+    );
 
     const recoveryDialog = sourceSlice(
       CANVAS_VIEW,

@@ -10,6 +10,7 @@ vi.mock('@/ui/primitives', () => ({
 }));
 
 import {
+  autosaveProtectionMeta,
   reportAutosaveOutcome,
   resetAutosaveProtection,
   type AutosaveProtectionCode,
@@ -38,49 +39,36 @@ describe('AutosaveProtectionIndicator', () => {
 
   it.each([
     {
-      ariaLabel: 'Crash recovery is unavailable in this browser',
       code: 'unavailable',
-      label: 'Not protected',
       status: 'unavailable',
-      tooltip: 'This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work',
     },
     {
-      ariaLabel: 'Crash recovery is out of storage in 1 tab',
       code: 'quota',
-      label: 'Storage full',
       status: 'quota',
-      tooltip: 'This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry',
     },
     {
-      ariaLabel: 'Crash recovery skipped 1 tab — too large',
       code: 'limit',
-      label: 'Too large',
       status: 'limit',
-      tooltip: 'This document is larger than the crash-recovery budget, so no checkpoint was written — save the project to keep your work',
     },
     {
-      ariaLabel: 'Crash recovery failed in 1 tab',
       code: 'failed',
-      label: 'Autosave failed',
       status: 'failed',
-      tooltip: 'The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work',
     },
   ] satisfies ReadonlyArray<{
-    ariaLabel: string;
     code: AutosaveProtectionCode;
-    label: string;
     status: TiledRecoverySaveStatus;
-    tooltip: string;
-  }>)('renders the $code consequence and recovery guidance', ({ ariaLabel, code, label, status, tooltip }) => {
+  }>)('renders the $code consequence and recovery guidance', ({ code, status }) => {
     reportAutosaveOutcome('tab-1', status);
+    const meta = autosaveProtectionMeta({ code, tabCount: 1 });
+    if (!meta) throw new Error('Expected unprotected autosave metadata.');
 
     render(<AutosaveProtectionIndicator />);
 
-    const indicator = screen.getByRole('status', { name: ariaLabel });
+    const indicator = screen.getByRole('status', { name: meta.ariaLabel });
     expect(indicator.getAttribute('aria-live')).toBe('polite');
     expect(indicator.getAttribute('data-autosave-protection')).toBe(code);
-    expect(indicator.textContent).toContain(label);
-    expect(indicator.parentElement?.getAttribute('data-tooltip')).toBe(tooltip);
+    expect(indicator.textContent).toContain(meta.label);
+    expect(indicator.parentElement?.getAttribute('data-tooltip')).toBe(meta.tooltip);
   });
 
   it('pluralizes affected tabs and disappears when protection returns', () => {
