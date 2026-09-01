@@ -563,7 +563,7 @@ reviewed PNG, not a zoomed viewport screenshot. Do not treat the synthetic
 evaluator, provider/protocol tests, external Gemini review, or these narrow
 browser results as a general model or editing-quality guarantee.
 
-Interactive Agent Run itself stays in the tab and is **Not saved to Jobs**. At an
+Interactive Agent Run itself stays in the tab and is not saved to Jobs. At an
 eligible safe boundary, the workspace can save a local recovery checkpoint; a
 manual checkpoint or **Park Run & Close** can write that checkpoint to Jobs, but
 continuing it restores zero authority and requires a fresh exact preview and

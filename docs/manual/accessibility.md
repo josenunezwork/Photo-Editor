@@ -72,8 +72,9 @@ clears the floor, so the accent stays recognisably the colour you picked.
 ## Getting around with the keyboard
 
 Most menu actions are searchable in the command palette (`Cmd+K` / `Ctrl+K`), but only the published
-subset has a keyboard chord: the pinned menu map contains 96 shortcut-bearing commands, compared
-with roughly 330 palette commands. If you cannot find a control, search the palette first; it is
+subset has a keyboard chord: about 31 distinct menu commands carry one (the pinned menu map's 96
+shortcut fields are those commands repeated across its four surface snapshots), compared with
+roughly 330 palette commands per surface. If you cannot find a control, search the palette first; it is
 built by walking the menu tree, so anything in a menu is in the palette. The complete published key
 map lives in [Shortcuts and the command palette](shortcuts-and-command-palette.md) and is not repeated
 here. This section covers the parts that matter specifically for keyboard-only and screen-reader
