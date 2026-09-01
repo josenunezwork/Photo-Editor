@@ -176,6 +176,56 @@ describe('BYO-key normalizer status copy (AX12)', () => {
   });
 });
 
+/**
+ * IMP62 B2 — the recipient-falsehood tier left behind by AX8/AX12: Stop and
+ * the needs-user-input terminal outcome. Both make a data-recipient claim, so
+ * each sentence must name the route that owns the run instead of falling
+ * through to the companion-era Gemini/Google copy.
+ */
+const BYO_KEY_RECIPIENT_FALSEHOOD_CODES = [
+  'stop-requested',
+  'agent-needs-user-input',
+] as const;
+
+const BYO_KEY_RECIPIENT_CASES = [
+  {
+    forbiddenRecipient: /Gemini|Google/u,
+    recipient: 'OpenAI',
+    runSource: 'openai-browser',
+  },
+  {
+    forbiddenRecipient: /OpenAI/u,
+    recipient: 'Google Gemini',
+    runSource: 'gemini-browser',
+  },
+] as const;
+
+describe('BYO-key recipient-falsehood status copy (IMP62 B2)', () => {
+  for (const {
+    forbiddenRecipient,
+    recipient,
+    runSource,
+  } of BYO_KEY_RECIPIENT_CASES) {
+    it.each(BYO_KEY_RECIPIENT_FALSEHOOD_CODES)(
+      `names ${recipient}, never the other provider, for %s`,
+      (code) => {
+        const message = statusMessage(code, { runSource });
+        expect(message).toContain(recipient);
+        expect(message).not.toMatch(forbiddenRecipient);
+      },
+    );
+  }
+
+  it.each(BYO_KEY_RECIPIENT_FALSEHOOD_CODES)(
+    'leaves the companion and source-less %s sentence byte-identical',
+    (code) => {
+      expect(statusMessage(code, { runSource: 'gemini' })).toBe(
+        statusMessage(code),
+      );
+    },
+  );
+});
+
 describe('BYO-key stream-stage copy (AX12)', () => {
   it('names OpenAI, never Gemini, through an OpenAI turn’s stream stages', () => {
     for (const stage of AGENT_TURN_STREAM_STAGES) {

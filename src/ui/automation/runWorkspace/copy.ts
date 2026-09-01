@@ -570,6 +570,13 @@ const BYO_KEY_STATUS_COPY: Readonly<
     `The document was not changed. ${recipient}’s response no longer matches the preview it was sent, so it was discarded. Prepare a new exact preview.`,
   'provider-turn-requested': (recipient: string) =>
     `Waiting for ${recipient} to propose one bounded next action…`,
+  // IMP62 B2 — the two remaining data-recipient claims. Stop and the
+  // needs-input terminal are shared by both browser providers, so neither may
+  // fall through to the companion-era Google/Gemini sentence.
+  'stop-requested': (recipient: string) =>
+    `Stopping. Nothing new will start and any late results are thrown away, though an action already running may finish first. Anything already sent to ${recipient} cannot be taken back.`,
+  'agent-needs-user-input': (recipient: string) =>
+    `Nothing more was changed. ${recipient} needs a clearer outcome or limit — update the goal and prepare a new exact preview. Anything already sent to ${recipient} cannot be taken back.`,
 });
 
 /**
