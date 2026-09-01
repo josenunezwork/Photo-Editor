@@ -1,0 +1,90 @@
+# LIVE1 — repair the Gaussian Blur live scenario (it asserts a removed capability)
+
+Status: ⬜ drafted 2026-09-01. One small lane. **Reverses the framing this item carried since
+2026-08-31** — it was never an evidence-boundary decision.
+
+## The finding
+
+The blur scenario's two billed failures were read as "the one-POST evidence fuse blocks a
+legitimate second turn." Investigation says otherwise on both horns:
+
+1. **The test asserts a capability the product deliberately removed.** The goal is *"Add Gaussian
+   Blur to the active layer with radius 2 pixels"* and it expects `params: { stdDevX: 2, stdDevY: 2 }`.
+   Since `45a82526` (2026-08-17) **no declared tool can carry that value** — `manage_effect`'s
+   declaration is lifecycle-only and `validateProviderEffectLifecycleV1` rejects any `params` key.
+   The narrowing is deliberate and pinned (`agentProviderTurn.test.ts:82-105`), with the reason in
+   an adjacent comment: *"Gemini rejects its larger structural variants"* (`agentToolSurface.ts:76-79`).
+   The goal is **not expressible in one declared call**, so the model takes a non-mutating turn
+   first and the run loop posts again — the second POST is an ordinary continuation turn
+   (`AgentRunWorkspace.tsx:3603`, exit at `:4909-4923`), not an observation or verification message.
+2. **Widening the fuse would not make it pass.** A param-free add yields the registry defaults
+   1.5/1.5, not 2 — so fuse work would spend billed dispatches to reach a *different* red.
+
+Two further facts that settle the design question regardless:
+
+- **The fuse is a spend bound, not a mutation bound.** It is body-blind by design
+  (`agent-run.live-gemini.spec.ts:36-41`). Composed with the companion's per-request cap
+  (`LOCAL_AGENT_LIVE_EVAL_MAX_DISPATCHES = 2`) and the in-test header assertion, one POST yields a
+  closed arithmetic ceiling: **at most 2 upstream dispatches billed per ledger row**. That is what
+  makes each row's cost statement checkable. Admitting a second POST doubles the ceiling *and*
+  breaks the accounting — `upstreamGeminiDispatches` is captured by a handler that **overwrites**
+  per response (`:209-218`), so with N posts the ledger's dispatch column silently stops being a total.
+- **The one-mutation claim never rested on the fuse.** It rests on the receipt score plus store-level
+  witnesses (`history 0→1`, `revision 1→2`, the exact `Manage Agent Effect` label, an undo/redo
+  exact-restore round trip). Those survive any fuse width.
+- Widening the spec fuse alone would not even work: the companion refuses a second POST for the
+  same scenario with 403 (`local-ai-companion-plugin.ts:2052-2069`), whose comment records
+  one-turn-per-scenario as design intent. "Widen the fuse" actually means "relax the shipped
+  harness's server-side spend containment."
+
+## Decision
+
+**Rewrite the scenario to a single-turn goal. Do not touch the fuse, the companion admission, or
+the dispatch ceiling.**
+
+## Work
+
+1. `tests/e2e/agent-run.live-gemini.spec.ts` — change the goal (~:489) from
+   *"Add Gaussian Blur to the active layer with radius 2 pixels."* to a parameter-free effect add
+   (*"Add a Gaussian Blur effect to the active layer."*), and change the expectations (~:511-523,
+   ~:558-570) from `{ stdDevX: 2, stdDevY: 2 }` to the registry defaults `{ stdDevX: 1.5, stdDevY: 1.5 }`
+   — read the registry for the authoritative values rather than trusting this spec.
+2. Rename the test title to what it now claims. **The title is the admission token**, so
+   `LIVE_BROWSER_EVALUATION_TEST_TITLES` in `scripts/agent-run-live-browser-eval.ts` must change in
+   the **same commit**, and `check-docs.ts`'s pinned source hashes for both files updated with it.
+3. Keep unchanged: the scenario id `gaussian-blur-2` (an admission token in `LiveScenario` and
+   `LOCAL_AGENT_LIVE_EVAL_SCENARIOS`), the one-POST fuse, the ≤2-dispatch header assertion, the
+   receipt score, the undo/redo exact-restore witness.
+4. Prefer importing the default values from the op registry over hardcoding 1.5 — the failure being
+   repaired is precisely a hardcoded expectation drifting from the product (same class as QR1b).
+
+## Ownership
+
+`tests/e2e/agent-run.live-gemini.spec.ts` · `scripts/agent-run-live-browser-eval.ts` (titles only) ·
+`scripts/check-docs.ts` (the two source pins) · `.codex/live1-blur-scenario-repair.md` · PLAN.md.
+No product code. No companion or fuse change.
+
+## Acceptance
+
+1. Offline: `npx vitest run` green; a bare `playwright test --config=playwright.agent-live.config.ts`
+   still resolves to **No tests found** (fail-closed intact).
+2. `npm run lint` 0/0 · typecheck · `docs:check` green with updated pins.
+3. **One billed run** (owner-attended) of the renamed scenario passes, with the ledger's
+   ≤2-dispatch bound intact. Record it as a dated ledger entry alongside the flip and opacity rows.
+4. The ledger's existing 2026-08-31 blur entry is **corrected, not deleted** — it currently
+   attributes the failure to the fuse; it should attribute it to the stale assertion, with this
+   spec cited. Dated evidence is immutable; wrong *analysis* of it is not.
+
+## Sequenced follow-ups (separate, non-billed lanes — do not fold in)
+
+- **Fix `agentProviderTurn.ts:125`** — the instruction still tells the model effect parameters are
+  *"intentionally absent"* while `agentDocumentGraph.ts:317-344` sends `effectParams`. This is the
+  improvement round's rank-2 item and is the instruction most likely inducing the inspect-first
+  turn. See `.codex/imp62-improvement-round.md` lane A2.
+- **Add a provider-grammar parity pin** so a stubbed green-suite proposal
+  (`agent-run.browser.spec.ts:5568`) cannot carry argument shapes
+  `validateProviderEffectLifecycleV1` would reject. That gate would have caught this drift for free
+  in August, unbilled.
+- Only after those: if genuine multi-turn behavior is worth billing, design it as its **own**
+  scenario id with its own explicit spend budget — never by loosening the one-POST fuse on the
+  existing three.

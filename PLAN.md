@@ -11076,6 +11076,39 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## The last three open items, planned on evidence (2026-09-01)  ⬜
+
+A 30-agent investigation (every SHIPPED/SUPERSEDED call and every M/L still-open call adversarially
+verified) turned three loose ends into three committed specs. The headline is that **one of the
+three was framed wrongly all along**:
+
+**`.codex/live1-blur-scenario-repair.md`** — the Gaussian Blur live failure was never an
+evidence-boundary decision. The test asserts an effect-parameter capability the product
+**deliberately removed on 2026-08-17** (`45a82526`): `manage_effect`'s declaration is lifecycle-only
+and rejects any `params` key, so the goal is not expressible in one declared call and the run loop
+posts a second continuation turn. **Widening the fuse would not have fixed it** — a param-free add
+yields 1.5, not 2, so fuse work would have spent billed dispatches to reach a different red. Also
+established: the fuse is a *spend* bound (one POST composed with the ≤2-dispatch companion cap gives
+each ledger row a closed arithmetic ceiling), the one-mutation claim never rested on it, and
+"widening the fuse" would really mean relaxing the companion's server-side containment. Decision:
+rewrite the scenario to a single-turn goal, touch nothing else, correct the ledger's 2026-08-31
+analysis.
+
+**`.codex/imp62-improvement-round.md`** — the 2026-08-24 sweep re-screened against today's tree:
+**60 still-open, 1 superseded, 4 verdicts overturned**. The overturns cut both ways and are the
+lesson: `Track B #13` had shipped *before the sweep was written* under vocabulary it never grepped
+for; `Track B #3` and `#10` and `Recipes #1` had shipped **partially**, which reads as done to a
+screener and as lost work to a verifier. Organised into four waves; wave 3's `B1` is materially
+**wider than the sweep measured** — `agentRunComparison` decodes stored rows with no `optional`
+list while the store grew four optional keys, so Compare Runs fails on exactly the runs worth
+comparing, and Insights and the delegation record break too.
+
+**`.codex/qr2-properties-panel-sections.md`** — a pre-audited move path for the PropertiesPanel
+margin, ordered VectorSection → LayerPositionSection → TextEditorSection, with the mandatory
+ADR 0068 §4.2 empirical scanner step. **ADR 0068 §2 corrected in the same commit**: its
+"boolean-and-callback pair" description was an undercount (1 / 4 / 5 props respectively, and
+TextEditorSection carries two disclosure pairs).
+
 ## QR1 wave 2 — lint zero reached, MenuBar margins retired (2026-09-01)  ✅
 
 **QR1a-b (the five orphan warnings)** — the warnings QR1a could not reach, each a genuine trap

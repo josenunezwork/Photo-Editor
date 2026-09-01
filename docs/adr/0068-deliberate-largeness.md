@@ -109,9 +109,16 @@ The "one giant switch" hypothesis is **false**: param rendering is registry-driv
 :4192 maps `definition.params`; `STYLE_PARAM_SPECS` :3363 is a Record). Load-bearing core
 (:284–1346): 28 store selectors, the 11-ref look-audition machine, effect-solo/preview mutual
 exclusion, LUT-import boundary scanner. Margins: `LayerPositionSection` / `TextEditorSection` /
-`VectorSection` (:1588–3047) are self-contained store-connected siblings — movable cheaply
-whenever a feature lane next touches them; the real smell is the twice-instantiated Add-popover
-idiom (duplication, not size).
+`VectorSection` are store-connected siblings — movable whenever a feature lane next touches them;
+the real smell was the twice-instantiated Add-popover idiom (duplication, not size), **closed by
+QR1b on 2026-09-01**.
+
+> **Correction (2026-09-01).** This entry originally described those three sections as having
+> "only a boolean-and-callback pair" threading the parent. An audit found that true in shape but an
+> undercount in fact: `VectorSection` takes **one** prop, `LayerPositionSection` **four** (and is
+> rendered inside a parent-owned `InspectorDisclosure` the e2e canary drives),
+> `TextEditorSection` **five** with two disclosure pairs. Pre-audited move path, correct order, and
+> the mandatory scanner step: `.codex/qr2-properties-panel-sections.md`.
 
 ## 3. What bigness actually costs here (kept honest)
 

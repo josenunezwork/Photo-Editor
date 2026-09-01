@@ -1,0 +1,73 @@
+# QR2 — PropertiesPanel sibling sections, VectorSection first
+
+Status: ⬜ drafted 2026-09-01. ADR 0068 §2 named these as the panel's accidental-accretion margin,
+movable "whenever a feature lane next touches them." This spec exists so that when a lane is next in
+the neighbourhood it has a pre-audited path — **not** as standalone scheduled work.
+
+## Correction to ADR 0068 (recorded, and the ADR is amended in the same commit)
+
+ADR 0068 §2 described these sections as "self-contained store-connected siblings whose only parent
+thread is a boolean-and-callback pair." The audit says that is **true in shape but an undercount in
+fact**:
+
+| Section | Current lines | Parent thread (actual) |
+|---|---|---|
+| `VectorSection` | 2658–3001 (~344) | **one prop**: `layer`. Call site `:837`. |
+| `LayerPositionSection` | 1612–2068 (~457) | **four props** — `handoffOpen`, `hasSelection`, + callbacks. Rendered *inside* a parent-owned `<InspectorDisclosure id="position">` (`:1290-1309`). |
+| `TextEditorSection` | 2095–2648 (~554) | **five props and TWO disclosure pairs** — the widest seam, furthest from the ADR's stated shape. |
+
+So the ADR's claim holds for VectorSection, is close for LayerPositionSection, and is wrong for
+TextEditorSection. Do the pilot first and re-price the rest from what it teaches.
+
+## Order (non-negotiable)
+
+**VectorSection → LayerPositionSection → TextEditorSection.** Stop after any one.
+
+## Lane 1 — VectorSection (S, the pilot)
+
+Move `:2658-3001` to `src/ui/panels/properties/VectorSection.tsx`; call site `:837` becomes an
+import. Known work beyond the move:
+
+- `TooltipButton` (`:3193`) and `InspectorInlineDisclosure` (`:230`) are used on **both** sides of
+  the seam and must be lifted to a shared module (e.g. `properties/inspectorPrimitives.tsx`) rather
+  than duplicated — duplicating them recreates exactly the smell QR1b removed.
+
+## Lane 2 — LayerPositionSection (M, only if lane 1 was clean)
+
+The parent-owned `<InspectorDisclosure id="position">` wrapper **must stay in the parent**; the e2e
+canary drives it (`tests/e2e/editor-canary.spec.ts`). Moving the wrapper breaks the canary — moving
+only its contents does not.
+
+## Lane 3 — TextEditorSection (M, and the one to skip if in doubt)
+
+Five props and two disclosure pairs. A lane tempted to "clean this up" by lifting the disclosure
+state into a store is proposing a **different, larger change** — that is not this spec. Either move
+it with the five-prop seam intact, or leave it.
+
+## Mandatory first step — the scanner audit (ADR 0068 §4.2)
+
+Grep finds exactly **one** source-text reader: `properties/lutImportBoundary.test.ts:5` (reads
+`PropertiesPanel.tsx` and pins the LUT-import call site). **That count is a grep count, and the
+ADR's own history records grep undercounting by up to 4× on files of this class** (2 named → 4
+assumed → **8 real** on `AgentRunWorkspace.tsx`).
+
+Before any code moves: `chmod 000 src/ui/panels/PropertiesPanel.tsx`, run every candidate suite,
+record which fail with `EACCES` — that is the true reader set. Restore `0644`. Rewrite any class-B/C
+reader **before** moving code, each proven by two-direction mutation. If the LUT boundary test is
+the only reader, say so with the empirical evidence, not the grep.
+
+## Ownership
+
+`src/ui/panels/PropertiesPanel.tsx` · `src/ui/panels/properties/**` (new files) · the scanner tests
+you rewrite · `docs/adr/0068-deliberate-largeness.md` (the §2 correction above) ·
+`.codex/qr2-properties-panel-sections.md` · PLAN.md.
+
+## Acceptance
+
+- Rendered output byte-identical: snapshot the accessible tree of the moved section before/after.
+- Empirical reader set recorded; every class-B/C rewrite mutation-proven.
+- `editor-canary` e2e green (lane 2 especially).
+- lint **0/0** · typecheck · build (bundle: this may move bytes between chunks — quote before/after
+  and do not reprice budgets silently) · docs:check · file-scoped vitest green.
+- **The win is stated as "the panel's editing-session core is now legible without scrolling past a
+  self-contained section" — never as a line count.** ADR 0068 §4.5 binds.
