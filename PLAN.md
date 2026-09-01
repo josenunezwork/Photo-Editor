@@ -11012,7 +11012,7 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
-## Suite-flake diagnosis — the prototype-poison / IPC collision (2026-08-31)  🔵
+## Suite-flake diagnosis — the prototype-poison / IPC collision (2026-08-31)  ✅
 
 The intermittent full-suite red (~1-in-5 runs; noted open in the IMP31R closeout) is **pinned**:
 19 test files install throwing `Object.prototype.toJSON` / counting `then` tripwires held open
@@ -11025,6 +11025,27 @@ worth remembering: **a red of this class under-reports — "969 files passed" on
 proof every test reported a verdict.** Fix lane specced at `.codex/flake1-prototype-poison-ipc.md`
 (shared recording-passthrough helper in `src/test/`, product-frame-filtered assertions, tripwire
 intent preserved across all 19 files).
+
+**FLAKE1 closeout.** `src/test/prototypePoison.ts` now installs an identity-returning recording
+`toJSON` hook and an undefined-returning recording `then` getter, filters complete stacks to the
+owned product roots, restores exact descriptors in `finally`, and rolls back atomically if the
+second hook cannot install. Its two unit tests prove test/node-internal exclusion, synthetic product
+detection for both hooks, unchanged JSON/await behavior, restoration, and rollback. The 19 granted
+async-window files now assert zero product-frame calls while retaining every guarded path, test
+case, result-shape check, and the three original authority-receiver predicates.
+
+Verification: all 19 migrated files green as separate solo runs (**293 tests**) plus helper **2/2**;
+lint **0 errors / 33 pre-existing warnings**; typecheck; production build over **2,632 modules**;
+`git diff --check`; five strictly serial normal full-suite runs, each **970 passed / 1 skipped files,
+12,412 passed / 1 skipped tests** (52.56s · 51.68s · 49.91s · 51.47s · 53.28s); and the required
+`--no-file-parallelism` hygiene run at the same counts (327.10s). Five greens meet the acceptance bar
+but are not proof against every probabilistic recurrence. No product source or Vitest config changed.
+
+**Known ownership-limited remainder:** independent review found a twentieth alias-based async
+`Object.prototype.then` hook in `regionSuggestionRequestReceipt.test.ts` that the 19-file inventory
+missed. It retains the never-settling-then hazard. The handoff made the 19-file ownership absolute,
+so FLAKE1 records rather than silently edits that file; it needs an explicit follow-up grant. Exact
+inventory, receiver-filter rationale, and evidence are in `.codex/flake1-prototype-poison-ipc.md`.
 
 ## IMP31RC — the billed live-eval path is admission-gated (2026-08-31)  ✅
 
