@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { LocalSegmentationCancelledError, LocalSegmentationCorruptModelError, LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import { mintLocalSegmentationAcceptanceToken, readLocalSegmentationCandidateAlpha8, type LocalSegmentationSourceBinding } from './localSegmentation';
 
 const modelBytes = () => readFile(new URL('../../../assets/models/selfie_multiclass_256x256.tflite', import.meta.url)).then((value) => new Uint8Array(value));
@@ -104,16 +105,17 @@ describe('LocalSegmentationRuntime', () => {
   });
 
   it('returns null-prototype initialization DTOs under inherited then pollution', async () => {
-    const oldThen = Object.getOwnPropertyDescriptor(Object.prototype, 'then'); const mock = module(false);
+    const mock = module(false);
+    const runtime = new LocalSegmentationRuntime({ fetchModel: async () => modelBytes(), loadModule: async () => mock.value });
+    await runtime.initialize();
+    // Drain the warm-up's detached finalizer before installing a hostile
+    // prototype. This test then exercises the cached public DTO only.
+    await Promise.resolve(); await Promise.resolve();
+    const poison = installPrototypePoison();
     try {
-      const runtime = new LocalSegmentationRuntime({ fetchModel: async () => modelBytes(), loadModule: async () => mock.value });
-      await runtime.initialize();
-      // Drain the warm-up's detached finalizer before installing a hostile
-      // prototype. This test then exercises the cached public DTO only.
-      await Promise.resolve(); await Promise.resolve();
-      Object.defineProperty(Object.prototype, 'then', { configurable: true, value: () => { throw new Error('must not assimilate'); } });
       const initialized = await runtime.initialize();
       expect(initialized.backend).toBe('wasm'); expect(Object.getPrototypeOf(initialized)).toBeNull(); runtime.dispose();
-    } finally { if (oldThen) Object.defineProperty(Object.prototype, 'then', oldThen); else delete (Object.prototype as { then?: unknown }).then; await Promise.resolve(); await Promise.resolve(); }
+      expect(poison.productThenReads()).toHaveLength(0);
+    } finally { poison.restore(); await Promise.resolve(); await Promise.resolve(); }
   });
 });

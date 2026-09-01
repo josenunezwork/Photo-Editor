@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { installPrototypePoison } from '@/test/prototypePoison';
+
 import { createSpatialCleanupApprovalV1, createSpatialCleanupExecutionReceiptV1, createSpatialCleanupMaskDescriptorV1, fingerprintSpatialCleanupV1, parseSpatialCleanupExecutionReceiptV1, verifySpatialCleanupApprovalV1, verifySpatialCleanupExecutionReceiptV1, verifySpatialCleanupMaskBytesV1, verifySpatialCleanupOperationV1 } from './spatialCleanup';
 import { sha256SpatialMask } from './spatialMaskStore';
 
@@ -133,22 +135,7 @@ describe('spatial cleanup V1', () => {
     const op = await operation();
     const baselineApproval = await createSpatialCleanupApprovalV1({ operation: op, reviewedResultDigest: hash('b'), approvedAt: '2026-07-28T12:00:00.000Z' });
     const baselineReceipt = await createSpatialCleanupExecutionReceiptV1({ operation: op, approval: baselineApproval, revisionBefore: 3, revisionAfter: 4, outputDigest: hash('b'), executedAt: '2026-07-28T12:01:00.000Z' });
-    const originalThen = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-    const attacker = { kind: 'attacker-substitution' };
-    let thenCalls = 0;
-    Object.defineProperty(Object.prototype, 'then', {
-      configurable: true,
-      value(resolve: (value: unknown) => void) {
-        thenCalls += 1;
-        // An exploited thenable removes itself long enough to substitute an
-        // ordinary result, then restores the exact prior descriptor.
-        delete (Object.prototype as { then?: unknown }).then;
-        resolve(attacker);
-        queueMicrotask(() => {
-          if (originalThen) Object.defineProperty(Object.prototype, 'then', originalThen);
-        });
-      },
-    });
+    const poison = installPrototypePoison();
     try {
       const verifiedOperation = await verifySpatialCleanupOperationV1(op);
       const createdApproval = await createSpatialCleanupApprovalV1({ operation: op, reviewedResultDigest: hash('b'), approvedAt: '2026-07-28T12:00:00.000Z' });
@@ -156,7 +143,7 @@ describe('spatial cleanup V1', () => {
       const createdReceipt = await createSpatialCleanupExecutionReceiptV1({ operation: op, approval: createdApproval, revisionBefore: 3, revisionAfter: 4, outputDigest: hash('b'), executedAt: '2026-07-28T12:01:00.000Z' });
       const verifiedReceipt = await verifySpatialCleanupExecutionReceiptV1(baselineReceipt, op, baselineApproval);
 
-      expect(thenCalls).toBe(0);
+      expect(poison.productThenReads()).toHaveLength(0);
       expect(verifiedOperation).toEqual(op);
       expect(createdApproval).toEqual(baselineApproval);
       expect(verifiedApproval).toEqual(baselineApproval);
@@ -174,8 +161,7 @@ describe('spatial cleanup V1', () => {
       expect({ ...verifiedOperation }).toEqual(op);
       expect(JSON.parse(JSON.stringify(verifiedOperation))).toEqual(op);
     } finally {
-      delete (Object.prototype as { then?: unknown }).then;
-      if (originalThen) Object.defineProperty(Object.prototype, 'then', originalThen);
+      poison.restore();
     }
   });
 });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { installPrototypePoison } from '@/test/prototypePoison';
+
 import {
   LOCAL_SPATIAL_GOAL_PREFLIGHT_MAX_LENGTH,
   LOCAL_SPATIAL_TREATMENTS,
@@ -274,16 +276,13 @@ describe('local spatial treatment preflight', () => {
   });
 
   it('does not inherit a polluted then property on classifier records', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-    let thenCalled = false;
-    Object.defineProperty(Object.prototype, 'then', { configurable: true, value: () => { thenCalled = true; } });
+    const poison = installPrototypePoison();
     try {
       const result = inspectLocalSpatialTreatmentPreflight('Redact faces.');
       expect(await Promise.resolve(result)).toBe(result);
-      expect(thenCalled).toBe(false);
+      expect(poison.productThenReads()).toHaveLength(0);
     } finally {
-      if (descriptor) Object.defineProperty(Object.prototype, 'then', descriptor);
-      else delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
   });
 });

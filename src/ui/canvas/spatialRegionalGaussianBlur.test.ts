@@ -5,6 +5,7 @@ import { sourceToDocumentPoint } from '@/lib/layerTransform';
 import { Compositor } from '@/engine/Compositor';
 import { OpExecutor } from '@/engine/ops/executor';
 import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import { createCanvasActionOutcome } from './CanvasActionsContext';
 import {
   commitSpatialRegionalGaussianBlurResourceTransaction,
@@ -72,12 +73,7 @@ describe('reviewed Regional Blur canvas safety', () => {
   });
 
   it('cannot assimilate a polluted inherited then for every reviewed async outcome boundary', async () => {
-    const inheritedThen = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-    let thenCalls = 0;
-    Object.defineProperty(Object.prototype, 'then', {
-      configurable: true,
-      value: (resolve: (value: unknown) => void) => { thenCalls += 1; resolve({ status: 'substituted' }); },
-    });
+    const poison = installPrototypePoison();
     const contentAware = async () => createCanvasActionOutcome({ documentRevisionAfter: 1, documentRevisionBefore: 1, reason: 'no-op', sideEffect: 'document', status: 'no-op' });
     const opaqueCover = async () => createCanvasActionOutcome({ documentRevisionAfter: 2, documentRevisionBefore: 2, reason: 'no-op', sideEffect: 'document', status: 'no-op' });
     const regionalBlur = async () => createCanvasActionOutcome({ documentRevisionAfter: 3, documentRevisionBefore: 3, reason: 'no-op', sideEffect: 'document', status: 'no-op' });
@@ -88,10 +84,9 @@ describe('reviewed Regional Blur canvas safety', () => {
         expect(Object.getPrototypeOf(outcome)).toBeNull();
         expect(Object.isFrozen(outcome)).toBe(true);
       }
-      expect(thenCalls).toBe(0);
+      expect(poison.productThenReads()).toHaveLength(0);
     } finally {
-      if (inheritedThen) Object.defineProperty(Object.prototype, 'then', inheritedThen);
-      else delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
   });
 

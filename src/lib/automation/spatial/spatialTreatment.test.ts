@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import { createSpatialCleanupApprovalV1, createSpatialCleanupExecutionReceiptV1, createSpatialCleanupMaskDescriptorV1, fingerprintSpatialCleanupV1, parseSpatialCleanupOperationV1, type SpatialCleanupSourceV1 } from './spatialCleanup';
 import { createSpatialCleanupReceiptExportV1 } from './spatialCleanupReceiptExport';
 import { createSpatialTreatmentApprovalV2, createSpatialTreatmentExecutionReceiptV2, fingerprintSpatialTreatmentOperationV2, fingerprintSpatialTreatmentV2, parseSpatialTreatmentExecutionReceiptV2, verifySpatialTreatmentApprovalV2, verifySpatialTreatmentExecutionReceiptV2, verifySpatialTreatmentOperationV2 } from './spatialTreatment';
@@ -13,8 +14,7 @@ describe('spatial treatment V2', () => {
     const operation = await fixture();
     const approval = await createSpatialTreatmentApprovalV2({ operation, reviewedResultDigest: hash('b'), approvedAt: '2026-07-28T12:00:00.000Z' });
     const receipt = await createSpatialTreatmentExecutionReceiptV2({ operation, approval, revisionBefore: 1, revisionAfter: 2, outputDigest: hash('b'), executedAt: '2026-07-28T12:01:00.000Z' });
-    const prototype = Object.prototype as Record<string, unknown>; const old = prototype.then; let calls = 0;
-    Object.defineProperty(prototype, 'then', { configurable: true, value: (resolve: (value: unknown) => void) => { calls += 1; delete prototype.then; resolve({ substituted: true }); } });
+    const poison = installPrototypePoison();
     try {
       const verifiedOperation = await verifySpatialTreatmentOperationV2(operation);
       const createdApproval = await createSpatialTreatmentApprovalV2({ operation, reviewedResultDigest: hash('b'), approvedAt: '2026-07-28T12:00:00.000Z' });
@@ -22,8 +22,8 @@ describe('spatial treatment V2', () => {
       const createdReceipt = await createSpatialTreatmentExecutionReceiptV2({ operation, approval, revisionBefore: 1, revisionAfter: 2, outputDigest: hash('b'), executedAt: '2026-07-28T12:01:00.000Z' });
       const verifiedReceipt = await verifySpatialTreatmentExecutionReceiptV2(receipt, operation, approval);
       for (const result of [verifiedOperation, createdApproval, verifiedApproval, createdReceipt, verifiedReceipt]) { expect(Object.getPrototypeOf(result)).toBeNull(); expect('substituted' in result).toBe(false); }
-      expect(calls).toBe(0);
-    } finally { if (old === undefined) delete prototype.then; else Object.defineProperty(prototype, 'then', { configurable: true, value: old }); }
+      expect(poison.productThenReads()).toHaveLength(0);
+    } finally { poison.restore(); }
   });
   it('roundtrips its one opaque local treatment and stays domain-separated from V1', async () => {
     const operation = await fixture();

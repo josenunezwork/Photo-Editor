@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer } from '@/model/Layer';
+import { installPrototypePoison } from '@/test/prototypePoison';
 
 import {
   buildAgentDocumentGraphV1,
@@ -131,14 +132,15 @@ describe('agent document graph', () => {
   });
 
   it('does not invoke hostile inherited properties or produce thenable provider data', async () => {
-    Object.defineProperty(Object.prototype, 'then', { configurable: true, value: () => { throw new Error('then called'); } });
+    const poison = installPrototypePoison();
     try {
       const hostile = Object.create({ width: 100, height: 80, revision: 1, layers: [] });
       expect(await buildAgentDocumentGraphV1(hostile)).toBeNull();
       const graph = await buildAgentDocumentGraphV1(documentFixture());
       expect('then' in graph!).toBe(false);
+      expect(poison.productThenReads()).toHaveLength(0);
     } finally {
-      delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
   });
 

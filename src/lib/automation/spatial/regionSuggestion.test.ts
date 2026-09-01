@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import {
   acceptRegionSuggestionAsLocalRegion,
   createRegionSuggestionArtifactV1,
@@ -176,28 +177,18 @@ describe('regionSuggestion', () => {
     mutable.model = 'changed-after-call';
     const artifact = await pending;
     expect(artifact.binding.model).toBe('gemini-3.5-flash-lite');
-    const objectPrototype = Object.prototype as typeof Object.prototype & { toJSON?: () => string };
-    const prior = objectPrototype.toJSON;
-    objectPrototype.toJSON = () => 'polluted';
-    try { expect(await verifyRegionSuggestionArtifactV1(artifact)).toEqual(artifact); } finally {
-      if (prior === undefined) delete objectPrototype.toJSON; else objectPrototype.toJSON = prior;
+    const poison = installPrototypePoison();
+    try {
+      expect(await verifyRegionSuggestionArtifactV1(artifact)).toEqual(artifact);
+      expect(poison.productToJsonCalls()).toHaveLength(0);
+    } finally {
+      poison.restore();
     }
   });
 
   it('never assimilates validated async records through Object.prototype.then', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-    const substitute = { artifactFingerprint: 'f'.repeat(64), substituted: true };
-    let calls = 0;
+    const poison = installPrototypePoison();
     try {
-      Object.defineProperty(Object.prototype, 'then', {
-        configurable: true,
-        get(this: unknown) {
-          const value = this as Record<string, unknown>;
-          const targeted = value?.kind === 'region-suggestion-artifact'
-            || (typeof value?.id === 'string' && typeof value.leftBp === 'number');
-          return targeted ? (resolve: (result: unknown) => void) => { calls += 1; resolve(substitute); } : undefined;
-        },
-      });
       const artifact = await createRegionSuggestionArtifactV1(input());
       expect(Object.getPrototypeOf(artifact)).toBeNull();
       expect(Object.isFrozen(artifact)).toBe(true);
@@ -209,10 +200,14 @@ describe('regionSuggestion', () => {
       const localRegion = await acceptRegionSuggestionAsLocalRegion(artifact, 0, binding(), 'region-then-safe', '2026-07-28T00:02:00.000Z', 60_000);
       expect(Object.getPrototypeOf(localRegion)).toBeNull();
       expect(localRegion).toMatchObject({ id: 'region-then-safe', leftBp: 100, bottomBp: 1200 });
-      expect(calls).toBe(0);
+      const productAuthorityReads = poison.productThenReads().filter(({ receiver }) => {
+        const value = receiver as Record<string, unknown>;
+        return value?.kind === 'region-suggestion-artifact'
+          || (typeof value?.id === 'string' && typeof value.leftBp === 'number');
+      });
+      expect(productAuthorityReads).toHaveLength(0);
     } finally {
-      if (descriptor) Object.defineProperty(Object.prototype, 'then', descriptor);
-      else delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
   });
 

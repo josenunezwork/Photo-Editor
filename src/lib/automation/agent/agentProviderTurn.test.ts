@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { installPrototypePoison } from '@/test/prototypePoison';
+
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, fingerprintAgentProposalV1 } from './agentRunProtocol';
 import { buildAgentObservationV1 } from './agentObservation';
@@ -662,25 +664,19 @@ describe('agent provider turn v1', () => {
   });
 
   it('serializes the provider instruction without invoking inherited toJSON', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
     const providerResponse = call('gimpshop_get_status');
     const seen: OpenAiResponsesRequest[] = [];
-    let invocations = 0;
+    const poison = installPrototypePoison();
     try {
-      Object.defineProperty(Object.prototype, 'toJSON', {
-        configurable: true,
-        value() { invocations += 1; return { substituted: true }; },
-      });
       const graphRequest = { ...request, observation: { ...request.observation, documentGraph: graph } };
       await run(providerResponse, {
         request: graphRequest,
         responder: async (providerRequest) => { seen.push(providerRequest); return providerResponse; },
       });
+      expect(poison.productToJsonCalls()).toHaveLength(0);
     } finally {
-      if (descriptor) Object.defineProperty(Object.prototype, 'toJSON', descriptor);
-      else delete (Object.prototype as { toJSON?: unknown }).toJSON;
+      poison.restore();
     }
-    expect(invocations).toBe(0);
     const content = (seen[0]?.input[0] as { content: Array<{ text: string }> }).content[0].text;
     const serialized = JSON.parse(content.slice('Edit instruction:\n'.length)) as Record<string, unknown>;
     expect(serialized.goal).toBe(request.goal);

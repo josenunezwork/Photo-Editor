@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import { createSpatialCleanupMaskDescriptorV1 } from './spatialCleanup';
 import { createSpatialTreatmentApprovalV2, createSpatialTreatmentExecutionReceiptV2, type SpatialTreatmentOperationV2 } from './spatialTreatment';
 import { createSpatialTreatmentReceiptExportV2 } from './spatialTreatmentReceiptExport';
@@ -22,23 +23,18 @@ describe('spatial treatment receipt export V2', () => {
     expect(decoded.execution.runtimeDocumentId).toBeUndefined(); expect(decoded.mask.bytes).toBeUndefined();
   });
   it('does not call Object.prototype.toJSON and rejects binding tampering', async () => {
-    const { operation, approval, execution } = await fixture(); const prototype = Object.prototype as Record<string, unknown>; const old = prototype.toJSON; Object.defineProperty(prototype, 'toJSON', { configurable: true, value: () => { throw new Error('unsafe'); } });
-    try { await expect(createSpatialTreatmentReceiptExportV2(operation, approval, execution, 'Cover')).resolves.toBeDefined(); } finally { if (old === undefined) delete prototype.toJSON; else Object.defineProperty(prototype, 'toJSON', { configurable: true, value: old }); }
+    const { operation, approval, execution } = await fixture(); const poison = installPrototypePoison();
+    try { await expect(createSpatialTreatmentReceiptExportV2(operation, approval, execution, 'Cover')).resolves.toBeDefined(); expect(poison.productToJsonCalls()).toHaveLength(0); } finally { poison.restore(); }
     await expect(createSpatialTreatmentReceiptExportV2(operation, { ...approval, operationFingerprint: hash('c') }, execution, 'Cover')).rejects.toThrow('approval binding');
   });
   it('never reads or assimilates a polluted inherited then when resolving an export', async () => {
-    const { operation, approval, execution } = await fixture(); const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'then'); let reads = 0; let calls = 0;
-    Object.defineProperty(Object.prototype, 'then', {
-      configurable: true,
-      get(this: unknown) { reads += 1; return (resolve: (value: unknown) => void) => { calls += 1; resolve({ substituted: true }); }; },
-    });
+    const { operation, approval, execution } = await fixture(); const poison = installPrototypePoison();
     try {
       const exported = await createSpatialTreatmentReceiptExportV2(operation, approval, execution, 'Cover');
       expect(Object.getPrototypeOf(exported)).toBeNull(); expect(Object.isFrozen(exported)).toBe(true); expect(Object.isFrozen(exported.receipt)).toBe(true);
-      expect('substituted' in exported).toBe(false); expect(reads).toBe(0); expect(calls).toBe(0);
+      expect('substituted' in exported).toBe(false); expect(poison.productThenReads()).toHaveLength(0);
     } finally {
-      if (descriptor) Object.defineProperty(Object.prototype, 'then', descriptor);
-      else delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
   });
   it('exports snapshot sources, normalizes bounded primitive titles, and preserves well-formed Unicode', async () => {

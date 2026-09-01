@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MAX_AGENT_PREVIEW_EDGE_V1 } from '@/lib/automation/agent/agentRunProtocol';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import {
   AGENT_PREVIEW_INITIAL_EDGE,
   AGENT_PREVIEW_MAX_BYTES,
@@ -25,19 +26,6 @@ function exactCapture(blob: Blob): { readonly blob: Blob } {
     value: blob,
     writable: false,
   })) as { readonly blob: Blob };
-}
-
-type PoisonedThen = (this: object, resolve: (value: unknown) => void) => unknown;
-
-async function withPoisonedObjectThen<T>(then: PoisonedThen, work: () => Promise<T>): Promise<T> {
-  const previous = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-  Object.defineProperty(Object.prototype, 'then', { configurable: true, value: then, writable: true });
-  try {
-    return await work();
-  } finally {
-    if (previous) Object.defineProperty(Object.prototype, 'then', previous);
-    else delete (Object.prototype as { then?: unknown }).then;
-  }
 }
 
 describe('captureAdaptiveAgentPreview', () => {
@@ -104,33 +92,40 @@ describe('captureAdaptiveAgentPreview', () => {
     ['substituting', function substitutingThen(_resolve: (value: unknown) => void) { return { hijacked: true }; }],
     ['hanging', function hangingThen() { return new Promise(() => undefined); }],
     ['throwing', function throwingThen() { throw new Error('poisoned then'); }],
-  ] as const)('does not invoke an inherited %s then while preserving the exact Canvas capture', async (_label, poisonedThen) => {
-    let thenCalls = 0;
+  ] as const)('does not invoke an inherited %s then while preserving the exact Canvas capture', async (_label, _poisonedThen) => {
     const blob = new Blob([new Uint8Array([1, 2, 3])]);
     // As Canvas now does, the fulfilled capture record is exact before the
     // caller's prototype can be polluted.
     const captured = exactCapture(blob);
     const capturePromise = Promise.resolve(captured);
-    const result = await withPoisonedObjectThen(function trackedThen(this: object, resolve: (value: unknown) => void) {
-      thenCalls += 1;
-      return (poisonedThen as PoisonedThen).call(this, resolve);
-    }, async () => captureAdaptiveAgentPreview({
-      capture: () => capturePromise,
-      isCurrent: () => true,
-    }));
+    const poison = installPrototypePoison();
+    try {
+      const result = await captureAdaptiveAgentPreview({
+        capture: () => capturePromise,
+        isCurrent: () => true,
+      });
 
-    expect(thenCalls).toBe(0);
-    expect(Object.getPrototypeOf(result)).toBeNull();
-    expect(Object.isFrozen(result)).toBe(true);
-    expect(result).toMatchObject({ kind: 'success', capture: captured, attempts: 1 });
-    if (result.kind === 'success') expect(result.capture.blob).toBe(blob);
+      expect(poison.productThenReads()).toHaveLength(0);
+      expect(Object.getPrototypeOf(result)).toBeNull();
+      expect(Object.isFrozen(result)).toBe(true);
+      expect(result).toMatchObject({ kind: 'success', capture: captured, attempts: 1 });
+      if (result.kind === 'success') expect(result.capture.blob).toBe(blob);
+    } finally {
+      poison.restore();
+    }
   });
 
   it('restores Object.prototype.then when adaptive capture rejects', async () => {
-    await expect(withPoisonedObjectThen(() => undefined, async () => captureAdaptiveAgentPreview({
-      capture: async () => { throw new Error('capture failed'); },
-      isCurrent: () => true,
-    }))).rejects.toThrow('capture failed');
+    const poison = installPrototypePoison();
+    try {
+      await expect(captureAdaptiveAgentPreview({
+        capture: async () => { throw new Error('capture failed'); },
+        isCurrent: () => true,
+      })).rejects.toThrow('capture failed');
+      expect(poison.productThenReads()).toHaveLength(0);
+    } finally {
+      poison.restore();
+    }
 
     expect(Object.prototype).not.toHaveProperty('then');
   });

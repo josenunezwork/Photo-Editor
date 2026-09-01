@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import { consumeApprovedMaskCapabilityV1, digestMaskAuthorityV1, digestMaskAuthorityV2, mintApprovedMaskCapabilityV1, mintApprovedMaskCapabilityV2, mintApprovedMaskReviewTokenV1, mintApprovedMaskReviewTokenV2, parseApprovedMaskAuthorityV1 } from './approvedMaskAuthority';
 import { consumeLocalSegmentationAcceptanceToken, createAspectFitPreprocess, createLocalSegmentationCandidate, mintLocalSegmentationAcceptanceToken, readAcceptedLocalSegmentationAlpha8, type LocalSegmentationSourceBinding } from './localSegmentation';
 import { sha256SpatialMask } from './spatialMaskStore';
@@ -31,13 +32,7 @@ describe('approved mask authority', () => {
 
 describe('approved mask authority V2', () => {
   it('keeps an inherited then/toJSON out of the candidate-to-V2 authority path', async () => {
-    const priorThen = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-    const priorToJson = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
-    let thenCalls = 0;
-    const poisonedThen = () => { thenCalls += 1; };
-    const poisonedToJson = () => { throw new Error('prototype JSON hook must not run'); };
-    Object.defineProperty(Object.prototype, 'then', { configurable: true, value: poisonedThen });
-    Object.defineProperty(Object.prototype, 'toJSON', { configurable: true, value: poisonedToJson });
+    const poison = installPrototypePoison();
     try {
       const binding: LocalSegmentationSourceBinding = { source: {}, document: {}, documentId: 'doc', revision: 4, generation: 2, sourceDigest: digest('a'), width: 3, height: 1 };
       const logits = new Float32Array(256 * 256 * 6); for (let index = 0; index < logits.length; index += 6) logits[index] = 12;
@@ -55,15 +50,16 @@ describe('approved mask authority V2', () => {
       // The returned opaque authority must not inherit hostile then/toJSON descriptors.
       expect(Object.getPrototypeOf(review!)).toBeNull();
       expect(await Promise.resolve(review!)).toBe(review);
-      expect(thenCalls).toBe(0);
+      expect(poison.productThenReads()).toHaveLength(0);
+      expect(poison.productToJsonCalls()).toHaveLength(0);
       const capability = await mintApprovedMaskCapabilityV2({ trustedHumanReviewToken: review!, project, document: binding.document, descriptor, alpha8, width: 3, height: 1, hashMask });
       expect(capability).not.toBeNull();
       expect(Object.getPrototypeOf(capability!)).toBeNull();
       expect(await Promise.resolve(capability!)).toBe(capability);
-      expect(thenCalls).toBe(0);
+      expect(poison.productThenReads()).toHaveLength(0);
+      expect(poison.productToJsonCalls()).toHaveLength(0);
     } finally {
-      if (priorThen) Object.defineProperty(Object.prototype, 'then', priorThen); else delete (Object.prototype as { then?: unknown }).then;
-      if (priorToJson) Object.defineProperty(Object.prototype, 'toJSON', priorToJson); else delete (Object.prototype as { toJSON?: unknown }).toJSON;
+      poison.restore();
     }
   });
 

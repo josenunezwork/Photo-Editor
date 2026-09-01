@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import {
   createLocalRegionSuggestionProviderRequest,
   parseRegionSuggestionCompanionRequest,
@@ -259,30 +260,21 @@ describe('regionSuggestionCompanion', () => {
   });
 
   it('serializes an isolated primitive-only wire payload despite Object prototype toJSON pollution', async () => {
-    const original = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
     const fetcher = vi.fn(async (_url: URL | string, init?: RequestInit) => ({
       ok: false,
       text: async () => '{}',
       body: init?.body,
     }));
+    const poison = installPrototypePoison();
     try {
-      Object.defineProperty(Object.prototype, 'toJSON', {
-        configurable: true,
-        value: () => ({
-          allowRemoteContent: false,
-          binding: { requestId: 'attacker' },
-          preview: { dataUrl: 'data:image/png;base64,attacker' },
-          query: 'attacker query',
-        }),
-      });
       await expect(requestRegionSuggestions(request(), {
         documentRef: { querySelector: () => ({ getAttribute: () => 'nonce' }) } as never,
         fetcher: fetcher as never,
         locationRef: { origin: 'http://127.0.0.1:5173' },
       })).rejects.toMatchObject({ code: 'provider-request-failed' });
+      expect(poison.productToJsonCalls()).toHaveLength(0);
     } finally {
-      if (original) Object.defineProperty(Object.prototype, 'toJSON', original);
-      else delete (Object.prototype as { toJSON?: unknown }).toJSON;
+      poison.restore();
     }
 
     expect(fetcher).toHaveBeenCalledTimes(1);
@@ -305,7 +297,6 @@ describe('regionSuggestionCompanion', () => {
   });
 
   it('never assimilates companion async records through Object.prototype.then', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
     const input = request();
     const baselineParsed = await parseRegionSuggestionCompanionRequest(input);
     expect(baselineParsed).not.toBeNull();
@@ -319,18 +310,8 @@ describe('regionSuggestionCompanion', () => {
       providerOutcome: { outcome: 'no-match' },
       createdAt: '2026-07-28T00:01:00.000Z',
     });
-    let calls = 0;
+    const poison = installPrototypePoison();
     try {
-      Object.defineProperty(Object.prototype, 'then', {
-        configurable: true,
-        get(this: unknown) {
-          const value = this as Record<string, unknown>;
-          const targeted = value?.kind === 'region-suggestion-artifact'
-            || (value?.allowRemoteContent === true && typeof value.query === 'string')
-            || (typeof value?.queryDigest === 'string' && value.preview !== undefined);
-          return targeted ? (resolve: (result: unknown) => void) => { calls += 1; resolve({ substituted: true }); } : undefined;
-        },
-      });
       const parsed = await parseRegionSuggestionCompanionRequest(input);
       expect(parsed).not.toBeNull();
       expect(Object.getPrototypeOf(parsed!)).toBeNull();
@@ -348,10 +329,15 @@ describe('regionSuggestionCompanion', () => {
       });
       expect(Object.getPrototypeOf(received)).toBeNull();
       expect(received.artifactFingerprint).toBe(artifact.artifactFingerprint);
-      expect(calls).toBe(0);
+      const productAuthorityReads = poison.productThenReads().filter(({ receiver }) => {
+        const value = receiver as Record<string, unknown>;
+        return value?.kind === 'region-suggestion-artifact'
+          || (value?.allowRemoteContent === true && typeof value.query === 'string')
+          || (typeof value?.queryDigest === 'string' && value.preview !== undefined);
+      });
+      expect(productAuthorityReads).toHaveLength(0);
     } finally {
-      if (descriptor) Object.defineProperty(Object.prototype, 'then', descriptor);
-      else delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
   });
 

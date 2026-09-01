@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { installPrototypePoison } from '@/test/prototypePoison';
 import { createSpatialTreatmentApprovalV4, createSpatialTreatmentExecutionReceiptV4, fingerprintSpatialTreatmentV4, parseSpatialTreatmentOperationV4 } from './spatialTreatmentV4';
 import { createSpatialTreatmentReceiptExportV4 } from './spatialTreatmentReceiptExportV4';
 
@@ -30,11 +31,8 @@ describe('spatial treatment V4', () => {
   });
 
   it('is immune to inherited toJSON and then prototype pollution', async () => {
-    const oldJson = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
-    const oldThen = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
+    const poison = installPrototypePoison();
     try {
-      Object.defineProperty(Object.prototype, 'toJSON', { configurable: true, value: () => ({ collapsed: true }) });
-      Object.defineProperty(Object.prototype, 'then', { configurable: true, value: () => { throw new Error('must not assimilate'); } });
       const value = operation(); const distinct = { ...operation(), segmentation: { ...operation().segmentation, acceptedProvenanceDigest: h('d') } };
       expect(await fingerprintSpatialTreatmentV4(value)).not.toBe(await fingerprintSpatialTreatmentV4(distinct));
       const approval = await createSpatialTreatmentApprovalV4({ operation: value, reviewedResultDigest: h('d'), approvedAt: '2026-07-31T00:00:00.000Z' });
@@ -42,9 +40,9 @@ describe('spatial treatment V4', () => {
       expect(Object.getPrototypeOf(approval)).toBeNull(); expect(Object.getPrototypeOf(receipt)).toBeNull();
       const exported = await createSpatialTreatmentReceiptExportV4(value, approval, receipt);
       expect(Object.getPrototypeOf(exported)).toBeNull(); expect(exported.text).toContain('spatial-treatment-local-receipt-export'); expect(exported.text).not.toContain('collapsed');
+      expect(poison.productThenReads()).toHaveLength(0); expect(poison.productToJsonCalls()).toHaveLength(0);
     } finally {
-      if (oldJson) Object.defineProperty(Object.prototype, 'toJSON', oldJson); else delete (Object.prototype as { toJSON?: unknown }).toJSON;
-      if (oldThen) Object.defineProperty(Object.prototype, 'then', oldThen); else delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
   });
 });

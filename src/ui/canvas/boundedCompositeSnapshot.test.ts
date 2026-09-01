@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { installPrototypePoison } from '@/test/prototypePoison';
+
 import { encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
 
 interface Pixels {
@@ -9,19 +11,6 @@ interface Pixels {
 
 function blobOfSize(size: number): Blob {
   return new Blob([new Uint8Array(size)], { type: 'image/png' });
-}
-
-type PoisonedThen = (this: object, resolve: (value: unknown) => void) => unknown;
-
-async function withPoisonedObjectThen<T>(then: PoisonedThen, work: () => Promise<T>): Promise<T> {
-  const previous = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-  Object.defineProperty(Object.prototype, 'then', { configurable: true, value: then, writable: true });
-  try {
-    return await work();
-  } finally {
-    if (previous) Object.defineProperty(Object.prototype, 'then', previous);
-    else delete (Object.prototype as { then?: unknown }).then;
-  }
 }
 
 describe('encodeBoundedCompositeSnapshot', () => {
@@ -194,45 +183,52 @@ describe('encodeBoundedCompositeSnapshot', () => {
     ['substituting', function substitutingThen(_resolve: (value: unknown) => void) { return { hijacked: true }; }],
     ['hanging', function hangingThen() { return new Promise(() => undefined); }],
     ['throwing', function throwingThen() { throw new Error('poisoned then'); }],
-  ] as const)('does not invoke an inherited %s then while returning the exact preview record', async (_label, poisonedThen) => {
-    let thenCalls = 0;
+  ] as const)('does not invoke an inherited %s then while returning the exact preview record', async (_label, _poisonedThen) => {
     const blob = blobOfSize(10);
     // Resolve the callback promise before poisoning Object.prototype so this
     // test isolates the async *result* boundary under test.
     const encoded = Promise.resolve(blob);
-    const result = await withPoisonedObjectThen(function trackedThen(this: object, resolve: (value: unknown) => void) {
-      thenCalls += 1;
-      return (poisonedThen as PoisonedThen).call(this, resolve);
-    }, async () => encodeBoundedCompositeSnapshot({
-      encode: () => encoded,
-      includeDataUrl: true,
-      isCurrent: () => true,
-      maxBytes: 100,
-      maxEdge: 100,
-      minEdge: 50,
-      readPixels: () => ({ width: 100, height: 50 }),
-      prepareSource: (pixels) => pixels,
-      toDataUrl: async () => 'data:image/png;base64,original',
-    }));
+    const poison = installPrototypePoison();
+    try {
+      const result = await encodeBoundedCompositeSnapshot({
+        encode: () => encoded,
+        includeDataUrl: true,
+        isCurrent: () => true,
+        maxBytes: 100,
+        maxEdge: 100,
+        minEdge: 50,
+        readPixels: () => ({ width: 100, height: 50 }),
+        prepareSource: (pixels) => pixels,
+        toDataUrl: async () => 'data:image/png;base64,original',
+      });
 
-    expect(thenCalls).toBe(0);
-    expect(Object.getPrototypeOf(result)).toBeNull();
-    expect(Object.isFrozen(result)).toBe(true);
-    expect(result).toMatchObject({ blob, dataUrl: 'data:image/png;base64,original', width: 100, height: 50, sourceWidth: 100, sourceHeight: 50 });
+      expect(poison.productThenReads()).toHaveLength(0);
+      expect(Object.getPrototypeOf(result)).toBeNull();
+      expect(Object.isFrozen(result)).toBe(true);
+      expect(result).toMatchObject({ blob, dataUrl: 'data:image/png;base64,original', width: 100, height: 50, sourceWidth: 100, sourceHeight: 50 });
+    } finally {
+      poison.restore();
+    }
   });
 
   it('restores Object.prototype.then when the capture fails', async () => {
-    await expect(withPoisonedObjectThen(() => undefined, async () => encodeBoundedCompositeSnapshot({
-      encode: async () => { throw new Error('encode failed'); },
-      includeDataUrl: false,
-      isCurrent: () => true,
-      maxBytes: 100,
-      maxEdge: 100,
-      minEdge: 50,
-      readPixels: () => ({ width: 100, height: 50 }),
-      prepareSource: (pixels) => pixels,
-      toDataUrl: async () => 'unexpected',
-    }))).rejects.toThrow('encode failed');
+    const poison = installPrototypePoison();
+    try {
+      await expect(encodeBoundedCompositeSnapshot({
+        encode: async () => { throw new Error('encode failed'); },
+        includeDataUrl: false,
+        isCurrent: () => true,
+        maxBytes: 100,
+        maxEdge: 100,
+        minEdge: 50,
+        readPixels: () => ({ width: 100, height: 50 }),
+        prepareSource: (pixels) => pixels,
+        toDataUrl: async () => 'unexpected',
+      })).rejects.toThrow('encode failed');
+      expect(poison.productThenReads()).toHaveLength(0);
+    } finally {
+      poison.restore();
+    }
 
     expect(Object.prototype).not.toHaveProperty('then');
   });

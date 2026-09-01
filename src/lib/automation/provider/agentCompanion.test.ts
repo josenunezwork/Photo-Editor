@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { installPrototypePoison } from '@/test/prototypePoison';
+
 import {
   AGENT_COMPANION_FAILURE_CODES,
   AgentCompanionFailureError,
@@ -198,49 +200,36 @@ describe('Agent Run local companion browser boundary', () => {
   });
 
   it('serializes a fresh null-prototype wire request when Object.prototype.toJSON is polluted', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
     const responseBody = JSON.stringify({ proposal: response() });
     const fetcher = vi.fn(async () => new Response(responseBody));
-    let calls = 0;
+    const poison = installPrototypePoison();
     try {
-      Object.defineProperty(Object.prototype, 'toJSON', {
-        configurable: true,
-        value() { calls += 1; return { rewritten: true }; },
-      });
       await expect(requestAgentCompanionTurn(request, { documentRef, fetcher, locationRef })).resolves.toMatchObject({ actionId: 'action-local' });
+      expect(poison.productToJsonCalls()).toHaveLength(0);
     } finally {
-      if (descriptor) Object.defineProperty(Object.prototype, 'toJSON', descriptor);
-      else delete (Object.prototype as { toJSON?: unknown }).toJSON;
+      poison.restore();
     }
-    expect(calls).toBe(0);
     const [, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
     expect(JSON.parse(String(init.body))).toEqual(request);
   });
 
   it('reads bounded text and never assimilates parsed authority-bearing response objects through Object.prototype.then', async () => {
-    const descriptor = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
     const responseBody = JSON.stringify({ proposal: response() });
-    let calls = 0;
+    const poison = installPrototypePoison();
     try {
-      Object.defineProperty(Object.prototype, 'then', {
-        configurable: true,
-        get(this: unknown) {
-          const value = this as Record<string, unknown>;
-          return value?.runId === 'run-local' && value.proposal !== undefined
-            ? (resolve: (result: unknown) => void) => { calls += 1; resolve({ substituted: true }); }
-            : undefined;
-        },
-      });
       const received = await requestAgentCompanionTurn(request, {
         documentRef, fetcher: async () => new Response(responseBody), locationRef,
       });
       expect(received).toMatchObject({ actionId: 'action-local', proposal: { kind: 'finish' } });
       expect(Object.getPrototypeOf(received)).toBeNull();
+      const productAuthorityReads = poison.productThenReads().filter(({ receiver }) => {
+        const value = receiver as Record<string, unknown>;
+        return value?.runId === 'run-local' && value.proposal !== undefined;
+      });
+      expect(productAuthorityReads).toHaveLength(0);
     } finally {
-      if (descriptor) Object.defineProperty(Object.prototype, 'then', descriptor);
-      else delete (Object.prototype as { then?: unknown }).then;
+      poison.restore();
     }
-    expect(calls).toBe(0);
   });
 
   it('rejects responses beyond the Agent Run JSON byte cap before parsing', async () => {

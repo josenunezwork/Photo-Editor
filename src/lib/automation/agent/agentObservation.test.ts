@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { installPrototypePoison } from '@/test/prototypePoison';
 
 import { buildAgentDocumentGraphV1 } from './agentDocumentGraph';
 import { fingerprintAgentObservationV1, parseAgentObservationV1 } from './agentRunProtocol';
@@ -173,17 +174,17 @@ describe('agent observation', () => {
   });
 
   it('ignores hostile inherited properties and does not become thenable or JSON-mutable', async () => {
-    Object.defineProperty(Object.prototype, 'then', { configurable: true, value: () => { throw new Error('then called'); } });
-    Object.defineProperty(Object.prototype, 'toJSON', { configurable: true, value: () => ({ poisoned: true }) });
+    const poison = installPrototypePoison();
     try {
       const hostile = Object.create({ document: { id: 'inherited', revision: 1, width: 1, height: 1 } }) as AutomationEditorStatus;
       const observation = await buildAgentObservationV1(hostile, commands);
       expect(observation.localBinding).toBeNull();
       expect(JSON.stringify(observation)).not.toContain('poisoned');
       expect('then' in observation).toBe(false);
+      expect(poison.productThenReads()).toHaveLength(0);
+      expect(poison.productToJsonCalls()).toHaveLength(0);
     } finally {
-      delete (Object.prototype as { then?: unknown }).then;
-      delete (Object.prototype as { toJSON?: unknown }).toJSON;
+      poison.restore();
     }
   });
 });

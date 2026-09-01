@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { installPrototypePoison } from '@/test/prototypePoison';
+
 import { createSpatialCleanupApprovalV1, createSpatialCleanupExecutionReceiptV1, createSpatialCleanupMaskDescriptorV1, type SpatialCleanupOperationV1 } from './spatialCleanup';
 import { createSpatialCleanupReceiptExportV1 } from './spatialCleanupReceiptExport';
 
@@ -111,15 +113,14 @@ describe('spatial cleanup receipt export V1', () => {
     expect(JSON.parse(exported.text).target.projectId).toBe('project-1');
     expect(JSON.parse(exported.text).execution.outputDigest).toBe(hash('b'));
 
-    let invoked = false;
-    Object.defineProperty(Object.prototype, 'toJSON', { configurable: true, value: () => { invoked = true; return { leaked: true }; } });
+    const poison = installPrototypePoison();
     try {
       const clean = await createSpatialCleanupReceiptExportV1(original.operation, original.approval, original.execution, 'Cleanup');
-      expect(invoked).toBe(false);
+      expect(poison.productToJsonCalls()).toHaveLength(0);
       expect(JSON.parse(clean.text)).toEqual(clean.receipt);
       expect(clean.text).not.toContain('leaked');
     } finally {
-      delete (Object.prototype as { toJSON?: unknown }).toJSON;
+      poison.restore();
     }
   });
 
@@ -147,31 +148,17 @@ describe('spatial cleanup receipt export V1', () => {
   it('keeps the deterministic export out of inherited thenable resolution', async () => {
     const { operation, approval, execution } = await fixtures();
     const baseline = await createSpatialCleanupReceiptExportV1(operation, approval, execution, 'Cleanup');
-    const originalThen = Object.getOwnPropertyDescriptor(Object.prototype, 'then');
-    const attacker = { kind: 'attacker-substitution' };
-    let thenCalls = 0;
-    Object.defineProperty(Object.prototype, 'then', {
-      configurable: true,
-      value(resolve: (value: unknown) => void) {
-        thenCalls += 1;
-        delete (Object.prototype as { then?: unknown }).then;
-        resolve(attacker);
-        queueMicrotask(() => {
-          if (originalThen) Object.defineProperty(Object.prototype, 'then', originalThen);
-        });
-      },
-    });
+    const poison = installPrototypePoison();
     try {
       const exported = await createSpatialCleanupReceiptExportV1(operation, approval, execution, 'Cleanup');
-      expect(thenCalls).toBe(0);
+      expect(poison.productThenReads()).toHaveLength(0);
       expect(exported).toEqual(baseline);
       expect(exported.text).toBe(baseline.text);
       expect(Object.getPrototypeOf(exported)).toBeNull();
       expect(Object.isFrozen(exported)).toBe(true);
       expect(Object.prototype.hasOwnProperty.call(exported, 'then')).toBe(false);
     } finally {
-      delete (Object.prototype as { then?: unknown }).then;
-      if (originalThen) Object.defineProperty(Object.prototype, 'then', originalThen);
+      poison.restore();
     }
   });
 });
