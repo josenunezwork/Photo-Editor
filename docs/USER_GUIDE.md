@@ -37,7 +37,7 @@ pipeline, and it exports at the native document size.
 
 GIMPshop Web has two workspace experiences over the same editor:
 
-- **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color Picker,
+- **Essentials** keeps Move, Free Transform, Marquee, Crop, Brush, Eraser, Bucket Fill, Gradient, Text, Color Picker,
   Zoom, and Hand directly on the toolbar. Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing Brush,
   Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, and Shape remain available
   from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Inspector,
@@ -68,7 +68,7 @@ controls remain fixed and reachable; the canvas/panel grid itself stays containe
 
 ## Quick local cutouts
 
-For a fast starting selection, open **Select** and choose **Select Subject**, **Select Background**, or **Select Sky**. The local model runs in the browser and first shows a checkerboard-backed blue overlay; inspect it, then choose **Use Selection** to create the same editable selection used by every other tool. Nothing changes until that explicit choice, and Cancel or Escape discards the temporary result. Sky is an experimental local estimate, so refine its edges before relying on it.
+For a fast starting selection, open **Select** and choose **Subject**, **Background**, or **Sky**. The review dialog labels the last candidate **Sky (Experimental)**. The local model runs in the browser and first shows a checkerboard-backed blue overlay; inspect it, then choose **Use Selection** to create the same editable selection used by every other tool. Nothing changes until that explicit choice, and Cancel or Escape discards the temporary result. Sky is an experimental local estimate, so refine its edges before relying on it.
 
 With a reviewed Subject selection and an unlocked pixel layer active, choose **Remove Background…** in the review dialog. A distinct confirmation creates a reversible layer mask from the current selection—your original pixels remain intact and **Undo** removes the mask. If the canvas, document, layer, or selection changed while you were reviewing, the action safely asks you to generate a fresh candidate instead.
 
@@ -102,8 +102,8 @@ carries the full pitch and the create flow (so there is no duplicated copy and n
 
 ## The Project Hub
 
-GIMPshop Web opens into the **Project Hub** — a full-screen home for your projects, recent files, and
-ways to start something new. The editor is a space you *enter* by opening a document and *leave* again;
+GIMPshop Web opens into the **Project Hub** — a full-screen home for your projects, recent files, review
+items, and ways to start something new. The editor is a space you *enter* by opening a document and *leave* again;
 your open tabs are preserved the whole time, so returning to the hub never closes or discards work.
 
 **Landing.** Every boot lands on the hub — a fresh browser profile, a recovered session, and a signed-in
@@ -114,7 +114,7 @@ before.) If the previous session left unsaved tabs, the **Restore previous tabs?
 hub; choosing to restore brings those tabs back **and** takes you straight into the editor, while dismissing
 it keeps you on the hub.
 
-**The three sections.** A left navigation rail (a segmented row on narrow screens) switches between:
+**The four sections.** A left navigation rail (a segmented row on narrow screens) switches between:
 
 - **Projects** — every project and every document inside it. This is the same full-content project view
   described under **Projects** below; it now lives here as a section of the hub rather than as a separate
@@ -122,10 +122,13 @@ it keeps you on the hub.
 - **Recents** — your recent files as thumbnail cards, described under **Recents** below.
 - **Start** — how to begin: New, Open, and Import tiles, the guided sample tours, quick canvas, paste, and
   the canvas presets. This is where the old Home start choices moved.
+- **Review** — a read-only **Waiting on You** inbox for Jobs that need attention and parked Agent Run
+  assignments. Its actions route you to Jobs or Agent Run, where the decision still happens; deferred Agent
+  Run decisions and repair offers are not included yet.
 
 A slim header above the sections keeps three quick actions in reach — **New** (opens the size/DPI/fill setup),
 **Open** (an image or `.gimpshop` project from disk), and **Import** (every supported image in a folder). These
-appear on **Projects** and **Recents**; they are hidden on **Start**, whose large tiles *are* those same actions,
+appear on **Projects**, **Recents**, and **Review**; they are hidden on **Start**, whose large tiles *are* those same actions,
 so the choices are never doubled up. A library **search** box also lives in the header (see **Searching your
 projects**); it appears only once your library has content — at least one project or recent — so a brand-new,
 empty profile isn't shown a search box with nothing to search. Your current section is remembered while you move
@@ -457,7 +460,7 @@ From the Projects panel you can:
   asks before saving an explicitly labelled flattened fallback.
 - **Open** a project document in a new tab. Snapshot-backed documents reopen from their stored snapshot;
   file-handle-backed documents (Chromium) reopen the original file after a read-permission re-grant.
-  Opening a document uses a live tab, so the eight-live-document limit applies — the panel tells you when
+  Opening a document uses a live tab, so the 24-live-document limit applies — the panel tells you when
   the limit is reached so you can close a tab first.
 - **Remove** a document from a project (deleting its stored snapshot; a linked original file stays on your
   device), **Rename** a project, or **Delete** a project.
@@ -473,29 +476,43 @@ project you personally opt into **Cloud backup** in a hosted build (see **Cloud 
 project's metadata and its snapshot documents only. Captured file handles, analytics counters, recents, and
 undo/recovery data are never uploaded even then.
 
-### Agent Run (local development only)
+### Agent Run
 
 Use **Agent Run** for one active document when you want a bounded assisted loop,
-not unattended automation. It appears only in a local Vite **serve** session with
-the separately enabled companion. It is absent from static and hosted builds. The
-companion uses the fixed `gemini-3.6-flash` /
-`agentic-reasoning-v1` medium-thinking, Keychain-backed route; do not paste a
-key into the browser or terminal. **Agent Run V2** is the visible product surface
-on the validated `agent-run-v1` wire protocol. Start it with:
+not unattended automation. The default standalone/offline and hosted builds ship
+the full workspace with the deterministic on-device **Local planner** available;
+that source needs no account, API key, companion, or network request. A signed-in
+hosted build can also offer **Gemini (hosted service)** when its owner has enabled
+the service. The separate `agentic` artifact can offer **OpenAI (your API key)**
+and **Gemini (your API key)** after you store a key locally, select that source,
+arm the run, and approve its exact preview. Only that artifact's build-time CSP
+permits the OpenAI and Google provider origins; the direct browser transports are
+compiled out of standalone and hosted builds.
+
+The same-device **Gemini (companion)** remains local-development-only. It uses the
+fixed `gemini-3.6-flash` / `agentic-reasoning-v1` medium-thinking, Keychain-backed
+route, so that path does not ask you to paste a key into the browser or terminal.
+**Agent Run V2** is the visible product surface on the validated `agent-run-v1`
+wire protocol. Start the companion with:
 
     ~/.config/ai-keys/run.zsh npm run automation:agent-companion
 
-Enter one concrete outcome, choose **Prepare Exact Preview**, inspect the preview,
-read the transfer disclosure, and check consent before running. The disclosed
-transfer is the shown goal, exact reviewed preview, privacy-safe document
-observation, bounded receipts, and—only after an inspection—up to four recent
-pixel-derived numeric results. It never includes a general editor-command list,
-raw reasoning, raw model output, file paths, local IDs, or a credential. The
-run has at most eight UI turns, four mutations, five visual observations, and 24
-journal entries: the initial reviewed preview plus one fresh exact recapture
-after each permitted mutation. One turn may make a same-turn format repair, so
-the run can make at most 16 provider requests. Each request is capped at 4,096
-output tokens. **Stop** cancels waiting and prevents new actions, but cannot
+Enter one concrete outcome, choose **Prepare Exact Preview**, and inspect it before
+running. With **Local planner**, the goal, preview, observations, and proposals stay
+on this device. With a provider source, read the recipient-specific transfer
+disclosure and check consent first. That disclosed transfer is the shown goal,
+exact reviewed preview, privacy-safe document observation, bounded receipts, and—
+only after an inspection—up to four recent pixel-derived numeric results. It never
+includes a general editor-command list, raw reasoning, raw model output, file
+paths, local IDs, or a credential.
+
+A standard Interactive S run grants at most 20 UI turns, four mutations, and 12
+visual observations. An approved plan shows its own exact allowance, still within
+the protocol ceilings of 32 turns, eight mutations, and 24 visual observations;
+the retained journal is capped at 48 entries. A provider turn may make one initial
+request plus one same-turn correction, so the overall request ceiling is twice the
+active turn grant. Each request is capped at 4,096 output tokens. **Stop** cancels
+waiting and prevents new actions, but cannot
 retract material already sent. **Clear Run** leaves any applied edit in place;
 use normal **Undo** if you want to undo it.
 
@@ -546,8 +563,11 @@ reviewed PNG, not a zoomed viewport screenshot. Do not treat the synthetic
 evaluator, provider/protocol tests, external Gemini review, or these narrow
 browser results as a general model or editing-quality guarantee.
 
-Interactive Agent Run is memory-only: the workspace labels it **Not saved to
-Jobs**, so keep its tab open. After a run, **Copy Run Receipt** or **Download Run
+Interactive Agent Run itself stays in the tab and is **Not saved to Jobs**. At an
+eligible safe boundary, the workspace can save a local recovery checkpoint; a
+manual checkpoint or **Park Run & Close** can write that checkpoint to Jobs, but
+continuing it restores zero authority and requires a fresh exact preview and
+consent. After a run, **Copy Run Receipt** or **Download Run
 Receipt** creates a local handoff containing only the bounded model/profile and
 budget labels, run state—including in-flight `active`—safe journal fields, and
 numeric-inspection summaries. It reports proven mutations separately from
@@ -556,14 +576,15 @@ IDs, paths, provider output/IDs, reasoning, and credentials. It is not a durable
 Job, a billing or provider record, proof that a download saved, or permission to
 continue a run.
 
-The validated local protocol has 15 canonical proposal names: status and bounded
-numeric inspection; recipe validation/application; active-layer properties;
-adjustments; transforms; a same-run revert; resize; audited portable looks; text;
-scalar-safe non-destructive effect management; nonspatial selection algebra;
-compatible layer-stack/style actions; and checked local whole-raster flips. Those
-names are not provider declarations. For each turn, Gemini receives a bounded,
-deterministic goal-relevant subset of the closed provider-function catalog,
-together with review and terminal outcomes. A provider
+The validated local protocol has 18 canonical tool names: status; whole-image and
+rectangle inspection; recipe validation/application; active-layer properties;
+adjustments; non-destructive and whole-raster transforms; a same-run revert;
+canvas resize; audited portable looks; text; scalar-safe non-destructive effects;
+nonspatial selection algebra; compatible layer-stack/style actions; layer-mask
+management; and a bounded export request for human review. Those names are not
+provider declarations. Each provider turn receives the same fixed, goal-independent
+17-function catalog, plus the separate plan declaration on an eligible first turn;
+local parsers and policy still decide what can proceed. A provider
 `gimpshop.apply_photo_action` call is converted locally to
 `gimpshop.apply_recipe`; `gimpshop.validate_recipe` and
 `gimpshop.apply_recipe` remain local protocol entries. The generated
@@ -576,7 +597,7 @@ continue. If you edit the document yourself, change the goal, prepare another
 preview, clear, or stop, pending authority and any same-run revert fail safely
 rather than applying to the changed document.
 
-The 48 current eligible effects come from the editor registry and accept only
+The 53 current eligible effects come from the editor registry and accept only
 scalar-safe parameters. Text supports closed safe CSS font stacks and explicitly
 requested typography such as size, weight, stretch, tracking, line height,
 alignment, color, and italic choice. Selection tools can refine an existing
@@ -596,9 +617,11 @@ merge, mask editing, painting, and other destructive work remain reviewed-local
 or manual—not Agent Run actions.
 
 The capability catalog records availability and authority separately. Current
-**agent-run** rows with **agent-with-review** authority are available only in the
-local Vite **serve** surface and still need local checks, an exact review, and
-fresh consent. **Checked-local** is the narrower current whole-raster-flip row
+**agent-run** rows with **agent-with-review** authority are ready in Agent Run when
+their document and source requirements hold: the Local planner ships by default,
+while companion, hosted, and direct-key sources appear only inside their separate
+build and readiness gates. Every source still needs local checks, an exact review,
+and fresh consent. **Checked-local** is the narrower current whole-raster-flip row
 and adds renderer/snapshot proof. **Reviewed-local** means you choose the target
 or source and approve the exact preview; **manual-only** means you complete the
 action yourself. These labels describe authority, not a claim of Photoshop
@@ -612,8 +635,11 @@ committed edit. Restore the renderer, review the result, and use ordinary
 fresh exact preview and consent.
 
 Agent Run is not a Python, shell, or Photoshop/PSD-tool environment. It cannot
-open files, export, operate projects or queues, run **Jobs**, use generic browser
-automation, create provider-selected masks/selections, or execute spatial edits.
+open files, choose a save or download destination, perform a browser download,
+operate projects or queues, run **Jobs**, use generic browser automation, create
+provider-selected masks/selections, or execute spatial edits. Its bounded export
+tool can only request a local raster-export declaration for human review; it cannot
+encode, mint authority, or prove that a file reached disk.
 For “remove all red logos or text from the background” and other exact-region
 requests, it goes to the human-owned **Local Region Treatment** workflow before a
 Gemini request. You mark regions, choose Content-Aware Fill, Opaque Cover, or
@@ -716,7 +742,7 @@ and [ADR 0008](adr/0008-graduated-agent-authority.md).
 
 ### Local Review Tools For Agent Work
 
-These tools help you review local work; they do not make Agent Run available in a static or hosted build, and none sends pixels to a provider on its own.
+These tools help you review local work; they do not enable or select a provider route on their own, and none sends pixels to a provider on its own.
 
 **Make a local segmentation candidate.** In **Local Region Treatment**, first choose **Load Source Locally**. In **Local Segmentation Mask**, choose a candidate type, choose **Generate Candidate**, review its overlay, then choose **Use This Mask** only if it is appropriate. The bundled same-origin LiteRT model runs in your browser. It sends no source pixels, model inputs, logits, candidate, or mask to a provider. If it cannot make a useful candidate, continue with the manual rectangle workflow.
 
@@ -971,7 +997,7 @@ Immediately before the one-attempt consent, both the initial Full Project Reques
 
 The frozen disclosure shown in the workspace is the instruction the route uses. Its exact system instruction is `Use only the published Project Intent tools. Do not return prose with a tool call.` The shared instruction finishes with `User goal:` and the trimmed goal displayed above; the transport adds only its `Edit instruction:` prefix and generic grid context. It includes all 19 safe capability summaries/classifications, compact required/optional/enum hints, a direct `batchRecipe` example with available look IDs, and the actual round-one gateway schemas. The example is deliberately neutral and structure-only: it must not cause its operation, values, text, preset, or loop to be copied unless your goal independently calls for them. The compact disclosure fails safely if the complete 16 KiB disclosure would be exceeded; it never truncates a contract halfway through. The lazy `gimpshop_describe_tool` result only describes one capability; it grants no execution authority. `batchRecipe` is the recipe object itself, every recipe step needs `type`, and the terminal proposal has only `batchRecipe`, `oneOffActions`, and `capabilityGaps`—never `projectId`, `targetId`, `idempotencyKey`, `confirmed`, or `allowUi` wrappers.
 
-The local companion defaults to **Fast** through GenerateContent: `gemini-3.5-flash-lite`, minimal thinking, `AUTO` tool choice, a 1,024-token output budget, and no more than two rounds. When the companion reports it as available, you can instead select **Detailed**: `gemini-3.6-flash`, medium thinking, `AUTO`, a 4,096-token output budget, and no more than three rounds. Your selection is a hard budget: there is no fallback or automatic escalation. It can ask once for the exact schema of one capability, otherwise it submits a bounded proposal. If its first response is prose with no function call, the selected route may use a remaining round for a fixed submit-only instruction; the app does not replay the provider’s prose. Otherwise, one structurally safe invalid one-off proposal or direct batch recipe may receive exactly one validation-only correction if a round remains. The app checks the full error set first: unsafe, unknown, oversized, authority-bearing, secret-bearing, binary-like, or mixed-error input is rejected rather than corrected. The direct replayable recipe has no parameter tokens, permits at most 64 steps and 16 tags, and requires one exact form for every step; the full technical forms and all 25 advertised photo-action IDs are in [Automation and LLM Tooling](AUTOMATION.md#full-project-request-planning-only). The direct submit schema and its lazy described schema accept only the 22 batch-safe photo actions. In Project Intent V1, Content-Aware Fill, Match Color To Below, and Extract Palette must be `capabilityGaps`: V1 has no durable per-target selection or compatible-layer evidence, and Extract Palette changes shared workspace swatches. The compiler and imported-plan parser enforce this rather than treating those three as a reviewable batch. Every requested outcome must be assigned to the replayable batch, a one-off action, or a capability gap. The result is a **Project Intent Plan** with four review lanes: **Replayable Batch**, **One-Time Review**, **Planning-Only Capabilities**, and **Capability Gaps**. Nothing is edited, no canary is run, no **Jobs** entry is queued, and no bridge or editor command is called. Use **Download Plan JSON** to save the locally validated proposal or **Import Plan JSON** to review it again. A future execution workflow would need its own current-state, schema, consent, and canary review.
+The local companion defaults to **Fast** through GenerateContent: `gemini-3.5-flash-lite`, minimal thinking, `AUTO` tool choice, a 2,048-token output budget, and no more than three rounds. When the companion reports it as available, you can instead select **Detailed**: `gemini-3.6-flash`, medium thinking, `AUTO`, an 8,192-token output budget, and no more than six rounds. Your selection is a hard budget: there is no fallback or automatic escalation. It can ask once for the exact schema of one capability, otherwise it submits a bounded proposal. If its first response is prose with no function call, the selected route may use a remaining round for a fixed submit-only instruction; the app does not replay the provider’s prose. Otherwise, one structurally safe invalid one-off proposal or direct batch recipe may receive exactly one validation-only correction if a round remains. The app checks the full error set first: unsafe, unknown, oversized, authority-bearing, secret-bearing, binary-like, or mixed-error input is rejected rather than corrected. The direct replayable recipe has no parameter tokens, permits at most 64 steps and 16 tags, and requires one exact form for every step; the full technical forms and all 25 advertised photo-action IDs are in [Automation and LLM Tooling](AUTOMATION.md#full-project-request-planning-only). The direct submit schema and its lazy described schema accept only the 22 batch-safe photo actions. In Project Intent V1, Content-Aware Fill, Match Color To Below, and Extract Palette must be `capabilityGaps`: V1 has no durable per-target selection or compatible-layer evidence, and Extract Palette changes shared workspace swatches. The compiler and imported-plan parser enforce this rather than treating those three as a reviewable batch. Every requested outcome must be assigned to the replayable batch, a one-off action, or a capability gap. The result is a **Project Intent Plan** with four review lanes: **Replayable Batch**, **One-Time Review**, **Planning-Only Capabilities**, and **Capability Gaps**. Nothing is edited, no canary is run, no **Jobs** entry is queued, and no bridge or editor command is called. Use **Download Plan JSON** to save the locally validated proposal or **Import Plan JSON** to review it again. A future execution workflow would need its own current-state, schema, consent, and canary review.
 
 If the replayable batch fits the AI Treatment v3 intersection, choose **Prepare Local Handoff**, then **Review in AI Treatment**. At that action, the app revalidates the handoff against the current project and opens a fresh, unverified AI Treatment review. It converts only the compatible replayable recipe, exact ordered targets, and exact representative. Its provenance is neutral local conversion, not a model result. One-time proposals, planning-only proposals, and capability gaps remain in Project Intent; the destination shows category counts only, not their arguments or prose. The one-time and planning-only counts are pairwise checked against the canonical handoff and current source plan, so mixed lanes remain correctly identified. No provider consent, planning activity, canary evidence, approval, **Jobs**, editor mutation, or Library mutation authority transfers. Run a fresh disposable local canary and explicitly approve it before any later rollout.
 
@@ -1017,7 +1043,7 @@ to save and close another before it can open or switch.
 
 Live tab switching and the automatic crash-recovery snapshot are two different things. Switching between open tabs is
 lossless. The crash-recovery snapshot (see **Automatic session recovery** below) is a deliberately lossy safety net: on
-restart it can restore each dirty tab's visible **8-bit** raster data, masks, selection, and document metadata, but it
+restart it can restore each dirty tab's **8-bit** raster layer sources, masks, selection, viewport, and document metadata, but it
 does not restore undo history and may reduce float precision. Treat it as a backup for a crash, not as a substitute for
 Save Project.
 
@@ -1072,15 +1098,18 @@ bridge and command catalog remain available in both workspaces; Essentials only 
 
 Use Mock Run to route the typed instruction to a supported editor action, Mock Smoke to verify the local browser bridge,
 or Mock Image to open a tiny embedded PNG and verify the local source-image import path. These controls never make a
-provider request. The browser does not accept provider API keys, session keys, or bearer tokens, and it does not send
-your canvas, source image, or project files to a provider. The resulting report is evidence of deterministic local
-instruction routing and editor mutation, not a live model response.
+provider request, accept a provider credential, or send your canvas, source image, or project files to a provider. The
+separate `agentic` artifact can store a user-supplied OpenAI or Gemini key for an explicitly armed **Agent Run** source;
+standalone and hosted builds compile those direct browser transports out, and the hosted Agent Run service keeps its
+provider credential off the browser. None of those routes changes the mock controls. The resulting report is evidence
+of deterministic local instruction routing and editor mutation, not a live model response.
 
 Browser agents can call `window.gimpshopAutomation.runOpenAiMockEdit(...)`, paste
 `automation-agent-kit/examples/openai-mock-edit-agent-command.json`, or run a visible `run-openai-mock-edit` Agent
 Command for no-key local proof. Legacy live browser commands are rejected.
 
-If you intentionally want live provider planning, use the external Node CLI described in
+For live provider planning through the `automation:ai-edit`, `automation:ai-smoke`, or
+`automation:ai-treatment-run` command-generation workflows, use the external Node CLI described in
 [Automation and LLM Tooling](AUTOMATION.md#llm-use). It defaults to Gemini and requires `GEMINI_API_KEY` (or the
 `GOOGLE_API_KEY` alias); missing Gemini credentials fail closed. Use `--provider openai` to choose OpenAI explicitly,
 which then requires `OPENAI_API_KEY`. Every live run also requires `--live` and
@@ -1377,11 +1406,11 @@ The Inspector edits the selected layer's effect stack. Its dock badge summarizes
 effects and layer styles. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the
 layer without baking the result into pixels.
 
-There are **60** operations across eight categories: Tone (11), Color (13), Blur (5), Sharpen (3), Noise (4),
+There are **61** operations across eight categories: Tone (11), Color (14), Blur (5), Sharpen (3), Noise (4),
 Pixel (1), Stylize (14), and Distort (9). Use the registry-driven Filter and Image menus to browse the current
 operation labels and parameters; the count can be regenerated with `npm run stats`.
 
-Each effect has an Effect Opacity (Fade) control that blends its result with the layer beneath it, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.
+Each effect has an Effect Opacity (Fade) control that blends its result with the preceding input in that layer's effect stack, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.
 
 **Compare effects.** Use the split-view button in the canvas controls, choose **View > Show Before/After Effects**,
 or press `Y` to judge the current composite against the same document with its live adjustment nodes and layer styles
@@ -1635,7 +1664,7 @@ Editing and converting:
 Available transform/image operations include:
 
 - Move and arrow-key style nudge workflows.
-- Free transform for active layer edits. With the Transform tool active, the selected raster or text layer
+- Free transform for active layer edits. With the Free Transform tool active, the selected raster or text layer
   shows eight handles plus four rotate arcs. Drag a **corner** to warp the layer in perspective; drag an
   **edge midpoint** to skew it (the edge slides along its own direction, so the opposite edge stays put);
   drag outside a corner, or on a rotate arc, to rotate, holding Shift to snap to 15° steps. Dragging inside
@@ -1856,7 +1885,7 @@ View:
 Tools:
 
 - V: Move.
-- Cmd+T: Transform.
+- Cmd+T: Free Transform.
 - M: Marquee, repeated press cycles shape.
 - L: Lasso.
 - Shift+W: Magnetic Lasso.
@@ -1866,7 +1895,7 @@ Tools:
 - N: Pencil.
 - E: Eraser.
 - G: Gradient.
-- Shift+G: Bucket.
+- Shift+G: Bucket Fill.
 - S: Clone.
 - J: Healing Brush.
 - O: Dodge / Burn.
@@ -1946,8 +1975,10 @@ Save, Export, Quick Export, Copy Composite, Stamp Visible, Flatten, and recovery
 Canvas annotations, guides, selection ants, cursors, and other editor overlays are also never written into those
 pixels.
 
-**Automatic session recovery.** While you have unsaved changes, the editor autosaves a private snapshot of the whole
-project to your browser's local storage a couple of seconds after you pause editing. If a tab crashes or is closed by
-accident, the next time you open the editor it offers to Restore your previous session (or Discard it). Saving a
-project clears the recovery snapshot; it is never uploaded anywhere and stays on your device. This is a safety net, not
-a replacement for Save Project — export or save your work to keep it permanently.
+**Automatic session recovery.** While a tab has unsaved changes, the editor schedules a private crash-recovery
+checkpoint 2.5 seconds after editing pauses. It stores structured document metadata plus RGBA8 layer, mask, and
+selection tiles in local IndexedDB storage, bounded to 24 records, 256 MiB per record, and
+512 MiB in aggregate. If a tab crashes or is closed by accident, the next time you open the editor it offers to
+**Restore** your previous tabs or **Discard** them. Saving a project clears that tab's checkpoint; recovery data stays
+on this device and is never uploaded. This is a safety net, not a replacement for Save Project — export or save your
+work to keep it permanently.
