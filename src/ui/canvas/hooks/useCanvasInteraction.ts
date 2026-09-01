@@ -188,6 +188,24 @@ const RULER_LEFT_WIDTH = 28;
 const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
 /**
+ * Pointer Events reports 0.5 for an active pointer whose device cannot measure
+ * pressure. A mouse therefore always paints at the configured size/flow, while
+ * touch keeps a non-sentinel reading from pressure-capable hardware. Pen 0.5 is
+ * genuine pressure and passes through; only its existing zero fallback remains.
+ */
+export function pointerPressure(
+  event: Pick<PointerEvent<HTMLElement>, 'pointerType' | 'pressure'>,
+): number {
+  if (event.pointerType === 'mouse') return 1;
+  if (event.pointerType === 'pen') return event.pressure === 0 ? 1 : event.pressure;
+  return event.pressure === 0 || event.pressure === 0.5 ? 1 : event.pressure;
+}
+
+export function liveContentPaintRefusalCopy(name: string): string {
+  return `“${name}” has live text or shape content, so its pixels are re-rendered from its text or geometry on every edit. Rasterize the text or shape layer before painting on it.`;
+}
+
+/**
  * Raster-mutating gestures that refuse (before any backup/copy side effect)
  * while quick mask is active. Only brush/pencil/eraser can paint a grayscale
  * mask today — gradient, clone/heal, smudge-family, liquify, and bucket all
@@ -221,6 +239,12 @@ const SMART_OBJECT_REFUSED_TOOLS: ReadonlySet<EditorState['activeTool']> = new S
   'pencil',
   'eraser',
 ]);
+
+export function isProtectedLayerRasterMutationTool(
+  activeTool: EditorState['activeTool'],
+): boolean {
+  return SMART_OBJECT_REFUSED_TOOLS.has(activeTool);
+}
 
 function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): BrushOptions {
   return {
@@ -411,7 +435,7 @@ function createLayerSessionMachine<
     }
 
     if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
-    const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+    const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     session.lastRaw = raw;
     const smoothed = smoothSample(session.smoother, raw, definition.motion.smoothing(ports));
     definition.motion.applySample(ports, session, target, smoothed);
@@ -595,7 +619,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       target.width,
       target.height,
       target.offset,
-      { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+      { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) },
       brushOptionsForRasterEffect(ports.toolOptions),
       currentDocument.selection,
       target.layer,
@@ -616,7 +640,7 @@ const cloneSessionMachine = createLayerSessionMachine<
       sourceSize: { ...target.layer.sourceSize },
     };
     const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
-    const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+    const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     const session: CloneSession = {
       pointerId: event.pointerId,
       layerId: target.layer.id,
@@ -712,7 +736,7 @@ const convolveSessionMachine = createLayerSessionMachine<
 
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
-    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
     const stroke = beginBrushStroke(target.width, target.height, target.offset, initial, ports.brushOptions(), currentDocument.selection, target.layer);
     const outputPixels = convolveStroke(
       sourcePixels.data,
@@ -802,7 +826,7 @@ const smudgeSessionMachine = createLayerSessionMachine<
 
     const backupId = createId('smudge-backup');
     ports.copyTarget(target, backupId);
-    const initial: BrushSample = { x: point.x, y: point.y, pressure: event.pressure || 1 };
+    const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
     const stroke = beginSmudgeStroke(sourcePixels.data, target.width, target.height, target.layer, initial, ports.options(), currentDocument.selection);
     const session: SmudgeSession = {
       pointerId: event.pointerId,
@@ -2116,7 +2140,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
         ...brushTipStampOptions(activeTool, toolOptions),
       };
-      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
       const stroke = beginBrushStroke(
         target.width,
         target.height,
@@ -2177,7 +2201,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
       session.lastRaw = rawSample;
       const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
       const paintOptions: BrushOptions = {
@@ -2421,6 +2445,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     );
   }, [showToast]);
 
+  const liveContentToastShownRef = useRef(false);
+  const refuseLiveContentGesture = useCallback((name: string) => {
+    if (liveContentToastShownRef.current) {
+      return;
+    }
+
+    liveContentToastShownRef.current = true;
+    showToast(
+      liveContentPaintRefusalCopy(name),
+      'info',
+    );
+  }, [showToast]);
+
   const quickMaskPaintOptions = useCallback(
     (kind: QuickMaskStrokeSession['kind']): BrushOptions => ({
       size: toolOptions.brushSize,
@@ -2450,7 +2487,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const kind = activeTool === 'eraser' ? 'eraser' as const : activeTool === 'pencil' ? 'pencil' as const : 'brush' as const;
-      const initialSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: event.pressure || 1 };
+      const initialSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: pointerPressure(event) };
       const stroke = beginBrushStroke(
         document.width,
         document.height,
@@ -2484,7 +2521,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return false;
       }
 
-      const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: event.pressure || 1 };
+      const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: pointerPressure(event) };
       session.lastRaw = rawSample;
       const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
       extendBrushStroke(session.stroke, smoothed, quickMaskPaintOptions(session.kind), null);
@@ -4164,15 +4201,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
-    // A Smart Object refuses pixel tools on the LAYER only — its mask is still paintable, exactly as
-    // in Photoshop, and Quick Mask above has already routed those strokes to the selection instead.
-    if (SMART_OBJECT_REFUSED_TOOLS.has(activeTool)) {
-      const smartTarget = getDrawableTarget();
+    // Protected live content refuses pixel tools on the LAYER only — its mask is still paintable,
+    // and Quick Mask above has already routed those strokes to the selection instead.
+    if (isProtectedLayerRasterMutationTool(activeTool)) {
+      const protectedTarget = getDrawableTarget();
 
-      if (smartTarget?.kind === 'layer' && smartTarget.layer.smartObject) {
-        refuseSmartObjectGesture(smartTarget.layer.smartObject.name);
-        event.preventDefault();
-        return;
+      if (protectedTarget?.kind === 'layer') {
+        if (protectedTarget.layer.smartObject) {
+          refuseSmartObjectGesture(protectedTarget.layer.smartObject.name);
+          event.preventDefault();
+          return;
+        }
+
+        if (protectedTarget.layer.text || protectedTarget.layer.vector) {
+          refuseLiveContentGesture(protectedTarget.layer.name);
+          event.preventDefault();
+          return;
+        }
       }
     }
 
