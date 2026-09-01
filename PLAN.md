@@ -11012,6 +11012,31 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## IMP31RC — the billed live-eval path is admission-gated (2026-08-31)  ✅
+
+Closes the gap IMP31R's ownership boundary left open: `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1` in the
+ambient environment is no longer what stands between a stray export and a provider-billed browser
+run. The wrapper (`scripts/agent-run-live-browser-eval.ts`) is now the only creator of a one-use,
+title-bound, mode-0600, **unlinked** admission passed as fd 3; `playwright.agent-live.config.ts`
+consumes it exactly once before workers collect and fails closed to zero tests (naming the wrapper
+on stderr); the spec gates on config metadata, never env. The legacy variable survives only as the
+wrapper's **child-scoped** bridge to the companion fuse (an owner-authorized spec amendment —
+without it a billed run would have completed the provider call and then failed to emit the
+dispatch-count evidence headers) and is proven by test never to touch the operator's environment.
+
+**Orchestrator mutation audit, all red as required:** `unlink`+`rm` pair removed → the new ENOENT
+property test fails (the one gap round 1 left open); config consume → `null` → 5 tests fail; spec
+metadata gate neutralised → 1 test fails; companion fuse always-armed → 65 tests fail. Round-1
+guard families (perms, expiry, exact-keys, containment, 3-guard symlink layer) re-verified after
+the module's +19/−7 change. Bare `playwright test --config=playwright.agent-live.config.ts`
+resolves to **No tests found**.
+
+Gate sweep: lint 0/33 · typecheck · build (bundle untouched — scripts/tests lane) · docs:check ·
+focused 155/155 · full Vitest **12,410 passed / 1 skipped** (+8 new guard tests). The merged
+evidence ledger carries both the overclaim rewording and the dated 390 × 420 correction, re-pinned
+once from the merged bytes. Deliberately unclaimed: no live provider call was made — first billed
+validation is an owner-attended run per `docs/agents/agent-run-live-gemini-evaluation.md`.
+
 ## IMP31R — re-landed manual, current atlas, and dated Gemini evidence (2026-08-31)  ✅
 
 The original IMP31 documentation/evidence lane was lost from main. IMP31R reconstructed its durable
