@@ -256,3 +256,37 @@ own appendix; nothing was dropped without a cited reason.
 > Restoring all three returned `repairLedgerCopy.ts` byte-identically to SHA-256
 > `d1ed07b4d324e73e952aa2436eb94531b43b0710774305b390cdca875e603174`; the four scoped files then
 > passed 56/56.
+
+## IMP62 B2 DEVIATION records — imp62-b2-recipient-copy (2026-09-01)
+
+> **DEVIATION (implementation, 2026-09-01, B2 recipient-falsehood tier):** The originating
+> proposal distinguishes its broader provider-attribution copy debt from exactly two false
+> data-recipient claims: historical `copy.ts:178` is today's `stop-requested` status, and the old
+> `:535` branch is today's `agent-needs-user-input` terminal. Both now use recipient factories in
+> the existing `BYO_KEY_STATUS_COPY`; its already-shipped browser-source guard and
+> `agentRunProviderRecipientLabelV1` dispatch supply `OpenAI` or `Google Gemini`. The legacy
+> companion, source-less, and local-planner fallthroughs remain byte-identical. No producer,
+> renderer, run authority, provider transport, or stream-stage behavior changed.
+
+> **DEVIATION (scanner and ADR 0068, 2026-09-01, B2):** The proposal's request to widen
+> `providerRecipientCopy.test.ts` past `.tsx` had already shipped: its recursive reader admits
+> both `.ts` and `.tsx` production sources. B2 therefore did not rewrite that class-B scanner.
+> No code moved out of a deliberately large file and no reader target changed, so ADR 0068 §4's
+> empirical reader-discovery and scanner-retargeting steps were not triggered. The desired-behavior
+> pin lives in `copy.byoKey.policy.test.ts` and exercises the public status dispatch directly.
+
+> **DEVIATION (mutation audit, 2026-09-01, B2):** The recipient pin landed before production
+> edits and made 4 cases fail while 15 neighboring BYO/status/stage assertions stayed green: both
+> falsehood codes under both browser providers. After implementation, renaming only the
+> `stop-requested` override made its two provider cases fail while 17 assertions stayed green;
+> separately fixing the needs-input sentence to `OpenAI` made the Gemini-browser case fail while
+> 18 stayed green. Restoring both mutants returned `copy.ts` byte-identically to SHA-256
+> `62233746c2727fcaeb6a4be0989089009b020bdca0eaf7dc757c5297c5e04adf`.
+
+> **DEVIATION (bounded scope and changelog ownership, 2026-09-01, B2):** Actor-attribution
+> strings such as `agent-completed`, `agent-budget-exhausted`, and `agent-no-safe-action` are part
+> of the originating proposal's broader provider-derived-copy work, not its verifier-narrowed
+> recipient-falsehood first commit, and remain unchanged. This user-visible correction normally
+> receives an `[Unreleased]` entry, but `CHANGELOG.md` is outside B2's absolute ownership while
+> sibling lanes are active; the orchestrator should add the round-level entry during serial
+> integration.
