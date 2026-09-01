@@ -98,3 +98,26 @@ warning is a build break.
 Not a decomposition round (ADR 0068). Not a re-run of the sweep — the ranked menu already exists;
 this is its execution plan. Proposals not listed above were screened and are recorded in the sweep's
 own appendix; nothing was dropped without a cited reason.
+
+> **DEVIATION (implementation, 2026-09-01):** A1's dated citations were re-located by behaviour.
+> The recovery prompt is currently `CanvasView.tsx:7446-7475`: dismissal is wired at `:7448-7451`,
+> the explicit Discard action at `:7463-7468`, and its IndexedDB-deleting callback at `:3713-3717`.
+> The quota branch remains `autosaveStatus.ts:194-200`, with its tooltip at `:198`. Dismissal now
+> drops only the in-memory prompt state; the explicit Discard action still deletes the stored
+> checkpoints. No CanvasView code was moved or extracted, so ADR 0068 §4's reader-relocation and
+> scanner-rewrite steps were not triggered; the change makes no line-count claim. The new
+> `recoverySessionDismissal.test.ts` is a class-C source reader intentionally pinned to the parent
+> because the local Dialog-to-callback wiring is the behaviour it protects.
+
+> **DEVIATION (implementation, 2026-09-01):** The lane brief's “all six e2e specs” claim was an
+> undercount. Static inspection found seven specs and eight call sites, all driving the explicit
+> Discard button: `agent-run.browser.spec.ts:264,:1689`, `reviewed-procedure-v3.browser.spec.ts:217`,
+> `mcp-inbox.agent-run.browser.spec.ts:175`, `ghost-agent-run.browser.spec.ts:37`,
+> `automation-execution-gate.spec.ts:905`, `touch-agent-run.browser.spec.ts:167`, and
+> `agent-run-evidence-ladder.browser.spec.ts:50`. Per lane discipline these were inspected, not run.
+
+> **DEVIATION (implementation, 2026-09-01):** The unsafe quota guidance is also duplicated in
+> `docs/manual/performance-and-privacy.md:341,:565-566`, and AGENTS.md normally requires a changelog
+> entry for this user-visible correction. Both documentation files are outside this lane's absolute
+> ownership and were left untouched for orchestrator-owned follow-up rather than corrupting a sibling
+> merge.
