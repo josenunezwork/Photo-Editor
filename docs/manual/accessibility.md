@@ -41,11 +41,13 @@ each one is verified in source:
 
 ### Theme
 
-**Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**, **light**, and **system**. `system`
-follows `prefers-color-scheme`, and it re-resolves live when the OS preference changes — you do not
-have to reload. The choice is applied to the document root before React renders, so there is no
-flash of the wrong palette on boot, and it also drives `color-scheme` (native form controls,
-scrollbars) and the installed-app/mobile browser chrome colour.
+After you open or continue a document, **Edit ▸ Preferences… ▸ Appearance ▸ Theme** offers **dark**,
+**light**, and **system**. While the Project Hub is open, the menu bar shows only **File** and
+**Help**, so Preferences is unavailable there. `system` follows `prefers-color-scheme`, and it
+re-resolves live when the OS preference changes — you do not have to reload. The choice is applied
+to the document root before React renders, so there is no flash of the wrong palette on boot, and it
+also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
+chrome colour.
 
 ### Accent colour and action contrast
 
@@ -69,11 +71,14 @@ clears the floor, so the accent stays recognisably the colour you picked.
 
 ## Getting around with the keyboard
 
-Almost everything has three routes in — a menu item, a keyboard chord, and a row in the command
-palette (`Cmd+K` / `Ctrl+K`). If you cannot find a control, search the palette first; it is built by
-walking the menu tree, so anything in a menu is in the palette. The complete published key map lives
-in [Shortcuts and the command palette](shortcuts-and-command-palette.md) and is not repeated here.
-This section covers the parts that matter specifically for keyboard-only and screen-reader operation.
+Most menu actions are searchable in the command palette (`Cmd+K` / `Ctrl+K`), but only the published
+subset has a keyboard chord: about 31 distinct menu commands carry one (the pinned menu map's 96
+shortcut fields are those commands repeated across its four surface snapshots), compared with
+roughly 330 palette commands per surface. If you cannot find a control, search the palette first; it is
+built by walking the menu tree, so anything in a menu is in the palette. The complete published key
+map lives in [Shortcuts and the command palette](shortcuts-and-command-palette.md) and is not repeated
+here. This section covers the parts that matter specifically for keyboard-only and screen-reader
+operation.
 
 ### Skip to canvas
 
@@ -95,7 +100,7 @@ usable way to move around it:
 | Complementary — the tool palette | **Editor tools** |
 | Main — the canvas stage | unnamed `<main>` |
 | Complementary — the Pro dock | **Pro workspace panel dock** |
-| Complementary — the Essentials dock | **Essentials panels** |
+| Complementary — the Essentials dock | unnamed `<aside>` |
 | Content info — the status bar | **Editor status** |
 | Tab list — open documents | **Open document tabs** |
 | Region — the notification history panel | **Recent notifications** |
@@ -365,9 +370,10 @@ are suppressed so a re-render does not re-announce. The things it says:
   *Agent Run stopped.*
 - The advisory verdict: *Advisory check passed / failed / could not be verified either way.*
 
-The budget meters are a separate `role="progressbar"` per axis with an `aria-valuetext`, and they run
-their own throttled announcement that fires only at **critical** and **exhausted** pressure — never on
-every tick.
+The budget meters are a separate `role="progressbar"` per axis with an `aria-valuetext`, but have no
+live region of their own. Budget pressure is announced once through the run narration channel — at
+elevated and critical pressure, with a separate terminal continuation if the budget is exhausted —
+rather than on every meter tick.
 
 ### Focus never interrupts typing
 
@@ -416,8 +422,8 @@ announcement is the non-stealing notification path.
 the workspace did not pass budget pressure to the narration channel, leaving its two budget lines
 dead. That was true when written and is not now: the workspace passes the live burndown pressure to
 narration, which announces *Run budget is getting low.* and *Run budget is nearly gone.* from the
-same projection the meters render — so the two surfaces cannot disagree, and the meters' own region
-deliberately stays silent to avoid a double announcement.
+same projection the meters render — so the two surfaces cannot disagree. The meters have no live
+region of their own, avoiding a double announcement.
 
 **Replay and consent targets now meet their documented floors (previously gaps).** Replay frames are
 24×24 px with 4 px gaps. Both plan- and segment-preview consent chips and their **Stop** buttons use a
@@ -435,6 +441,14 @@ thread once the turn ends.
 **Editor chrome icon buttons are 28–36 px.** Toolbar tools and most icon buttons in the editor shell
 are 36×36 px, and the small variant is 28×28 px. That clears WCAG 2.2 SC 2.5.8's 24×24 minimum but not
 the 44 px target the automation surfaces use. Dialog close buttons are the exception at 44×44 px.
+
+**Recent Notifications has a broken forward focus-entry path.** Opening it leaves focus on the bell,
+the trigger does not expose `aria-controls`, and forward **Tab** moves away from the earlier panel in
+DOM order. **Esc** restoration works once focus is inside; use **Shift+Tab** as the current workaround.
+
+**Dynamic command-palette search state is not fully announced.** The combobox exposes its active
+listbox option with `aria-activedescendant`, but the palette has no live region for result-count
+changes, group filters, no-match transitions, or pin/unpin state.
 
 **State colours: both halves of this gap are now closed.** Two separate defects used to live here, and
 this entry is kept rather than deleted so the history is legible.
@@ -504,7 +518,8 @@ auto-advance, budget bars), which are handled individually. An animated element 
 defect worth reporting — the global CSS rule is supposed to cover everything else.
 
 **The theme did not follow my system setting.**
-The **system** option is not the default; the default is **dark**. Set
+The **system** option is not the default; the default is **dark**. If the Project Hub is open, open or
+continue a document first; Preferences is unavailable while the Hub covers the editor. Then set
 **Edit ▸ Preferences… ▸ Appearance ▸ Theme** to *system*.
 
 **I picked an accent colour and got a different one.**

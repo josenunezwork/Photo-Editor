@@ -121,7 +121,7 @@ Text 1 · Text layer · Sans (Inter) · 48 px Bold · Left · Line 1.25 · Track
 | Tracking | 0 px | −20 – 80 |
 | Weight | 700 when bold, 400 otherwise | 1 – 1000 |
 | Width % | 100 | 50 – 200 |
-| Alignment | Left | left / center / right |
+| Alignment | Left | left / center / right / justify |
 | Bold / Italic | Bold on, Italic off | — |
 
 Out-of-range numbers are clamped, not rejected. A value that is not a finite number leaves
@@ -176,7 +176,7 @@ Controls, in order:
 - **Size** (6–400) and **Line** (0.5–3, step 0.05).
 - **Track** (−20–80, step 0.5) and **Weight** (1–1000).
 - **Width %** (50–200), with the note *Variable fonts map Weight to wght and Width to wdth.*
-- **Align** — Left / Center / Right toggle group.
+- **Align** — Left / Center / Right / Justify toggle group (Justify warns without a fixed box width).
 - **Color** — a color swatch showing the current hex value.
 - **Bold** and **Italic** toggles.
 - **Type styles** — a collapsible disclosure; see below.

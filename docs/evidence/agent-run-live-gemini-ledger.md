@@ -109,8 +109,10 @@ call; no new row or current-provider claim is added here.
   allowlist, and the local execution path can change mask metadata without proving a renderer texture resource.
 - The outcome-repair loop is provider-free only. The live one-POST fuse, provider prompt, and typed request do not yet
   support measured multi-turn repair shortfalls.
-- Mounted responsive checks at 390 × 720 and 390 × 420 found the narrow Agent surface labelled modal but not inert or
-  focus-contained; controls behind it remain keyboard reachable.
+- Mounted responsive checks at 390 × 720 found the narrow Agent surface labelled modal but not inert or
+  focus-contained; controls behind it remain keyboard reachable. *[Corrected 2026-08-31: the original
+  entry also claimed a 390 × 420 check; no such check exists at the pinned evaluator revision — the
+  narrow-viewport checks are 390 × 720 and 390 × 844.]*
 
 ### Product observations from the whole-window frames
 

@@ -11012,7 +11012,7 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
-## IMP31R — re-landed manual, current atlas, and dated Gemini evidence (2026-08-31)  ⚠️
+## IMP31R — re-landed manual, current atlas, and dated Gemini evidence (2026-08-31)  ✅
 
 The original IMP31 documentation/evidence lane was lost from main. IMP31R reconstructed its durable
 parts without merging the stale source branch: historical artifacts were read only with explicit
@@ -11072,3 +11072,23 @@ only two dimension fixes in `docs/USER_GUIDE.md`. A verifier found older three-s
 eight-document, Agent Run budget, and static/hosted-availability prose there; IMP31R-b records those
 as out of scope instead of widening the checkout. The out-of-scope billed browser-entry integration
 also remains blocked under DEVIATION 1.
+
+**Orchestrator closeout (2026-08-31).** Round 1's manual pass failed an independent audit — 39
+confirmed defects (1 blocker, 16 major, 22 minor), including deleting main's correct
+selection-semantics text and self-contradicting `filters.md`. Round 2 (the repair) closed 38/39
+but introduced 19 new confirmed defects (a fabricated Gradient Map description, the 60-vs-61 /
+3D-LUT omission, three wrongly-deleted known-gaps entries). Round 3 split per file: three Codex
+lanes (filters+adjustments · agent-run · accessibility) with findings inlined, plus direct
+orchestrator fixes for the twice-failed items (justify enumeration, the ledger's phantom
+390 × 420 viewport — corrected with a dated ledger note and digest re-pin) and a user-guide
+refresh lane. Every round-3 lane passed a fresh adversarial audit (filters/agent-run: zero
+findings; accessibility/user-guide: one minor each, fixed on top). Verbatim coverage: all 61
+`opSearch` descriptions present exactly; 23 whole-layer actions stated once, consistently.
+Capture note: one re-run of `docs:screenshots` reproduced 11/12 images byte-identically;
+`project-detail.jpg` drifted (capture nondeterminism, committed bytes kept). The pre-existing
+suite flake (1 red in one of five full runs today, identity not captured) predates this work
+and remains open for a verifier pass.
+
+Gate sweep at merge: lint 0 errors / 33 warnings · typecheck · build (bundle unchanged) ·
+Vitest 12,402 passed / 1 skipped · docs:check (104 MD, 12 atlas, 12 evidence) ·
+docs:screenshots 1/1.
