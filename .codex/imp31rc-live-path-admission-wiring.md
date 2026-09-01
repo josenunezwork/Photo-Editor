@@ -132,3 +132,20 @@ may stay green (they are mutually covering — that is fine and expected).
 > scenario assertions, nor edited the out-of-scope plugin. The playbook records that descriptor
 > admission is wired and provider-free green, but a companion-fuse owner decision is still required
 > before spending a provider call.
+
+> **DEVIATION (owner-authorized spec amendment, 2026-08-31): option 1 admits the minimum
+> companion-fuse bridge.** The owner expanded this lane's ownership for exactly one change to
+> `scripts/local-ai-companion-plugin.ts` and its test, superseding the earlier out-of-scope clauses
+> for those two files while leaving every other ownership boundary intact. Playwright consumes the
+> non-reusable fd admission before starting its Vite descendant, and that web-server seam does not
+> forward the descriptor. The admitted wrapper therefore uses the authorized pragmatic fallback:
+> only after creating the execution admission, it sets the retired
+> `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1` spelling on a copied child environment. Discovery deletes the
+> spelling, the operator environment is never mutated, and the companion snapshots the bridge at
+> plugin construction. This is a wrapper-scoped legacy compatibility bridge, not a second admission:
+> without the descriptor the Playwright config still collects zero tests, and without the bridge the
+> general companion emits no evaluation headers. Focused tests prove the admitted execution child
+> receives the bridge, the caller and discovery do not; the companion emits dispatch-count headers
+> only with that bridge; and missing, unknown, malformed, or reused scenarios still fail closed before
+> responder work. No `src/**` file or evidence JPEG/manifest-tree byte changed, and no billed provider
+> call was made.

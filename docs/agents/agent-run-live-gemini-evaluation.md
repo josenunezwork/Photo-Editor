@@ -4,20 +4,21 @@ Use this playbook only when the question requires current, billed evidence from 
 It does not replace the provider-free Agent Run suites, the shipped-artifact suite, or the deterministic manual atlas.
 Read [e2e-discipline.md](e2e-discipline.md) first.
 
-## Current IMP31RC integration status — descriptor wired, billed validation blocked
+## Current IMP31RC integration status — live path provider-free green, billed validation pending
 
 As of 2026-08-31, the strict wrapper performs provider-free exact-title discovery with one inherited
 admission descriptor, creates a fresh descriptor for the selected run, and passes it as fd 3. The
 Playwright parent consumes that descriptor once, serializes the exact title through top-level config
-metadata, and collects zero tests without admission. Every owned integration check is provider-free;
-IMP31RC made no live provider call.
-
-One separate runtime boundary remains unresolved. The companion's counted-dispatch fuse still uses
-the retired ambient marker and is explicitly outside IMP31RC ownership. Without a follow-up wiring
-decision, the companion omits the dispatch-count headers required by all three billed scenarios.
-Do not spend a provider call until that fuse is migrated or deliberately re-admitted and the offline
-contract is reverified. The commands below are the required operator flow after that decision. The
-dated 2026-08-12 archive remains valid historical evidence; it does not prove today's wiring live.
+metadata, and collects zero tests without admission. After creating the execution descriptor, the
+wrapper also places the companion's retired fuse spelling only in a copied execution-child
+environment. Discovery removes it, the operator environment is not mutated, and the companion
+snapshots it at startup: absence preserves general companion behavior and emits no evaluation
+headers. This wrapper-scoped legacy bridge is not admission and cannot make a bare Playwright config
+collect a test; the fd descriptor remains the only test admission. Focused offline tests prove the
+admitted bridge produces dispatch-count headers and preserves the one-use closed scenario set.
+IMP31RC made no live provider call, so the commands below are provider-free verified but not yet
+reconfirmed against current Gemini. The dated 2026-08-12 archive remains valid historical evidence;
+it does not prove today's wiring live.
 
 ## Evidence boundary
 
@@ -45,7 +46,7 @@ accuracy, secure redaction, project batching, or Jobs execution. Keep every clai
   its own credential-free Playwright `--list`; a bare live config intentionally collects zero tests.
 - Never start a live run while another test owns port 4197 or while a writer is changing the worktree.
 
-## Required browser invocation after the companion-fuse decision
+## Required browser invocation
 
 Choose one exact title from `LIVE_BROWSER_EVALUATION_TEST_TITLES` in
 `scripts/agent-run-live-browser-eval.ts`, then run it through the strict wrapper:
@@ -68,8 +69,11 @@ one-use descriptors because the first config read advances the shared file offse
 parent consumes and closes the regular admission file before server or worker spawn, while worker-side config reloads
 leave Playwright's non-file IPC descriptor untouched. Top-level config metadata carries `{title, version}` to the
 billed test, which checks it before navigation. No admission path, nonce, reusable bearer value, or admitted title
-enters the child environment. The admitted Node subprocess intentionally inherits the Keychain-loaded provider key
-so it can start the same-device companion; the harness never serializes that key into admission metadata,
+enters the child environment. One content-free compatibility bit does: only the copied execution child receives
+`GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1`, after its fd admission exists, so the Vite companion selects the counted
+responder and emits the required headers. Discovery explicitly removes that spelling and the wrapper never mutates
+the operator environment. The admitted Node subprocess intentionally inherits the Keychain-loaded provider key so
+it can start the same-device companion; the harness never serializes that key into admission metadata,
 browser/static code, screenshots, or documentation. Provider-free discovery scrubs it. A broad script, copied
 environment marker, or worker-side config re-import cannot admit a scenario; it fails before browser or provider work
 instead of producing a misleading all-skipped success.
@@ -87,7 +91,7 @@ The three admitted selectors are deliberately copyable and exhaustive:
 The default live suite must remain artifact-free. The hardened publisher is provider-free tested, but the current
 live scenario does not invoke it; setting a run label today does not authorize or create evidence. A future owned
 integration must collect all four frames, pass the admitted exact title into the allowlisted summary, and publish only
-after the semantic assertions pass. After that integration and the companion-fuse decision, the operator command
+after the semantic assertions pass. After that integration, the operator command
 form is:
 
 ```bash
