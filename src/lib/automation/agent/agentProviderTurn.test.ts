@@ -140,6 +140,9 @@ describe('agent provider turn v1', () => {
     expect.soft(Object.prototype.hasOwnProperty.call(sentLayer, 'effectParams')).toBe(true);
     const absenceTeaching = instructions.split('\n').find((line) => line.includes('intentionally absent')) ?? '';
     expect.soft(absenceTeaching).not.toContain('effect parameters');
+    const contentKindTeaching = instructions.split('\n').find((line) => line.includes('contentKind distinguishes')) ?? '';
+    expect.soft(contentKindTeaching).toContain('pixels, text, and vector');
+    expect.soft(contentKindTeaching).toContain('apply_portable_look requires pixels');
   });
 
   it('keeps the live provider effect wire lifecycle-only while the local parser remains exact', () => {

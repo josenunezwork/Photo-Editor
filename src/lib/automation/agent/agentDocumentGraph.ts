@@ -41,10 +41,14 @@ const AGENT_LAYER_STYLE_TYPES = new Set<string>([
 
 type UnknownRecord = Record<string, unknown>;
 
+export type AgentLayerContentKindV1 = 'pixels' | 'text' | 'vector';
+
 export interface AgentDocumentGraphLayerV1 {
   readonly handle: string;
   readonly parentHandle: string | null;
   readonly type: 'raster' | 'group' | 'adjustment';
+  /** Current builders always emit this; omission admits legacy V1 graphs. */
+  readonly contentKind?: AgentLayerContentKindV1;
   readonly visible: boolean;
   readonly locked: boolean;
   readonly opacityBps: number;
@@ -156,6 +160,20 @@ function finite(source: unknown, minimum: number, maximum: number): number | nul
 
 function boolean(source: unknown): boolean | null {
   return typeof source === 'boolean' ? source : null;
+}
+
+function providerContentKind(source: unknown): AgentLayerContentKindV1 | null {
+  return source === 'pixels' || source === 'text' || source === 'vector' ? source : null;
+}
+
+function localContentKind(type: unknown, text: unknown, vector: unknown): AgentLayerContentKindV1 | null {
+  const hasText = text !== undefined;
+  const hasVector = vector !== undefined;
+  if (hasText && hasVector) return null;
+  if ((hasText || hasVector) && type !== 'raster') return null;
+  if (hasText) return record(text) ? 'text' : null;
+  if (hasVector) return record(vector) ? 'vector' : null;
+  return 'pixels';
 }
 
 function safeType(source: unknown): string | null {
@@ -301,6 +319,7 @@ function parseLayer(source: unknown, index: number): ParsedLocalLayer | null {
   const id = value(source, 'id');
   const parentId = value(source, 'parentId');
   const type = value(source, 'type');
+  const contentKind = localContentKind(type, value(source, 'text'), value(source, 'vector'));
   const visible = boolean(value(source, 'visible'));
   const locked = boolean(value(source, 'locked'));
   const opacity = finite(value(source, 'opacity'), 0, 1);
@@ -323,7 +342,7 @@ function parseLayer(source: unknown, index: number): ParsedLocalLayer | null {
   const height = finite(value(size, 'h'), 0, MAX_DOCUMENT_EDGE);
   if (
     typeof id !== 'string' || id.length < 1 || id.length > 512 || (parentId !== null && (typeof parentId !== 'string' || parentId.length < 1 || parentId.length > 512))
-    || (type !== 'raster' && type !== 'group' && type !== 'adjustment') || visible === null || locked === null || opacity === null
+    || (type !== 'raster' && type !== 'group' && type !== 'adjustment') || !contentKind || visible === null || locked === null || opacity === null
     || typeof blendMode !== 'string' || !BLEND_MODE_IDS.has(blendMode) || hasMask === null || maskEnabled === null || clipToBelow === null
     || (adjustmentScope !== 'backdrop' && adjustmentScope !== 'group' && adjustmentScope !== 'clipping-base') || rotation === null
     || !effects || !effectTypes || !styleTypes || offsetX === null || offsetY === null || width === null || height === null
@@ -332,6 +351,7 @@ function parseLayer(source: unknown, index: number): ParsedLocalLayer | null {
     handle: `layer-${index + 1}`,
     parentHandle: null,
     type,
+    contentKind,
     visible,
     locked,
     opacityBps: Math.round(opacity * 10_000),
@@ -436,14 +456,18 @@ const PROVIDER_GRAPH_LAYER_KEYS = [
 ] as const;
 
 function parseProviderGraphLayer(source: unknown, index: number): AgentDocumentGraphLayerV1 | null {
-  // ADR 0031: `effectParams` is an optional additive key on the wire.
-  const candidate = exactDataRecord(source, [...PROVIDER_GRAPH_LAYER_KEYS, 'effectParams'])
+  // ADR 0031 `effectParams` and IMP62 `contentKind` are additive V1 keys.
+  const candidate = exactDataRecord(source, [...PROVIDER_GRAPH_LAYER_KEYS, 'effectParams', 'contentKind'])
+    ?? exactDataRecord(source, [...PROVIDER_GRAPH_LAYER_KEYS, 'contentKind'])
+    ?? exactDataRecord(source, [...PROVIDER_GRAPH_LAYER_KEYS, 'effectParams'])
     ?? exactDataRecord(source, PROVIDER_GRAPH_LAYER_KEYS);
   if (!candidate) return null;
   const handle = parseLayerHandle(value(candidate, 'handle'));
   const rawParent = value(candidate, 'parentHandle');
   const parentHandle = rawParent === null ? null : parseLayerHandle(rawParent);
   const type = value(candidate, 'type');
+  const hasContentKind = own.call(candidate, 'contentKind');
+  const contentKind = hasContentKind ? providerContentKind(value(candidate, 'contentKind')) : null;
   const visible = boolean(value(candidate, 'visible'));
   const locked = boolean(value(candidate, 'locked'));
   const opacityBps = integer(value(candidate, 'opacityBps'), 0, 10_000);
@@ -465,6 +489,8 @@ function parseProviderGraphLayer(source: unknown, index: number): AgentDocumentG
   if (
     handle !== `layer-${index + 1}` || (rawParent !== null && !parentHandle)
     || (type !== 'raster' && type !== 'group' && type !== 'adjustment')
+    || (hasContentKind && !contentKind)
+    || ((contentKind === 'text' || contentKind === 'vector') && type !== 'raster')
     || visible === null || locked === null || opacityBps === null
     || typeof blendMode !== 'string' || !BLEND_MODE_IDS.has(blendMode)
     || hasMask === null || maskEnabled === null || clipToBelow === null
@@ -476,6 +502,7 @@ function parseProviderGraphLayer(source: unknown, index: number): AgentDocumentG
     handle,
     parentHandle,
     type,
+    ...(contentKind ? { contentKind } : {}),
     visible,
     locked,
     opacityBps,

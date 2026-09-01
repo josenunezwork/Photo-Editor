@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, createTextContent } from '@/model/Layer';
 import { installPrototypePoison } from '@/test/prototypePoison';
 
 import {
@@ -38,6 +38,48 @@ describe('agent document graph', () => {
     expect(graph!.layers[1]).toMatchObject({ handle: 'layer-2', parentHandle: 'layer-1', opacityBps: 7500, effectTypes: ['gaussian-blur'], styleTypes: ['drop-shadow'] });
     expect(Object.getPrototypeOf(graph)).toBeNull();
     expect(Object.isFrozen(graph)).toBe(true);
+  });
+
+  it('emits only the closed content kind while binding live sidecars into the graph digest', async () => {
+    const pixels = documentFixture();
+    const pixelsGraph = await buildAgentDocumentGraphV1(pixels);
+
+    const text = documentFixture();
+    text.layers[1]!.text = createTextContent(90, 70);
+    text.layers[1]!.text!.content = 'Private headline copy';
+    const textGraph = await buildAgentDocumentGraphV1(text);
+
+    const vector = documentFixture();
+    vector.layers[1]!.vector = { shapes: [] };
+    const vectorGraph = await buildAgentDocumentGraphV1(vector);
+
+    expect(Array.from(pixelsGraph?.layers ?? [], (layer) => layer.contentKind)).toEqual(['pixels', 'pixels', 'pixels']);
+    expect(textGraph?.layers[1]?.contentKind).toBe('text');
+    expect(vectorGraph?.layers[1]?.contentKind).toBe('vector');
+    expect([...new Set([pixelsGraph?.graphDigest, textGraph?.graphDigest, vectorGraph?.graphDigest])]).toHaveLength(3);
+    expect(JSON.stringify(textGraph)).not.toContain('Private headline copy');
+    expect(parseAgentDocumentGraphV1(JSON.parse(JSON.stringify(textGraph)))).toEqual(textGraph);
+
+    const invalidWire = JSON.parse(JSON.stringify(textGraph)) as { layers: Array<{ contentKind: string }> };
+    invalidWire.layers[1]!.contentKind = 'smart-object';
+    expect(parseAgentDocumentGraphV1(invalidWire) === null).toBe(true);
+
+    for (const [index, contentKind] of [[0, 'text'], [2, 'vector']] as const) {
+      const impossibleWire = JSON.parse(JSON.stringify(pixelsGraph)) as { layers: Array<{ contentKind: string }> };
+      impossibleWire.layers[index]!.contentKind = contentKind;
+      expect(parseAgentDocumentGraphV1(impossibleWire) === null).toBe(true);
+    }
+
+    const legacyWire = JSON.parse(JSON.stringify(textGraph)) as { layers: Array<Record<string, unknown>> };
+    for (const layer of legacyWire.layers) delete layer.contentKind;
+    const parsedLegacy = parseAgentDocumentGraphV1(legacyWire);
+    expect(parsedLegacy).not.toBeNull();
+    expect(Array.from(parsedLegacy?.layers ?? [], (layer) => !Object.prototype.hasOwnProperty.call(layer, 'contentKind'))).not.toContain(false);
+
+    const ambiguous = documentFixture();
+    ambiguous.layers[1]!.text = createTextContent(90, 70);
+    ambiguous.layers[1]!.vector = { shapes: [] };
+    expect(await buildAgentDocumentGraphV1(ambiguous) === null).toBe(true);
   });
 
   it('binds digest to graph order and revision', async () => {
