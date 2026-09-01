@@ -11076,6 +11076,21 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## The big-file question settled — ADR 0068, deliberate largeness (2026-09-01)  ✅
+
+Owner asked whether the seven largest files work better big. Seven independent deep-reads plus
+an adversarial verifier per verdict, plus a full mining of the five prior decomposition rounds
+(pre-IMP17 → IMP54 → IMP58 → IMP59 → IMP61D/AX0/AX2). **All seven verdicts survived
+verification; none came back "should shrink wholesale."** Three are better big outright
+(`editorStore.ts`, `CanvasView.tsx`, `AiTreatmentWorkspace.tsx`); four are mixed with named
+load-bearing cores and named, priced accretion margins (`AgentRunWorkspace.tsx`,
+`useCanvasInteraction.ts`, `MenuBar.tsx`, `PropertiesPanel.tsx`). The binding forces are
+mechanisms, not taste: shared-closure authority minting, ordering-as-semantics transactions,
+the empirically-counted source-text scanner sets (2 named → 4 assumed → 8 real, IMP60B), and
+the single-closure command catalog. Decision, per-file region maps, margins, and the five
+binding rules for any future extraction: `docs/adr/0068-deliberate-largeness.md`, cross-linked
+from ARCHITECTURE.md §UI Layout. Improvement sweeps must stop ranking these files by size.
+
 ## Branch estate retired — 195 refs to 1, zero loss (2026-08-31)  ✅
 
 Per the capability ledger's recipe, on the owner's instruction: 157 fully-main-reachable refs

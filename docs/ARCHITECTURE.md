@@ -907,6 +907,15 @@ size. These checks prevent an otherwise valid archive header from forcing unboun
 
 ## UI Layout
 
+**The seven largest files are deliberately large.** `AgentRunWorkspace.tsx`, `CanvasView.tsx`,
+`editorStore.ts`, `useCanvasInteraction.ts`, `AiTreatmentWorkspace.tsx`, `MenuBar.tsx`, and
+`PropertiesPanel.tsx` were each deep-read and adversarially reviewed on 2026-09-01: their size is
+held by named mechanisms (shared-closure authority, ordering-as-semantics, source-text scanners,
+the single-closure command catalog), not accretion. Per-file region maps, the named accretion
+margins, and the binding rules for any future extraction live in
+[`docs/adr/0068-deliberate-largeness.md`](./adr/0068-deliberate-largeness.md) — use its §2 as the
+navigation index into each file, and do not propose size-driven splits against them.
+
 The React UI lives under src/ui/.
 
 - layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
