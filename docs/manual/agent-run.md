@@ -131,10 +131,10 @@ Below that is a tab pair, **Interactive Run** and **Reviewed Procedure**. Everyt
 chapter describes the first tab. The tab names the mode, not a vendor: in the shipped keyless build
 an Interactive Run is planned entirely on-device by the local planner, and where a Gemini companion
 is configured the same mode runs against it. The **Run source** disclosure tells you which source is
-active. **Reviewed Procedure** is a separate workflow for human-imported
-`agent-procedure-v1` / `v2` JSON, and the two are mutually exclusive — whichever holds the shared
-execution lease disables the other, with the explanation "The other automation mode is unavailable
-while the current action holds the shared execution lease."
+active. **Reviewed Procedure** is a separate workflow for human-imported `agent-procedure-v1`,
+`agent-procedure-v2`, or `agent-procedure-v3` JSON, and the two are mutually exclusive — whichever
+holds the shared execution lease disables the other, with the explanation "The other automation mode
+is unavailable while the current action holds the shared execution lease."
 
 Picking a tab also picks an authority profile, and does it for you: **Interactive Run** selects
 **Interactive S**, **Reviewed Procedure** selects **Procedure M**, and the Reviewed Procedure
@@ -593,15 +593,24 @@ document. Each individual edit is still approved separately.
 ### Keeping reviewed previews for the rest of a segment
 
 After at least one mutation, a post-commit review may offer a second, initially unchecked checkbox.
-It is disabled until you consent to the preview directly above it. For the local planner it offers
-to **Keep using reviewed previews on this device** for the displayed number of remaining edits; for
-a provider it offers to **Keep sending bounded previews to** the named recipient for that same
-count, without asking again. This is preview-use or preview-transfer consent only: every edit still
-needs **Keep** or **Undo**, and the grant never resolves a proposal or advances a paused run.
+It is disabled until you consent to the preview directly above it. The rendered local-planner copy
+begins **Keep using reviewed previews on this device for the next *N* edits in this segment**; the
+provider variant begins **Keep sending bounded previews to** the named recipient **for the next *N*
+edits in this segment, without asking again**.
 
-A live chip shows the remaining count and a 44 px-high **Stop** button. Stop revokes it immediately;
-reaching zero returns to asking on every preview. Unticking the primary preview consent, changing
-the source or goal, ending the run, or any other consent teardown also removes the standing grant.
+The word **edits** in those strings is imprecise. The runtime stores *N* as a visual-observation
+allowance: the smaller of the remaining visual-observation budget and four. Each later preview
+observation that the grant consents automatically spends one; the already consented preview where
+you check the box spends none. This is preview-use or preview-transfer consent only. It never
+resolves a proposal, advances a paused run, or grants a result decision; the one-proposal automatic
+undo choice described below is a separate control.
+
+A live chip shows the remaining count and a 44 px-high **Stop** button. Stop revokes the grant
+immediately; reaching zero returns to asking on every preview, and any unspent grant expires after
+30 minutes. On a later preview that the grant consented automatically, unticking the primary preview
+consent also revokes it. On the manually consented card where you created the grant, use **Stop**.
+Changing the source or goal, ending the run, or any other consent teardown also removes the standing
+grant.
 
 ### What breaks consent
 
@@ -698,6 +707,23 @@ agent's own claim, not the system's, and it is what the verdict badge will later
 — the prediction is the agent's; the measurement against it is made on this device. Expectations
 render in percent with at most one decimal; the underlying measurement, receipts, and journal keep
 the exact basis-point values.
+
+For a retry-eligible mutation under the default **Review Every Change** posture, the prediction also
+has an initially unchecked, per-proposal checkbox:
+
+> Undo automatically if this misses the prediction above
+
+Its supporting copy is explicit: "Optional and off by default. If this misses the prediction above,
+the edit is undone and the planner tries once more — the new attempt still comes back to you for
+review. Applies to this one proposal only and never carries over." Checking it neither approves nor
+executes the proposal. If you then approve that exact proposal, the workspace mints a one-use grant.
+When a matching result misses the displayed prediction and the operation is still eligible for
+repair, that grant attempts the revert without a later **Undo & Try Again** click. A proven undo is
+recorded and returns the edit allowance while the run-wide refund limit has room. It opens a
+re-attempt only when the attempt and convergence limits also allow one; otherwise the repair loop
+ends. When a re-attempt is permitted, its new proposal still returns for ordinary review. A stale or
+mismatched grant falls back to the ordinary repair-decision path below, which offers **Undo & Try
+Again** only when those same limits allow it.
 
 ### Previewing the proposal, and comparing exact options
 
@@ -805,10 +831,13 @@ they grant nothing — an informed re-attempt still waits for your review like e
 Your two answers are **Undo & Try Again** (styled destructively — it discards an applied edit in one
 click) and **Keep Reviewing**.
 
-Under the default **Review Every Change** posture, **your click is what performs the revert**, and
-that is deliberate: an automatic revert would delete a decision you currently hold, and the refund
-rests on the revert being proven. Only where you had already deferred review to a milestone does the
-run revert and re-attempt on its own. See
+Under the default **Review Every Change** posture, leaving **Undo automatically if this misses the
+prediction above** unchecked keeps the ordinary boundary: your later **Undo & Try Again** click is
+what performs the revert, and the refund rests on that revert being proven. If the one-use opt-in
+grant still matches an eligible failed result, the run instead attempts the authorized revert
+automatically. A proven revert is recorded and returns allowance when the run-wide refund cap permits;
+it advances to a re-attempt only if the attempt and convergence rules also permit one. Review deferred
+to a milestone is the separate automatic path. See
 [Repair economics](#repair-economics-what-a-failed-attempt-costs).
 
 ### Milestone review
@@ -827,12 +856,13 @@ and salience would lend it authority it does not have. Cards are listed newest f
 is only provable newest first. Until you settle them all, a new run is blocked with "Keep or undo
 each deferred edit in the milestone review before starting a new run."
 
-A deferred edit that misses its expectation is undone automatically — and because review was
-already deferred here, this is the one place the repair loop may revert and re-attempt on its own
-(see [Repair economics](#repair-economics-what-a-failed-attempt-costs)). The run stays open for
-that re-attempt rather than closing: "That edit did not match its stated expectation, so it was
-undone and its edit allowance was returned. The run is still open; prepare a fresh preview and
-consent to let it try a different approach."
+A deferred edit that misses its expectation is undone automatically. Because review was already
+deferred here, this path needs no per-proposal repair checkbox. It is one of the two repair paths
+that may revert and re-attempt without a later click; the other is the one-proposal opt-in under the
+default posture above (see [Repair economics](#repair-economics-what-a-failed-attempt-costs)). The
+run stays open for that re-attempt rather than closing: "That edit did not match its stated
+expectation, so it was undone and its edit allowance was returned. The run is still open; prepare a
+fresh preview and consent to let it try a different approach."
 
 ### Undoing the whole run, or part of it
 
@@ -1255,8 +1285,8 @@ unchanged and the same remedy: prepare a new exact preview.
   execution authority.
 - **No files, no exports, no downloads by the agent.** Agent Run may request one bounded export
   declaration for your review; it cannot encode, mint export authority, request a download, or choose
-  a destination. Removing that request reports "Export request removed. No export was prepared or
-  downloaded."
+  a destination. Removing that request reports "You turned down the export request. Nothing was
+  prepared and nothing was downloaded."
 - **No spatial authority.** Recognised region goals go to Local Region Review, where you mark the
   regions and choose the treatment.
 - **Colour and geometry limits.** Agent Run may choose only foreground, background, or last-picked
