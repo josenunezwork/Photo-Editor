@@ -266,6 +266,7 @@ async function compactReceiptScore(
 }
 
 test.describe.configure({ mode: 'serial' });
+// eslint-disable-next-line no-empty-pattern -- Playwright requires fixtures to use an object destructuring pattern.
 test.beforeEach(({}, testInfo) => {
   const admission: unknown =
     testInfo.config.metadata.liveBrowserEvaluationAdmission;
