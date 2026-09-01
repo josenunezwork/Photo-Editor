@@ -11076,6 +11076,39 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## QR1 wave 1 — greppability, lint backlog, session-machine dedup (2026-09-01)  ✅
+
+Three Codex lanes, concurrent in disjoint worktrees, all mutation-audited before merge.
+
+**QR1b (greppability)** — every JSX-broken consent/authority sentence now lives as one constant in
+`runWorkspace/copy.ts` and is interpolated; tests import the constants instead of quoting them.
+`git grep "I approve Interactive S sending this exact preview…"` now returns exactly one source
+hit where it previously returned **zero** — that grep-blindness burned a billed provider call on
+2026-08-31 and cost four wrong turns in one audit. Copy scanners rewritten first with
+two-direction mutation proof; PropertiesPanel's twice-instantiated Add-popover collapsed to one.
+Convention landed in AGENTS.md.
+
+**QR1a (lint backlog)** — 28 of 33 warnings retired with per-warning triage: 16 class-(a)
+identity-stable additions, 11 class-(b) behavior-bearing (each with a mutation-proven pin, all 11
+red on mutation, green on restore), 1 class-(c) removal. Eight of AgentRunWorkspace's nine proved
+to be stable `useCallback([])` identities after the authority-spine audit; its pending-goal
+mailbox stayed class (b). **The chmod-000 reader discovery found exactly 8 source-reader suites —
+independently confirming ADR 0068 §1.3's count.** Hook-call sequence identical, 268/268. The
+remaining 5 warnings live in files no lane owned (an orchestrator scoping miss, honestly
+reported): handed to QR1a-b.
+
+**QR1d (session machines)** — convolve/smudge/clone/liquify folded into one parameterised factory
+**in place**; all four intra-file scanners untouched and green. Machine surface 554 → 494 lines
+while the file grew 238 (explicit contracts) — recorded as fact, not as the win. The win is *a fix
+lands once instead of four times*, and the fold immediately proved it: adversarial review found
+the shared finish callbacks retained the whole ports object and session for each undo entry's
+lifetime, fixed by narrowing the closure to `restoreTarget`/`target`/`finalId`/`backupId`.
+
+Gate sweep: lint 0 errors / 5 warnings (down from 33) · typecheck · build · docs:check ·
+Vitest **12,458 passed / 1 skipped** (+46 new pins). Orchestrator mutation audit: qr1a's dep pins
+red in both directions, qr1b's copy scanner red on a reintroduced bare-recipient violation, qr1d's
+narrowed-closure pin red on re-capturing `ports`.
+
 ## The big-file question settled — ADR 0068, deliberate largeness (2026-09-01)  ✅
 
 Owner asked whether the seven largest files work better big. Seven independent deep-reads plus
