@@ -223,14 +223,14 @@ const CURRENT_LIVE_EVALUATOR_SOURCE_SHA256 = Object.freeze({
   'scripts/agent-run-live-admission.test.ts': '09ad6f9fa33c94bd3aaee16400d232a37118bbac96726808a062b2fb741b12f8',
   'scripts/agent-run-live-admission.ts': '22947c16ee984ef82372ba7ee4b7cd8218c9fe6c88014b852716553f62b3d803',
   'scripts/agent-run-live-browser-eval.test.ts': 'd0ee9cc9a5503dcfbbf9dc744d3ae8640e64c14cc94d45bf39449652ddfbea9e',
-  'scripts/agent-run-live-browser-eval.ts': '0c7c198e28b7263f45551a3c01da7d12493301dae6741f946ba994d8f157db73',
+  'scripts/agent-run-live-browser-eval.ts': '6992e13d70168224ece123fca2c249cf5f47451d9afeb6364a81da159f294248',
   'tests/e2e/agent-run-live-fixtures.ts': '2e0502c26c328fbec031997c32379b2cafc62d627ec7ecfdc37a6a384e16eeae',
   'tests/e2e/agent-run-live-score.ts': '351b7b99c8169b1a21e36386dccd7df7c5a46dadeb84eafafdeb66118cdf5b5a',
-  'tests/e2e/agent-run.live-gemini.spec.ts': '622e3e332607ea6f36ac71307c490256d12205abb2394050819c4747b06f81a3',
+  'tests/e2e/agent-run.live-gemini.spec.ts': 'b530b3f1690a7f55eb8e3277e4d840a8dd2b535804662a264eb957150b9d19f7',
   'tests/e2e/live-gemini-evidence-publication.ts': 'aa218258539cd08b9fe89f7e0ef5d90476ee37c8163ba33e96c8f2d1e3cd9f93',
 });
 const PINNED_HISTORICAL_EVIDENCE_SHA256 = Object.freeze({
-  'docs/evidence/agent-run-live-gemini-ledger.md': '77db79b45294cbb74a760c3ad8fd7184d5433e09e56cbc0e399cce8318dea3de',
+  'docs/evidence/agent-run-live-gemini-ledger.md': 'ecdeaaaeb9a9401765a1b9ab3165d041a8f3984f97161f695415444a88f3cf80',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/README.md`]: 'd70c5a2fe3bc8c5ca9cd1208ab22dee2a4f6648766cad410343cf3c9b9487643',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/evidence.json`]: '687daf860fd091b78b5c1809b5eaf320ac42b39545a4ad381e98c5f72400c87e',
   [`docs/evidence/live-gemini/${LIVE_EVIDENCE_RUN}/flip-horizontal/capture.json`]: 'e5e1f660da33b0a2e0b728853dd343f8a9be91ba04cc70ba07e9ada23e451c55',
