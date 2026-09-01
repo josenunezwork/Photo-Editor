@@ -256,3 +256,61 @@ own appendix; nothing was dropped without a cited reason.
 > Restoring all three returned `repairLedgerCopy.ts` byte-identically to SHA-256
 > `d1ed07b4d324e73e952aa2436eb94531b43b0710774305b390cdca875e603174`; the four scoped files then
 > passed 56/56.
+
+## IMP62 A3 + sidecar DEVIATION records — imp62-a3-pressure-sidecar (2026-09-01)
+
+> **DEVIATION (implementation, pressure inventory and rule):** The brief's six-site count was
+> stale after QR1d's raster-session-machine fold. The current hook had nine live
+> `event.pressure || 1` constructions: the shared smoothed-session continuation; Clone's initial
+> stroke and smoother samples; Convolve and Smudge starts; regular paint start/continue; and Quick
+> Mask start/continue. All nine now use one `pointerPressure` rule. Mouse always yields `1`; touch
+> `0` and `0.5` use `1` because those are the Pointer Events no-pressure sentinels, while any other
+> touch reading passes through; pen preserves every nonzero reading, including a genuine `0.5`, and
+> retains the shipped zero-to-one fallback. The helper stays module-scope in
+> `useCanvasInteraction.ts`: translating a React pointer event is UI-boundary work and every caller
+> is already in this hook, so moving it into paint math would create an event dependency below the
+> UI boundary. No file under `src/tools/paint/` changed.
+
+> **DEVIATION (implementation, live-content gesture refusal):** The Smart Object tool set was
+> already the complete raster-mutating set, so it was not widened or renamed. Its pointer-down seam
+> now inspects the same drawable once and, only for `kind === 'layer'`, refuses a layer carrying
+> either `text` or `vector`. Quick Mask still routes first, layer masks remain paintable, and
+> `getDrawableTarget` remains unchanged so refusal cannot become silent. A separate memoized toast
+> follows the shipped Smart Object one-shot shape, names the layer, explains that its pixels are
+> re-rendered from live text or geometry, and mirrors Replace Contents with “Rasterize the text or
+> shape layer before painting on it.” The copy template remains in the owned hook rather than
+> creating an out-of-ownership shared module. Its one-toast-per-hook lifetime and “text or shape”
+> vocabulary deliberately match the two named idioms in the lane brief; changing their lifecycle
+> or splitting the recovery copy by content kind would be a separate UX policy change.
+
+> **DEVIATION (ADR 0068 and source readers):** This lane made an in-place predicate extension and
+> replaced pressure expressions without moving or extracting any source region, changing hook-call
+> order, or disturbing QR1d's shared session lifecycle. ADR 0068 §4's reader-relocation and
+> class-B/C scanner-rewrite steps therefore did not trigger. The five existing direct source
+> readers of `useCanvasInteraction.ts` were nevertheless included in the focused verification
+> matrix alongside the two new pins.
+
+> **DEVIATION (pin and mutation evidence):** Both desired-behavior pins landed before production
+> edits. Against baseline, the pressure file failed all 3 tests (missing helper plus nine legacy
+> fallbacks), and the protected-layer file failed all 3 tests (missing copy, sidecar predicate, and
+> memoized refusal). After implementation, four independent mutants were proven red: passing mouse
+> `0.5` through, coercing pen `0.5` to `1`, dropping the vector arm, and dropping the text arm.
+> Those four restorations returned `useCanvasInteraction.ts` byte-identically to the pre-review
+> SHA-256 `4da2d72533e47c6ec927e931a10086c6fbbb3717352ede8c2609d943df7ee702`.
+> Adversarial review then found that emptying the shared refusal-tool set would survive the wiring
+> scan. A desired-behavior pin was added first (2 of its 4 tests failed against the missing pure
+> predicate); the runtime now calls that same predicate, whose test covers all 12 raster-mutating
+> tools and all 14 non-mutating tools. Emptying the set made that pin red, and restoration returned
+> the final hook byte-identically to SHA-256
+> `77fa676e761e9302e6de346d4cda389f2e8412b415e1df35c3a70e2295c5db61`.
+
+> **DEVIATION (verification and suite discipline):** The permitted focused matrix passed 7 files /
+> 49 tests, including all five known hook source scanners. `npm run typecheck` passed;
+> `npm run lint` completed with 0 warnings and 0 errors; and `npm run docs:check` passed over 105
+> Markdown files. No full Vitest suite, Playwright suite, billed provider run, build, or dev server
+> was started in this concurrent lane.
+
+> **DEVIATION (changelog ownership):** These are user-visible paint corrections and normally need
+> an `[Unreleased]` entry, but `CHANGELOG.md` is outside this lane's absolute ownership while sibling
+> worktrees are active. The orchestrator should add the round-level changelog entry during serial
+> integration; this lane made no out-of-bounds edit and did not touch `PLAN.md`.
