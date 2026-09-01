@@ -195,7 +195,7 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     return {
       ariaLabel: 'Crash recovery is out of storage in ' + scope,
       label: 'Storage full',
-      tooltip: 'This browser is out of storage, so the crash-recovery checkpoint could not be written — free space or clear site data, then edit again to retry',
+      tooltip: 'This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry',
     };
   }
 

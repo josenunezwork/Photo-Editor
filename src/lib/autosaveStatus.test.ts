@@ -145,4 +145,12 @@ describe('autosaveProtectionMeta', () => {
     expect(autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.ariaLabel).toContain('1 tab');
     expect(autosaveProtectionMeta({ code: 'quota', tabCount: 3 })?.ariaLabel).toContain('3 tabs');
   });
+
+  it('protects local projects when storage is full', () => {
+    const tooltip = autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.tooltip ?? '';
+
+    expect(tooltip).toContain('storage meter');
+    expect(tooltip).toContain('export projects you need to keep');
+    expect(tooltip.toLowerCase()).not.toContain('clear site data');
+  });
 });
