@@ -11012,6 +11012,20 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## Suite-flake diagnosis — the prototype-poison / IPC collision (2026-08-31)  🔵
+
+The intermittent full-suite red (~1-in-5 runs; noted open in the IMP31R closeout) is **pinned**:
+19 test files install throwing `Object.prototype.toJSON` / counting `then` tripwires held open
+across `await`s; vitest's forks-pool IPC flush (`JSON.stringify` consults inherited `toJSON`)
+landing inside a poisoned window throws from node's child-process serialization — a suite-level
+unhandled error with zero failing files, and the dropped batch silently loses up to ~15 test
+results. Captured red: `approvedMaskAuthority.test.ts` (install at :38-40); reproduced at clean
+`935bccee` run 3/3 while 5/5 green solo; deterministic standalone repro preserved. Corollary
+worth remembering: **a red of this class under-reports — "969 files passed" on a red run is not
+proof every test reported a verdict.** Fix lane specced at `.codex/flake1-prototype-poison-ipc.md`
+(shared recording-passthrough helper in `src/test/`, product-frame-filtered assertions, tripwire
+intent preserved across all 19 files).
+
 ## IMP31RC — the billed live-eval path is admission-gated (2026-08-31)  ✅
 
 Closes the gap IMP31R's ownership boundary left open: `GIMPSHOP_AGENT_LIVE_BROWSER_EVAL=1` in the
