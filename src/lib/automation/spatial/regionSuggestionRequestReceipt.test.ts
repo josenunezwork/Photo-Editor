@@ -1,3 +1,4 @@
+import { installPrototypePoison } from '@/test/prototypePoison';
 import { describe, expect, it } from 'vitest';
 import { createRegionSuggestionArtifactV1 } from './regionSuggestion';
 import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../provider/providerDefaults';
@@ -74,10 +75,10 @@ describe('region suggestion request receipt', () => {
 
   it('is frozen, null-prototype, thenable-safe, and rejects hostile getters or prototype pollution', async () => {
     const artifact = await createRegionSuggestionArtifactV1(input());
-    const prototype = Object.prototype as Record<string, unknown>;
-    const descriptor = Object.getOwnPropertyDescriptor(prototype, 'then');
-    let calls = 0;
-    Object.defineProperty(prototype, 'then', { configurable: true, value: () => { calls += 1; } });
+    // FLAKE1 follow-up: the twentieth alias-based async then hook, migrated to
+    // the shared recorder so the poisoned window cannot make plain objects
+    // thenable for vitest's own internals (same hazard class as the 19).
+    const poison = installPrototypePoison();
     try {
       const exported = await createRegionSuggestionRequestReceiptExportV1(artifact);
       expect(Object.getPrototypeOf(exported)).toBeNull();
@@ -85,9 +86,9 @@ describe('region suggestion request receipt', () => {
       expect(Object.isFrozen(exported)).toBe(true);
       expect(Object.isFrozen(exported.receipt)).toBe(true);
       expect(Object.isFrozen(exported.receipt.preview)).toBe(true);
-      expect(calls).toBe(0);
+      expect(poison.productThenReads()).toEqual([]);
     } finally {
-      if (descriptor) Object.defineProperty(prototype, 'then', descriptor); else delete prototype.then;
+      poison.restore();
     }
     const hostile = { ...artifact } as Record<string, unknown>;
     Object.defineProperty(hostile, 'createdAt', { enumerable: true, get: () => { throw new Error('must not run'); } });
