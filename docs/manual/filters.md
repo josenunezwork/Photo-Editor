@@ -3,11 +3,11 @@
 GIMPshop Web has two different things that people both call "filters", and they behave
 differently enough that it is worth getting the distinction straight before you use either.
 
-- **Non-destructive effects** (60 of them). These are editable nodes in the selected layer's
-  effect stack. They render on the GPU every frame, never touch the layer's stored pixels, can be
-  re-ordered, disabled, faded, or deleted at any time, and are clipped by the active selection.
-  They live in the **Filter** menu, the bottom of the **Image** menu, and the Inspector's **Add**
-  button.
+- **Non-destructive effects** (61 registered nodes). Sixty appear in the searchable **Add** list
+  and the **Image** / **Filter** menus; **3D LUT** is the 61st, and a new LUT asset is chosen with
+  **Import 3D LUT…** at the top of the Add popover. These editable nodes render on the GPU every
+  frame, never touch the layer's stored pixels, can be re-ordered, disabled, faded, or deleted at
+  any time, and are clipped by the active selection.
 - **Photo actions** (25 of them). Twenty-three are one-shot CPU operations that process the whole
   active raster layer and bake one undoable pixel change. **Content-Aware Fill** instead writes only
   inside a required selection, while **Extract palette from image** reads the composite and changes
@@ -18,24 +18,29 @@ differently enough that it is worth getting the distinction straight before you 
   image** is a button in the Color panel. A closely related Edit-menu command, **Smooth Fill
   (Poisson)**, works the same way but is not one of the 25 automation-addressable photo actions.
 
-Everything in this chapter runs entirely in your browser. There is no server, no upload, and no
-model provider involved in any filter or photo action.
+Filter and photo-action execution — including importing and applying a 3D LUT — runs entirely in
+your browser, with no server or model provider in the operation path. Standalone projects and hosted
+projects without Cloud backup do not upload LUT bytes. If a signed-in hosted user explicitly enables
+per-project Cloud backup, the complete saved `.gimpshop` snapshot includes its document-owned LUT
+assets; that backup is separate from running the filter.
 
 ## Where each thing lives
 
 | Surface | What it contains |
 | --- | --- |
 | **Filter** menu | The Blur, Sharpen, Noise, Pixel, Stylize, and Distort effect categories (36 operations). |
-| **Image** menu | The four Auto corrections, **Match Color to Layer Below**, all 22 whole-layer photo-action filters, the geometry commands, then the Tone and Color effect categories (24 operations) after the last separator. |
-| **Edit** menu | **Content-Aware Fill** and **Smooth Fill (Poisson)** — the two selection-driven fills. |
-| Inspector → effect stack header → **Add** | A searchable popover over all 60 effects, with an extra button per row to add the same operation as an adjustment layer instead. |
+| **Image** menu | The four Auto corrections, then the 23 Image-menu photo actions. **Match Color to Layer Below** is third in that block, between **Dehaze** and **Surface Blur**. The geometry commands follow, then the Tone and Color menu entries (24 operations) after the last separator. |
+| **Edit** menu | **Content-Aware Fill** and **Smooth Fill (Poisson)** — the two selection-driven fills — followed by **Remove Red-eye**, a selection-required pixel correction. |
+| Inspector → effect stack header → **Add** | **Import 3D LUT…** first, then a searchable list of the other 60 effects, with an extra button per search row to add that operation as an adjustment layer instead. |
 | Color panel → saved colors → **Extract palette from image** | The palette-extraction photo action. |
 | Command palette (`Cmd/Ctrl+K`) | Every menu command above, by title or by curated search synonyms. |
 
-The whole Filter menu, and the Tone/Color block at the bottom of the Image menu, are generated from
-the operation registry, so those labels are always the current catalog; the photo actions higher up
-the Image menu are a fixed hand-written list. There is no per-filter keyboard shortcut; the palette
-is the fast path.
+The 36-operation Filter menu and the 24-operation Tone/Color block at the bottom of the Image menu
+are generated from the operation registry after deliberately excluding 3D LUT, so their combined 60
+labels match the searchable subset. **Import 3D LUT…** is the only UI path for choosing a new LUT
+asset; saved or duplicated LUT nodes retain their existing document-owned reference. The photo
+actions higher up the Image menu are a fixed hand-written list. There is no per-filter keyboard
+shortcut; the palette is the fast path for the menu entries.
 
 ## Part 1 — Non-destructive effects
 
@@ -45,15 +50,18 @@ Any of these work:
 
 - **Filter ▸ …** or **Image ▸ …** picks the operation and appends it to the selected layer's effect
   stack. These items are disabled unless a layer is selected and it is not a group.
-- **Inspector ▸ Add** opens a popover with a search field labelled *Search filters &
-  adjustments…*. A counter to the right of the field shows `visible/total`. Type to filter by
-  operation name, category, description text, parameter label, or curated keyword; `ArrowUp` /
-  `ArrowDown` move the highlight and `Enter` adds the highlighted operation. Each row also has a
-  layers icon on its right: that adds the same operation as a new **adjustment layer** instead of
-  attaching it to the current layer. If nothing matches you get *No matching operations* with a
-  **Clear search** button.
-- **Command palette** (`Cmd/Ctrl+K`), searching the operation name or a synonym. The palette knows
-  a lot of aliases that the titles do not contain — `grayscale` finds **Black & White** and
+- **Inspector ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
+  picker for a user-selected `.cube` LUT. Beneath it, a search field labelled *Search filters &
+  adjustments…* covers the other 60 operations. A counter to the right of the field shows
+  `visible/total`. Type to filter by operation name, category, description text, parameter label, or
+  curated keyword; `ArrowUp` / `ArrowDown` move the highlight and `Enter` adds the highlighted
+  operation. Each search row also has a layers icon on its right: that adds the same operation as a
+  new **adjustment layer** instead of attaching it to the current layer. If nothing matches you get
+  *No matching operations* with a **Clear search** button.
+- For one of the 60 menu/search operations, use the **Command palette** (`Cmd/Ctrl+K`) and search the
+  operation name or a synonym. There is no 3D LUT palette command because choosing that asset
+  requires the local picker. The palette knows a lot of aliases that the titles do not contain —
+  `grayscale` finds **Black & White** and
   **Desaturate**, `soften` finds **Gaussian Blur**, `mosaic` finds **Pixelize**, `duotone` finds
   **Gradient Map**, `fisheye` finds **Lens Distortion**, `de-fringe` finds **Lens Correction**,
   `datamosh` finds **Glitch**.
@@ -99,10 +107,12 @@ when you add the node. If you add a Gaussian Blur while a circle is selected and
 **Select ▸ None**, the blur immediately applies to the whole layer. To make a filter permanently
 local to a region, use a layer mask instead of a selection.
 
-### The 60-operation catalog
+### The 61-operation catalog
 
-Descriptions below are the text the app itself shows under each entry in the **Add** popover.
-Parameter names are the labels in the node editor; the value in parentheses is the default.
+For the 60 searchable operations, descriptions below are the text the app itself shows under each
+entry in the **Add** popover. The 3D LUT sentence is its `opSearch.ts` metadata; the popover exposes
+that node through **Import 3D LUT…** rather than a search row. Parameter names are the labels in the
+node editor; the value in parentheses is the default.
 
 #### Tone (11) — Image menu
 
@@ -120,7 +130,7 @@ Parameter names are the labels in the node editor; the value in parentheses is t
 | Solarize | Partially invert tones above a threshold for darkroom-style solarization. | Threshold (0.5) |
 | Clarity | Increase or soften local midtone contrast for texture and presence. | Amount (0.3, −1…1), Radius (40, 1…100) |
 
-#### Color (13) — Image menu
+#### Color (14 registered) — Image menu (13) + 3D LUT import (1)
 
 | Operation | What it does | Parameters |
 | --- | --- | --- |
@@ -131,12 +141,27 @@ Parameter names are the labels in the node editor; the value in parentheses is t
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (0), Tint (0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds (0.4), Yellows (0.6), Greens (0.4), Cyans (0.6), Blues (0.2), Magentas (0.8) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | A 3×3 grid of Red/Green/Blue ← Red/Green/Blue, Monochrome (off) |
-| Gradient Map | Map perceptual luminance through a local editable colour ramp for duotone grading. | Gradient ramp with 2–32 ordered colour, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Use the node's Fade control for overall strength. |
+| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | Gradient ramp with 2–32 ordered colour, position, and opacity stops; the initial ramp runs #1b1b3a → #f3d9a4. Stop opacity multiplies source alpha; the node's Fade control is the overall input/output mix. |
+| 3D LUT | Apply a locally imported 3D color lookup table non-destructively in the linear working space. | Local Iridas `.cube` asset (`LUT_3D_SIZE` 2…32; picker limit 1 byte–2 MiB). Use the node's Fade control for overall strength. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33), Midtones (#9c5f86), Highlights (#f4dbaa), Amount (1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (1) |
 | Photo Filter | Apply a color filter with density while optionally preserving luminosity. | Color (#ec8a00), Density (0.25), Preserve luminosity (on) |
 | Color Fill | Overlay a solid color at adjustable opacity as a live fill effect. | Color (#3b82f6), Opacity (0.5) |
 | Split Toning | Tint shadows and highlights separately with balance and amount controls. | Shadows (#1f3a5f), Highlights (#f0c060), Balance (0), Amount (0.4) |
+
+**3D LUT is the one manually imported catalog entry.** Select a non-group layer, open **Inspector ▸
+Add**, press **Import 3D LUT…**, and choose a local `.cube` file. The strict parser accepts 3D Iridas
+LUTs with `LUT_3D_SIZE` 2…32 and rejects 1D LUTs. A successful import appends one undoable 3D LUT
+node; it does not appear in the **Image** / **Filter** menus or the 60-row search, and there is no
+search-row shortcut for creating it as a new adjustment layer. The node samples the LUT in the linear
+working space, leaves alpha unchanged, and uses the normal Fade control. The generic editor renders
+LUT Asset and LUT Digest reference rows, but their listed choices are empty sentinels rather than
+replacement LUTs; **Import 3D LUT…** is the supported asset chooser. Choosing an empty sentinel or
+pressing **Reset to defaults** clears the affected reference, removes the grade from that node, and
+can prune an otherwise unreferenced LUT asset; Reset also restores Fade to 100%. Undo restores the
+reference, or import again to create a new LUT node. Native `.gimpshop` projects carry the
+document-owned LUT asset. If that asset is missing or corrupt on load, the node is visibly disabled
+instead of guessing a replacement; import the LUT again to create a new reversible effect.
 
 #### Blur (5) — Filter menu
 
@@ -228,21 +253,24 @@ Practical consequences:
 
 - **It bakes pixels.** Unlike an effect node, the result is stored in the layer. `Cmd/Ctrl+Z` is
   the only way back.
-- **A photo action ignores an ordinary active selection.** The 23 whole-layer actions always process
-  the whole active layer. **Content-Aware Fill** and **Smooth Fill** are the exceptions: they
-  *require* a selection and operate only inside it. **Extract palette from image** reads the
-  composite and writes no pixels.
+- **A whole-layer photo action ignores an ordinary active selection.** Those 23 actions always
+  process the whole active layer. **Content-Aware Fill** is the photo-action exception: it *requires*
+  a selection and operates only inside it. The related **Smooth Fill** and **Remove Red-eye** Edit
+  commands also require a selection, but neither is one of the 25 photo actions. **Extract palette
+  from image** reads the composite and writes no pixels.
 - **It needs an unlocked raster layer.** Photo-action menu items are disabled when the selected
   layer is a group, an adjustment layer, or is locked. Text and shape layers are raster layers
-  carrying a live text or vector sidecar, so photo actions *are* enabled on them. **Match Color to
-  Layer Below** additionally requires a raster layer below it in the same parent; **Content-Aware Fill** and
-  **Smooth Fill** additionally require a selection; **Extract palette** only requires an open
-  document.
+  carrying a live text or vector sidecar, so photo actions *are* enabled on them. Among the photo
+  actions, **Match Color to Layer Below** additionally requires a raster layer below it in the same
+  parent, **Content-Aware Fill** additionally requires a selection, and **Extract palette** only
+  requires an open document. The separate **Smooth Fill** and **Remove Red-eye** commands require an
+  unlocked raster layer and a selection.
 - **21 of them now have a dialog.** Choosing one opens a small parameter dialog with the filter's
   own controls, seeded with the shipped defaults, a **Reset to defaults** button, and a live
   preview of the History entry it will create. Applying at the defaults produces exactly the result
-  it always did. **Equalize** has no dialog because global histogram equalization has nothing to
-  tune, and the four selection- or layer-dependent actions below keep their fixed settings for now.
+  it always did. The four photo actions without a dialog are **Equalize**, **Content-Aware Fill**,
+  **Match Color to Layer Below**, and **Extract palette**. The separate **Smooth Fill** and **Remove
+  Red-eye** Edit commands also run with fixed behavior.
 - **The History entry names what you changed.** At defaults it reads `Denoise (Non-Local Means)`;
   move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
   parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
@@ -295,6 +323,7 @@ Practical consequences:
 | --- | --- | --- |
 | Edit ▸ Content-Aware Fill | An unlocked raster layer **and** a selection | PatchMatch inpainting (Barnes et al. 2009) with an EM vote loop — patch size 7, 6 iterations, seed 1. The search region is the selection plus a margin of `min(256, max(24, 0.6 × longest hole edge))` px, run at up to a 384 px long edge and resampled back. |
 | Edit ▸ Smooth Fill (Poisson) | An unlocked raster layer **and** a selection | Harmonic / Laplace fill solved with Gauss–Seidel SOR — the smoothest surface matching the surrounding boundary. Margin 24 px, region cap 256 px. Best for scratches, wires, and small objects on smooth or gradient backgrounds, where a texture-copy fill would look busy. |
+| Edit ▸ Remove Red-eye | An unlocked raster layer **and** a small, axis-aligned selection around the eye | Reduces only red-dominant pixels inside the selected source region, weighted by exact selection coverage so feathered edges stay smooth. It commits one undoable `Red-eye removal` command; no detector chooses a face, eye, or region. |
 | Image ▸ Match Color to Layer Below | An unlocked raster layer with a raster sibling below it in the same group | Reinhard lαβ statistical colour transfer: matches the per-channel mean and standard deviation of the nearest raster layer below. Confirms with `Matched colour to <layer name>`. |
 | Color panel ▸ **Extract palette from image** | An open document | Median-cut over the flattened composite, targeting 8 colours, which are added to your saved swatches. Confirms with `Extracted <n> colors to swatches`. Unlike every other action here it does not change any pixels. |
 
@@ -345,12 +374,13 @@ Several names appear in both halves of the catalog. They are different implement
 
 ## Looks and one-click corrections
 
-Two adjacent surfaces build on the same 60 operations:
+Two adjacent surfaces append ordinary nodes from the 60-operation searchable set:
 
 - The Inspector's look presets append configured stacks of editable effect nodes as a single
   undoable command. Hover or keyboard-focus a preset to audition it on the canvas first; `Escape`
   or moving away restores the exact pre-preview appearance. You can also save the active layer's
-  current stack as a custom look preset, stored locally on this device.
+  portable nodes as a custom look preset, stored locally on this device. 3D LUT nodes are omitted
+  because their binary assets are document-owned; a LUT-only stack produces no saved look.
 - **Image ▸ Auto Levels / Auto Color / Auto Contrast / Auto White Balance** are histogram-driven
   corrections that append editable Levels or Channel Mixer nodes rather than baking anything.
 
@@ -440,6 +470,16 @@ These are the app's real messages and what they mean.
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
   commands need a selection. (Their no-layer wording is shared: *Select an unlocked raster layer to
   fill.*)
+- *LUT files must be between 1 byte and 2 MiB.* / *1D LUTs are not supported.* The local picker or
+  strict `.cube` parser rejected the chosen file before a node was added. Other malformed directives,
+  sample counts, cube sizes, and input domains report their own exact parser error.
+- *The document changed while the LUT was importing. Choose the file again.* Import finished after
+  the selected document, revision, or layer changed, so the parsed asset was not attached.
+- *Select an unlocked raster layer and make a selection around the eye first.* **Remove Red-eye**
+  needs both. *Red-eye removal needs a small, axis-aligned selection on an affine raster layer.* means
+  the selected source region is empty or over one million pixels, or the layer is rotated or uses a
+  perspective quad. *No red-eye pixels were found in the selection.* means no pixel met the local
+  red-dominance test, so nothing changed.
 - *The selection does not overlap the active layer.* / *No selected pixels on the active layer.*
   The selection is outside the layer's bounds, or every selected pixel is fully transparent.
 - *Selection is too small for this fill.* / *This fill needs surrounding pixels to sample from.*
@@ -488,9 +528,10 @@ Two more things worth knowing:
 
 Stated plainly, so you are not surprised:
 
-- **21 photo actions are parameterised; four are not.** Content-Aware Fill, Smooth Fill, Match Color
-  to Layer Below, and Extract palette run through separate runners and keep their fixed settings.
-  Equalize has nothing to tune. There is still no on-canvas *preview* of a photo action before you
+- **21 photo actions are parameterised; four are not.** **Content-Aware Fill**, **Match Color to
+  Layer Below**, **Extract palette**, and **Equalize** run with fixed settings; Equalize has nothing
+  to tune. **Smooth Fill** is a separate Edit-menu command, not one of the 25 photo actions. There is
+  still no on-canvas *preview* of a photo action before you
   apply it — the dialog previews the History entry, not the pixels — so to dial a result back,
   duplicate the layer first and use layer opacity, or use the equivalent effect node where one
   exists.
@@ -501,16 +542,20 @@ Stated plainly, so you are not surprised:
   default's cost. That is why Non-Local Means denoise stops at `searchRadius 6`, and why the Median
   Filter — which has no resolution cap and therefore runs at full size — stops at `radius 2`. For
   heavier impulse removal, run it twice: two undoable steps rather than one frozen tab.
-- Photo actions **ignore the active selection** (except the two fills). If you need a filter
-  confined to a region, add an effect node with a selection active, or use a layer mask.
+- The 23 whole-layer photo actions **ignore the active selection**; **Content-Aware Fill** is the
+  photo action that requires one. **Smooth Fill** and **Remove Red-eye** are separate selection-bound
+  Edit commands. If you need an ordinary filter confined to a region, add an effect node with a
+  selection active, or use a layer mask.
 - Effect-node selection clipping is **live**, not captured. Deselecting expands the effect to the
   whole layer.
 - **Regional blur used for privacy is cosmetic, not redaction.** The local region treatment lane's
   Regional Blur is explicitly documented as not secure redaction — details may remain recognisable
   or recoverable. Use Opaque Cover for sensitive information.
 - There is **no generated-image filter**. Image generation and image-to-image editing are not
-  offered in the product UI or the editor. Every effect and photo action in this chapter runs
-  locally and makes no network request. (The separate AI Treatment planning flow can send a
+  offered in the product UI or the editor. Applying every effect and photo action in this chapter
+  runs locally and makes no network request; an explicitly enabled hosted Cloud backup can separately
+  carry a saved project's 3D LUT asset as part of its `.gimpshop` snapshot. (The separate AI
+  Treatment planning flow can send a
   low-resolution preview you have separately reviewed and consented to; that is a planning surface,
   not a filter.)
 - **Automatic repair of arbitrary damaged pixel data** is not a promised capability. Content-Aware

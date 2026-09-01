@@ -21,7 +21,7 @@ carries four things:
 
 | Field | Meaning |
 | --- | --- |
-| `type` | Which operation this is, from a closed set of 60 (`AdjustmentOpType`). |
+| `type` | Which operation this is, from a closed set of 61 (`AdjustmentOpType`). |
 | `params` | The operation's parameter values. |
 | `enabled` | Whether the node participates in the render. |
 | `opacity` | Effect strength 0..1 — the per-node **Fade**. Defaults to 1. |
@@ -119,9 +119,11 @@ operation. It re-processes whatever is composited beneath it.
 
 - **Layer > New Adjustment Layer** offers **New Curves Adjustment Layer** and **New Levels
   Adjustment Layer** directly.
-- Any of the 60 operations can become an adjustment layer from the Inspector's Add popover — press
-  the layer-stack icon at the right of a row (tooltip *"Add {Operation} as adjustment layer"*), or
-  press **Shift+Enter** with the row active.
+- Any of the 60 operations in the searchable list can become an adjustment layer from the Inspector's
+  Add popover — press the layer-stack icon at the right of a row (tooltip *"Add {Operation} as
+  adjustment layer"*), or press **Shift+Enter** with the row active. The 61st registry node, **3D
+  LUT**, is imported onto the selected non-group layer through a separate button and has no search
+  row or Shift+Enter path for creating a new adjustment layer.
 - If the active layer is a group, choosing an operation from the Add popover creates an adjustment
   layer instead of failing.
 
@@ -157,9 +159,10 @@ contributing its own alpha, so the run must terminate at a raster layer or a gro
 
 ### From the Inspector
 
-Press **Add** in the Adjustments & Filters header. The popover opens with focus already in a search
-box labelled *Search filters and adjustments* (placeholder *"Search filters & adjustments…"*). A
-counter to its right shows visible-over-total, e.g. `12/60`, and an **×** clears the query
+Press **Add** in the Adjustments & Filters header. The first control is **Import 3D LUT…**. Beneath
+it, the popover opens with focus in a search box labelled *Search filters and adjustments*
+(placeholder *"Search filters & adjustments…"*). The searchable list deliberately excludes 3D LUT,
+so a counter to the right shows visible-over-total out of 60, e.g. `12/60`; an **×** clears the query
 (*Clear filter search*).
 
 Keyboard flow inside the popover:
@@ -179,9 +182,30 @@ When the stack is empty, the card shows **No adjustments or filters yet** with t
 common tone correction, or use Add for the full filter library."* and three quick-start buttons:
 **Brightness-Contrast**, **Levels**, **Curves**.
 
+### Importing a 3D LUT
+
+**Import 3D LUT…** opens a local browser file picker for a user-selected Iridas `.cube` file. The
+picker accepts a file from 1 byte through 2 MiB, and the closed parser requires `LUT_3D_SIZE` from 2
+through 32. With a non-group layer selected, a successful import appends one 3D LUT node as the
+undoable `Import 3D LUT` command and reports *"Imported 3D LUT."* The node is not present in the
+60-row search or the **Image** / **Filter** menus.
+
+The node applies its document-owned LUT asset in the linear working space and leaves alpha
+unchanged. It has the same Adjustment/filter opacity (Fade), ordering, duplicate, toggle, Solo, and
+delete controls as other available nodes. The generic node editor renders **LUT Asset** and **LUT
+Digest** reference rows, but their listed choices are empty sentinels rather than replacement LUTs;
+**Import 3D LUT…** is the supported asset chooser. Choosing an empty sentinel clears that reference
+and can remove the grade and an otherwise unreferenced asset; undo restores the prior document state.
+Native `.gimpshop` projects carry the LUT asset with the document. Standalone and non-opted-in hosted
+projects do not upload it; an explicitly enabled per-project Cloud backup carries the complete
+snapshot archive, including the LUT bytes. If the asset is missing or corrupt on load, the node is
+visibly disabled and says to import the LUT again to create a new reversible effect; the renderer
+does not guess a replacement grade.
+
 ### From the menus
 
-Both menus are generated straight from the operation registry, so they always match the catalog.
+Both menus are generated from the operation registry after excluding 3D LUT, so they match the 60
+searchable entries.
 
 - **Image** menu, bottom section: the **Tone** and **Color** operations.
 - **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel**, **Stylize**, and **Distort**, with a
@@ -197,27 +221,31 @@ grouped under `Image` and `Filter` respectively — search for the exact operati
 (`Gaussian Blur`, `Selective Color`, `Polar Coordinates`). Look presets appear as
 `Apply {Name} Look` under the group **Look Presets**, and match on the preset name, its node count,
 and the types and categories of the nodes inside it. The palette's starter chip **Effects** seeds the
-query `effect preset`.
+query `effect preset`. There is no 3D LUT palette command: choosing the local asset remains a human
+file-picker action through **Import 3D LUT…**.
 
 ### Where the new node lands
 
 A newly added node is appended to the **end** of the stack (it runs last) and becomes the selected
 node. The whole addition is a single history command labelled `Add {Operation}` — or
-`Add {Operation} adjustment layer`.
+`Add {Operation} adjustment layer`. The imported-LUT exception is labelled `Import 3D LUT`.
 
 ---
 
 ## The operation catalog
 
-There are **60** operations in eight categories. The counts and labels below come from the registry
-(`src/engine/ops/registry.ts`); `npm run stats` regenerates the totals.
+There are **61** registered operations in eight categories. The searchable Add list and the menus
+show 60 because 3D LUT uses the separate local-import path above. The counts and labels below come
+from the registry (`src/engine/ops/registry.ts`); `npm run stats` regenerates the registry total.
 
-Ranges are the slider bounds; defaults are what a fresh node starts with. Operations marked with a
-seed spawn with a random seed so two instances do not look identical.
+Descriptions reproduce `src/lib/opSearch.ts` verbatim. For the 60 searchable operations, this is the
+text rendered under the Add row; 3D LUT has metadata there but no rendered search row. Ranges are the
+slider bounds; defaults are what a fresh node starts with. Operations marked with a seed spawn with a
+random seed so two instances do not look identical.
 
 ### Tone (11)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | Brightness-Contrast | Quickly rebalance overall lightness and punch with two familiar tone controls. | Brightness (−1..1, default 0); Contrast (−1..1, default 0) |
 | Levels | Set black, white, gamma, and output points against the image histogram. | TRC (Perceptual / Linear, default Perceptual); Levels (per-channel widget) |
@@ -231,9 +259,9 @@ seed spawn with a random seed so two instances do not look identical.
 | Solarize | Partially invert tones above a threshold for darkroom-style solarization. | Threshold (0..1, default 0.5) |
 | Clarity | Increase or soften local midtone contrast for texture and presence. | Amount (−1..1, default 0.3); Radius (1..100, default 40) |
 
-### Color (13)
+### Color (14 registered; 13 searchable)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | Hue-Saturation | Tune hue, saturation, and lightness globally or by individual color range. | Hue ranges, Saturation ranges, Lightness ranges (7 bands each, −1..1, default 0); Overlap (0..1, default 0) |
 | Color Balance | Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes. | Cyan / Red, Magenta / Green, Yellow / Blue (3 bands each, −1..1, default 0); Preserve luminosity (default on) |
@@ -242,7 +270,8 @@ seed spawn with a random seed so two instances do not look identical.
 | Color Temperature | Warm, cool, or tint the image for white-balance correction. | Temperature (−1..1, default 0); Tint (−1..1, default 0) |
 | Black & White | Build a monochrome mix from individual color-channel contributions. | Reds 0.4, Yellows 0.6, Greens 0.4, Cyans 0.6, Blues 0.2, Magentas 0.8 (each −2..3) |
 | Channel Mixer | Remap RGB channels into each output channel, with optional monochrome output. | Nine `Out ← In` weights (−2..2; identity by default); Monochrome (default off) |
-| Gradient Map | Map perceptual luminance through a local editable colour ramp for duotone grading. | 2–32 ordered stops (colour, position, opacity). Stop opacity multiplies the source alpha. |
+| Gradient Map | Map shadows and highlights through custom colors for duotone grading. | 2–32 ordered stops (colour, position, opacity). Stop opacity multiplies the source alpha. |
+| 3D LUT | Apply a locally imported 3D color lookup table non-destructively in the linear working space. | Document-owned LUT Asset and LUT Digest references from the local `.cube` import; use Adjustment/filter opacity (Fade) for strength. |
 | Tritone | Map shadows, midtones, and highlights through three ink colors for a tritone print look. | Shadows (#241a33); Midtones (#9c5f86); Highlights (#f4dbaa); Amount (0..1, default 1) |
 | Sepia | Apply a classic warm sepia monochrome tone with adjustable strength. | Amount (0..1, default 1) |
 | Photo Filter | Apply a color filter with density while optionally preserving luminosity. | Color (#ec8a00); Density (0..1, default 0.25); Preserve luminosity (default on) |
@@ -251,7 +280,7 @@ seed spawn with a random seed so two instances do not look identical.
 
 ### Blur (5)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | Gaussian Blur | Soften detail with a smooth Gaussian radius on X and Y axes. | Size X, Size Y (0..300, default 1.5) |
 | Box Blur | Apply a fast rectangular blur with independent horizontal and vertical radius. | Radius X, Radius Y (0..50, default 4) |
@@ -261,7 +290,7 @@ seed spawn with a random seed so two instances do not look identical.
 
 ### Sharpen (3)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | Unsharp Mask | Sharpen edges with radius, amount, and threshold controls. | Radius (0..40, default 3); Amount (0..10, default 0.5); Threshold (0..1, default 0) |
 | Sharpen | Apply direct detail sharpening with radius, strength, and threshold. | Radius (0.24..4, default 0.75); Strength (0..3, default 0.6); Threshold (0..1, default 0) |
@@ -269,7 +298,7 @@ seed spawn with a random seed so two instances do not look identical.
 
 ### Noise (4)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | RGB Noise | Add channel-specific RGB noise with seed and distribution controls. | Red, Green, Blue (0..1, default 0.2); Alpha (0..1, default 0); Gaussian (on); Independent channels (on); Correlated (off); Linear light (on); Seed (0..10000) |
 | HSV Noise | Perturb hue, saturation, and value for colorful texture and variation. | Dulling (1..8, default 2); Hue (0..180, default 3); Saturation (0..1, default 0.04); Value (0..1, default 0.04); Seed (0..10000) |
@@ -278,13 +307,13 @@ seed spawn with a random seed so two instances do not look identical.
 
 ### Pixel (1)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | Pixelize | Block pixels into configurable mosaic cells with offset and aspect controls. | Size X, Size Y (1..96, default 16); Offset X, Offset Y (−96..96, default 0); Ratio X, Ratio Y (0.01..1, default 1) |
 
 ### Stylize (14)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | Vignette | Darken or lighten image edges with midpoint, roundness, and feather controls. | Amount (−1..1, default −0.5); Midpoint (0..1, default 0.5); Roundness (0..1, default 0.5); Feather (0.01..1, default 0.4) |
 | Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Azimuth (0..360°, default 135); Elevation (0..90°, default 45); Depth (1..10, default 2) |
@@ -303,7 +332,7 @@ seed spawn with a random seed so two instances do not look identical.
 
 ### Distort (9)
 
-| Operation | Description shown in Add | Parameters |
+| Operation | Description | Parameters |
 | --- | --- | --- |
 | Twirl | Spin pixels around the center with controllable angle and radius. | Angle (−720..720°, default 180); Radius (0.05..1, default 0.6) |
 | Ripple | Wave pixels horizontally, vertically, or both with amplitude and wavelength. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Orientation (Horizontal / Vertical / Both) |
@@ -408,7 +437,9 @@ Dragging the slider stages preview values without pushing history; releasing com
 
 The node header's reset button returns **every parameter and the effect opacity** to the operation's
 defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at defaults, it
-does nothing.
+does nothing. On a 3D LUT node, those defaults are empty asset references: **Reset to defaults**
+removes the imported grade from that node and restores Fade to 100%. Undo the reset to restore the
+same reference, or use **Import 3D LUT…** to create a new LUT node.
 
 ---
 
@@ -491,9 +522,11 @@ restores"*.
 - **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.
-- **Save your own.** **+ Save look** captures the active layer's current stack. The button is
-  disabled with *"Add an effect before saving a reusable look preset"* when the stack is empty;
-  otherwise its tooltip counts what will be saved. The default name is `{Layer name} Look`.
+- **Save your own.** **+ Save look** captures the active layer's portable nodes. A 3D LUT node is
+  omitted because its binary asset cannot be embedded faithfully in a reusable Look; a stack that
+  contains only 3D LUT nodes produces no saved preset. The button is disabled with *"Add an effect
+  before saving a reusable look preset"* when the raw stack is empty; otherwise its tooltip counts
+  the raw stack even though LUT nodes are omitted. The default name is `{Layer name} Look`.
 - **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Look* with the body
   *"Delete the custom look preset "{Name}"? This removes it from local storage."* and the button
   **Delete Preset**.
@@ -584,7 +617,7 @@ warp-domain nodes are sampled from the native full-resolution render rather than
 
 Every action in this chapter is a single, named history command. Recognizable labels:
 
-`Add {Operation}` · `Add {Operation} adjustment layer` · `Apply {Look}` · `Auto Levels` ·
+`Add {Operation}` · `Add {Operation} adjustment layer` · `Import 3D LUT` · `Apply {Look}` · `Auto Levels` ·
 `Auto Color` · `Auto Contrast` · `Auto White Balance` · `Toggle effect` · `Duplicate {Operation}` ·
 `Bypass effect stack` · `Enable effect stack` · `Delete effect` · `Reorder effect` ·
 `Change effect parameter` · `Change effect opacity` · `Reset {Operation}`
@@ -629,15 +662,22 @@ can show banding on aggressive tone moves.
 
 | Format | Adjustment nodes |
 | --- | --- |
-| `.gimpshop` (Save Project) | Preserved, editable, with parameters, enabled state, and per-node opacity. |
+| `.gimpshop` (Save Project) | Preserved, editable, with parameters, enabled state, and per-node opacity. Document-owned 3D LUT payloads are carried as bounded local archive assets. |
 | `.gimpshoproj` portable project | Transfers snapshot documents, which are themselves `.gimpshop` archives. Unreadable or remote-only documents can be skipped. |
 | PSD export | **Not** preserved. The export records the warning *"Non-destructive editor effects are not written as Photoshop adjustments."* |
 | OpenRaster export | **Not** preserved. Warning: *"Layer "{Name}" has N non-destructive effect(s) that OpenRaster baseline cannot preserve as editable effects."* |
 | PNG / JPEG / WebP / AVIF / TIFF / BMP / PDF export | Rendered pixels only. |
 
-On PSD **import**, the reverse warning applies: *"Photoshop layer effects are not reconstructed and
-may differ from the PSD composite preview."* Full Photoshop compatibility is explicitly not promised
-(`docs/CAPABILITY_MATRIX.md`).
+The PSD export row above is about this chapter's **AdjustmentNode** effects, not the separate Layer
+Styles stack. On PSD **import**, eight supported Photoshop effects — drop shadow, inner shadow,
+outer/inner glow, bevel, stroke, colour overlay, and gradient overlay — are reconstructed on raster
+layers as editable Layer Styles. Effects on groups are refused; Satin and Pattern Overlay are
+dropped; and unsupported blend modes, colour spaces, units, measurements, parameters, or excessive
+effect counts produce granular per-layer loss records. PSD export writes the same eight Layer Style
+types as real Photoshop effects, while recording losses such as Normal-blend normalization, extra
+single-slot effects, and omitted disabled styles. The open/export toast summarizes warning counts
+rather than displaying each granular loss record. Full Photoshop compatibility remains explicitly
+unpromised (`docs/CAPABILITY_MATRIX.md`).
 
 When loading a `.gimpshop` project, a malformed node is skipped rather than aborting the whole load —
 losing one adjustment is preferable to losing the document. A node whose `type` this build does not
@@ -651,16 +691,17 @@ not supported by the current editor and cannot be soloed"*.
 Adjustment nodes are one of the few things a local Agent Run may touch, and the boundary is narrow.
 
 - Agent Run itself **ships in every build**. `__AGENT_RUNS__` is opt-*out*
-  (`GIMPSHOP_AGENT_RUNS !== '0'`, `scripts/agent-run-build-flags.ts:10`), so a static or hosted build
+  (`GIMPSHOP_AGENT_RUNS !== '0'`, `scripts/agent-run-build-flags.ts:15`), so a static or hosted build
   gets the workspace and its keyless on-device planner. The **Gemini companion** is
   local-development-only (`command === 'serve' && GIMPSHOP_LOCAL_AI === '1'`); the separate
   `agentic` artifact can instead offer explicitly selected BYO-key OpenAI or Gemini browser sources.
   Neither route changes the adjustment allowlist or review requirements.
 - The effect vocabulary exposed to a provider is **derived from this same registry** and deliberately
-  narrowed: operations that spawn with a random procedural seed (RGB Noise, HSV Noise, Spread, Film
-  Grain, Clouds, Glitch) and **Curves** are excluded. The recorded rationale for Curves is that *"Curve-map params
-  are not scalar, so the op is outside the agent effect vocabulary."* Levels is admitted, with every
-  channel field range-checked.
+  narrowed: **3D LUT** is manual-only because a person must choose the local file; operations that
+  spawn with a random procedural seed (RGB Noise, HSV Noise, Spread, Film Grain, Clouds, Glitch) and
+  **Curves** are also excluded. The recorded rationale for Curves is that *"Curve-map params are not
+  scalar, so the op is outside the agent effect vocabulary."* Levels is admitted, with every channel
+  field range-checked.
 - Every agent mutation still gets a checkpoint, an exact local preview, and human review; the run's
   mutation budget is unchanged by anything in this chapter. See `docs/CAPABILITY_MATRIX.md` for the
   authoritative statement of what Agent Run may and may not do, and for the current admitted-operation
@@ -704,6 +745,15 @@ Clipping Base scope, Parent Group scope, or a selection.
 **"This node has no editable parameters."** Expected for Invert and Linear Invert. Use the node's
 effect opacity to fade them.
 
+**A 3D LUT did not import.** The picker reports the exact admission or parser error: empty or
+over-2-MiB text, a 1D LUT, an unsupported directive, an invalid `LUT_3D_SIZE`, malformed samples, or
+an invalid input domain is rejected without adding a node. If the document changed while parsing,
+the app asks you to choose the file again.
+
+**A loaded 3D LUT node is disabled.** Its document-owned asset is missing or corrupt. The renderer
+uses an identity pass rather than guessing another grade, and the Inspector directs you to import
+the LUT again to create a new reversible effect.
+
 **Solo is greyed out.** The button explains why: no node selected, the node is already the only active
 one, duplicate effect ids in a loaded stack, or an unsupported effect type.
 
@@ -724,8 +774,9 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 
 | Action | Where |
 | --- | --- |
-| Add an operation to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
-| Add the same operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
+| Add one of the 60 searchable operations to the active layer | Inspector **Add**, or the **Image** / **Filter** menus, or Cmd+K |
+| Import a local 3D LUT node | Inspector **Add** → **Import 3D LUT…** with a non-group layer selected |
+| Add a searchable operation as an adjustment layer | The layer-stack button in the Add popover, or **Shift+Enter** |
 | New Curves / Levels adjustment layer | **Layer > New Adjustment Layer** |
 | Change an adjustment layer's reach | **Layer > Clipping & Scope** → Backdrop / Parent Group / Clipping Base |
 | Fade one node | Node editor → **Adjustment/filter opacity** |
@@ -736,7 +787,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Isolate one node | **Solo** in the header; **Esc** restores |
 | Compare with all effects off | **Y**, or hold **`\`** to peek |
 | One-click looks | Inspector → **Looks**, or Cmd+K → `Apply {Name} Look` |
-| Save the current stack as a look | Inspector → Looks → **+ Save look** |
+| Save the current portable, non-LUT nodes as a look | Inspector → Looks → **+ Save look** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Explain one pixel | **View > Inspect Pixel Provenance…** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |
@@ -752,5 +803,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
   Correction (§7).
 - `docs/CAPABILITY_MATRIX.md` — the authoritative boundary for automation, hosted-only features, and
   what is not promised.
+- `docs/adr/0038-local-3d-lut-assets.md` — the local picker, asset, archive, rendering, and automation
+  boundaries for the 3D LUT node.
 - `docs/ARCHITECTURE.md` — the compositor frame, transient-preview revisions, and the clipping/scope
   invariants.
