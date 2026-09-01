@@ -9,6 +9,7 @@ import {
 import { scoreLiveAgentReceipt } from './agent-run-live-score';
 import { AGENT_RUN_DISPATCH_MIN_INTERVAL_MS } from '../../src/lib/automation/agent/agentRunBudget';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../../src/lib/automation/agent/agentRunProtocol';
+import { getOpDefinition } from '../../src/engine/ops/registry';
 import { LIVE_BROWSER_EVALUATION_METADATA_PROBE_TITLE } from '../../scripts/agent-run-live-admission';
 
 const TURN_PATH = '/__gimpshop/local-ai/agent/turn';
@@ -20,6 +21,14 @@ const LOCAL_AI_PREFIX = '/__gimpshop/local-ai/';
 const CONSENT = `I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to ${AGENT_RUN_DEFAULT_BUDGET_V1.maxTurns.toString()} turns and ${AGENT_RUN_DEFAULT_BUDGET_V1.maxMutations.toString()} edits. Review is required after every edit.`;
 const EDIT_ACKNOWLEDGEMENT =
   'I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.';
+const GAUSSIAN_BLUR_DEFAULT_PARAMS = Object.freeze(
+  Object.fromEntries(
+    getOpDefinition('gaussian-blur').params.map(({ defaultValue, name }) => [
+      name,
+      defaultValue,
+    ]),
+  ),
+);
 
 type LiveScenario = 'opacity-42' | 'flip-horizontal' | 'gaussian-blur-2' | 'plan-composite';
 type ExactPreviewCapture = RgbaPng &
@@ -447,7 +456,7 @@ test('live Gemini flips the active raster layer horizontally with one checked re
   });
 });
 
-test('live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation', async ({
+test('live Gemini adds a non-destructive Gaussian Blur effect with registry defaults in one reviewed local mutation', async ({
   page,
 }, testInfo) => {
   const pageErrors: string[] = [];
@@ -486,7 +495,7 @@ test('live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
     page,
     workspace,
     fuse,
-    'Add Gaussian Blur to the active layer with radius 2 pixels.',
+    'Add a Gaussian Blur effect to the active layer.',
   );
   expect(transport.companionTurnPosts).toBe(1);
   expect(transport.statuses).toEqual([200]);
@@ -514,7 +523,7 @@ test('live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
       {
         enabled: true,
         opacity: 1,
-        params: { stdDevX: 2, stdDevY: 2 },
+        params: GAUSSIAN_BLUR_DEFAULT_PARAMS,
         type: 'gaussian-blur',
       },
     ],
@@ -564,7 +573,7 @@ test('live Gemini adds the exact non-destructive Gaussian Blur effect with a rev
       {
         enabled: true,
         opacity: 1,
-        params: { stdDevX: 2, stdDevY: 2 },
+        params: GAUSSIAN_BLUR_DEFAULT_PARAMS,
         type: 'gaussian-blur',
       },
     ],

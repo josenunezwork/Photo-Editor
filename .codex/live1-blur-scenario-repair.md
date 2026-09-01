@@ -1,7 +1,8 @@
 # LIVE1 — repair the Gaussian Blur live scenario (it asserts a removed capability)
 
-Status: ⬜ drafted 2026-09-01. One small lane. **Reverses the framing this item carried since
-2026-08-31** — it was never an evidence-boundary decision.
+Status: 🔵 implemented 2026-09-01; orchestrator verification and the owner-attended billed
+acceptance remain. One small lane. **Reverses the framing this item carried since 2026-08-31** —
+it was never an evidence-boundary decision.
 
 ## The finding
 
@@ -88,3 +89,29 @@ No product code. No companion or fuse change.
 - Only after those: if genuine multi-turn behavior is worth billing, design it as its **own**
   scenario id with its own explicit spend budget — never by loosening the one-POST fuse on the
   existing three.
+
+> **DEVIATION (implementation, 2026-09-01):** The committed draft's Ownership section includes
+> `PLAN.md` and omits the ledger, while its Acceptance section requests the full Vitest suite,
+> Playwright, and a billed run. The direct owner brief and scratchpad supersede those points with
+> an absolute five-file boundary that includes
+> `docs/evidence/agent-run-live-gemini-ledger.md`, reserves `PLAN.md` for the orchestrator, and
+> forbids full Vitest, Playwright, and billed execution in this lane. Implementation therefore
+> touched only those five files.
+
+> **DEVIATION (verification, 2026-09-01):** The focused
+> `scripts/agent-run-live-browser-eval.test.ts` suite transitively launches Playwright for
+> provider-free discovery, so the direct Playwright prohibition also excludes that Vitest file.
+> The current source and ledger SHA pins were mutation-proved with `npm run docs:check`, and exact
+> title linkage was separately mutation-proved with a provider-free source consistency check.
+> Neither substitutes for the committed Playwright-backed admission pin: that mutation audit, the
+> bare fail-closed check, the full suite, and the billed acceptance remain explicitly delegated to
+> the orchestrator.
+
+> **DEVIATION (scope blocker, 2026-09-01):** The final consumer scan found that
+> `docs/agents/agent-run-live-gemini-evaluation.md:7,88,104,158` still carries the superseded
+> fuse-boundary diagnosis, retired exact-title admission token, and 2 px oracle. Its Gaussian Blur
+> command will fail wrapper admission after this lane lands, so that playbook must be corrected
+> before the owner-attended acceptance run. `PLAN.md:11200-11208` likewise retains the superseded
+> diagnosis. Both files are outside the scratchpad's absolute ownership, and `PLAN.md` is expressly
+> reserved for the orchestrator, so this lane stopped at the boundary and changed neither. The
+> orchestrator must update both records after integration and before the billed run.

@@ -31,7 +31,7 @@ export const LIVE_BROWSER_EVALUATION_COMPANION_LEGACY_BRIDGE =
 export const LIVE_BROWSER_EVALUATION_TEST_TITLES = [
   'live Gemini applies the exact active-layer opacity request with a reviewed local mutation',
   'live Gemini flips the active raster layer horizontally with one checked revision',
-  'live Gemini adds the exact non-destructive Gaussian Blur effect with a reviewed local mutation',
+  'live Gemini adds a non-destructive Gaussian Blur effect with registry defaults in one reviewed local mutation',
 ] as const;
 const LIVE_BROWSER_EVALUATION_TEST_TITLE_SET = new Set<string>(
   LIVE_BROWSER_EVALUATION_TEST_TITLES,

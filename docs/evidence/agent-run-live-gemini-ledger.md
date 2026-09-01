@@ -148,18 +148,19 @@ repaired in the spec, not the product, and one of those attempts spent dispatche
 completing its evidence chain. Scope caveat unchanged: this validates one scenario's chain on
 one day; it is not a claim about the other scenarios, model quality, or availability.
 
-## 2026-08-31 — second billed pass: opacity validated; Gaussian Blur blocked at the one-POST boundary
+## 2026-08-31 — second billed pass: opacity validated; Gaussian Blur exposed a stale assertion
 
 Same owner authorization, same strict wrapper. **Opacity: 1 passed, 10.0 s** — identical chain to
 the flip validation (one companion POST, ≤2 upstream dispatches, one checked reversible
 mutation, receipt validated). **Gaussian Blur: failed twice (25.2 s / 41.2 s), deterministically,
-at the same point**: the run never reaches `paused` because the current agent issues a second
-companion turn POST for the effect-add flow and the evaluation's designed one-POST fuse aborts
-it (first attempt logged `stage=provider-response code=cancelled` as the browser closed its
-in-flight request). This is not UI drift and not a product defect: the fuse is the evidence
-boundary this ledger already documents ("the live one-POST fuse … does not yet support measured
-multi-turn"), and the 2026-08-12 blur run predates the agent's current multi-turn effect
-behavior. Widening the fuse to admit an asserted-observation second POST is an evidence-boundary
-decision recorded as open, not taken unilaterally. Spend for this pass: opacity ≤2 dispatches;
+at the same point**: the radius-2 goal and assertion were stale after `45a82526` (2026-08-17)
+made `manage_effect` lifecycle-only and reject parameter keys, so the requested value was not
+expressible in one declared call. The agent's second companion POST was an ordinary continuation
+turn; the designed one-POST fuse aborted it and correctly contained spend (the first attempt logged
+`stage=provider-response code=cancelled` as the browser closed its in-flight request). This was a
+stale scenario assertion, not UI drift, a product defect, or an evidence-boundary decision. A
+parameter-free add uses the registry defaults (`stdDevX/stdDevY = 1.5/1.5`), so widening the fuse
+would not have satisfied the 2 px claim. See the
+[LIVE1 repair spec](../../.codex/live1-blur-scenario-repair.md). The 2026-08-12 blur run remains
+dated evidence of that earlier harness. Spend for this pass: opacity ≤2 dispatches;
 the two blur attempts each dispatched before cancellation (≤4 total).
-
