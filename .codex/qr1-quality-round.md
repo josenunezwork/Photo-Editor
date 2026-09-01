@@ -235,6 +235,12 @@ WIN claimed in PLAN is "one template, four parameterisations — a fix lands onc
   The mission boundary follows QR1a's existing local-segmentation precedent: it documents and
   explicitly consumes `attempt` while retaining `[attempt]`, so an explicit retry remints the
   rejected `React.lazy` payload instead of deleting the behavior-bearing token.
+- **DEVIATION — reviewer follow-up pins the consumers, not only the arrays.** The source pin also
+  requires the successful health refresh to mint its focus handoff, variable edits to preserve
+  sibling values, the witness to reach the planner invalidation key, and the retry control to
+  increment and publish `attempt`. Mutating those four connections to a false focus flag, a
+  replacement variable map, a constant planner key, and a no-op retry made all four cases fail;
+  byte-identical restoration returned the pin green.
 - **DEVIATION — scoped verification and ownership.** `npm run lint` is **0 errors / 0 warnings**.
   Nine related file-scoped Vitest files pass at 84 tests, including the new four-case pin, the
   source-reader check, and the two mounted provider consumers; `npm run typecheck`,

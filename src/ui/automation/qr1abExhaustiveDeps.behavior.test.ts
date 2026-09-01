@@ -29,6 +29,12 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
     expect(effect).toContain('setFocusAfterHealthRecovery(false);');
     expect(effect).toContain('window.requestAnimationFrame(() => {');
     expect(effect).toContain('const latestStore = useAutomationJobsStore.getState();');
+    expect(dialog).toContain(
+      `setHealthRefreshFeedback(feedback);
+    if (feedback.kind === 'status') {
+      setFocusAfterHealthRecovery(true);
+    }`,
+    );
     expect(effect).toContain(
       `}, [
     focusAfterHealthRecovery,
@@ -53,6 +59,9 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
       'setVariables(projectAutomationDefaultVariables(selectedRecipe));',
     );
     expect(effect).toContain('}, [selectedRecipe?.id]);');
+    expect(workspace).toContain(
+      'setVariables((current) => ({ ...current, [id]: value }));',
+    );
   });
 
   it('rebuilds the project witness only from its complete semantic fingerprint', () => {
@@ -69,6 +78,10 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
     expect(memo).toContain(
       '[project.documents, project.id, project.updatedAt]',
     );
+    expect(workspace).toContain('projectWitness,\n        titleDraft,');
+    expect(workspace).toContain(
+      'invalidationKey={criteriaPlannerInvalidationKey}',
+    );
   });
 
   it('remints the lazy mission workspace once per explicit retry attempt', () => {
@@ -84,5 +97,8 @@ describe('QR1a-b behavior-bearing hook dependencies', () => {
     );
     expect(memo).toContain('void attempt;');
     expect(memo).toContain('}, [attempt]);');
+    expect(boundary).toContain(
+      'onRetry={() => setAttempt((value) => value + 1)} retryKey={attempt}',
+    );
   });
 });
