@@ -12,6 +12,8 @@ import { AgentTrustDial } from '../AgentTrustDial';
 
 import {
   AGENT_AUTHORITY_PROFILE_LOCKED_COPY,
+  AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY,
+  AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
   agentOperationPolicyDegradedSentenceV1,
   agentRunTransferDetailsCopyV1,
 } from './copy';
@@ -254,7 +256,7 @@ export function AgentRunSettingsDisclosure({
                   <span>
                     {providerConnected
                       ? 'Connected · Hosted Gemini'
-                      : 'This run used Hosted Gemini · not connected now'}
+                      : AGENT_HOSTED_GEMINI_DISCONNECTED_COPY}
                   </span>
                   <button
                     className="focus-ring min-h-11 rounded border-l border-border px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
@@ -287,8 +289,7 @@ export function AgentRunSettingsDisclosure({
                     <code>
                       ~/.config/ai-keys/run.zsh npm run automation:agent-companion
                     </code>
-                    , then choose Recheck Connection. Your provider key stays in
-                    the local wrapper.
+                    {AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY}
                   </p>
                 </details>
               )}

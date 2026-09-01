@@ -62,6 +62,7 @@ vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
 
 import { AgentRunWorkspace } from './AgentRunWorkspace';
 import {
+  AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
@@ -437,7 +438,7 @@ describe('Agent Run local planner wiring', () => {
     // the ADR 0009 "Agent says" model block never renders for a local turn.
     const localBlock = screen.getByTestId('agent-run-local-planner-intent');
     expect(localBlock.textContent).toContain(
-      'Local planner · generated on this device',
+      AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
     );
     expect(localBlock.textContent).toContain('Nothing leaves the browser.');
     expect(localBlock.textContent).toContain('proposing the one bounded edit');

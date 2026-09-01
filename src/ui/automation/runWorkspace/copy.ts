@@ -1022,6 +1022,148 @@ export function agentRepairCorrectionSentenceV1(
 export const AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY =
   'If the next attempt does not get closer, the run stops rather than trying again.';
 
+/** Grep-stable Agent Run presentation copy that is asserted outside its renderer. */
+export const AGENT_HOSTED_GEMINI_DISCONNECTED_COPY =
+  'This run used Hosted Gemini · not connected now';
+export const AGENT_LOCAL_REGION_STARTER_GOAL_COPY =
+  'Blur the background after I approve the exact local mask.';
+export const AGENT_OUTCOME_FAIL_LABEL_COPY =
+  'Did not match expectation — undo recommended';
+export const AGENT_PROPOSAL_PREVIEW_ALT_COPY =
+  'Uncommitted local preview of this proposal';
+export const AGENT_REPAIR_TREND_COPY = Object.freeze({
+  'first-attempt':
+    'There is no earlier measurement to compare this attempt against.',
+  closer: 'This attempt measured closer to its target than the one before it.',
+  'no-closer':
+    'This attempt measured no closer to its target than the one before it.',
+  unmeasured:
+    'The distance between this attempt and its target could not be measured.',
+});
+export const AGENT_RUN_RESTORE_POINT_SAVED_COPY =
+  'Restore point saved — the version this document had before the run.';
+export const AGENT_CENTAUR_CANCEL_COPY =
+  'Cancel closes this manual step; it does not undo changes already made.';
+export const AGENT_CENTAUR_UNUSABLE_REQUEST_COPY =
+  'The agent did not provide a usable request. End this run instead of guessing what to change.';
+export const AGENT_CENTAUR_CONTINUE_COPY =
+  'Prepare a fresh exact preview, review it, and approve the next turn to continue.';
+export const AGENT_MANUAL_REGION_CHOICE_COPY =
+  'You choose the area or the source; the agent can explain the workflow but cannot pick it.';
+export const AGENT_MANUAL_GESTURE_REQUIRED_COPY =
+  'This needs your own gesture — a picker or a download — which the agent cannot make.';
+export const AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY =
+  'Procedure download requested. Confirm it saved; nothing was imported or run.';
+export const AGENT_PROCEDURE_JSON_COPIED_COPY =
+  'Procedure JSON copied locally. Nothing was imported or run.';
+export const AGENT_PROCEDURE_JSON_COPY_FAILED_COPY =
+  'Could not copy the procedure JSON. You can download it instead.';
+export const AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY =
+  'Create Project, Capture Current Snapshot & Open Local Review';
+export function agentDeferredMilestoneWaitingSentenceV1(
+  decisionCount: number,
+): string {
+  return decisionCount === 1
+    ? 'The next run is waiting on this decision.'
+    : `The next run is waiting on these ${decisionCount.toString()} decisions.`;
+}
+
+export const AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY =
+  'Local planner · generated on this device';
+export const AGENT_MILESTONE_UNDO_RECOMMENDED_COPY =
+  'Undo is the recommended answer for this card.';
+export const AGENT_GOAL_CHOICES_DISABLED_COPY =
+  'Choices already in your goal are disabled.';
+export const AGENT_PLAN_DROPPED_STEP_COPY =
+  'Not part of this approval — reviewed one at a time if the agent proposes it.';
+export const AGENT_RUN_UNSERVED_HEADING_COPY =
+  'Not included in this run — these stayed yours:';
+export const AGENT_STEP_PREDICTION_ATTRIBUTION_COPY =
+  'The prediction is the agent’s; the measurement against it is made on this device.';
+export const AGENT_RUN_ATTEMPT_JOURNAL_COPY =
+  'Every attempt, including each reverted one, is still recorded in this run’s step journal.';
+export const AGENT_RUN_HEADER_SUMMARY_COPY =
+  'Describe an outcome, then review the exact preview and every edit.';
+export const AGENT_OUTCOME_ADVISORY_COPY =
+  'This check is advisory. It never keeps or reverts an edit by itself.';
+export const AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY =
+  'On-device preview is unavailable right now. Change the goal to try loading it again.';
+
+/** Multiline authority copy found by QR1b's residual JSX scan. */
+export const AGENT_LOCAL_REVIEW_CREATION_AUTHORITY_COPY =
+  'Region processing stays local. This creates a new local-only project and durable snapshot, then opens the human-only region and treatment workflow.';
+export const AGENT_RUN_REFINE_AUTHORITY_COPY =
+  'Draft a follow-up that carries your previous goal word for word, with the kept edits’ exact values listed beside it — say what should change instead of retyping what already worked. This only seeds a new goal draft: a follow-up is a new run with a fresh budget, and you will review a new exact preview and consent again before anything changes.';
+export const AGENT_CONTINUATION_FRESH_CONSENT_COPY =
+  'This is a new run with a fresh budget. Its goal is editable, and you will review a new exact preview and consent again.';
+export function agentApplyRunRecipeSummarySentenceV1(stepCount: number): string {
+  return `This run’s ${stepCount.toString()} committed ${stepCount === 1 ? 'edit' : 'edits'} can be saved as one reusable batch recipe, in run order. The current image joins the chosen project so the batch is tested against the result you just reviewed.`;
+}
+export const AGENT_APPLY_RUN_NOT_QUEUED_COPY =
+  'Saving and opening ends here: nothing is queued. The Automate Project workspace still requires its own project review, target selection, test photo, and queue action.';
+export function agentApplyRunFrozenScopeSentenceV1(
+  imageCount: number,
+  projectName: string,
+): string {
+  return `This brief names ${imageCount.toString()} ${imageCount === 1 ? 'image' : 'images'} in “${projectName}”. This card only preselects the project; it does not queue the recipe or limit the batch to those images. Review targets in Automate Project before queueing anything.`;
+}
+export function agentApplyRunUnavailableScopeSentenceV1(
+  projectName: string,
+): string {
+  return `The scoped project “${projectName}” is no longer available. Choose a project and review its targets again. Nothing is narrowed or queued.`;
+}
+export const AGENT_REGION_BRIEF_LOAD_BOUNDARY_COPY =
+  'The agent can load a selection you saved and work inside it. Each row appends its slot’s exact sentence to the end of your goal; nothing you typed is changed. The stored name stays on this screen — only the slot number enters the goal.';
+export const AGENT_REGION_BRIEF_MANUAL_STORAGE_COPY =
+  'Opens the same Select ▸ Save Selection dialog as the menu. Saving and deleting stored selections stay manual steps; the agent only loads a slot you filled.';
+export const AGENT_INTAKE_EXACT_SNAPSHOT_COPY =
+  'The agent works from an exact snapshot of your document that you see before any proposed edit can run.';
+export const AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY =
+  ', then choose Recheck Connection. Your provider key stays in the local wrapper.';
+export const AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY =
+  'A shortcut whose control is unavailable right now does nothing at all; it never queues an action for later.';
+export const AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY =
+  'This turn stops on this device if nothing arrives within its 45-second limit. That stops this browser waiting; it cannot stop work already started at the provider.';
+export const AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY =
+  'Clear Run & Receipts keeps applied edits, which remain undoable. Use Undo to revert an edit.';
+export const AGENT_MILESTONE_REVIEW_AUTHORITY_COPY =
+  'These allowlisted non-destructive edits were applied with their checkpoints and journal receipts, and their exact review was deferred to this milestone. Keep or undo each edit before this run can finish. Undo works newest first.';
+export const AGENT_MILESTONE_UNDO_ORDER_COPY =
+  'Not the most recent step in History, so Undo will refuse this edit until the later deferred edits above it are undone first.';
+export const AGENT_GOAL_CHOICE_APPEND_BOUNDARY_COPY =
+  'Each choice appends its exact words to the end of your goal. Nothing you typed is changed.';
+export const AGENT_CREATIVE_RECIPE_DRAFT_BOUNDARY_COPY =
+  'Fixed creative recipes. Selecting one only drafts its goal; the exact plan still waits for review.';
+export const AGENT_GOAL_LOCAL_STORAGE_COPY =
+  'Goals are stored on this device only. Delete them in Run History at the bottom of this panel.';
+export function agentRunReceiptHandoffSentenceV1(
+  inspectionCount: number,
+  journalCount: number,
+): string {
+  return `Local, bounded handoff: ${journalCount.toString()} journal entries and ${inspectionCount.toString()} numeric inspections. It is not saved to Jobs.`;
+}
+export function agentRunProcedureSourceSentenceV1({
+  parameterCount,
+  roleCount,
+  stepCount,
+}: {
+  readonly parameterCount: number;
+  readonly roleCount: number;
+  readonly stepCount: number;
+}): string {
+  return `This run’s ${stepCount.toString()} accepted layer ${stepCount === 1 ? 'edit' : 'edits'} can become one source-only Procedure V3 document with ${roleCount.toString()} symbolic layer ${roleCount === 1 ? 'role' : 'roles'} and ${parameterCount.toString()} adjustable ${parameterCount === 1 ? 'value' : 'values'}. No layer identity, goal text, pixels, or run authority is included.`;
+}
+export const AGENT_PROCEDURE_LINEAGE_AUTHORITY_COPY =
+  'Choose a meaningful lineage name using lowercase letters, numbers, and hyphens. Saving never binds a target or runs the procedure.';
+export const AGENT_PROCEDURE_PARTIAL_REUSE_AUTHORITY_COPY =
+  'Skill Library saving unlocks only for a fully finished, settled run. This proven partial procedure can still be copied or downloaded without loading or running it.';
+export const AGENT_PROCEDURE_PORTABLE_SOURCE_AUTHORITY_COPY =
+  'Portable JSON is source only. Importing it later still requires admission, role binding, an exact preview, and review of every mutation.';
+export const AGENT_STEP_LOCAL_DERIVATION_COPY =
+  'Derived locally from the capability catalog and the trust policy — not from the model';
+export const AGENT_RUN_APPROVED_STEPS_ONLY_COPY =
+  'Only the approved steps ran. Nothing here was queued, guessed, or done for you.';
+
 export function agentRunTransferDetailsCopyV1({
   budget,
   maxProviderRequestsPerTurn,

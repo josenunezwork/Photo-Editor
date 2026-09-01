@@ -1,7 +1,10 @@
 import type { ProposalStrengthVariantEntryV1 } from '@/app/proposalPreviewCoordinator';
 import { AgentProposalVariantContactSheet } from '../AgentCandidateContactSheet';
 import type { ProposalPlanRelation } from './types';
-import { AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY } from './copy';
+import {
+  AGENT_PROPOSAL_PREVIEW_ALT_COPY,
+  AGENT_PROPOSAL_PREVIEW_NO_AUTHORITY_COPY,
+} from './copy';
 
 /** The bounded raster one local preview branch produced, never committed. */
 export type ProposalPreviewImage = Readonly<{
@@ -77,7 +80,7 @@ export function ProposalPreviewControls({
       {image ? (
         <>
           <img
-            alt="Uncommitted local preview of this proposal"
+            alt={AGENT_PROPOSAL_PREVIEW_ALT_COPY}
             className="mt-3 max-h-44 w-full rounded border border-border bg-canvas object-contain"
             src={image.dataUrl}
           />

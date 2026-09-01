@@ -16,6 +16,12 @@ import {
   loadCustomAutomationRecipes,
   persistCustomAutomationRecipes,
 } from '@/lib/automation/recipe/recipes';
+import {
+  AGENT_APPLY_RUN_NOT_QUEUED_COPY,
+  agentApplyRunFrozenScopeSentenceV1,
+  agentApplyRunRecipeSummarySentenceV1,
+  agentApplyRunUnavailableScopeSentenceV1,
+} from './copy';
 
 /**
  * ADR 0028 — the settled-run → Jobs bridge offer ("Apply this result to more
@@ -138,16 +144,10 @@ export function ApplyRunToProject({
       {mint.status === 'minted' ? (
         <>
           <p className="mt-2 text-[12px] text-secondary">
-            This run’s {mint.stepCount} committed{' '}
-            {mint.stepCount === 1 ? 'edit' : 'edits'} can be saved as one
-            reusable batch recipe, in run order. The current image joins the
-            chosen project so the batch is tested against the result you just
-            reviewed.
+            {agentApplyRunRecipeSummarySentenceV1(mint.stepCount)}
           </p>
           <p className="mt-2 text-[11px] leading-5 text-muted">
-            Saving and opening ends here: nothing is queued. The Automate
-            Project workspace still requires its own project review, target
-            selection, test photo, and queue action.
+            {AGENT_APPLY_RUN_NOT_QUEUED_COPY}
           </p>
           {frozenScope && showFrozenScope ? (
             <p
@@ -155,22 +155,14 @@ export function ApplyRunToProject({
               data-testid="agent-run-jobs-bridge-scope"
             >
               {scopedProjectIsCurrent ? (
-                <>
-                  This brief names {frozenScope.documentRefIds.length}{' '}
-                  {frozenScope.documentRefIds.length === 1
-                    ? 'image'
-                    : 'images'}{' '}
-                  in “{frozenScope.projectName}”. This card only preselects the
-                  project; it does not queue the recipe or limit the batch to
-                  those images. Review targets in Automate Project before
-                  queueing anything.
-                </>
+                agentApplyRunFrozenScopeSentenceV1(
+                  frozenScope.documentRefIds.length,
+                  frozenScope.projectName,
+                )
               ) : (
-                <>
-                  The scoped project “{frozenScope.projectName}” is no longer
-                  available. Choose a project and review its targets again.
-                  Nothing is narrowed or queued.
-                </>
+                agentApplyRunUnavailableScopeSentenceV1(
+                  frozenScope.projectName,
+                )
               )}
             </p>
           ) : null}

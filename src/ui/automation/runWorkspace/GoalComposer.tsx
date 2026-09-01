@@ -51,6 +51,16 @@ import {
   RunContinuationUnservedClauses,
 } from './RunContinuationCard';
 import { IntakeDisclosure } from './intakeDisclosure';
+import {
+  AGENT_CONTINUATION_FRESH_CONSENT_COPY,
+  AGENT_CREATIVE_RECIPE_DRAFT_BOUNDARY_COPY,
+  AGENT_GOAL_CHOICE_APPEND_BOUNDARY_COPY,
+  AGENT_GOAL_CHOICES_DISABLED_COPY,
+  AGENT_GOAL_LOCAL_STORAGE_COPY,
+  AGENT_MANUAL_GESTURE_REQUIRED_COPY,
+  AGENT_MANUAL_REGION_CHOICE_COPY,
+  AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY,
+} from './copy';
 
 /**
  * The Agent Run goal input, plus the local help that keeps a person from
@@ -261,10 +271,8 @@ const DECIDING_AUTHORITY_MEANING: Readonly<
   'agent-with-review': null,
   'checked-local':
     'This runs locally under an exact check before you review it.',
-  'human-gesture-required':
-    'This needs your own gesture — a picker or a download — which the agent cannot make.',
-  'human-target-and-review':
-    'You choose the area or the source; the agent can explain the workflow but cannot pick it.',
+  'human-gesture-required': AGENT_MANUAL_GESTURE_REQUIRED_COPY,
+  'human-target-and-review': AGENT_MANUAL_REGION_CHOICE_COPY,
 });
 
 /** One clarifier question: a prompt and the exact clauses a tap can append. */
@@ -560,8 +568,7 @@ export function GoalComposer({
                 Continuing from your last run
               </p>
               <p className="mt-1 text-[12px] leading-4 text-secondary">
-                This is a new run with a fresh budget. Its goal is editable, and
-                you will review a new exact preview and consent again.
+                {AGENT_CONTINUATION_FRESH_CONSENT_COPY}
               </p>
             </div>
             <button
@@ -758,8 +765,7 @@ export function GoalComposer({
       ) : null}
       {ghostEligible && ghostLoadUnavailable ? (
         <p className="text-[12px] text-secondary" role="status">
-          On-device preview is unavailable right now. Change the goal to try
-          loading it again.
+          {AGENT_ON_DEVICE_PREVIEW_UNAVAILABLE_COPY}
         </p>
       ) : null}
       {/*
@@ -789,8 +795,7 @@ export function GoalComposer({
               Add a detail?
             </p>
             <p className="mt-1 text-[11px] leading-4 text-secondary">
-              Each choice appends its exact words to the end of your goal.
-              Nothing you typed is changed.
+              {AGENT_GOAL_CHOICE_APPEND_BOUNDARY_COPY}
             </p>
           </div>
           {clarifierQuestions.map((group) => (
@@ -831,7 +836,7 @@ export function GoalComposer({
           ) : null}
           {someClauseAlreadyPresent ? (
             <p className="text-[11px] leading-4 text-muted">
-              Choices already in your goal are disabled.
+              {AGENT_GOAL_CHOICES_DISABLED_COPY}
             </p>
           ) : null}
         </div>
@@ -1007,8 +1012,7 @@ export function GoalComposerHelpers({
               Multi-Step Plans
             </p>
             <p className="mt-1 text-[11px] leading-4 text-secondary">
-              Fixed creative recipes. Selecting one only drafts its goal; the
-              exact plan still waits for review.
+              {AGENT_CREATIVE_RECIPE_DRAFT_BOUNDARY_COPY}
             </p>
             <ul className="mt-2 grid gap-1">
               {keylessPlanStarters.map((starter) => (
@@ -1139,8 +1143,7 @@ export function GoalComposerHelpers({
               })}
             </ul>
             <p className="mt-2 text-[11px] leading-4 text-muted">
-              Goals are stored on this device only. Delete them in Run History
-              at the bottom of this panel.
+              {AGENT_GOAL_LOCAL_STORAGE_COPY}
             </p>
           </div>
         ) : null}

@@ -25,6 +25,7 @@ import {
 import { agentRunFailureStoryV1 } from './runFailureStory';
 import { AgentRunStatusPanel } from './AgentRunStatusPanel';
 import {
+  AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY,
   AGENT_RUN_HOSTED_TRANSFER_COPY,
   AGENT_RUN_LOCAL_FINAL_REVIEW_COPY,
   AGENT_RUN_LOCAL_PLANNER_CONSENT_DETAIL_COPY,
@@ -523,8 +524,7 @@ export function AgentRunStreamRegion({
               className="mt-1 text-[10px] text-muted"
               id="agent-run-clear-detail"
             >
-              Clear Run & Receipts keeps applied edits, which remain undoable.
-              Use Undo to revert an edit.
+              {AGENT_CLEAR_RUN_RECEIPTS_AUTHORITY_COPY}
             </p>
           ) : null}
         </>

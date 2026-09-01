@@ -21,6 +21,11 @@ import { AutomationMemoryDatabase } from '@/lib/automation/project/memory';
 import { createAutomationMemoryStore } from '@/state/automationMemoryStore';
 
 import { SaveRunAsProcedure } from './SaveRunAsProcedure';
+import {
+  AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY,
+  AGENT_PROCEDURE_JSON_COPIED_COPY,
+  AGENT_PROCEDURE_JSON_COPY_FAILED_COPY,
+} from './copy';
 
 const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));
@@ -326,7 +331,7 @@ describe('SaveRunAsProcedure', () => {
     });
     expect(text).toBe(recording.canonicalJson);
     const feedback = await screen.findByText(
-      'Procedure download requested. Confirm it saved; nothing was imported or run.',
+      AGENT_PROCEDURE_DOWNLOAD_REQUESTED_COPY,
     );
     expect(feedback.getAttribute('role')).toBe('status');
   });
@@ -344,7 +349,7 @@ describe('SaveRunAsProcedure', () => {
     expect(copyText).toHaveBeenCalledWith(recording.canonicalJson);
     expect(
       await screen.findByText(
-        'Procedure JSON copied locally. Nothing was imported or run.',
+        AGENT_PROCEDURE_JSON_COPIED_COPY,
       ),
     ).toBeTruthy();
   });
@@ -365,7 +370,7 @@ describe('SaveRunAsProcedure', () => {
     );
     expect(
       await screen.findByText(
-        'Could not copy the procedure JSON. You can download it instead.',
+        AGENT_PROCEDURE_JSON_COPY_FAILED_COPY,
       ),
     ).toBeTruthy();
     const copyButton = screen.getByRole('button', {

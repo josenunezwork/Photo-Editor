@@ -5,10 +5,11 @@ import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
 } from '../agentProposalHumanization';
-import { repairOutlookV1, type RepairTrendV1 } from './repairOutlook';
+import { repairOutlookV1 } from './repairOutlook';
 import {
   AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,
   AGENT_REPAIR_OFFER_AUTHORITY_COPY,
+  AGENT_REPAIR_TREND_COPY,
   agentRepairCorrectionSentenceV1,
 } from './copy';
 
@@ -18,16 +19,6 @@ import {
  * a null distance is "unmeasurable", and neither may masquerade as a
  * measured 0 bp.
  */
-const REPAIR_TREND_COPY: Readonly<Record<RepairTrendV1, string>> = {
-  'first-attempt':
-    'There is no earlier measurement to compare this attempt against.',
-  closer: 'This attempt measured closer to its target than the one before it.',
-  'no-closer':
-    'This attempt measured no closer to its target than the one before it.',
-  unmeasured:
-    'The distance between this attempt and its target could not be measured.',
-};
-
 /**
  * The default-posture (Review Every Change) half of ADR 0026.
  *
@@ -178,7 +169,7 @@ export function AgentRepairOfferCard({
         data-testid="agent-run-repair-outlook"
       >
         <p className="text-[11px] leading-4 text-secondary">
-          {REPAIR_TREND_COPY[outlook.trend]}
+          {AGENT_REPAIR_TREND_COPY[outlook.trend]}
         </p>
         {typeof outlook.distanceBp === 'number' ? (
           <p

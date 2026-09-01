@@ -1,5 +1,11 @@
 import { useId } from 'react';
 
+import {
+  AGENT_CENTAUR_CANCEL_COPY,
+  AGENT_CENTAUR_CONTINUE_COPY,
+  AGENT_CENTAUR_UNUSABLE_REQUEST_COPY,
+} from './copy';
+
 export type CentaurTurnCardStateV1 =
   | 'centaur-turn-offered'
   | 'centaur-turn-open'
@@ -29,8 +35,7 @@ export const CENTAUR_TURN_COPY: Readonly<
     intentLabel: 'Agent’s Request',
     warning:
       'Starting a manual step ends this run’s ability to undo itself. Rollback and step rewind will be unavailable for the rest of this run. Your change and the run’s changes will stay in History, where you can undo them one at a time.',
-    missingIntent:
-      'The agent did not provide a usable request. End this run instead of guessing what to change.',
+    missingIntent: AGENT_CENTAUR_UNUSABLE_REQUEST_COPY,
     primaryAction: 'Start Manual Edit',
     secondaryAction: 'End the Run',
   }),
@@ -40,8 +45,7 @@ export const CENTAUR_TURN_COPY: Readonly<
       'The run is paused. Keep this document open, make the change in the editor, then return here and choose Done.',
     warning:
       'Rollback and step rewind are no longer available for this run. Changes already made remain in History.',
-    cancelNote:
-      'Cancel closes this manual step; it does not undo changes already made.',
+    cancelNote: AGENT_CENTAUR_CANCEL_COPY,
     primaryAction: 'Done',
     secondaryAction: 'Cancel Manual Step',
   }),
@@ -49,14 +53,12 @@ export const CENTAUR_TURN_COPY: Readonly<
     title: 'Manual Step Recorded',
     body:
       'This run recorded only that the document changed; it did not record what you changed. Rollback and step rewind are no longer available, but every change remains in History.',
-    continuation:
-      'Prepare a fresh exact preview, review it, and approve the next turn to continue.',
+    continuation: AGENT_CENTAUR_CONTINUE_COPY,
   }),
   'centaur-turn-no-change': Object.freeze({
     title: 'No Manual Change Detected',
     body: 'The document did not change, so no human step was recorded.',
-    continuation:
-      'Prepare a fresh exact preview, review it, and approve the next turn to continue.',
+    continuation: AGENT_CENTAUR_CONTINUE_COPY,
   }),
 });
 

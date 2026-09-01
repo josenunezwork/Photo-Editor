@@ -10,6 +10,10 @@ import {
 } from '@/model/SavedSelection';
 import { useEditorStore } from '@/state/editorStore';
 
+import {
+  AGENT_REGION_BRIEF_LOAD_BOUNDARY_COPY,
+  AGENT_REGION_BRIEF_MANUAL_STORAGE_COPY,
+} from './copy';
 import { IntakeDisclosure } from './intakeDisclosure';
 
 /**
@@ -103,10 +107,7 @@ export function AgentRegionBriefPicker({
     >
       <div className="grid gap-2">
         <p className="text-[11px] leading-4 text-secondary">
-          The agent can load a selection you saved and work inside it. Each row
-          appends its slot’s exact sentence to the end of your goal; nothing
-          you typed is changed. The stored name stays on this screen — only
-          the slot number enters the goal.
+          {AGENT_REGION_BRIEF_LOAD_BOUNDARY_COPY}
         </p>
         {!hasDocument ? (
           <p className="rounded border border-border bg-input px-2 py-2 text-[11px] leading-4 text-secondary">
@@ -178,9 +179,7 @@ export function AgentRegionBriefPicker({
           Save Current Selection…
         </button>
         <p className="text-[11px] leading-4 text-muted">
-          Opens the same Select ▸ Save Selection dialog as the menu. Saving and
-          deleting stored selections stay manual steps; the agent only loads a
-          slot you filled.
+          {AGENT_REGION_BRIEF_MANUAL_STORAGE_COPY}
         </p>
       </div>
     </IntakeDisclosure>

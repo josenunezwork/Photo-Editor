@@ -11,6 +11,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
 import { RunReceiptTail } from './RunReceiptTail';
+import {
+  AGENT_RUN_APPROVED_STEPS_ONLY_COPY,
+  AGENT_RUN_UNSERVED_HEADING_COPY,
+} from './copy';
 import { UnservedClausesNotice } from './runLedgerPresentation';
 
 const digest = 'a'.repeat(64);
@@ -65,12 +69,12 @@ describe('receipt surfaces state the partition remainder (ADR 0024 amendment)', 
       />,
     );
     const notice = screen.getByTestId('agent-run-receipt-unserved');
-    expect(notice.textContent).toContain('Not included in this run — these stayed yours:');
+    expect(notice.textContent).toContain(AGENT_RUN_UNSERVED_HEADING_COPY);
     expect(notice.textContent).toContain('“crop it square”');
     expect(notice.textContent).toContain('needs you (crop is a human step here)');
     expect(notice.textContent).toContain('“make it pop”');
     expect(notice.textContent).toContain('not something the on-device planner knows yet');
-    expect(notice.textContent).toContain('Nothing here was queued, guessed, or done for you.');
+    expect(notice.textContent).toContain(AGENT_RUN_APPROVED_STEPS_ONLY_COPY);
   });
 
   it('renders nothing for a receipt without a remainder', () => {

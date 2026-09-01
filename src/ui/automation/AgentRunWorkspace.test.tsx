@@ -41,6 +41,9 @@ import {
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
+  AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
+  AGENT_OUTCOME_FAIL_LABEL_COPY,
+  AGENT_PROPOSAL_PREVIEW_ALT_COPY,
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
   STATUS_COPY,
@@ -1015,7 +1018,7 @@ describe('Agent Run operational authority', () => {
     );
 
     expect(goal.value).toBe(
-      'Blur the background after I approve the exact local mask.',
+      AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
     );
     expect(
       screen.getByRole('heading', { name: 'Continue in Local Region Review' }),
@@ -1734,7 +1737,7 @@ describe('Agent Run operational authority', () => {
 
   it.each([
     ['pass', 1300, 'Matched expectation'],
-    ['fail', 2000, 'Did not match expectation — undo recommended'],
+    ['fail', 2000, AGENT_OUTCOME_FAIL_LABEL_COPY],
   ] as const)(
     'evaluates a proposal expectation to %s after the checked commit',
     async (verdict, afterP50, badgeCopy) => {
@@ -2100,7 +2103,7 @@ describe('Agent Run operational authority', () => {
 
     expect(
       await screen.findByRole('img', {
-        name: 'Uncommitted local preview of this proposal',
+        name: AGENT_PROPOSAL_PREVIEW_ALT_COPY,
       }),
     ).toBeTruthy();
     expect(fake.requestPreview).toHaveBeenCalledOnce();
@@ -2125,7 +2128,7 @@ describe('Agent Run operational authority', () => {
     expect(fake.dispose).toHaveBeenCalled();
     expect(
       screen.queryByRole('img', {
-        name: 'Uncommitted local preview of this proposal',
+        name: AGENT_PROPOSAL_PREVIEW_ALT_COPY,
       }),
     ).toBeNull();
   }, 15000);

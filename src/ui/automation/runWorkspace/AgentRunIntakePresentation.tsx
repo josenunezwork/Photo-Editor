@@ -1,6 +1,8 @@
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 
 import {
+  AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,
+  AGENT_INTAKE_EXACT_SNAPSHOT_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_CHIP_LABEL,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_STOP_LABEL,
@@ -148,7 +150,7 @@ export function AgentLocalPlannerPresentation({
           data-testid="agent-run-local-planner-intent"
         >
           <span className="text-[10px] font-medium uppercase tracking-wide text-muted">
-            Local planner · generated on this device
+            {AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY}
           </span>
           <p className="mt-1 text-[11px] leading-4 text-secondary">{intent}</p>
         </section>
@@ -194,8 +196,7 @@ export function AgentRunPrepareGuidance({
           className="mt-1 text-[11px] leading-4 text-muted"
           data-testid="agent-run-prepare-teaching"
         >
-          The agent works from an exact snapshot of your document that you see
-          before any proposed edit can run.
+          {AGENT_INTAKE_EXACT_SNAPSHOT_COPY}
         </p>
       ) : null}
     </>

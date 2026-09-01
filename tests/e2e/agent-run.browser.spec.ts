@@ -20,18 +20,25 @@ import type { AgentSelectRectProposalV2 } from '../../src/lib/automation/agent/a
 import {
   AGENT_COMPLETED_STATUS_COPY,
   AGENT_LAYER_PROPERTIES_MUTATION_DETAIL_COPY,
+  AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
+  AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
+  AGENT_OUTCOME_ADVISORY_COPY,
+  AGENT_OUTCOME_FAIL_LABEL_COPY,
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,
   AGENT_PLAN_NO_DIRECTION_PREDICTION_COPY,
   AGENT_PLAN_PREDICTION_NOTE_COPY,
   AGENT_PLAN_PROVIDER_PREVIEW_CONSENT_COPY,
   AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
+  AGENT_PROPOSAL_PREVIEW_ALT_COPY,
   AGENT_RUN_LOCAL_FINAL_REVIEW_COPY,
+  AGENT_RUN_HEADER_SUMMARY_COPY,
   CAPABILITY_GAP_COPY,
   CHECKPOINT_STATUS_COPY,
   PROPOSAL_PREVIEW_COPY,
   STATUS_COPY,
   agentLocalRegionSuggestedRectSentenceV1,
   agentRunDirectProviderConsentSentenceV1,
+  statusMessage,
 } from '../../src/ui/automation/runWorkspace/copy';
 import {
   canvasArtifact,
@@ -368,6 +375,9 @@ const AGENT_CONSENT = agentRunDirectProviderConsentSentenceV1(
   'Google Gemini',
   AGENT_RUN_DEFAULT_BUDGET_V1,
 );
+const ACTIVE_DOCUMENT_SWITCHED_PREFIX =
+  CHECKPOINT_STATUS_COPY['active-document-switched'].split('.', 1)[0] ??
+  CHECKPOINT_STATUS_COPY['active-document-switched'];
 
 /**
  * A provider response is only a proposed local action.  This helper keeps the
@@ -1172,7 +1182,7 @@ test('keeps the Agent Run goal and current next action together on the first scr
 
   await expect(narrowDrawer).toBeVisible();
   await expect(narrowDrawer).toContainText(
-    'Describe an outcome, then review the exact preview and every edit.',
+    AGENT_RUN_HEADER_SUMMARY_COPY,
   );
   await expect(
     narrowDrawer.getByRole('button', { name: 'Close the Agent workspace' }),
@@ -1430,7 +1440,7 @@ test('keeps the Agent Run goal and current next action together on the first scr
     .getByRole('button', { name: 'Open Local Handoff' })
     .click();
   await expect(goal).toHaveValue(
-    'Blur the background after I approve the exact local mask.',
+    AGENT_LOCAL_REGION_STARTER_GOAL_COPY,
   );
   await expect(
     workspace.getByRole('heading', {
@@ -2284,7 +2294,7 @@ test('routes a provider rectangle selection to Local Region Review without mutat
   expect(after).toEqual(before);
   await workspace
     .getByRole('button', {
-      name: 'Create Project, Capture Current Snapshot & Open Local Review',
+      name: AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
     })
     .click();
   const localReview = page.getByRole('dialog', { name: 'Local Region Review' });
@@ -2434,7 +2444,7 @@ test('adds one explicit non-destructive adjustment and pauses on an unchecked fr
   // longer its needle, so this stays the shortest fragment unique to the
   // document-switch teardown.
   await expect(workspace).not.toContainText(
-    CHECKPOINT_STATUS_COPY['active-document-switched'],
+    ACTIVE_DOCUMENT_SWITCHED_PREFIX,
   );
   const revertedState = await page.evaluate(async () => {
     const editor = await import('/src/state/editorStore.ts');
@@ -3928,7 +3938,7 @@ test('routes a multiline spatial goal into the exact human-owned local review wi
 
   await workspace
     .getByRole('button', {
-      name: 'Create Project, Capture Current Snapshot & Open Local Review',
+      name: AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
     })
     .click();
   const dialog = page.getByRole('dialog', { name: 'Local Region Review' });
@@ -4893,7 +4903,7 @@ for (const verdict of [
     name: 'pass',
   },
   {
-    badgeCopy: 'Did not match expectation — undo recommended',
+    badgeCopy: AGENT_OUTCOME_FAIL_LABEL_COPY,
     expectation: EXPECTATION_ALWAYS_FAIL,
     name: 'fail',
   },
@@ -4946,7 +4956,7 @@ for (const verdict of [
     );
     await expect(badge).toContainText(verdict.badgeCopy);
     await expect(badge).toContainText(
-      'This check is advisory. It never keeps or reverts an edit by itself.',
+      AGENT_OUTCOME_ADVISORY_COPY,
     );
     // Advisory only: the reviewed edit stays applied either way, and the
     // interactive-mode badge never auto-undoes.
@@ -5180,7 +5190,7 @@ test('previews an uncommitted proposal capture and stages one exact local option
   await previewSection.getByRole('button', { name: 'Preview' }).click();
   await expect(
     workspace.getByRole('img', {
-      name: 'Uncommitted local preview of this proposal',
+      name: AGENT_PROPOSAL_PREVIEW_ALT_COPY,
     }),
   ).toBeVisible();
   expect(await editorMutationState(page)).toEqual(before);
@@ -5856,7 +5866,7 @@ test('stops one unavailable image-dependent check truthfully on a transparent Qu
 
   await expect(workspace).toContainText('stopped after one local check');
   await expect(workspace).toContainText(
-    'Nothing changed and nothing left this browser.',
+    statusMessage('local-inspection-unavailable', { runSource: 'local-planner' }),
   );
   await expect(workspace).not.toContainText('error details from the provider');
   await expect(workspace).not.toContainText(

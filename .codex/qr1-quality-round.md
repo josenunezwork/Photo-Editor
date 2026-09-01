@@ -103,13 +103,23 @@ green with mutation proof · vitest + docs:check green · Add-popover renders by
 - **DEVIATION — byte-identical provider wording preserved.** The existing provider-consent detail
   says mid-run typed feedback leaves the device to Gemini even when the selected direct recipient is
   OpenAI. QR1b deliberately preserved that rendered sentence to satisfy the byte-identical contract;
-  recipient-neutralizing it is a separate copy/product decision.
-- **DEVIATION — final quoted-copy inventory is lane-scoped.** Excluding the hash-pinned live
-  evaluator above, an AST inventory of Agent Run automation tests plus Agent Run/touch E2E specs
-  found zero string literals of 40 or more characters that duplicate a QR1b `copy.ts` sentence;
-  targeted searches also found zero expanded consent or authority templates. Repository-wide
-  protocol fixtures, error pins, and UI areas outside the owned Agent Run consent/authority class
-  remain out of scope and were not rewritten.
+  recipient-neutralizing it is a separate copy/product decision. The recipient scanner now
+  quarantines that exact legacy sentence to one `copy.ts` owner and proves the shared presentation
+  reference, rather than claiming the known mismatch is recipient-derived.
+- **DEVIATION — final quoted-copy inventory and ownership exclusions.** Excluding the hash-pinned
+  live evaluator above, an AST inventory (including complete-sentence substring assertions) found
+  zero quoted UI-copy duplicates of 40 or more characters whose production owner is an owned
+  top-level `runWorkspace/*.tsx` file. The only three exact matches left in that source set are two
+  intentional class-name pins and one DOM id. Fifteen
+  test occurrences remain against production owners outside the absolute edit list: nested
+  `runWorkspace/ghost/AgentGhostStoryboard.tsx` and non-TSX `runWorkspace/outcomeProjection.ts`.
+  They were inventoried, not edited. A separate physical-JSX scan leaves eight top-level multiline
+  nodes, all ordinary status/instruction copy; no consent, authority, or data-boundary sentence in
+  the owned source set remains JSX-broken.
+- **DEVIATION — negative assertion strength preserved.** The document-switch teardown E2E keeps its
+  intentionally short negative needle by deriving the first-sentence prefix from
+  `CHECKPOINT_STATUS_COPY`; importing the whole sentence there would have weakened the regression
+  check by allowing a stale prefix with a changed suffix to escape detection.
 
 ## QR1c — MenuBar margins: the five tail dialogs and color-range
 

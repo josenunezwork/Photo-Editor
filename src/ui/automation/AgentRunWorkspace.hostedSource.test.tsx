@@ -67,7 +67,10 @@ vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
 }));
 
 import { AgentRunWorkspace } from './AgentRunWorkspace';
-import { AGENT_RUN_HOSTED_ROUTE_COPY } from './runWorkspace/copy';
+import {
+  AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
+  AGENT_RUN_HOSTED_ROUTE_COPY,
+} from './runWorkspace/copy';
 
 function currentStatus(): AutomationEditorStatus {
   const state = useEditorStore.getState();
@@ -471,7 +474,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     expect(screen.getByText('Gemini Ready')).toBeTruthy();
     expect(prepare.disabled).toBe(true);
     expect(settings.textContent).toContain(
-      'This run used Hosted Gemini · not connected now',
+      AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
     );
     expect(companion.requestTurn).not.toHaveBeenCalled();
     expect(requestTurn).toHaveBeenCalledOnce();
@@ -531,7 +534,7 @@ describe('Agent Run hosted provider transport wiring (ADR 0029)', () => {
     expect(settings.textContent).toContain('Interactive S · Hosted Gemini');
     expect(
       within(settings).getByText(
-        'This run used Hosted Gemini · not connected now',
+        AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
       ),
     ).toBeTruthy();
     expect(within(settings).queryByText('Connected · Hosted Gemini')).toBeNull();

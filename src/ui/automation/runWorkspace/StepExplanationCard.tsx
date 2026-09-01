@@ -9,6 +9,10 @@ import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agen
 import type { AgentOutcomeExpectationParseV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentTrustModeV1 } from '@/lib/automation/agent/agentTrustPolicy';
+import {
+  AGENT_STEP_LOCAL_DERIVATION_COPY,
+  AGENT_STEP_PREDICTION_ATTRIBUTION_COPY,
+} from './copy';
 import { expectationAssertionLine } from './OutcomeVerdictBadge';
 
 /**
@@ -165,8 +169,7 @@ function ExplainedBody({
               {/* IMP35 (slate 3.4): the three-voice nuance is stated once,
                   here, rather than repeated on every card — the agent sets
                   the bar, this device does the measuring. */}{' '}
-              The prediction is the agent’s; the measurement against it is
-              made on this device.
+              {AGENT_STEP_PREDICTION_ATTRIBUTION_COPY}
             </>
           ) : (
             expectation.label
@@ -262,8 +265,7 @@ export function StepExplanationCard({
           {/* This sentence is the card's whole claim to trust — that nothing in
               it came from the model. It wraps; it is never elided. */}
           <span className="mt-0.5 block text-[11px] leading-4 text-muted">
-            Derived locally from the capability catalog and the trust policy —
-            not from the model
+            {AGENT_STEP_LOCAL_DERIVATION_COPY}
           </span>
         </span>
         {/* `display:flex` on a summary suppresses the native marker, so the

@@ -20,12 +20,15 @@ import {
 import {
   AGENT_LOCAL_REGION_REVIEW_AUTHORITY_COPY,
   AGENT_LOCAL_REGION_REVIEW_NOT_SENT_COPY,
+  AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY,
+  AGENT_LOCAL_REVIEW_CREATION_AUTHORITY_COPY,
   AGENT_PLANNING_EXAMPLE_OPT_IN_DETAIL_COPY,
   AGENT_PLANNING_EXAMPLE_OPT_IN_LABEL_COPY,
   AGENT_PROPOSAL_CONFIDENCE_AUTHORITY_COPY,
   AGENT_PROPOSAL_EXACT_VALUES_AUTHORITY_COPY,
   AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_DETAIL_COPY,
   AGENT_REPAIR_PREAUTHORIZATION_OPT_IN_LABEL_COPY,
+  AGENT_RUN_REFINE_AUTHORITY_COPY,
   agentLocalRegionSuggestedRectSentenceV1,
 } from './copy';
 import { buildRunRefineSeedV1, type RunRefineSeedV1 } from './runRefineSeed';
@@ -376,7 +379,7 @@ export function LocalRegionReviewCaptureControls({
       >
         {busy
           ? 'Creating Local Review Project…'
-          : 'Create Project, Capture Current Snapshot & Open Local Review'}
+          : AGENT_LOCAL_REVIEW_CREATE_LABEL_COPY}
       </button>
       {reason ? (
         <p
@@ -387,9 +390,7 @@ export function LocalRegionReviewCaptureControls({
         </p>
       ) : null}
       <p className="mt-1 text-[10px] text-muted">
-        Region processing stays local. This creates a new local-only project and
-        durable snapshot, then opens the human-only region and treatment
-        workflow.
+        {AGENT_LOCAL_REVIEW_CREATION_AUTHORITY_COPY}
       </p>
     </>
   );
@@ -466,11 +467,7 @@ export function RunRefineCard({ goal, ledger, onRefine }: RunRefineCardProps) {
     >
       <h3 className="text-[13px] font-medium text-primary">Refine This Run</h3>
       <p className="mt-1 text-[12px] leading-5 text-secondary">
-        Draft a follow-up that carries your previous goal word for word, with
-        the kept edits&rsquo; exact values listed beside it — say what should
-        change instead of retyping what already worked. This only seeds a new
-        goal draft: a follow-up is a new run with a fresh budget, and you will
-        review a new exact preview and consent again before anything changes.
+        {AGENT_RUN_REFINE_AUTHORITY_COPY}
       </p>
       {seed.kept.length > 0 ? (
         <ul

@@ -8,6 +8,7 @@ import {
 } from '@/lib/automation/agent/agentLocalPlanner';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
+  AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY,
   agentRunDirectProviderConsentSentenceV1,
   agentRunDirectProviderTransferSentenceV1,
   agentRunProviderRecipientLabelV1,
@@ -81,7 +82,7 @@ describe('the workspace consent copy derives its recipient', () => {
     'utf8',
   ).replace(/\s+/gu, ' ');
 
-  it('writes no company name inline in a consent or transfer sentence', () => {
+  it('writes no company name inline in a routed consent or transfer sentence', () => {
     // Scoped deliberately to the sentences that make a claim about where bytes
     // went. Other Gemini mentions (the local companion's own status copy, the
     // connection-help block) name a real, correct thing and are left alone.
@@ -97,6 +98,20 @@ describe('the workspace consent copy derives its recipient', () => {
         expect(source, `${pattern} was reintroduced in ${path}`).not.toMatch(
           pattern,
         );
+  });
+
+  it('quarantines the byte-identical legacy Gemini feedback disclosure', () => {
+    // QR1b must preserve rendered bytes, so the pre-existing direct-OpenAI
+    // mismatch cannot be repaired in this relocation. Keep the exact debt in
+    // one copy-table value and prove presentation references that value rather
+    // than letting a second recipient-specific copy grow unnoticed.
+    const owners = normalizedProductionSources.filter(({ source }) =>
+      source.includes(AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY),
+    );
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.path.endsWith(join('runWorkspace', 'copy.ts'))).toBe(true);
+    expect(AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY).toContain('to Gemini');
+    expect(streamRegionSource).toContain('AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY');
   });
 
   it('derives the active recipient at the run-state boundary', () => {

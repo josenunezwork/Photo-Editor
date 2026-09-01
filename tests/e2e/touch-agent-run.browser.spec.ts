@@ -6,7 +6,10 @@ import {
   parseAgentProposalV1,
 } from '../../src/lib/automation/agent/agentRunProtocol';
 import { fingerprintAgentResponseCorrelationV2 } from '../../src/lib/automation/provider/agentCompanion';
-import { agentRunDirectProviderConsentSentenceV1 } from '../../src/ui/automation/runWorkspace/copy';
+import {
+  agentDeferredMilestoneWaitingSentenceV1,
+  agentRunDirectProviderConsentSentenceV1,
+} from '../../src/ui/automation/runWorkspace/copy';
 import {
   assertNoViewportOverflow,
   collectBrowserErrors,
@@ -573,7 +576,7 @@ test('triages a milestone review at 375px with real touch input and no gesture c
   await expect(milestone.locator('ol > li')).toHaveCount(1);
   await expect(milestone.getByRole('button', { name: 'Undo Edit' })).toHaveCount(1);
   await expect(milestone.getByTestId('agent-run-milestone-block-reason')).toHaveText(
-    'The next run is waiting on this decision.',
+    agentDeferredMilestoneWaitingSentenceV1(1),
   );
   browserErrors.assertClean();
 

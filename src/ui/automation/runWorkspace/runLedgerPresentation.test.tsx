@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import { AGENT_RUN_ATTEMPT_JOURNAL_COPY } from './copy';
 
 import {
   LedgerDisclosure,
@@ -43,7 +44,7 @@ describe('RepairAccountingNotice', () => {
     );
     expect(
       screen.getByText(
-        'Every attempt, including each reverted one, is still recorded in this run’s step journal.',
+        AGENT_RUN_ATTEMPT_JOURNAL_COPY,
       ),
     ).toBeTruthy();
   });

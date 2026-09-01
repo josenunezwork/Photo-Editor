@@ -8,6 +8,7 @@ import { AgentRepairOfferCard } from './AgentRepairOfferCard';
 import {
   AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,
   AGENT_REPAIR_OFFER_AUTHORITY_COPY,
+  AGENT_REPAIR_TREND_COPY,
   agentRepairCorrectionSentenceV1,
 } from './copy';
 
@@ -168,7 +169,7 @@ describe('AgentRepairOfferCard', () => {
     renderCard({ distanceBp: 500 });
     expect(
       screen.getByText(
-        'There is no earlier measurement to compare this attempt against.',
+        AGENT_REPAIR_TREND_COPY['first-attempt'],
       ),
     ).toBeTruthy();
   });
@@ -177,14 +178,14 @@ describe('AgentRepairOfferCard', () => {
     renderCard({ distanceBp: 150, previousDistanceBp: 400 });
     expect(
       screen.getByText(
-        'This attempt measured closer to its target than the one before it.',
+        AGENT_REPAIR_TREND_COPY.closer,
       ),
     ).toBeTruthy();
     cleanup();
     renderCard({ distanceBp: 400, previousDistanceBp: 400 });
     expect(
       screen.getByText(
-        'This attempt measured no closer to its target than the one before it.',
+        AGENT_REPAIR_TREND_COPY['no-closer'],
       ),
     ).toBeTruthy();
   });

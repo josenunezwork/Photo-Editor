@@ -20,6 +20,7 @@ import {
   StepExplanationCard,
   resetStepExplanationDisclosureSessionState,
 } from './StepExplanationCard';
+import { AGENT_STEP_PREDICTION_ATTRIBUTION_COPY } from './copy';
 
 const DOCUMENT_ID = 'doc-1';
 const RUN_ID = 'run-1';
@@ -206,7 +207,7 @@ describe('the facts the card shows', () => {
     expect(text).toContain('Agent predicts median brightness +1% to +5%');
     expect(text).toContain('Scored locally after the step');
     expect(text).toContain(
-      'The prediction is the agent’s; the measurement against it is made on this device.',
+      AGENT_STEP_PREDICTION_ATTRIBUTION_COPY,
     );
   });
 

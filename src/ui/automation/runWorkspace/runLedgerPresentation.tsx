@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from 'react';
 
 import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import {
+  AGENT_RUN_ATTEMPT_JOURNAL_COPY,
+  AGENT_RUN_APPROVED_STEPS_ONLY_COPY,
+  AGENT_RUN_UNSERVED_HEADING_COPY,
+} from './copy';
 
 /**
  * Shared presentation for the LEDGER region — everything a person looks at
@@ -14,9 +19,9 @@ import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
  * behind a disclosure that states how much it is hiding, and they are never
  * summarised away.
  *
- * Deliberately free of `@/lib/automation/agent` value imports (types only), so
- * that the eagerly-loaded receipt tail does not drag history-only modules into
- * the run-workspace chunk.
+ * Deliberately free of `@/lib/automation/agent` value imports (types only).
+ * Shared user-facing copy comes from the run-workspace copy module, which is
+ * already part of this surface; history-only modules stay outside the chunk.
  */
 
 /**
@@ -174,7 +179,7 @@ export function UnservedClausesNotice({
       data-testid={testId}
     >
       <p className="text-[13px] font-medium text-primary">
-        Not included in this run — these stayed yours:
+        {AGENT_RUN_UNSERVED_HEADING_COPY}
       </p>
       <ul className="mt-2 space-y-1">
         {clauses.map((clause) => (
@@ -193,8 +198,7 @@ export function UnservedClausesNotice({
         ))}
       </ul>
       <p className="mt-2 text-[11px] leading-4 text-muted">
-        Only the approved steps ran. Nothing here was queued, guessed, or done
-        for you.
+        {AGENT_RUN_APPROVED_STEPS_ONLY_COPY}
       </p>
     </div>
   );
@@ -233,8 +237,7 @@ export function RepairAccountingNotice({
         returned. Each was proven undone and left nothing to review.
       </p>
       <p className="mt-2 text-[11px] text-muted">
-        Every attempt, including each reverted one, is still recorded in this
-        run’s step journal.
+        {AGENT_RUN_ATTEMPT_JOURNAL_COPY}
       </p>
     </div>
   );

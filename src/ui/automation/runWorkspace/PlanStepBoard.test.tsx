@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 
 import { identityAgentPlanEditV1, withAgentPlanStepPostureV1 } from '@/lib/automation/agent/agentPlanEdit';
 import { PlanStepBoard } from './PlanStepBoard';
+import { AGENT_PLAN_DROPPED_STEP_COPY } from './copy';
 
 afterEach(cleanup);
 
@@ -89,7 +90,7 @@ describe('PlanStepBoard', () => {
       <PlanStepBoard edit={edit} index={2} mutates onEditChange={() => undefined} stepCount={4} />,
     );
     expect(getByTestId('agent-run-plan-step-dropped').textContent).toBe(
-      'Not part of this approval — reviewed one at a time if the agent proposes it.',
+      AGENT_PLAN_DROPPED_STEP_COPY,
     );
     expect(queryByTestId('agent-run-plan-step-posture')).toBeNull();
     // The boundary choice remains offered — it is how the boundary is moved back out.

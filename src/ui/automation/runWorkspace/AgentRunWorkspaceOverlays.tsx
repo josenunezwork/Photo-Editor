@@ -15,6 +15,7 @@ import type {
 } from '../AgentCapabilityBrowser';
 import type { AgentRunFocusTarget } from '../AgentRunWorkspace';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
+import { AGENT_LOCAL_REGION_STARTER_GOAL_COPY } from './copy';
 import type { FocusHandoffs } from './focusHandoff';
 import type { AgentWorkspaceMode, TimelineOutcome } from './types';
 
@@ -106,9 +107,7 @@ export function AgentRunWorkspaceOverlays({
               setStarterRoute(route ?? null);
               setCandidateSession(null);
               if (route === 'local-region-review') {
-                updateGoal(
-                  'Blur the background after I approve the exact local mask.',
-                );
+                updateGoal(AGENT_LOCAL_REGION_STARTER_GOAL_COPY);
                 addTimeline('local-region-review-required', 'ok');
               } else if (route === 'jobs') {
                 window.dispatchEvent(

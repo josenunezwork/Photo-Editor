@@ -3,6 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, TriangleAlert, Undo2 } from 'lucide-react';
 
 import { AgentDiffViewer } from '../AgentDiffViewer';
+import {
+  AGENT_MILESTONE_REVIEW_AUTHORITY_COPY,
+  AGENT_MILESTONE_UNDO_RECOMMENDED_COPY,
+  AGENT_MILESTONE_UNDO_ORDER_COPY,
+  agentDeferredMilestoneWaitingSentenceV1,
+} from './copy';
 import { planDeferredTriageV1 } from './deferredTriagePlan';
 import { OutcomeVerdictBadge } from './OutcomeVerdictBadge';
 import type { DeferredMilestoneResult } from './types';
@@ -142,18 +148,13 @@ export function DeferredMilestoneReview({
         Milestone Review — Deferred Edits
       </h3>
       <p className="mt-2 text-[12px] leading-5 text-secondary">
-        These allowlisted non-destructive edits were applied with their
-        checkpoints and journal receipts, and their exact review was
-        deferred to this milestone. Keep or undo each edit before this
-        run can finish. Undo works newest first.
+        {AGENT_MILESTONE_REVIEW_AUTHORITY_COPY}
       </p>
       <p
         className="mt-1 text-[12px] leading-5 text-secondary"
         data-testid="agent-run-milestone-block-reason"
       >
-        {results.length === 1
-          ? 'The next run is waiting on this decision.'
-          : `The next run is waiting on these ${results.length} decisions.`}
+        {agentDeferredMilestoneWaitingSentenceV1(results.length)}
       </p>
       <div className="mt-3 grid gap-2">
         {plan.keepAll.length > 0 ? (
@@ -307,7 +308,7 @@ export function DeferredMilestoneReview({
                 className="mt-2 text-[12px] leading-5 text-secondary"
                 data-testid="agent-run-milestone-fail-advice"
               >
-                Undo is the recommended answer for this card.
+                {AGENT_MILESTONE_UNDO_RECOMMENDED_COPY}
               </p>
             ) : null}
             {/*
@@ -347,8 +348,7 @@ export function DeferredMilestoneReview({
                 className="mt-1 text-[11px] leading-4 text-muted"
                 data-testid="agent-run-milestone-undo-position"
               >
-                Not the most recent step in History, so Undo will refuse this
-                edit until the later deferred edits above it are undone first.
+                {AGENT_MILESTONE_UNDO_ORDER_COPY}
               </p>
             ) : null}
           </li>

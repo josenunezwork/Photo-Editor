@@ -7,7 +7,11 @@ import {
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
 import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
 import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
-import { receiptHeading, statusMessage } from './copy';
+import {
+  agentRunReceiptHandoffSentenceV1,
+  receiptHeading,
+  statusMessage,
+} from './copy';
 import { agentRunAwayDigestV1 } from './runAwayDigest';
 import {
   LedgerDisclosure,
@@ -89,12 +93,13 @@ export function RunReceiptTail({
         <section
           aria-label="Run receipt handoff"
           className="mt-2 rounded border border-border bg-panel p-3"
-        >
-          <p className="text-[12px] text-secondary">
-            Local, bounded handoff: {receipt.journal.length} journal
-            entries and {receipt.inspections.length} numeric
-            inspections. It is not saved to Jobs.
-          </p>
+          >
+            <p className="text-[12px] text-secondary">
+              {agentRunReceiptHandoffSentenceV1(
+                receipt.inspections.length,
+                receipt.journal.length,
+              )}
+            </p>
           {/* ADR 0026: a refunded attempt costs no net authority, but it still
               happened. Stating it here is what keeps a three-attempt repair
               from reading exactly like a first-try success. */}
