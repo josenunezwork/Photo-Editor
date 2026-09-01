@@ -1,7 +1,8 @@
 # LIVE1 — repair the Gaussian Blur live scenario (it asserts a removed capability)
 
-Status: 🔵 implemented 2026-09-01; orchestrator verification and the owner-attended billed
-acceptance remain. One small lane. **Reverses the framing this item carried since 2026-08-31** —
+Status: ⚠️ implemented and merged 2026-09-01; **its stated mechanism was then falsified by the
+billed acceptance run** — see the outcome note at the end. The scenario repair itself stands (the
+old assertion was unrunnable); blur live-validation is reclassified as multi-turn work. One small lane. **Reverses the framing this item carried since 2026-08-31** —
 it was never an evidence-boundary decision.
 
 ## The finding
@@ -115,3 +116,26 @@ No product code. No companion or fuse change.
 > diagnosis. Both files are outside the scratchpad's absolute ownership, and `PLAN.md` is expressly
 > reserved for the orchestrator, so this lane stopped at the boundary and changed neither. The
 > orchestrator must update both records after integration and before the billed run.
+
+## Outcome (2026-09-01, orchestrator) — the mechanism was wrong; the repair still stands
+
+One billed acceptance run of the repaired scenario, against a main that **already carried the A2
+instruction fix**, failed at the identical point: the run never reaches `paused`, so the agent
+still takes a second companion turn for an effect-add.
+
+**Falsified:** that the unrepresentable `radius 2 pixels` parameter (or the false "effect
+parameters are intentionally absent" teaching) was what forced the extra turn. This spec labelled
+the turn-1 tool as *"inference, not evidence"*; the inference was tested and is wrong.
+
+**Still true, and why the repair was worth landing anyway:** the previous scenario asserted
+`stdDev = 2`, a value no declared tool can carry since `45a82526`, so it could never have passed
+as written and every future billed attempt would have burned dispatches to reach a stale red.
+Widening the fuse would not have fixed that. The scenario is now internally consistent, and the
+fuse, companion admission, and ≤2-dispatch ceiling were never touched.
+
+**Reclassified:** an effect-add is apparently genuine multi-turn behaviour for this model. Proving
+it live needs a **new scenario id with an explicit multi-turn spend budget** — the shape the
+investigation ranked as option (7), "correct long-term, out of scope now." Do not reach it by
+loosening the one-POST fuse on the three single-turn scenarios. Not attempted; no further
+dispatches spent.
+

@@ -164,3 +164,29 @@ would not have satisfied the 2 px claim. See the
 [LIVE1 repair spec](../../.codex/live1-blur-scenario-repair.md). The 2026-08-12 blur run remains
 dated evidence of that earlier harness. Spend for this pass: opacity ≤2 dispatches;
 the two blur attempts each dispatched before cancellation (≤4 total).
+
+## 2026-09-01 — LIVE1's single-turn hypothesis is falsified by one billed run
+
+The repaired scenario (parameter-free goal, registry-default expectations, renamed admission
+title) was run once, billed, against current main — which **already includes the A2 fix** that
+corrected the system instruction's false "effect parameters are intentionally absent" claim.
+
+**It failed at the same point: the run never reaches `paused`, so the agent still issues a second
+companion turn for an effect-add.** Neither removing the unrepresentable `radius 2 pixels`
+parameter nor telling the model the truth about `effectParams` eliminates the extra turn.
+
+That falsifies LIVE1's stated mechanism. Its investigation labelled the specific tool of turn 1 as
+*"inference, not evidence"* — the inference has now been tested and is wrong. What survives from
+LIVE1 is still correct and worth keeping: the old scenario **did** assert a capability the product
+removed on 2026-08-17, so it could never have passed as written, and widening the fuse would not
+have fixed it.
+
+**What this now means:** an effect-add appears to be genuinely multi-turn behaviour for this model
+— not a goal-phrasing artifact. That is the case the ledger has always recorded as unproven live
+(*"the live one-POST fuse … does not yet support measured multi-turn"*). Validating it needs a
+**new scenario id with its own explicit spend budget**, designed as multi-turn, and must not be
+reached by loosening the one-POST fuse on the existing three. Deliberately not attempted here.
+
+Spend: one billed attempt, ≤2 upstream dispatches, 64 × 48 fixture. The flip-horizontal and
+opacity rows are unaffected and remain the live-validated chain.
+
