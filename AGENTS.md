@@ -328,14 +328,23 @@ The lint tier is deliberately small and deliberately **not** type-aware — see
   tier, keep it and disable-with-reason stating exactly how it differs — a stricter guard must never
   be folded into a weaker one. `src/lib/automation/guards.lint.test.ts` proves the rule fails closed.
 
-`react-hooks/exhaustive-deps` is intentionally a **warning**, not an error: **33 warnings / 0 errors
-as of 2026-08-26** (down from 134). The remainder is real debt, but converting it wholesale is a
-behavioural change, not a lint fix. The reduction was done honestly — 53 `eslint-disable-next-line
-react-hooks/exhaustive-deps` directives, each naming what would break, 40 of them in
-`src/ui/canvas/CanvasView.tsx` (17) and `src/ui/canvas/hooks/useDocumentIO.ts` (23), which now emit
-zero warnings. The current clusters are `AgentRunWorkspace.tsx` (10), `HistoryPanel.tsx` (3),
-`FullProjectRequestWorkspace.tsx` (3), `AgentOutputWorkspace.tsx` (3), then a 1–2 long tail. Do not
-add to the pile, and do not promote the rule to `error` without doing the work.
+`react-hooks/exhaustive-deps` is a **warning** by rule configuration, but the repo is now at
+**0 warnings / 0 errors as of 2026-09-01** (QR1a + QR1a-b; down from 134 → 33 → 0). Treat any new
+warning as a build break: `npm run lint` is a binary gate again.
+
+The backlog was retired honestly, not silenced. Every one of the final 33 was classified and
+handled individually: identity-stable dependencies were **added** with an adjacent comment naming
+why the identity is stable; behaviour-bearing ones got a **mutation-proven pin first**, then either
+a restructure or a retained omission carrying a hand-written justification; and dependencies ESLint
+called "unnecessary" that were actually load-bearing (lazy remint tokens, telemetry refresh tokens)
+were **consumed explicitly** rather than deleted — deleting them would have broken bounded retry
+and refresh. Deliberately narrowed dependency arrays (a fingerprint instead of a whole object, an
+id instead of an identity) are legitimate and are protected by pins: widening them resets user
+state. See the QR1a/QR1a-b DEVIATION records in `.codex/qr1-quality-round.md` for the full
+classification and the pin inventory.
+
+If you must leave a dependency out, write the justification. An unexplained warning is not
+acceptable; a justified `eslint-disable-next-line` is.
 
 Hosted-control-plane changes additionally require:
 ```

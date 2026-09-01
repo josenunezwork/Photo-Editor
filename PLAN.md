@@ -11076,6 +11076,39 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## QR1 wave 2 — lint zero reached, MenuBar margins retired (2026-09-01)  ✅
+
+**QR1a-b (the five orphan warnings)** — the warnings QR1a could not reach, each a genuine trap
+rather than a mechanical fix: a lazy **remint token** ESLint called "unnecessary" (deleting it
+breaks bounded retry after a failed chunk fetch), two **deliberately narrowed** dependency arrays
+(widening them would reset user-edited variables), a ref-cleanup false positive on a never-
+reassigned ref, and one real missing dependency. All five closed with pins first. Orchestrator
+mutation audit: the naive "fix" for the remint token (drop it, empty the array) and the naive
+widening of the recipe dependency each turn a pin red. **`npm run lint` is now 0 errors / 0
+warnings** — binary gate restored, 134 → 33 → 0 across the program.
+
+**QR1c (MenuBar margins)** — the five tail dialogs (About, Editor Handoff Fallback, Preferences,
+Save Project As, Shortcuts) moved to the shared lazy dialog barrel, shortcut-help data moved off
+the MenuBar source path, and Color Range converted to the zero-prop store-owned host precedent
+(`SavedSelectionDialog`'s shape). ADR 0068 §4 followed: empirical reader discovery first, scanners
+rewritten before the move, and **the menu-tree and command-catalog pin fixtures are byte-identical
+and green** — which is the proof the product did not change. Independent review caught a
+StrictMode effect-replay edge in the new Color Range host; fixed with a teardown before landing.
+
+**Bundle moved the right way, verified independently by the orchestrator:** entry 298.14 → **296.11
+kB**, boot 522.66 → **520.63 kB**, no budget reprice, shape guard clean.
+
+Final gate sweep: **lint 0/0** · typecheck · build · docs:check · Vitest **12,470 passed / 1
+skipped** (+58 pins over the round) · Agent Run e2e **91 passed** (the suite that drives the
+consent checkboxes QR1b rewrote — the real proof that refactor was copy-neutral).
+
+`AGENTS.md` and `CLAUDE.md` lint policy updated from "33-warning backlog" to the zero-warning
+binary gate, with the classification method recorded so the next lane inherits it.
+
+**QR1 is complete.** All four planned lanes plus the orphan-warning follow-up landed; nothing
+deferred except the items ADR 0068 deliberately left for feature lanes in the neighborhood
+(PropertiesPanel's sibling sections).
+
 ## QR1 wave 1 — greppability, lint backlog, session-machine dedup (2026-09-01)  ✅
 
 Three Codex lanes, concurrent in disjoint worktrees, all mutation-audited before merge.

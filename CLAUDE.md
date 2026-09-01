@@ -43,7 +43,7 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 ## Verify after each milestone
 ```
 npm install      # if deps changed
-npm run lint     # eslint . — must be zero errors (warnings are the exhaustive-deps backlog)
+npm run lint     # eslint . — must be zero errors AND zero warnings (backlog retired 2026-09-01)
 npm run build    # tsc -b && vite build — must be zero errors
 npm run dev      # must boot at the printed localhost URL
 npm run typecheck
