@@ -72,6 +72,7 @@ import {
   filterEffectPresets,
 } from '@/lib/effectMeta';
 import { blendIfSummary } from '@/lib/blendIfMeta';
+import { histogramUnavailableCopy } from '@/lib/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import { effectSoloControlMeta } from '@/lib/effectSoloPreview';
 import {
@@ -659,6 +660,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         : activeLayer.type === 'group'
           ? 'Group layer'
           : 'Raster layer';
+  const histogramUnavailable = histogramUnavailableCopy(
+    activeLayer.type,
+    histogram?.sampleCount ?? null,
+  );
   const effectCount = activeLayer.effects.length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const allEffectsUnavailable = effectCount > 0 && activeLayer.effects.every((effect) => effect.disabledReason === 'missing-lut-asset' && !effect.enabled);
@@ -1261,10 +1266,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         id="histogram"
         onOpenChange={(open) => setInspectorDisclosureOpen('histogram', open)}
         open={inspectorDisclosures.histogram}
-        summary={histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'Tone readout'}
+        summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'Tone readout')}
         title="Histogram"
       >
-        <HistogramStrip histogram={histogram} />
+        {histogramUnavailable ? (
+          <p
+            className="m-2 rounded border border-border bg-input px-2.5 py-2 text-[11px] leading-4 text-secondary"
+            role="status"
+          >
+            {histogramUnavailable.message}
+          </p>
+        ) : <HistogramStrip histogram={histogram} />}
       </InspectorDisclosure>
 
       <InspectorDisclosure

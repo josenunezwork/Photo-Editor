@@ -2237,6 +2237,11 @@ export class Compositor {
     return texture ? this.readback.captureThumbnail(texture, maskOnly, width, height) : null;
   }
 
+  /**
+   * Captures one raster source after its own effect stack. Adjustment layers
+   * intentionally return null: their pixels depend on a document/group/
+   * clipping backdrop that this layer-only API cannot identify truthfully.
+   */
   captureLayerHistogram(layer: Layer, bins = 256, maxSampleEdge = 192): HistogramData | null {
     if (layer.type !== 'raster') {
       return null;

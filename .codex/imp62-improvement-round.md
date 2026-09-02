@@ -366,6 +366,72 @@ own appendix; nothing was dropped without a cited reason.
 > warnings and 0 errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105 Markdown
 > files. No full suite, Playwright, build, dev server, generated-artifact command, or billed/live
 > provider run was started.
+
+## IMP62 Wave 4a adjustment-histogram DEVIATION records — imp62-adjustment-histogram (2026-09-01)
+
+> **DEVIATION (semantic choice, explicit refusal):** This lane chose brief option (b). An
+> adjustment layer has no owned texture: its visible result is the current document, parent-group,
+> or clipping backdrop after scope-specific compositing. `captureLayerHistogram(layer)` receives
+> only a layer and therefore cannot identify that source truthfully. It still returns `null` for
+> non-raster layers, now with the contract documented at the method. The lane did not substitute a
+> raw layer, unrelated backdrop, or other plausible-looking but false histogram.
+
+> **DEVIATION (user-visible behavior):** The Properties histogram disclosure now names the
+> adjustment-layer limitation in both its collapsed summary and an accessible `role="status"`
+> explanation instead of rendering an unexplained empty chart. Auto Levels, Auto Color, Auto
+> Contrast, and Auto White Balance all turn an unavailable or zero-sample histogram into exact,
+> action-specific refusal copy, then return without changing the document, effect stack, or
+> history. A valid raster histogram still appends the same editable Levels or Channel Mixer node.
+> All new sentences and summaries live in `src/lib/autoEnhanceCopy.ts`.
+
+> **DEVIATION (toast seam):** Within this lane's absolute ownership, the already-rendered
+> one-shot refused-mutation payload is `documentByteAdmissionWarning`; `CanvasView` projects that
+> payload as an error toast and dismisses it after presentation. The auto-enhance refusal reuses
+> only its monotonic id/message delivery seam and does not invoke or alter byte-admission policy.
+> Introducing and mounting a newly named notification channel would require out-of-ownership
+> `CanvasView` work. That reuse leaves the `DocumentByteAdmissionWarning` type name and its
+> interface comment narrower than the payloads it now carries; the orchestrator should either
+> generalize that channel or mount a dedicated refused-command channel during serial integration.
+> The existing projection remains pinned by `documentByteAdmissionWiring.test.ts`.
+
+> **DEVIATION (pin and mutation evidence):** Desired-behavior pins were red before production
+> edits: the four adjustment-layer commands silently returned and the panel had no explanatory
+> status, producing 5 failures while 14 neighboring assertions passed. Post-implementation,
+> deleting only the warning publication made all 5 refusal cases red while 13 store cases,
+> including all four positive raster paths, stayed green. Returning `null` only for the
+> adjustment copy branch made the single panel availability pin red while its 5 neighboring panel
+> cases stayed green. Restoration returned `editorStore.ts` and `autoEnhanceCopy.ts`
+> byte-identically to SHA-256
+> `6eef1d9379b7e7a71d34e28bbbf7a7546d0a8a70a95f4e0245c3d110ad0eb3e3` and
+> `0b83e45755f48b54063b9bd95e0bd59025a5f5727232177953ec4f223cc08dc4` respectively.
+
+> **DEVIATION (ADR 0068 empirical readers):** Before editing either deliberately large file,
+> every candidate was run separately with its source mode set to `000`, then the mode was restored
+> to `0644`. `PropertiesPanel.tsx` produced fail-closed `EACCES` in 11 of 15 candidates: its three
+> render suites, `lutImportBoundary.test.ts`, `check-ui-contract.test.ts`,
+> `gemini-model-literal.test.ts`, `toolRegistry.contract.test.ts`, `agentRunRollback.test.ts`,
+> `agentProjectFanOutBoundary.test.ts`, `localSegmentationAcceptedStore.test.ts`, and
+> `providerRecipientCopy.test.ts`; four PanelDock/bundle candidates stayed green as controls.
+> `editorStore.ts` produced `EACCES` in 10 of 11 candidates: `editorStore.test.ts`,
+> `selectionMemoryBilling.contract.test.ts`, `creativeStudioCanvasPublication.test.ts`, and the
+> same seven recursive readers; `check-bundle-budget.test.ts` stayed green as the control. No code
+> was extracted, no hook was moved, and no source scanner was retargeted or weakened.
+
+> **DEVIATION (verification and suite discipline):** The final explicitly named, file-scoped
+> matrix passed 23 files / 533 tests, including both changed test files, every empirical reader,
+> the Compositor reader, tone-widget and auto-enhance math coverage, and the warning-to-error-toast
+> contract. Typecheck initially caught use of ES2022-only `Array.prototype.at` in a new test; the
+> assertion was rewritten for the repository's target, its file passed 18/18, and the final
+> `npm run typecheck` passed. `npm run lint` completed with 0 warnings and 0 errors, and
+> `npm run docs:check` passed over 105 Markdown files. No full Vitest suite, Playwright, build, dev
+> server, billed/live provider run, or generated-artifact command was started.
+
+> **DEVIATION (absolute ownership and changelog follow-up):** This user-visible correction
+> normally receives an `[Unreleased]` changelog entry, but `CHANGELOG.md` is outside this lane's
+> absolute ownership while sibling worktrees are active. The orchestrator should add the
+> round-level entry during serial integration. This lane did not edit `PLAN.md`, `scopes.ts`,
+> `ScopesPanel.tsx`, Library code, or any sibling-owned surface.
+
 ## IMP62 B2 DEVIATION records — imp62-b2-recipient-copy (2026-09-01)
 
 > **DEVIATION (implementation, 2026-09-01, B2 recipient-falsehood tier):** The originating

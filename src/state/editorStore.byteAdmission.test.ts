@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/documentByteAdmission';
+import { autoEnhanceHistogramRefusalMessage } from '@/lib/autoEnhanceCopy';
 import { estimateDocumentRetainedBytes } from '@/lib/documentTabs';
 import { createDocument, type Document } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import type { HistogramData } from '@/model/Histogram';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 
@@ -210,4 +212,104 @@ describe('editorStore byte admission on geometry/creation actions', () => {
     useEditorStore.getState().setDocument(smallDocument());
     expect(currentWarning()).toBeNull();
   });
+});
+
+const AUTO_ENHANCE_ACTIONS = [
+  ['Auto Levels', 'applyAutoLevels', 'levels'],
+  ['Auto Color', 'applyAutoColor', 'levels'],
+  ['Auto Contrast', 'applyAutoContrast', 'levels'],
+  ['Auto White Balance', 'applyAutoWhiteBalance', 'channel-mixer'],
+] as const;
+
+const SAMPLE_HISTOGRAM: HistogramData = {
+  bins: 3,
+  luminance: new Uint32Array([1, 2, 1]),
+  red: new Uint32Array([2, 1, 1]),
+  green: new Uint32Array([1, 2, 1]),
+  blue: new Uint32Array([1, 1, 2]),
+  max: 2,
+  sampleCount: 4,
+};
+
+describe('editorStore auto-enhance histogram refusals', () => {
+  it.each(AUTO_ENHANCE_ACTIONS)(
+    '%s publishes a visible refusal instead of silently returning for an adjustment layer',
+    (label, action) => {
+      const adjustment = createAdjustmentLayer({
+        id: 'active-adjustment',
+        name: 'Active adjustment',
+        width: 100,
+        height: 100,
+        effects: [],
+      });
+      installDocument(createDocument({
+        id: 'auto-enhance-adjustment',
+        name: 'Auto enhance adjustment',
+        width: 100,
+        height: 100,
+        layers: [adjustment],
+        activeLayerId: adjustment.id,
+      }));
+      const captureHistogram = vi.fn(() => null);
+      useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ captureHistogram }));
+      const before = useEditorStore.getState().document;
+      const historyDepth = useEditorStore.getState().history.undoStack.length;
+
+      useEditorStore.getState()[action]();
+
+      expect(captureHistogram).toHaveBeenCalledWith(adjustment);
+      expect(currentWarning()).not.toBeNull();
+      expect(currentWarning()?.message).toBe(
+        autoEnhanceHistogramRefusalMessage(label, 'adjustment', 'unavailable'),
+      );
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(historyDepth);
+      expect(useEditorStore.getState().document?.layers[0]?.effects).toHaveLength(0);
+    },
+  );
+
+  it('publishes a visible refusal for a raster layer with no sampled pixels', () => {
+    useEditorStore.getState().newDocument(100, 100, 'transparent');
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      captureHistogram: () => ({
+        bins: 3,
+        luminance: new Uint32Array(3),
+        red: new Uint32Array(3),
+        green: new Uint32Array(3),
+        blue: new Uint32Array(3),
+        max: 0,
+        sampleCount: 0,
+      }),
+    }));
+    const before = useEditorStore.getState().document;
+
+    useEditorStore.getState().applyAutoContrast();
+
+    expect(currentWarning()).not.toBeNull();
+    expect(currentWarning()?.message).toBe(
+      autoEnhanceHistogramRefusalMessage('Auto Contrast', 'raster', 'empty'),
+    );
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it.each(AUTO_ENHANCE_ACTIONS)(
+    '%s still appends an editable node when a raster histogram is available',
+    (label, action, expectedType) => {
+      useEditorStore.getState().newDocument(100, 100, 'transparent');
+      useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+        captureHistogram: () => SAMPLE_HISTOGRAM,
+      }));
+
+      useEditorStore.getState()[action]();
+
+      const activeLayerId = useEditorStore.getState().document?.activeLayerId;
+      const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.id === activeLayerId);
+      const undoStack = useEditorStore.getState().history.undoStack;
+      expect(layer?.effects).toHaveLength(1);
+      expect(layer?.effects[0]?.type).toBe(expectedType);
+      expect(undoStack[undoStack.length - 1]?.label).toBe(label);
+      expect(currentWarning()).toBeNull();
+    },
+  );
 });

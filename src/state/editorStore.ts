@@ -90,6 +90,10 @@ import {
 } from './effectStateHelpers';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import {
+  autoEnhanceHistogramRefusalMessage,
+  type AutoEnhanceCommandLabel,
+} from '@/lib/autoEnhanceCopy';
 import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
@@ -1972,7 +1976,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     });
   };
 
-  const buildAutoNode = (label: string, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode) => {
+  const buildAutoNode = (label: AutoEnhanceCommandLabel, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode) => {
     const document = get().document;
     const layer = activeLayerOf(document);
 
@@ -1983,6 +1987,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
     const histogram = get().resourceBridge?.captureHistogram(layer);
 
     if (!histogram || histogram.sampleCount === 0) {
+      // CanvasView already projects this one-shot refused-mutation channel as
+      // an error toast. Auto enhance performed no document or history work.
+      nextDocumentByteAdmissionWarningId += 1;
+      set({
+        documentByteAdmissionWarning: {
+          id: nextDocumentByteAdmissionWarningId,
+          message: autoEnhanceHistogramRefusalMessage(
+            label,
+            layer.type,
+            histogram ? 'empty' : 'unavailable',
+          ),
+        },
+      });
       return;
     }
 
