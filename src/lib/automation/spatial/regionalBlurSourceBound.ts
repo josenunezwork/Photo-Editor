@@ -5,7 +5,7 @@
  * neither may import the other: the canvas fence in
  * `src/ui/canvas/spatialRegionalGaussianBlur.ts` enforces it before Regional
  * Blur's source readback or blur-specific GPU allocation, and
- * `src/ui/automation/LocalRegionCleanupWorkspace.tsx` states it to the person
+ * `src/ui/automation/localRegion/LocalRegionCleanupWorkspace.tsx` states it to the person
  * before they spend a preview on a Source that cannot run.
  *
  * 12,582,912 = 12 MiB of alpha8 = 4096 x 3072 exactly. Raised from 8,388,608

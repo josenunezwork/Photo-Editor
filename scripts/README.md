@@ -17,7 +17,8 @@ are that script's own tests and are not listed.
 | Script | Alias | Purpose |
 |---|---|---|
 | `check-docs.ts` | `docs:check` | The documentation gate: link and path targets, the `AGENTS.md` directory tree vs the real `src/` tree, design-token mirror, registry-derived feature counts in README/manual, screenshot manifest, and the `.codex/`, ADR, and scripts indexes. CI step. |
-| `check-docs-indexes.ts` | *(imported by `check-docs.ts`)* | Requires `.codex/README.md`, `docs/adr/README.md`, and this file to name every entry in their directories. |
+| `check-docs-indexes.ts` | *(imported by `check-docs.ts`)* | Requires `.codex/README.md`, `docs/adr/README.md`, `scripts/README.md`, `docs/README.md`, `docs/agents/README.md`, and `docs/benchmarks/README.md` to name every required entry; benchmark Markdown is checked recursively. |
+| `list-source-pins.ts` | `docs:source-pins` | Inventories chunk, SHA, boundary, documentation, and source-reader path dependencies before source moves (`-- <path>` filters, `-- --json` for machine use); `check-docs.ts` fails on any dangling pinned path. |
 | `docs-screenshot-manifest.ts` | *(imported)* | The canonical screenshot list and which manual chapter each one belongs to. |
 | `check-bundle-budget.ts` | *(from `vite build`)* | Bundle budgets: entry, boot, install-precache, on-demand, plus the shape guard. Method: `docs/agents/bundle-audit.md`. |
 | `chunk-policy.ts` | *(imported by `vite.config.ts`)* | Reachability-aware `manualChunks` routing. |

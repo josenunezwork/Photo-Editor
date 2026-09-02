@@ -18,8 +18,10 @@ Tailwind + Radix, Zustand, WebGL2). Read the binding docs below before doing any
 - **`docs/README.md`** — the routing table for everything under `docs/` (which of the four automation
   docs and four hosting docs to read for what). **`docs/GLOSSARY.md`** defines the automation vocabulary
   side by side with owning source directory and manual chapter; both are gated by `npm run docs:check`.
-- **`docs/adr/README.md`** and **`scripts/README.md`** — the decision-record index (with why the
-  numbering has gaps) and the script-to-alias index. `npm run docs:check` keeps all three indexes complete.
+- **`docs/adr/README.md`, `docs/agents/README.md`, `docs/benchmarks/README.md`, and `scripts/README.md`** —
+  the decision-record index (with why the numbering has gaps), the agent-playbook index, the benchmark-document
+  index, and the script-to-alias index. With `.codex/README.md` and `docs/README.md`, `npm run docs:check` keeps
+  all six indexes complete. **`docs/agents/moving-files.md`** is the checklist before any source move.
 
 ## Working agreement: Claude plans and verifies, Codex implements (as of 2026-08-21)
 - **Claude owns the plan and the proof. Codex writes the code.** The owner changes implementer by

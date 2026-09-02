@@ -150,3 +150,16 @@ Distilled from five rounds of recorded history; binding on lanes:
 - The margins named in §2 (MenuBar tail dialogs, PropertiesPanel sibling sections, the
   session-machine template dedup) are legitimate, priced, opportunistic work — attach them to
   feature lanes that are already in the neighborhood.
+
+## Status note (2026-09-02, NAV3)
+
+Section maps now live inside the seven files themselves (a `SECTION MAP` comment after the last
+import plus `// ── N. <title> ──` banners at module-scope boundaries; `npm run docs:source-pins --
+<path>` lists each file's readers). Verifying §2 against the tree found drift: line counts at the
+NAV3 base were 7,858 / 5,474 / 5,650 / 4,161 / 3,732 for CanvasView, editorStore,
+useCanvasInteraction, MenuBar, PropertiesPanel; `CanvasView.tsx` has eight directly named source
+readers, not six; the store invokes 15 `create*Slice` factories, not 16; and three §2 margins had
+already landed before this ADR was written down as open — the raster session-machine dedup
+(`a31c8469`, QR1d), MenuBar's five lazy dialogs and Color Range (`3b7f84e4`, QR1c), and the
+VectorSection extraction (`5c07af8e`, QR2). The decision stands; the maps in the files are the
+current index and §2 is the rationale.

@@ -249,7 +249,7 @@ async function ingestAsSnapshot(
  *
  * This is the INPUT side of the app's EXIF posture: the values stay on this
  * device for Library display and capture-time sort. The OUTPUT side lives
- * elsewhere — `generatedReferences/encodedImage.ts` strips EXIF from outbound
+ * elsewhere — `referenceImages/encodedImage.ts` strips EXIF from outbound
  * artifacts, and `export/metadata.ts` writes only what the user opted into.
  */
 async function readCaptureForKind(file: File, kind: IngestKind): Promise<LibraryCaptureMetadata | null> {

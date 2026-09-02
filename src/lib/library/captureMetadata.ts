@@ -36,7 +36,7 @@
  * or exported by omission.
  *
  * Do not confuse this with the OUTPUT-side EXIF handling elsewhere in the repo.
- * `src/lib/generatedReferences/encodedImage.ts` *strips* `eXIf`/`EXIF`/`XMP `/
+ * `src/lib/referenceImages/encodedImage.ts` *strips* `eXIf`/`EXIF`/`XMP `/
  * `ICCP` from generated-reference blobs so nothing a user cannot see rides along
  * with an outbound artifact, and `src/lib/export/metadata.ts` *writes* an APP1
  * block the user opted into. Those govern bytes leaving the app; this module only

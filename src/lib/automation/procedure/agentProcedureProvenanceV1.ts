@@ -9,7 +9,7 @@
  * wire; nothing gates, defers, or grants anything (the V3 workspace's own
  * per-mutation review remains the only gate).
  *
- * House rule (see `src/ui/automation/reviewedProcedureArrays.ts`): the audit
+ * House rule (see `src/ui/automation/reviewedProcedure/reviewedProcedureArrays.ts`): the audit
  * freezes its arrays with a **null prototype**, so no `Array.prototype`
  * instance method may be called on `procedure.*` or `audit.*` values — a
  * `.map()` here does not merely break a convention, it throws. Every loop in

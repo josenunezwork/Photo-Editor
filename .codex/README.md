@@ -82,7 +82,7 @@ not here.
 | [`imp16-c-smart-selection.md`](imp16-c-smart-selection.md) | IMP16 Lane C — Magnetic Lasso (Intelligent Scissors) + Select by Color Range |
 | [`imp16-d-perspective-transform.md`](imp16-d-perspective-transform.md) | IMP16 Lane D — Perspective / skew / distort transform (non-destructive layer quad) |
 | [`imp16-e-vector-paths.md`](imp16-e-vector-paths.md) | IMP16 Lane E — Pen tool, paths, and shape layers (vector sidecar) |
-| [`imp16-f-photo-merge-lens.md`](imp16-f-photo-merge-lens.md) | backward remap, dest → source (per output pixel): |
+| [`imp16-f-photo-merge-lens.md`](imp16-f-photo-merge-lens.md) | IMP16 Lane F — Photography algorithms: Lens Correction op, Exposure Fusion, Focus Stacking |
 | [`imp17-a-green-loop.md`](imp17-a-green-loop.md) | IMP17 Lane A — verify-loop trust & gates (sweep DO-NOW 1, 2, 8a–f) |
 | [`imp17-b-hot-path.md`](imp17-b-hot-path.md) | IMP17 Lane B — interaction hot-path waste (sweep DO-NOW 5, 6, 7, 9 + B2) |
 | [`imp17-c-undo-bytes.md`](imp17-c-undo-bytes.md) | IMP17 Lane C — byte-bounded undo & GPU caches (sweep B1 + checkpoint riders; flagship) |

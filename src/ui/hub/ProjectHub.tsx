@@ -134,7 +134,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
   // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
-  // opSearch idiom, PropertiesPanel.tsx:284-313). `activeIndex` is the roving
+  // opSearch/filterOpCategories idiom). `activeIndex` is the roving
   // selection over the *display-ordered* flat result list (projects then
   // documents), surfaced via aria-activedescendant.
   const [query, setQuery] = useState('');

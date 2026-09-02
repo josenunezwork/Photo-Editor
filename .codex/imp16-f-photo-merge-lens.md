@@ -1,4 +1,4 @@
-IMP16 LANE F — Photography algorithms: Lens Correction op, Exposure Fusion, Focus Stacking
+# IMP16 Lane F — Photography algorithms: Lens Correction op, Exposure Fusion, Focus Stacking
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP16 section), then `docs/agents/spec-authoring.md`,
 then `docs/agents/gpu-op-recipe.md` (F2 is a GPU op), then `docs/agents/e2e-discipline.md`.

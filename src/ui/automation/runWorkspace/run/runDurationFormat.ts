@@ -2,7 +2,7 @@
  * Shared duration formatting for Agent Run wall-clock spans.
  *
  * Lives under `runWorkspace/` on purpose: `vite.config.ts` routes
- * `/src/ui/automation/runWorkspace/` and `/src/ui/automation/Agent*` into the
+ * `/src/ui/automation/runWorkspace/` and `/src/ui/automation/agentRun/` into the
  * on-demand Agent Run chunk. A helper parked anywhere else would be pulled into
  * the precached entry weight instead.
  *

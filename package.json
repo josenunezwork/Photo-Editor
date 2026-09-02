@@ -23,6 +23,7 @@
     "test:e2e:agent-run:agentic": "playwright test --config=playwright.agentic.config.ts",
     "test:e2e:install": "playwright install chromium",
     "docs:check": "vite-node scripts/check-docs.ts",
+    "docs:source-pins": "vite-node --script scripts/list-source-pins.ts",
     "design:eval": "vite-node scripts/design-eval.ts",
     "docs:og-image": "vite-node scripts/render-og-image.ts",
     "docs:screenshots": "playwright test --config=playwright.docs.config.ts",

@@ -169,8 +169,8 @@ Representative sites (there are ~150; these are the ones that carry a decision):
 - `src/ui/automation/runWorkspace/run/runHistoryTone.ts:17,37` — run stopped.
 - `src/ui/automation/runWorkspace/GoalComposer.tsx:83,84,193` — needs-human-step, outside-agent-run,
   at character cap.
-- `src/ui/automation/AutomationJobsDialog.tsx:406,408,410` — job succeeded / failed / queued.
-- `src/ui/automation/AgentRunWorkspace.tsx:6180,6183,6205,6750` — companion ready / offline,
+- `src/ui/automation/jobs/AutomationJobsDialog.tsx:406,408,410` — job succeeded / failed / queued.
+- `src/ui/automation/agentRun/AgentRunWorkspace.tsx:6180,6183,6205,6750` — companion ready / offline,
   Gemini not connected.
 
 Class-frequency across the scope: `bg-yellow-400/10` ×46, `text-yellow-100` ×29,
@@ -182,7 +182,7 @@ This is a prerequisite for S1's fix and for most of §2 below.
 
 ### S3 (P2) — `text-bg-input` is not a real class; three accent buttons render at 3.12:1
 
-`src/ui/automation/FullProjectRequestWorkspace.tsx:2396, 3321, 4258` set
+`src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx:2396, 3321, 4258` set
 `bg-accent … font-medium text-bg-input`. The Tailwind colour key is `input`, not `bg-input`
 (`tailwind.config.js:12`), so `text-bg-input` generates nothing and the label falls back to
 inherited `--text-primary` #ececf0 on `--accent` #3b82f6 = **3.12:1**. All three are primary
@@ -195,16 +195,16 @@ actions. (`text-white` on `bg-accent`, used at 22 other sites, is only marginall
 
 ### F1 — A batch job announces every completed target, on every job card, forever
 
-`src/ui/automation/AutomationJobsDialog.tsx:934-941` is an `aria-live="polite" aria-atomic="true"`
+`src/ui/automation/jobs/AutomationJobsDialog.tsx:934-941` is an `aria-live="polite" aria-atomic="true"`
 region whose content is `automationJobLiveStatus`
-(`src/ui/automation/automationJobsViewModel.ts:577-611`), which renders
+(`src/ui/automation/jobs/automationJobsViewModel.ts:577-611`), which renders
 `"Running. 412 of 1,000 targets completed. Active target 413."` — a string that changes on **every
 completed target**. The region is inside the per-job card, mapped over the job list at
 `AutomationJobsDialog.tsx:2027` and `:2254`, so a 1,000-target batch queues up to 1,000
 announcements and several running jobs open several simultaneous polite channels. A screen-reader
 user cannot hear anything else on the page, including a refusal or a consent prompt.
 
-`src/ui/automation/AutomationCurrentRun.tsx:205-212` has the same region with the same string.
+`src/ui/automation/jobs/AutomationCurrentRun.tsx:205-212` has the same region with the same string.
 
 The module comment at `automationJobsViewModel.ts:573-576` says the churn is deliberate. It should
 not be: the durable rule for a long asynchronous process is *announce milestones, not ticks*.
@@ -253,7 +253,7 @@ narration events. Either is fine; having both is not.
 
 ### F4 — The replay filmstrip is a 12px-wide target and encodes "this step changed the image" in yellow alone
 
-`src/ui/automation/AgentRunReplayDialog.tsx:305-330`. Each frame button is `h-6 w-3` — **24×12 px**,
+`src/ui/automation/agentRun/AgentRunReplayDialog.tsx:305-330`. Each frame button is `h-6 w-3` — **24×12 px**,
 laid out `gap-0.5`, so adjacent targets are 2px apart. That fails WCAG 2.2 SC 2.5.8 (24×24 minimum)
 outright, not merely the project's 44px house rule.
 
@@ -269,16 +269,16 @@ hue. A legend under the strip costs one row.
 
 ### F5 — Consent revocation is a 36px target
 
-`src/ui/automation/AgentRunWorkspace.tsx:6458-6465` — the "Stop sharing previews" button is
+`src/ui/automation/agentRun/AgentRunWorkspace.tsx:6458-6465` — the "Stop sharing previews" button is
 `min-h-9` (36px) inside a `min-h-11` chip. Revoking consent should be the easiest control on the
 panel to hit, and it is one of the few that misses the house rule. Same class of problem, with
-authority attached, at `src/ui/automation/AdaptiveBatchWorkspace.tsx:88, 90, 92` — `h-10` (40px)
+authority attached, at `src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx:88, 90, 92` — `h-10` (40px)
 on "Inspect Test Photo Locally", "Run Disposable Test", and "Approve & Queue" — plus `:86, :87` and
-`src/ui/automation/ProjectAutomationWorkspace.tsx:897`, and
-`src/ui/automation/AutomationJobsDialog.tsx:513` (a `py-1` summary in an 11px context, ≈23px, where
+`src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx:897`, and
+`src/ui/automation/jobs/AutomationJobsDialog.tsx:513` (a `py-1` summary in an 11px context, ≈23px, where
 its three sibling summaries at `:567, :587, :602` correctly use `flex min-h-11`).
 
-`src/ui/automation/AdaptiveBatchWorkspace.tsx:87` also puts `min-h-6` checkbox rows inside a
+`src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx:87` also puts `min-h-6` checkbox rows inside a
 `max-h-40 overflow-y-auto` scroller — small targets in a moving list.
 
 ---
@@ -295,12 +295,12 @@ panels, every existing `text-muted` on a card is now failing. Meaningful copy af
   again", `text-[10px] text-muted` on the `bg-panel-raised` continuation card (`:152`).
 - `runWorkspace/GoalComposer.tsx:386` — tone heading + timestamp inside a `hover:bg-hover` button
   (`:377`) → 3.91:1 on hover.
-- `src/ui/automation/AutomationCurrentRun.tsx:220, 226, 232, 238` — the Selected / Completed /
+- `src/ui/automation/jobs/AutomationCurrentRun.tsx:220, 226, 232, 238` — the Selected / Completed /
   Skipped / Exports `<dt>` labels, on `bg-panel-raised` in the terminal and default branches
   (`:85-91`).
 - `runWorkspace/proposal/ProposalPreviewControls.tsx:61, 81`; `runWorkspace/plan/PlanReviewCard.tsx:162`;
-  `src/ui/automation/AgentRunCompareDialog.tsx:190, 226, 241, 278, 285, 343, 350, 367, 408`;
-  `src/ui/automation/AgentConversationThread.tsx:68, 69, 79`.
+  `src/ui/automation/agentRun/AgentRunCompareDialog.tsx:190, 226, 241, 278, 285, 343, 350, 367, 408`;
+  `src/ui/automation/agentRun/AgentConversationThread.tsx:68, 69, 79`.
 
 **Fix.** Either lift `--text-muted` to clear 4.5:1 on `--bg-panel-raised` (≈ #9a9aa5) or forbid
 `text-muted` on raised and hover surfaces. The token change is one line and fixes ~294 call sites.
@@ -331,16 +331,16 @@ one gap.)
   of them is announced as its description. No `aria-invalid` either. This is the highest-traffic
   input on the surface, and `ProjectMissionWorkspace.tsx:972-973` and
   `ProjectTargetCriteriaPlanner.tsx:211` show the codebase already knows the pattern.
-- `src/ui/automation/AgentOperationPolicyEditor.tsx:367-368` — textarea with two `role="alert"`
+- `src/ui/automation/agentRun/AgentOperationPolicyEditor.tsx:367-368` — textarea with two `role="alert"`
   validation messages at `:252, :262` that no `aria-describedby` points at, and no `aria-invalid`.
-- `src/ui/automation/AgentConversationThread.tsx:80` — feedback textarea with a hard `maxLength` and
+- `src/ui/automation/agentRun/AgentConversationThread.tsx:80` — feedback textarea with a hard `maxLength` and
   no description of the limit: silent truncation for a non-sighted user.
-- `src/ui/automation/OutcomeMemoryDisclosure.tsx:32, 33, 34` — three selects that should share the
+- `src/ui/automation/projectMission/OutcomeMemoryDisclosure.tsx:32, 33, 34` — three selects that should share the
   `aria-describedby="outcome-memory-disclosure"` their sibling consent checkbox uses at `:38`.
 
 ### F9 — An `aria-describedby` wired to the opposite condition
 
-`src/ui/automation/AdaptiveBatchWorkspace.tsx:87`:
+`src/ui/automation/jobs/AdaptiveBatchWorkspace.tsx:87`:
 
 ```
 aria-describedby={!targetIds.includes(document.id) ? undefined : 'adaptive-target-required'}
@@ -353,8 +353,8 @@ condition is over-broad rather than merely inverted. No `aria-invalid` anywhere 
 
 ### F10 — `aria-atomic` without `aria-live`, which does nothing
 
-`src/ui/automation/ProjectMissionWorkspace.tsx:645` and
-`src/ui/automation/ReviewedProcedureWorkspace.tsx:1564-1565` set `role="status"` +
+`src/ui/automation/projectMission/ProjectMissionWorkspace.tsx:645` and
+`src/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace.tsx:1564-1565` set `role="status"` +
 `aria-atomic="true"` with no `aria-live`. `role="status"` implies `aria-live="polite"` in most
 implementations, but `aria-atomic` on a node that mounts with its content announces nothing either
 way. Either make it a real live region that mutates in place, or drop the attribute so it stops
@@ -387,7 +387,7 @@ is a text-colour step that is also the *only* thing telling you why the prefligh
 
 ### F13 — Selected treatment mode is an accent border with the radio hidden
 
-`src/ui/automation/AiTreatmentWorkspace.tsx:2864-2865, 2890-2891` render the selected card as
+`src/ui/automation/aiTreatment/AiTreatmentWorkspace.tsx:2864-2865, 2890-2891` render the selected card as
 `border-accent bg-accent/10` versus `border-border bg-input`, and `:2871, :2897` make the real
 `<input type="radio">` `sr-only`. Screen readers still get the selected state from the radio; a
 sighted user with a colour deficiency gets a 1px hue change and nothing else. Today they do not even
@@ -397,7 +397,7 @@ either.
 
 ### F14 — "Left is better" and "right is better" share one class string
 
-`src/ui/automation/AgentRunCompareDialog.tsx:69-70` — two opposite verdicts, identical
+`src/ui/automation/agentRun/AgentRunCompareDialog.tsx:69-70` — two opposite verdicts, identical
 `border-accent bg-accent-muted text-primary`. Already documented as known at `:62-66`, and rescued
 by `AGENT_RUN_COMPARISON_VERDICT_COPY` at `:147`, so this is colour *ambiguity* rather than
 colour-only. Worth closing while the file is open.
@@ -430,14 +430,14 @@ with a real accessible name.
 
 ### F16 — Focus handoff keyed to the text of an `aria-label`
 
-`src/ui/automation/LocalRegionSuggestionPanel.tsx:243`:
+`src/ui/automation/localRegion/LocalRegionSuggestionPanel.tsx:243`:
 
 ```
 document.querySelector<HTMLInputElement>(`input[aria-label="${pendingAcceptedRegionId} X"]`)?.focus();
 ```
 
 Any copy change to that label silently breaks focus handoff, with no type error and no test to catch
-it. `src/ui/automation/ProjectAutomationWorkspace.tsx:438` has the same shape more loosely:
+it. `src/ui/automation/projectMission/ProjectAutomationWorkspace.tsx:438` has the same shape more loosely:
 `surface?.querySelector('[tabindex="-1"]')?.focus()` takes whichever `tabIndex={-1}` node happens to
 be first after a re-render.
 
@@ -447,7 +447,7 @@ declines to interrupt typing.
 
 ### F17 — Ten focus-moving effects in one component with overlapping dependencies
 
-`src/ui/automation/FullProjectRequestWorkspace.tsx:651-740` is a run of separate `useEffect` calls
+`src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx:651-740` is a run of separate `useEffect` calls
 that each move focus, with overlapping dependency sets; the same shape appears at
 `ReviewedProcedureWorkspace.tsx` (21 `.focus()` sites) and `AiTreatmentWorkspace.tsx` (16). When two
 fire in the same commit, the last writer wins and which one that is depends on declaration order.
@@ -460,7 +460,7 @@ that directly.
 
 ### F18 — `tabIndex` removed under the user's cursor
 
-`src/ui/automation/FullProjectRequestWorkspace.tsx:3048` and `:3293` set
+`src/ui/automation/projectMission/FullProjectRequestWorkspace.tsx:3048` and `:3293` set
 `tabIndex={revisionOpen ? -1 : undefined}`. If focus is inside that element when `revisionOpen`
 flips, the element leaves the tab order with focus still on it and the next Tab starts from the
 document. `ProcedureRoleBindingsV2.tsx:306` does the same thing but pairs it with an explicit
