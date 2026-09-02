@@ -2,7 +2,8 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const dist = resolve(process.cwd(), 'dist');
-const MISSION_SOURCE = 'src/ui/automation/ProjectMissionWorkspace.tsx';
+const MISSION_SOURCE =
+  'src/ui/automation/projectMission/ProjectMissionWorkspace.tsx';
 
 function mapSources(path: string): string[] | null {
   if (!existsSync(path)) return null;

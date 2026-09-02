@@ -72,7 +72,7 @@ describe('AX20 interactive-authority import fence', () => {
     const productionFiles = [
       join(root, 'src/lib/automation/project/jobs/shiftWindow.ts'),
       join(root, 'src/automationRuntime/AutomationJobCoordinatorProvider.tsx'),
-      join(root, 'src/ui/automation/AutomationJobsDialog.tsx'),
+      join(root, 'src/ui/automation/jobs/AutomationJobsDialog.tsx'),
       ...productionSources(agentShiftDirectory),
     ];
     const forbidden = [

@@ -34,7 +34,7 @@ vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
     children: React.ReactNode;
   }) => <>{children}</>,
 }));
-vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
+vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   EditorCommandRegistryProvider: ({
     children,
   }: {

@@ -6,7 +6,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type {
   AgentRunFocusTarget,
   AgentRunWorkspaceHistoryStore,
-} from '../../AgentRunWorkspace';
+} from '../../agentRun/AgentRunWorkspace';
 import { CHECKPOINT_STATUS_COPY } from '../copy';
 import type { FocusHandoffs } from '../focusHandoff';
 import { AgentRunLedgerRegion } from './AgentRunRegion';

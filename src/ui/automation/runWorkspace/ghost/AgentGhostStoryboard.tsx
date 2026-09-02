@@ -22,7 +22,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   humanizeAgentCode,
   humanizeAgentOutcomeMetric,
-} from '../../agentProposalHumanization';
+} from '../../agentRun/agentProposalHumanization';
 import { proposalPreviewableRequest } from '../proposal/proposalReview';
 
 type PlannedGhostV1 = Exclude<AgentGhostPlanV1, { kind: 'refused' }>;

@@ -10,7 +10,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
-} from '../../agentProposalHumanization';
+} from '../../agentRun/agentProposalHumanization';
 import { expectationSummaryLine } from '../OutcomeVerdictBadge';
 import {
   PROPOSAL_CONFIDENCE_BAND_COPY_V1,

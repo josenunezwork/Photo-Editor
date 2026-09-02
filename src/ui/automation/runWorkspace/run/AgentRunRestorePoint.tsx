@@ -15,7 +15,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
-import type { AgentRunWorkspaceHistoryStore } from '../../AgentRunWorkspace';
+import type { AgentRunWorkspaceHistoryStore } from '../../agentRun/AgentRunWorkspace';
 import { mintAgentRunRestorePointV1 } from './agentRunRestorePointMint';
 import { AGENT_RUN_RESTORE_POINT_SAVED_COPY } from '../copy';
 import type { AgentRunStage } from '../types';

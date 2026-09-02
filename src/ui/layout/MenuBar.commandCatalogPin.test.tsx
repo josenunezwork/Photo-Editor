@@ -54,7 +54,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));
-vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
+vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
   useEditorCommandRegistry: () => ({
     clearCommands: vi.fn(),
     getCommands: () => [],

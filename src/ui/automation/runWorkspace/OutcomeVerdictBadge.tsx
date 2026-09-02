@@ -7,7 +7,7 @@ import type {
 import {
   agentBpAsPercent,
   humanizeAgentOutcomeMetric,
-} from '../agentProposalHumanization';
+} from '../agentRun/agentProposalHumanization';
 import {
   AGENT_OUTCOME_ADVISORY_COPY,
   AGENT_OUTCOME_FAIL_LABEL_COPY,

@@ -7,10 +7,10 @@ import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/automationJobsHealth';
-import { AiTreatmentRunOverlay } from '@/ui/automation/AiTreatmentRunOverlay';
-import { automationJobSections } from '@/ui/automation/automationJobsViewModel';
-import { openJobProjectDestination } from '@/ui/automation/automationWorkspaceNavigation';
+import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
+import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
+import { automationJobSections } from '@/ui/automation/jobs/automationJobsViewModel';
+import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 
 export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 items-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
@@ -82,10 +82,10 @@ export function automationJobsLauncherSummary(
 }
 
 const ProjectAutomationWorkspace = lazy(async () => ({
-  default: (await import('@/ui/automation/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
+  default: (await import('@/ui/automation/projectMission/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
 }));
 const AutomationJobsDialog = lazy(async () => ({
-  default: (await import('@/ui/automation/AutomationJobsDialog')).AutomationJobsDialog,
+  default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
 }));
 
 type JobsFocusReturn =

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { AgentRunFocusTarget } from '../../AgentRunWorkspace';
+import type { AgentRunFocusTarget } from '../../agentRun/AgentRunWorkspace';
 import {
   AgentRunCoreContext,
   useAgentRunCore,

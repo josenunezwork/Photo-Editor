@@ -58,11 +58,17 @@ function reviewSurface(relativePath: string): string {
 /** Every review surface the invariant covers, keyed by repo-relative name. */
 const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
   ['runWorkspace/DeferredMilestoneReview.tsx', reviewSurface('runWorkspace/DeferredMilestoneReview.tsx')],
-  ['AgentConversationThread.tsx', reviewSurface('AgentConversationThread.tsx')],
+  [
+    'agentRun/AgentConversationThread.tsx',
+    reviewSurface('agentRun/AgentConversationThread.tsx'),
+  ],
   ['runWorkspace/run/AgentRunDecisionPresentation.tsx', reviewSurface('runWorkspace/run/AgentRunDecisionPresentation.tsx')],
   ['runWorkspace/plan/PlanReviewCard.tsx', reviewSurface('runWorkspace/plan/PlanReviewCard.tsx')],
   ['runWorkspace/repair/AgentRepairOfferCard.tsx', reviewSurface('runWorkspace/repair/AgentRepairOfferCard.tsx')],
-  ['AgentDiffViewer.tsx', reviewSurface('AgentDiffViewer.tsx')],
+  [
+    'agentRun/AgentDiffViewer.tsx',
+    reviewSurface('agentRun/AgentDiffViewer.tsx'),
+  ],
 ] as const;
 
 const surface = (name: string): string => {
@@ -80,7 +86,7 @@ const surface = (name: string): string => {
  */
 const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'runWorkspace/DeferredMilestoneReview.tsx': ['onClick='],
-  'AgentConversationThread.tsx': ['onChange=', 'onClick='],
+  'agentRun/AgentConversationThread.tsx': ['onChange=', 'onClick='],
   'runWorkspace/run/AgentRunDecisionPresentation.tsx': ['onChange=', 'onClick='],
   // AX26: `onEditChange=` is a pass-through prop to `<PlanStepBoard>`, the
   // same change-shaped callback family as `onChange=` — it forwards a
@@ -89,7 +95,7 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   // touch, swipe, or long-press.
   'runWorkspace/plan/PlanReviewCard.tsx': ['onChange=', 'onClick=', 'onEditChange='],
   'runWorkspace/repair/AgentRepairOfferCard.tsx': ['onClick='],
-  'AgentDiffViewer.tsx': [
+  'agentRun/AgentDiffViewer.tsx': [
     'onChange=',
     'onClick=',
     'onKeyDown=',
@@ -151,7 +157,7 @@ describe('the touch-consent invariant (clause 2: Keep/Undo are presses)', () => 
 
 describe('the touch-consent invariant (clause 3: pointer handlers live on the divider only)', () => {
   it('gives AgentDiffViewer exactly one onPointerDown, owned by the wipe slider', () => {
-    const source = surface('AgentDiffViewer.tsx');
+    const source = surface('agentRun/AgentDiffViewer.tsx');
     // The AX33 restructure lifted the 44px handle out of the overflow-hidden
     // stage; this pin keeps that restructure from ever arming the image stage
     // itself with a pointer handler (a tap-to-position stage would let an

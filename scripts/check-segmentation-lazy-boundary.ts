@@ -16,7 +16,7 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx',
   'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx',
   'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts',
-  'src/ui/automation/LocalSegmentationMaskPanel.tsx',
+  'src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx',
   'src/lib/automation/spatial/localSegmentation.ts',
 ] as const;
 

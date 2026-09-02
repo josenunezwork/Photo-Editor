@@ -3,7 +3,7 @@ import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthor
 import {
   ReviewedProcedureWorkspace,
   type ReviewedProcedureExecutionLease,
-} from '../../ReviewedProcedureWorkspace';
+} from '../../reviewedProcedure/ReviewedProcedureWorkspace';
 import type { AgentExecutionOwner, AgentWorkspaceMode } from '../types';
 
 type ReviewedProcedureWorkspaceMountProps = Readonly<{

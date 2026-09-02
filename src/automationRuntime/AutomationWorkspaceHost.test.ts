@@ -9,9 +9,9 @@ import {
   automationJobsLauncherSummary,
   automationJobsLauncherPositionClass,
 } from './AutomationWorkspaceHost';
-import { openJobProjectDestination } from '@/ui/automation/automationWorkspaceNavigation';
-import { AiTreatmentRunOverlay } from '@/ui/automation/AiTreatmentRunOverlay';
-import { automationJobsHealth } from '@/ui/automation/automationJobsHealth';
+import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
+import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
+import { automationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 
 const healthyJobsInput = { fatalLoadUnavailable: false, mutationUnconfirmed: false, runnerUnavailable: false, runnerStopped: false, snapshotStale: false };
 const healthyJobs = automationJobsHealth(healthyJobsInput);

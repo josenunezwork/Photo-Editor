@@ -14,7 +14,7 @@ import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
-import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';
+import type { AgentRunWorkspaceHistoryStore } from '../agentRun/AgentRunWorkspace';
 import {
   addAgentBriefAttachmentV1,
   bindAgentBriefAttachmentsToDocumentV1,

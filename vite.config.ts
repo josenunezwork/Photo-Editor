@@ -270,7 +270,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionHost.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/LocalSegmentationSelectionDialog.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts' },
-  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/LocalSegmentationMaskPanel.tsx' },
+  { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/automation/localRegion/LocalSegmentationMaskPanel.tsx' },
   { chunk: 'local-segmentation', match: 'exact', path: 'src/lib/automation/spatial/localSegmentation.ts' },
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/PixelProvenanceInspector.tsx' },
   // AX29: GoalComposer reaches this provider-free planning and reversible
@@ -279,7 +279,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostPlan.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/agent/ghost/agentGhostStage.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/runWorkspace/ghost/AgentGhostStoryboard.tsx' },
-  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/Agent' },
+  { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/agentRun/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/automation/runWorkspace/' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/lib/automation/agent/agentColorDifference' },
   { chunk: 'agent-run', match: 'prefix', path: 'src/ui/canvas/agentSelectionCoverageCompute' },
@@ -308,7 +308,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `assets/` chunk instead.
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureProvenanceV1.ts' },
   { chunk: 'agent-learn', match: 'exact', path: 'src/lib/automation/procedure/agentProcedureEnvelopeV1.ts' },
-  { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/ProcedureProvenanceCard.tsx' },
+  { chunk: 'agent-learn', match: 'exact', path: 'src/ui/automation/reviewedProcedure/ProcedureProvenanceCard.tsx' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/shell/keymap.ts' },
 ] as const satisfies readonly ManualChunkSourcePin[];
 

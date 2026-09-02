@@ -30,7 +30,7 @@ import {
   automationListProjects,
   automationProjectAnalytics,
   automationUpdateProjectMetadata,
-} from '@/ui/automation/automationProjectCommands';
+} from '@/ui/automation/shared/automationProjectCommands';
 import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   openAiAutomationRunVerificationState,
@@ -89,11 +89,11 @@ import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
+import { useEditorCommandRegistry } from '@/ui/automation/shared/EditorCommandRegistry';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectAutomationModel';
-import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
+import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectMission/projectAutomationModel';
+import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 

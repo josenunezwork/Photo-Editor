@@ -8,7 +8,7 @@ import type {
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { ProposalPreviewableRequestV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { Document as EditorDocument } from '@/model/Document';
-import type { AgentDiffViewerParameterDelta } from '../AgentDiffViewer';
+import type { AgentDiffViewerParameterDelta } from '../agentRun/AgentDiffViewer';
 
 export type AgentRunStage =
   | 'idle'

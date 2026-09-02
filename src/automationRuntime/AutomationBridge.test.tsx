@@ -15,7 +15,7 @@ import {
   EditorCommandRegistryProvider,
   useEditorCommandRegistry,
   type EditorCommandSurfaceScope,
-} from '@/ui/automation/EditorCommandRegistry';
+} from '@/ui/automation/shared/EditorCommandRegistry';
 
 // Only the four values the bridge reads from React are faked. Everything else —
 // the registry, the manifest, the command parser, the dispatch table — is the

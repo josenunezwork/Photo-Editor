@@ -73,11 +73,11 @@ import {
   automationProjectAnalytics,
   automationUpdateProjectMetadata,
   ensureLibraryHydrated,
-} from '@/ui/automation/automationProjectCommands';
+} from '@/ui/automation/shared/automationProjectCommands';
 import type {
   AutomationLibraryDocumentSummary,
   AutomationLibraryProjectSummary,
-} from '@/ui/automation/librarySummaries';
+} from '@/ui/automation/shared/librarySummaries';
 import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -86,11 +86,11 @@ import {
   type EditorCommandCatalogState,
   type EditorCommandRegistryValue,
   type EditorCommandSurfaceScope,
-} from '@/ui/automation/EditorCommandRegistry';
+} from '@/ui/automation/shared/EditorCommandRegistry';
 import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
-import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/projectAutomationModel';
-import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
+import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/projectMission/projectAutomationModel';
+import { AutomationMutationExecutor } from '@/ui/automation/shared/automationMutationExecutor';
 
 /**
  * Document-agnostic, serializable view of a localStorage MRU recent entry

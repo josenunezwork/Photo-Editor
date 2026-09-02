@@ -38,7 +38,7 @@ const sectionIcons: readonly (typeof FolderKanban)[] = [
 ];
 
 const AgentReviewInboxPanel = lazy(
-  () => import('@/ui/automation/AgentReviewInboxPanel'),
+  () => import('@/ui/automation/agentRun/AgentReviewInboxPanel'),
 );
 
 /** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
