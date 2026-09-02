@@ -4,6 +4,7 @@ import { AGENT_CAPABILITY_CATALOG_V1 } from './agentCapabilityCatalog';
 import {
   AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
   AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS,
+  AGENT_OPERATION_ALLOWLIST_EXPIRY_REASONS_V1,
   AGENT_OPERATION_ALLOWLIST_VERSION,
   AGENT_OPERATION_CLASS_IDS_V1,
   activeAgentOperationAllowlistClassesV1,
@@ -73,6 +74,14 @@ describe('ADR 0010 operation-class vocabulary', () => {
 });
 
 describe('allowlist grant/revoke/expiry state machine', () => {
+  it('publishes no run-ended reason when run teardown replaces the scoped state', () => {
+    expect(AGENT_OPERATION_ALLOWLIST_EXPIRY_REASONS_V1).toEqual([
+      'document-switched',
+      'document-closed',
+      'revoked-all',
+    ]);
+  });
+
   it('creates empty session-only state with the non-authority markers', () => {
     const state = createAgentOperationAllowlistV1('doc-1', 'run-1');
     expect(state).toMatchObject({
@@ -135,8 +144,8 @@ describe('allowlist grant/revoke/expiry state machine', () => {
     expect(revokeAgentOperationClassV1(revoked, 'layer-properties').grants).toEqual([]);
   });
 
-  it('expires everything on document switch, document close, and run end', () => {
-    for (const reason of ['document-switched', 'document-closed', 'run-ended', 'revoked-all'] as const) {
+  it('expires everything for each published reason', () => {
+    for (const reason of AGENT_OPERATION_ALLOWLIST_EXPIRY_REASONS_V1) {
       const expired = expireAgentOperationAllowlistV1(grantedState(1_000), reason);
       expect(expired.grants).toEqual([]);
       expect(isAgentOperationClassAllowlistedV1(expired, 'non-destructive-effects', scopeAt(1_001))).toBe(false);
@@ -220,7 +229,7 @@ describe('persistence prohibition', () => {
       expect(isAgentOperationClassAllowlistedV1(granted.state, 'non-destructive-effects', scopeAt(2_000))).toBe(true);
       expect(pruneAgentOperationAllowlistV1(granted.state, 2_000).grants).toHaveLength(1);
       expect(revokeAgentOperationClassV1(granted.state, 'non-destructive-effects').grants).toEqual([]);
-      expect(expireAgentOperationAllowlistV1(granted.state, 'run-ended').grants).toEqual([]);
+      expect(expireAgentOperationAllowlistV1(granted.state, 'revoked-all').grants).toEqual([]);
       // The structural never-persist marker survives the whole cycle...
       expect(granted.state.durability).toBe('in-memory-session-only');
       expect(granted.state.authorityGranted).toBe(false);

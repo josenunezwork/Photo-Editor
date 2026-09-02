@@ -197,8 +197,8 @@ describe('ADR 0010 proposal review evaluation', () => {
       .toBe('review-now');
     expect(evaluateAgentProposalReviewV1('non-destructive-effects', null, 'review-at-milestones', scopeAt(1_001)))
       .toBe('review-now');
-    const ended = expireAgentOperationAllowlistV1(state, 'run-ended');
-    expect(evaluateAgentProposalReviewV1('non-destructive-effects', ended, 'review-at-milestones', scopeAt(1_001)))
+    const revoked = expireAgentOperationAllowlistV1(state, 'revoked-all');
+    expect(evaluateAgentProposalReviewV1('non-destructive-effects', revoked, 'review-at-milestones', scopeAt(1_001)))
       .toBe('review-now');
   });
 });

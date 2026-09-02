@@ -738,3 +738,14 @@ own appendix; nothing was dropped without a cited reason.
 > material correctness, authority, or accessibility issue after the exact-key and accessible-name
 > pins were added. No full Vitest suite, Playwright, build, dev server, generated-artifact command,
 > hosted/live check, or billed run was started. Bundle budget constants were not edited.
+
+> **DEVIATION (dead run-end expiry rider):** Repository search found no production caller for the
+> `run-ended` expiry reason. Run teardown already replaces the in-memory allowlist when the scoped
+> run id disappears or changes, so pretending a separate reason was consumed added vocabulary but
+> no evidence. The reason is retired, the remaining closed reasons are exported as a pinned tuple,
+> and dependent tests use the live `revoked-all` path. The desired pin first failed because the tuple
+> did not exist; re-adding only `run-ended` then failed the exact-vocabulary pin. Restoration returned
+> `agentOperationAllowlist.ts` byte-identically to SHA-256
+> `2d5a7a533e8e984ad89305e37184cdfc693db1b8243fbb6c4f9713dcb0d731fd`. The focused matrix passes
+> 2 files / 27 tests. `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck`
+> passed, and `npm run docs:check` passed over 105 Markdown files. No broader suite was run.
