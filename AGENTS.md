@@ -314,6 +314,18 @@ copy constants or template functions; they never quote the sentence.
 
 ## Conventions
 - TypeScript strict; no `any` in committed code (use precise types/`unknown`+narrowing).
+- **Test file naming.**
+  - Co-located `<module>.test.ts(x)` is the default.
+  - `<module>.<topic>.test.ts(x)` splits a large test by subject; the topic is free-form except
+    for the reserved infixes below.
+  - `.browser` — launches a Vite-served runtime in real Chromium from Vitest.
+  - `.lint` — exercises ESLint rules or configuration through the ESLint API.
+  - `.contract` — reads source statically to enforce structural invariants.
+  - `.policy` — enforces user-facing status and copy-table policy.
+  - `.parity` — compares a CPU/reference path with its shader/GPU implementation.
+  - `.authority` — reads source statically to enforce authority or capability boundaries.
+  - `tests/e2e/*.spec.ts` files are Playwright specs; their routing suffixes are defined in
+    [`docs/agents/e2e-discipline.md`](docs/agents/e2e-discipline.md#1b-spec-suffixes).
 - Pure functions for math/color; keep GL side-effects in `engine/`.
 - Name shaders and ops after their GIMP/GEGL counterparts where applicable.
 - Performance: never allocate per-pixel in JS hot paths; reuse FBOs via a pool; throttle live
