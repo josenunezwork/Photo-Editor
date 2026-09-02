@@ -312,11 +312,11 @@ describe('live source-pin inventory', () => {
     expect(byPath.get('tests/e2e/agent-run-live-score.ts')?.dependents).toContain(
       'sha-pin:current',
     );
-    expect(byPath.get('src/ui/automation/AgentRunWorkspace.tsx')?.dependents).toContain(
-      'source-reader:src/ui/automation/qr1ExhaustiveDeps.behavior.test.ts',
+    expect(byPath.get('src/ui/automation/agentRun/AgentRunWorkspace.tsx')?.dependents).toContain(
+      'source-reader:src/ui/automation/shared/qr1ExhaustiveDeps.behavior.test.ts',
     );
-    expect(byPath.get('src/ui/automation/ProjectMissionWorkspace.tsx')?.dependents).toContain(
-      'source-reader:src/ui/automation/qr1abExhaustiveDeps.behavior.test.ts',
+    expect(byPath.get('src/ui/automation/projectMission/ProjectMissionWorkspace.tsx')?.dependents).toContain(
+      'source-reader:src/ui/automation/shared/qr1abExhaustiveDeps.behavior.test.ts',
     );
     expect(await danglingSourcePinEntries(inventory, repositoryRoot)).toEqual([]);
   });
