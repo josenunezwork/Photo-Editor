@@ -4,10 +4,11 @@
  * A grant here relaxes review *timing* for one closed, non-destructive
  * operation class from review-every-change to review-at-milestones. It is
  * never execution authority: per-mutation checkpoints and witnesses are
- * untouched, destructive/selection/spatial/export/cross-document classes stay
- * review-every-change unconditionally, and this state must never be persisted
- * (no IndexedDB, no localStorage) or recorded in receipts as an authority
- * claim.
+ * untouched. Only the closed reviewed, reversible class set is eligible;
+ * destructive, spatial-pixel-writing, durable-output, whole-document geometry,
+ * and every other excluded class stay review-every-change unconditionally.
+ * This state must never be persisted (no IndexedDB, no localStorage) or
+ * recorded in receipts as an authority claim.
  */
 import { AGENT_CAPABILITY_CATALOG_V1 } from './agentCapabilityCatalog';
 
@@ -99,11 +100,14 @@ export interface AgentOperationAllowlistClockV1 {
 /** Bounded in-session lifetime; an abandoned tab must not hold a live grant. */
 export const AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS = 30 * 60_000;
 
+export const AGENT_OPERATION_ALLOWLIST_EXPIRY_REASONS_V1 = Object.freeze([
+  'document-switched',
+  'document-closed',
+  'revoked-all',
+] as const);
+
 export type AgentOperationAllowlistExpiryReasonV1 =
-  | 'document-switched'
-  | 'document-closed'
-  | 'run-ended'
-  | 'revoked-all';
+  (typeof AGENT_OPERATION_ALLOWLIST_EXPIRY_REASONS_V1)[number];
 
 export interface AgentOperationAllowlistGrantV1 {
   readonly operationClass: AgentOperationClassV1;
@@ -212,7 +216,7 @@ export function revokeAgentOperationClassV1(
   );
 }
 
-/** Document switch/close, run end, and revoke-all clear every grant at once. */
+/** Document switch/close and revoke-all clear every grant at once. */
 export function expireAgentOperationAllowlistV1(
   state: AgentOperationAllowlistStateV1,
   _reason: AgentOperationAllowlistExpiryReasonV1,

@@ -23,6 +23,14 @@ import {
 } from '@/lib/automation/agent/agentTrustPolicy';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
 
+import {
+  AGENT_TRUST_DIAL_ALLOWLIST_CLASS_COPY_V1 as ALLOWLIST_CLASS_COPY,
+  AGENT_TRUST_DIAL_GRANT_FAILED_NOTICE_V1 as GRANT_FAILED_NOTICE,
+  agentTrustDialAllowLabelV1,
+  agentTrustDialMissingDisclosureV1,
+  isAgentTrustDialDisclosedOperationClassV1,
+} from './AgentTrustDial.copy';
+
 export interface AgentTrustDialProps {
   /**
    * A local, verified Procedure M audit projection. It is not an execution
@@ -41,6 +49,13 @@ export interface AgentTrustDialProps {
   readonly onTrustPolicyChange: (change: AgentTrustPolicyChangeV1) => void;
   /** Opens the local Procedure M setup flow when milestone evidence is absent. */
   readonly onOpenProcedureSetup?: () => void;
+  /**
+   * Content-free, host-resolved reason that session grants cannot be offered.
+   * The dial cannot identify a tightened class from aggregate policy state, so
+   * any such guard disables every grant rather than promising a deferral that
+   * the saved operation policy may override.
+   */
+  readonly operationPolicyGrantGuard?: string;
   /**
    * ADR 0010 allowlist scope. Both ids must be present to offer session
    * operation allowlist grants; every grant expires the moment either id
@@ -84,36 +99,6 @@ const DEFAULT_CLOCK: AgentOperationAllowlistClockV1 = Object.freeze({
   nowMs: () => Date.now(),
 });
 
-interface AllowlistClassCopy {
-  readonly label: string;
-  readonly covers: string;
-  readonly doesNotCover: string;
-}
-
-/**
- * Enum-driven local copy for the ADR 0010 allowlistable classes. A class
- * without an entry here gets no grant row (fail closed), even if the library
- * ever admits it.
- */
-const ALLOWLIST_CLASS_COPY: Partial<
-  Record<AgentOperationClassV1, AllowlistClassCopy>
-> = {
-  'non-destructive-effects': {
-    label: 'Non-Destructive Effects',
-    covers:
-      'Covers adding, tuning, disabling, or removing scalar-safe adjustment and filter effects. No pixels are baked.',
-    doesNotCover:
-      'Does not cover pixel edits, selections, transforms, masks, text, exports, deletions, or any other class.',
-  },
-  'layer-properties': {
-    label: 'Layer Properties',
-    covers:
-      'Covers visibility, opacity, blend mode, and compatible adjustment-layer settings on an observed layer.',
-    doesNotCover:
-      'Does not cover creating, deleting, reordering, merging, or rasterizing layers, or any other class.',
-  },
-};
-
 const GRANT_MAX_AGE_MINUTES = AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS / 60_000;
 
 const ALLOWLIST_EXPIRY_NOTE = `Expires with this document and run, or after ${GRANT_MAX_AGE_MINUTES} minutes.`;
@@ -123,14 +108,6 @@ const ALLOWLIST_SCOPE_REQUIRED =
   'Session allowlist grants become available when a document and run are active.';
 const FALLBACK_NOTICE =
   'Milestone review is no longer available for this session, so it returned to Review Every Change. Existing previews, consent, and unconsumed grants were revoked.';
-const GRANT_FAILED_NOTICE: Readonly<
-  Record<'class-not-allowlistable' | 'invalid-clock', string>
-> = {
-  'class-not-allowlistable':
-    'That operation class cannot be allowlisted. Destructive, selection, spatial, export, and cross-document classes always review every change.',
-  'invalid-clock':
-    'The session clock is unavailable, so no grant was made.',
-};
 const REVOKED_ALL_NOTICE = 'Every session allowlist grant was revoked.';
 
 function toAllowlistEvidence(
@@ -161,6 +138,7 @@ export function AgentTrustDial({
   runId,
   clock = DEFAULT_CLOCK,
   onAllowlistChange,
+  operationPolicyGrantGuard,
 }: AgentTrustDialProps) {
   const groupId = useId();
   const [mode, setMode] = useState<AgentTrustModeV1>('review-every-change');
@@ -197,6 +175,22 @@ export function AgentTrustDial({
     setPendingGrant(null);
     if (next) onAllowlistChangeRef.current?.(next);
   }, [documentId, runId]);
+
+  // The settings host currently exposes only content-free aggregate policy
+  // state. When that state says any class is tightened (or the saved policy is
+  // unreadable), fail closed across the grant surface: cancel an armed grant
+  // and revoke any live grants before they can continue making a promise the
+  // operation-policy gate may override.
+  useEffect(() => {
+    if (operationPolicyGrantGuard === undefined) return;
+    setPendingGrant(null);
+    setAllowlist((previous) => {
+      if (!previous || previous.grants.length === 0) return previous;
+      const next = expireAgentOperationAllowlistV1(previous, 'revoked-all');
+      onAllowlistChangeRef.current?.(next);
+      return next;
+    });
+  }, [operationPolicyGrantGuard]);
 
   useEffect(() => {
     let current = true;
@@ -292,8 +286,15 @@ export function AgentTrustDial({
 
   const confirmGrant = (operationClass: AgentOperationClassV1) => {
     setPendingGrant(null);
-    if (!allowlist || hasActiveLease) return;
-    const copy = ALLOWLIST_CLASS_COPY[operationClass];
+    if (
+      !allowlist ||
+      hasActiveLease ||
+      operationPolicyGrantGuard !== undefined
+    )
+      return;
+    const copy = isAgentTrustDialDisclosedOperationClassV1(operationClass)
+      ? ALLOWLIST_CLASS_COPY[operationClass]
+      : undefined;
     const result = grantAgentOperationClassV1(allowlist, operationClass, clock);
     if (!result.granted) {
       setNotice(GRANT_FAILED_NOTICE[result.code]);
@@ -314,7 +315,9 @@ export function AgentTrustDial({
 
   const revokeClass = (operationClass: AgentOperationClassV1) => {
     if (!allowlist) return;
-    const copy = ALLOWLIST_CLASS_COPY[operationClass];
+    const copy = isAgentTrustDialDisclosedOperationClassV1(operationClass)
+      ? ALLOWLIST_CLASS_COPY[operationClass]
+      : undefined;
     publishAllowlist(revokeAgentOperationClassV1(allowlist, operationClass));
     setNotice(`The ${copy?.label ?? operationClass} grant was revoked.`);
   };
@@ -349,8 +352,10 @@ export function AgentTrustDial({
       })
     : [];
   const grantableClasses = AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1.filter(
-    (operationClass) => ALLOWLIST_CLASS_COPY[operationClass] !== undefined,
+    isAgentTrustDialDisclosedOperationClassV1,
   );
+  const missingDisclosureCount =
+    AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1.length - grantableClasses.length;
 
   return (
     <section
@@ -486,6 +491,20 @@ export function AgentTrustDial({
           <p className="mt-1 text-[12px] leading-4 text-muted">
             {ALLOWLIST_INTRO}
           </p>
+          {operationPolicyGrantGuard !== undefined ? (
+            <p
+              className="mt-2 rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
+              id={`${groupId}-operation-policy-grant-guard`}
+              role="status"
+            >
+              {operationPolicyGrantGuard}
+            </p>
+          ) : null}
+          {missingDisclosureCount > 0 ? (
+            <p className="mt-2 rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary">
+              {agentTrustDialMissingDisclosureV1(missingDisclosureCount)}
+            </p>
+          ) : null}
 
           {activeClasses.length > 0 ? (
             <div className="mt-2">
@@ -494,7 +513,11 @@ export function AgentTrustDial({
                 className="flex flex-wrap items-stretch gap-2"
               >
                 {activeClasses.map((operationClass) => {
-                  const copy = ALLOWLIST_CLASS_COPY[operationClass];
+                  const copy = isAgentTrustDialDisclosedOperationClassV1(
+                    operationClass,
+                  )
+                    ? ALLOWLIST_CLASS_COPY[operationClass]
+                    : undefined;
                   if (!copy) return null;
                   return (
                     <li
@@ -565,11 +588,20 @@ export function AgentTrustDial({
                       </span>
                     ) : (
                       <button
-                        aria-describedby={`${groupId}-${operationClass}-covers`}
-                        aria-label={`Allow ${copy.label} until milestone review`}
+                        aria-describedby={
+                          operationPolicyGrantGuard === undefined
+                            ? `${groupId}-${operationClass}-covers`
+                            : `${groupId}-${operationClass}-covers ${groupId}-operation-policy-grant-guard`
+                        }
+                        aria-label={agentTrustDialAllowLabelV1(copy.label)}
                         className="focus-ring min-h-11 shrink-0 rounded border border-border px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
-                        disabled={hasActiveLease || pendingGrant !== null}
+                        disabled={
+                          hasActiveLease ||
+                          pendingGrant !== null ||
+                          operationPolicyGrantGuard !== undefined
+                        }
                         onClick={() => {
+                          if (operationPolicyGrantGuard !== undefined) return;
                           setNotice(null);
                           setPendingGrant(operationClass);
                         }}
@@ -582,7 +614,8 @@ export function AgentTrustDial({
                       </button>
                     )}
                   </div>
-                  {pendingGrant === operationClass ? (
+                  {pendingGrant === operationClass &&
+                  operationPolicyGrantGuard === undefined ? (
                     <div
                       aria-label={`Confirm allow ${copy.label}`}
                       /*

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,9 +7,18 @@ import {
   type AgentTrustPolicyChangeV1,
   type AgentTrustMilestoneEvidenceV1,
 } from '@/lib/automation/agent/agentTrustPolicy';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from '@/lib/automation/agent/agentOperationAllowlist';
 import { digestAgentProcedureReviewPlanV3 } from '@/lib/automation/procedure/agentProcedureExecutionContractV3';
 
 import { AgentTrustDial } from './AgentTrustDial';
+import {
+  AGENT_TRUST_DIAL_ALLOWLIST_CLASS_COPY_V1,
+  AGENT_TRUST_DIAL_DISCLOSED_OPERATION_CLASSES_V1,
+  agentTrustDialAllowLabelV1,
+  isAgentTrustDialDisclosedOperationClassV1,
+} from './AgentTrustDial.copy';
+import { AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY } from './runWorkspace/copy';
 
 afterEach(cleanup);
 
@@ -305,5 +314,151 @@ describe('AgentTrustDial session operation allowlist', () => {
 
     const grantButton = screen.getByRole('button', { name: /Allow Non-Destructive Effects until milestone review/i }) as HTMLButtonElement;
     expect(grantButton.disabled).toBe(true);
+  });
+
+  it('discloses every ADR 0021 allowlistable class instead of silently omitting grants', () => {
+    render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onTrustPolicyChange={changeHandler()}
+        runId="run-1"
+      />,
+    );
+
+    expect(
+      [...AGENT_TRUST_DIAL_DISCLOSED_OPERATION_CLASSES_V1].sort(),
+    ).toEqual([...AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1].sort());
+    expect(
+      screen.getAllByRole('button', {
+        name: /until milestone review/i,
+      }),
+    ).toHaveLength(AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1.length);
+    for (const operationClass of AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1) {
+      const capability = AGENT_CAPABILITY_CATALOG_V1.find(
+        (candidate) => candidate.id === operationClass,
+      );
+      if (
+        !capability ||
+        !isAgentTrustDialDisclosedOperationClassV1(operationClass)
+      ) {
+        throw new Error(`missing trust-dial disclosure for ${operationClass}`);
+      }
+      const copy = AGENT_TRUST_DIAL_ALLOWLIST_CLASS_COPY_V1[operationClass];
+      expect(copy.label).toBe(capability.title);
+      const row = screen.getByText(copy.label).closest('li');
+      if (!row) throw new Error(`missing trust-dial row for ${operationClass}`);
+      expect(row.textContent).toContain(copy.covers);
+      expect(row.textContent).toContain(copy.doesNotCover);
+      expect(
+        within(row).getByRole('button', {
+          name: agentTrustDialAllowLabelV1(copy.label),
+        }),
+      ).toBeTruthy();
+    }
+  });
+
+  it('refuses every grant gesture when the saved operation policy can override deferral', () => {
+    const onAllowlistChange = vi.fn();
+    render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        operationPolicyGrantGuard={AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY}
+        runId="run-1"
+      />,
+    );
+
+    expect(
+      screen.getByText(AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY),
+    ).toBeTruthy();
+    const grantButtons = screen.getAllByRole('button', {
+      name: /Allow .* until milestone review/i,
+    }) as HTMLButtonElement[];
+    expect(grantButtons.length).toBeGreaterThan(0);
+    expect(grantButtons.every((button) => button.disabled)).toBe(true);
+    expect(onAllowlistChange.mock.lastCall?.[0].grants).toEqual([]);
+  });
+
+  it('cancels an armed grant before a newly tightened operation policy can be bypassed', async () => {
+    const user = userEvent.setup();
+    const onAllowlistChange = vi.fn();
+    const { rerender } = render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        runId="run-1"
+      />,
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: /Allow Non-Destructive Effects until milestone review/i,
+      }),
+    );
+    expect(
+      screen.getByRole('button', {
+        name: /Confirm allow Non-Destructive Effects/i,
+      }),
+    ).toBeTruthy();
+
+    rerender(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        operationPolicyGrantGuard={AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY}
+        runId="run-1"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', {
+          name: /Confirm allow Non-Destructive Effects/i,
+        }),
+      ).toBeNull(),
+    );
+    expect(onAllowlistChange.mock.lastCall?.[0].grants).toEqual([]);
+  });
+
+  it('revokes a live grant when a newly tightened operation policy can override deferral', async () => {
+    const user = userEvent.setup();
+    const onAllowlistChange = vi.fn();
+    const { rerender } = render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        runId="run-1"
+      />,
+    );
+    await grantNonDestructiveEffects(user);
+    expect(onAllowlistChange.mock.lastCall?.[0].grants).toHaveLength(1);
+
+    rerender(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        operationPolicyGrantGuard={AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY}
+        runId="run-1"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(onAllowlistChange.mock.lastCall?.[0].grants).toEqual([]),
+    );
+    expect(
+      screen.queryByRole('button', {
+        name: /Revoke Non-Destructive Effects grant/i,
+      }),
+    ).toBeNull();
   });
 });

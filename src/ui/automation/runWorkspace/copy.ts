@@ -42,6 +42,10 @@ export const OPERATOR_FEEDBACK_COPY: Readonly<
     'This run has no turns left, so feedback cannot be sent. Start a new run to keep going.',
 });
 
+/** Fail-closed disclosure when only aggregate saved-policy state reaches the trust dial. */
+export const AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY =
+  'Session grants are unavailable while your saved Agent Operation Policy tightens any class. That policy can require immediate review or refuse an operation before a session grant applies.';
+
 /**
  * Every non-success preview/variant outcome code the coordinator can return,
  * plus the one local "variant staged" notice. The closed union makes the copy

@@ -774,3 +774,113 @@ own appendix; nothing was dropped without a cited reason.
 > `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
 > `npm run docs:check` passed over 105 Markdown files. No full Vitest suite, Playwright suite,
 > build, dev server, hosted/live check, billed provider run, or bundle-budget edit was performed.
+## IMP62 trust-dial honesty DEVIATION records — imp62-trust-dial-honesty (2026-09-01)
+
+> **DEVIATION (saved-policy honesty, aggregate fail-closed guard):** The settings surface receives
+> only ADR 0014's content-free policy counts, not the tightened class list. It therefore cannot
+> truthfully decide that any individual session grant will defer review. When any saved class is
+> tightened, or the saved policy is unreadable, settings now passes a host-resolved guard to the
+> trust dial. The dial explains the conflict, disables every grant gesture, cancels an armed
+> confirmation, and revokes live session grants. Existing operation-policy evaluation remains the
+> leading execution gate; this presentation change grants no authority and persists no class data.
+
+> **DEVIATION (saved-policy pin and mutation evidence):** The desired-behavior pins were run before
+> the trust-dial and settings implementations changed. The untouched code failed four assertions:
+> neither aggregate tightening nor unreadable policy reached the dial, grant buttons remained
+> enabled, and an armed confirmation survived tightening. The final focused matrix passes 2 files /
+> 17 tests, including live-grant revocation. Two isolated mutants were then proven red: removing the
+> dial's disabled-state guard failed the direct gesture pin, and removing settings-to-dial guard
+> threading failed both integration pins. Restoration returned `AgentTrustDial.tsx` and
+> `AgentRunSettingsDisclosure.tsx` byte-identically to SHA-256
+> `a4ee0e5eabcfc7b4e5a5eaa1efdbad340fa2687b5b2f9ee90e83c6b6105fa981` and
+> `8d05814f28910e55bc8989c5f0dcf21612a0b30eac6b5ad8fcfb8adad27ac47e` respectively.
+
+> **DEVIATION (saved-policy ownership boundary):** Exact class-by-class resolution would require
+> threading the saved operation policy through the sibling-owned run workspace. Absolute lane
+> ownership forbids that edit, so this slice deliberately chooses the conservative aggregate guard
+> instead of guessing that a grant outranks the saved gate. No panel, canvas, status bar, comparison,
+> history-store, provider-turn, ADR 0068 deliberately large file, or source-text reader was changed.
+
+> **DEVIATION (saved-policy verification and changelog ownership):** The focused UI matrix passed
+> 2 files / 17 tests. `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck`
+> passed, and `npm run docs:check` passed over 105 Markdown files. No full Vitest suite, Playwright,
+> build, dev server, generated-artifact command, hosted/live check, or billed run was started. This
+> user-visible honesty fix normally receives an `[Unreleased]` entry, but `CHANGELOG.md` is outside
+> absolute lane ownership; the orchestrator should add the round-level entry during serial
+> integration. `PLAN.md` and bundle budget constants were not edited.
+
+> **DEVIATION (ADR 0021 dial completion):** The session trust dial now offers all five classes in
+> the accepted ADR 0010/0021 library intersection. The three restored rows state the catalog
+> boundaries directly: Selection Algebra excludes provider-drawn or provider-named targets, Layer
+> Mask Authoring excludes applying or deleting a mask, and Text Creation excludes editing existing
+> text. The class copy moved into an enum-keyed UI copy module; the two-click confirmation, scoped
+> in-memory expiry, checkpoints, witnesses, and `authorityGranted: false` behavior are unchanged.
+> The stale owned allowlist header and failure copy no longer claim that every selection is excluded.
+
+> **DEVIATION (ADR 0021 coverage pin and mutation evidence):** The coverage pin was run before the
+> dial implementation changed and observed the exact defect: the library exposed five allowlistable
+> classes while only two grant rows rendered. The final focused matrix passes 2 files / 31 tests and
+> includes a pure exact-key comparison between the disclosure tuple and the library list, then
+> verifies every row's catalog title, boundary copy, and class-specific accessible grant name.
+> Removing only the Text Creation copy row produced four buttons instead of five and failed the
+> coverage pin; restoration returned `AgentTrustDial.copy.ts` byte-identically to SHA-256
+> `0420ae3bf545af6b54a9c3c117bc3f5bf8e694ff096121d9f8f088f3ea7d6e99`.
+
+> **DEVIATION (ADR 0021 adjacent ownership):** The manual and a sibling library docstring still
+> contain pre-ADR 0021 two-class or selection-exclusion prose, and ADR 0065 deliberately keeps its
+> separate graduation-offer ceiling at two classes. Those files, `PLAN.md`, and `CHANGELOG.md` are
+> outside this lane's absolute ownership. This lane did not silently reinterpret graduation as a
+> grant or widen any runtime library list; the orchestrator must reconcile the adjacent prose and add
+> the round-level changelog entry during serial integration.
+
+> **DEVIATION (ADR 0021 verification):** The permitted focused matrix passed 2 files / 31 tests.
+> `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
+> `npm run docs:check` passed over 105 Markdown files. Independent read-only review found no remaining
+> material correctness, authority, or accessibility issue after the exact-key and accessible-name
+> pins were added. No full Vitest suite, Playwright, build, dev server, generated-artifact command,
+> hosted/live check, or billed run was started. Bundle budget constants were not edited.
+
+> **DEVIATION (dead run-end expiry rider):** Repository search found no production caller for the
+> `run-ended` expiry reason. Run teardown already replaces the in-memory allowlist when the scoped
+> run id disappears or changes, so pretending a separate reason was consumed added vocabulary but
+> no evidence. The reason is retired, the remaining closed reasons are exported as a pinned tuple,
+> and dependent tests use the live `revoked-all` path. The desired pin first failed because the tuple
+> did not exist; re-adding only `run-ended` then failed the exact-vocabulary pin. Restoration returned
+> `agentOperationAllowlist.ts` byte-identically to SHA-256
+> `2d5a7a533e8e984ad89305e37184cdfc693db1b8243fbb6c4f9713dcb0d731fd`. The focused matrix passes
+> 2 files / 27 tests. `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck`
+> passed, and `npm run docs:check` passed over 105 Markdown files. No broader suite was run.
+
+> **DEVIATION (blocked durable review-timing record):** No owned-only implementation can truthfully
+> distinguish individual review from milestone deferral. The event-time fact exists only as the run
+> workspace's composed `deferredToMilestone` result after the saved operation-policy guard, session
+> allowlist timing, and approved-plan timing have all resolved. `agentRunProtocol.ts` only parses the
+> journal; `agentOperationAllowlist.ts` sees one of the two deferral sources; and static authority
+> profile metadata is not per-mutation audit state. A settle-time allowlist note would therefore
+> misreport approved plans and grants changed after a mutation.
+
+> **DEVIATION (why the owned protocol subset was not landed):** Adding `executed-deferred` only to
+> the owned protocol would create dormant vocabulary with no production writer. The current receipt
+> parser would reject it and return no receipt, while checkpoint accounting, replay, comparison,
+> insights, delegation, continuation, provider teaching, and the generated hosted provider bundle
+> would each reject, omit, or misclassify it. Landing that subset would make the requested audit
+> distinction look complete while risking lost run history. The unused settle-time allowlist receipt
+> helper also remains untouched until the atomic replacement lands, so this lane does not strand a
+> partially migrated contract.
+
+> **DEVIATION (required atomic ownership expansion):** Completion requires a coordinated writer and
+> reader change in `AgentRunWorkspace.tsx`, `agentRunReceipt.ts`,
+> `project/jobs/interactiveRunCheckpoint.ts`, `agentRunReplay.ts`, `agentRunComparison.ts`,
+> `agentRunInsights.ts`, `agentDelegationTrackRecord.ts`, `agentRunContinuation.ts`,
+> `agentProviderTurn.ts`, and the generated hosted provider bundle, plus the owned protocol and
+> allowlist cleanup. Those paths include files explicitly excluded by this lane and a generated
+> artifact command prohibited by its suite discipline. The integration owner must expand ownership
+> and serialize against sibling lanes, or assign a dedicated atomic follow-up; this lane makes no
+> completion claim for defect 3.
+
+> **DEVIATION (final scoped verification):** The final explicit Vitest matrix passed 5 files / 85
+> tests: trust dial, settings disclosure, allowlist, trust policy, and the unchanged protocol
+> baseline. `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
+> `npm run docs:check` passed over 105 Markdown files. No full suite, Playwright, build, dev server,
+> generated-artifact command, hosted/live check, or billed provider run was started. `PLAN.md` and
+> bundle budget constants were not edited.
