@@ -12,8 +12,11 @@ import { isRecord } from '../src/lib/guards';
 import { LAYER_STYLE_LABELS } from '../src/lib/layer/layerStyleMeta';
 import {
   DOCUMENTATION_INDEXES,
+  assertGlossaryPathsExist,
   assertIndexComplete,
+  glossaryReferencePaths,
   indexedDirectoryEntries,
+  missingGlossaryPaths,
 } from './check-docs-indexes';
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
 
@@ -961,6 +964,10 @@ for (const spec of DOCUMENTATION_INDEXES) {
   indexedEntryCount += entries.length;
 }
 
+const glossarySource = await readFile(resolve(root, 'docs/GLOSSARY.md'), 'utf8');
+const glossaryPaths = glossaryReferencePaths(glossarySource);
+assertGlossaryPathsExist(await missingGlossaryPaths(root, glossaryPaths));
+
 console.log(
-  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} indexed specs/ADRs/scripts, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
+  `Documentation checks passed: ${markdownFiles.length.toString()} Markdown files, ${canonicalScreenshotNames.length.toString()} canonical screenshots, ${liveEvidenceFrameCount.toString()} dated live-evidence frames, the social card, ${declaredTokens.length.toString()} mirrored design tokens, ${documentedDirectoryCount.toString()} documented source directories, ${indexedEntryCount.toString()} entries across ${DOCUMENTATION_INDEXES.length.toString()} indexes, ${glossaryPaths.length.toString()} verified glossary paths, and ${derivedClaims.length.toString()} registry-derived feature counts (${featureCounts.operations.toString()} ops / ${featureCounts.blendModes.toString()} blend modes).`,
 );

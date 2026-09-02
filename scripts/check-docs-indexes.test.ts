@@ -5,8 +5,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DOCUMENTATION_INDEXES,
+  assertGlossaryPathsExist,
   assertIndexComplete,
+  glossaryReferencePaths,
   indexedDirectoryEntries,
+  missingGlossaryPaths,
   unindexedEntries,
 } from './check-docs-indexes';
 
@@ -38,6 +41,65 @@ describe('documentation indexes', () => {
     expect(spec.include('check-docs.test.ts')).toBe(false);
     expect(spec.include('README.md')).toBe(false);
     expect(spec.include('notes.txt')).toBe(false);
+  });
+
+  it('docs index includes Markdown files, itself, and child directories', async () => {
+    const spec = DOCUMENTATION_INDEXES.find((entry) => entry.index === 'docs/README.md')!;
+    const entries = await indexedDirectoryEntries(repoRoot, spec);
+
+    expect(spec.include('README.md')).toBe(true);
+    expect(spec.include('diagram.png')).toBe(false);
+    expect(entries).toContain('ARCHITECTURE.md');
+    expect(entries).toContain('README.md');
+    expect(entries).toContain('adr/');
+    expect(entries).not.toContain('screenshots/project-hub.jpg');
+  });
+
+  it('extracts unique source and manual paths only from glossary table rows', () => {
+    const glossary = [
+      '| Term | Source | Manual |',
+      '| --- | --- | --- |',
+      '| Recipe | `src/lib/automation/recipe/` | `docs/manual/automation-recipes.md` |',
+      '| Again | `src/lib/automation/recipe/` | `docs/adr/0001-example.md` |',
+      'Prose outside the table names `src/not-a-table-reference/`.',
+    ].join('\n');
+
+    expect(glossaryReferencePaths(glossary)).toEqual([
+      'docs/manual/automation-recipes.md',
+      'src/lib/automation/recipe/',
+    ]);
+  });
+
+  it('reports and names glossary paths that do not exist', async () => {
+    const missing = await missingGlossaryPaths(repoRoot, [
+      'docs/manual/agent-run.md',
+      'src/lib/automation/recipe/',
+      'src/lib/automation/not-a-real-area/',
+      'docs/manual/not-a-real-chapter.md',
+      'src/App.tsx',
+      'docs/manual/',
+      'src/../../',
+    ]);
+
+    expect(missing).toEqual([
+      'src/lib/automation/not-a-real-area/',
+      'docs/manual/not-a-real-chapter.md',
+      'src/App.tsx',
+      'docs/manual/',
+      'src/../../',
+    ]);
+    expect(() => assertGlossaryPathsExist(missing)).toThrow(
+      /src\/lib\/automation\/not-a-real-area\/[\s\S]*docs\/manual\/not-a-real-chapter\.md/,
+    );
+  });
+
+  it('glossary source and manual references resolve against the real tree', async () => {
+    const source = await readFile(new URL('../docs/GLOSSARY.md', import.meta.url), 'utf8');
+    const references = glossaryReferencePaths(source);
+
+    expect(references.length).toBeGreaterThan(0);
+    expect(await missingGlossaryPaths(repoRoot, references)).toEqual([]);
+    expect(() => assertGlossaryPathsExist([])).not.toThrow();
   });
 
   it.each(DOCUMENTATION_INDEXES.map((spec) => [spec.index, spec] as const))(
