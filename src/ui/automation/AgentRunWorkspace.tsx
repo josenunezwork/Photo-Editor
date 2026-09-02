@@ -46,6 +46,7 @@ import {
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { agentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
 import {
   evaluateAgentProposalReviewV1,
   type AgentTrustModeV1,
@@ -7501,7 +7502,8 @@ export function AgentRunWorkspace({
   // Durable run history (best-effort, local-only). One append per run key at
   // its first terminal stage: the privacy-redacted receipt, the enum terminal
   // status code, the user's own goal text, the bounded telemetry summary, and
-  // (IMP18 lane D) the optional bounded checkpoint rewind ledger.
+  // the optional bounded checkpoint rewind ledger plus locally evaluated
+  // outcome record.
   // A history-store failure is swallowed entirely — it can NEVER affect the
   // run outcome; the history panel itself reads as "History unavailable".
   useEffect(() => {
@@ -7547,6 +7549,9 @@ export function AgentRunWorkspace({
     const captured = rewindPersistRef.current;
     const rewind =
       captured && captured.runKey === runKey ? captured.ledger : null;
+    const outcome = resultVerdict
+      ? agentOutcomeRecordV1(resultVerdict)
+      : null;
     // What this row holds, so a later proven rewind truncates to the remaining
     // checkpoints instead of writing `null` over them.
     rewindRowRef.current = rewind ? { rowId: runKey, ledger: rewind } : null;
@@ -7558,6 +7563,7 @@ export function AgentRunWorkspace({
       goalText: goal,
       telemetry: telemetry.summary(),
       ...(rewind ? { rewind } : {}),
+      ...(outcome ? { outcome } : {}),
     };
     try {
       void Promise.resolve()
@@ -7589,6 +7595,7 @@ export function AgentRunWorkspace({
     historyStore,
     mutations,
     now,
+    resultVerdict,
     runSourceLive,
     runUnservedClauses,
     stage,

@@ -69,6 +69,7 @@ import {
   MAX_AGENT_RUN_HISTORY_ENTRIES,
   type AgentRunHistoryEntryV1,
 } from './agentRunHistoryStore';
+import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from './agentRunHistoryEntryNames';
 import { agentPlanStepOperationClassV1 } from './agentRunPlan';
 // Deliberately NOT imported: the rewind-ledger codec and every other module of
 // the rollback/rewind human-gesture surface. A fail-closed isolation suite
@@ -381,7 +382,9 @@ function readEntry(value: unknown): DecodedRunV1 | null {
         'goalText',
         'telemetry',
       ],
-      optional: ['rewind', 'outcome'],
+      // Fields this rollup does not inspect still belong to the store's exact
+      // row grammar; refusing one would silently exclude otherwise valid runs.
+      optional: AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES,
     });
     if (!entry || entry.schemaVersion !== 1) return null;
     if (

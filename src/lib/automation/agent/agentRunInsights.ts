@@ -56,6 +56,7 @@ import {
   MAX_AGENT_RUN_HISTORY_ENTRIES,
   type AgentRunHistoryEntryV1,
 } from './agentRunHistoryStore';
+import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from './agentRunHistoryEntryNames';
 import { parseAgentRunTelemetrySummaryV1 } from './agentRunTelemetry';
 
 export const AGENT_RUN_INSIGHTS_VERSION = 'agent-run-insights-v1' as const;
@@ -537,14 +538,13 @@ function readEntry(value: unknown): DecodedRunV1 | null {
         'goalText',
         'telemetry',
       ],
-      // Both optional fields the history store writes MUST be admitted here, or the reader
-      // rejects every row that carries one. This was a live defect: `rewind` (IMP18) and
-      // `outcome` (IMP30 R0-P2) made a row unreadable to Insights, so the runs most worth
-      // analyzing — the ones with checkpoints and verdicts — were exactly the excluded ones.
+      // Every optional field the history store writes MUST be admitted here,
+      // even when Insights does not inspect it, or the exact-shape reader
+      // rejects every row that carries one. This was a live defect: rewind,
+      // outcome, and then restore-point/plan-board additions drifted apart.
       // Same landmine family as the repaired-receipt readers fixed in 03a5c51: an exact-shape
-      // reader plus a store that grows optional fields equals silent exclusion. When the store
-      // gains an optional field, EVERY readExactDataRecord over its rows must learn it.
-      optional: ['rewind', 'outcome'],
+      // reader plus a store that grows optional fields equals silent exclusion.
+      optional: AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES,
     });
     if (!entry || entry.schemaVersion !== 1) return null;
     if (

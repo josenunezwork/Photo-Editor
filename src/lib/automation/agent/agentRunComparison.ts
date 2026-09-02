@@ -59,6 +59,7 @@ import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
 import { parseAgentRunTelemetrySummaryV1 } from './agentRunTelemetry';
 import { readDenseDataArray, readExactDataRecord } from '../core/index';
 import type { AgentRunHistoryEntryV1 } from './agentRunHistoryStore';
+import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from './agentRunHistoryEntryNames';
 
 export const AGENT_RUN_COMPARISON_VERSION = 'agent-run-comparison-v1' as const;
 
@@ -667,6 +668,10 @@ function decodeRun(entry: AgentRunHistoryEntryV1): DecodeOutcome {
         'goalText',
         'telemetry',
       ],
+      // The store owns the optional-key grammar. Even fields this projection
+      // does not inspect must be admitted or an exact-shape read rejects the
+      // whole stored run before comparison begins.
+      optional: AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES,
     });
     if (!record) return failure('undecodable-entry');
     if (record.schemaVersion !== 1) return failure('entry-schema-version-mismatch');

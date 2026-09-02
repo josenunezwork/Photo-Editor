@@ -114,6 +114,31 @@ function canvasActions(): CanvasActions {
   } as unknown as CanvasActions;
 }
 
+/** Before/after numerical reads used by the durable-outcome wiring pin. */
+function outcomeCanvasActions(): CanvasActions {
+  const actions = canvasActions() as CanvasActions & {
+    inspectImage: ReturnType<typeof vi.fn>;
+  };
+  let reads = 0;
+  actions.inspectImage = vi.fn(async () => {
+    reads += 1;
+    return {
+      version: 'agent-image-inspection-v1' as const,
+      scope: 'document' as const,
+      sampleCount: 4096,
+      metrics: {
+        'luminance-percentiles': {
+          p01: 500,
+          p50: reads === 1 ? 4000 : 4500,
+          p99: 9500,
+        },
+      },
+      digest: 'c'.repeat(64),
+    };
+  });
+  return actions;
+}
+
 function CanvasHarness({
   actions,
   children,
@@ -141,11 +166,12 @@ function renderWorkspace(
       typeof AgentRunWorkspace
     >[0]['historyStore'];
   } = {},
+  actions: CanvasActions = canvasActions(),
 ) {
   return render(
     <TooltipProvider>
       <CanvasActionsProvider>
-        <CanvasHarness actions={canvasActions()}>
+        <CanvasHarness actions={actions}>
           <AgentRunWorkspace executionAvailable {...props} />
         </CanvasHarness>
       </CanvasActionsProvider>
@@ -158,7 +184,11 @@ function renderWorkspace(
  * observe step, and layer-property mutations commit a checked successor
  * document exactly like the real executor contract.
  */
-function installLocalToolExecution() {
+function installLocalToolExecution(
+  inspectionMetrics: Readonly<Record<string, unknown>> = {
+    'alpha-coverage': { meanOpacity: 9000, nonTransparent: 9800 },
+  },
+) {
   localExecution.execute.mockImplementation(
     async (input: {
       readonly tool: string;
@@ -174,9 +204,7 @@ function installLocalToolExecution() {
             version: 'agent-image-inspection-v1' as const,
             scope: 'document' as const,
             sampleCount: 4096,
-            metrics: {
-              'alpha-coverage': { meanOpacity: 9000, nonTransparent: 9800 },
-            },
+            metrics: inspectionMetrics,
             digest: 'b'.repeat(64),
           },
         };
@@ -499,6 +527,9 @@ describe('Agent Run local planner wiring', () => {
     expect(entry.receipt.model).toBe('agent-local-planner-v1');
     expect(entry.telemetry.provider.requestCount).toBe(0);
     expect(entry.telemetry.provider.recentLatenciesMs).toEqual([]);
+    // This layer-property intent deliberately declares no measurable outcome;
+    // the exact stored row omits the optional key instead of writing undefined.
+    expect(entry).not.toHaveProperty('outcome');
     // No provider dispatch of any kind happened.
     expect(companion.requestTurn).not.toHaveBeenCalled();
     // ADR 0031/0033 keyless pin: the model-facing feedback fields and the
@@ -525,6 +556,88 @@ describe('Agent Run local planner wiring', () => {
       screen.queryByTestId('agent-run-local-skill-ineligible'),
     ).toBeNull();
   });
+
+  it('persists a measured local-planner outcome through local completion', async () => {
+    installDocument();
+    installLocalToolExecution({
+      'luminance-percentiles': { p01: 500, p50: 4000, p99: 9500 },
+    });
+    const appended: unknown[] = [];
+    renderWorkspace(
+      {
+        historyStore: {
+          append: vi.fn(async (entry: unknown) => {
+            appended.push(entry);
+          }),
+          list: vi.fn(async () => []),
+          deleteEntry: vi.fn(async () => undefined),
+          clearAll: vi.fn(async () => undefined),
+        } as never,
+      },
+      outcomeCanvasActions(),
+    );
+    const user = userEvent.setup();
+    await typeGoalAndPrepare(
+      user,
+      'Add an exposure adjustment to the whole image with exposure 0.5.',
+    );
+    await user.click(
+      screen.getByRole('button', { name: /Ask Local Planner For A Proposal/ }),
+    );
+
+    // Turn 1 records the planner's bounded luminance baseline. Turn 2 offers
+    // the exact adjustment carrying its baseline-derived expectation.
+    await user.click(
+      await screen.findByRole('button', { name: 'Approve' }, { timeout: 4000 }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Approve' }, { timeout: 4000 }),
+    );
+    await screen.findByRole('heading', { name: 'Applied — Review Result' });
+    expect(
+      document.querySelector('[data-agent-outcome-verdict="pass"]'),
+    ).not.toBeNull();
+
+    if (!screen.queryByTestId('agent-run-interactive-s-consent')) {
+      const refresh = screen.getByRole('button', {
+        name: /Prepare Exact Preview|Refresh Exact Preview/,
+      }) as HTMLButtonElement;
+      await waitFor(() => expect(refresh.disabled).toBe(false));
+      await user.click(refresh);
+    }
+    await user.click(
+      await screen.findByTestId('agent-run-interactive-s-consent'),
+    );
+    const continueRun = screen.getByRole('button', {
+      name: /Review & Continue/,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(continueRun.disabled).toBe(false));
+    await user.click(continueRun);
+    await user.click(
+      await screen.findByRole('button', { name: 'Approve' }, { timeout: 4000 }),
+    );
+
+    await waitFor(() => expect(appended).toHaveLength(1), { timeout: 4000 });
+    expect(appended[0]).toMatchObject({
+      terminalStatus: 'local-agent-completed',
+      outcome: {
+        version: 'agent-outcome-record-v1',
+        verdict: 'pass',
+        assertions: [
+          {
+            metric: 'luminance-p50',
+            comparator: 'increase',
+            rangeBp: [1, 6000],
+            beforeBp: 4000,
+            afterBp: 4500,
+            deltaBp: 500,
+            ok: true,
+            unverifiable: false,
+          },
+        ],
+      },
+    });
+  }, 15000);
 
   it('stops after one unavailable local image inspection with actionable provider-free copy', async () => {
     const document = installDocument();
