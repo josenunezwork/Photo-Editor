@@ -484,3 +484,24 @@ own appendix; nothing was dropped without a cited reason.
 > interaction above was corrected. Final lint completed with 0 warnings and 0 errors, typecheck and
 > docs:check passed, and the production build completed successfully. No Playwright, dev server,
 > generated-artifact command, hosted/live check, or billed provider path was run.
+
+## IMP62 Library storage truth DEVIATION records — imp62-library-storage-truth (2026-09-01)
+
+> **DEVIATION (implementation, archived-version residency):** `snapshotBytesForRefs` now delegates
+> tile-id discovery to `collectDocumentTileIds`, the existing integrity-accounting source of truth.
+> It therefore counts each snapshot head and every retained `versions[]` tile exactly once while
+> preserving the prior zero contribution for handle/placeholder refs and the prior unknown-storage
+> result. Both Project Detail's “Size here” and automation project analytics already consume this
+> helper, so no out-of-ownership UI or automation edit was required.
+
+> **DEVIATION (pin and multiplier evidence, archived-version residency):** The desired-behavior
+> pin was added and run before production code changed. A real head plus the maximum five retained
+> versions produced six distinct tile records of 1,764 bytes each; the untouched implementation
+> returned 1,764 instead of 10,584, proving the stated 6× worst-case undercount. After the
+> source-of-truth substitution, the complete file-scoped snapshot suite passed 31/31 tests.
+
+> **DEVIATION (verification and scope, archived-version residency):** `npm run lint` completed with
+> 0 warnings and 0 errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105
+> Markdown files. No full Vitest suite, Playwright, build, dev server, generated-artifact command,
+> hosted/live check, or billed run was started. No ADR 0068 large file or source-text reader target
+> moved, no line-count claim is made, and `PLAN.md` was not edited.

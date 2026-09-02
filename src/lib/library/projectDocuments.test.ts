@@ -7,7 +7,7 @@ import * as LayerModule from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { IndexedDbTileStore, extractRgbaTiles, type TileDocumentResourceSave } from '@/lib/tileStore';
-import { loadTileMaintenanceRecords, saveProject } from './libraryDb';
+import { MAX_DOCUMENT_VERSIONS, loadTileMaintenanceRecords, saveProject } from './libraryDb';
 
 import {
   MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES,
@@ -594,6 +594,40 @@ describe('snapshotBytesForRefs', () => {
       snapshotRef('a', savedA.tileDocumentId),
       snapshotRef('b', savedB.tileDocumentId),
     ])).toBe(savedA.estimatedBytes + savedB.estimatedBytes);
+  });
+
+  it('includes every retained version tile in a snapshot ref size', async () => {
+    const fixture = twoLayerDocument();
+    const savedSnapshots = [];
+
+    for (let index = 0; index <= MAX_DOCUMENT_VERSIONS; index += 1) {
+      savedSnapshots.push(await saveProjectDocumentSnapshotDetailed({
+        document: fixture.document,
+        composite: fixture.composite,
+        readLayerPixels: (layer) => fixture.sources.get(layer.id) ?? null,
+      }));
+    }
+
+    const [head, ...versions] = savedSnapshots;
+    expect(head).toBeDefined();
+    expect(new Set(savedSnapshots.map((saved) => saved.tileDocumentId)).size).toBe(
+      MAX_DOCUMENT_VERSIONS + 1,
+    );
+
+    const ref: LibraryDocumentRef = {
+      ...snapshotRef('versioned', head!.tileDocumentId),
+      versions: versions.map((saved, index) => ({
+        id: `version-${index}`,
+        tileDocumentId: saved.tileDocumentId,
+        savedAt: index + 1,
+        estimatedBytes: saved.estimatedBytes,
+        revisionAtSave: index + 1,
+      })),
+    };
+
+    expect(await snapshotBytesForRefs([ref])).toBe(
+      head!.estimatedBytes * (MAX_DOCUMENT_VERSIONS + 1),
+    );
   });
 
   it('ignores handle and placeholder refs and returns 0 with no snapshot refs', async () => {

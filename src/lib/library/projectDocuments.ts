@@ -40,6 +40,7 @@ import {
   reserveTileProvisioning,
   type TileIntegrityReconcileReport,
 } from './libraryDb';
+import { collectDocumentTileIds } from './tileIntegrity';
 
 /** The second, durable tile database — never purged by crash recovery. */
 export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
@@ -512,8 +513,9 @@ export async function saveProjectDocumentSnapshot(input: ProjectDocumentSnapshot
 /**
  * Sums the tile store's `estimatedBytes` across the snapshot-backed documents in
  * `refs`, loading every stored tile-document record once and indexing it by id.
- * Handle and placeholder sources contribute nothing (their bytes are not stored
- * on this device). Returns `null` when the tile database is unavailable — the
+ * Handle and placeholder heads contribute nothing (their bytes are not stored
+ * on this device), while any retained local snapshot versions still count.
+ * Returns `null` when the tile database is unavailable — the
  * IMP7 analytics strip renders "Total size on this device" as unknown rather
  * than zero in that case. Feature-detects IndexedDB and never throws.
  */
@@ -522,12 +524,7 @@ export async function snapshotBytesForRefs(refs: readonly LibraryDocumentRef[]):
     return null;
   }
 
-  const snapshotIds = new Set<string>();
-  for (const ref of refs) {
-    if (ref.source.kind === 'snapshot') {
-      snapshotIds.add(ref.source.tileDocumentId);
-    }
-  }
+  const snapshotIds = collectDocumentTileIds(refs);
 
   if (snapshotIds.size === 0) {
     return 0;
