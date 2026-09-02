@@ -1,0 +1,83 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  main,
+  parentImportAlias,
+  rewriteParentImportSpecifiers,
+} from './codemod-parent-imports';
+
+describe('parent-import codemod', () => {
+  it('rewrites static, dynamic, export, and type specifiers without touching other bytes', () => {
+    const source = [
+      "import value from '../../lib/value';",
+      'import type { Value } from "../../model/value";',
+      "export { helper } from '../shared/helper';",
+      "export * from '../../tools/index';",
+      "const load = () => import('../shared/lazy');",
+      "type Lazy = import('../../model/lazy').Lazy;",
+      "const prose = '../ordinary-string';",
+      "vi.mock('../mock-target');",
+      "const sibling = import('./sibling');",
+      "import alreadyAlias from '@/lib/alreadyAlias';",
+    ].join('\n');
+
+    const rewrite = rewriteParentImportSpecifiers(source, 'src/ui/panels/example.tsx');
+
+    expect(rewrite.changes).toHaveLength(6);
+    expect(rewrite.source).toBe([
+      "import value from '@/lib/value';",
+      'import type { Value } from "@/model/value";',
+      "export { helper } from '@/ui/shared/helper';",
+      "export * from '@/tools/index';",
+      "const load = () => import('@/ui/shared/lazy');",
+      "type Lazy = import('@/model/lazy').Lazy;",
+      "const prose = '../ordinary-string';",
+      "vi.mock('../mock-target');",
+      "const sibling = import('./sibling');",
+      "import alreadyAlias from '@/lib/alreadyAlias';",
+    ].join('\n'));
+  });
+
+  it('preserves query suffixes and maps deliberate imports above src through the alias', () => {
+    expect(parentImportAlias(
+      'src/ui/canvas/segmentation-lazy/runtime.ts',
+      '../../../assets/model.tflite?url',
+    )).toBe('@/assets/model.tflite?url');
+    expect(parentImportAlias(
+      'src/lib/automation/provider/protocol.test.ts',
+      '../../../../scripts/provider',
+    )).toBe('@/../scripts/provider');
+  });
+
+  it('checks without writing, reports offenders, then makes the tree clean', () => {
+    const repositoryRoot = mkdtempSync(resolve(tmpdir(), 'gimpshop-parent-imports-'));
+    const fixtureDirectory = resolve(repositoryRoot, 'src', 'feature', 'nested');
+    const fixturePath = resolve(fixtureDirectory, 'subject.ts');
+    const original = "import value from '../../value';\n";
+    mkdirSync(fixtureDirectory, { recursive: true });
+    writeFileSync(fixturePath, original, 'utf8');
+
+    try {
+      const checkLines: string[] = [];
+      expect(main(['--check'], (line) => checkLines.push(line), repositoryRoot)).toBe(1);
+      expect(checkLines).toEqual([
+        'src/feature/nested/subject.ts:1:20 ../../value -> @/value',
+        'Found 1 parent-relative import specifiers in 1 files.',
+      ]);
+      expect(readFileSync(fixturePath, 'utf8')).toBe(original);
+
+      expect(main([], () => undefined, repositoryRoot)).toBe(0);
+      expect(readFileSync(fixturePath, 'utf8')).toBe("import value from '@/value';\n");
+
+      const cleanLines: string[] = [];
+      expect(main(['--check'], (line) => cleanLines.push(line), repositoryRoot)).toBe(0);
+      expect(cleanLines).toEqual(['No parent-relative import specifiers found in src/.']);
+    } finally {
+      rmSync(repositoryRoot, { force: true, recursive: true });
+    }
+  });
+});
