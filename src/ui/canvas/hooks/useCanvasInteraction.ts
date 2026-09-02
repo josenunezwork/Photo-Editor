@@ -178,6 +178,18 @@ import type {
   SmudgeSession,
   TransformInteraction,
 } from './interactionTypes';
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Shared gesture policies         — Constants, pressure normalization, refusal gates, and brush defaults precede raster side effects.
+//   2. Raster session lifecycle        — Lifecycle grammar, shared settlement, and phase ports preserve pointer, ref, and history ordering.
+//   3. Concrete raster machines        — Clone, convolve, smudge, and liquify keep distinct readback, preview, footprint, and history rules.
+//   4. Input sub-hooks and contracts    — Global input, coordinate caching, state refs, and public ports keep frame-hot identities stable.
+//   5. Tool geometry and pixel helpers  — Selection, livewire, healing, hit-test, move, and guide helpers bound per-tool math and work limits.
+//   6. Gesture transaction coordinator  — One closure preserves preview lineage, dispatch priority, cancellation, commit, and cursor state.
+// Search for "── N." to jump. Readers that parse this file as text: vectorEditInteraction.test.ts, protectedLayerGesture.test.ts, nudgeListenerPhase.test.ts, spotHealBoundedWiring.test.ts, transformCommitPredecessor.test.ts, useCanvasInteraction.pressure.test.ts, sessionMachineWiring.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Shared gesture policies ───────────────────────────────────────────────
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 const RULER_TOP_HEIGHT = 24;
@@ -256,6 +268,8 @@ function brushOptionsForRasterEffect(toolOptions: EditorState['toolOptions']): B
     kind: 'brush',
   };
 }
+
+// ── 2. Raster session lifecycle ──────────────────────────────────────────────
 
 interface LayerSessionIdentity {
   readonly pointerId: number;
@@ -571,6 +585,8 @@ interface LiquifyContinuePorts {
 }
 
 type LiquifyFinishPorts = LayerSessionSettlementPorts;
+
+// ── 3. Concrete raster machines ──────────────────────────────────────────────
 
 const cloneSessionMachine = createLayerSessionMachine<
   CloneSession,
@@ -936,6 +952,8 @@ const liquifySessionMachine = createLayerSessionMachine<
   planFinish: () => ({ kind: 'history', label: 'Liquify', finalIdPrefix: 'liquify-final', plan: { status: 'unavailable' }, options: undefined }),
 });
 
+// ── 4. Input sub-hooks and contracts ─────────────────────────────────────────
+
 export interface CanvasKeyboardInteractionPorts {
   readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
   readonly isEditableTarget: (target: EventTarget | null) => boolean;
@@ -1289,6 +1307,8 @@ interface CachedWandPreview {
   readonly key: string;
   readonly selection: Selection;
 }
+
+// ── 5. Tool geometry and pixel helpers ───────────────────────────────────────
 
 /**
  * One magnetic-lasso gesture's cached pixel source and livewire wavefront.
@@ -1669,6 +1689,8 @@ function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint, zoom: 
 function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
   return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
 }
+
+// ── 6. Gesture transaction coordinator ───────────────────────────────────────
 
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
