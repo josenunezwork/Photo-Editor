@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useEffect, type ReactNode } from 'react';
 
@@ -35,22 +36,28 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  cleanup();
   useEditorStore.getState().setDocument(null);
+  vi.restoreAllMocks();
 });
 
 describe('HistoryRow visual scrub interaction', () => {
-  it('uses the same preview request for keyboard focus as hover', () => {
+  it('previews on hover without activating from focus alone', () => {
     const onPreview = vi.fn();
     const onPreviewClear = vi.fn();
     const onRequestThumbnail = vi.fn();
+    const onRowFocus = vi.fn();
     render(
       <TooltipProvider>
         <HistoryRow
         command={null}
         currentIndex={1}
+        focusable
         index={0}
         label="Brush stroke"
         onJump={() => undefined}
+        onFocus={onRowFocus}
+        onKeyDown={() => undefined}
         onPreview={onPreview}
         onPreviewClear={onPreviewClear}
         onRequestThumbnail={onRequestThumbnail}
@@ -61,16 +68,60 @@ describe('HistoryRow visual scrub interaction', () => {
       </TooltipProvider>,
     );
 
-    const row = screen.getByRole('button', { name: /undo to this state: Brush stroke/i });
+    const row = screen.getByRole('option', { name: /undo to this state: Brush stroke/i });
     fireEvent.mouseEnter(row);
     fireEvent.mouseLeave(row);
     fireEvent.focus(row);
     fireEvent.blur(row);
 
-    expect(onRequestThumbnail).toHaveBeenCalledTimes(2);
-    expect(onPreview).toHaveBeenNthCalledWith(1, 0, 'test-command', 'Brush stroke');
-    expect(onPreview).toHaveBeenNthCalledWith(2, 0, 'test-command', 'Brush stroke');
-    expect(onPreviewClear).toHaveBeenCalledTimes(2);
+    expect(onRequestThumbnail).toHaveBeenCalledOnce();
+    expect(onPreview).toHaveBeenCalledWith(0, 'test-command', 'Brush stroke');
+    expect(onPreviewClear).toHaveBeenCalledOnce();
+    expect(onRowFocus).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ])('previews and jumps only after explicit %s activation', async (_keyName, key) => {
+    const onJump = vi.fn();
+    const onPreview = vi.fn();
+    const onPreviewClear = vi.fn();
+    const onRequestThumbnail = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <TooltipProvider>
+        <HistoryRow
+          command={null}
+          currentIndex={1}
+          focusable
+          index={0}
+          label="Brush stroke"
+          onJump={onJump}
+          onFocus={() => undefined}
+          onKeyDown={() => undefined}
+          onPreview={onPreview}
+          onPreviewClear={onPreviewClear}
+          onRequestThumbnail={onRequestThumbnail}
+          thumbnail={null}
+          thumbnailKey="test-command"
+          thumbnailStatus="placeholder"
+        />
+      </TooltipProvider>,
+    );
+
+    const row = screen.getByRole('option', { name: /undo to this state: Brush stroke/i });
+    row.focus();
+    expect(onRequestThumbnail).not.toHaveBeenCalled();
+    expect(onPreview).not.toHaveBeenCalled();
+
+    await user.keyboard(key);
+
+    expect(onRequestThumbnail).toHaveBeenCalledOnce();
+    expect(onPreview).toHaveBeenCalledWith(0, 'test-command', 'Brush stroke');
+    expect(onPreviewClear).toHaveBeenCalledOnce();
+    expect(onJump).toHaveBeenCalledOnce();
+    expect(onJump).toHaveBeenCalledWith(0);
   });
 
   it('keeps a captured thumbnail when the history panel closes and reopens', async () => {
@@ -136,5 +187,210 @@ describe('HistoryRow visual scrub interaction', () => {
 
     expect(cache.status('current-entry')).toBe('placeholder');
     expect(cache.memoryBytes).toBe(0);
+  });
+
+  it('keeps the filtered empty-state action outside listbox semantics', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Filtered history timeline'));
+    for (let index = 1; index <= 2; index += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Command ' + index.toString(),
+        () => undefined,
+        () => undefined,
+      );
+    }
+    const user = userEvent.setup();
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    expect(screen.getByRole('listbox', { name: 'History timeline' })).toBeDefined();
+    await user.type(screen.getByRole('searchbox', { name: 'Search history' }), 'missing state');
+
+    expect(screen.queryByRole('listbox', { name: 'History timeline' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('listbox', { name: 'History timeline' })).toBeDefined();
+  });
+
+  it('resets the roving tab stop to the current state when the document changes', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'First roving document'));
+    useEditorStore.getState().commitCompletedResourceCommand('First edit 1', () => undefined, () => undefined);
+    useEditorStore.getState().commitCompletedResourceCommand('First edit 2', () => undefined, () => undefined);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const earlier = screen.getByRole('option', { name: 'Undo to this state: First edit 1' });
+    fireEvent.focus(earlier);
+    expect(earlier.tabIndex).toBe(0);
+    fireEvent.focus(screen.getByRole('searchbox', { name: 'Search history' }));
+
+    act(() => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Second roving document'));
+      useEditorStore.getState().commitCompletedResourceCommand('Second edit 1', () => undefined, () => undefined);
+      useEditorStore.getState().commitCompletedResourceCommand('Second edit 2', () => undefined, () => undefined);
+    });
+
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
+    const current = within(timeline).getByRole('option', { name: 'Current state: Second edit 2' });
+    expect(current.tabIndex).toBe(0);
+    expect(within(timeline).getAllByRole('option').filter((option) => option.tabIndex === 0)).toHaveLength(1);
+  });
+
+  it('does not reuse a focused numeric index after the history branches', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Branching roving document'));
+    useEditorStore.getState().commitCompletedResourceCommand('Original edit 1', () => undefined, () => undefined);
+    useEditorStore.getState().commitCompletedResourceCommand('Original edit 2', () => undefined, () => undefined);
+    useEditorStore.getState().commitCompletedResourceCommand('Original edit 3', () => undefined, () => undefined);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    fireEvent.focus(screen.getByRole('option', { name: 'Undo to this state: Original edit 2' }));
+    fireEvent.focus(screen.getByRole('searchbox', { name: 'Search history' }));
+    act(() => {
+      useEditorStore.getState().jumpToHistory(0);
+      useEditorStore.getState().commitCompletedResourceCommand('Branch edit 2', () => undefined, () => undefined);
+      useEditorStore.getState().commitCompletedResourceCommand('Branch edit 3', () => undefined, () => undefined);
+    });
+
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
+    expect(within(timeline).getByRole('option', { name: 'Current state: Branch edit 3' }).tabIndex).toBe(0);
+    expect(within(timeline).getByRole('option', { name: 'Undo to this state: Branch edit 2' }).tabIndex).toBe(-1);
+  });
+
+  it('keeps DOM focus on the same command when the capped history shifts its index', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Trimmed roving document'));
+    for (let index = 1; index <= 120; index += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Trim command ' + index.toString(),
+        () => undefined,
+        () => undefined,
+      );
+    }
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const focused = screen.getByRole('option', { name: 'Undo to this state: Trim command 119' });
+    fireEvent.focus(focused);
+    act(() => {
+      useEditorStore.getState().commitCompletedResourceCommand('Trim command 121', () => undefined, () => undefined);
+    });
+
+    const retained = screen.getByRole('option', { name: 'Undo to this state: Trim command 119' });
+    expect(document.activeElement).toBe(retained);
+    expect(retained.tabIndex).toBe(0);
+
+    const search = screen.getByRole('searchbox', { name: 'Search history' });
+    search.focus();
+    act(() => {
+      useEditorStore.getState().commitCompletedResourceCommand('Trim command 122', () => undefined, () => undefined);
+    });
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('does not restore timeline focus after an option genuinely blurs to the document', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Blurred roving document'));
+    useEditorStore.getState().commitCompletedResourceCommand('Blur edit 1', () => undefined, () => undefined);
+    useEditorStore.getState().commitCompletedResourceCommand('Blur edit 2', () => undefined, () => undefined);
+
+    render(
+      <CanvasActionsProvider>
+        <TooltipProvider><HistoryPanel /></TooltipProvider>
+      </CanvasActionsProvider>,
+    );
+
+    const option = screen.getByRole('option', { name: 'Undo to this state: Blur edit 1' });
+    option.focus();
+    await act(async () => {
+      option.blur();
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => {
+      useEditorStore.getState().commitCompletedResourceCommand('Blur edit 3', () => undefined, () => undefined);
+    });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('keeps the 121-state timeline to one roving tab stop without previewing on navigation', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Roving history timeline'));
+    for (let index = 1; index <= 120; index += 1) {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Command ' + index.toString(),
+        () => undefined,
+        () => undefined,
+      );
+    }
+    const cache = useEditorStore.getState().historyThumbnailCache;
+    const schedule = vi.spyOn(cache, 'schedule').mockImplementation(() => undefined);
+    vi.spyOn(cache, 'thumbnail').mockReturnValue({
+      dataUrl: 'data:image/png;base64,history-preview',
+      memoryBytes: 76,
+    });
+    const previewHistorySnapshot = vi.fn();
+    const actions = {
+      captureHistoryThumbnail: vi.fn(),
+      previewHistorySnapshot,
+    } as unknown as CanvasActions;
+    const user = userEvent.setup();
+
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={actions}>
+          <TooltipProvider><HistoryPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+
+    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
+    const options = within(timeline).getAllByRole('option');
+    expect(options).toHaveLength(121);
+    expect(options.filter((option) => option.tabIndex === 0)).toHaveLength(1);
+    const current = within(timeline).getByRole('option', { name: 'Current state: Command 120' });
+    expect(current.tabIndex).toBe(0);
+    current.focus();
+    fireEvent.keyDown(current, { key: 'ArrowUp' });
+
+    const previous = within(timeline).getByRole('option', { name: 'Undo to this state: Command 119' });
+    expect(document.activeElement).toBe(previous);
+    expect(previous.tabIndex).toBe(0);
+
+    fireEvent.keyDown(previous, { key: 'Home' });
+    const first = within(timeline).getByRole('option', { name: 'Undo to this state: Opened document' });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    const second = within(timeline).getByRole('option', { name: 'Undo to this state: Command 1' });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second, { key: 'End' });
+    expect(document.activeElement).toBe(current);
+    fireEvent.keyDown(current, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(previous);
+    expect(within(timeline).getAllByRole('option').filter((option) => option.tabIndex === 0)).toHaveLength(1);
+    expect(schedule).toHaveBeenCalledOnce();
+    expect(previewHistorySnapshot).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+
+    expect(schedule.mock.calls.length).toBeGreaterThan(1);
+    expect(previewHistorySnapshot).toHaveBeenNthCalledWith(1, {
+      dataUrl: 'data:image/png;base64,history-preview',
+      label: 'Command 119',
+    });
+    expect(previewHistorySnapshot).toHaveBeenNthCalledWith(2, null);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(119);
   });
 });

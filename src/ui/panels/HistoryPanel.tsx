@@ -19,7 +19,17 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -114,6 +124,13 @@ export function HistoryPanel() {
   const [recipeRecorderOpen, setRecipeRecorderOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
+  const [focusedHistoryTarget, setFocusedHistoryTarget] = useState<{
+    documentId: string;
+    thumbnailKey: string;
+  } | null>(null);
+  const historyTimelineRef = useRef<HTMLDivElement | null>(null);
+  const historyTimelineFocusKeyRef = useRef<string | null>(null);
+  const historyTimelineBlurPendingRef = useRef(false);
   const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
     documentId: null,
     bookmarks: [],
@@ -133,6 +150,16 @@ export function HistoryPanel() {
     () => filterHistoryTimelineEntries(entries, historySearch, historyKindFilter),
     [entries, historyKindFilter, historySearch],
   );
+  const focusedHistoryEntry = document && focusedHistoryTarget?.documentId === document.id
+    ? filteredEntries.find((entry) => (
+        historyThumbnailKey(document.id, entry.command, entry.index) === focusedHistoryTarget.thumbnailKey
+      ))
+    : undefined;
+  const focusableHistoryIndex = focusedHistoryEntry
+    ? focusedHistoryEntry.index
+    : filteredEntries.find((entry) => entry.index === currentIndex)?.index
+      ?? filteredEntries[0]?.index
+      ?? null;
   const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
   const stats = useMemo(() => historyTimelineStats(history), [history]);
   const kindFilterCounts = useMemo(
@@ -158,6 +185,44 @@ export function HistoryPanel() {
   const clearHistoryFilters = () => {
     setHistorySearch('');
     setHistoryKindFilter(null);
+  };
+  const focusHistoryRow = (entryIndex: number) => {
+    const row = [...(historyTimelineRef.current?.querySelectorAll<HTMLButtonElement>('[data-history-index]') ?? [])]
+      .find((candidate) => Number(candidate.dataset.historyIndex) === entryIndex);
+    row?.focus();
+  };
+  useLayoutEffect(() => {
+    if (historyTimelineBlurPendingRef.current) return;
+
+    const focusKey = historyTimelineFocusKeyRef.current;
+    const timeline = historyTimelineRef.current;
+    if (!focusKey || !timeline || focusedHistoryEntry === undefined) return;
+    if (globalThis.document.activeElement && timeline.contains(globalThis.document.activeElement)) return;
+
+    const row = [...timeline.querySelectorAll<HTMLButtonElement>('[data-history-key]')]
+      .find((candidate) => candidate.dataset.historyKey === focusKey);
+    row?.focus();
+  }, [filteredEntries, focusedHistoryEntry]);
+  const handleHistoryRowKeyDown = (entryIndex: number, event: KeyboardEvent<HTMLButtonElement>) => {
+    const currentPosition = filteredEntries.findIndex((entry) => entry.index === entryIndex);
+    if (currentPosition < 0) return;
+
+    let nextPosition: number;
+    if (event.key === 'ArrowUp') {
+      nextPosition = Math.max(0, currentPosition - 1);
+    } else if (event.key === 'ArrowDown') {
+      nextPosition = Math.min(filteredEntries.length - 1, currentPosition + 1);
+    } else if (event.key === 'Home') {
+      nextPosition = 0;
+    } else if (event.key === 'End') {
+      nextPosition = filteredEntries.length - 1;
+    } else {
+      return;
+    }
+
+    event.preventDefault();
+    const nextEntry = filteredEntries[nextPosition];
+    if (nextEntry && nextEntry.index !== entryIndex) focusHistoryRow(nextEntry.index);
   };
 
   const requestThumbnail = useCallback((entryIndex: number, key: string) => {
@@ -469,7 +534,32 @@ export function HistoryPanel() {
           onRename={openRenameBookmarkDialog}
         />
       ) : null}
-      <div className="max-h-[300px] overflow-y-auto rounded border border-border bg-input">
+      <div
+        aria-label="History timeline"
+        aria-orientation={emptyState ? undefined : 'vertical'}
+        className="max-h-[300px] overflow-y-auto rounded border border-border bg-input"
+        onBlur={(event) => {
+          const nextTarget = event.relatedTarget;
+          if (nextTarget instanceof Node) {
+            if (!event.currentTarget.contains(nextTarget)) {
+              historyTimelineBlurPendingRef.current = false;
+              historyTimelineFocusKeyRef.current = null;
+            }
+            return;
+          }
+
+          historyTimelineBlurPendingRef.current = true;
+          queueMicrotask(() => {
+            const timeline = historyTimelineRef.current;
+            if (!timeline?.contains(globalThis.document.activeElement)) {
+              historyTimelineFocusKeyRef.current = null;
+            }
+            historyTimelineBlurPendingRef.current = false;
+          });
+        }}
+        ref={historyTimelineRef}
+        role={emptyState ? undefined : 'listbox'}
+      >
         {emptyState ? (
           <HistoryEmptyState
             onClearSearch={clearHistoryFilters}
@@ -482,9 +572,17 @@ export function HistoryPanel() {
               return <HistoryRow
                 command={entry.command}
                 currentIndex={currentIndex}
+                focusable={entry.index === focusableHistoryIndex}
                 index={entry.index}
-                key={entry.label + '-' + entry.index.toString()}
+                key={thumbnailKey}
                 label={entry.label}
+                onFocus={() => {
+                  if (document) {
+                    historyTimelineFocusKeyRef.current = thumbnailKey;
+                    setFocusedHistoryTarget({ documentId: document.id, thumbnailKey });
+                  }
+                }}
+                onKeyDown={(event) => handleHistoryRowKeyDown(entry.index, event)}
                 onPreview={previewHistoryRow}
                 onPreviewClear={clearHistoryPreview}
                 onRequestThumbnail={requestThumbnail}
@@ -871,9 +969,12 @@ function historyMemoryBarClass(percent: number): string {
 interface HistoryRowProps {
   command: Command | null;
   currentIndex: number;
+  focusable: boolean;
   index: number;
   label: string;
   onJump: (index: number) => void;
+  onFocus: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onPreview: (index: number, key: string, label: string) => void;
   onPreviewClear: () => void;
   onRequestThumbnail: (index: number, key: string) => void;
@@ -885,9 +986,12 @@ interface HistoryRowProps {
 export function HistoryRow({
   command,
   currentIndex,
+  focusable,
   index,
   label,
   onJump,
+  onFocus,
+  onKeyDown,
   onPreview,
   onPreviewClear,
   onRequestThumbnail,
@@ -900,13 +1004,18 @@ export function HistoryRow({
   const actionLabel = historyEntryActionLabel(index, currentIndex);
   const current = phase === 'current';
   const hoveredRef = useRef(false);
-  const focusedRef = useRef(false);
+  const keyboardPreviewRef = useRef(false);
+  const previewActiveRef = useRef(false);
   const activate = () => {
+    previewActiveRef.current = true;
     onRequestThumbnail(index, thumbnailKey);
     onPreview(index, thumbnailKey, label);
   };
   const deactivate = () => {
-    if (!hoveredRef.current && !focusedRef.current) onPreviewClear();
+    if (!hoveredRef.current && !keyboardPreviewRef.current && previewActiveRef.current) {
+      previewActiveRef.current = false;
+      onPreviewClear();
+    }
   };
 
   return (
@@ -914,20 +1023,37 @@ export function HistoryRow({
       <button
         aria-current={current ? 'step' : undefined}
         aria-label={actionLabel + ': ' + label}
+        aria-selected={current}
         className={clsx(
           'focus-ring flex h-10 w-full items-center gap-2 border-b border-border px-2 text-left last:border-b-0',
           'transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
           current ? 'bg-active text-primary' : 'text-secondary',
           phase === 'future' && 'opacity-65',
         )}
+        data-history-index={index}
+        data-history-key={thumbnailKey}
         onBlur={() => {
-          focusedRef.current = false;
+          keyboardPreviewRef.current = false;
           deactivate();
         }}
         onClick={() => onJump(index)}
-        onFocus={() => {
-          focusedRef.current = true;
-          activate();
+        onFocus={onFocus}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            keyboardPreviewRef.current = true;
+            activate();
+            onJump(index);
+            return;
+          }
+          onKeyDown(event);
+        }}
+        onKeyUp={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            keyboardPreviewRef.current = false;
+            deactivate();
+          }
         }}
         onMouseEnter={() => {
           hoveredRef.current = true;
@@ -937,6 +1063,8 @@ export function HistoryRow({
           hoveredRef.current = false;
           deactivate();
         }}
+        role="option"
+        tabIndex={focusable ? 0 : -1}
         type="button"
       >
         <span className="numeric w-5 text-[10px] text-muted">{index + 2}</span>
