@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   GENERATED_REFERENCES_DB_VERSION,
@@ -8,7 +8,6 @@ import {
   GENERATION_RECEIPTS_STORE,
   GeneratedReferenceCorruptionError,
   GeneratedReferenceRepository,
-  type GeneratedReferenceRepositoryOptions,
 } from './database';
 import { sha256Blob } from './encodedImage';
 import {

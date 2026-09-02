@@ -10,7 +10,7 @@ import { activeLayerStatusCopyText } from '../layer/layerMeta';
 import { layerStackSummaryPayload } from '../layer/layerStackSummary';
 import { navigatorViewCopyPayload } from './navigator';
 import { selectionStatusCopyText } from '../selection/selectionHud';
-import { workspaceSummaryPayload, type WorkspaceSummaryInput } from '../workspace/workspaceSummary';
+import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspaceSummary';
 
 export interface EditorHandoffPayloadInput {
   canvasSize: {

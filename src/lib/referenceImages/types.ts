@@ -6,6 +6,8 @@
  * credentials, data URLs, or arbitrary caller-defined values.
  */
 
+import { isRecord } from '../guards';
+
 export const GENERATED_REFERENCE_SCHEMA_VERSION = 1 as const;
 export const GENERATION_RECEIPT_SCHEMA_VERSION = 2 as const;
 export const GENERATED_REFERENCE_CANONICALIZATION = 'pixel-only-png-v1' as const;
@@ -258,8 +260,7 @@ const EMBEDDED_CREDENTIAL_PATTERN =
   /(?:\bsk-[A-Za-z0-9_-]{12,}|\b(?:sk|rk)_live_[A-Za-z0-9]{16,}|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}|\bxox[baprs]-[A-Za-z0-9-]{20,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)/;
 const BASE64_LIKE_PATTERN = /^(?:[A-Za-z0-9+/]{4}){32,}(?:==|=)?$/;
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+function hasPlainPrototype(value: Record<string, unknown>): boolean {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
@@ -340,7 +341,7 @@ export function isGenerationAttemptToken(value: unknown): value is string {
 export function decodeGeneratedReferenceSourceDescriptor(
   value: unknown,
 ): GeneratedReferenceSourceDescriptor | null {
-  if (!isPlainObject(value) || !hasExactKeys(value, [
+  if (!isRecord(value) || !hasPlainPrototype(value) || !hasExactKeys(value, [
     'role',
     'sha256',
     'mime',
@@ -363,7 +364,7 @@ export function decodeGeneratedReferenceSourceDescriptor(
 export function decodeGeneratedReferenceOutputParameters(
   value: unknown,
 ): GeneratedReferenceOutputParameters | null {
-  if (!isPlainObject(value) || !hasExactKeys(value, [
+  if (!isRecord(value) || !hasPlainPrototype(value) || !hasExactKeys(value, [
     'schemaVersion',
     'mime',
     'width',
@@ -404,7 +405,7 @@ export function decodeGeneratedReferenceOutputParameters(
 export function decodeGeneratedReferenceRequestBinding(
   value: unknown,
 ): GeneratedReferenceRequestBinding | null {
-  if (!isPlainObject(value) || !hasExactKeys(value, [
+  if (!isRecord(value) || !hasPlainPrototype(value) || !hasExactKeys(value, [
     'schemaVersion',
     'capability',
     'provider',
@@ -438,7 +439,7 @@ export function decodeGeneratedReferenceRequestBinding(
 export function decodeGeneratedReferenceProvenance(
   value: unknown,
 ): GeneratedReferenceProvenance | null {
-  if (!isPlainObject(value) || !hasExactKeys(value, [
+  if (!isRecord(value) || !hasPlainPrototype(value) || !hasExactKeys(value, [
     'schemaVersion',
     'receiptId',
     'requestFingerprint',
@@ -477,7 +478,7 @@ export function decodeGeneratedReferenceObject(
   value: unknown,
   limits: GeneratedReferenceObjectCodecLimits,
 ): GeneratedReferenceObjectRecord | null {
-  if (!isPlainObject(value) || !hasExactKeys(value, [
+  if (!isRecord(value) || !hasPlainPrototype(value) || !hasExactKeys(value, [
     'schemaVersion',
     'sha256',
     'blob',
@@ -517,7 +518,7 @@ export function decodeGeneratedReferenceObject(
 export function decodeGeneratedReferenceCandidate(
   value: unknown,
 ): GeneratedReferenceCandidateRecord | null {
-  if (!isPlainObject(value) || !hasExactKeys(value, [
+  if (!isRecord(value) || !hasPlainPrototype(value) || !hasExactKeys(value, [
     'schemaVersion',
     'id',
     'assetSha256',
@@ -629,7 +630,7 @@ function receiptStateFieldsAreValid(
 }
 
 export function decodeGenerationReceipt(value: unknown): GenerationReceiptRecord | null {
-  if (!isPlainObject(value)) return null;
+  if (!isRecord(value) || !hasPlainPrototype(value)) return null;
   const commonKeys = [
     'schemaVersion',
     'id',

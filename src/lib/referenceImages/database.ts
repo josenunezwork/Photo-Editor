@@ -422,10 +422,9 @@ export class GeneratedReferenceRepository {
         GENERATED_REFERENCES_DB_VERSION,
       );
       let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
       const finish = (): void => {
         settled = true;
-        if (timeout !== undefined) clearTimeout(timeout);
+        clearTimeout(timeout);
       };
       request.onupgradeneeded = () => {
         const db = request.result;
@@ -490,7 +489,7 @@ export class GeneratedReferenceRepository {
         finish();
         reject(new Error('Generated-reference database upgrade is blocked by another connection.'));
       };
-      timeout = setTimeout(() => {
+      const timeout = setTimeout(() => {
         if (settled) return;
         finish();
         reject(new Error('Timed out opening generated-reference database.'));

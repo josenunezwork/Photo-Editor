@@ -1,4 +1,4 @@
-import type { ExperienceMode } from '../shell/experienceMode';
+import type { ExperienceMode } from './experienceMode';
 import { normalizeEffectComparisonSplit } from '../effect/effectComparison';
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
@@ -7,7 +7,7 @@ import {
   type EssentialPanelDockPanelId,
   visiblePanelDockPanelIds,
   type PanelDockPanelId,
-} from '../shell/panelDock';
+} from './panelDock';
 
 export type WorkspacePanelId = PanelDockPanelId;
 

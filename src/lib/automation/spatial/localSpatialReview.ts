@@ -3,7 +3,7 @@
  * deliberately has no runner, provider, or network dependency: it only opens
  * one local source and binds the exact File instance to durable source proof.
  */
-import { sha256Blob } from '@/lib/generatedReferences/encodedImage';
+import { sha256Blob } from '@/lib/referenceImages/encodedImage';
 import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 

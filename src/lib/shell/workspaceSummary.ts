@@ -5,8 +5,8 @@ import {
   visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
   type PanelDockPanelId,
-} from '../shell/panelDock';
-import { experienceModeOption, type ExperienceMode } from '../shell/experienceMode';
+} from './panelDock';
+import { experienceModeOption, type ExperienceMode } from './experienceMode';
 import { normalizeEffectComparisonSplit } from '../effect/effectComparison';
 import { workspaceResetSummary } from './workspaceReset';
 

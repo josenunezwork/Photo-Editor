@@ -95,8 +95,8 @@ import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
 import { nextZoomPercent } from '@/lib/shell/viewportZoom';
-import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspace/workspaceReset';
-import { workspaceSummaryPayload } from '@/lib/workspace/workspaceSummary';
+import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
+import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import {

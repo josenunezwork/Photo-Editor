@@ -42,7 +42,7 @@ describe('generated-reference browser pixel canonicalization', () => {
         // Keep the import browser-native; Vitest otherwise rewrites a dynamic
         // import inside this serialized callback into an SSR-only helper.
         const module = await (0, eval)(
-          'import("/src/lib/generatedReferences/index.ts")',
+          'import("/src/lib/referenceImages/index.ts")',
         ) as typeof import('./index');
         const sourceBlob = new Blob([Uint8Array.from(bytes)], { type: 'image/png' });
         const databaseName = `canonical-browser-${crypto.randomUUID()}`;
@@ -71,7 +71,7 @@ describe('generated-reference browser pixel canonicalization', () => {
             seed: null,
           },
         };
-        const prepared = await repository.prepareReceipt({
+        await repository.prepareReceipt({
           id: 'receipt-browser',
           idempotencyKey: 'action-browser',
           candidateId: 'candidate-browser',
