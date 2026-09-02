@@ -707,8 +707,8 @@ describe('human-gesture isolation', () => {
       // no provider tool, and the cross-file occurrence sum below keeps
       // proving no second entry path exists in the parent or here. Its
       // sibling test exercises the hook through the same single port.
-      'src/ui/automation/runWorkspace/useRunRewind.ts',
-      'src/ui/automation/runWorkspace/useRunRewind.test.ts',
+      'src/ui/automation/runWorkspace/hooks/useRunRewind.ts',
+      'src/ui/automation/runWorkspace/hooks/useRunRewind.test.ts',
       // The local-only history DB persists the rewind ledger. It imports the
       // codec's TYPE and its opaque-shape guard; it holds no execution port,
       // presses nothing, and cannot reach the workspace's single rewind port.
@@ -745,7 +745,7 @@ describe('human-gesture isolation', () => {
 
   it('wires the port to the control alone inside the workspace', () => {
     // IMP61D: the rewind cluster is authorised to extract into
-    // `runWorkspace/useRunRewind.ts`, so the counts below are a *sum* over the
+    // `runWorkspace/hooks/useRunRewind.ts`, so the counts below are a *sum* over the
     // parent plus that one named module. Retargeting them at a single file
     // would prove only that the names appear somewhere; the exact sum is what
     // keeps a second entry path from reappearing in either file. A missing
@@ -753,7 +753,7 @@ describe('human-gesture isolation', () => {
     // fails the sum.
     const PORT_UNIVERSE = [
       'ui/automation/AgentRunWorkspace.tsx',
-      'ui/automation/runWorkspace/useRunRewind.ts',
+      'ui/automation/runWorkspace/hooks/useRunRewind.ts',
     ];
     const sources = PORT_UNIVERSE.map((path) => {
       try {
