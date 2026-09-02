@@ -22,7 +22,8 @@ hygiene).
 5. **Suggested design** — explicitly labeled *suggested*, with "deviate with justification,
    recorded in the report". The spec author has not read every line; the implementer has.
 6. **File ownership** — which paths this lane owns, which belong to siblings, and what it
-   inherits vs. must not revert.
+   inherits vs. must not revert. Any lane that moves or renames source must first follow the
+   [moving-files playbook](moving-files.md) and name its source-text readers and pins.
 7. **Acceptance** — exact commands and expected outcomes, including the full gate sweep
    (`typecheck`, `build`, vitest, both Playwright suites, `automation:check`,
    `automation:artifacts:check`, `docs:check`), plus any manual check that only a human/browser
