@@ -1181,23 +1181,53 @@ export function LayersPanel() {
       return;
     }
 
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+    const currentIndex = visibleLayerIds.indexOf(layerId);
+    const currentLayer = layers[currentIndex];
+    let nextLayerId: string | undefined;
+
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const direction = event.key === 'ArrowUp' ? -1 : 1;
+      nextLayerId = visibleLayerIds[Math.min(
+        visibleLayerIds.length - 1,
+        Math.max(0, currentIndex + direction),
+      )];
+    } else if (event.key === 'Home') {
+      nextLayerId = visibleLayerIds[0];
+    } else if (event.key === 'End') {
+      nextLayerId = visibleLayerIds[visibleLayerIds.length - 1];
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (currentLayer?.type !== 'group') return;
+      if (currentLayer.collapsed && !layerFilterActive) {
+        toggleGroupCollapsed(layerId);
+        return;
+      }
+      nextLayerId = layers.find((candidate) => candidate.parentId === layerId)?.id;
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      if (currentLayer?.type === 'group' && !currentLayer.collapsed && !layerFilterActive) {
+        toggleGroupCollapsed(layerId);
+        return;
+      }
+      nextLayerId = currentLayer?.parentId && visibleLayerIds.includes(currentLayer.parentId)
+        ? currentLayer.parentId
+        : undefined;
+    } else {
       return;
     }
 
     event.preventDefault();
-    const currentIndex = visibleLayerIds.indexOf(layerId);
-    const direction = event.key === 'ArrowUp' ? -1 : 1;
-    const nextLayerId = visibleLayerIds[Math.min(
-      visibleLayerIds.length - 1,
-      Math.max(0, currentIndex + direction),
-    )];
 
-    if (!nextLayerId || nextLayerId === layerId) {
+    if (!nextLayerId || (nextLayerId === layerId && activeLayerId === layerId)) {
       return;
     }
 
-    if (event.shiftKey) {
+    if (event.shiftKey && (
+      event.key === 'ArrowUp'
+      || event.key === 'ArrowDown'
+      || event.key === 'Home'
+      || event.key === 'End'
+    )) {
       const anchorId = selectionAnchorRef.current && visibleLayerIds.includes(selectionAnchorRef.current)
         ? selectionAnchorRef.current
         : layerId;
@@ -2203,7 +2233,7 @@ function LayerRow({
       <ContextMenu.Trigger asChild>
         <div
           aria-label={layer.name}
-          aria-expanded={layer.type === 'group' ? groupVisuallyExpanded : undefined}
+          aria-expanded={layer.type === 'group' && !forceExpanded ? groupVisuallyExpanded : undefined}
           aria-level={depth + 1}
           aria-selected={selected}
           className={clsx(
@@ -2322,7 +2352,7 @@ function LayerRow({
                     </span>
                   </Tooltip>
                 ) : null}
-                {layer.type === 'group' ? (
+                {layer.type === 'group' && !forceExpanded ? (
                   <Tooltip content={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'} side="left">
                     <button
                       aria-label={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'}

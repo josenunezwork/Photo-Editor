@@ -694,3 +694,23 @@ own appendix; nothing was dropped without a cited reason.
 > `ce0ae79d1e2d2fd2c3ec4c5d30a36e0a0e835f1fe505f671381817e4e4e057e9` and
 > `21f45e4e20089385b29633cd22267202fefb871d42b67c9042940daff580cf4c`;
 > the file then passed 6/6 tests.
+
+> **DEVIATION (Layers treegrid keyboard contract):** The row handler now follows the existing
+> top-down visible order and roving-focus activation model for Home, End, Left, and Right. Home and
+> End activate and focus the first or last visible row. Left collapses an expanded group, otherwise
+> activates its visible parent; Right expands a collapsed group, otherwise activates its first
+> visible child. Filtered results remain force-expanded so keyboard navigation cannot hide the
+> ancestor path that makes a match discoverable. The existing direct-row target guard,
+> Control/Command+Space membership toggle, Shift range extension, and ArrowUp/ArrowDown behavior are
+> unchanged.
+
+> **DEVIATION (Layers pin-first and mutation evidence):** Before the row handler changed, two new
+> tests failed while 29 neighboring panel tests stayed green: Home left Hero Glow active, and Left
+> left Retouch Group expanded. The final pins traverse both ends and the complete group sequence
+> `collapse → expand → first child → parent`, asserting store activation and DOM focus. Four isolated
+> key mutants were red: disabling Home or End failed its corresponding endpoint assertion; disabling
+> Left failed collapse; disabling Right failed expansion. Restoration returned `LayersPanel.tsx`
+> and `LayersPanel.test.tsx` byte-identically to SHA-256
+> `4a3a76e03d2cad563bc2b3b1dd9d275628a3945fa73b6aa1c0f060716095cb29` and
+> `eaf766fc8a6bfb40e9b1ec4544464632d3cd4c44baeaa2d0027a53450a8a342e`;
+> the full file-scoped panel test then passed 31/31.
