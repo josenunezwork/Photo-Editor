@@ -6,7 +6,7 @@ import type {
   AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { ProposalPreviewableRequestV1 } from '@/app/proposalPreviewCoordinator';
+import type { ProposalPreviewableRequestV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { AgentDiffViewerParameterDelta } from '../AgentDiffViewer';
 

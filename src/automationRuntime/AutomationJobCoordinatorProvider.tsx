@@ -42,16 +42,16 @@ import {
 } from '@/lib/automation/core/sourceFileWitness';
 
 import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectAutomationModel';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import {
   AutomationJobCoordinatorContext,
   publishAutomationJobCoordinator,
-} from '@/app/automationJobCoordinatorStore';
+} from '@/automationRuntime/automationJobCoordinatorStore';
 
 // Re-exported so every existing consumer keeps importing the hook from the
 // provider module. The hook's implementation lives in the entry-safe store so
 // that module can be reached without pulling this file's automation graph.
-export { useAutomationJobCoordinator } from '@/app/automationJobCoordinatorStore';
+export { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 
 export interface AutomationJobCoordinatorContextValue {
   submitProjectBatch: (submission: ProjectAutomationSubmission, options?: ProjectAutomationSubmitOptions) => Promise<ProjectAutomationJobReceipt>;

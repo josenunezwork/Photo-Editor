@@ -69,7 +69,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { captureAdaptiveAgentPreview } from './agentPreviewCapture';
-import { reviewedProcedureV3RunCoordinator } from '@/app/reviewedProcedureV3RunCoordinator';
+import { reviewedProcedureV3RunCoordinator } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
 
 // Loaded only on the first expansion of the provenance disclosure below, so

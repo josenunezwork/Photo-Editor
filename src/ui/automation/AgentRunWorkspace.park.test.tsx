@@ -40,7 +40,7 @@ import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
   enqueueInteractiveAgentRunRecovery,
-} from '@/app/interactiveAgentRunRecoveryBridge';
+} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -87,7 +87,7 @@ vi.mock('@/lib/automation/project/jobs', async (importOriginal) => ({
   automationJobsDatabase: jobsDatabase,
 }));
 
-vi.mock('@/app/agentAssignmentSegmentBridge', () => ({
+vi.mock('@/automationRuntime/agentAssignmentSegmentBridge', () => ({
   consumeBoundAgentAssignmentSegment: segmentBridge.consume,
   recordAgentAssignmentSegmentOutcome: segmentBridge.record,
 }));

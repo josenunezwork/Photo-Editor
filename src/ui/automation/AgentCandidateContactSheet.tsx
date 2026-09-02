@@ -3,11 +3,11 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import type {
   ActiveLayerOpacityCandidateSession,
   ParameterCandidateApplyResult,
-} from '@/app/parameterCandidateCoordinator';
+} from '@/automationRuntime/parameterCandidateCoordinator';
 import {
   previewImageDataUrl,
   type ProposalStrengthVariantEntryV1,
-} from '@/app/proposalPreviewCoordinator';
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import type { ProposalPlanRelation } from './runWorkspace/types';
 
 export interface AgentCandidateContactSheetProps {

@@ -1,6 +1,6 @@
 import type { Ref } from 'react';
 
-import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 
 import { AgentCandidateContactSheet } from '../AgentCandidateContactSheet';
 

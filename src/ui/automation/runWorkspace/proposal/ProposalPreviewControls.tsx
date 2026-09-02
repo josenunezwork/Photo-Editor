@@ -1,4 +1,4 @@
-import type { ProposalStrengthVariantEntryV1 } from '@/app/proposalPreviewCoordinator';
+import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import { AgentProposalVariantContactSheet } from '../../AgentCandidateContactSheet';
 import type { ProposalPlanRelation } from '../types';
 import {

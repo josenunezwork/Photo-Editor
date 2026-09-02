@@ -4,7 +4,7 @@ import type { StoreApi, UseBoundStore } from 'zustand';
 import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
-} from '@/app/procedureSkillHandoff';
+} from '@/automationRuntime/procedureSkillHandoff';
 import {
   AGENT_RUN_PROCEDURE_FILENAME,
   AGENT_RUN_PROCEDURE_RECORDER_REFUSAL_COPY,

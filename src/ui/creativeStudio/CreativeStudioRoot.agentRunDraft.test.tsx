@@ -3,7 +3,7 @@
  * The Delivery stage's Agent Run gesture, from the button inwards.
  *
  * The end-to-end proof that the offer drafts and starts nothing lives in
- * `src/app/creativeStudioAgentRunHandoffWiring.test.ts`, against real Studio
+ * `src/automationRuntime/creativeStudioAgentRunHandoffWiring.test.ts`, against real Studio
  * evidence. These cases prove the other half: that the shipped button reaches
  * that function at all, that its copy is honest about each outcome, and that
  * no branch touches the publication path. The handoff module is mocked here so
@@ -17,12 +17,12 @@ import { useEffect, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CreativeStudioRoot } from './CreativeStudioRoot';
-import type { CreativeStudioReviewPresentationV1 } from '@/app/creativeStudioArtifactController';
-import { offerCreativeStudioSelectionToAgentRunV1 } from '@/app/creativeStudioAgentRunHandoff';
+import type { CreativeStudioReviewPresentationV1 } from '@/automationRuntime/creativeStudioArtifactController';
+import { offerCreativeStudioSelectionToAgentRunV1 } from '@/automationRuntime/creativeStudioAgentRunHandoff';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
-vi.mock('@/app/creativeStudioAgentRunHandoff', () => ({
+vi.mock('@/automationRuntime/creativeStudioAgentRunHandoff', () => ({
   offerCreativeStudioSelectionToAgentRunV1: vi.fn(async () => ({ code: 'draft-published', text: 'Objective: ...' })),
 }));
 

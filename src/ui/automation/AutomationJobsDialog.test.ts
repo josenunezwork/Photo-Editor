@@ -6,7 +6,7 @@ import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
   subscribeInteractiveAgentRunRecovery,
-} from '@/app/interactiveAgentRunRecoveryBridge';
+} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,

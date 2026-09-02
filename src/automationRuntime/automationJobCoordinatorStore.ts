@@ -1,6 +1,6 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 
-import type { AutomationJobCoordinatorContextValue } from '@/app/AutomationJobCoordinatorProvider';
+import type { AutomationJobCoordinatorContextValue } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 
 /**
  * The entry-safe half of the job-coordinator wiring: the context object, a

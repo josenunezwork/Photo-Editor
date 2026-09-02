@@ -6,7 +6,7 @@ import type {
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
-import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 
 import type {
   AgentCapabilityBrowserContext,

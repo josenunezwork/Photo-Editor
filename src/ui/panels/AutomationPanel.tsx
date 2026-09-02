@@ -90,8 +90,8 @@ import { initializeBlankDocumentResources, useEditorStore } from '@/state/editor
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
-import { useAutomationJobCoordinator } from '@/app/AutomationJobCoordinatorProvider';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
+import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { consumeCreativeStudioSelectedIntentV1, releaseCreativeStudioSelectedMaterialV1 } from '@/app/creativeStudioArtifactController';
+import { consumeCreativeStudioSelectedIntentV1, releaseCreativeStudioSelectedMaterialV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { verifyStudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
 import { digestStudioSourcePixelsV1 } from '@/lib/automation/studio/prepareCandidate';

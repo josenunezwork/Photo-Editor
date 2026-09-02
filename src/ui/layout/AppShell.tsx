@@ -55,7 +55,7 @@ import {
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
 import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
-import { useAutomationJobCoordinatorPublished } from '@/app/automationJobCoordinatorStore';
+import { useAutomationJobCoordinatorPublished } from '@/automationRuntime/automationJobCoordinatorStore';
 import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   useEditorStore,
@@ -64,7 +64,7 @@ import {
 } from '@/state/editorStore';
 
 const AutomationWorkspaceHost = lazy(async () => ({
-  default: (await import('@/app/AutomationWorkspaceHost'))
+  default: (await import('@/automationRuntime/AutomationWorkspaceHost'))
     .AutomationWorkspaceHost,
 }));
 
@@ -78,7 +78,7 @@ const AutomationWorkspaceHost = lazy(async () => ({
 // a behaviour change. Every e2e path already polls for the global before using
 // it (see `openFreshEditor` in tests/e2e/helpers.ts).
 const AutomationRoot = lazy(async () => ({
-  default: (await import('@/app/AutomationRoot')).AutomationRoot,
+  default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
 }));
 
 // IMP13 Lane B — the editor chrome renders only when the editor is active

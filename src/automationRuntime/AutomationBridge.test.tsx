@@ -29,11 +29,11 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importActual) => ({
   useCanvasActions: () => canvasActions.current,
 }));
 
-vi.mock('@/app/useAutomationRuntime', () => ({
+vi.mock('@/automationRuntime/useAutomationRuntime', () => ({
   useAutomationRuntime: () => automationRuntime.current,
 }));
 
-vi.mock('@/app/AutomationJobCoordinatorProvider', async (importActual) => ({
+vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   useAutomationJobCoordinator: () => ({ submitProjectBatch: submitProjectBatch.current }),
 }));

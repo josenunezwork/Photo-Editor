@@ -106,9 +106,9 @@ vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
 
 // The coordinator itself is exhaustively covered by its own suite; here we
 // verify only the workspace wiring (requests, teardown, and the swap flow).
-vi.mock('@/app/proposalPreviewCoordinator', async (importOriginal) => ({
+vi.mock('@/automationRuntime/proposalPreviewCoordinator', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/app/proposalPreviewCoordinator')
+    typeof import('@/automationRuntime/proposalPreviewCoordinator')
   >()),
   createProposalPreviewCoordinator: previewCoordinator.create,
 }));

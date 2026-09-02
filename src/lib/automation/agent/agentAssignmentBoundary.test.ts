@@ -19,7 +19,7 @@ const ROOT = process.cwd();
 const SCANNED_MODULES = [
   'src/lib/automation/agent/agentAssignmentRecord.ts',
   'src/lib/automation/agent/agentAssignmentStore.ts',
-  'src/app/agentAssignmentSegmentBridge.ts',
+  'src/automationRuntime/agentAssignmentSegmentBridge.ts',
 ] as const;
 
 const FORBIDDEN_IMPORT_FRAGMENTS = [
@@ -71,7 +71,7 @@ describe('agent assignment authority boundary', () => {
   });
 
   it('the bridge reaches exactly two effects: the goal-draft mailbox and workspace focus', () => {
-    const source = moduleSource('src/app/agentAssignmentSegmentBridge.ts');
+    const source = moduleSource('src/automationRuntime/agentAssignmentSegmentBridge.ts');
     expect(source).toContain('publishAgentWorkspaceGoalDraft');
     expect(source).toContain('openAgentWorkspace');
     const specifiers = importSpecifiers(source);

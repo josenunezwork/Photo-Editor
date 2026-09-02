@@ -8,7 +8,7 @@ import {
   PROCEDURE_SKILL_HANDOFF_EVENT,
   consumeProcedureSkillHandoffV1,
   resetProcedureSkillHandoffsForTest,
-} from '@/app/procedureSkillHandoff';
+} from '@/automationRuntime/procedureSkillHandoff';
 import {
   AGENT_RUN_PROCEDURE_FILENAME,
   AGENT_RUN_PROCEDURE_RECORDER_REFUSAL_COPY,

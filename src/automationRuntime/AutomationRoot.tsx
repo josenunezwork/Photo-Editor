@@ -1,5 +1,5 @@
-import { AutomationBridge } from '@/app/AutomationBridge';
-import { AutomationJobCoordinatorProvider } from '@/app/AutomationJobCoordinatorProvider';
+import { AutomationBridge } from '@/automationRuntime/AutomationBridge';
+import { AutomationJobCoordinatorProvider } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 
 /**
  * Everything the automation subsystem needs mounted at boot, in one lazily

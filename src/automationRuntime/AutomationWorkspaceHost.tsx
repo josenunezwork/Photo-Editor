@@ -6,7 +6,7 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
-import { useAutomationJobCoordinator } from '@/app/AutomationJobCoordinatorProvider';
+import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/AiTreatmentRunOverlay';
 import { automationJobSections } from '@/ui/automation/automationJobsViewModel';

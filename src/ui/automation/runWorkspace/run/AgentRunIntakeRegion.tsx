@@ -2,8 +2,8 @@ import { lazy, useState, type MutableRefObject } from 'react';
 
 import { Play } from 'lucide-react';
 
-import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
-import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import type { AgentOutputCoordinatorRuntime } from '@/automationRuntime/agentOutputCoordinator';
+import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 import type { AgentBriefScopeDraftRefV1 } from '@/lib/automation/agent/brief/agentBriefScopeDraft';
 import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';

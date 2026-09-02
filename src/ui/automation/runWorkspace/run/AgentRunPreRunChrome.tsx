@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from 'react';
 
-import type { ReviewedProcedureV3RunPresentation } from '@/app/reviewedProcedureV3RunCoordinator';
+import type { ReviewedProcedureV3RunPresentation } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 
 import type {

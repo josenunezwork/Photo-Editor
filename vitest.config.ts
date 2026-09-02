@@ -52,7 +52,7 @@ export default defineConfig({
         // invisible to the report until now — roughly 18k lines, including the
         // 2.4k-line Compositor. That was *unmeasured*, not unguarded: the
         // engine already ships 19 unit files plus real-browser WebGL canaries,
-        // and the tools/app layers have 23 more between them. Instrumenting
+        // and the tools/runtime layers have 23 more between them. Instrumenting
         // them makes the gap a number instead of an assumption.
         //
         // `src/engine/**` subsumes the two `src/engine/ops/*` entries above,
@@ -60,7 +60,7 @@ export default defineConfig({
         // core threshold glob keeps exactly the file set it gates today.
         'src/engine/**',
         'src/tools/**',
-        'src/app/**',
+        'src/automationRuntime/**',
       ],
       // `hooks/interactionTypes.ts` is 279 lines of `import type` and `export
       // interface` with ZERO executable code — every importer uses `import
@@ -202,7 +202,7 @@ export default defineConfig({
         //
         //   src/engine/**   64.31 stmts  82.82 br  55.44 fn
         //   src/tools/**    92.84        85.78     94.29
-        //   src/app/**      76.61        79.31     58.98
+        //   src/automationRuntime/**      76.61        79.31     58.98
         //
         // `src/engine/**` reads low and is not: the uncovered half is the code
         // that needs a real GL context — Compositor 43%, ops/executor 18.8%,
@@ -223,7 +223,7 @@ export default defineConfig({
           functions: 94,
           lines: 92,
         },
-        'src/app/**': {
+        'src/automationRuntime/**': {
           statements: 76,
           branches: 79,
           functions: 58,

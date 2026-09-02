@@ -2,8 +2,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
-import { createActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
+import { createActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { CHECKPOINT_STATUS_COPY } from '../copy';
@@ -12,7 +12,7 @@ import {
   type ParameterCandidatesInputsV1,
 } from './useParameterCandidates';
 
-vi.mock('@/app/parameterCandidateCoordinator', () => ({
+vi.mock('@/automationRuntime/parameterCandidateCoordinator', () => ({
   createActiveLayerOpacityCandidateSession: vi.fn(),
 }));
 

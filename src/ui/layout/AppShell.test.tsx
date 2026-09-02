@@ -26,8 +26,8 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
     <>{children}</>
   ),
 }));
-vi.mock('@/app/AutomationBridge', () => ({ AutomationBridge: () => null }));
-vi.mock('@/app/AutomationJobCoordinatorProvider', () => ({
+vi.mock('@/automationRuntime/AutomationBridge', () => ({ AutomationBridge: () => null }));
+vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
   AutomationJobCoordinatorProvider: ({
     children,
   }: {
@@ -41,7 +41,7 @@ vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
     children: React.ReactNode;
   }) => <>{children}</>,
 }));
-vi.mock('@/app/AutomationWorkspaceHost', () => ({
+vi.mock('@/automationRuntime/AutomationWorkspaceHost', () => ({
   AutomationWorkspaceHost: () => null,
 }));
 vi.mock('@/ui/layout/PanelDock', () => ({

@@ -15,7 +15,7 @@ import type {
 import type {
   ProposalPreviewOutcomeV1,
   ProposalStrengthVariantPreviewOutcomeV1,
-} from '@/app/proposalPreviewCoordinator';
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
 
 import type { TimelineEntry } from './types';

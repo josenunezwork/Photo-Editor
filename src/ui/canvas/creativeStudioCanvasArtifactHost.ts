@@ -24,7 +24,7 @@ import {
   type CreativeStudioReviewHandleV1,
   type CreativeStudioSelectedIntentV1,
   type CreativeStudioSelectedReviewMaterialV1,
-} from '@/app/creativeStudioArtifactController';
+} from '@/automationRuntime/creativeStudioArtifactController';
 import { designWcagContrastRatioV1 } from '@/lib/automation/studio/evaluators/designColorMetrics';
 import {
   designFramePixelRectV1, extractDesignRegionV1, splitDesignRegionByOtsuV1,

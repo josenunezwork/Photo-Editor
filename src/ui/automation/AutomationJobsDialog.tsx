@@ -41,7 +41,7 @@ import { saveTextFile } from '@/lib/export/encode';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
-import { enqueueInteractiveAgentRunRecovery } from '@/app/interactiveAgentRunRecoveryBridge';
+import { enqueueInteractiveAgentRunRecovery } from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
@@ -81,7 +81,7 @@ import {
 import {
   useAutomationJobCoordinator,
   type AutomationJobRunnerState,
-} from '@/app/AutomationJobCoordinatorProvider';
+} from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { serializeAutomationJobTargetResultsCsv } from './automationJobTargetResults';
 import {
   automationJobsHealth,

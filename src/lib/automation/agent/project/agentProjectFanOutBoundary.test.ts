@@ -15,7 +15,7 @@ const SCANNED_MODULES = [
   'src/lib/automation/agent/project/agentProjectFanOutPlan.ts',
   'src/lib/automation/agent/project/agentProjectFanOutLedger.ts',
   'src/lib/automation/agent/project/agentProjectFanOutStore.ts',
-  'src/app/agentProjectFanOutConductor.ts',
+  'src/automationRuntime/agentProjectFanOutConductor.ts',
 ] as const;
 
 const FORBIDDEN_IMPORT_FRAGMENTS = [
@@ -85,7 +85,7 @@ describe('agent project fan-out authority boundary', () => {
   });
 
   it('the conductor reaches only the ordinary draft mailbox and workspace focus on the agent side', () => {
-    const source = moduleSource('src/app/agentProjectFanOutConductor.ts');
+    const source = moduleSource('src/automationRuntime/agentProjectFanOutConductor.ts');
     expect(source).toContain('publishAgentWorkspaceGoalDraft');
     expect(source).toContain('openAgentWorkspace');
     expect(importSpecifiers(source).filter((specifier) => specifier.includes('agentWorkspace'))).toEqual([
@@ -99,15 +99,15 @@ describe('agent project fan-out authority boundary', () => {
     expect(productionImporters('agentProjectFanOutConductor')).toEqual([]);
     expect(productionImporters('ProjectFanOutPanel')).toEqual([]);
     expect(productionImporters('agentProjectFanOutStore')).toEqual([
-      'src/app/agentProjectFanOutConductor.ts',
+      'src/automationRuntime/agentProjectFanOutConductor.ts',
     ]);
     expect(productionImporters('agentProjectFanOutLedger')).toEqual([
-      'src/app/agentProjectFanOutConductor.ts',
+      'src/automationRuntime/agentProjectFanOutConductor.ts',
       'src/lib/automation/agent/project/agentProjectFanOutStore.ts',
       'src/ui/automation/projectFanOut/ProjectFanOutPanel.tsx',
     ]);
     expect(productionImporters('agentProjectFanOutPlan')).toEqual([
-      'src/app/agentProjectFanOutConductor.ts',
+      'src/automationRuntime/agentProjectFanOutConductor.ts',
       'src/lib/automation/agent/project/agentProjectFanOutLedger.ts',
     ]);
   });

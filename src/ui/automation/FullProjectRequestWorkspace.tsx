@@ -39,7 +39,7 @@ import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
   PROCEDURE_SKILL_HANDOFF_ACK_EVENT,
-} from '@/app/procedureSkillHandoff';
+} from '@/automationRuntime/procedureSkillHandoff';
 import {
   PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_REVEALS,
   createProjectVisualAnalysisSelection,

@@ -1,11 +1,11 @@
 import { useCallback, useMemo, type MutableRefObject } from 'react';
 
-import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
-import { agentRunDocumentGeneration } from '@/app/agentRunDocumentWitness';
+import type { AgentOutputCoordinatorRuntime } from '@/automationRuntime/agentOutputCoordinator';
+import { agentRunDocumentGeneration } from '@/automationRuntime/agentRunDocumentWitness';
 import {
   createActiveLayerOpacityCandidateSession,
   type ActiveLayerOpacityCandidateSession,
-} from '@/app/parameterCandidateCoordinator';
+} from '@/automationRuntime/parameterCandidateCoordinator';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';

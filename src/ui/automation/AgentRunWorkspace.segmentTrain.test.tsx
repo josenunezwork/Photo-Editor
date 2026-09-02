@@ -56,9 +56,9 @@ vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
-vi.mock('@/app/proposalPreviewCoordinator', async (importOriginal) => ({
+vi.mock('@/automationRuntime/proposalPreviewCoordinator', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/app/proposalPreviewCoordinator')
+    typeof import('@/automationRuntime/proposalPreviewCoordinator')
   >()),
   createProposalPreviewCoordinator: previewCoordinator.create,
 }));

@@ -36,7 +36,7 @@ import type { LocalRegionCleanupWorkspaceState } from './LocalRegionCleanupWorks
 import { FullProjectRequestWorkspace } from './FullProjectRequestWorkspace';
 import { AutomationCurrentRun } from './AutomationCurrentRun';
 import { AdaptiveBatchWorkspace } from './AdaptiveBatchWorkspace';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 
 import {
   projectAutomationDefaultVariables,

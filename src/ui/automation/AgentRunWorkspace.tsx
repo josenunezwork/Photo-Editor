@@ -185,11 +185,11 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import {
   reviewedProcedureV3RunCoordinator,
   useReviewedProcedureV3RunPresentation,
-} from '@/app/reviewedProcedureV3RunCoordinator';
+} from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
 import {
   AGENT_PREVIEW_INITIAL_EDGE,
@@ -229,7 +229,7 @@ import {
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
   type ProposalStrengthVariantPreviewedV1,
-} from '@/app/proposalPreviewCoordinator';
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import {
   createAgentRunTelemetry,
   type AgentRunTelemetryRecorder,
@@ -246,7 +246,7 @@ import {
   type AgentRunHistoryStore,
 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
-import { type ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import { type ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs';
 import {
   buildInteractiveRunCheckpointV1,
@@ -260,12 +260,12 @@ import {
 import {
   subscribeInteractiveAgentRunRecovery,
   type InteractiveAgentRunRecoveryLocator,
-} from '@/app/interactiveAgentRunRecoveryBridge';
+} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import {
   consumeBoundAgentAssignmentSegment,
   recordAgentAssignmentSegmentOutcome,
   type AgentAssignmentSegmentBindingV1,
-} from '@/app/agentAssignmentSegmentBridge';
+} from '@/automationRuntime/agentAssignmentSegmentBridge';
 import {
   createAgentAssignmentV1,
   listAgentAssignmentsV1,
@@ -275,7 +275,7 @@ import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   agentRunDocumentGeneration,
   agentRunHistoryCommandId,
-} from '@/app/agentRunDocumentWitness';
+} from '@/automationRuntime/agentRunDocumentWitness';
 import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLifecycle';
 import type { ReviewedProcedureExecutionLease } from './ReviewedProcedureWorkspace';
 import {

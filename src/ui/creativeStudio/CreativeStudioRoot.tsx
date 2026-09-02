@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardE
 import {
   offerCreativeStudioSelectionToAgentRunV1,
   type CreativeStudioAgentRunHandoffResultV1,
-} from '@/app/creativeStudioAgentRunHandoff';
-import type { CreativeStudioReviewPresentationV1, CreativeStudioSelectedIntentV1 } from '@/app/creativeStudioArtifactController';
+} from '@/automationRuntime/creativeStudioAgentRunHandoff';
+import type { CreativeStudioReviewPresentationV1, CreativeStudioSelectedIntentV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import { denseList } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { BrandPolicyV1, StudioDigest, StudioReferenceRoleV1 } from '@/lib/automation/studio/contracts';

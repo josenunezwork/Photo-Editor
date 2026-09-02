@@ -102,7 +102,14 @@ export default tseslint.config(
               // (The example used to name `wholeLayerFilterParams`, which IMP58 moved down to
               // `src/lib` — the one import this rule was ever suppressed for. Nothing suppresses it
               // now, so the rule is the whole contract rather than most of it.)
-              group: ['@/ui', '@/ui/*', '@/ui/**', '@/app', '@/app/*', '@/app/**'],
+              group: [
+                '@/ui',
+                '@/ui/*',
+                '@/ui/**',
+                '@/automationRuntime',
+                '@/automationRuntime/*',
+                '@/automationRuntime/**',
+              ],
               message:
                 'Lower layers must not import the UI. Move the shared value down into src/lib or src/model instead.',
             },

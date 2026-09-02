@@ -60,7 +60,7 @@ import type {
   ProposalDecision,
   ResultDiffPresentation,
 } from '../types';
-import type { ProposalStrengthVariantEntryV1 } from '@/app/proposalPreviewCoordinator';
+import type { ProposalStrengthVariantEntryV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 
 const AgentConversationThread = lazy(async () => ({
   default: (await import('../../AgentConversationThread')).AgentConversationThread,

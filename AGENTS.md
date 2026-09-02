@@ -81,7 +81,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 ```
 src/
   main.tsx, App.tsx
-  app/               # composition and long-lived UI coordinators
+  automationRuntime/ # automation coordinators, bridges, and runtime composition
   assets/            # bundled static assets
     models/          # prebuilt local-segmentation model and license
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
@@ -167,9 +167,9 @@ top-level architecture when directories move.
 ### Automation boundaries
 
 - `src/ui/automation` presents review, consent, previews, recovery, and
-  accessible operator controls. `src/app` composes those surfaces and owns
-  long-lived coordinators; neither turns UI state into general execution
-  authority.
+  accessible operator controls. `src/automationRuntime` composes those
+  surfaces and owns long-lived coordinators; neither turns UI state into
+  general execution authority.
 - `src/lib/automation` is UI-neutral. Its `canvasPort` is injected by the
   canvas host, so automation never imports React/canvas presentation modules.
   Exact document mutations use checked execution and revision/history evidence;

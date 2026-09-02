@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type * as TS from 'typescript';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CreativeStudioSelectedIntentV1 } from '@/app/creativeStudioArtifactController';
+import type { CreativeStudioSelectedIntentV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import type { DocumentResourceResidencyWitnessV1, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { StudioDigest, StudioReceiptV1, CreativeStudioSessionV1 } from '@/lib/automation/studio/contracts';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';

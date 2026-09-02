@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { PlaceDocumentCompositeCopyRequest } from '@/lib/automation/agent/canvasPort';
-import * as outputCoordinator from '@/app/agentOutputCoordinator';
+import * as outputCoordinator from '@/automationRuntime/agentOutputCoordinator';
 
 import { AgentOutputWorkspace } from './AgentOutputWorkspace';
 

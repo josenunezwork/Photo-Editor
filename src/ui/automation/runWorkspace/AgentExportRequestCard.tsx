@@ -9,7 +9,7 @@ import {
   type AgentOutputCoordinatorRuntime,
   type PendingAgentExportReview,
   type PreparedAgentExportReview,
-} from '@/app/agentOutputCoordinator';
+} from '@/automationRuntime/agentOutputCoordinator';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
   AGENT_EXPORT_REQUEST_AUTHORITY_COPY,

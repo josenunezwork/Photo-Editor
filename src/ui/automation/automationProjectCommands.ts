@@ -1,7 +1,7 @@
 /**
  * Durable Library project operations shared by every automation transport.
  *
- * These used to live inline in {@link import('@/app/AutomationBridge').AutomationBridge}
+ * These used to live inline in {@link import('@/automationRuntime/AutomationBridge').AutomationBridge}
  * and were reachable from the window API only. They are now declared in
  * `AUTOMATION_COMMAND_MANIFEST` with all three transports, so the bridge's
  * DOM-event gateway and the Automation panel's visible Agent Command inbox must

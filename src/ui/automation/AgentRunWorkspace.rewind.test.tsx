@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   agentRunDocumentGeneration,
   agentRunHistoryCommandId,
-} from '@/app/agentRunDocumentWitness';
+} from '@/automationRuntime/agentRunDocumentWitness';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
 import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';

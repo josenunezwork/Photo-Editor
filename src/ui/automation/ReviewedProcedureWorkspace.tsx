@@ -75,7 +75,7 @@ import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import {
   AutomationMemoryDatabase,
   type OutcomeExemplarDraftV1,
@@ -87,7 +87,7 @@ import {
   consumeProcedureSkillHandoffV1,
   type ProcedureSkillHandoffEventDetailV1,
   type ProcedureSkillHandoffDraftV1,
-} from '@/app/procedureSkillHandoff';
+} from '@/automationRuntime/procedureSkillHandoff';
 import { captureAdaptiveAgentPreview } from './agentPreviewCapture';
 import { ProcedureRoleBindingsV2 } from './ProcedureRoleBindingsV2';
 import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';

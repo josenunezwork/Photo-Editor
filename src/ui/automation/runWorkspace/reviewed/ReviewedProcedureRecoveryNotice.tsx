@@ -1,4 +1,4 @@
-import type { ReviewedProcedureV3RunPresentation } from '@/app/reviewedProcedureV3RunCoordinator';
+import type { ReviewedProcedureV3RunPresentation } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import {
   REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY,
   REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY,

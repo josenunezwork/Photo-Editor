@@ -8,7 +8,7 @@ import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AutomationJobCoordinatorProvider } from '@/app/AutomationJobCoordinatorProvider';
+import { AutomationJobCoordinatorProvider } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
 import { automationCreativeBriefExample } from '@/lib/automation/recipe/briefs';
 import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';

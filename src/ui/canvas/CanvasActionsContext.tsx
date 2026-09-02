@@ -22,7 +22,7 @@ import type {
   CreateCreativeStudioReviewResultV1,
   CreativeStudioReviewHandleV1,
   CreativeStudioSelectedIntentV1,
-} from '@/app/creativeStudioArtifactController';
+} from '@/automationRuntime/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudioCanvasPublication';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';

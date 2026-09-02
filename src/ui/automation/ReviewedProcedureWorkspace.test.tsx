@@ -21,7 +21,7 @@ import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
   resetProcedureSkillHandoffsForTest,
-} from '@/app/procedureSkillHandoff';
+} from '@/automationRuntime/procedureSkillHandoff';
 import { AutomationMemoryDatabase } from '@/lib/automation/project/memory';
 import { suggestProcedureSkillParameterSlotsV1 } from '@/lib/automation/project/memory/procedureSkillInstantiation';
 

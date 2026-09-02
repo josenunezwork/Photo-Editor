@@ -430,7 +430,7 @@ directory boundary is deliberate:
 
 ```text
 src/
-  app/                         composition and durable UI coordinators
+  automationRuntime/           automation coordinators, bridges, and runtime composition
   ui/automation/               review, consent, previews, and operator controls
   ui/canvas/hooks/             canvas-host gateway assembly and document IO hooks
   lib/automation/
@@ -444,10 +444,11 @@ src/
 ```
 
 `src/ui/automation` owns presentation: it makes an operator review previews,
-grant consent, acknowledge recovery, and choose a local region. `src/app`
-composes that UI with the long-lived job and same-tab run coordinators. The
-domain modules under `lib/automation` stay UI-neutral and accept dependencies
-at their boundary; they do not import UI components to obtain authority.
+grant consent, acknowledge recovery, and choose a local region.
+`src/automationRuntime` composes that UI with the long-lived job and same-tab
+run coordinators. The domain modules under `lib/automation` stay UI-neutral
+and accept dependencies at their boundary; they do not import UI components
+to obtain authority.
 `agent/canvasPort.ts` is the injected contract to the canvas host. The canvas
 implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
@@ -607,10 +608,11 @@ defer-to-milestone as one pure function. `agent/agentOutcomeAssertion` parses an
 expectation grammar into a frozen, zero-authority verdict. `agent/agentCheckpointDiffImage`
 computes bounded alpha-aware diff mask/heatmap rasters, and the `checkpointDiffImage` capability on
 `agent/canvasPort` is the canvas-owned seam that captures and encodes them under the same
-identity/revision fences as metric checkpoint diffs. `app/proposalPreviewCoordinator` renders
-uncommitted proposal previews and bounded exact options inside disposable reverted branches
-through the existing checked executors — the transient revision never survives and every outcome is
-literally `committed: false`. `agent/agentRunTelemetry` is a pure, clock-injected budget/latency
+identity/revision fences as metric checkpoint diffs.
+`automationRuntime/proposalPreviewCoordinator` renders uncommitted proposal
+previews and bounded exact options inside disposable reverted branches through
+the existing checked executors — the transient revision never survives and
+every outcome is literally `committed: false`. `agent/agentRunTelemetry` is a pure, clock-injected budget/latency
 model with no cost fields, and `agent/agentRunHistoryStore` is a separate client-only IndexedDB
 ledger (bounded LRU, size-capped entries, local-only deletable goal text) whose unavailability can
 never affect a run. `ui/automation/AgentDiffViewer` and `ui/automation/AgentRunHistoryPanel` remain
