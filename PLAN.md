@@ -11076,6 +11076,38 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## IMP62 wave 2 — the half-pressure bug, the sidecar cross-cut, recipient truth (2026-09-01)  ✅
+
+Three lanes, disjoint, all mutation-audited. Gate sweep: **lint 0/0** · typecheck · build ·
+docs:check · Vitest **12,507 passed / 1 skipped** · Agent Run e2e **91 passed** · bundle clean
+(entry 296.37 / boot 521.10, both inside budget).
+
+**A3 — every mouse user has been painting at half strength.** Brush pressure was read as
+`event.pressure || 1`, but the Pointer Events spec has a pressure-less device report **0.5** while
+a button is held, and `0.5` is truthy — so the fallback never fired. The new `pointerPressure()`
+helper returns a true 1.0 for the mouse/touch sentinel while **a pen's genuine 0.5 passes through
+unchanged**, which is the half the naive fix would have broken. The lane found **10** call sites
+where the orchestrator's brief named 6 — it verified rather than trusting the count.
+
+**Sidecar cross-cut, both halves.** Human: the gesture refusal now covers layers carrying
+text/vector content, reusing the Smart Object toast and keeping the refusal *at the gesture* (a
+null target would refuse silently). Agent: the recipe-execution guard requires real pixel content,
+and the document graph now carries `contentKind` so the agent can see what it is about to act on.
+**A2's contract pin worked exactly as designed** — adding the wire field failed the build until the
+system instruction taught it, which was the entire point of sequencing A2 first. An adversarial
+review inside the lane also found and closed a fail-closed hole in the first guard shape.
+
+**B2 — recipient truth.** The falsehood tier the verifier proved never shipped: status and stage
+copy can no longer name a recipient the run is not bound to. Mutation: hardcoding `'Google Gemini'`
+back in turns 4 tests red.
+
+Mutation audits (orchestrator): restoring `|| 1` reddens the pressure pin; making the recipe guard
+fail open reddens 2; un-teaching `contentKind` reddens the A2 graph pin; the recipient hardcode
+reddens 4.
+
+**Remaining in IMP62:** B1 (now unblocked — the sidecar agent half has landed, so `graphDigest` has
+settled), then wave 4's opportunistic tail.
+
 ## IMP62 wave 1 + LIVE1 + QR2 pilot — six lanes, one falsified hypothesis (2026-09-01)  ✅
 
 Six Codex lanes, concurrent in disjoint worktrees, all mutation-audited before merge.
