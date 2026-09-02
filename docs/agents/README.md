@@ -1,0 +1,16 @@
+# Agent playbooks
+
+These shared, tool-neutral playbooks keep recurring implementation and verification work
+consistent across coding agents, contributors, and reviewers. The repository contract explains
+how they fit into lane work in [AGENTS.md § Agent playbooks](../../AGENTS.md#agent-playbooks).
+
+| File | What it is | Who reads it | When to read it |
+| --- | --- | --- | --- |
+| [agent-run-live-gemini-evaluation.md](agent-run-live-gemini-evaluation.md) | Procedure for producing current, optional billed Gemini evidence through the local Agent Run path | Operators and evaluators collecting live-provider evidence | Only when current billed Gemini evidence is required, after reading the E2E discipline playbook |
+| [agent-ux-a11y-audit.md](agent-ux-a11y-audit.md) | Accessibility audit of the automation UI with mechanism-based remediation guidance | Automation UI contributors and accessibility reviewers | When auditing or repairing automation UI accessibility |
+| [automation-contracts.md](automation-contracts.md) | Change recipes and a review checklist for automation commands, manifests, authority, and generated artifacts | Automation implementers and safety reviewers | Before changing or reviewing `src/lib/automation`, editor commands, or generated automation contracts |
+| [bundle-audit.md](bundle-audit.md) | Production-bundle measurement, source attribution, budget, and shape-guard method | Contributors and maintainers investigating bundle size | Before measuring, attributing, or repricing production bundle bytes |
+| [e2e-discipline.md](e2e-discipline.md) | Playwright ground rules, waiting discipline, real-input limits, and worktree verification practices | Contributors writing, running, or repairing E2E coverage | Before any E2E run or spec change |
+| [gpu-op-recipe.md](gpu-op-recipe.md) | End-to-end recipe for adding a non-destructive GPU adjustment or filter operation | Engine and operation implementers | Before adding or materially changing a GPU operation |
+| [spec-authoring.md](spec-authoring.md) | Method for writing, falsifying, and closing committed `.codex/` handoff specs | Planning agents, implementing agents, and reviewers | When authoring or consuming a lane or milestone spec |
+| [verify-baseline.md](verify-baseline.md) | Baseline reproduction, three-way attribution, and flake-diagnosis method | Any contributor or reviewer triaging a failure | Before blaming a change for a regression or declaring a failure flaky |

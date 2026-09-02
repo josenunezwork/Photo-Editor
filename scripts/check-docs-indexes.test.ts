@@ -55,6 +55,19 @@ describe('documentation indexes', () => {
     expect(entries).not.toContain('screenshots/project-hub.jpg');
   });
 
+  it('benchmarks index includes nested Markdown paths but not its index or data files', async () => {
+    const spec = DOCUMENTATION_INDEXES.find(
+      (entry) => entry.index === 'docs/benchmarks/README.md',
+    )!;
+    const entries = await indexedDirectoryEntries(repoRoot, spec);
+
+    expect(spec.recursive).toBe(true);
+    expect(entries).toContain('agent-task-success/README.md');
+    expect(entries).toContain('agent-task-success/schema.md');
+    expect(entries).not.toContain('README.md');
+    expect(entries).not.toContain('agent-task-success/scoreboard.v1.json');
+  });
+
   it('extracts unique source and manual paths only from glossary table rows', () => {
     const glossary = [
       '| Term | Source | Manual |',
