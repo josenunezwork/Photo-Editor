@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -9,6 +11,8 @@ import {
   parentImportAlias,
   rewriteParentImportSpecifiers,
 } from './codemod-parent-imports';
+
+const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 
 describe('parent-import codemod', () => {
   it('rewrites static, dynamic, export, and type specifiers without touching other bytes', () => {
@@ -51,6 +55,33 @@ describe('parent-import codemod', () => {
       'src/lib/automation/provider/protocol.test.ts',
       '../../../../scripts/provider',
     )).toBe('@/../scripts/provider');
+  });
+
+  it('composes the parent ban with the existing lower-layer import boundary', async () => {
+    const eslint = new ESLint({ cwd: repositoryRoot });
+    const restrictedMessages = async (filePath: string, source: string): Promise<string[]> => {
+      const [result] = await eslint.lintText(source, { filePath });
+      return result.messages
+        .filter((message) => message.ruleId === 'no-restricted-imports')
+        .map((message) => message.message);
+    };
+
+    const lowerLayer = await restrictedMessages(
+      'src/lib/nav3-parent-import-fixture.ts',
+      "import '../parent';\nimport '@/ui/panel';\nimport './sibling';\n",
+    );
+    expect(lowerLayer).toHaveLength(2);
+    expect(lowerLayer[0]).toContain('Use the `@/` alias');
+    expect(lowerLayer[1]).toContain('Lower layers must not import the UI');
+
+    expect(await restrictedMessages(
+      'src/lib/nav3-parent-import-fixture.test.ts',
+      "import '../parent';\nimport '@/ui/panel';\n",
+    )).toHaveLength(1);
+    expect(await restrictedMessages(
+      'src/ui/nav3-parent-import-fixture.ts',
+      "import '../parent';\nimport '@/ui/panel';\nimport './sibling';\n",
+    )).toHaveLength(1);
   });
 
   it('checks without writing, reports offenders, then makes the tree clean', () => {
