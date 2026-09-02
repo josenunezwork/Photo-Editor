@@ -1,8 +1,10 @@
-# Automation Glossary
+# GIMPshop Web Glossary
 
-GIMPshop Web uses several deliberately narrow automation artifacts. This table keeps their
-meanings, source owners, user-facing chapters, and governing contracts side by side; an artifact
-that describes work is not automatically permission to perform it.
+GIMPshop Web uses deliberately narrow automation artifacts alongside editor and shell terms whose
+meaning changes by layer. These tables keep definitions, source owners, user-facing chapters, and
+governing contracts side by side; similar names do not imply shared state or authority.
+
+## Automation vocabulary
 
 | Term | One-sentence definition | Owning source directory | Owning manual chapter | Contract doc/ADR |
 | --- | --- | --- | --- | --- |
@@ -35,6 +37,20 @@ that describes work is not automatically permission to perform it.
 | Jobs | Jobs is the durable device-local queue and ledger for project automation, storing reviewed plan or recipe metadata, progress, receipts, and bounded reports but not source or output image bytes. | `src/lib/automation/project/` | `docs/manual/automation-recipes.md` | [Automation § Project Batches And Durable Jobs](AUTOMATION.md#project-batches-and-durable-jobs), [ADR 0008](adr/0008-graduated-agent-authority.md) |
 | Local planner | The local planner is the shipped provider-free deterministic Agent Run source that maps a small closed goal lexicon to typed proposals while reusing the same consent, review, budget, witness, and receipt path. | `src/lib/automation/agent/` | `docs/manual/agent-run.md` | [ADR 0024](adr/0024-keyless-agent-run-ships.md), [ADR 0027](adr/0027-local-planner-clause-synthesis.md) |
 | Receipt | A receipt is a bounded structured record of what a checked operation attempted or committed—such as revision movement, outcome, or uncertainty—and is evidence rather than authorization. | `src/lib/automation/agent/` | `docs/manual/agent-run.md` | [ADR 0004](adr/0004-agent-runs.md) |
+
+## Editor and shell vocabulary
+
+| Term | One-sentence definition | Owning source directory | Owning manual chapter | Contract doc/ADR |
+| --- | --- | --- | --- | --- |
+| Shell | Shell is the editor-wide presentation and state seam: the shell library owns UI-neutral metadata and state, AppShell composes the application frame, and AgentWorkspaceShell is only the Agent Run container. | `src/lib/shell/`, `src/ui/layout/`, `src/ui/automation/runWorkspace/` | `docs/manual/overview.md` | [Architecture § Workspace experience disclosure](ARCHITECTURE.md#workspace-experience-disclosure) |
+| Workspace (panel dock) | An Essentials or Pro workspace is the current arrangement of editor chrome and the right-side panel dock; its reset and summary state belongs to the shell, not to an automation screen. | `src/lib/shell/`, `src/state/slices/`, `src/ui/layout/` | `docs/manual/preferences-and-shell.md` | [Architecture § Workspace experience disclosure](ARCHITECTURE.md#workspace-experience-disclosure) |
+| Workspace (automation surface) | An automation workspace is a task-specific review surface such as Agent Run, AI Treatment, or Reviewed Procedure; it may replace a column or fill a panel without becoming the editor's panel-dock workspace state. | `src/ui/automation/` | `docs/manual/agent-run.md` | [ADR 0024](adr/0024-keyless-agent-run-ships.md) |
+| Project Hub / Home & Library / Projects browser | Project Hub is the full-screen user-facing shell; Home & Library names its device-local persistence layer, while Projects browser names the project grid, detail, culling, archive, and sync workflow inside that same product surface. | `src/ui/hub/`, `src/lib/library/`, `src/ui/projects/` | `docs/manual/project-hub.md` | [Architecture § Home and Library data layer](ARCHITECTURE.md#home-and-library-data-layer), [Architecture § Workspace experience disclosure](ARCHITECTURE.md#workspace-experience-disclosure) |
+| History (command timeline) | History is the per-document reversible command timeline held in editor state and presented by the History panel for undo, redo, jumping, and visual scrubbing. | `src/state/`, `src/ui/panels/` | `docs/manual/history-and-undo.md` | [Architecture § Documents, canvas, and history](ARCHITECTURE.md#documents-canvas-and-history) |
+| History helpers | History helpers add bookmarks, text summaries, and thumbnail-cache behavior around the command timeline; they are not a second history stack. | `src/lib/history/` | `docs/manual/history-and-undo.md` | — |
+| Automation runtime | The automation runtime owns mounted coordinators, bridges, and global hosts that resume durable work and compose review surfaces; it wires those surfaces to the app but does not define their authority. | `src/automationRuntime/` | — | [Architecture § Automation Architecture](ARCHITECTURE.md#automation-architecture) |
+| Automation library | The automation library is the UI-neutral home of closed grammars, policies, planners, receipts, persistence, and checked execution boundaries consumed by the runtime and review surfaces. | `src/lib/automation/` | `docs/manual/ai-and-automation.md` | [Architecture § Automation Architecture](ARCHITECTURE.md#automation-architecture) |
+| Reference image | In this directory, a reference image is an isolated device-local generated-result record: decoded pixels are canonicalized to metadata-free PNG, content-addressed, and bound to closed candidate provenance and receipts without provider or editor integration. | `src/lib/referenceImages/` | — | [ADR 0003 § Image-generation boundary](adr/0003-ai-treatment-model-orchestration.md#image-generation-boundary-deferred-not-implicit) |
 
 ## Known disagreements
 

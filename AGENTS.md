@@ -139,7 +139,7 @@ src/
     document/        # document presets, stats, tabs, and byte admission
     effect/          # effect metadata, comparison, and solo-preview helpers
     export/          # raster encoding and Export-for-Web helpers
-    generatedReferences/ # generated-reference records and local database
+    referenceImages/ # device-local generated-reference records and database
     history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients
     image/           # browser image decoding and color-profile inspection
@@ -154,11 +154,24 @@ src/
     shell/           # editor-shell metadata, navigation, commands, and presentation state
     text/            # text layout/raster, CSS, editing, options, selection, style presets
     vector/          # vector rendering, vector layers, and path editing
-    workspace/       # workspace reset and summary helpers
   test/              # shared test setup, factories, and wire fixtures
   theme/             # design tokens (CSS vars), tailwind config glue
   types/             # browser API declaration shims
 ```
+
+**Loose files in `src/lib`, on purpose.** The unpinned editor-algorithm group is
+`autoEnhance.ts`, `cropToSelection.ts`, `dimensions.ts`, `flattenImage.ts`, `homography.ts`,
+`matchColor.ts`, `medianCut.ts`, `multiLayerMerge.ts`, `patchMatch.ts`, `pixelOutput.ts`,
+`poisson.ts`, `seamCarving.ts`, and `stampVisible.ts`, plus their co-located tests. They stay in
+Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts` instead pins the
+whole `src/lib/pixelOps/` prefix to the install-precached, parse-on-first-use
+`whole-layer-pixel-ops` chunk; `scripts/chunk-policy.ts` gives this group no separate on-demand
+route, so moving an eager module under that prefix would make the combined pixel-op chunk
+boot-reachable. `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
+`guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
+eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.
+`vectorToolWiring.test.ts` stays loose because it checks wiring across `shell/` modules rather than
+belonging to one production module.
 
 The detailed contributor map and runtime flows live in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Keep this tree aligned with the
