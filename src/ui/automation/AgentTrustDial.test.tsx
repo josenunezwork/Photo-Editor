@@ -10,6 +10,7 @@ import {
 import { digestAgentProcedureReviewPlanV3 } from '@/lib/automation/procedure/agentProcedureExecutionContractV3';
 
 import { AgentTrustDial } from './AgentTrustDial';
+import { AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY } from './runWorkspace/copy';
 
 afterEach(cleanup);
 
@@ -305,5 +306,109 @@ describe('AgentTrustDial session operation allowlist', () => {
 
     const grantButton = screen.getByRole('button', { name: /Allow Non-Destructive Effects until milestone review/i }) as HTMLButtonElement;
     expect(grantButton.disabled).toBe(true);
+  });
+
+  it('refuses every grant gesture when the saved operation policy can override deferral', () => {
+    const onAllowlistChange = vi.fn();
+    render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        operationPolicyGrantGuard={AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY}
+        runId="run-1"
+      />,
+    );
+
+    expect(
+      screen.getByText(AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY),
+    ).toBeTruthy();
+    const grantButtons = screen.getAllByRole('button', {
+      name: /Allow .* until milestone review/i,
+    }) as HTMLButtonElement[];
+    expect(grantButtons.length).toBeGreaterThan(0);
+    expect(grantButtons.every((button) => button.disabled)).toBe(true);
+    expect(onAllowlistChange.mock.lastCall?.[0].grants).toEqual([]);
+  });
+
+  it('cancels an armed grant before a newly tightened operation policy can be bypassed', async () => {
+    const user = userEvent.setup();
+    const onAllowlistChange = vi.fn();
+    const { rerender } = render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        runId="run-1"
+      />,
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: /Allow Non-Destructive Effects until milestone review/i,
+      }),
+    );
+    expect(
+      screen.getByRole('button', {
+        name: /Confirm allow Non-Destructive Effects/i,
+      }),
+    ).toBeTruthy();
+
+    rerender(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        operationPolicyGrantGuard={AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY}
+        runId="run-1"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', {
+          name: /Confirm allow Non-Destructive Effects/i,
+        }),
+      ).toBeNull(),
+    );
+    expect(onAllowlistChange.mock.lastCall?.[0].grants).toEqual([]);
+  });
+
+  it('revokes a live grant when a newly tightened operation policy can override deferral', async () => {
+    const user = userEvent.setup();
+    const onAllowlistChange = vi.fn();
+    const { rerender } = render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        runId="run-1"
+      />,
+    );
+    await grantNonDestructiveEffects(user);
+    expect(onAllowlistChange.mock.lastCall?.[0].grants).toHaveLength(1);
+
+    rerender(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onAllowlistChange={onAllowlistChange}
+        onTrustPolicyChange={changeHandler()}
+        operationPolicyGrantGuard={AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY}
+        runId="run-1"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(onAllowlistChange.mock.lastCall?.[0].grants).toEqual([]),
+    );
+    expect(
+      screen.queryByRole('button', {
+        name: /Revoke Non-Destructive Effects grant/i,
+      }),
+    ).toBeNull();
   });
 });

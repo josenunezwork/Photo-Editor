@@ -14,6 +14,7 @@ import {
   AGENT_AUTHORITY_PROFILE_LOCKED_COPY,
   AGENT_COMPANION_KEY_LOCAL_SUFFIX_COPY,
   AGENT_HOSTED_GEMINI_DISCONNECTED_COPY,
+  AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY,
   agentOperationPolicyDegradedSentenceV1,
   agentRunTransferDetailsCopyV1,
 } from './copy';
@@ -142,6 +143,14 @@ export function AgentRunSettingsDisclosure({
         });
   const transferDetailsStoreFalseParts =
     transferDetails?.firstParagraph.split('store:false') ?? [];
+  const operationPolicyDegradedSentence = operationPolicyDegradedCode
+    ? agentOperationPolicyDegradedSentenceV1(operationPolicyDegradedCode)
+    : undefined;
+  const operationPolicyGrantGuard =
+    operationPolicyDegradedSentence ??
+    (operationPolicySummary.tightenedCount > 0
+      ? AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY
+      : undefined);
   return (
       <IntakeDisclosure
         className="mt-2 text-[12px] text-secondary"
@@ -307,9 +316,7 @@ export function AgentRunSettingsDisclosure({
                   data-testid="agent-run-settings-policy-degraded"
                   role="alert"
                 >
-                  {agentOperationPolicyDegradedSentenceV1(
-                    operationPolicyDegradedCode,
-                  )}
+                  {operationPolicyDegradedSentence}
                 </p>
               ) : (
                 <p className="mt-2 text-[11px] leading-4 text-muted">
@@ -318,8 +325,9 @@ export function AgentRunSettingsDisclosure({
                 </p>
               )}
               <AgentTrustDial
-                hasActiveLease={hasActiveLease}
                 documentId={documentId}
+                hasActiveLease={hasActiveLease}
+                operationPolicyGrantGuard={operationPolicyGrantGuard}
                 runId={runId}
                 onAllowlistChange={onAllowlistChange}
                 onOpenProcedureSetup={onOpenProcedureSetup}

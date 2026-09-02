@@ -42,6 +42,13 @@ export interface AgentTrustDialProps {
   /** Opens the local Procedure M setup flow when milestone evidence is absent. */
   readonly onOpenProcedureSetup?: () => void;
   /**
+   * Content-free, host-resolved reason that session grants cannot be offered.
+   * The dial cannot identify a tightened class from aggregate policy state, so
+   * any such guard disables every grant rather than promising a deferral that
+   * the saved operation policy may override.
+   */
+  readonly operationPolicyGrantGuard?: string;
+  /**
    * ADR 0010 allowlist scope. Both ids must be present to offer session
    * operation allowlist grants; every grant expires the moment either id
    * changes (document switch or close, run end).
@@ -161,6 +168,7 @@ export function AgentTrustDial({
   runId,
   clock = DEFAULT_CLOCK,
   onAllowlistChange,
+  operationPolicyGrantGuard,
 }: AgentTrustDialProps) {
   const groupId = useId();
   const [mode, setMode] = useState<AgentTrustModeV1>('review-every-change');
@@ -197,6 +205,22 @@ export function AgentTrustDial({
     setPendingGrant(null);
     if (next) onAllowlistChangeRef.current?.(next);
   }, [documentId, runId]);
+
+  // The settings host currently exposes only content-free aggregate policy
+  // state. When that state says any class is tightened (or the saved policy is
+  // unreadable), fail closed across the grant surface: cancel an armed grant
+  // and revoke any live grants before they can continue making a promise the
+  // operation-policy gate may override.
+  useEffect(() => {
+    if (operationPolicyGrantGuard === undefined) return;
+    setPendingGrant(null);
+    setAllowlist((previous) => {
+      if (!previous || previous.grants.length === 0) return previous;
+      const next = expireAgentOperationAllowlistV1(previous, 'revoked-all');
+      onAllowlistChangeRef.current?.(next);
+      return next;
+    });
+  }, [operationPolicyGrantGuard]);
 
   useEffect(() => {
     let current = true;
@@ -292,7 +316,12 @@ export function AgentTrustDial({
 
   const confirmGrant = (operationClass: AgentOperationClassV1) => {
     setPendingGrant(null);
-    if (!allowlist || hasActiveLease) return;
+    if (
+      !allowlist ||
+      hasActiveLease ||
+      operationPolicyGrantGuard !== undefined
+    )
+      return;
     const copy = ALLOWLIST_CLASS_COPY[operationClass];
     const result = grantAgentOperationClassV1(allowlist, operationClass, clock);
     if (!result.granted) {
@@ -486,6 +515,15 @@ export function AgentTrustDial({
           <p className="mt-1 text-[12px] leading-4 text-muted">
             {ALLOWLIST_INTRO}
           </p>
+          {operationPolicyGrantGuard !== undefined ? (
+            <p
+              className="mt-2 rounded border border-warn-border border-l-4 border-l-warn bg-warn-surface px-2 py-2 text-[12px] leading-4 text-primary"
+              id={`${groupId}-operation-policy-grant-guard`}
+              role="status"
+            >
+              {operationPolicyGrantGuard}
+            </p>
+          ) : null}
 
           {activeClasses.length > 0 ? (
             <div className="mt-2">
@@ -565,11 +603,20 @@ export function AgentTrustDial({
                       </span>
                     ) : (
                       <button
-                        aria-describedby={`${groupId}-${operationClass}-covers`}
+                        aria-describedby={
+                          operationPolicyGrantGuard === undefined
+                            ? `${groupId}-${operationClass}-covers`
+                            : `${groupId}-${operationClass}-covers ${groupId}-operation-policy-grant-guard`
+                        }
                         aria-label={`Allow ${copy.label} until milestone review`}
                         className="focus-ring min-h-11 shrink-0 rounded border border-border px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55"
-                        disabled={hasActiveLease || pendingGrant !== null}
+                        disabled={
+                          hasActiveLease ||
+                          pendingGrant !== null ||
+                          operationPolicyGrantGuard !== undefined
+                        }
                         onClick={() => {
+                          if (operationPolicyGrantGuard !== undefined) return;
                           setNotice(null);
                           setPendingGrant(operationClass);
                         }}
@@ -582,7 +629,8 @@ export function AgentTrustDial({
                       </button>
                     )}
                   </div>
-                  {pendingGrant === operationClass ? (
+                  {pendingGrant === operationClass &&
+                  operationPolicyGrantGuard === undefined ? (
                     <div
                       aria-label={`Confirm allow ${copy.label}`}
                       /*

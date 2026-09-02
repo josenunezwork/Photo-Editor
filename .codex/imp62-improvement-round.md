@@ -672,3 +672,38 @@ own appendix; nothing was dropped without a cited reason.
 > `CHANGELOG.md` is outside this lane's absolute ownership while sibling lanes are concurrent. The
 > orchestrator should add the round-level entry during serial integration; this lane made no
 > out-of-ownership UI, automation, or changelog edit.
+
+## IMP62 trust-dial honesty DEVIATION records — imp62-trust-dial-honesty (2026-09-01)
+
+> **DEVIATION (saved-policy honesty, aggregate fail-closed guard):** The settings surface receives
+> only ADR 0014's content-free policy counts, not the tightened class list. It therefore cannot
+> truthfully decide that any individual session grant will defer review. When any saved class is
+> tightened, or the saved policy is unreadable, settings now passes a host-resolved guard to the
+> trust dial. The dial explains the conflict, disables every grant gesture, cancels an armed
+> confirmation, and revokes live session grants. Existing operation-policy evaluation remains the
+> leading execution gate; this presentation change grants no authority and persists no class data.
+
+> **DEVIATION (saved-policy pin and mutation evidence):** The desired-behavior pins were run before
+> the trust-dial and settings implementations changed. The untouched code failed four assertions:
+> neither aggregate tightening nor unreadable policy reached the dial, grant buttons remained
+> enabled, and an armed confirmation survived tightening. The final focused matrix passes 2 files /
+> 17 tests, including live-grant revocation. Two isolated mutants were then proven red: removing the
+> dial's disabled-state guard failed the direct gesture pin, and removing settings-to-dial guard
+> threading failed both integration pins. Restoration returned `AgentTrustDial.tsx` and
+> `AgentRunSettingsDisclosure.tsx` byte-identically to SHA-256
+> `a4ee0e5eabcfc7b4e5a5eaa1efdbad340fa2687b5b2f9ee90e83c6b6105fa981` and
+> `8d05814f28910e55bc8989c5f0dcf21612a0b30eac6b5ad8fcfb8adad27ac47e` respectively.
+
+> **DEVIATION (saved-policy ownership boundary):** Exact class-by-class resolution would require
+> threading the saved operation policy through the sibling-owned run workspace. Absolute lane
+> ownership forbids that edit, so this slice deliberately chooses the conservative aggregate guard
+> instead of guessing that a grant outranks the saved gate. No panel, canvas, status bar, comparison,
+> history-store, provider-turn, ADR 0068 deliberately large file, or source-text reader was changed.
+
+> **DEVIATION (saved-policy verification and changelog ownership):** The focused UI matrix passed
+> 2 files / 17 tests. `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck`
+> passed, and `npm run docs:check` passed over 105 Markdown files. No full Vitest suite, Playwright,
+> build, dev server, generated-artifact command, hosted/live check, or billed run was started. This
+> user-visible honesty fix normally receives an `[Unreleased]` entry, but `CHANGELOG.md` is outside
+> absolute lane ownership; the orchestrator should add the round-level entry during serial
+> integration. `PLAN.md` and bundle budget constants were not edited.
