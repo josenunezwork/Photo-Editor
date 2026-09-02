@@ -5,14 +5,14 @@ import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agent
 
 import type {
   AgentRunFocusTarget,
-} from '../../agentRun/AgentRunWorkspace';
-import type { ReviewedProcedureExecutionLease } from '../../reviewedProcedure/ReviewedProcedureWorkspace';
-import { AgentAuthorityProfileNotice } from '../AgentAuthorityProfileNotice';
+} from '@/ui/automation/agentRun/AgentRunWorkspace';
+import type { ReviewedProcedureExecutionLease } from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
+import { AgentAuthorityProfileNotice } from '@/ui/automation/runWorkspace/AgentAuthorityProfileNotice';
 import { AgentRunModeSwitcher } from './AgentRunModeSwitcher';
-import type { FocusHandoffs } from '../focusHandoff';
-import { ReviewedProcedureRecoveryNotice } from '../reviewed/ReviewedProcedureRecoveryNotice';
-import { ReviewedProcedureWorkspaceMount } from '../reviewed/ReviewedProcedureWorkspaceMount';
-import type { AgentExecutionOwner, AgentWorkspaceMode } from '../types';
+import type { FocusHandoffs } from '@/ui/automation/runWorkspace/focusHandoff';
+import { ReviewedProcedureRecoveryNotice } from '@/ui/automation/runWorkspace/reviewed/ReviewedProcedureRecoveryNotice';
+import { ReviewedProcedureWorkspaceMount } from '@/ui/automation/runWorkspace/reviewed/ReviewedProcedureWorkspaceMount';
+import type { AgentExecutionOwner, AgentWorkspaceMode } from '@/ui/automation/runWorkspace/types';
 
 interface AgentRunPreRunChromeProps {
   readonly acquireProcedureExecutionLease: () => ReviewedProcedureExecutionLease | null;

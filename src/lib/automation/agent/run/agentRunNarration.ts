@@ -26,7 +26,7 @@
 
 import type { AgentRunBurndownPressure } from './agentRunBurndown';
 import type { AgentRunKeyStageV1 } from './agentRunKeymap';
-import type { AgentRunSourceV1 } from '../local/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 export const AGENT_RUN_NARRATION_VERSION = 'agent-run-narration-v1' as const;
 

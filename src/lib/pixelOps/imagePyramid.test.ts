@@ -20,7 +20,7 @@ import {
   reducePlane,
   type FloatPlane,
 } from './imagePyramid';
-import type { CarveImage } from '../seamCarving';
+import type { CarveImage } from '@/lib/seamCarving';
 
 function plane(width: number, height: number, fill: (x: number, y: number) => number): FloatPlane {
   const data = new Float32Array(width * height);

@@ -5,15 +5,15 @@
  * Instantiation creates fresh source and sends it through the normal workspace
  * admission policy; callers must still bind roles and accept the exact preview.
  */
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../../agent/agentDocumentGraph';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { admitAgentProcedureVersionedWorkspacePolicy } from '../../procedure/agentProcedureVersionedWorkspacePolicy';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { admitAgentProcedureVersionedWorkspacePolicy } from '@/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy';
 import {
   type AgentProcedureV3,
   type AgentProcedureV3CallNode,
   type AgentProcedureV3Node,
-} from '../../procedure/agentProcedureV3';
+} from '@/lib/automation/procedure/agentProcedureV3';
 import {
   parseProcedureSkillParameterSlotsV1,
   canonicalizeProcedureSkillSourceV1,

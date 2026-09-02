@@ -19,17 +19,17 @@
 import {
   AGENT_TOOL_NAMES,
   type AgentToolNameV1,
-} from '../agent/capability/agentToolNames';
-import { agentToolSurfaceV1 } from '../agent/agentToolSurface';
+} from '@/lib/automation/agent/capability/agentToolNames';
+import { agentToolSurfaceV1 } from '@/lib/automation/agent/agentToolSurface';
 import {
   AGENT_OPERATION_CLASS_IDS_V1,
   type AgentOperationClassV1,
-} from '../agent/operation/agentOperationAllowlist';
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../agent/agentDocumentGraph';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 import type {
   AgentOperationPolicyResolutionV1,
   AgentOperationPolicyStateV1,
-} from '../agent/operation/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type {
   AgentProcedureV3,
   AgentProcedureV3Node,

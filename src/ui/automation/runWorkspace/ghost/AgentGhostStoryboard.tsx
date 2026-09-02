@@ -22,8 +22,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   humanizeAgentCode,
   humanizeAgentOutcomeMetric,
-} from '../../agentRun/agentProposalHumanization';
-import { proposalPreviewableRequest } from '../proposal/proposalReview';
+} from '@/ui/automation/agentRun/agentProposalHumanization';
+import { proposalPreviewableRequest } from '@/ui/automation/runWorkspace/proposal/proposalReview';
 
 type PlannedGhostV1 = Exclude<AgentGhostPlanV1, { kind: 'refused' }>;
 type EditorDocument = ReturnType<typeof useEditorStore.getState>['document'];

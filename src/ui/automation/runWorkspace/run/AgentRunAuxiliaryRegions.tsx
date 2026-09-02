@@ -11,15 +11,15 @@ import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/age
 import type {
   AgentRepairOfferV1,
   PendingPlanReview,
-} from '../../agentRun/AgentRunWorkspace';
+} from '@/ui/automation/agentRun/AgentRunWorkspace';
 import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
 import { RunNarrationLiveRegion } from './RunNarrationLiveRegion';
 import type {
   AgentRunStage,
   DeferredMilestoneResult,
   PendingProposalReview,
-} from '../types';
-import type { AgentRunKeyboardV1 } from '../hooks/useAgentRunKeyboard';
+} from '@/ui/automation/runWorkspace/types';
+import type { AgentRunKeyboardV1 } from '@/ui/automation/runWorkspace/hooks/useAgentRunKeyboard';
 
 const AgentRunShortcutsDialog = lazy(async () => ({
   default: (await import('./AgentRunShortcutsDialog')).AgentRunShortcutsDialog,

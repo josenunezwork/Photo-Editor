@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { OUTCOME_TOOL_MAP } from '@/ui/automation/runWorkspace/outcomeProjection';
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../../project/aiTreatmentPlan';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
   AGENT_PORTABLE_LOOK_LABELS_V1,
   AGENT_SCALAR_EFFECT_LABELS_V1,
   AGENT_SELECTION_LABELS_V1,
 } from './agentCapabilityCatalog';
-import { AGENT_EFFECT_OPS_V1 } from '../agentEffect';
+import { AGENT_EFFECT_OPS_V1 } from '@/lib/automation/agent/agentEffect';
 import {
   AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS,
   createAgentOperationAllowlistV1,
@@ -16,15 +16,15 @@ import {
   parseAgentOperationClassV1,
   type AgentOperationAllowlistScopeV1,
   type AgentOperationAllowlistStateV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
   AGENT_OUTCOME_EXPECTATION_V1,
   parseAgentOutcomeExpectationV1,
-} from '../agentOutcomeAssertion';
-import { AGENT_TOOL_NAMES, type AgentProposalV1, type AgentToolNameV1 } from '../agentRunProtocol';
-import { AGENT_SELECTION_OPERATIONS_V1 } from '../selection/agentSelection';
-import type { AgentTrustModeV1 } from '../trust/agentTrustPolicy';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import { AGENT_TOOL_NAMES, type AgentProposalV1, type AgentToolNameV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
+import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import * as stepExplanationModule from './agentStepExplanation';
 import {
   AGENT_STEP_AUTHORITY_COPY_V1,

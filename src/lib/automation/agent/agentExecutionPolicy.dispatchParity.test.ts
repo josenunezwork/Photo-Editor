@@ -13,7 +13,7 @@ import {
 } from './agentExecutionPolicy.dispatchParity.golden';
 import { AGENT_TOOL_NAMES } from './capability/agentToolNames';
 import { AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
-import type { AutomationEditorStatus } from '../recipe/status';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { useEditorStore } from '@/state/editorStore';
 
 /**

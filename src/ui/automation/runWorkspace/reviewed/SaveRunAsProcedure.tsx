@@ -36,7 +36,7 @@ import {
   AGENT_PROCEDURE_PARTIAL_REUSE_AUTHORITY_COPY,
   AGENT_PROCEDURE_PORTABLE_SOURCE_AUTHORITY_COPY,
   agentRunProcedureSourceSentenceV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 /**
  * Terminal-row control for reusing one exact, proven run.

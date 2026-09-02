@@ -340,6 +340,8 @@ copy constants or template functions; they never quote the sentence.
 
 ## Conventions
 - TypeScript strict; no `any` in committed code (use precise types/`unknown`+narrowing).
+- **Imports.** Keep sibling-local `./` specifiers; use the `@/` alias for any import or export that
+  leaves the current directory. Parent-relative `../` specifiers are forbidden in `src/`.
 - **Test file naming.**
   - Co-located `<module>.test.ts(x)` is the default.
   - `<module>.<topic>.test.ts(x)` splits a large test by subject; the topic is free-form except

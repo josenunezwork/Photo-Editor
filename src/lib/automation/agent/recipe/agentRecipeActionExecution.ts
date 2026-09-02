@@ -5,14 +5,14 @@ import { findLayerById, layerSourceSize } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 
-import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '../agentDocumentGraph';
-import { automationExecutionGate, AutomationExecutionGate, AutomationExecutionUnavailableError } from '../../recipe/executionGate';
-import { digestLookPresetSnapshotV1, materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '../../project/lookPresetSnapshots';
+import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { automationExecutionGate, AutomationExecutionGate, AutomationExecutionUnavailableError } from '@/lib/automation/recipe/executionGate';
+import { digestLookPresetSnapshotV1, materializeLookPresetSnapshotV1, type LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1, buildPortableLookDocumentV1, buildResizedCanvasDocumentV1, isRepresentableAgentRecipeDocumentV1 } from './agentRecipeDocumentBuilders';
 import { parseAgentAddTextLayerV1, parseAgentApplyPortableLookV1, parseAgentResizeCanvasV1, type AgentApplyPortableLookV1 } from './agentRecipeActions';
-import { isExactAgentCommitWitnessV1 } from '../execution/agentCommitWitness';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
-import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '../../recipe/historyRecipeMintWitness';
+import { isExactAgentCommitWitnessV1 } from '@/lib/automation/agent/execution/agentCommitWitness';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 
 export interface AgentRecipeDocumentBindingV1 { readonly documentId: string; readonly revision: number; }
 export const AGENT_RECIPE_ACTION_EXECUTION_CODES = ['committed', 'committed-renderer-unavailable', 'commit-state-uncertain', 'document-missing', 'document-changed', 'revision-changed', 'handle-invalid', 'target-locked', 'target-incompatible', 'selection-active', 'invalid-action', 'snapshot-invalid', 'snapshot-unavailable', 'capability-unavailable', 'unsafe', 'no-op', 'commit-failed', 'lock-unavailable', 'aborted'] as const;

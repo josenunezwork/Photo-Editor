@@ -19,7 +19,7 @@ import { humanizeAgentCode } from './agentProposalHumanization';
 // IMP30 R0-P4 — one copy of the run-duration formatter, shared with the history
 // panel. The insights panel's `formatMs` is a different formatter on purpose;
 // see the note in `runDurationFormat.ts`.
-import { formatDurationMs } from '../runWorkspace/run/runDurationFormat';
+import { formatDurationMs } from '@/ui/automation/runWorkspace/run/runDurationFormat';
 import { Dialog } from '@/ui/primitives/Dialog';
 
 /**

@@ -3,8 +3,8 @@ import type { Document } from '@/model/Document';
 import { createGroupLayer, createId, findLayerById, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle } from '@/model/Layer';
 import { canLayerClipToBelow, normalizeLayerClipping, normalizeLayerParentage } from '@/model/LayerClipping';
 
-import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '../agentDocumentGraph';
-import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from '../agentEffect';
+import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from '@/lib/automation/agent/agentEffect';
 
 const OWN = Object.prototype.hasOwnProperty;
 const HANDLE = /^layer-(?:[1-9][0-9]{0,2})$/;

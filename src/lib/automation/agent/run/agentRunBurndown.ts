@@ -51,11 +51,11 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunBudgetV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_RUN_AUTHORITY_BUDGET,
   AGENT_RUN_COST_BUDGET,
-} from '../agentRunBudget';
+} from '@/lib/automation/agent/agentRunBudget';
 import type { AgentRunTelemetryLiveViewV1 } from './agentRunTelemetry';
 
 export const AGENT_RUN_BURNDOWN_VERSION = 'agent-run-burndown-v1' as const;

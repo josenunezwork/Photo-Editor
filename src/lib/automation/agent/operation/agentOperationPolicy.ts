@@ -17,8 +17,8 @@
  * `localStorage` channel lives in `agentOperationPolicyStore.ts`.
  */
 import { isPlainRecord } from '@/lib/automation/guards';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { AutomationCoreValidationError, canonicalStableJson } from '../../core/canonicalJson';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { AutomationCoreValidationError, canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import {
   AGENT_OPERATION_CLASS_IDS_V1,
   parseAgentOperationClassV1,

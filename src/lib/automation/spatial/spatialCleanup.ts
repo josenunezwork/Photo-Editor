@@ -2,9 +2,9 @@
  * Local-only, human-reviewed authority for one destructive spatial cleanup.
  * This contract intentionally does not schedule work or invoke an image engine.
  */
-import { isSourceFileContentWitness, type SourceFileContentWitness } from '../core/sourceFileWitness';
+import { isSourceFileContentWitness, type SourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 import { sha256SpatialMask } from './spatialMaskStore';
-import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Text } from '../core/index';
+import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Text } from '@/lib/automation/core/index';
 
 export const SPATIAL_CLEANUP_MAX_DIMENSION = 8_192;
 export const SPATIAL_CLEANUP_MAX_PIXELS = 16 * 1024 * 1024;

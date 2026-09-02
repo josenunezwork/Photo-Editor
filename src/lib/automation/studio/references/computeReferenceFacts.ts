@@ -34,7 +34,7 @@ import {
   type ReferencePaletteEntryV1,
   type ReferenceRoleV1,
 } from './referenceFacts';
-import type { Sha256Hex } from '../../core/digest';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
 
 export const REFERENCE_FACTS_COMPUTATION_V1 = 'reference-facts-median-cut-v1' as const;
 

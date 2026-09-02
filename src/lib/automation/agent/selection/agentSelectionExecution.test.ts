@@ -3,7 +3,7 @@ import { createDocument } from '@/model/Document';
 import { createFullSelection, createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { createRasterLayer } from '@/model/Layer';
-import { AutomationExecutionGate } from '../../recipe/executionGate';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { executeAgentManageSelectionV1 } from './agentSelectionExecution';
 
 function fixture(revision = 8) { const document = createDocument({ id: 'private-document', name: 'Private', width: 4, height: 3 }); document.revision = revision; return document; }

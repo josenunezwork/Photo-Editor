@@ -27,26 +27,26 @@
  * area and minimum body size — and pretending they came out of the evaluator
  * registry would misattribute them.
  */
-import type { Sha256Hex } from '../../core/digest';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
 import {
   createDesignEvaluationRegistryV1,
   evaluateDesignCandidateV1,
   summariseDesignFindingsV1,
   type DesignEvaluationSummaryV1,
-} from '../evaluators/designEvaluation';
+} from '@/lib/automation/studio/evaluators/designEvaluation';
 import type {
   BrandKitFactsV1,
   DesignFindingSeverityV1,
   DesignFindingV1,
   DesignMetricUnitV1,
   DesignRenderSampleV1,
-} from '../evaluators/evaluatorPort';
+} from '@/lib/automation/studio/evaluators/evaluatorPort';
 import {
   DESIGN_LAYOUT_UNITS_V2,
   type DesignCandidateSpecV2,
   type DesignTextElementV2,
   type DesignTypeStepIdV2,
-} from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   DELIVERY_COLOR_PROFILE_CLAIM_V1,
   deliverableBodySizeTargetPermilleV1,

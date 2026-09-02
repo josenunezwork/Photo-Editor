@@ -18,7 +18,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_DIFF_TWO_UP_MIN_CONTAINER_PX } from '../agentRun/AgentDiffViewer';
+import { AGENT_DIFF_TWO_UP_MIN_CONTAINER_PX } from '@/ui/automation/agentRun/AgentDiffViewer';
 
 const HERE = import.meta.dirname ?? __dirname;
 const INDEX_CSS = readFileSync(join(HERE, '../../../index.css'), 'utf8');

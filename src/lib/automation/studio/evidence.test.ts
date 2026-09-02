@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { digestCanonicalJson } from '../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../core/budgets';
+import { digestCanonicalJson } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCreativeStudioArtifactV1, type StudioDigest } from './contracts';
 import { compileExactCreativeStudioCandidateV1, createSystemPresetCandidateSpecV1 } from './candidates/compiler';
 import { buildStudioEvidencePackV1, createStudioEvidenceCaptureV1, verifyStudioEvidencePackV1 } from './evidence';
@@ -41,7 +41,7 @@ async function evidenceFixture() {
   const source = { sourceDigest: d('a'), sourceRevision: 1 } as const;
   const spec = createSystemPresetCandidateSpecV1({ briefDigest, brandPolicyDigest: null, referenceBoardDigest, source, directionDigest, preset: 'editorial-hero', canvasWidth: 1, canvasHeight: 1 });
   const compiled = await compileExactCreativeStudioCandidateV1(direction, spec); if (!compiled) throw new Error('fixture compile failed');
-  const previewDigest = await (await import('../core/digest')).sha256Bytes(png(), { domain: 'creative-studio-preview-v1' });
+  const previewDigest = await (await import('@/lib/automation/core/digest')).sha256Bytes(png(), { domain: 'creative-studio-preview-v1' });
   const artifact = { version: 'creative-studio-v1', kind: 'design-candidate-artifact', candidateDigest: compiled.candidateDigest, materializationDigest: compiled.materializationDigest, source, previewDigest, previewWidth: 1, previewHeight: 1, previewByteLength: png().byteLength };
   const image = (role: 'full' | 'before' | 'diff') => ({ role, capture: createStudioEvidenceCaptureV1(png(), 1, 1, { candidateDigest: compiled.candidateDigest, role, cropOrdinal: null }), cropOrdinal: null });
   const qa = { classes: [{ id: 'text', complete: true, status: 'pass' }, { id: 'contrast', complete: true, status: 'pass' }, { id: 'palette', complete: true, status: 'pass' }, { id: 'font', complete: true, status: 'pass' }, { id: 'safe-area', complete: true, status: 'pass' }] } as const;

@@ -10,7 +10,7 @@ import {
   parseAgentRectInspectionResultV2,
   type AgentJournalEntryV1,
   type AgentRunBudgetV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import { deriveAgentRunMutationAccountingV1 } from './agentRunLimits';
 
 export const AGENT_RUN_RECEIPT_VERSION = 'agent-run-receipt-v1' as const;

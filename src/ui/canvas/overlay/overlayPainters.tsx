@@ -24,9 +24,9 @@ import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import { coverageToTextureBytes } from '@/tools/paint/brush';
-import type { LocalPoint } from '../geometry/rectTransform';
-import type { GuideDragSession, PenDraftAnchor } from '../hooks/interactionTypes';
-import { selectionValue, type DrawableTarget } from '../pixelOps/coverage';
+import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
+import { selectionValue, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 
 const RULER_TOP_HEIGHT = 24;
 export const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';

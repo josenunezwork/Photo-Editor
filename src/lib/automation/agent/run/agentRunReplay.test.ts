@@ -14,8 +14,8 @@ import {
 import {
   MAX_AGENT_JOURNAL_ENTRIES,
   MAX_AGENT_TURNS,
-} from '../agentRunProtocol';
-import { AGENT_IMAGE_INSPECTION_MAX_SAMPLES } from '../agentImageInspection';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { AGENT_IMAGE_INSPECTION_MAX_SAMPLES } from '@/lib/automation/agent/agentImageInspection';
 
 type JournalEntry = Record<string, unknown>;
 

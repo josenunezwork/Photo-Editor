@@ -40,10 +40,10 @@
  */
 import { isRecord } from '@/lib/guards';
 
-import type { Sha256Hex } from '../../core/digest';
-import type { DesignCopySourceV2 } from '../grammar/designResolutionV2';
-import type { DesignRenderSampleV1 } from '../evaluators/evaluatorPort';
-import { projectTasteAttributesV1, type TasteEventDraftV1 } from '../memory/tasteMemory';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
+import type { DesignCopySourceV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
+import type { DesignRenderSampleV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import { projectTasteAttributesV1, type TasteEventDraftV1 } from '@/lib/automation/studio/memory/tasteMemory';
 import type { LabDeliverableClassV1 } from './labCorpus';
 import type { LabCaseResultV1 } from './labScorecard';
 import { createLabRandomV1 } from './labSeed';

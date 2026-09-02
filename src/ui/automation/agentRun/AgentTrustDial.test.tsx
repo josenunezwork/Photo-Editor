@@ -18,7 +18,7 @@ import {
   agentTrustDialAllowLabelV1,
   isAgentTrustDialDisclosedOperationClassV1,
 } from './AgentTrustDial.copy';
-import { AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY } from '../runWorkspace/copy';
+import { AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY } from '@/ui/automation/runWorkspace/copy';
 
 afterEach(cleanup);
 

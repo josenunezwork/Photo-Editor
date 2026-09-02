@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '../../presets';
-import { measureCreativeLayoutDistanceV1, CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 } from '../distinctness';
-import type { CreativeLayoutV1 } from '../../contracts';
-import { parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '../../grammar/designSpecV2';
+import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '@/lib/automation/studio/presets';
+import { measureCreativeLayoutDistanceV1, CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1 } from '@/lib/automation/studio/candidates/distinctness';
+import type { CreativeLayoutV1 } from '@/lib/automation/studio/contracts';
+import { parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   DESIGN_DISTINCTNESS_THRESHOLDS_V2,
   assessDesignSetDistinctnessV2,

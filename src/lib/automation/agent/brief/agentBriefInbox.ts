@@ -57,7 +57,7 @@ import {
   type AgentBriefOriginV1,
   type AgentBriefV1,
 } from './agentBrief';
-import { readExactDataRecord } from '../../core/exactData';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
 
 /** `gimpshop:camelCase`, matching `agentOperationPolicyStore.ts` / `agentAssignmentStore.ts`. */
 export const AGENT_BRIEF_INBOX_STORAGE_KEY = 'gimpshop:agentBriefInbox';

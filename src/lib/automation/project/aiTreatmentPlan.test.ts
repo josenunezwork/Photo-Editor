@@ -15,8 +15,8 @@ import {
   aiTreatmentPlanLookPresetSnapshots,
 } from './aiTreatmentPlan';
 import type { AiTreatmentPlanArtifact, AiTreatmentPlanArtifactV2 } from './aiTreatmentPlan';
-import { type AutomationRecipe } from '../recipe/recipeTypes';
-import { parseAutomationRecipeJson } from '../recipe/recipeValidation';
+import { type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
 

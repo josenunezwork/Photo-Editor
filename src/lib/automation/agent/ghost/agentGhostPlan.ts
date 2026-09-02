@@ -8,26 +8,26 @@
  * round-tripped through the ordinary proposal parser before they can become a
  * later ghost-stage input.
  */
-import { buildAgentObservationV1 } from '../review/agentObservation';
+import { buildAgentObservationV1 } from '@/lib/automation/agent/review/agentObservation';
 import {
   AGENT_LOCAL_PLANNER_VERSION,
   planLocalTurn,
   type AgentLocalPlannerRefusalCodeV1,
-} from '../local/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import {
   matchAgentLocalPlannerCompositeGoalV1,
   type AgentLocalPlannerExpectationPredictionV1,
   type AgentLocalPlannerUnservedClauseV1,
-} from '../local/agentLocalPlannerLexicon';
+} from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
 import {
   parseAgentProposalV1,
   type AgentPlanStepV1,
   type AgentProposalV1,
   type AgentRunBudgetV1,
-} from '../agentRunProtocol';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { digestCanonicalJson, sha256Text } from '../../core/digest';
-import type { AutomationEditorStatus } from '../../recipe/status';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { digestCanonicalJson, sha256Text } from '@/lib/automation/core/digest';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 
 const GHOST_RUN_ID_DIGEST_DOMAIN = 'gimpshop.agent-ghost-run-id.v1';
 const GHOST_STAGE_DIGEST_DOMAIN = 'gimpshop.agent-ghost-stage-acts.v1';

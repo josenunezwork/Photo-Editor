@@ -29,7 +29,7 @@ import { HostedAccessContext } from '@/ui/hosted/HostedAccessContext';
 import {
   resolveHostedAgentRunTransportV1,
   type HostedAgentRunTransportV1,
-} from '../runWorkspace/provider/hostedProviderTransport';
+} from '@/ui/automation/runWorkspace/provider/hostedProviderTransport';
 import {
   buildAgentDocumentGraphV1,
 } from '@/lib/automation/agent/agentDocumentGraph';
@@ -111,7 +111,7 @@ import {
   type AgentPlanPreviewConsentGrantV1,
   type AgentPreviewConsentScopeV1,
   type AgentSegmentPreviewConsentGrantV1,
-} from '../runWorkspace/run/agentPreviewConsent';
+} from '@/ui/automation/runWorkspace/run/agentPreviewConsent';
 import {
   evaluateAgentOperationPolicyV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
@@ -200,14 +200,14 @@ import {
 import {
   buildAgentOutcomeFeedbackV1,
   buildAgentPolicyFeedbackV1,
-} from '../runWorkspace/run/agentTurnFeedback';
+} from '@/ui/automation/runWorkspace/run/agentTurnFeedback';
 import {
   assembleAgentVerifyPreviewPartsV1,
   sha256OfPngDataUrlV1,
   type AgentVerifyPreviewAssemblyV1,
   type AgentVerifyPreviewPartInputV1,
-} from '../runWorkspace/run/verifyPreviewParts';
-import { withAgentSelectionCoverageV1 } from '../runWorkspace/statusSelectionCoverage';
+} from '@/ui/automation/runWorkspace/run/verifyPreviewParts';
+import { withAgentSelectionCoverageV1 } from '@/ui/automation/runWorkspace/statusSelectionCoverage';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
   createAgentSelectRectAdvisoryBindingV2,
@@ -277,7 +277,7 @@ import {
   agentRunHistoryCommandId,
 } from '@/automationRuntime/agentRunDocumentWitness';
 import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLifecycle';
-import type { ReviewedProcedureExecutionLease } from '../reviewedProcedure/ReviewedProcedureWorkspace';
+import type { ReviewedProcedureExecutionLease } from '@/ui/automation/reviewedProcedure/ReviewedProcedureWorkspace';
 import {
   CHECKPOINT_STATUS_COPY,
   OPERATOR_FEEDBACK_COPY,
@@ -286,28 +286,28 @@ import {
   fixedFailureCode,
   localMutationDetail,
   statusMessage,
-} from '../runWorkspace/copy';
-import { AgentRunSettingsDisclosure } from '../runWorkspace/run/AgentRunSettingsDisclosure';
-import { AgentRunWorkspaceHeader } from '../runWorkspace/run/AgentRunWorkspaceHeader';
+} from '@/ui/automation/runWorkspace/copy';
+import { AgentRunSettingsDisclosure } from '@/ui/automation/runWorkspace/run/AgentRunSettingsDisclosure';
+import { AgentRunWorkspaceHeader } from '@/ui/automation/runWorkspace/run/AgentRunWorkspaceHeader';
 import {
   admitAgentPresetPlanStepsV1,
   pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanResolutionV1,
-} from '../runWorkspace/plan/presetPlanAdmission';
-import { useFocusHandoffs } from '../runWorkspace/focusHandoff';
-import { observedEffectStatesForPolicy } from '../runWorkspace/observedEffectStates';
+} from '@/ui/automation/runWorkspace/plan/presetPlanAdmission';
+import { useFocusHandoffs } from '@/ui/automation/runWorkspace/focusHandoff';
+import { observedEffectStatesForPolicy } from '@/ui/automation/runWorkspace/observedEffectStates';
 import {
   OUTCOME_TOOL_MAP,
   proposalOutcomeMemoryPresentationV1,
   proposalOutcomeMemoryQueryV1,
   type ProposalOutcomeMemoryPresentationV1,
-} from '../runWorkspace/outcomeProjection';
+} from '@/ui/automation/runWorkspace/outcomeProjection';
 import {
   proposalConversation,
   proposalParameterDeltas,
   proposalPreviewableRequest,
   proposalReviewDetails,
-} from '../runWorkspace/proposal/proposalReview';
+} from '@/ui/automation/runWorkspace/proposal/proposalReview';
 import {
   appendJournal,
   combinedRawJournal,
@@ -315,7 +315,7 @@ import {
   latestConfirmedMutation,
   nowRunId,
   statusFenceMatches,
-} from '../runWorkspace/run/runJournal';
+} from '@/ui/automation/runWorkspace/run/runJournal';
 import {
   agentRunStageNeedsCloseGuard,
   type AgentExecutionOwner,
@@ -333,7 +333,7 @@ import {
   type ResultDiffPresentation,
   type TimelineEntry,
   type TimelineOutcome,
-} from '../runWorkspace/types';
+} from '@/ui/automation/runWorkspace/types';
 // IMP15 lane E — provider-free local planner: run source + turn-source dispatch.
 import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
@@ -351,7 +351,7 @@ import {
   browserProviderKeyStoredV1,
   resolveAgentBrowserProviderTransportV1,
   type AgentBrowserProviderTransportV1,
-} from '../runWorkspace/provider/browserProviderTransport';
+} from '@/ui/automation/runWorkspace/provider/browserProviderTransport';
 import {
   AGENT_BROWSER_PROVIDER_GRANT_V1,
   digestAgentBrowserProviderGrantDescriptorV1,
@@ -380,10 +380,10 @@ import {
   rehydratedRunRollbackContext,
   type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
-} from '../runWorkspace/run/runRollback';
-import type { AvailableRunRollbackPlan } from '../runWorkspace/run/RunRollbackControl';
+} from '@/ui/automation/runWorkspace/run/runRollback';
+import type { AvailableRunRollbackPlan } from '@/ui/automation/runWorkspace/run/RunRollbackControl';
 // IMP18 lane D — step-level rewind.
-import type { RunCheckpointOfferV1 } from '../runWorkspace/run/RunCheckpointList';
+import type { RunCheckpointOfferV1 } from '@/ui/automation/runWorkspace/run/RunCheckpointList';
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
@@ -397,29 +397,29 @@ import {
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
-import { useAgentOperationPolicy } from '../runWorkspace/hooks/useAgentOperationPolicy';
-import { useAgentRunKeyboard } from '../runWorkspace/hooks/useAgentRunKeyboard';
-import { useParameterCandidates } from '../runWorkspace/hooks/useParameterCandidates';
-import { deriveAgentRunWorkspaceStateV1 } from '../runWorkspace/run/runDerivedState';
+import { useAgentOperationPolicy } from '@/ui/automation/runWorkspace/hooks/useAgentOperationPolicy';
+import { useAgentRunKeyboard } from '@/ui/automation/runWorkspace/hooks/useAgentRunKeyboard';
+import { useParameterCandidates } from '@/ui/automation/runWorkspace/hooks/useParameterCandidates';
+import { deriveAgentRunWorkspaceStateV1 } from '@/ui/automation/runWorkspace/run/runDerivedState';
 import {
   agentRunReceiptModelFor,
   useAgentRunReceipt,
-} from '../runWorkspace/hooks/useAgentRunReceipt';
-import { AgentRunPreRunChrome } from '../runWorkspace/run/AgentRunPreRunChrome';
+} from '@/ui/automation/runWorkspace/hooks/useAgentRunReceipt';
+import { AgentRunPreRunChrome } from '@/ui/automation/runWorkspace/run/AgentRunPreRunChrome';
 // AX2 — the region seam: the ten facts every region reads travel over one
 // published run core instead of thirty hand-drilled props.
 import {
   AgentRunCoreContext,
   type AgentRunCoreV1,
-} from '../runWorkspace/run/agentRunCoreContext';
-import { AgentRunWorkspaceOverlays } from '../runWorkspace/run/AgentRunWorkspaceOverlays';
-import { AgentRunIntakeRegion } from '../runWorkspace/run/AgentRunIntakeRegion';
-import { AgentRunStreamRegion } from '../runWorkspace/run/AgentRunStreamRegion';
-import { AgentRunDecisionRegion } from '../runWorkspace/run/AgentRunDecisionRegion';
-import { AgentRunReceiptRegion } from '../runWorkspace/run/AgentRunReceiptRegion';
-import { AgentRunSettingsRegion } from '../runWorkspace/run/AgentRunSettingsRegion';
-import { AgentRunHistoryRegion } from '../runWorkspace/run/AgentRunHistoryRegion';
-import { AgentRunAuxiliaryRegions } from '../runWorkspace/run/AgentRunAuxiliaryRegions';
+} from '@/ui/automation/runWorkspace/run/agentRunCoreContext';
+import { AgentRunWorkspaceOverlays } from '@/ui/automation/runWorkspace/run/AgentRunWorkspaceOverlays';
+import { AgentRunIntakeRegion } from '@/ui/automation/runWorkspace/run/AgentRunIntakeRegion';
+import { AgentRunStreamRegion } from '@/ui/automation/runWorkspace/run/AgentRunStreamRegion';
+import { AgentRunDecisionRegion } from '@/ui/automation/runWorkspace/run/AgentRunDecisionRegion';
+import { AgentRunReceiptRegion } from '@/ui/automation/runWorkspace/run/AgentRunReceiptRegion';
+import { AgentRunSettingsRegion } from '@/ui/automation/runWorkspace/run/AgentRunSettingsRegion';
+import { AgentRunHistoryRegion } from '@/ui/automation/runWorkspace/run/AgentRunHistoryRegion';
+import { AgentRunAuxiliaryRegions } from '@/ui/automation/runWorkspace/run/AgentRunAuxiliaryRegions';
 
 /*
  * SECTION MAP

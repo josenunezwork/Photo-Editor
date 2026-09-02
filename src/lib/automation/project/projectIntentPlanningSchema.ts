@@ -1,4 +1,4 @@
-import { AUTOMATION_LLM_TOOL_MANIFEST } from '../recipe/llmToolManifest';
+import { AUTOMATION_LLM_TOOL_MANIFEST } from '@/lib/automation/recipe/llmToolManifest';
 import {
   PROJECT_INTENT_REPLAYABLE_BATCH_FORBIDDEN_PHOTO_ACTION_IDS,
   PROJECT_INTENT_REPLAYABLE_RECIPE_LIMITS,

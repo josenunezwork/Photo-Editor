@@ -13,7 +13,7 @@ import {
   AGENT_SEGMENT_PROVIDER_PREVIEW_CONSENT_STOP_LABEL,
   agentRunSegmentConsentChipCopyV1,
   agentRunSegmentConsentChipLabelV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 export interface PlanPreviewConsentChipProps {
   readonly onStop: () => void;

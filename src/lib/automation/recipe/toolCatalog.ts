@@ -1,6 +1,6 @@
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationApiSafeToolName, automationApiToolDefinitions, automationCanonicalToolName } from './llmToolManifest';
-import { AI_TREATMENT_PROVIDER_DTO_SCHEMA } from '../project/aiTreatmentPlanningContract';
-import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '../project/projectIntentPlanningSchema';
+import { AI_TREATMENT_PROVIDER_DTO_SCHEMA } from '@/lib/automation/project/aiTreatmentPlanningContract';
+import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '@/lib/automation/project/projectIntentPlanningSchema';
 
 export interface AutomationFunctionToolDefinition {
   description: string;

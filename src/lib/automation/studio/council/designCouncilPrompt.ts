@@ -44,11 +44,11 @@ import {
   DESIGN_TYPE_SIZE_REFERENCE_V2,
   DESIGN_TYPE_STEP_IDS_V2,
   type DesignCandidateSpecV2,
-} from '../grammar/designSpecV2';
-import { DESIGN_METRIC_UNIT_LEGEND_V1, type DesignFindingV1 } from '../evaluators/evaluatorPort';
-import { describeDesignFindingsV1 } from '../evaluators/designEvaluation';
-import { describeReferenceFactsV1 } from '../references/referenceFacts';
-import type { StudioRoleV1 } from '../contracts';
+} from '@/lib/automation/studio/grammar/designSpecV2';
+import { DESIGN_METRIC_UNIT_LEGEND_V1, type DesignFindingV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import { describeDesignFindingsV1 } from '@/lib/automation/studio/evaluators/designEvaluation';
+import { describeReferenceFactsV1 } from '@/lib/automation/studio/references/referenceFacts';
+import type { StudioRoleV1 } from '@/lib/automation/studio/contracts';
 import {
   DESIGN_COUNCIL_BUDGETS_V2,
   DESIGN_COUNCIL_V2,

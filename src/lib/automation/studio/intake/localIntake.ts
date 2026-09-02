@@ -15,8 +15,8 @@ import {
   type CreativeStudioBriefV1,
   type ReferenceBoardV1,
   type StudioSourceBindingV1,
-} from '../contracts';
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
+} from '@/lib/automation/studio/contracts';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 
 export interface CreativeStudioIntakeV1 {
   readonly brief: CreativeStudioBriefV1;

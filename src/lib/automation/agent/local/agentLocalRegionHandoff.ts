@@ -1,4 +1,4 @@
-import { dispatchAgentSelectRectProposalV2 } from '../selection/agentSelectionProposalV2';
+import { dispatchAgentSelectRectProposalV2 } from '@/lib/automation/agent/selection/agentSelectionProposalV2';
 
 /**
  * One-shot, memory-only navigation intent from Agent Run into the existing

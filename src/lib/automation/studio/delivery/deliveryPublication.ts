@@ -26,8 +26,8 @@
  *   would then surface from inside the executor, which is the wrong place for
  *   "this was never produced".
  */
-import type { DesignMaterializationPlanV2 } from '../candidates/v2/compilerV2';
-import type { DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import type { DesignMaterializationPlanV2 } from '@/lib/automation/studio/candidates/v2/compilerV2';
+import type { DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import type { DeliverableClassIdV1 } from './deliverableCatalogue';
 import type { DeliveryFlagIdV1, DeliveryPlanV1 } from './deliveryPlan';
 

@@ -12,13 +12,13 @@ import {
   type ProjectDocumentMaterializationDeps,
   materializeProjectDocuments,
   runAutomationRecipeWhileExclusive,
-} from '../../recipe/runtime';
+} from '@/lib/automation/recipe/runtime';
 import type { AutomationJobPlan } from './types';
 import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, decodeProjectBatchPlan, type ProjectBatchPlan } from './projectBatchPlan';
-import { assertProjectBatchActionPolicy } from '../projectBatchActionPolicy';
+import { assertProjectBatchActionPolicy } from '@/lib/automation/project/projectBatchActionPolicy';
 import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
 import type { AutomationJobAdaptiveVerificationReceipt, AutomationJobResolvedDecision } from './types';
-import type { AutomationExecutionAuthority } from '../../agent/canvasPort';
+import type { AutomationExecutionAuthority } from '@/lib/automation/agent/canvasPort';
 
 export interface ProjectBatchExecutionResult {
   plan: ProjectBatchPlan;

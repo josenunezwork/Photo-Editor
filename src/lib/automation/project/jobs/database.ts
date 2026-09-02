@@ -37,7 +37,7 @@ import {
   createAutomationIdbEnvelope,
   idbRequestResult,
   type AutomationIdbEnvelope,
-} from '../../core/index';
+} from '@/lib/automation/core/index';
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
 export const AUTOMATION_JOBS_DB_VERSION = 4;

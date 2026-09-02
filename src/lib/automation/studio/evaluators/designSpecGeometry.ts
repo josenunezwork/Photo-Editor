@@ -11,7 +11,7 @@ import {
   DESIGN_LAYOUT_UNITS_V2, DESIGN_SYSTEM_COLORS_V2,
   type DesignCandidateSpecV2, type DesignElementV2, type DesignFrameV2,
   type DesignImageElementV2, type DesignPaletteTokenIdV2, type DesignTextElementV2,
-} from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import type { BrandKitFactsV1 } from './evaluatorPort';
 import { parseDesignHexColorV1, type DesignSrgb8V1 } from './designColorMetrics';
 

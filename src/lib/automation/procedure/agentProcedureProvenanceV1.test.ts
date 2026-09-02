@@ -6,7 +6,7 @@ import {
   unreadableAgentOperationPolicyResolutionV1,
   type AgentOperationPolicyResolutionV1,
   type AgentOperationPolicyStateV1,
-} from '../agent/operation/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
   admitAgentProcedureWorkspacePolicyV3,
   type AgentProcedureWorkspaceAuditV3,

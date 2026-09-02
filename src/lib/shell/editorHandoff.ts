@@ -4,12 +4,12 @@ import { activeLayerOf } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
 
-import { documentStatusCopyText } from '../document/documentStats';
-import { historySummaryPayload } from '../history/historySummary';
-import { activeLayerStatusCopyText } from '../layer/layerMeta';
-import { layerStackSummaryPayload } from '../layer/layerStackSummary';
+import { documentStatusCopyText } from '@/lib/document/documentStats';
+import { historySummaryPayload } from '@/lib/history/historySummary';
+import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
+import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { navigatorViewCopyPayload } from './navigator';
-import { selectionStatusCopyText } from '../selection/selectionHud';
+import { selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspaceSummary';
 
 export interface EditorHandoffPayloadInput {

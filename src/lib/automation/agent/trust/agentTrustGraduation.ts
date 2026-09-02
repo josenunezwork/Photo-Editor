@@ -60,13 +60,13 @@ import {
   AGENT_OPERATION_CLASS_IDS_V1,
   parseAgentOperationClassV1,
   type AgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   AGENT_DELEGATION_TRACK_RECORD_VERSION,
   type AgentDelegationTrackRecordV1,
-} from '../delegation/agentDelegationTrackRecord';
-import type { AgentRunHistoryEntryV1 } from '../run/agentRunHistoryStore';
-import { readDenseDataArray, readExactDataRecord } from '../../core/index';
+} from '@/lib/automation/agent/delegation/agentDelegationTrackRecord';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 
 export const AGENT_TRUST_GRADUATION_VERSION = 'agent-trust-graduation-v1' as const;
 export const AGENT_TRUST_GRADUATION_DOCUMENT_VERSION =

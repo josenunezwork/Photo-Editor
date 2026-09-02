@@ -3,7 +3,7 @@
  * the V1 content-aware cleanup contract: it admits one deterministic,
  * reviewable opaque cover and nothing that can infer coordinates or pixels.
  */
-import { isSourceFileContentWitness, type SourceFileContentWitness } from '../core/sourceFileWitness';
+import { isSourceFileContentWitness, type SourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 import {
   parseSpatialCleanupMaskDescriptorV1,
   type SpatialCleanupMaskDescriptorV1,

@@ -1,7 +1,7 @@
 import type { ContextualCommandSuggestion } from './contextualCommands';
 import { MAX_CONTEXTUAL_COMMANDS } from './contextualCommands';
 import type { ExperienceMode } from './experienceMode';
-import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '../recent/recentCommands';
+import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
 

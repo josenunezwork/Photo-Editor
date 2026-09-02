@@ -10,7 +10,7 @@ import {
   type DesignCandidateArtifactV1,
   type DesignCandidateSpecV1,
   type StudioSourceBindingV1,
-} from '../contracts';
+} from '@/lib/automation/studio/contracts';
 import { createVerifiedCandidateMaterializationRequestV1, type CompiledDesignCandidateV1, type VerifiedCandidateMaterializationRequestV1 } from './compiler';
 
 export const CREATIVE_STUDIO_CANDIDATE_PREVIEW_MAX_EDGE_V1 = 512;

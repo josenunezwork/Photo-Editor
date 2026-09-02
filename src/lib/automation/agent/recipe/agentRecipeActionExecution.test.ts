@@ -7,10 +7,10 @@ import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { createHistoryState, pushCommand } from '@/state/history';
 
-import { captureLookPresetSnapshotV1 } from '../../project/lookPresetSnapshots';
-import { AutomationExecutionGate } from '../../recipe/executionGate';
-import { readHistoryRecipeMintWitnessV1 } from '../../recipe/historyRecipeMintWitness';
-import { mintHistoryRecipeV1 } from '../../recipe/historyRecipeRecorder';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import { mintHistoryRecipeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { executeAgentAddTextLayerV1, executeAgentApplyPortableLookV1, executeAgentDocumentGeometryV1, executeAgentResizeCanvasV1, isAgentRecipeActionReceiptV1 } from './agentRecipeActionExecution';
 import { buildAddTextLayerDocumentV1, buildAgentTextLayerV1, buildDocumentGeometryDocumentV1 } from './agentRecipeDocumentBuilders';
 

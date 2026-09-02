@@ -3,10 +3,10 @@
  * carries no ports, handles, object identities, paths, preview bytes, provider
  * material, consent, or publication capability.
  */
-import { readDenseDataArray, readExactDataRecord } from '../core/exactData';
-import { canonicalStableJson } from '../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../core/budgets';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 
 export const CREATIVE_STUDIO_V1 = 'creative-studio-v1' as const;
 /** Closed Canvas materializer identity; a receipt never grants access to it. */

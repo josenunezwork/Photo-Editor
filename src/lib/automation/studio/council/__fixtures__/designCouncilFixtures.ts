@@ -11,15 +11,15 @@
  * No network, no transport, no provider. Every reply in these tests is a string
  * this file produced.
  */
-import type { DesignFindingV1 } from '../../evaluators/evaluatorPort';
+import type { DesignFindingV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
 import type {
   BrandPolicyV1,
   CreativeStudioBriefV1,
   ReferenceBoardV1,
-} from '../../contracts';
-import type { ReferenceFactsV1 } from '../../references/referenceFacts';
-import { DESIGN_COUNCIL_V2, type DesignCouncilKitViewV2 } from '../designCouncilRoles';
-import type { DesignCouncilBindingsV2 } from '../designCouncilReply';
+} from '@/lib/automation/studio/contracts';
+import type { ReferenceFactsV1 } from '@/lib/automation/studio/references/referenceFacts';
+import { DESIGN_COUNCIL_V2, type DesignCouncilKitViewV2 } from '@/lib/automation/studio/council/designCouncilRoles';
+import type { DesignCouncilBindingsV2 } from '@/lib/automation/studio/council/designCouncilReply';
 
 export const COUNCIL_BRIEF_DIGEST = '1'.repeat(64);
 export const COUNCIL_KIT_DIGEST = '2'.repeat(64);

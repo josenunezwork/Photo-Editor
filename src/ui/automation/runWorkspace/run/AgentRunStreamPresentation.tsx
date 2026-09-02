@@ -2,11 +2,11 @@ import type { ReactNode } from 'react';
 
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
-import { AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY } from '../copy';
+import { AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY } from '@/ui/automation/runWorkspace/copy';
 import { formatDurationMs } from './runDurationFormat';
 import type { AgentRunFailureStoryV1 } from './runFailureStory';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
-import type { PreparedPreview } from '../types';
+import type { PreparedPreview } from '@/ui/automation/runWorkspace/types';
 
 export interface AgentRunPreviewSummaryProps {
   readonly renderedPreview: Pick<PreparedPreview, 'dataUrl' | 'input'>;

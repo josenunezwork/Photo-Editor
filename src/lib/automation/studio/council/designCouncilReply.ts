@@ -45,10 +45,10 @@
  * Authority: none. This module parses, digests and refuses. It never calls a
  * provider, never renders, never grades and never writes storage (ADR 0041).
  */
-import { readExactDataRecord } from '../../core/exactData';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import {
   canonicalDesignCandidateSpecV2,
   digestDesignCandidateSpecV2,
@@ -56,8 +56,8 @@ import {
   CREATIVE_STUDIO_V2,
   type DesignCandidateSpecV2,
   type StudioDigestV2,
-} from '../grammar/designSpecV2';
-import type { StudioRoleV1 } from '../contracts';
+} from '@/lib/automation/studio/grammar/designSpecV2';
+import type { StudioRoleV1 } from '@/lib/automation/studio/contracts';
 import { DESIGN_COUNCIL_BUDGETS_V2, DESIGN_COUNCIL_MANDATES_V2, DESIGN_COUNCIL_V2 } from './designCouncilRoles';
 
 /**

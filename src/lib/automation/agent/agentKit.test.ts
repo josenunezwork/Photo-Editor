@@ -13,7 +13,7 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
 } from './agentRunProtocol';
-import { validateAutomationBriefText, validateAutomationCommandText, validateAutomationJobSheetText } from '../recipe/validation';
+import { validateAutomationBriefText, validateAutomationCommandText, validateAutomationJobSheetText } from '@/lib/automation/recipe/validation';
 
 function kitFile(path: string): string {
   const file = automationAgentKit('2026-01-01T00:00:00.000Z').files.find((candidate) => candidate.path === path);

@@ -4,11 +4,11 @@ import {
 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
-import { AgentSaysLiveStream } from '../AgentSaysLiveStream';
+import { AgentSaysLiveStream } from '@/ui/automation/runWorkspace/AgentSaysLiveStream';
 import { AgentRunWaitEstimate } from './AgentRunStreamPresentation';
-import { statusMessage, streamStageMessage } from '../copy';
+import { statusMessage, streamStageMessage } from '@/ui/automation/runWorkspace/copy';
 import type { AgentRunWaitEstimateV1 } from './runWaitEstimate';
-import type { AgentRunStage, TimelineOutcome } from '../types';
+import type { AgentRunStage, TimelineOutcome } from '@/ui/automation/runWorkspace/types';
 
 /**
  * What the run is doing, as a person reads it. This is a presentation grouping

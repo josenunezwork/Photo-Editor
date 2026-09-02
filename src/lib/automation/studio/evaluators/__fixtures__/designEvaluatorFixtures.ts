@@ -12,10 +12,10 @@
  */
 import {
   parseDesignCandidateSpecV2, type DesignCandidateSpecV2, type DesignFrameV2,
-} from '../../grammar/designSpecV2';
-import type { DesignRenderSampleV1 } from '../evaluatorPort';
-import { designFramePixelRectV1 } from '../designRenderSampling';
-import { parseDesignHexColorV1 } from '../designColorMetrics';
+} from '@/lib/automation/studio/grammar/designSpecV2';
+import type { DesignRenderSampleV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import { designFramePixelRectV1 } from '@/lib/automation/studio/evaluators/designRenderSampling';
+import { parseDesignHexColorV1 } from '@/lib/automation/studio/evaluators/designColorMetrics';
 
 export const FIXTURE_DIGESTS = Object.freeze({
   brief: 'a'.repeat(64),

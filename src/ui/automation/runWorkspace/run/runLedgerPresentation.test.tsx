@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
-import { AGENT_RUN_ATTEMPT_JOURNAL_COPY } from '../copy';
+import { AGENT_RUN_ATTEMPT_JOURNAL_COPY } from '@/ui/automation/runWorkspace/copy';
 
 import {
   LedgerDisclosure,
@@ -15,7 +15,7 @@ import {
 import {
   REPAIR_TERMINAL_PRESENTATION_COPY,
   repairAccountingPresentationV1,
-} from '../repair/repairLedgerCopy';
+} from '@/ui/automation/runWorkspace/repair/repairLedgerCopy';
 
 afterEach(() => {
   cleanup();

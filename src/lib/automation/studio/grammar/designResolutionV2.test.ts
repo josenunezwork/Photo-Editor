@@ -17,7 +17,7 @@ import {
   type DesignTextSourceV2,
   type StudioDigestV2,
 } from './designSpecV2';
-import { fixtureReferenceFactsV2, FIXTURE_REFERENCE_DIGEST_V2 } from '../candidates/v2/__fixtures__/designSpecV2';
+import { fixtureReferenceFactsV2, FIXTURE_REFERENCE_DIGEST_V2 } from '@/lib/automation/studio/candidates/v2/__fixtures__/designSpecV2';
 
 const digest = FIXTURE_REFERENCE_DIGEST_V2 as StudioDigestV2;
 const other = 'b'.repeat(64) as StudioDigestV2;

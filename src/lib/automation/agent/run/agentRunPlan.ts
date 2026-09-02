@@ -47,27 +47,27 @@ import {
   type AgentProposalV1,
   type AgentToolNameV1,
   type AgentRunBudgetV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
   type AgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   evaluateAgentOperationPolicyV1,
   type AgentOperationPolicyResolutionV1,
-} from '../operation/agentOperationPolicy';
-import { AGENT_STEP_TOOL_CLASS_V1, AGENT_STEP_TOOL_COPY_V1 } from '../capability/agentStepExplanation';
-import { AGENT_ADJUSTMENT_OPS_V1 } from '../agentAdjustment';
-import { AGENT_EFFECT_OPS_V1 } from '../agentEffect';
-import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '../layer/agentLayerMask';
-import { AGENT_LAYER_STACK_ACTIONS_V1 } from '../layer/agentLayerStack';
-import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from '../layer/agentLayerTransform';
-import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1 } from '../agentRasterTransform';
-import { AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1 } from '../recipe/agentRecipeActions';
-import { AGENT_SELECTION_OPERATIONS_V1 } from '../selection/agentSelection';
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../../project/aiTreatmentPlan';
-import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from '../capability/agentCapabilityCatalog';
-import type { AgentOutcomeMetricV1 } from '../agentOutcomeAssertion';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
+import { AGENT_STEP_TOOL_CLASS_V1, AGENT_STEP_TOOL_COPY_V1 } from '@/lib/automation/agent/capability/agentStepExplanation';
+import { AGENT_ADJUSTMENT_OPS_V1 } from '@/lib/automation/agent/agentAdjustment';
+import { AGENT_EFFECT_OPS_V1 } from '@/lib/automation/agent/agentEffect';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '@/lib/automation/agent/layer/agentLayerMask';
+import { AGENT_LAYER_STACK_ACTIONS_V1 } from '@/lib/automation/agent/layer/agentLayerStack';
+import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from '@/lib/automation/agent/layer/agentLayerTransform';
+import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1 } from '@/lib/automation/agent/agentRasterTransform';
+import { AGENT_DOCUMENT_GEOMETRY_OPERATIONS_V1 } from '@/lib/automation/agent/recipe/agentRecipeActions';
+import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
+import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
+import type { AgentOutcomeMetricV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 
 export const AGENT_RUN_PLAN_VERSION = 'agent-run-plan-v1' as const;
 

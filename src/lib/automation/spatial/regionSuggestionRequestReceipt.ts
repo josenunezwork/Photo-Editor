@@ -8,7 +8,7 @@ import {
   verifyRegionSuggestionArtifactV1,
   type RegionSuggestionArtifactV1,
 } from './regionSuggestion';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../provider/providerDefaults';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 export const REGION_SUGGESTION_REQUEST_RECEIPT_VERSION = 1 as const;
 export const REGION_SUGGESTION_REQUEST_RECEIPT_FILENAME = 'gimpshop-region-suggestion-request-receipt.json' as const;

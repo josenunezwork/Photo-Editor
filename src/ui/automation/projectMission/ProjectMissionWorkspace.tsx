@@ -14,7 +14,7 @@ import {
 } from '@/lib/automation/project/projectMissionScope';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { BatchTreatmentJourney } from '../shared/BatchTreatmentJourney';
+import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
 import { formatProjectTargetCriteriaReview } from './projectTargetCriteriaReview';
 import { normalizeProjectMissionGoal, PROJECT_MISSION_GOAL_MAX_CHARS, projectMissionTextHasUnsafeControls } from './projectMissionModel';
 

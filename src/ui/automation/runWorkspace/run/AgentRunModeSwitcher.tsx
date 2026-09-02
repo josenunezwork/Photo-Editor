@@ -6,11 +6,11 @@ import { AgentRunModeTab, AgentRunModeTabList } from './AgentRunHeaderControls';
 import {
   AGENT_PROJECT_L_EXECUTION_ROUTE_COPY,
   AGENT_RUN_MODE_LEASE_AUTHORITY_COPY,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import type {
   AgentExecutionOwner,
   AgentWorkspaceMode,
-} from '../types';
+} from '@/ui/automation/runWorkspace/types';
 
 export interface AgentRunModeSwitcherProps {
   readonly authorityProfile: AgentAuthorityProfileId;

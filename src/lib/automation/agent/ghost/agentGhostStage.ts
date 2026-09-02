@@ -7,14 +7,14 @@
  * retained, and exact document/history/generation restoration is proven
  * before any outcome resolves.
  */
-import { executeAgentAddAdjustmentV1 } from '../layer/agentAdjustmentExecution';
-import { executeAgentManageEffectV1 } from '../layer/agentEffectExecution';
-import { executeAgentSetLayerPropertiesV1 } from '../layer/agentLayerExecution';
-import { AGENT_PLAN_MAX_STEPS_V1 } from '../agentRunProtocol';
-import type { AutomationCanvasActions } from '../canvasPort';
-import type { AutomationExecutionGate } from '../../recipe/executionGate';
-import type { Document } from '../../../../model/Document';
-import { useEditorStore } from '../../../../state/editorStore';
+import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/layer/agentAdjustmentExecution';
+import { executeAgentManageEffectV1 } from '@/lib/automation/agent/layer/agentEffectExecution';
+import { executeAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/layer/agentLayerExecution';
+import { AGENT_PLAN_MAX_STEPS_V1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AutomationCanvasActions } from '@/lib/automation/agent/canvasPort';
+import type { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import type {
   AgentGhostPlanIdentityV1,
   AgentGhostStageProposalV1,

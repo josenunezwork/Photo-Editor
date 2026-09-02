@@ -1,7 +1,7 @@
 import { isRecord } from '@/lib/guards';
 
 import { AI_TREATMENT_PORTABLE_LOOK_IDS, AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from './aiTreatmentPlan';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationCanvasAnchor, type AutomationPhotoActionId, type AutomationRecipe, type AutomationRecipeStep, type AutomationTextLayerStep } from '../recipe/recipeTypes';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationCanvasAnchor, type AutomationPhotoActionId, type AutomationRecipe, type AutomationRecipeStep, type AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
 
 export const AI_TREATMENT_PROVIDER_RECIPE_ID = 'ai-treatment';
 export const AI_TREATMENT_PROVIDER_RECIPE_NAME = 'AI Treatment';

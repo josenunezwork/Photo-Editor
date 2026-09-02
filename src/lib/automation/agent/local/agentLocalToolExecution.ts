@@ -1,43 +1,43 @@
-import { executeAgentAddAdjustmentV1 } from '../layer/agentAdjustmentExecution';
-import { validateAgentExecutionReceipt } from '../agentExecutionPolicy';
-import { executeExactAgentDocumentCommand } from '../execution/agentExactStoreCommand';
-import { AGENT_LAYER_STACK_FAILURE_REASONS_V1 } from '../layer/agentLayerStack';
-import { executeAgentManageEffectV1 } from '../layer/agentEffectExecution';
-import { executeAgentSetLayerPropertiesV1 } from '../layer/agentLayerExecution';
-import { buildAgentLayerStackPlanV1 } from '../layer/agentLayerStack';
-import { executeAgentLayerTransformV1 } from '../layer/agentLayerTransformExecution';
+import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/layer/agentAdjustmentExecution';
+import { validateAgentExecutionReceipt } from '@/lib/automation/agent/agentExecutionPolicy';
+import { executeExactAgentDocumentCommand } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { AGENT_LAYER_STACK_FAILURE_REASONS_V1 } from '@/lib/automation/agent/layer/agentLayerStack';
+import { executeAgentManageEffectV1 } from '@/lib/automation/agent/layer/agentEffectExecution';
+import { executeAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/layer/agentLayerExecution';
+import { buildAgentLayerStackPlanV1 } from '@/lib/automation/agent/layer/agentLayerStack';
+import { executeAgentLayerTransformV1 } from '@/lib/automation/agent/layer/agentLayerTransformExecution';
 import {
   captureAgentMutationCheckpoint,
   revertAgentMutationCheckpoint,
   type AgentMutationCheckpoint,
-} from '../run/agentMutationCheckpoint';
-import { extractAgentPhotoActionV1 } from '../recipe/agentPhotoAction';
-import { parseAgentRasterTransformV1 } from '../agentRasterTransform';
+} from '@/lib/automation/agent/run/agentMutationCheckpoint';
+import { extractAgentPhotoActionV1 } from '@/lib/automation/agent/recipe/agentPhotoAction';
+import { parseAgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
 import {
   executeAgentAddTextLayerV1,
   executeAgentApplyPortableLookV1,
   executeAgentDocumentGeometryV1,
   executeAgentResizeCanvasV1,
-} from '../recipe/agentRecipeActionExecution';
-import { executeAgentManageSelectionV1 } from '../selection/agentSelectionExecution';
-import { executeAgentManageLayerMaskV1 } from '../layer/agentLayerMaskExecution';
-import { executeAgentLayerAuthoringV1 } from '../layer/agentLayerAuthoringExecution';
+} from '@/lib/automation/agent/recipe/agentRecipeActionExecution';
+import { executeAgentManageSelectionV1 } from '@/lib/automation/agent/selection/agentSelectionExecution';
+import { executeAgentManageLayerMaskV1 } from '@/lib/automation/agent/layer/agentLayerMaskExecution';
+import { executeAgentLayerAuthoringV1 } from '@/lib/automation/agent/layer/agentLayerAuthoringExecution';
 import {
   parseAgentImageInspectionRequestV1,
   parseAgentRectInspectionRequestV2,
   type AgentImageInspectionV1,
-} from '../agentImageInspection';
-import type { AgentObservationV1, AgentToolNameV1 } from '../agentRunProtocol';
-import { aiTreatmentPortableLookSnapshot } from '../../project/aiTreatmentPlan';
-import type { AutomationRuntime } from '../../recipe/runtime';
-import type { AutomationEditorStatus } from '../../recipe/status';
-import { withAutomationRuntimeSession } from '../../recipe/runtime';
+} from '@/lib/automation/agent/agentImageInspection';
+import type { AgentObservationV1, AgentToolNameV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { aiTreatmentPortableLookSnapshot } from '@/lib/automation/project/aiTreatmentPlan';
+import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import { withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import type { Document } from '@/model/Document';
 import {
   commandPublishedForDocument,
   useEditorStore,
 } from '@/state/editorStore';
-import type { AutomationCanvasActions } from '../canvasPort';
+import type { AutomationCanvasActions } from '@/lib/automation/agent/canvasPort';
 
 export type AgentLocalToolExecutionResultV1 =
   | Readonly<{

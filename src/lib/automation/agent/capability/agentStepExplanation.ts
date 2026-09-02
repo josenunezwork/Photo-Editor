@@ -37,8 +37,8 @@
  *    the evaluation scope (including `nowMs`); this module reads no clock.
  */
 
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../../project/aiTreatmentPlan';
-import { freezeDto } from '../trust/agentAuthorityProfile';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
+import { freezeDto } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
   AGENT_LAYER_STACK_ACTION_LABELS_V1,
@@ -49,36 +49,36 @@ import {
   type AgentCapabilityAvailability,
   type AgentCapabilityItem,
 } from './agentCapabilityCatalog';
-import { AGENT_EFFECT_OPS_V1 } from '../agentEffect';
-import { AGENT_LAYER_STACK_ACTIONS_V1 } from '../layer/agentLayerStack';
-import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '../layer/agentLayerMask';
+import { AGENT_EFFECT_OPS_V1 } from '@/lib/automation/agent/agentEffect';
+import { AGENT_LAYER_STACK_ACTIONS_V1 } from '@/lib/automation/agent/layer/agentLayerStack';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '@/lib/automation/agent/layer/agentLayerMask';
 import {
   isAllowlistableOperationClassV1,
   parseAgentOperationClassV1,
   type AgentOperationAllowlistScopeV1,
   type AgentOperationAllowlistStateV1,
   type AgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
   type AgentOutcomeComparatorV1,
   type AgentOutcomeExpectationParseV1,
   type AgentOutcomeExpectationRejectCodeV1,
   type AgentOutcomeMetricV1,
-} from '../agentOutcomeAssertion';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   AGENT_TOOL_NAMES,
   proposalConsumesMutationV1,
   type AgentProposalV1,
   type AgentToolNameV1,
-} from '../agentRunProtocol';
-import { AGENT_TOOL_SURFACE_V1 } from '../agentToolSurface';
-import { AGENT_SELECTION_OPERATIONS_V1 } from '../selection/agentSelection';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { AGENT_TOOL_SURFACE_V1 } from '@/lib/automation/agent/agentToolSurface';
+import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
 import {
   evaluateAgentProposalReviewV1,
   type AgentProposalReviewTimingV1,
   type AgentTrustModeV1,
-} from '../trust/agentTrustPolicy';
+} from '@/lib/automation/agent/trust/agentTrustPolicy';
 
 export const AGENT_STEP_EXPLANATION_VERSION = 'agent-step-explanation-v1' as const;
 

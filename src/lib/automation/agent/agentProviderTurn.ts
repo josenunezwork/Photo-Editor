@@ -23,7 +23,7 @@ import { AGENT_PLAN_ELIGIBLE_TOOLS_V1, AGENT_PLAN_STEP_OPERATIONS_V1 } from './r
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import { retryMetadataForAgentFailure, type AgentRetryRule } from './run/agentRetryRegistry';
 import { AGENT_PHOTO_ACTION_LABELS_V1, AGENT_PORTABLE_LOOK_LABELS_V1, AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './capability/agentCapabilityCatalog';
-import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
+import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '@/lib/automation/project/aiTreatmentPlan';
 import { AGENT_OUTCOME_METRICS, AGENT_OUTCOME_METRIC_IDS } from './agentOutcomeAssertion';
 import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './run/agentPolicyFeedbackCopy';
 import {
@@ -33,8 +33,8 @@ import {
   type OpenAiAutomationFunctionCall,
   type OpenAiAutomationFunctionTool,
   type OpenAiResponsesRequest,
-} from '../provider/responsesProtocol';
-import { automationApiSafeToolName, automationCanonicalToolName } from '../recipe/llmToolManifest';
+} from '@/lib/automation/provider/responsesProtocol';
+import { automationApiSafeToolName, automationCanonicalToolName } from '@/lib/automation/recipe/llmToolManifest';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 import { AGENT_TOOL_SURFACE_V1, type AgentToolNameV1 } from './agentToolSurface';
 

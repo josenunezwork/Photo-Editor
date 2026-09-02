@@ -9,14 +9,14 @@
 import {
   parseAgentProcedureReviewPlanV3,
   verifyAgentProcedureReviewPlanV3,
-} from '../../procedure/agentProcedureExecutionContractV3';
+} from '@/lib/automation/procedure/agentProcedureExecutionContractV3';
 import { readExactDataRecord } from './agentAuthorityProfile';
 import {
   activeAgentOperationAllowlistClassesV1,
   isAgentOperationClassAllowlistedV1,
   type AgentOperationAllowlistScopeV1,
   type AgentOperationAllowlistStateV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 
 export const AGENT_TRUST_POLICY_VERSION = 'agent-trust-policy-v1' as const;
 

@@ -4,14 +4,14 @@ import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 import { linearToSrgbChannel } from '@/lib/color/color';
 import { sampleGradientStops } from '@/tools/paint/gradient';
 
-import type { GLTextureFormats } from '../gl/context';
-import { FboPool } from '../gl/fboPool';
-import { Framebuffer } from '../gl/framebuffer';
-import { Program } from '../gl/program';
-import { FullscreenQuad } from '../gl/quad';
-import { Texture } from '../gl/texture';
-import { Texture3D } from '../gl/texture3d';
-import { fullscreenVertexShader } from '../shaders/common';
+import type { GLTextureFormats } from '@/engine/gl/context';
+import { FboPool } from '@/engine/gl/fboPool';
+import { Framebuffer } from '@/engine/gl/framebuffer';
+import { Program } from '@/engine/gl/program';
+import { FullscreenQuad } from '@/engine/gl/quad';
+import { Texture } from '@/engine/gl/texture';
+import { Texture3D } from '@/engine/gl/texture3d';
+import { fullscreenVertexShader } from '@/engine/shaders/common';
 import {
   booleanParam,
   buildCurveLut,
@@ -30,15 +30,15 @@ import {
 import { gaussianPyramidPlan } from './gaussianPyramid';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { effectsHash, stableParamHash } from './registry';
-import { boxBlurFragmentShader, clarityFragmentShader, gaussianFragmentShader, highPassFragmentShader, motionBlurFragmentShader, radialBlurFragmentShader, tiltShiftCompositeFragmentShader, unsharpFragmentShader } from '../shaders/ops/blur';
-import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '../shaders/ops/color';
-import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader, glowCompositeFragmentShader, selectionClipFragmentShader, upsampleFragmentShader } from '../shaders/ops/composite';
-import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorrectionFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '../shaders/ops/distort';
-import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '../shaders/ops/noise';
-import { oilPaintFragmentShader, pixelizeFragmentShader } from '../shaders/ops/pixel';
-import { regionalGaussianBlurMixFragmentShader } from '../shaders/ops/regionalGaussianBlur';
-import { brightPassFragmentShader, comicFragmentShader, ditherFragmentShader, edgeDetectFragmentShader, embossFragmentShader, glitchFragmentShader, halftoneFragmentShader, lensFlareFragmentShader, lightLeakFragmentShader, scanlinesFragmentShader, sketchFragmentShader, solarizeFragmentShader, vignetteFragmentShader } from '../shaders/ops/stylize';
-import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from '../shaders/ops/tone';
+import { boxBlurFragmentShader, clarityFragmentShader, gaussianFragmentShader, highPassFragmentShader, motionBlurFragmentShader, radialBlurFragmentShader, tiltShiftCompositeFragmentShader, unsharpFragmentShader } from '@/engine/shaders/ops/blur';
+import { blackWhiteFragmentShader, channelMixerFragmentShader, colorBalanceFragmentShader, colorFillFragmentShader, colorTemperatureFragmentShader, gradientMapFragmentShader, hueSaturationFragmentShader, lut3dFragmentShader, photoFilterFragmentShader, selectiveColorFragmentShader, sepiaFragmentShader, splitToningFragmentShader, tritoneFragmentShader, vibranceFragmentShader } from '@/engine/shaders/ops/color';
+import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader, glowCompositeFragmentShader, selectionClipFragmentShader, upsampleFragmentShader } from '@/engine/shaders/ops/composite';
+import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensCorrectionFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '@/engine/shaders/ops/distort';
+import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '@/engine/shaders/ops/noise';
+import { oilPaintFragmentShader, pixelizeFragmentShader } from '@/engine/shaders/ops/pixel';
+import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
+import { brightPassFragmentShader, comicFragmentShader, ditherFragmentShader, edgeDetectFragmentShader, embossFragmentShader, glitchFragmentShader, halftoneFragmentShader, lensFlareFragmentShader, lightLeakFragmentShader, scanlinesFragmentShader, sketchFragmentShader, solarizeFragmentShader, vignetteFragmentShader } from '@/engine/shaders/ops/stylize';
+import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from '@/engine/shaders/ops/tone';
 
 interface CachedLayerEffects {
   key: string;

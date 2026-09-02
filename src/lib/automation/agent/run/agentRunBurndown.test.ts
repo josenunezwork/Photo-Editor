@@ -22,14 +22,14 @@ import {
   AGENT_RUN_AUTHORITY_BUDGET,
   AGENT_RUN_COST_BUDGET,
   AGENT_RUN_OPERATIONAL_BUDGET,
-} from '../agentRunBudget';
+} from '@/lib/automation/agent/agentRunBudget';
 import { createAgentRunTelemetry } from './agentRunTelemetry';
 import {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunBudgetV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentRunTelemetryLiveViewV1 } from './agentRunTelemetry';
 
 /**

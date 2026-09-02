@@ -9,15 +9,15 @@ import {
   type AgentPlanPresetIdV1,
   type AgentPlanPresetV1,
 } from './agentPlanPresets';
-import { parseAgentAddAdjustmentV1 } from '../agentAdjustment';
-import { parseAgentManageEffectV1 } from '../agentEffect';
-import { parseAgentSetLayerPropertiesV1 } from '../agentDocumentGraph';
-import { AGENT_OUTCOME_METRIC_IDS } from '../agentOutcomeAssertion';
-import { AGENT_PLAN_STEP_OPERATIONS_V1, parseAgentRunPlanStepsV1 } from '../run/agentRunPlan';
+import { parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
+import { parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
+import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { AGENT_OUTCOME_METRIC_IDS } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { AGENT_PLAN_STEP_OPERATIONS_V1, parseAgentRunPlanStepsV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
-} from '../local/agentLocalPlannerLexicon';
+} from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
 
 const presets: readonly AgentPlanPresetV1[] = AGENT_PLAN_PRESET_IDS_V1.map((id) => AGENT_PLAN_PRESETS_V1[id]);
 

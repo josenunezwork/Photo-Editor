@@ -39,7 +39,7 @@ import {
   inspectLocalSpatialTreatmentPreflight,
   type LocalSpatialTreatment,
 } from '@/lib/automation/spatial/localSpatialGoalPreflight';
-import { importProjectIntentTreatmentHandoffToAiTreatmentPlan } from '../projectMission/projectIntentTreatmentImportModel';
+import { importProjectIntentTreatmentHandoffToAiTreatmentPlan } from '@/ui/automation/projectMission/projectIntentTreatmentImportModel';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import {
   aiTreatmentPlanningActivityProvenance,
@@ -47,7 +47,7 @@ import {
   summarizeProjectAutomationSources,
   validateAiTreatmentPlanForProject,
   type AiTreatmentApprovalContext,
-} from '../projectMission/projectAutomationModel';
+} from '@/ui/automation/projectMission/projectAutomationModel';
 import {
   compareAiTreatmentPlanSnapshots,
   createAiTreatmentPlanComparisonSession,
@@ -60,20 +60,20 @@ import { AiTreatmentPlanChangesCard } from './AiTreatmentPlanChangesCard';
 import {
   LocalRegionCleanupWorkspace,
   type LocalRegionCleanupWorkspaceState,
-} from '../localRegion/LocalRegionCleanupWorkspace';
+} from '@/ui/automation/localRegion/LocalRegionCleanupWorkspace';
 import {
   reviewedGoalCarryoverQuery,
   validRegionSuggestionQuery,
-} from '../localRegion/regionSuggestionUiModel';
+} from '@/ui/automation/localRegion/regionSuggestionUiModel';
 import {
   aiTreatmentComposeIssues,
   aiTreatmentGenerationBlockerCopy,
   type AiTreatmentComposeIssue,
 } from './aiTreatmentComposeIssues';
-import type { ProjectMissionHandoff } from '../projectMission/ProjectMissionWorkspace';
-import { LazyProjectMissionWorkspace } from '../projectMission/ProjectMissionWorkspaceBoundary';
-import { normalizeProjectMissionGoal } from '../projectMission/projectMissionModel';
-import { BatchTreatmentJourney } from '../shared/BatchTreatmentJourney';
+import type { ProjectMissionHandoff } from '@/ui/automation/projectMission/ProjectMissionWorkspace';
+import { LazyProjectMissionWorkspace } from '@/ui/automation/projectMission/ProjectMissionWorkspaceBoundary';
+import { normalizeProjectMissionGoal } from '@/ui/automation/projectMission/projectMissionModel';
+import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
 
 import {
   AI_TREATMENT_CHOICE_CARD_CLASS,

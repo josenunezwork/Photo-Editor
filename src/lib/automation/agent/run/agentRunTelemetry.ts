@@ -22,9 +22,9 @@ import {
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentJournalEntryV1,
   type AgentRunBudgetV1,
-} from '../agentRunProtocol';
-import { AGENT_RUN_OPERATIONAL_BUDGET } from '../agentRunBudget';
-import { readDenseDataArray, readExactDataRecord } from '../../core/index';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 
 export const AGENT_RUN_TELEMETRY_SUMMARY_VERSION =
   'agent-run-telemetry-summary-v1' as const;

@@ -5,7 +5,7 @@ import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/age
 
 import { AgentRunLedgerRegion } from './AgentRunRegion';
 import { RunReceiptTail } from './RunReceiptTail';
-import type { TimelineEntry } from '../types';
+import type { TimelineEntry } from '@/ui/automation/runWorkspace/types';
 
 interface AgentRunReceiptRegionProps {
   readonly activeRunSource: AgentRunSourceV1;

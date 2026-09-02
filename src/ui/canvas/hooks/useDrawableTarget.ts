@@ -4,7 +4,7 @@ import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 import type { ActiveEditTarget } from '@/state/editorStore';
 
-import type { DrawableTarget } from '../pixelOps/coverage';
+import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 
 function activeRasterLayer(document: Document | null): Layer | null {
   const layer = activeLayerOf(document);

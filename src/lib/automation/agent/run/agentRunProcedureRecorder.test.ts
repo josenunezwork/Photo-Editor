@@ -13,8 +13,8 @@ import {
   type AgentAcceptedMutationLedgerEntryV1,
   type AgentAcceptedMutationLedgerV1,
 } from './agentRunProcedureRecorder';
-import { admitAgentProcedureVersionedWorkspacePolicy } from '../../procedure/agentProcedureVersionedWorkspacePolicy';
-import { compileAgentProcedureV3 } from '../../procedure/agentProcedureV3';
+import { admitAgentProcedureVersionedWorkspacePolicy } from '@/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy';
+import { compileAgentProcedureV3 } from '@/lib/automation/procedure/agentProcedureV3';
 
 /** Local document stand-in with the flat positional layer list the run observes. */
 function documentAt(revision: number) {

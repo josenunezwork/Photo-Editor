@@ -2,7 +2,7 @@ import type { ReviewedProcedureV3RunPresentation } from '@/automationRuntime/rev
 import {
   REVIEWED_PROCEDURE_RECOVERY_BLOCKED_COPY,
   REVIEWED_PROCEDURE_RECOVERY_QUARANTINED_COPY,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 type ReviewedProcedureRecoveryNoticeProps = Readonly<{
   busy: boolean;

@@ -65,7 +65,7 @@ import {
   type DesignCandidateSpecV2,
   type DesignElementV2,
   type DesignFrameV2,
-} from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   DESIGN_REFLOW_UNDECLARED_V2,
   designReflowDropsAtAspectV2,

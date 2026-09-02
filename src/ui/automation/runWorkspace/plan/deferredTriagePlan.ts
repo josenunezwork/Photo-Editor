@@ -1,4 +1,4 @@
-import type { DeferredMilestoneResult } from '../types';
+import type { DeferredMilestoneResult } from '@/ui/automation/runWorkspace/types';
 
 /**
  * AX11 — the deferred-triage plan: which milestone cards a batch gesture can

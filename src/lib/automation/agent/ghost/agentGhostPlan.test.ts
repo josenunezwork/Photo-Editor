@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AGENT_RUN_OPERATIONAL_BUDGET } from '../agentRunBudget';
-import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from '../local/agentLocalPlannerRefusalCopy';
-import { AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1 } from '../local/agentLocalPlannerLexicon';
-import type { AutomationEditorStatus } from '../../recipe/status';
+import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
+import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from '@/lib/automation/agent/local/agentLocalPlannerRefusalCopy';
+import { AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1 } from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import {
   previewAgentGhostPlanV1,
   type PreviewAgentGhostPlanInputV1,

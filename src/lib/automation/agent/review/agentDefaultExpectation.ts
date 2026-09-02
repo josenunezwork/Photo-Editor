@@ -31,7 +31,7 @@
  *    new tool cannot land unclassified.
  */
 
-import { freezeDto } from '../trust/agentAuthorityProfile';
+import { freezeDto } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
   AGENT_OUTCOME_BP_MAX,
   AGENT_OUTCOME_EVALUATION_V1,
@@ -40,9 +40,9 @@ import {
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationV1,
   type AgentOutcomeVerdictV1,
-} from '../agentOutcomeAssertion';
-import type { AgentProposalV1 } from '../agentRunProtocol';
-import type { AgentToolNameV1 } from '../capability/agentToolNames';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
+import type { AgentToolNameV1 } from '@/lib/automation/agent/capability/agentToolNames';
 
 /** The author tag every consumer must carry beside a default expectation. */
 export const AGENT_DEFAULT_EXPECTATION_AUTHOR_V1 = 'harness' as const;

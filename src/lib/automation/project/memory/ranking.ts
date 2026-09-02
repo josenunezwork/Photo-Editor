@@ -6,7 +6,7 @@ import {
   type OutcomeParameterValueV1,
   type OutcomeTaskProfileV1,
 } from './types';
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../../agent/agentDocumentGraph';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
 
 export const MAX_RANKED_OUTCOME_EXEMPLARS = 3;
 

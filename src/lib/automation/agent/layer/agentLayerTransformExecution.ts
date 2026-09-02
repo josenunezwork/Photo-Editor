@@ -1,15 +1,15 @@
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
-import { automationExecutionGate, type AutomationExecutionGate } from '../../recipe/executionGate';
+import { automationExecutionGate, type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
   agentLayerTransformAfterDocumentV1,
   agentLayerTransformHistoryLabelV1,
   buildAgentLayerTransformMutationPlanV1,
   type AgentLayerTransformV1,
 } from './agentLayerTransform';
-import type { AgentLayerBindingV1 } from '../agentDocumentGraph';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
+import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
 
 export const AGENT_LAYER_TRANSFORM_EXECUTION_CODES = [
   'committed', 'lock-unavailable', 'document-missing', 'document-changed', 'revision-changed',

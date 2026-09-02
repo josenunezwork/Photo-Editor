@@ -6,7 +6,7 @@ import {
   humanizeAgentCode,
   PROPOSAL_TARGETING_KEYS,
   type AgentProposalScalar,
-} from '../../agentRun/agentProposalHumanization';
+} from '@/ui/automation/agentRun/agentProposalHumanization';
 
 /**
  * AX11 — the post-run Refine seed: the operator's prior goal, verbatim, plus

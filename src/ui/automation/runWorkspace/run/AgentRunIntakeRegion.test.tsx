@@ -8,7 +8,7 @@ import {
   AgentRunIntakeRegion,
   type AgentRunIntakeRegionProps,
 } from './AgentRunIntakeRegion';
-import { AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY } from '../copy';
+import { AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY } from '@/ui/automation/runWorkspace/copy';
 
 const providerKeyStore = vi.hoisted(() => ({
   forget: vi.fn(),
@@ -20,7 +20,7 @@ vi.mock('@/lib/library/providerKeyStore', async (importOriginal) => ({
 }));
 
 vi.mock('../provider/browserProviderTransport', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../provider/browserProviderTransport')>()),
+  ...(await importOriginal<typeof import('@/ui/automation/runWorkspace/provider/browserProviderTransport')>()),
   agentBrowserProviderTurnAvailable: () => true,
 }));
 

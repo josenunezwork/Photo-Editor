@@ -8,8 +8,8 @@ import type { Document as EditorDocument } from '@/model/Document';
 import {
   agentRunProviderRecipientLabelV1,
   agentRunProviderShortLabelV1,
-} from '../copy';
-import type { AgentRunStage, CompanionState } from '../types';
+} from '@/ui/automation/runWorkspace/copy';
+import type { AgentRunStage, CompanionState } from '@/ui/automation/runWorkspace/types';
 
 /**
  * One render's worth of run-source facts, sampled by the workspace at the

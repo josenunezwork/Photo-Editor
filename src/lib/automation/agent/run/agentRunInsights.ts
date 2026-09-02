@@ -36,9 +36,9 @@
  * never predict, and never suggest changing a safety setting — this module has
  * no authority of any kind.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/index';
-import { AGENT_OUTCOME_VERDICTS } from '../review/agentOutcomeRecord';
-import type { AgentOutcomeVerdictV1 } from '../agentOutcomeAssertion';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
+import { AGENT_OUTCOME_VERDICTS } from '@/lib/automation/agent/review/agentOutcomeRecord';
+import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_RUN_STATUS_CODE_PATTERN,
@@ -50,7 +50,7 @@ import {
   type AgentJournalKindV1,
   type AgentJournalOutcomeV1,
   type AgentSideEffectV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
 import {
   MAX_AGENT_RUN_HISTORY_ENTRIES,

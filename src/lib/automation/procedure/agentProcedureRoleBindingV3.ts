@@ -6,7 +6,7 @@
 import type { Document } from '@/model/Document';
 import type { AgentProcedureV3 } from './agentProcedureV3';
 import type { AgentProcedureV2 } from './agentProcedureV2';
-import { canonicalStableJson } from '../agent/agentProtocolJson';
+import { canonicalStableJson } from '@/lib/automation/agent/agentProtocolJson';
 import {
   confirmAgentProcedureRoleBindingV2,
   createAgentProcedureRoleCandidateSessionV2,
@@ -133,7 +133,7 @@ export interface ExecuteAgentProcedureRoleMutationOptionsV3 {
   /** Local lifecycle fence; it is evaluated by the V2 executor before commit. */
   readonly assertActive?: () => boolean;
   /** Synchronous local witness after exact publication, before digest settlement. */
-  readonly onExactPublication?: (publication: import('../agent/execution/agentExactStoreCommand').ExactAgentPublication) => void;
+  readonly onExactPublication?: (publication: import('@/lib/automation/agent/execution/agentExactStoreCommand').ExactAgentPublication) => void;
 }
 export interface AgentProcedureRoleMutationResultV3 {
   readonly committed: true;

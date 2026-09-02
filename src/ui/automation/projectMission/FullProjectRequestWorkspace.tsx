@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Download, Upload } from 'lucide-react';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
-import { AI_TREATMENT_REMOTE_DATA_DISCLOSURE } from '../aiTreatment/aiTreatmentWorkspaceModel';
+import { AI_TREATMENT_REMOTE_DATA_DISCLOSURE } from '@/ui/automation/aiTreatment/aiTreatmentWorkspaceModel';
 import {
   resolveGeminiPlanningProfile,
   type GeminiPlanningProfile,

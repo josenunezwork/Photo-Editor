@@ -5,7 +5,7 @@ import {
   appendAgentRegionBriefPhraseV1,
   inspectAgentRegionBriefBindingV1,
 } from './agentRegionBriefBinding';
-import { agentGoalRequiresLocalRegionReview } from '../agentExecutionPolicy';
+import { agentGoalRequiresLocalRegionReview } from '@/lib/automation/agent/agentExecutionPolicy';
 import {
   AGENT_SAVED_SELECTION_MAX_SLOT_V1,
   AGENT_SAVED_SELECTION_MIN_SLOT_V1,

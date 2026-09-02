@@ -26,14 +26,14 @@
  * person may then select, one at a time, through that path. Holding one grants
  * nothing; the plan cannot open a document any more than a spec can.
  */
-import type { Sha256Hex } from '../../core/digest';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
 import {
   compileDesignCandidateV2,
   type DesignCompileRefusalCodeV2,
   type DesignMaterializationPlanV2,
-} from '../candidates/v2/compilerV2';
-import type { DesignCopySourceV2, DesignResolutionContextV2 } from '../grammar/designResolutionV2';
-import { digestDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+} from '@/lib/automation/studio/candidates/v2/compilerV2';
+import type { DesignCopySourceV2, DesignResolutionContextV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
+import { digestDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import {
   deliverableClassV1,
   deliverableGeometryV1,

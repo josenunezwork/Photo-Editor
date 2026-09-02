@@ -2,7 +2,7 @@
 import { verifyCompiledCandidateMaterializationDigestV1, type CompiledDesignCandidateV1 } from './candidates/compiler';
 import { createVerifiedCandidateMaterializationRequestV1 } from './candidates/compiler';
 import { digestCreativeStudioArtifactV1 } from './contracts';
-import { readDenseDataArray } from '../core/exactData';
+import { readDenseDataArray } from '@/lib/automation/core/exactData';
 export interface StudioEvidenceLadderReportV1 { readonly version: 'studio-evidence-ladder-v1'; readonly executedCaseCount: number; readonly pendingSchemaOnlyCaseCount: number; readonly status: 'passed' | 'failed'; readonly exclusions: readonly ['human-visual-quality', 'provider-quality', 'publication']; }
 export async function evaluateStudioEvidenceLadderV1(candidates: unknown): Promise<StudioEvidenceLadderReportV1> {
   const values = readDenseDataArray(candidates, 3);

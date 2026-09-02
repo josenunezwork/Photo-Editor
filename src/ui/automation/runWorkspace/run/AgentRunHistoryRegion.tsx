@@ -6,13 +6,13 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type {
   AgentRunFocusTarget,
   AgentRunWorkspaceHistoryStore,
-} from '../../agentRun/AgentRunWorkspace';
-import { CHECKPOINT_STATUS_COPY } from '../copy';
-import type { FocusHandoffs } from '../focusHandoff';
+} from '@/ui/automation/agentRun/AgentRunWorkspace';
+import { CHECKPOINT_STATUS_COPY } from '@/ui/automation/runWorkspace/copy';
+import type { FocusHandoffs } from '@/ui/automation/runWorkspace/focusHandoff';
 import { AgentRunLedgerRegion } from './AgentRunRegion';
 import { AgentRunRestorePoint } from './AgentRunRestorePoint';
 import { RunHistoryDisclosure } from './RunHistoryDisclosure';
-import type { AgentRunStage } from '../types';
+import type { AgentRunStage } from '@/ui/automation/runWorkspace/types';
 
 interface AgentRunHistoryRegionProps {
   readonly focus: FocusHandoffs<AgentRunFocusTarget>;

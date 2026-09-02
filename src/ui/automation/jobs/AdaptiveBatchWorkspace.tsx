@@ -11,8 +11,8 @@ import {
 } from '@/lib/automation/project/jobs/adaptiveCanary';
 import type { AdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
 import type { LibraryProject } from '@/lib/library/types';
-import type { ProjectAutomationPlan, ProjectAutomationSubmission } from '../projectMission/projectAutomationModel';
-import { projectAutomationAdaptiveSubmission, projectAutomationInvocationId } from '../projectMission/projectAutomationModel';
+import type { ProjectAutomationPlan, ProjectAutomationSubmission } from '@/ui/automation/projectMission/projectAutomationModel';
+import { projectAutomationAdaptiveSubmission, projectAutomationInvocationId } from '@/ui/automation/projectMission/projectAutomationModel';
 
 type Stage = 'scope' | 'configure' | 'inspecting' | 'proposal' | 'canary-running' | 'review';
 

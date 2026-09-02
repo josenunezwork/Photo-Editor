@@ -1,10 +1,10 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { BRAND_KIT_V1, digestBrandKitV1, type BrandKitV1 } from '../brand/brandKit';
-import { CREATIVE_STUDIO_V1 } from '../contracts';
-import { computeReferenceFactsV1 } from '../references/computeReferenceFacts';
-import { digestReferenceFactsV1, type ReferenceFactsV1 } from '../references/referenceFacts';
-import { TASTE_MEMORY_RETENTION_MS, createTasteEventV1, type TasteEventV1 } from '../memory/tasteMemory';
+import { BRAND_KIT_V1, digestBrandKitV1, type BrandKitV1 } from '@/lib/automation/studio/brand/brandKit';
+import { CREATIVE_STUDIO_V1 } from '@/lib/automation/studio/contracts';
+import { computeReferenceFactsV1 } from '@/lib/automation/studio/references/computeReferenceFacts';
+import { digestReferenceFactsV1, type ReferenceFactsV1 } from '@/lib/automation/studio/references/referenceFacts';
+import { TASTE_MEMORY_RETENTION_MS, createTasteEventV1, type TasteEventV1 } from '@/lib/automation/studio/memory/tasteMemory';
 import { createStudioStorageIntegrity, type StudioStorageIntegrity } from './studioStorageIntegrity';
 import {
   CREATIVE_STUDIO_BRAND_KITS_STORE,

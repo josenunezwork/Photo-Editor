@@ -44,14 +44,14 @@ import {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   AGENT_RUN_PROFILE,
-} from '../agentRunProtocol';
-import { AGENT_IMAGE_INSPECTION_MAX_SAMPLES } from '../agentImageInspection';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { AGENT_IMAGE_INSPECTION_MAX_SAMPLES } from '@/lib/automation/agent/agentImageInspection';
 import { AGENT_RUN_RECEIPT_VERSION } from './agentRunReceipt';
 import {
   AGENT_RUN_TELEMETRY_SUMMARY_VERSION,
   MAX_AGENT_RUN_TELEMETRY_MS,
 } from './agentRunTelemetry';
-import { readDenseDataArray, readExactDataRecord } from '../../core/index';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 
 export const AGENT_RUN_REPLAY_VERSION = 'agent-run-replay-v1' as const;
 

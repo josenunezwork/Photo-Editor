@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileDesignCandidateV2, type DesignMaterializationPlanV2 } from '../candidates/v2/compilerV2';
+import { compileDesignCandidateV2, type DesignMaterializationPlanV2 } from '@/lib/automation/studio/candidates/v2/compilerV2';
 import { writeDeliverySvgV1, vectorPathToSvgPathDataV1 } from './svgHandoff';
 import { FIXTURE_BRIEF_V2, deliveryContextV2, fixtureDesignSpecV2 } from './__fixtures__/deliveryFixtures';
 

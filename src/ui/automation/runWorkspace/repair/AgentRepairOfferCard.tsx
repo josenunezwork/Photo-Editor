@@ -4,14 +4,14 @@ import type { AgentRepairFailureContextEntryV1 } from '@/lib/automation/agent/re
 import {
   agentShortfallSummary,
   humanizeAgentOutcomeMetric,
-} from '../../agentRun/agentProposalHumanization';
+} from '@/ui/automation/agentRun/agentProposalHumanization';
 import { repairOutlookV1 } from './repairOutlook';
 import {
   AGENT_REPAIR_NON_CONVERGENCE_STOP_COPY,
   AGENT_REPAIR_OFFER_AUTHORITY_COPY,
   AGENT_REPAIR_TREND_COPY,
   agentRepairCorrectionSentenceV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 /**
  * AX25 — closed trend copy for the retry outlook. Two nulls render as

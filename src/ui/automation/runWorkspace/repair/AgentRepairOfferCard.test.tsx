@@ -10,7 +10,7 @@ import {
   AGENT_REPAIR_OFFER_AUTHORITY_COPY,
   AGENT_REPAIR_TREND_COPY,
   agentRepairCorrectionSentenceV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 const OVERSHOOT: AgentRepairFailureContextEntryV1 = Object.freeze({
   metric: 'luminance-p50',

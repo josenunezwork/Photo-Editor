@@ -9,7 +9,7 @@ import { AgentRunSettingsDisclosure } from './AgentRunSettingsDisclosure';
 import {
   AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY,
   agentOperationPolicyDegradedSentenceV1,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 
 afterEach(cleanup);
 

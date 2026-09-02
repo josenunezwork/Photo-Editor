@@ -2,7 +2,7 @@ import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './agentCommandSchema';
 import { automationCommandDescriptor } from './commandManifest';
-import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from '../project/aiTreatmentPlan';
+import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
 import type { AutomationRecipeVariables, AutomationVariantJob } from './recipeTypes';
 import type {

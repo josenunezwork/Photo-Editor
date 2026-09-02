@@ -9,7 +9,7 @@ import type { ExportFormat } from '@/lib/export/encode';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { DocumentIsolationToken } from '@/state/editorStore';
-import type { AutomationExecutionAlreadyExclusive } from '../recipe/executionGate';
+import type { AutomationExecutionAlreadyExclusive } from '@/lib/automation/recipe/executionGate';
 
 import type { ExactAgentResourceCommandResult } from './execution/agentExactResourceCommand';
 import type {
@@ -24,7 +24,7 @@ import type { AgentLayerBindingV1 } from './agentDocumentGraph';
 import type { AgentRasterTransformV1 } from './agentRasterTransform';
 import type { AgentColorRangeSelectionV1 } from './selection/agentColorRangeSelection';
 import type { Selection } from '@/model/Selection';
-import type { AutomationPhotoActionMethod } from '../recipe/recipeTypes';
+import type { AutomationPhotoActionMethod } from '@/lib/automation/recipe/recipeTypes';
 
 export type ExportScope = 'active-layer' | 'document' | 'selection';
 

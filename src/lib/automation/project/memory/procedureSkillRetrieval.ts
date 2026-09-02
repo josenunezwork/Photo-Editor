@@ -3,7 +3,7 @@
  * skills.  Names and titles are useful for ranking on-device, but deliberately
  * never cross the companion boundary.
  */
-import { type AgentProcedureV3Node } from '../../procedure/agentProcedureV3';
+import { type AgentProcedureV3Node } from '@/lib/automation/procedure/agentProcedureV3';
 import { verifyProcedureSkillVersionV1, type ProcedureSkillParameterValueType, type ProcedureSkillVersionV1 } from './types';
 
 export const MAX_RETRIEVED_PROCEDURE_SKILLS = 3;

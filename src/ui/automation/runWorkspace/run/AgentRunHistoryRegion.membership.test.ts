@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   expectOwnedMounts,
   sourceFor,
-} from '../../../../test/agentRunRegionMembership';
+} from '@/test/agentRunRegionMembership';
 
 /*
  * AX2 — the History (ledger) region's membership, declared beside the region

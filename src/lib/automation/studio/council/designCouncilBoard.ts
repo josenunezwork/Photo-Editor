@@ -45,8 +45,8 @@
  * authority (ADR 0025) — nothing here reads telemetry to decide a status, an
  * order, or a value.
  */
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import {
   CouncilCallRefusedError,
   dispatchCouncilCallsV1,
@@ -54,26 +54,26 @@ import {
   type CouncilCallRefusalV1,
   type CouncilCallTelemetryV1,
   type CouncilCallV1,
-} from '../../provider/councilDispatch';
+} from '@/lib/automation/provider/councilDispatch';
 import {
   requireStructuredOutputV1,
   StructuredOutputRefusedError,
   type StructuredOutputCorrectionV1,
-} from '../../provider/structuredOutcome';
-import type { AutomationProvider } from '../../provider/providerModelSelection';
+} from '@/lib/automation/provider/structuredOutcome';
+import type { AutomationProvider } from '@/lib/automation/provider/providerModelSelection';
 import {
   assessDesignSetDistinctnessV2,
   type DesignSetEntryV2,
   type DesignSetReportV2,
-} from '../candidates/v2/distinctnessV2';
-import type { StudioDigestV2 } from '../grammar/designSpecV2';
-import type { ReferenceFactsV1 } from '../references/referenceFacts';
+} from '@/lib/automation/studio/candidates/v2/distinctnessV2';
+import type { StudioDigestV2 } from '@/lib/automation/studio/grammar/designSpecV2';
+import type { ReferenceFactsV1 } from '@/lib/automation/studio/references/referenceFacts';
 import type {
   BrandPolicyV1,
   CreativeStudioBriefV1,
   ReferenceBoardV1,
   StudioRoleV1,
-} from '../contracts';
+} from '@/lib/automation/studio/contracts';
 import {
   planCreativeCouncilDirectionsV1,
   type CreativeCouncilDirectionV1,

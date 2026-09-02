@@ -1,5 +1,5 @@
 /** Local-segmentation background-complement Regional Blur receipt contract. */
-import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Bytes } from '../core/index';
+import { AUTOMATION_CORE_BUDGETS, canonicalStableJson, sha256Bytes } from '@/lib/automation/core/index';
 import { parseSpatialTreatmentOperationV3, type SpatialTreatmentOperationV3 } from './spatialTreatmentV3';
 
 const HASH = /^[a-f0-9]{64}$/;

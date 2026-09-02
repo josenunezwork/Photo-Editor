@@ -6,8 +6,8 @@ import {
   parseAiTreatmentPlanArtifact,
   type AiTreatmentPlanArtifact,
 } from './aiTreatmentPlan';
-import { type AutomationRecipe, type AutomationRecipeStep } from '../recipe/recipeTypes';
-import { validateAutomationRecipe } from '../recipe/recipeValidation';
+import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import { validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 
 export type AiTreatmentRunMode = 'live' | 'mock';
 export type AiTreatmentStage = 'preparing' | 'planning' | 'applying' | 'canary-ready' | 'rolling-out' | 'completed' | 'failed';

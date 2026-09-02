@@ -1,4 +1,4 @@
-import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from '../document/documentPresets';
+import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from '@/lib/document/documentPresets';
 
 export type EmptyCanvasActionId = 'new' | 'open' | 'paste' | 'sample';
 export type EmptyCanvasSampleTourId = 'editable-type' | 'live-stack' | 'handoff';

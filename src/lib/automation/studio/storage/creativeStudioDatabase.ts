@@ -18,24 +18,24 @@ import {
   type DesignCandidateArtifactV1,
   type ReferenceBoardV1,
   type StudioDigest,
-} from '../contracts';
-import { verifyStudioEvidencePackV1, type StudioEvidencePackV1 } from '../evidence';
-import { createAutomationIdbEnvelope, idbRequestResult, type AutomationIdbEnvelope } from '../../core/idb';
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
-import { inspectPortableStringSafety } from '../../core/planningGoalSafety';
+} from '@/lib/automation/studio/contracts';
+import { verifyStudioEvidencePackV1, type StudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
+import { createAutomationIdbEnvelope, idbRequestResult, type AutomationIdbEnvelope } from '@/lib/automation/core/idb';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
 import {
   createStudioStorageIntegrity,
   type StudioStorageIntegrity,
   type StudioStorageIntegrityKind,
 } from './studioStorageIntegrity';
-import { canonicalBrandKitV1, digestBrandKitV1, parseBrandKitV1, type BrandKitV1 } from '../brand/brandKit';
+import { canonicalBrandKitV1, digestBrandKitV1, parseBrandKitV1, type BrandKitV1 } from '@/lib/automation/studio/brand/brandKit';
 import {
   canonicalReferenceFactsV1,
   digestReferenceFactsV1,
   parseReferenceFactsV1,
   type ReferenceFactsV1,
-} from '../references/referenceFacts';
-import { TASTE_MEMORY_RETENTION_MS, canonicalTasteEventV1, verifyTasteEventV1, type TasteEventV1 } from '../memory/tasteMemory';
+} from '@/lib/automation/studio/references/referenceFacts';
+import { TASTE_MEMORY_RETENTION_MS, canonicalTasteEventV1, verifyTasteEventV1, type TasteEventV1 } from '@/lib/automation/studio/memory/tasteMemory';
 
 export const CREATIVE_STUDIO_DB_NAME = 'gimpshop-creative-studio';
 /**

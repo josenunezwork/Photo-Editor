@@ -34,12 +34,12 @@ import {
   readDenseDataArray,
   readExactDataRecord,
   type CanonicalJsonBudget,
-} from '../../core/index';
+} from '@/lib/automation/core/index';
 import {
   AGENT_RUN_ID_PATTERN,
   AGENT_RUN_STATUS_CODE_PATTERN,
   safeAgentRunGoalTextV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 
 export const AGENT_ASSIGNMENT_VERSION = 'agent-assignment-v1' as const;
 

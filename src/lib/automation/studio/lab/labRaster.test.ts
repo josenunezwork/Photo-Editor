@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { compileDesignCandidateV2 } from '../candidates/v2/compilerV2';
-import { createDesignResolutionContextV2 } from '../grammar/designResolutionV2';
-import { assertDesignRenderSampleV1 } from '../evaluators/designRenderSampling';
-import { splitDesignRegionByOtsuV1, extractDesignRegionV1, designFramePixelRectV1 } from '../evaluators/designRenderSampling';
+import { compileDesignCandidateV2 } from '@/lib/automation/studio/candidates/v2/compilerV2';
+import { createDesignResolutionContextV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
+import { assertDesignRenderSampleV1 } from '@/lib/automation/studio/evaluators/designRenderSampling';
+import { splitDesignRegionByOtsuV1, extractDesignRegionV1, designFramePixelRectV1 } from '@/lib/automation/studio/evaluators/designRenderSampling';
 import { buildDesignLabCorpusV1 } from './labCorpus';
 import { LAB_PAPER_COLOR_V1, LAB_SUPPORTED_BLEND_MODES_V1, rasterizeDesignPlanV1 } from './labRaster';
 import { createLabRandomV1, labDigestV1, labSeedFromStringV1 } from './labSeed';

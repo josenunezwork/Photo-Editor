@@ -85,6 +85,26 @@ export default tseslint.config(
     },
   },
 
+  // NAV3: parent-relative specifiers hide importers from repository-wide path searches.
+  // Sibling imports stay local; anything that leaves the directory uses the configured alias.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./',
+              message:
+                'Use the `@/` alias for imports that leave the current directory — parent-relative paths hide from grep.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // The layering contract, enforced instead of merely documented. `engine`/`model` never reach
   // up into the UI; `AGENTS.md` states it and until now nothing checked it.
   {
@@ -101,6 +121,40 @@ export default tseslint.config(
               // (The example used to name `wholeLayerFilterParams`, which IMP58 moved down to
               // `src/lib` — the one import this rule was ever suppressed for. Nothing suppresses it
               // now, so the rule is the whole contract rather than most of it.)
+              group: [
+                '@/ui',
+                '@/ui/*',
+                '@/ui/**',
+                '@/automationRuntime',
+                '@/automationRuntime/*',
+                '@/automationRuntime/**',
+              ],
+              message:
+                'Lower layers must not import the UI. Move the shared value down into src/lib or src/model instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
+  // Flat config replaces options when matching blocks configure the same rule; it does not merge
+  // pattern arrays. This NAV3 composition keeps both import contracts effective in lower layers
+  // without changing the established layering block above. Its matching test exemption stays too.
+  {
+    files: ['src/lib/**/*.{ts,tsx}', 'src/engine/**/*.{ts,tsx}', 'src/model/**/*.{ts,tsx}', 'src/tools/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^\\.\\./',
+              message:
+                'Use the `@/` alias for imports that leave the current directory — parent-relative paths hide from grep.',
+            },
+            {
               group: [
                 '@/ui',
                 '@/ui/*',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { emptyCanvasActionMeta, emptyCanvasDropOverlayMeta, emptyCanvasPresetMeta, emptyCanvasSampleTourItems } from './emptyCanvas';
-import type { DocumentSizePreset } from '../document/documentPresets';
+import type { DocumentSizePreset } from '@/lib/document/documentPresets';
 
 const hdPreset: DocumentSizePreset = { label: 'HD', width: 1920, height: 1080 };
 

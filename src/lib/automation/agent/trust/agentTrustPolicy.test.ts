@@ -13,8 +13,8 @@ import {
   expireAgentOperationAllowlistV1,
   grantAgentOperationClassV1,
   revokeAgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
-import { digestAgentProcedureReviewPlanV3 } from '../../procedure/agentProcedureExecutionContractV3';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import { digestAgentProcedureReviewPlanV3 } from '@/lib/automation/procedure/agentProcedureExecutionContractV3';
 
 const digest = (character: string) => character.repeat(64);
 

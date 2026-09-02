@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { TEXT_FONT_OPTIONS } from '../text/textOptions';
+import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import {
   FALLBACK_FONT_CATALOG,
   buildFontCatalog,

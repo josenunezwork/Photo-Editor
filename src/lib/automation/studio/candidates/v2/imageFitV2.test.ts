@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverCropStudioRgba8V1 } from '../../coverCrop';
+import { coverCropStudioRgba8V1 } from '@/lib/automation/studio/coverCrop';
 import { applyRoundedCornerAlphaV2, fitStudioRgba8V2 } from './imageFitV2';
 import { fixtureRgba8V2 } from './__fixtures__/designSpecV2';
 

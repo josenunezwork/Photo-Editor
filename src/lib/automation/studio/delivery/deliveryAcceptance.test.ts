@@ -9,8 +9,8 @@
  * reachable from Deliver.
  */
 import { describe, expect, it, vi } from 'vitest';
-import type { Sha256Hex } from '../../core/digest';
-import { digestDesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import type { Sha256Hex } from '@/lib/automation/core/digest';
+import { digestDesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import { buildDeliveryPlanV1 } from './deliveryPlan';
 import { buildDeliveryManifestV1, describeDeliveryManifestV1 } from './productionManifest';
 import { buildDeliveryPublicationRequestV1 } from './deliveryPublication';

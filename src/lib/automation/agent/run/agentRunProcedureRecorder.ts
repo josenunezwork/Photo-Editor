@@ -32,13 +32,13 @@
  *   budget; an overflow poisons the ledger (`overflowed`) so a later export
  *   refuses instead of silently dropping an accepted step.
  */
-import { MAX_AGENT_MUTATIONS, canonicalStableJson } from '../agentRunProtocol';
-import { parseAgentSetLayerPropertiesV1 } from '../agentDocumentGraph';
+import { MAX_AGENT_MUTATIONS, canonicalStableJson } from '@/lib/automation/agent/agentRunProtocol';
+import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import {
   AGENT_PROCEDURE_V3_VERSION,
   parseAgentProcedureV3,
   type AgentProcedureV3,
-} from '../../procedure/agentProcedureV3';
+} from '@/lib/automation/procedure/agentProcedureV3';
 
 export const AGENT_RUN_PROCEDURE_RECORDER_VERSION =
   'agent-run-procedure-recorder-v1' as const;

@@ -13,7 +13,7 @@ import {
   automationJobStatusLabel,
 } from './automationJobsViewModel';
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
-import { BatchTreatmentJourney } from '../shared/BatchTreatmentJourney';
+import { BatchTreatmentJourney } from '@/ui/automation/shared/BatchTreatmentJourney';
 
 export interface AutomationCurrentRunProps {
   /** The enqueue acknowledgement is correlation only; Jobs owns live state. */

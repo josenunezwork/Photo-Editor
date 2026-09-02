@@ -4,7 +4,7 @@ import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createDocument, type Document } from '@/model/Document';
 import { createId, createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
-import { sha256Bytes, type Sha256Hex } from '../core/digest';
+import { sha256Bytes, type Sha256Hex } from '@/lib/automation/core/digest';
 import {
   digestCreativeStudioArtifactV1,
   parseBrandPolicyV1,

@@ -14,7 +14,7 @@
  * table of frames and canvases, so the duplication is pinned rather than
  * trusted.
  */
-import type { DesignFrameV2 } from '../../grammar/designSpecV2';
+import type { DesignFrameV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 
 export interface DesignPixelFrameV2 {
   readonly x: number;

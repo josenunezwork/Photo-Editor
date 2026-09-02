@@ -5,9 +5,9 @@ import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPl
 import type {
   AgentRunFocusTarget,
   PendingPlanReview,
-} from '../../agentRun/AgentRunWorkspace';
-import type { FocusHandoffs } from '../focusHandoff';
-import type { AgentRunStage, PendingProposalReview } from '../types';
+} from '@/ui/automation/agentRun/AgentRunWorkspace';
+import type { FocusHandoffs } from '@/ui/automation/runWorkspace/focusHandoff';
+import type { AgentRunStage, PendingProposalReview } from '@/ui/automation/runWorkspace/types';
 
 /**
  * AX2 — the run core: the facts every Agent Run region already reads.

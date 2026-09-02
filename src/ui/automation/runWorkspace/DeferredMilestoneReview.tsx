@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Check, TriangleAlert, Undo2 } from 'lucide-react';
 
-import { AgentDiffViewer } from '../agentRun/AgentDiffViewer';
+import { AgentDiffViewer } from '@/ui/automation/agentRun/AgentDiffViewer';
 import {
   AGENT_MILESTONE_REVIEW_AUTHORITY_COPY,
   AGENT_MILESTONE_UNDO_RECOMMENDED_COPY,

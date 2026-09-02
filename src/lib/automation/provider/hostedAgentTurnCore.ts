@@ -24,11 +24,11 @@ import {
   AGENT_RUN_PROFILE,
   parseAgentTurnRequestV1,
   type AgentTurnResponseV1,
-} from '../agent/agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   AgentProviderTurnError,
   runAgentProviderTurnV1,
-} from '../agent/agentProviderTurn';
+} from '@/lib/automation/agent/agentProviderTurn';
 import { LOCAL_AGENT_PLAN_ARMED_HEADER } from './agentCompanion';
 import {
   disposeGeminiNodeResponder,

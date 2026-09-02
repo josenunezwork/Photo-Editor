@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react';
 
 import { identityAgentPlanEditV1, withAgentPlanStepPostureV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
 import { PlanStepBoard } from './PlanStepBoard';
-import { AGENT_PLAN_DROPPED_STEP_COPY } from '../copy';
+import { AGENT_PLAN_DROPPED_STEP_COPY } from '@/ui/automation/runWorkspace/copy';
 
 afterEach(cleanup);
 

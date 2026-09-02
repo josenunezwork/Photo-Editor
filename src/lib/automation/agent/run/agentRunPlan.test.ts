@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
   type AgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   createDefaultAgentOperationPolicyV1,
   setAgentOperationPolicyClassV1,
   unreadableAgentOperationPolicyResolutionV1,
   type AgentOperationPolicyResolutionV1,
-} from '../operation/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
   AGENT_PLAN_CLASS_COPY_V1,
   AGENT_PLAN_STEP_OPERATIONS_V1,
@@ -37,8 +37,8 @@ import {
   type AgentRunPlanScopeV1,
   type AgentRunPlanStateV1,
 } from './agentRunPlan';
-import { AGENT_EFFECT_OPS_V1 } from '../agentEffect';
-import { AGENT_SELECTION_OPERATIONS_V1 } from '../selection/agentSelection';
+import { AGENT_EFFECT_OPS_V1 } from '@/lib/automation/agent/agentEffect';
+import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
 import {
   AGENT_TOOL_NAMES,
   AGENT_PLAN_MAX_STEPS_V1,
@@ -52,11 +52,11 @@ import {
   proposalSideEffectV1,
   type AgentPlanStepV1,
   type AgentProposalV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   AgentProviderTurnError,
   runAgentProviderTurnV1,
-} from '../agentProviderTurn';
+} from '@/lib/automation/agent/agentProviderTurn';
 
 const DOCUMENT_ID = 'doc-1';
 const RUN_ID = 'run-1';

@@ -24,7 +24,7 @@ import {
   laplacian3x3,
   lumaPlane,
 } from './imagePyramid';
-import type { CarveImage } from '../seamCarving';
+import type { CarveImage } from '@/lib/seamCarving';
 
 /** Pre-blur that turns the Laplacian into a Laplacian-of-Gaussian (noise rejection). */
 export const FOCUS_SHARPNESS_SIGMA = 2;

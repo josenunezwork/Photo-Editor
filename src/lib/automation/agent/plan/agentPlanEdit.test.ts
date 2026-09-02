@@ -16,18 +16,18 @@ import {
 import {
   admitAgentRunPlanV1,
   deriveAgentRunPlanBudgetV1,
-} from '../run/agentRunPlan';
+} from '@/lib/automation/agent/run/agentRunPlan';
 import {
   AGENT_PLAN_MIN_STEPS_V1,
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentPlanStepV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   createDefaultAgentOperationPolicyV1,
   type AgentOperationPolicyResolutionV1,
-} from '../operation/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 
 const readyPolicy: AgentOperationPolicyResolutionV1 = Object.freeze({
   status: 'ready' as const,
@@ -243,7 +243,7 @@ describe('module discipline (acceptance criterion 4)', () => {
     const source = readFileSync(join(import.meta.dirname, 'agentPlanEdit.ts'), 'utf8');
     // An edit is applied to a raw step array and RE-ADMITTED; a module that
     // could build a plan state directly would be a second, ungated admission.
-    expect(source).not.toContain("from '../run/agentRunPlan'");
+    expect(source).not.toContain("from '@/lib/automation/agent/run/agentRunPlan'");
     expect(source).not.toContain('AgentRunPlanStateV1');
     expect(source).not.toContain('freezeState');
   });

@@ -28,7 +28,7 @@
  * picture of a missing photograph rather than a report of one.
  */
 import type { VectorPath } from '@/model/VectorContent';
-import { designShapeVectorContentV2 } from '../candidates/v2/shapeGeometryV2';
+import { designShapeVectorContentV2 } from '@/lib/automation/studio/candidates/v2/shapeGeometryV2';
 import type {
   DesignMaterializationPlanV2,
   DesignPlanColorV2,
@@ -36,7 +36,7 @@ import type {
   DesignPlanFillV2,
   DesignPlanShapeElementV2,
   DesignPlanTextElementV2,
-} from '../candidates/v2/compilerV2';
+} from '@/lib/automation/studio/candidates/v2/compilerV2';
 
 export const DELIVERY_SVG_V1 = 'delivery-svg-v1' as const;
 

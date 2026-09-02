@@ -1,7 +1,7 @@
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentRunTelemetryUsageV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
-import { statusMessage } from '../copy';
+import { statusMessage } from '@/ui/automation/runWorkspace/copy';
 
 /**
  * AX12 — the failure story: what happened, where the document stands, what a

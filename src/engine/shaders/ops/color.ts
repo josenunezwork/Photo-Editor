@@ -1,4 +1,4 @@
-import { colorManagementGLSL } from '../common';
+import { colorManagementGLSL } from '@/engine/shaders/common';
 
 /**
  * 3D LUTs declare their domain in encoded `.cube` values. The editor keeps

@@ -1,5 +1,5 @@
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 
 const KEY_STORE = 'keys';
 const KEY_ID = 'creative-studio-row-hmac-v1';

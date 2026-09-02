@@ -15,9 +15,9 @@ import {
   requestAgentCompanionTurn,
   type AgentCompanionStreamEvent,
 } from './agentCompanion';
-import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_JSON_BYTES, parseAgentTurnRequestV1, type AgentTurnRequestV1 } from '../agent/agentRunProtocol';
+import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_JSON_BYTES, parseAgentTurnRequestV1, type AgentTurnRequestV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { LOCAL_AI_COMPANION_NONCE_HEADER } from './aiTreatmentCompanion';
-import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '../core/agentTurnWireBudget';
+import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '@/lib/automation/core/agentTurnWireBudget';
 
 const hash = (character: string) => character.repeat(64);
 const FINISH_ACTION_DIGEST = 'b6d2473d34318528667fd6c3ba8d63eb132244c657a5b6fd2f24a9ae89bc60c2';
@@ -477,7 +477,7 @@ describe('Agent Run local companion browser boundary', () => {
     for (const malformedRequest of [sparseRequest, accessorRequest]) {
       vi.resetModules();
       vi.doMock('../agent/agentRunProtocol', async (importOriginal) => {
-        const actual = await importOriginal<typeof import('../agent/agentRunProtocol')>();
+        const actual = await importOriginal<typeof import('@/lib/automation/agent/agentRunProtocol')>();
         return { ...actual, parseAgentTurnRequestV1: () => malformedRequest };
       });
       try {
@@ -495,7 +495,7 @@ describe('Agent Run local companion browser boundary', () => {
   it('turns a protocol parser exception into an invalid response', async () => {
     vi.resetModules();
     vi.doMock('../agent/agentRunProtocol', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('../agent/agentRunProtocol')>();
+      const actual = await importOriginal<typeof import('@/lib/automation/agent/agentRunProtocol')>();
       return { ...actual, parseAgentTurnResponseV1: () => { throw new Error('parser invariant failed'); } };
     });
     try {

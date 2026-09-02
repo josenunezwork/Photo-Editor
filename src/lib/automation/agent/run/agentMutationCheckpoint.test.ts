@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createHistoryState, pushCommand, redoCommand, undoCommand, type Command, type HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
-import { AutomationExecutionGate } from '../../recipe/executionGate';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
   captureAgentMutationCheckpoint,
   revertAgentMutationCheckpoint,

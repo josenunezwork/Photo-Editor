@@ -11,7 +11,7 @@
  * sets are the counterweight: they prove the gate is not simply refusing
  * everything.
  */
-import { CREATIVE_STUDIO_V1, parseCreativeLayoutV1, type CreativeLayoutV1 } from '../../../contracts';
+import { CREATIVE_STUDIO_V1, parseCreativeLayoutV1, type CreativeLayoutV1 } from '@/lib/automation/studio/contracts';
 
 type Role = 'headline' | 'body' | 'image' | 'shape' | 'treatment';
 type TextSource = 'none' | 'brief-objective' | 'brief-required-copy-1' | 'brief-required-copy-2';

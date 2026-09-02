@@ -4,7 +4,7 @@ import {
   withAgentPlanStepPostureV1,
   type AgentPlanEditV1,
 } from '@/lib/automation/agent/plan/agentPlanEdit';
-import { AGENT_PLAN_DROPPED_STEP_COPY } from '../copy';
+import { AGENT_PLAN_DROPPED_STEP_COPY } from '@/ui/automation/runWorkspace/copy';
 
 /**
  * AX26 — the per-step plan-editing controls.

@@ -5,8 +5,8 @@ import {
   createAgentAssignmentRecordV1,
   setAgentAssignmentLifecycleV1,
   type AgentAssignmentRecordV1,
-} from '../delegation/agentAssignmentRecord';
-import { AGENT_AUTHORITY_PROFILES } from '../trust/agentAuthorityProfile';
+} from '@/lib/automation/agent/delegation/agentAssignmentRecord';
+import { AGENT_AUTHORITY_PROFILES } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
   AGENT_PROJECT_FANOUT_PROFILE_ID_V1,
   AGENT_PROJECT_FANOUT_VERSION,

@@ -8,7 +8,7 @@ import {
   type AutomationRuntime,
   type AutomationBatchStepCompleted,
   type ProjectDocumentMaterializationDeps,
-} from '../../recipe/runtime';
+} from '@/lib/automation/recipe/runtime';
 import {
   AutomationJobsDatabase,
   type AutomationJobMutationResult,
@@ -29,7 +29,7 @@ import type {
   AutomationJobPlannerProvenance,
   AutomationJobRecord,
 } from './types';
-import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '../../recipe/executionGate';
+import { AUTOMATION_EXECUTION_ALREADY_EXCLUSIVE } from '@/lib/automation/recipe/executionGate';
 
 export {
   projectBatchCancellationReportSummary,

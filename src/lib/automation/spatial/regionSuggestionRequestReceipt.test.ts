@@ -1,7 +1,7 @@
 import { installPrototypePoison } from '@/test/prototypePoison';
 import { describe, expect, it } from 'vitest';
 import { createRegionSuggestionArtifactV1 } from './regionSuggestion';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../provider/providerDefaults';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '@/lib/automation/provider/providerDefaults';
 import {
   createRegionSuggestionRequestReceiptExportV1,
   REGION_SUGGESTION_REQUEST_RECEIPT_FILENAME,

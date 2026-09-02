@@ -11,7 +11,7 @@ export type AgentAuthorityProfile =
   | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: 'project-review-l'; surface: 'agent-run'; maxTargets: 24; maxMutationsPerTarget: 4; proofRule: 'each-target-review' }>;
 
 const own = Object.prototype.hasOwnProperty;
-import { readDenseDataArray as readDenseCore, readExactDataRecord as readExactCore } from '../../core/index';
+import { readDenseDataArray as readDenseCore, readExactDataRecord as readExactCore } from '@/lib/automation/core/index';
 
 /**
  * Validates an ordinary object without invoking a caller-controlled getter. Consumers that

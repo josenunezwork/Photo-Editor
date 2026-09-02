@@ -6,7 +6,7 @@ import {
   AI_TREATMENT_MAX_SELECTED_PROJECT_REFS,
   parseAiTreatmentPlanArtifact,
   type AiTreatmentPlanArtifact,
-} from '../project/aiTreatmentPlan';
+} from '@/lib/automation/project/aiTreatmentPlan';
 import {
   GEMINI_PLANNING_PROFILES,
   type GeminiPlanningProfile,
@@ -24,7 +24,7 @@ import {
   localPlanningFailureFromJsonWire,
   type LocalPlanningFailureCode,
 } from './localPlanningFailure';
-import { inspectPlanningGoalSafety, PLANNING_GOAL_MAX_LENGTH, snapshotPlainData } from '../core/planningGoalSafety';
+import { inspectPlanningGoalSafety, PLANNING_GOAL_MAX_LENGTH, snapshotPlainData } from '@/lib/automation/core/planningGoalSafety';
 
 /**
  * Browser-safe contract for the optional, development-only local planner.

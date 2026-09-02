@@ -1,4 +1,4 @@
-import { normalizeHexColor } from '../color/color';
+import { normalizeHexColor } from '@/lib/color/color';
 
 export const MAX_RECENT_COLORS = 12;
 

@@ -11,14 +11,14 @@ import {
   agentRunReceiptHandoffSentenceV1,
   receiptHeading,
   statusMessage,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import { agentRunAwayDigestV1 } from './runAwayDigest';
 import {
   LedgerDisclosure,
   RepairAccountingNotice,
   UnservedClausesNotice,
 } from './runLedgerPresentation';
-import type { TimelineEntry } from '../types';
+import type { TimelineEntry } from '@/ui/automation/runWorkspace/types';
 
 /**
  * Everything below the live status line on the run surface: the bounded local

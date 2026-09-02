@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationCanonicalToolName } from './llmToolManifest';
 import { AUTOMATION_PHOTO_ACTIONS } from './recipeTypes';
-import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '../project/aiTreatmentPlan';
-import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '../project/projectIntentPlanningSchema';
+import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '@/lib/automation/project/aiTreatmentPlan';
+import { PROJECT_INTENT_PROVIDER_DTO_SCHEMA } from '@/lib/automation/project/projectIntentPlanningSchema';
 import {
   AUTOMATION_GATEWAY_TOOL_NAMES,
   AUTOMATION_CONTINUATION_ROUTER_TOOL_NAME,

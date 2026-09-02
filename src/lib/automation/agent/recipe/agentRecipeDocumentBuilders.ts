@@ -5,11 +5,11 @@ import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLay
 import { bumpRevision, replaceLayers, updateLayer, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
-import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '../agentDocumentGraph';
+import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraph';
 
 import type { AgentAddTextLayerV1 } from './agentRecipeActions';
 import type { AgentDocumentGeometryOperationV1 } from './agentRecipeActions';
-import type { LookPresetSnapshotV1 } from '../../project/lookPresetSnapshots';
+import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 
 const ANCHOR_FACTORS: Record<CanvasAnchor, readonly [number, number]> = {
   'top-left': [0, 0], top: [0.5, 0], 'top-right': [1, 0], left: [0, 0.5], center: [0.5, 0.5], right: [1, 0.5],

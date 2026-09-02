@@ -1,4 +1,4 @@
-import { formatBytes } from '../document/documentStats';
+import { formatBytes } from '@/lib/document/documentStats';
 
 import {
   currentHistoryIndex,

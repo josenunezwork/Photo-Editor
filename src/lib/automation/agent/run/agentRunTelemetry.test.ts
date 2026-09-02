@@ -8,8 +8,8 @@ import {
   parseAgentRunTelemetrySummaryV1,
   type AgentRunTelemetryJournalEntry,
 } from './agentRunTelemetry';
-import { AGENT_RUN_OPERATIONAL_BUDGET } from '../agentRunBudget';
-import type { AgentRunBudgetV1 } from '../agentRunProtocol';
+import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
+import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 function manualClock(start = 0): { now: () => number; advance: (ms: number) => void; set: (ms: number) => void } {
   let current = start;

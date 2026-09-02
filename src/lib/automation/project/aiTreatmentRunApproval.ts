@@ -1,5 +1,5 @@
 import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from './aiTreatmentPlan';
-import type { SourceFileContentWitness } from '../core/sourceFileWitness';
+import type { SourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
 
 /** Integrity/correlation handoff only: this is deliberately not an authorization signature. */
 export const AI_TREATMENT_RUN_APPROVAL_KIND = 'gimpshop-external-ai-treatment-approval' as const;

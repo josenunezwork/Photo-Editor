@@ -20,10 +20,10 @@
  * "from the reference", it is using a value extracted from the operator's own
  * image rather than one a model invented.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 
 export const REFERENCE_FACTS_V1 = 'reference-facts-v1' as const;
 

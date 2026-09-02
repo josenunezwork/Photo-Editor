@@ -20,8 +20,8 @@ import type {
 } from '@/lib/automation/agent/run/agentRunTelemetry';
 import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 
-import { combinedRawJournal } from '../run/runJournal';
-import type { AgentRunStage } from '../types';
+import { combinedRawJournal } from '@/ui/automation/runWorkspace/run/runJournal';
+import type { AgentRunStage } from '@/ui/automation/runWorkspace/types';
 
 /**
  * The model id a receipt names, per run source. A provider run — dev companion

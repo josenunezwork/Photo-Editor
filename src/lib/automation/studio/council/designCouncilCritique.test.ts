@@ -21,11 +21,11 @@ import {
   type DesignCouncilRevisionRequestV2,
 } from './designCouncilRevision';
 import { DESIGN_COUNCIL_BUDGETS_V2, DESIGN_COUNCIL_ROLES_V2 } from './designCouncilRoles';
-import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '../presets';
-import { parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '@/lib/automation/studio/presets';
+import { parseDesignCandidateSpecV2, type DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import { composeDesignCouncilSpecV2 } from './designCouncilReply';
-import type { DesignCandidateArtifactV1, DesignCandidateSpecV1, StudioRoleV1 } from '../contracts';
-import { digestCreativeStudioArtifactV1 } from '../contracts';
+import type { DesignCandidateArtifactV1, DesignCandidateSpecV1, StudioRoleV1 } from '@/lib/automation/studio/contracts';
+import { digestCreativeStudioArtifactV1 } from '@/lib/automation/studio/contracts';
 import {
   COUNCIL_BINDINGS,
   COUNCIL_PREVIEW_DIGEST,

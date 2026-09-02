@@ -1,9 +1,9 @@
 import { isRecord } from '@/lib/guards';
 
 import { assertAutomationMetadataSafe, utf8AutomationBytes } from './jobs/types';
-import { inspectPortableStringSafety } from '../core/planningGoalSafety';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '../recipe/recipeTypes';
-import { parseAutomationRecipeJson, validateAutomationRecipe } from '../recipe/recipeValidation';
+import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import {
   assertLookPresetSnapshotCoverage,
   assertValidLookPresetSnapshots,

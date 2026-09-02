@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AGENT_CAPABILITY_CATALOG_V1 } from '../capability/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 import {
   AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
   AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS,

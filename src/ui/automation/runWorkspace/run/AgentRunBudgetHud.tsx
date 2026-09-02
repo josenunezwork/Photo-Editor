@@ -9,7 +9,7 @@ import {
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
 import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { ElapsedMeter } from '../ElapsedMeter';
+import { ElapsedMeter } from '@/ui/automation/runWorkspace/ElapsedMeter';
 
 /**
  * Track geometry, in the bar's own viewBox units. Integer-scaled per axis.

@@ -4,13 +4,13 @@ import type { ReactNode } from 'react';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import type { AgentRunFocusTarget } from '../../agentRun/AgentRunWorkspace';
+import type { AgentRunFocusTarget } from '@/ui/automation/agentRun/AgentRunWorkspace';
 import {
   AgentRunCoreContext,
   useAgentRunCore,
   type AgentRunCoreV1,
 } from './agentRunCoreContext';
-import type { FocusHandoffs } from '../focusHandoff';
+import type { FocusHandoffs } from '@/ui/automation/runWorkspace/focusHandoff';
 
 const stubFocus = (): FocusHandoffs<AgentRunFocusTarget> => ({
   afterFrame: () => undefined,

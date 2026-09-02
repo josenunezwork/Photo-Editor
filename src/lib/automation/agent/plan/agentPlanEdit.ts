@@ -32,7 +32,7 @@
  * returned is frozen, and every builder is `Object.is`-stable for an
  * unchanged edit so a no-op gesture cannot cause a re-admission.
  */
-import { AGENT_PLAN_MIN_STEPS_V1, type AgentPlanStepV1 } from '../agentRunProtocol';
+import { AGENT_PLAN_MIN_STEPS_V1, type AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 export const AGENT_PLAN_EDIT_VERSION = 'agent-plan-edit-v1' as const;
 

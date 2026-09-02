@@ -6,7 +6,7 @@
  * Nothing here may import a transport, credential handling, or DOM code.
  */
 
-import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '../core/agentTurnWireBudget';
+import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '@/lib/automation/core/agentTurnWireBudget';
 
 /** The deployed Supabase Edge Function name the hosted transport targets. */
 export const HOSTED_AGENT_TURN_FUNCTION_NAME = 'agent-provider-turn';

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationRecipe } from '../../recipe/recipeTypes';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { buildProjectBatchSubmission } from './projectBatchPlan';
 import { executeProjectBatchPlan, executeProjectBatchTarget, prepareProjectBatchExecution } from './projectBatchExecutor';
-import type { AutomationRuntime } from '../../recipe/runtime';
-import { captureSourceFileContentWitness } from '../../core/sourceFileWitness';
-import { PROJECT_BATCH_ACTION_POLICY_ERROR } from '../projectBatchActionPolicy';
+import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
+import { PROJECT_BATCH_ACTION_POLICY_ERROR } from '@/lib/automation/project/projectBatchActionPolicy';
 
 const TEST_MUTATION_AUTHORITY = Object.freeze({
   assertActive: () => undefined,

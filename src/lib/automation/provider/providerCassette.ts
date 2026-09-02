@@ -23,7 +23,7 @@
  */
 import { isRecord } from '@/lib/guards';
 
-import { sha256Text, type Sha256Hex } from '../core/digest';
+import { sha256Text, type Sha256Hex } from '@/lib/automation/core/digest';
 
 export const PROVIDER_CASSETTE_VERSION = 'provider-cassette-v1' as const;
 

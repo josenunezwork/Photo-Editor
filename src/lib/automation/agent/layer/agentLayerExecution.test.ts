@@ -5,7 +5,7 @@ import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/mo
 import { useEditorStore } from '@/state/editorStore';
 
 import { executeAgentSetLayerPropertiesV1 } from './agentLayerExecution';
-import { AutomationExecutionGate } from '../../recipe/executionGate';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 
 function fixture() {
   const group = createGroupLayer({ id: 'group-private-id', name: 'Private group', width: 20, height: 20 });

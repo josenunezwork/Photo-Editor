@@ -29,11 +29,11 @@
  * Refusal, never repair: an unknown element id, a duplicate rule, an inverted
  * aspect window, or a spec-digest mismatch refuses the whole record.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/exactData';
-import { canonicalStableJson } from '../../core/canonicalJson';
-import { digestCanonicalJson, type Sha256Hex } from '../../core/digest';
-import { AUTOMATION_CORE_BUDGETS } from '../../core/budgets';
-import { DESIGN_SPEC_BUDGETS_V2, type DesignCandidateSpecV2 } from '../grammar/designSpecV2';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { digestCanonicalJson, type Sha256Hex } from '@/lib/automation/core/digest';
+import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
+import { DESIGN_SPEC_BUDGETS_V2, type DesignCandidateSpecV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 
 export const DESIGN_REFLOW_V2 = 'design-reflow-spec-v2' as const;
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '../core';
+import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson } from '@/lib/automation/core';
 import { historyRecipeDigestV1 } from './historyRecipeDigest';
 import { historyRecipeDigestV1 as legacyHistoryRecipeDigestV1 } from './historyRecipeRecorder';
 import type { AutomationRecipe } from './recipeTypes';

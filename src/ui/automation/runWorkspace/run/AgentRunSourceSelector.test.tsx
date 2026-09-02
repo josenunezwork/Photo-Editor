@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_STARTERS_V1,
-} from '../keylessLocalPlannerPresentation';
+} from '@/ui/automation/runWorkspace/keylessLocalPlannerPresentation';
 import { AgentRunSourceSelector } from './AgentRunSourceSelector';
 
 // Without this, every render in this file accumulated in one document, so a

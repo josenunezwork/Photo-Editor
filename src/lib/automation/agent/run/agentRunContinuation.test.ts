@@ -6,7 +6,7 @@ import {
   isAgentRunContinuationEligibleV1,
   parseAgentRunContinuationSeedV1,
 } from './agentRunContinuation';
-import { AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_MUTATIONS, parseAgentTurnRequestV1 } from '../agentRunProtocol';
+import { AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_MUTATIONS, parseAgentTurnRequestV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 const journal = [
   { actionId: 'observe-1', errorCode: null, kind: 'observation', outcome: 'ok', revisionAfter: 4, revisionBefore: 4, sideEffect: 'visual-observation', summaryCode: 'observed', tool: 'none', turn: 1 },

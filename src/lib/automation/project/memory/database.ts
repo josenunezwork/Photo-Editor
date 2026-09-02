@@ -27,7 +27,7 @@ import {
   createAutomationIdbEnvelope,
   idbRequestResult,
   type AutomationIdbEnvelope,
-} from '../../core/index';
+} from '@/lib/automation/core/index';
 
 export const AUTOMATION_MEMORY_DB_NAME = 'gimpshop-automation-memory';
 export const AUTOMATION_MEMORY_DB_VERSION = 1;

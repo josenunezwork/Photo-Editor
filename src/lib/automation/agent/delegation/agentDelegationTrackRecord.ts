@@ -58,19 +58,19 @@
  * (the `agentRunInsights.ts` convention), and no float ever reaches the
  * output.
  */
-import { readDenseDataArray, readExactDataRecord } from '../../core/index';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/index';
 import {
   AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1,
   AGENT_OPERATION_CLASS_IDS_V1,
   type AgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
-import { parseAgentOutcomeRecordV1 } from '../review/agentOutcomeRecord';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/review/agentOutcomeRecord';
 import {
   MAX_AGENT_RUN_HISTORY_ENTRIES,
   type AgentRunHistoryEntryV1,
-} from '../run/agentRunHistoryStore';
-import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from '../run/agentRunHistoryEntryNames';
-import { agentPlanStepOperationClassV1 } from '../run/agentRunPlan';
+} from '@/lib/automation/agent/run/agentRunHistoryStore';
+import { AGENT_RUN_HISTORY_ENTRY_OPTIONAL_NAMES } from '@/lib/automation/agent/run/agentRunHistoryEntryNames';
+import { agentPlanStepOperationClassV1 } from '@/lib/automation/agent/run/agentRunPlan';
 // Deliberately NOT imported: the rewind-ledger codec and every other module of
 // the rollback/rewind human-gesture surface. A fail-closed isolation suite
 // pins that surface's reference set to its own lane files, and this module has
@@ -86,9 +86,9 @@ import {
   type AgentJournalKindV1,
   type AgentJournalOutcomeV1,
   type AgentJournalSummaryCodeV1,
-} from '../agentRunProtocol';
-import { AGENT_RUN_RECEIPT_VERSION } from '../run/agentRunReceipt';
-import { AGENT_TOOL_NAMES, AGENT_TOOL_SURFACE_V1 } from '../agentToolSurface';
+} from '@/lib/automation/agent/agentRunProtocol';
+import { AGENT_RUN_RECEIPT_VERSION } from '@/lib/automation/agent/run/agentRunReceipt';
+import { AGENT_TOOL_NAMES, AGENT_TOOL_SURFACE_V1 } from '@/lib/automation/agent/agentToolSurface';
 
 export const AGENT_DELEGATION_TRACK_RECORD_VERSION =
   'agent-delegation-track-record-v1' as const;

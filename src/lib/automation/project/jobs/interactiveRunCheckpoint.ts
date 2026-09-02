@@ -4,7 +4,7 @@ import {
   digestCanonicalJson,
   readDenseDataArray,
   readExactDataRecord,
-} from '../../core';
+} from '@/lib/automation/core';
 // Deliberately NOT from '../../agent/agentRunProtocol', which re-exports all of
 // these: that hub statically imports every per-tool parser and the capability
 // catalog, and this module is reachable from the precached automation-jobs
@@ -18,8 +18,8 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunMutationAccountingRowV1,
-} from '../../agent/run/agentRunLimits';
-import { AGENT_TOOL_NAMES } from '../../agent/capability/agentToolNames';
+} from '@/lib/automation/agent/run/agentRunLimits';
+import { AGENT_TOOL_NAMES } from '@/lib/automation/agent/capability/agentToolNames';
 import { assertDurableAutomationMetadataSafe } from './types';
 
 export const INTERACTIVE_RUN_CHECKPOINT_VERSION = 'interactive-agent-run-checkpoint-v1' as const;

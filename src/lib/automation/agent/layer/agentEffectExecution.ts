@@ -3,12 +3,12 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { createAdjustmentLayer, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '../agentDocumentGraph';
-import { agentEffectParamsForNodeV1, parseAgentManageEffectV1, type AgentEffectDocumentBindingV1, type AgentManageEffectV1 } from '../agentEffect';
-import { type AutomationExecutionGate } from '../../recipe/executionGate';
-import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '../execution/agentExactStoreCommand';
-import { createExactHistoryRecipeMintWitnessV1 } from '../../recipe/historyRecipeMintWitness';
-import type { AutomationMintedStepParams } from '../../recipe/recipeTypes';
+import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { agentEffectParamsForNodeV1, parseAgentManageEffectV1, type AgentEffectDocumentBindingV1, type AgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
+import { type AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { executeExactAgentDocumentCommand, type ExactAgentPublication } from '@/lib/automation/agent/execution/agentExactStoreCommand';
+import { createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
+import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 
 export const AGENT_EFFECT_EXECUTION_CODES = ['committed', 'document-missing', 'document-changed', 'revision-changed', 'handle-invalid', 'invalid-effect', 'target-locked', 'target-incompatible', 'selection-active', 'no-op', 'cancelled', 'lock-unavailable', 'commit-failed', 'commit-state-uncertain'] as const;
 export type AgentEffectExecutionCodeV1 = typeof AGENT_EFFECT_EXECUTION_CODES[number];

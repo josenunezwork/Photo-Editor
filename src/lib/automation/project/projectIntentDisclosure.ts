@@ -1,4 +1,4 @@
-import { resolveGeminiPlanningProfile, type GeminiPlanningProfile } from '../provider/providerDefaults';
+import { resolveGeminiPlanningProfile, type GeminiPlanningProfile } from '@/lib/automation/provider/providerDefaults';
 
 export const PROJECT_INTENT_CAPABILITY_DISCLOSURE_MAX_BYTES = 16 * 1024;
 /** The stateless second turn must not repeat the round-one capability catalog. */

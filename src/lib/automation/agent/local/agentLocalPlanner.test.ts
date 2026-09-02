@@ -19,19 +19,19 @@ import {
   type AgentJournalEntryV1,
   type AgentObservationV1,
   type AgentReadResultV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 import {
   evaluateAgentOutcomeExpectationV1,
   parseAgentOutcomeExpectationV1,
-} from '../agentOutcomeAssertion';
-import { classifyAgentExecutionCall } from '../agentExecutionPolicy';
-import { createAgentRunTelemetry } from '../run/agentRunTelemetry';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
+import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_SYNTHESIS_MAX_CLAUSES_V1,
 } from './agentLocalPlannerLexicon';
-import type { AgentImageInspectionV1 } from '../agentImageInspection';
-import type { AutomationEditorStatus } from '../../recipe/status';
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 
 const OBSERVATION_DIGEST = 'a'.repeat(64);
 const CATALOG_GENERATION = 'b'.repeat(64);

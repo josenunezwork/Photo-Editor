@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationRecipe } from '../recipe/recipeTypes';
-import type { AutomationRuntime, AutomationRuntimeSession } from '../recipe/runtime';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import type { AutomationRuntime, AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import type { AutomationTransientDocumentLease } from '../agent/canvasPort';
+import type { AutomationTransientDocumentLease } from '@/lib/automation/agent/canvasPort';
 
 import { detachAiTreatmentCanaryPlan, runAiTreatmentCanary, runAiTreatmentCanaryInSession } from './aiTreatmentCanary';
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseProjectIntentCompanionPlanRequest, requestProjectIntentCompanionPlan } from './projectIntentCompanion';
-import type { ProviderOutcomeExemplarV1 } from '../project/memory';
+import type { ProviderOutcomeExemplarV1 } from '@/lib/automation/project/memory';
 
 const image = (role: 'before' | 'desired-after' | 'reference' | 'target') => ({ dataUrl: 'data:image/png;base64,AAAA', gridApplied: true, height: 1, role, width: 1 });
 const request = () => ({

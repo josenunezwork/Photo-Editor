@@ -6,7 +6,7 @@
  * The model receives opaque cell tokens, not Library document identities.
  */
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
-import { snapshotPlainData } from '../core/planningGoalSafety';
+import { snapshotPlainData } from '@/lib/automation/core/planningGoalSafety';
 
 export const PROJECT_VISUAL_ANALYSIS_BUNDLE_KIND =
   'project-visual-analysis-bundle';

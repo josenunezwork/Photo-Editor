@@ -25,9 +25,9 @@
  * returns the same value forever.
  */
 import { FALLBACK_FONT_CATALOG } from '@/lib/shell/fontCatalog';
-import type { BrandKitFactsV1 } from '../evaluators/evaluatorPort';
-import type { ReferenceFactsV1 } from '../references/referenceFacts';
-import type { StudioRgba8PixelsV1 } from '../coverCrop';
+import type { BrandKitFactsV1 } from '@/lib/automation/studio/evaluators/evaluatorPort';
+import type { ReferenceFactsV1 } from '@/lib/automation/studio/references/referenceFacts';
+import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';
 import {
   resolveDesignSystemColorV2,
   type DesignColorSourceV2,

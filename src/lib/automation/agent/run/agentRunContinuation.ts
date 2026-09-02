@@ -6,7 +6,7 @@ import {
   safeAgentRunGoalTextV1,
   type AgentRunContinuationContextV1,
   type AgentJournalEntryV1,
-} from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentRunProtocol';
 
 /** A deliberately local, code-only handoff into a fresh Agent Run. */
 export const AGENT_RUN_CONTINUATION_VERSION = 'agent-run-continuation-v2' as const;

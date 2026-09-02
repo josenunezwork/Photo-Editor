@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { geminiNodeResponder } from '../provider/geminiNodeTransport';
+import { geminiNodeResponder } from '@/lib/automation/provider/geminiNodeTransport';
 
 import {
   PROJECT_TARGET_CRITERIA_PLANNING_CORRECTION_COPY,

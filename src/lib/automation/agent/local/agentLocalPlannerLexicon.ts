@@ -28,13 +28,13 @@
  */
 
 import { getOpDefinition } from '@/engine/ops/registry';
-import { AGENT_LAYER_BLEND_MODE_IDS } from '../agentDocumentGraph';
-import type { AgentAdjustmentOpV1 } from '../agentAdjustment';
-import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from '../agentEffect';
-import type { AgentImageInspectionMetric } from '../agentImageInspection';
-import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '../layer/agentLayerMask';
-import type { AgentOutcomeMetricV1 } from '../agentOutcomeAssertion';
-import { AGENT_SELECTION_OPERATIONS_V1 } from '../selection/agentSelection';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '@/lib/automation/agent/agentDocumentGraph';
+import type { AgentAdjustmentOpV1 } from '@/lib/automation/agent/agentAdjustment';
+import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from '@/lib/automation/agent/agentEffect';
+import type { AgentImageInspectionMetric } from '@/lib/automation/agent/agentImageInspection';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from '@/lib/automation/agent/layer/agentLayerMask';
+import type { AgentOutcomeMetricV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
+import { AGENT_SELECTION_OPERATIONS_V1 } from '@/lib/automation/agent/selection/agentSelection';
 
 const MAX_GOAL_LENGTH = 2_000;
 const freeze = <T,>(value: T): T => Object.freeze(value);

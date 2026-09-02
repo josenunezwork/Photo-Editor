@@ -1,4 +1,4 @@
-import { normalizeHexColor } from '../color/color';
+import { normalizeHexColor } from '@/lib/color/color';
 
 export type ToolbarColorTarget = 'foreground' | 'background';
 export type ColorChannelInput = 'b' | 'g' | 'h' | 'r' | 's' | 'v';

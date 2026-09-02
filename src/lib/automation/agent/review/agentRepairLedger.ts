@@ -29,7 +29,7 @@
 import {
   canonicalAgentOutcomeExpectationV1,
   type AgentOutcomeExpectationV1,
-} from '../agentOutcomeAssertion';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
 
 /**
  * Distinct targets tracked at once. A run is bounded to a handful of steps by

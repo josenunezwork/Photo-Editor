@@ -33,15 +33,15 @@
  *    mutation, no review skip, no consent, no budget.
  */
 
-import { freezeDto } from '../trust/agentAuthorityProfile';
+import { freezeDto } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
   AGENT_OUTCOME_BP_MAX,
   AGENT_OUTCOME_EVALUATION_V1,
   type AgentOutcomeAssertionResultV1,
   type AgentOutcomeEvaluationV1,
-} from '../agentOutcomeAssertion';
-import { isAllowlistableOperationClassV1 } from '../operation/agentOperationAllowlist';
-import type { AgentJournalEntryV1 } from '../agentRunProtocol';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
+import { isAllowlistableOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 export const AGENT_NUMERIC_VERIFICATION_V1 = 'agent-numeric-verification-v1' as const;
 

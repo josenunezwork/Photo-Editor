@@ -5,8 +5,8 @@ import type { RgbaColor } from '@/lib/color/color';
 import { coverageToTextureBytes } from '@/tools/paint/brush';
 import { layerDocumentBounds, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { resampleBilinear, type CarveImage } from '@/lib/seamCarving';
-import type { ToastTone } from '../CanvasActionsContext';
-import type { LocalPoint } from '../geometry/rectTransform';
+import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
+import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 export interface DrawableTarget {
   layer: Layer;

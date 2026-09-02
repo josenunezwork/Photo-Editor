@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createDesignResolutionContextV2, type DesignCopySourceV2, type DesignResolutionContextV2 } from '../../grammar/designResolutionV2';
-import { DESIGN_SYSTEM_COLORS_V2, type StudioDigestV2 } from '../../grammar/designSpecV2';
+import { createDesignResolutionContextV2, type DesignCopySourceV2, type DesignResolutionContextV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
+import { DESIGN_SYSTEM_COLORS_V2, type StudioDigestV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 import { compileDesignCandidateV2, type CompileDesignCandidateResultV2, type DesignMaterializationPlanV2 } from './compilerV2';
 import {
   FIXTURE_BRAND_KIT_V2,

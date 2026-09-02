@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { canonicalStableJson } from '../../core/index';
+import { canonicalStableJson } from '@/lib/automation/core/index';
 import {
   AGENT_RUN_HISTORY_ENTRY_CANONICAL_BUDGET,
   MAX_AGENT_RUN_HISTORY_ENTRY_BYTES,
 } from './agentRunHistoryStore';
-import { MAX_AGENT_MUTATIONS } from '../agentRunProtocol';
+import { MAX_AGENT_MUTATIONS } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_RUN_REWIND_LEDGER_VERSION,
   MAX_AGENT_RUN_REWIND_CHECKPOINTS,

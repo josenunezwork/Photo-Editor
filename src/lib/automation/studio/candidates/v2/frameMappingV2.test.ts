@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { mapStudioFrameToPixelsV1 } from '../../frameMapping';
-import type { CreativeStudioLayoutFrameV1 } from '../../contracts';
+import { mapStudioFrameToPixelsV1 } from '@/lib/automation/studio/frameMapping';
+import type { CreativeStudioLayoutFrameV1 } from '@/lib/automation/studio/contracts';
 import { mapDesignFrameToPixelsV2, mapDesignMinEdgePermilleToPixelsV2 } from './frameMappingV2';
 
 /** V1's frame carries nine authoring fields the mapping never reads. */

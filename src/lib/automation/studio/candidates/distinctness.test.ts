@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CREATIVE_STUDIO_V1, parseCreativeLayoutV1, type CreativeLayoutV1 } from '../contracts';
-import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '../presets';
+import { CREATIVE_STUDIO_V1, parseCreativeLayoutV1, type CreativeLayoutV1 } from '@/lib/automation/studio/contracts';
+import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1, CREATIVE_STUDIO_SYSTEM_PRESET_IDS_V1 } from '@/lib/automation/studio/presets';
 import {
   CREATIVE_STUDIO_DISTINCTNESS_THRESHOLDS_V1,
   assessCreativeLayoutSetDistinctnessV1,

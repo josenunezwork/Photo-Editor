@@ -38,7 +38,7 @@
  * alpha edge drags the transparent side's colour into the opaque side.
  */
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import type { StudioRgba8PixelsV1 } from '../../coverCrop';
+import type { StudioRgba8PixelsV1 } from '@/lib/automation/studio/coverCrop';
 
 const SRGB_BYTE_TO_LINEAR = (() => {
   const values = new Float32Array(256);

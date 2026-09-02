@@ -6,7 +6,7 @@
 import type {
   AgentImageInspectionMetric,
   AgentImageInspectionRequest,
-} from '../agent/agentImageInspection';
+} from '@/lib/automation/agent/agentImageInspection';
 import type {
   AgentProcedureV3Condition,
   AgentProcedureV3Instruction,

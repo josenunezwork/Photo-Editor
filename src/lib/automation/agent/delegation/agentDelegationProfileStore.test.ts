@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createAgentOperationAllowlistV1,
   grantAgentOperationClassV1,
-} from '../operation/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   createDefaultAgentOperationPolicyV1,
   setAgentOperationPolicyClassV1,
-} from '../operation/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
   applyAgentDelegationProfileV1,
   baselineAgentDelegationProfileV1,

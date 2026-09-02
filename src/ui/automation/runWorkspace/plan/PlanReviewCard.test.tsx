@@ -37,7 +37,7 @@ import {
   agentPlanEditedScopeSentenceV1,
   agentPlanReviewTimingSentenceV1,
   statusMessage,
-} from '../copy';
+} from '@/ui/automation/runWorkspace/copy';
 import { admitAgentPresetPlanStepV1 } from './presetPlanAdmission';
 import { PlanModeToggle, PlanReviewCard } from './PlanReviewCard';
 

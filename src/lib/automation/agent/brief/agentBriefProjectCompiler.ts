@@ -3,7 +3,7 @@ import type {
   LibraryProjectDecisionV1,
 } from '@/lib/library/types';
 
-import { inspectPortableStringSafety } from '../../core/planningGoalSafety';
+import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
 
 /** Half of the visible 2,000-character goal composer stays free for the operator. */
 export const MAX_PROJECT_BRIEF_GOAL_BLOCK_CHARS = 1_000;

@@ -12,7 +12,7 @@ import {
   type OpenAiResponsesRequest,
   type OpenAiAutomationRunResult,
 } from './responsesProtocol';
-import { openAiAutomationErrorLines } from '../recipe/reports';
+import { openAiAutomationErrorLines } from '@/lib/automation/recipe/reports';
 
 /**
  * These commands carry a complete recipe (or recipe queue) in their payload.

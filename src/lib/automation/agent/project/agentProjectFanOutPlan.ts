@@ -18,14 +18,14 @@ import {
   readDenseDataArray,
   readExactDataRecord,
   type CanonicalJsonBudget,
-} from '../../core/index';
+} from '@/lib/automation/core/index';
 import {
   AGENT_ASSIGNMENT_ID_PATTERN,
   MAX_AGENT_ASSIGNMENT_BRIEF_CHARS,
   parseAgentAssignmentRecordV1,
   type AgentAssignmentRecordV1,
-} from '../delegation/agentAssignmentRecord';
-import { AGENT_RUN_ID_PATTERN } from '../agentRunProtocol';
+} from '@/lib/automation/agent/delegation/agentAssignmentRecord';
+import { AGENT_RUN_ID_PATTERN } from '@/lib/automation/agent/agentRunProtocol';
 
 export const AGENT_PROJECT_FANOUT_VERSION = 'agent-project-fanout-v1' as const;
 export const AGENT_PROJECT_FANOUT_PROFILE_ID_V1 = 'project-review-l' as const;

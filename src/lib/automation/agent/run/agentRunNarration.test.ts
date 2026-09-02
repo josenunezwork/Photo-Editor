@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentRunStage } from '@/ui/automation/runWorkspace/types';
 
-import type { AgentOutcomeVerdictV1 } from '../agentOutcomeAssertion';
+import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   AGENT_RUN_BURNDOWN_PRESSURE_LABELS,
   type AgentRunBurndownPressure,

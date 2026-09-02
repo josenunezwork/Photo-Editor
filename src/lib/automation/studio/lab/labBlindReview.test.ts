@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createTasteEventV1 } from '../memory/tasteMemory';
-import type { DesignCopySourceV2 } from '../grammar/designResolutionV2';
+import { createTasteEventV1 } from '@/lib/automation/studio/memory/tasteMemory';
+import type { DesignCopySourceV2 } from '@/lib/automation/studio/grammar/designResolutionV2';
 import {
   assertBlindReviewSheetV1, blindReviewResultsTemplateV1, blindReviewTasteDraftsV1,
   buildBlindReviewSheetV1, BLIND_REVIEW_ADMISSIBILITY_V1, BLIND_REVIEW_PROTOCOL_V1,

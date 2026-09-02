@@ -99,7 +99,7 @@
  * measured panel geometry it genuinely was impossible, since a one-bit
  * inventory axis cannot separate three layouts pairwise.
  */
-import { CREATIVE_STUDIO_LAYOUT_UNITS_V1, type CreativeLayoutV1, type CreativeStudioLayoutFrameV1 } from '../contracts';
+import { CREATIVE_STUDIO_LAYOUT_UNITS_V1, type CreativeLayoutV1, type CreativeStudioLayoutFrameV1 } from '@/lib/automation/studio/contracts';
 
 export const CREATIVE_STUDIO_LAYOUT_DISTINCTNESS_V1 = 'creative-studio-layout-distinctness-v1' as const;
 

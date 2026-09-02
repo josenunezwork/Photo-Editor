@@ -13,7 +13,7 @@ import {
   serializeAgentBriefListV1,
   type AgentBriefV1,
 } from './agentBrief';
-import { AGENT_RUN_ID_PATTERN, safeAgentRunGoalTextV1 } from '../agentRunProtocol';
+import { AGENT_RUN_ID_PATTERN, safeAgentRunGoalTextV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP } from '@/lib/shell/agentWorkspaceGoalDraft';
 
 function baseBrief(overrides: Record<string, unknown> = {}): Record<string, unknown> {

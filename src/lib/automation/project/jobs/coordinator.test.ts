@@ -1,8 +1,8 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationRecipe } from '../../recipe/recipes';
-import type { AutomationRuntime } from '../../recipe/runtime';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
 import type { LibraryProject } from '@/lib/library/types';
 import {
   AUTOMATION_JOB_ITEMS_STORE,

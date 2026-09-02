@@ -1,4 +1,4 @@
-import { GEMINI_PLANNING_PROFILE_ROUTES } from '../../provider/providerDefaults';
+import { GEMINI_PLANNING_PROFILE_ROUTES } from '@/lib/automation/provider/providerDefaults';
 
 /** The intentionally generic name keeps exported receipts free of job identities. */
 export const AUTOMATION_PLANNING_RECEIPT_FILENAME = 'gimpshop-planning-receipt.json';

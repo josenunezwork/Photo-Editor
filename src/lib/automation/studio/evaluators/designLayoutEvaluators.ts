@@ -17,8 +17,8 @@
 import {
   DESIGN_LAYOUT_QUANTUM_V2, DESIGN_LAYOUT_UNITS_V2,
   type DesignFrameV2, type DesignTextElementV2,
-} from '../grammar/designSpecV2';
-import { deltaE2000Srgb8 } from '../../agent/agentColorDifference';
+} from '@/lib/automation/studio/grammar/designSpecV2';
+import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
 import { parseDesignHexColorV1 } from './designColorMetrics';
 import {
   createDesignFindingV1, type DesignEvaluatorInputV1, type DesignEvaluatorRegistrationV1,

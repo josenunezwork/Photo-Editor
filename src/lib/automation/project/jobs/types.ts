@@ -1,17 +1,17 @@
-import { type AutomationRecipe, type AutomationRecipeStep } from '../../recipe/recipeTypes';
-import { parseStoredAutomationRecipeJson } from '../../recipe/recipeValidation';
-import { inspectPortableStringSafety } from '../../core/planningGoalSafety';
+import { type AutomationRecipe, type AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import { parseStoredAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
+import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
 import {
   assertLookPresetSnapshotCoverage,
   type LookPresetSnapshotV1,
-} from '../lookPresetSnapshots';
-import { isSourceFileWitness, type SourceFileWitness } from '../../core/sourceFileWitness';
-import { projectBatchActionPolicyErrors } from '../projectBatchActionPolicy';
+} from '@/lib/automation/project/lookPresetSnapshots';
+import { isSourceFileWitness, type SourceFileWitness } from '@/lib/automation/core/sourceFileWitness';
+import { projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
 import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import {
   createDetachedProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from '../projectMissionScope';
+} from '@/lib/automation/project/projectMissionScope';
 
 /**
  * Durable, local-only automation job contracts.

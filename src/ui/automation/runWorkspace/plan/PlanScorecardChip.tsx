@@ -1,5 +1,5 @@
 import type { AgentPlanScorecardV1 } from '@/lib/automation/agent/plan/agentPlanScorecard';
-import { AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY } from '../copy';
+import { AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY } from '@/ui/automation/runWorkspace/copy';
 
 /**
  * AX26 — the plan prediction scorecard chip.

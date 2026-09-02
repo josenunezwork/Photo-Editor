@@ -88,7 +88,7 @@ import {
   type ProcedureSkillHandoffEventDetailV1,
   type ProcedureSkillHandoffDraftV1,
 } from '@/automationRuntime/procedureSkillHandoff';
-import { captureAdaptiveAgentPreview } from '../agentRun/agentPreviewCapture';
+import { captureAdaptiveAgentPreview } from '@/ui/automation/agentRun/agentPreviewCapture';
 import { ProcedureRoleBindingsV2 } from './ProcedureRoleBindingsV2';
 import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';
 import { joinReviewedProcedureArray, mapReviewedProcedureArray } from './reviewedProcedureArrays';

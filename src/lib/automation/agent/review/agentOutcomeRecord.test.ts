@@ -6,7 +6,7 @@ import {
   evaluateAgentOutcomeExpectationV1,
   parseAgentOutcomeExpectationV1,
   type AgentOutcomeExpectationV1,
-} from '../agentOutcomeAssertion';
+} from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   AGENT_OUTCOME_RECORD_V1,
   AGENT_OUTCOME_VERDICTS,
@@ -15,8 +15,8 @@ import {
   parseAgentOutcomeRecordV1,
   type AgentOutcomeRecordV1,
 } from './agentOutcomeRecord';
-import type { AgentImageInspectionV1 } from '../agentImageInspection';
-import type { AgentCheckpointDiffResultV1 } from '../agentObservationContractV2';
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 
 const digest64 = (character: string) => character.repeat(64);
 const assertion = (metric: string, comparator: string, rangeBp: readonly [number, number]) => ({

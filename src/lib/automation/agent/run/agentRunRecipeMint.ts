@@ -55,23 +55,23 @@ import {
   type AgentAcceptedMutationLedgerV1,
   type AgentAcceptedMutationLedgerEntryV1,
 } from './agentRunProcedureRecorder';
-import { extractAgentPhotoActionV1 } from '../recipe/agentPhotoAction';
-import { parseAgentAddAdjustmentV1 } from '../agentAdjustment';
-import { parseAgentSetLayerPropertiesV1 } from '../agentDocumentGraph';
-import { parseAgentManageEffectV1 } from '../agentEffect';
+import { extractAgentPhotoActionV1 } from '@/lib/automation/agent/recipe/agentPhotoAction';
+import { parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
+import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import {
   parseAgentAddTextLayerV1,
   parseAgentApplyPortableLookV1,
   parseAgentResizeCanvasV1,
-} from '../recipe/agentRecipeActions';
-import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '../../project/projectBatchActionPolicy';
+} from '@/lib/automation/agent/recipe/agentRecipeActions';
+import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '@/lib/automation/project/projectBatchActionPolicy';
 import {
   AUTOMATION_MINTED_RECIPE_TAG,
   validateAutomationRecipe,
   type AutomationMintedStepParams,
   type AutomationRecipe,
   type AutomationRecipeStep,
-} from '../../recipe/recipes';
+} from '@/lib/automation/recipe/recipes';
 
 export const AGENT_RUN_RECIPE_MINT_VERSION = 'agent-run-recipe-mint-v1' as const;
 /**

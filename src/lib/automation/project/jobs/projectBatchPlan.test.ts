@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationRecipe } from '../../recipe/recipeTypes';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, buildProjectBatchSubmission, decodeProjectBatchPlan, validateProjectBatchSubmissionReview } from './projectBatchPlan';
 import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import { decodeAutomationJobPlan } from './types';
 import { utf8AutomationBytes } from './types';
-import { captureLookPresetSnapshotV1 } from '../lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { PROJECT_BATCH_ACTION_POLICY_ERROR, PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '../projectBatchActionPolicy';
-import { createProjectMissionScopeV1 } from '../projectMissionScope';
+import { PROJECT_BATCH_ACTION_POLICY_ERROR, PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '@/lib/automation/project/projectBatchActionPolicy';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 
 const recipe: AutomationRecipe = {
   id: 'watermark', name: 'Watermark', description: 'Add a reviewed mark.', loop: 'watermark-branding', tags: ['test'],

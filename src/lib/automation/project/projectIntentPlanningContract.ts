@@ -9,15 +9,15 @@ import {
   type ProjectIntentProjectV1,
   type ProjectIntentTargetV1,
 } from './projectIntentPlan';
-import { AUTOMATION_LLM_TOOL_MANIFEST } from '../recipe/llmToolManifest';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '../recipe/recipeTypes';
-import { automationRecipeMintedStepIngestionErrors, validateAutomationRecipe } from '../recipe/recipeValidation';
+import { AUTOMATION_LLM_TOOL_MANIFEST } from '@/lib/automation/recipe/llmToolManifest';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { automationRecipeMintedStepIngestionErrors, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import {
   PROJECT_INTENT_ONE_OFF_TOOL_NAMES,
   PROJECT_INTENT_REPLAYABLE_RECIPE_SCHEMA,
   validateProjectIntentOneOffArguments,
 } from './projectIntentPlanningSchema';
-import { automationToolCallToAgentCommand } from '../recipe/toolCalls';
+import { automationToolCallToAgentCommand } from '@/lib/automation/recipe/toolCalls';
 
 const MAX_ACTIONS = 16;
 const MAX_GAPS = 16;
