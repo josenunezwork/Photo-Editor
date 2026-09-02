@@ -322,7 +322,8 @@ copy constants or template functions; they never quote the sentence.
   - `.lint` — exercises ESLint rules or configuration through the ESLint API.
   - `.contract` — reads source statically to enforce structural invariants.
   - `.policy` — enforces user-facing status and copy-table policy.
-  - `.parity` — compares a CPU/reference path with its shader/GPU implementation.
+  - `.parity` — pins reference behavior against an alternate implementation or its source;
+    real-GPU proof uses the paired `.parity.browser` spec.
   - `.authority` — reads source statically to enforce authority or capability boundaries.
   - `tests/e2e/*.spec.ts` files are Playwright specs; their routing suffixes are defined in
     [`docs/agents/e2e-discipline.md`](docs/agents/e2e-discipline.md#1b-spec-suffixes).

@@ -15,7 +15,7 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
 | `npm run test:e2e:agent-run:shipped` | [`playwright.shipped-agent-run.config.ts`](../../playwright.shipped-agent-run.config.ts) | `chromium-shipped-agent-run` | `npm run build && npm run preview` | 4294 |
 | `npm run test:e2e:agent-run:agentic` | [`playwright.agentic.config.ts`](../../playwright.agentic.config.ts) | `chromium-agentic` | agentic `npm run build && npm run preview` (`dist-agentic`) | 4295 |
 | `npm run docs:screenshots` | [`playwright.docs.config.ts`](../../playwright.docs.config.ts) | *(none — see below)* | `npm run dev` | 4180 |
-| `npm run test:e2e:agent-run:live` | [`playwright.agent-live.config.ts`](../../playwright.agent-live.config.ts) | *(none — see below)* | `npm run automation:agent-companion` | 4197 |
+| `npm run automation:agent-gemini-browser-eval -- …` | [`playwright.agent-live.config.ts`](../../playwright.agent-live.config.ts) | *(none — see below)* | `npm run automation:agent-companion` | 4197 |
 
 - **Two of the six declare no `projects` array at all** (`playwright.docs.config.ts`,
   `playwright.agent-live.config.ts`). They select specs with a *top-level* `testMatch` and run
@@ -32,11 +32,12 @@ exist** (`--project=default` / `--project=agent` are common hallucinations and f
   `dist-agentic` and serves that directory, keeping its provider-origin CSP and BYO-key transports
   separate from the standalone artifact. The config itself assumes a built preview, not a live
   provider; provider behavior in the spec is route-controlled.
-- **`test:e2e:agent-run:live` is billed plumbing, not a supported direct invocation.** The exact-title
-  wrapper performs provider-free discovery before credential resolution, but IMP31R's title-bound
-  descriptor is not yet consumed by the Playwright config or asserted by the live spec because those
-  integration files are outside that lane's binding ownership. Until that ownership is expanded and
-  the offline integration proof is green, run neither the broad script nor the wrapper. Never add a
+- **The live suite is billed and only the exact-title wrapper is supported.**
+  `automation:agent-gemini-browser-eval` performs provider-free list discovery before credential
+  resolution; the config consumes its one-use title admission, and the spec asserts that metadata
+  before provider work. Invoke it only with the keychain wrapper, both authorization flags, and one
+  allowlisted exact `--grep` title. `test:e2e:agent-run:live` is an identical broad compatibility
+  alias but remains prohibited for billed evaluation. Never invoke the config directly or add a
   billed provider lane to CI. See
   [the live-evaluation playbook](agent-run-live-gemini-evaluation.md) for the required contract and
   the dated evidence boundary.
@@ -89,11 +90,12 @@ unanchored, so a fragment such as `home-library\.spec\.ts` also collects
 | `[<topic>.]editor-canary.spec.ts` | 5 | `playwright.config.ts` / `chromium-desktop`: `editor-canary\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `[<topic>.]home-library.spec.ts` | 10 | `playwright.config.ts` / `chromium-desktop`: `home-library\.spec\.ts` | dev server, desktop viewport, WebGL | `npm run test:e2e` |
 | `blend.parity.browser.spec.ts`, `lut3d.parity.browser.spec.ts` | 2 | `playwright.config.ts` / `chromium-desktop`: the two exact `*.parity.browser` alternatives | dev server, desktop viewport, real WebGL | `npm run test:e2e` |
-| `*.browser.spec.ts` (Agent Run/reviewed-procedure family; excluding the compound rows below) | 7 | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
+| An `agent-run`, `reviewed-procedure-v2`, `reviewed-procedure-v3`, or `agent-run-evidence-ladder` fragment immediately followed by `.browser.spec.ts` | 7 | `playwright.agent.config.ts` / `chromium-agent-run`: the four named alternatives followed by `\.browser\.spec\.ts` | dev server with local AI, Agent Run, and MCP enabled | `npm run test:e2e:agent-run` |
 | `agent-run.shipped.browser.spec.ts` | 1 | `playwright.shipped-agent-run.config.ts` / `chromium-shipped-agent-run`: exact basename | built standalone preview | `npm run test:e2e:agent-run:shipped` |
 | `agent-run.agentic.browser.spec.ts` | 1 | `playwright.agentic.config.ts` / `chromium-agentic`: exact basename | built agentic preview (`dist-agentic`) | `npm run test:e2e:agent-run:agentic` |
-| `agent-run.live-gemini.spec.ts` | 1 | `playwright.agent-live.config.ts` / implicit unnamed project: exact basename plus exact admitted title | live-provider companion, admission-gated | `npm run test:e2e:agent-run:live` |
-| `automation-execution-gate.spec.ts`, `creative-studio-artifact.spec.ts`, `theme-appearance.spec.ts`, `ux-intuitiveness.spec.ts` | 4 | `playwright.config.ts` / `chromium-desktop`: exact basename alternatives | dev server, desktop viewport, WebGL | `npm run test:e2e` |
+| `agent-run.live-gemini.spec.ts` | 1 | `playwright.agent-live.config.ts` / implicit unnamed project: exact basename plus exact admitted title | live-provider companion, admission-gated | `npm run automation:agent-gemini-browser-eval -- …` (exact title only) |
+| `automation-execution-gate.spec.ts`, `theme-appearance.spec.ts`, `ux-intuitiveness.spec.ts` | 3 | `playwright.config.ts` / `chromium-desktop`: exact basename alternatives | dev server, desktop viewport, WebGL | `npm run test:e2e` |
+| `creative-studio-artifact.spec.ts` | 1 | `playwright.config.ts` / `chromium-desktop`: exact basename | dev server; file-level 390 × 720 viewport override | `npm run test:e2e` |
 | `responsive-canary.spec.ts` | 1 | `playwright.config.ts` / `chromium-narrow`: exact basename | dev server, narrow viewport | `npm run test:e2e` |
 | `hosted-access.spec.ts`, `hosted-projects-sync.spec.ts` | 2 | `playwright.config.ts` / `chromium-hosted`: exact basename alternatives | hosted-mode dev server with test runtime configuration | `npm run test:e2e` |
 | `docs-screenshots.spec.ts` | 1 | `playwright.docs.config.ts` / implicit unnamed project: exact basename | dev server, documentation capture viewport | `npm run docs:screenshots` |
@@ -102,10 +104,11 @@ Six non-spec files also live in `tests/e2e/`. `helpers.ts` is shared Playwright 
 live-evaluator sources `agent-run-live-fixtures.ts`, `agent-run-live-score.ts`, and
 `live-gemini-evidence-publication.ts` are SHA-pinned by `scripts/check-docs.ts`; their two
 co-located `*.test.ts` files are Vitest, not Playwright. The scorer test is the one explicit
-`tests/e2e/` entry in `vitest.config.ts` and stays beside the two pinned modules it tests. The
-publication test is instead imported by the pinned `scripts/agent-run-live-admission.test.ts`.
-Keep these files beside the evaluator sources unless the pin and importer topology are deliberately
-revised; do not tidy this directory by extension.
+`tests/e2e/` entry in `vitest.config.ts` and stays beside the two pinned modules it tests; moving
+only that test would make the pinned admission test's collection comment false. The publication
+test is instead imported by that same pinned `scripts/agent-run-live-admission.test.ts`. Keep these
+files beside the evaluator sources unless the pins and importer topology are deliberately revised;
+do not tidy this directory by extension.
 
 ## 2. Waiting: the non-negotiables
 
