@@ -12,7 +12,7 @@ import {
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
   type AgentTurnStreamStageV1,
-} from '../agent/run/agentRunProtocol';
+} from '../agent/agentRunProtocol';
 import {
   LOCAL_AI_COMPANION_NONCE_HEADER,
   localAiCompanionNonce,
@@ -53,7 +53,7 @@ const defineOwnProperty = Object.defineProperty;
  * re-exported here for the browser-side callers and tests of this boundary.
  */
 export { fingerprintAgentResponseCorrelationV2 };
-export type { AgentResponseNarrationV1 } from '../agent/run/agentRunProtocol';
+export type { AgentResponseNarrationV1 } from '../agent/agentRunProtocol';
 
 /**
  * Readiness is deliberately all-or-nothing: a compatible planning companion

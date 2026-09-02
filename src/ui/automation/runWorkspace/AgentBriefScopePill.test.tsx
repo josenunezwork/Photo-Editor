@@ -133,7 +133,7 @@ describe('AgentBriefScopePill', () => {
   });
 
   it('keeps the optional pill mount owned by the Intake region', () => {
-    expectOwnedMounts('runWorkspace/AgentRunIntakeRegion.tsx', [
+    expectOwnedMounts('runWorkspace/run/AgentRunIntakeRegion.tsx', [
       '<AgentBriefScopePill',
     ]);
   });

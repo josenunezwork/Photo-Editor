@@ -45,7 +45,7 @@ import {
   AGENT_RUN_PROFILE,
   parseAgentTurnRequestV1,
   type AgentTurnResponseV1,
-} from '../agent/run/agentRunProtocol';
+} from '../agent/agentRunProtocol';
 import {
   AgentProviderTurnError,
   runAgentProviderTurnV1,

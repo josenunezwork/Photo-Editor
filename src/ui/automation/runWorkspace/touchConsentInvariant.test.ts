@@ -59,9 +59,9 @@ function reviewSurface(relativePath: string): string {
 const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
   ['runWorkspace/DeferredMilestoneReview.tsx', reviewSurface('runWorkspace/DeferredMilestoneReview.tsx')],
   ['AgentConversationThread.tsx', reviewSurface('AgentConversationThread.tsx')],
-  ['runWorkspace/AgentRunDecisionPresentation.tsx', reviewSurface('runWorkspace/AgentRunDecisionPresentation.tsx')],
-  ['runWorkspace/PlanReviewCard.tsx', reviewSurface('runWorkspace/PlanReviewCard.tsx')],
-  ['runWorkspace/AgentRepairOfferCard.tsx', reviewSurface('runWorkspace/AgentRepairOfferCard.tsx')],
+  ['runWorkspace/run/AgentRunDecisionPresentation.tsx', reviewSurface('runWorkspace/run/AgentRunDecisionPresentation.tsx')],
+  ['runWorkspace/plan/PlanReviewCard.tsx', reviewSurface('runWorkspace/plan/PlanReviewCard.tsx')],
+  ['runWorkspace/repair/AgentRepairOfferCard.tsx', reviewSurface('runWorkspace/repair/AgentRepairOfferCard.tsx')],
   ['AgentDiffViewer.tsx', reviewSurface('AgentDiffViewer.tsx')],
 ] as const;
 
@@ -81,14 +81,14 @@ const surface = (name: string): string => {
 const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'runWorkspace/DeferredMilestoneReview.tsx': ['onClick='],
   'AgentConversationThread.tsx': ['onChange=', 'onClick='],
-  'runWorkspace/AgentRunDecisionPresentation.tsx': ['onChange=', 'onClick='],
+  'runWorkspace/run/AgentRunDecisionPresentation.tsx': ['onChange=', 'onClick='],
   // AX26: `onEditChange=` is a pass-through prop to `<PlanStepBoard>`, the
   // same change-shaped callback family as `onChange=` — it forwards a
   // tighten-only edit object built by `agentPlanEdit.ts`'s own builders from
   // a labelled checkbox/radio press inside `PlanStepBoard.tsx`, never from a
   // touch, swipe, or long-press.
-  'runWorkspace/PlanReviewCard.tsx': ['onChange=', 'onClick=', 'onEditChange='],
-  'runWorkspace/AgentRepairOfferCard.tsx': ['onClick='],
+  'runWorkspace/plan/PlanReviewCard.tsx': ['onChange=', 'onClick=', 'onEditChange='],
+  'runWorkspace/repair/AgentRepairOfferCard.tsx': ['onClick='],
   'AgentDiffViewer.tsx': [
     'onChange=',
     'onClick=',
@@ -167,8 +167,8 @@ describe('coarse-pointer target floors on the review disclosures', () => {
   // 44px floor is pinned at source level here (the e2e sweep measures the
   // states it drives; this holds the floor in the ones it does not).
   it.each([
-    ['runWorkspace/AgentRunDecisionPresentation.tsx'],
-    ['runWorkspace/AgentRepairOfferCard.tsx'],
+    ['runWorkspace/run/AgentRunDecisionPresentation.tsx'],
+    ['runWorkspace/repair/AgentRepairOfferCard.tsx'],
   ])('%s keeps its summary trigger at the min-h-11 house floor', (name) => {
     const source = surface(name);
     expect(source).toMatch(

@@ -42,7 +42,7 @@ import {
   isInsideOpenGimpshopFocusLayer,
 } from '@/lib/shell/focusLayer';
 import { AgentRunWorkspace } from '@/ui/automation/AgentRunWorkspace';
-import { useAgentRunLedgerHost } from '@/ui/automation/runWorkspace/AgentRunRegion';
+import { useAgentRunLedgerHost } from '@/ui/automation/runWorkspace/run/AgentRunRegion';
 import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import {
   CONFIRM_DIALOG_ACCESSIBILITY,

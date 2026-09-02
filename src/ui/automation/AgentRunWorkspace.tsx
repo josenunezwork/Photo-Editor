@@ -29,7 +29,7 @@ import { HostedAccessContext } from '@/ui/hosted/HostedAccessContext';
 import {
   resolveHostedAgentRunTransportV1,
   type HostedAgentRunTransportV1,
-} from './runWorkspace/hostedProviderTransport';
+} from './runWorkspace/provider/hostedProviderTransport';
 import {
   buildAgentDocumentGraphV1,
 } from '@/lib/automation/agent/agentDocumentGraph';
@@ -111,7 +111,7 @@ import {
   type AgentPlanPreviewConsentGrantV1,
   type AgentPreviewConsentScopeV1,
   type AgentSegmentPreviewConsentGrantV1,
-} from './runWorkspace/agentPreviewConsent';
+} from './runWorkspace/run/agentPreviewConsent';
 import {
   evaluateAgentOperationPolicyV1,
 } from '@/lib/automation/agent/operation/agentOperationPolicy';
@@ -200,13 +200,13 @@ import {
 import {
   buildAgentOutcomeFeedbackV1,
   buildAgentPolicyFeedbackV1,
-} from './runWorkspace/agentTurnFeedback';
+} from './runWorkspace/run/agentTurnFeedback';
 import {
   assembleAgentVerifyPreviewPartsV1,
   sha256OfPngDataUrlV1,
   type AgentVerifyPreviewAssemblyV1,
   type AgentVerifyPreviewPartInputV1,
-} from './runWorkspace/verifyPreviewParts';
+} from './runWorkspace/run/verifyPreviewParts';
 import { withAgentSelectionCoverageV1 } from './runWorkspace/statusSelectionCoverage';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
@@ -287,13 +287,13 @@ import {
   localMutationDetail,
   statusMessage,
 } from './runWorkspace/copy';
-import { AgentRunSettingsDisclosure } from './runWorkspace/AgentRunSettingsDisclosure';
-import { AgentRunWorkspaceHeader } from './runWorkspace/AgentRunWorkspaceHeader';
+import { AgentRunSettingsDisclosure } from './runWorkspace/run/AgentRunSettingsDisclosure';
+import { AgentRunWorkspaceHeader } from './runWorkspace/run/AgentRunWorkspaceHeader';
 import {
   admitAgentPresetPlanStepsV1,
   pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanResolutionV1,
-} from './runWorkspace/presetPlanAdmission';
+} from './runWorkspace/plan/presetPlanAdmission';
 import { useFocusHandoffs } from './runWorkspace/focusHandoff';
 import { observedEffectStatesForPolicy } from './runWorkspace/observedEffectStates';
 import {
@@ -307,7 +307,7 @@ import {
   proposalParameterDeltas,
   proposalPreviewableRequest,
   proposalReviewDetails,
-} from './runWorkspace/proposalReview';
+} from './runWorkspace/proposal/proposalReview';
 import {
   appendJournal,
   combinedRawJournal,
@@ -315,7 +315,7 @@ import {
   latestConfirmedMutation,
   nowRunId,
   statusFenceMatches,
-} from './runWorkspace/runJournal';
+} from './runWorkspace/run/runJournal';
 import {
   agentRunStageNeedsCloseGuard,
   type AgentExecutionOwner,
@@ -351,7 +351,7 @@ import {
   browserProviderKeyStoredV1,
   resolveAgentBrowserProviderTransportV1,
   type AgentBrowserProviderTransportV1,
-} from './runWorkspace/browserProviderTransport';
+} from './runWorkspace/provider/browserProviderTransport';
 import {
   AGENT_BROWSER_PROVIDER_GRANT_V1,
   digestAgentBrowserProviderGrantDescriptorV1,
@@ -380,10 +380,10 @@ import {
   rehydratedRunRollbackContext,
   type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
-} from './runWorkspace/runRollback';
-import type { AvailableRunRollbackPlan } from './runWorkspace/RunRollbackControl';
+} from './runWorkspace/run/runRollback';
+import type { AvailableRunRollbackPlan } from './runWorkspace/run/RunRollbackControl';
 // IMP18 lane D — step-level rewind.
-import type { RunCheckpointOfferV1 } from './runWorkspace/RunCheckpointList';
+import type { RunCheckpointOfferV1 } from './runWorkspace/run/RunCheckpointList';
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
@@ -397,29 +397,29 @@ import {
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
-import { useAgentOperationPolicy } from './runWorkspace/useAgentOperationPolicy';
-import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
-import { useParameterCandidates } from './runWorkspace/useParameterCandidates';
-import { deriveAgentRunWorkspaceStateV1 } from './runWorkspace/runDerivedState';
+import { useAgentOperationPolicy } from './runWorkspace/hooks/useAgentOperationPolicy';
+import { useAgentRunKeyboard } from './runWorkspace/hooks/useAgentRunKeyboard';
+import { useParameterCandidates } from './runWorkspace/hooks/useParameterCandidates';
+import { deriveAgentRunWorkspaceStateV1 } from './runWorkspace/run/runDerivedState';
 import {
   agentRunReceiptModelFor,
   useAgentRunReceipt,
-} from './runWorkspace/useAgentRunReceipt';
-import { AgentRunPreRunChrome } from './runWorkspace/AgentRunPreRunChrome';
+} from './runWorkspace/hooks/useAgentRunReceipt';
+import { AgentRunPreRunChrome } from './runWorkspace/run/AgentRunPreRunChrome';
 // AX2 — the region seam: the ten facts every region reads travel over one
 // published run core instead of thirty hand-drilled props.
 import {
   AgentRunCoreContext,
   type AgentRunCoreV1,
-} from './runWorkspace/agentRunCoreContext';
-import { AgentRunWorkspaceOverlays } from './runWorkspace/AgentRunWorkspaceOverlays';
-import { AgentRunIntakeRegion } from './runWorkspace/AgentRunIntakeRegion';
-import { AgentRunStreamRegion } from './runWorkspace/AgentRunStreamRegion';
-import { AgentRunDecisionRegion } from './runWorkspace/AgentRunDecisionRegion';
-import { AgentRunReceiptRegion } from './runWorkspace/AgentRunReceiptRegion';
-import { AgentRunSettingsRegion } from './runWorkspace/AgentRunSettingsRegion';
-import { AgentRunHistoryRegion } from './runWorkspace/AgentRunHistoryRegion';
-import { AgentRunAuxiliaryRegions } from './runWorkspace/AgentRunAuxiliaryRegions';
+} from './runWorkspace/run/agentRunCoreContext';
+import { AgentRunWorkspaceOverlays } from './runWorkspace/run/AgentRunWorkspaceOverlays';
+import { AgentRunIntakeRegion } from './runWorkspace/run/AgentRunIntakeRegion';
+import { AgentRunStreamRegion } from './runWorkspace/run/AgentRunStreamRegion';
+import { AgentRunDecisionRegion } from './runWorkspace/run/AgentRunDecisionRegion';
+import { AgentRunReceiptRegion } from './runWorkspace/run/AgentRunReceiptRegion';
+import { AgentRunSettingsRegion } from './runWorkspace/run/AgentRunSettingsRegion';
+import { AgentRunHistoryRegion } from './runWorkspace/run/AgentRunHistoryRegion';
+import { AgentRunAuxiliaryRegions } from './runWorkspace/run/AgentRunAuxiliaryRegions';
 
 /**
  * The browser may only import the route-bearing companion client in an

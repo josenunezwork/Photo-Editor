@@ -19,7 +19,7 @@ import {
 import {
   useAgentRunReceipt,
   type AgentRunReceiptInputsV1,
-} from './runWorkspace/useAgentRunReceipt';
+} from './runWorkspace/hooks/useAgentRunReceipt';
 
 afterEach(() => {
   cleanup();

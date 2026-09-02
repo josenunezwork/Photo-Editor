@@ -5,7 +5,7 @@ import {
   readDenseDataArray,
   readExactDataRecord,
 } from '../../core';
-// Deliberately NOT from '../../agent/run/agentRunProtocol', which re-exports all of
+// Deliberately NOT from '../../agent/agentRunProtocol', which re-exports all of
 // these: that hub statically imports every per-tool parser and the capability
 // catalog, and this module is reachable from the precached automation-jobs
 // graph, so the hub edge pinned ~60 kB of Agent-Run-only code into the install

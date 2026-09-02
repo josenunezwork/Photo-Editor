@@ -46,13 +46,13 @@ describe('agent column regions', () => {
       workspace.indexOf(mounts[2]),
     );
 
-    expect(sourceFor('runWorkspace/AgentRunIntakeRegion.tsx')).toMatch(
+    expect(sourceFor('runWorkspace/run/AgentRunIntakeRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="intake"/u,
     );
-    expect(sourceFor('runWorkspace/AgentRunStreamRegion.tsx')).toMatch(
+    expect(sourceFor('runWorkspace/run/AgentRunStreamRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="stream"/u,
     );
-    expect(sourceFor('runWorkspace/AgentRunDecisionRegion.tsx')).toMatch(
+    expect(sourceFor('runWorkspace/run/AgentRunDecisionRegion.tsx')).toMatch(
       /<AgentRunRegion\s+region="decision"/u,
     );
   });
@@ -100,9 +100,9 @@ describe('agent column regions', () => {
       'statusCode',
     ] as const;
     const REGION_PATHS = [
-      'runWorkspace/AgentRunIntakeRegion.tsx',
-      'runWorkspace/AgentRunStreamRegion.tsx',
-      'runWorkspace/AgentRunDecisionRegion.tsx',
+      'runWorkspace/run/AgentRunIntakeRegion.tsx',
+      'runWorkspace/run/AgentRunStreamRegion.tsx',
+      'runWorkspace/run/AgentRunDecisionRegion.tsx',
     ] as const;
     const intakeMount = workspace.indexOf('<AgentRunIntakeRegion');
     const receiptMount = workspace.indexOf('<AgentRunReceiptRegion');

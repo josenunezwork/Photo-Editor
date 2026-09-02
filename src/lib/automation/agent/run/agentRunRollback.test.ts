@@ -674,10 +674,10 @@ describe('human-gesture isolation', () => {
     const allowed = new Set([
       'src/lib/automation/agent/run/agentRunRollback.ts',
       'src/lib/automation/agent/run/agentRunRollback.test.ts',
-      'src/ui/automation/runWorkspace/runRollback.ts',
-      'src/ui/automation/runWorkspace/runRollback.test.ts',
-      'src/ui/automation/runWorkspace/RunRollbackControl.tsx',
-      'src/ui/automation/runWorkspace/RunRollbackControl.test.tsx',
+      'src/ui/automation/runWorkspace/run/runRollback.ts',
+      'src/ui/automation/runWorkspace/run/runRollback.test.ts',
+      'src/ui/automation/runWorkspace/run/RunRollbackControl.tsx',
+      'src/ui/automation/runWorkspace/run/RunRollbackControl.test.tsx',
       'src/ui/automation/AgentRunWorkspace.tsx',
       // The workspace's own rewind-wiring suite: it renders the workspace and
       // presses the same two human gestures a person would. It adds no port,
@@ -694,13 +694,13 @@ describe('human-gesture isolation', () => {
       // IMP18 lane D — step-level rewind rides the same isolated surface.
       'src/lib/automation/agent/run/agentRunRewindLedger.ts',
       'src/lib/automation/agent/run/agentRunRewindLedger.test.ts',
-      'src/ui/automation/runWorkspace/RunCheckpointList.tsx',
-      'src/ui/automation/runWorkspace/RunCheckpointList.test.tsx',
+      'src/ui/automation/runWorkspace/run/RunCheckpointList.tsx',
+      'src/ui/automation/runWorkspace/run/RunCheckpointList.test.tsx',
       // IMP59 lane R3 — the hook-free Decision-region renderer moved the two
       // existing human-gesture controls out of AgentRunWorkspace.tsx. It owns
       // no port, exports no provider tool, and receives the workspace's one
       // rollback/rewind pair only as explicit props at the original mount.
-      'src/ui/automation/runWorkspace/AgentRunDecisionRegion.tsx',
+      'src/ui/automation/runWorkspace/run/AgentRunDecisionRegion.tsx',
       // IMP61D — the rewind cluster's authorised extraction target. The hook
       // holds the single `executeRunRewind` port definition and its
       // checkpoint-0 adapter after extraction; it owns no second port, exports
@@ -720,7 +720,7 @@ describe('human-gesture isolation', () => {
       // never mounts it, and holds no port. Naming the two rollback controls
       // is the whole point: it is what pins them to the DECISION region
       // rather than somewhere a person could hit one without meaning to.
-      'src/ui/automation/runWorkspace/AgentRunDecisionRegion.membership.test.ts',
+      'src/ui/automation/runWorkspace/run/AgentRunDecisionRegion.membership.test.ts',
     ]);
     const referencing = sourceFiles(SRC_ROOT)
       .filter((path) =>

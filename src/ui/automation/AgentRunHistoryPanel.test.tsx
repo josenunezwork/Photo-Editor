@@ -13,7 +13,7 @@ import {
 import {
   REPAIR_TERMINAL_PRESENTATION_COPY,
   repairAccountingPresentationV1,
-} from './runWorkspace/repairLedgerCopy';
+} from './runWorkspace/repair/repairLedgerCopy';
 
 const download = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/export/encode', () => ({ downloadBlob: download }));

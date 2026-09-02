@@ -9,7 +9,7 @@ import {
   AGENT_MILESTONE_UNDO_ORDER_COPY,
   agentDeferredMilestoneWaitingSentenceV1,
 } from './copy';
-import { planDeferredTriageV1 } from './deferredTriagePlan';
+import { planDeferredTriageV1 } from './plan/deferredTriagePlan';
 import { OutcomeVerdictBadge } from './OutcomeVerdictBadge';
 import type { DeferredMilestoneResult } from './types';
 

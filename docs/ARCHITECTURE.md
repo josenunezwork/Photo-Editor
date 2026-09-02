@@ -517,7 +517,7 @@ consolidation forbids:
 - `agent/agentProtocolJson.ts`'s `ownRecord` admits exactly what `isExactDataRecord` admits, but is
   built from primordials captured at module load and walks keys with an index loop — it refuses to
   depend on a mutable `Array.prototype.every` while canonicalizing an untrusted procedure.
-- `runWorkspace/hostedProviderTransport.ts`'s guard lets **arrays** pass, deliberately, because it
+- `runWorkspace/provider/hostedProviderTransport.ts`'s guard lets **arrays** pass, deliberately, because it
   duck-checks an opaque SDK object. It is named `isObjectLike` so the difference is visible.
 
 ### An unreferenced export here usually is not dead code

@@ -6,7 +6,7 @@ import {
   fingerprintAgentResponseCorrelationV2,
   parseAgentTurnRequestV1,
   type AgentProposalV1,
-} from '../agent/run/agentRunProtocol';
+} from '../agent/agentRunProtocol';
 import {
   AgentCompanionFailureError,
   LOCAL_AGENT_PLAN_ARMED_HEADER,

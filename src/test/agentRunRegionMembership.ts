@@ -87,9 +87,9 @@ const blankedSources = new Map(
  * pre-intake or auxiliary occurrence cannot become the first action.
  */
 export const PRIMARY_ACTION_OWNERS = [
-  'runWorkspace/AgentRunIntakeRegion.tsx',
-  'runWorkspace/AgentRunStreamRegion.tsx',
   'runWorkspace/AgentWorkspaceShell.tsx',
+  'runWorkspace/run/AgentRunIntakeRegion.tsx',
+  'runWorkspace/run/AgentRunStreamRegion.tsx',
 ] as const;
 
 /** Raw production source for `path`, failing loudly when the module is gone. */

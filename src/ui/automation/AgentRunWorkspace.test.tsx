@@ -80,9 +80,9 @@ vi.mock('@/lib/automation/agent/agentProviderTurn', async (importOriginal) => ({
   agentProviderTurnPlanDeclarationFitsV1: providerTurn.planDeclarationFits,
 }));
 
-vi.mock('./runWorkspace/browserProviderTransport', async (importOriginal) => ({
+vi.mock('./runWorkspace/provider/browserProviderTransport', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('./runWorkspace/browserProviderTransport')
+    typeof import('./runWorkspace/provider/browserProviderTransport')
   >()),
   agentBrowserProviderTurnAvailable: browserProvider.available,
   browserProviderKeyStoredV1: browserProvider.keyStored,

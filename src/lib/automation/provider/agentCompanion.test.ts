@@ -15,7 +15,7 @@ import {
   requestAgentCompanionTurn,
   type AgentCompanionStreamEvent,
 } from './agentCompanion';
-import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_JSON_BYTES, parseAgentTurnRequestV1, type AgentTurnRequestV1 } from '../agent/run/agentRunProtocol';
+import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_JSON_BYTES, parseAgentTurnRequestV1, type AgentTurnRequestV1 } from '../agent/agentRunProtocol';
 import { LOCAL_AI_COMPANION_NONCE_HEADER } from './aiTreatmentCompanion';
 import { AGENT_TURN_MAX_REQUEST_WIRE_BYTES_V1 } from '../core/agentTurnWireBudget';
 
@@ -476,8 +476,8 @@ describe('Agent Run local companion browser boundary', () => {
     const accessorRequest = { ...request, journal: accessorJournal } as unknown as AgentTurnRequestV1;
     for (const malformedRequest of [sparseRequest, accessorRequest]) {
       vi.resetModules();
-      vi.doMock('../agent/run/agentRunProtocol', async (importOriginal) => {
-        const actual = await importOriginal<typeof import('../agent/run/agentRunProtocol')>();
+      vi.doMock('../agent/agentRunProtocol', async (importOriginal) => {
+        const actual = await importOriginal<typeof import('../agent/agentRunProtocol')>();
         return { ...actual, parseAgentTurnRequestV1: () => malformedRequest };
       });
       try {
@@ -486,7 +486,7 @@ describe('Agent Run local companion browser boundary', () => {
           documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
         })).rejects.toMatchObject({ code: 'companion-unavailable' });
       } finally {
-        vi.doUnmock('../agent/run/agentRunProtocol');
+        vi.doUnmock('../agent/agentRunProtocol');
         vi.resetModules();
       }
     }
@@ -494,8 +494,8 @@ describe('Agent Run local companion browser boundary', () => {
 
   it('turns a protocol parser exception into an invalid response', async () => {
     vi.resetModules();
-    vi.doMock('../agent/run/agentRunProtocol', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('../agent/run/agentRunProtocol')>();
+    vi.doMock('../agent/agentRunProtocol', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../agent/agentRunProtocol')>();
       return { ...actual, parseAgentTurnResponseV1: () => { throw new Error('parser invariant failed'); } };
     });
     try {
@@ -504,7 +504,7 @@ describe('Agent Run local companion browser boundary', () => {
         documentRef, fetcher: async () => new Response(JSON.stringify({ proposal: response() })), locationRef,
       })).rejects.toMatchObject({ code: 'invalid-response' });
     } finally {
-      vi.doUnmock('../agent/run/agentRunProtocol');
+      vi.doUnmock('../agent/agentRunProtocol');
       vi.resetModules();
     }
   });

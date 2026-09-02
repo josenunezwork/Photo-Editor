@@ -50,9 +50,9 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   requestAgentCompanionTurn: companion.requestTurn,
 }));
 
-vi.mock('@/ui/automation/runWorkspace/hostedProviderTransport', async (importOriginal) => ({
+vi.mock('@/ui/automation/runWorkspace/provider/hostedProviderTransport', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/ui/automation/runWorkspace/hostedProviderTransport')
+    typeof import('@/ui/automation/runWorkspace/provider/hostedProviderTransport')
   >()),
   resolveHostedAgentRunTransportV1: hostedSeam.resolve,
 }));

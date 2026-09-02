@@ -8,7 +8,7 @@
  */
 // ADR 0022: reviewed procedures are unplanned admission — they keep the flat
 // default mutation budget, never the plan-scoped wire ceiling.
-import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../agent/run/agentRunProtocol';
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../agent/agentRunProtocol';
 import { canonicalStableJson } from '../agent/agentProtocolJson';
 import {
   AGENT_PROCEDURE_REGISTRY,

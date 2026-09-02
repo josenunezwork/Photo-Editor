@@ -23,7 +23,7 @@ import {
   humanizeAgentCode,
   humanizeAgentOutcomeMetric,
 } from '../../agentProposalHumanization';
-import { proposalPreviewableRequest } from '../proposalReview';
+import { proposalPreviewableRequest } from '../proposal/proposalReview';
 
 type PlannedGhostV1 = Exclude<AgentGhostPlanV1, { kind: 'refused' }>;
 type EditorDocument = ReturnType<typeof useEditorStore.getState>['document'];
