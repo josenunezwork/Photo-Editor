@@ -5,11 +5,15 @@
 // GPU or DOM. The GPU side only has to hand us a downsampled readback.
 //
 // Conventions:
-// - Input `data` is RGBA8, row-major, top row first (matches Compositor readback).
+// - Input `data` is sRGB RGBA8 with straight/unassociated alpha, row-major,
+//   top row first (matches Compositor readback).
 // - Waveform/parade output: X = image column, Y = signal level with bright at the
 //   top (Y=0) and black at the bottom, exactly like a hardware waveform monitor.
 // - Vectorscope output: a square where the center is neutral and a pixel is
 //   plotted at its chroma (R-Y / B-Y) angle+magnitude, the classic display.
+// - Straight RGB chooses the signal location; alpha is coverage. Fully transparent
+//   pixels contribute nothing, while partial alpha contributes proportional density
+//   without moving translucent colour toward an invented black backdrop.
 // All scopes accumulate density additively so overlapping samples build a glow.
 
 export interface ScopeSource {
@@ -185,10 +189,16 @@ export function buildLumaWaveform(source: ScopeSource, outWidth: number, outHeig
   for (let sy = 0; sy < height; sy += 1) {
     for (let sx = 0; sx < width; sx += 1) {
       const offset = (sy * width + sx) * 4;
+      const weight = data[offset + 3] / 255;
+
+      if (weight <= 0) {
+        continue;
+      }
+
       const luma = (data[offset] * LUMA_R + data[offset + 1] * LUMA_G + data[offset + 2] * LUMA_B) / 255;
       const column = Math.min(outWidth - 1, Math.floor((sx / width) * outWidth));
       const row = Math.min(lastRow, Math.max(0, Math.round((1 - luma) * lastRow)));
-      accumulator[column * outHeight + row] += 1;
+      accumulator[column * outHeight + row] += weight;
     }
   }
 
@@ -232,10 +242,16 @@ export function buildRgbParade(source: ScopeSource, outWidth: number, outHeight:
     for (let sy = 0; sy < height; sy += 1) {
       for (let sx = 0; sx < width; sx += 1) {
         const offset = (sy * width + sx) * 4;
+        const weight = data[offset + 3] / 255;
+
+        if (weight <= 0) {
+          continue;
+        }
+
         const value = data[offset + channel] / 255;
         const column = Math.min(panelWidth - 1, Math.floor((sx / width) * panelWidth));
         const row = Math.min(lastRow, Math.max(0, Math.round((1 - value) * lastRow)));
-        accumulator[column * outHeight + row] += 1;
+        accumulator[column * outHeight + row] += weight;
       }
     }
 
@@ -271,6 +287,12 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
 
   for (let p = 0; p < width * height; p += 1) {
     const offset = p * 4;
+    const weight = data[offset + 3] / 255;
+
+    if (weight <= 0) {
+      continue;
+    }
+
     const r = data[offset] / 255;
     const g = data[offset + 1] / 255;
     const b = data[offset + 2] / 255;
@@ -287,12 +309,12 @@ export function buildVectorscope(source: ScopeSource, size: number, options: Vec
     }
 
     const index = py * size + px;
-    density[index] += 1;
+    density[index] += weight;
 
     if (colorR && colorG && colorB) {
-      colorR[index] += r;
-      colorG[index] += g;
-      colorB[index] += b;
+      colorR[index] += r * weight;
+      colorG[index] += g * weight;
+      colorB[index] += b * weight;
     }
   }
 
