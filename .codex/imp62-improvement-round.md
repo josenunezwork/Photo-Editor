@@ -484,3 +484,58 @@ own appendix; nothing was dropped without a cited reason.
 > interaction above was corrected. Final lint completed with 0 warnings and 0 errors, typecheck and
 > docs:check passed, and the production build completed successfully. No Playwright, dev server,
 > generated-artifact command, hosted/live check, or billed provider path was run.
+
+## IMP62 scopes DEVIATION records — imp62-scopes-alpha (2026-09-01)
+
+> **DEVIATION (transparent and partial-alpha semantics):** All three scopes now treat alpha as
+> continuous coverage. Straight sRGB chooses the waveform row, parade row, or vectorscope locus;
+> alpha divided by 255 weights only the accumulated density. Alpha zero is skipped before any RGB
+> read can plot hidden colour. This avoids inventing a black matte while keeping feathered,
+> antialiased, and opacity-reduced content visible in proportion to its coverage. Skipping every
+> non-opaque pixel was rejected because it would erase that real partial-coverage signal; counting
+> every nonzero alpha as one was rejected because 1/255 coverage would look fully opaque.
+
+> **DEVIATION (vectorscope weighted colour):** The colorized vectorscope weights its RGB totals by
+> the same alpha coverage as density, then divides those totals by the weighted density already used
+> for trace intensity. This keeps the straight-RGB tint unbiased and applies coverage exactly once;
+> weighting density alone would make a partial-alpha colorized point as bright as an opaque one.
+> The source contract comment now states that input is straight/unassociated sRGB RGBA8, matching
+> the compositor readback path.
+
+> **DEVIATION (pin-first and mutation evidence):** The existing scope test was green at 9/9 before
+> the desired-behavior pin. Before any production edit, the strengthened transparency suite failed
+> all three new cases while the 9 existing tests stayed green: alpha-zero black produced
+> `[136, 136, 136]` instead of the background-only `[8, 8, 8]`, and alpha 128 was indistinguishable
+> from opaque. After implementation, four isolated mutants were proven red. Replacing only the
+> waveform weight with one produced `[136, 8, 8]`; the parade mutant produced `[8, 136, 8]`; the
+> vectorscope-density mutant produced `[8, 8, 136]`; and removing alpha from only the vectorscope
+> RGB totals failed the color-average ratio while its density pins stayed green. Restoration returned
+> `scopes.ts` and `scopes.test.ts` byte-identically to SHA-256
+> `012d34789e9d0448647935100e7e5a6f75baabfc72e6d406a5b01008b80b34a9` and
+> `32a812b1070bd21e3b54e96c59381843e56c3722d00b1de9fa4ba1ba72ef6f16` respectively.
+
+> **DEVIATION (review hardening):** Independent review found that the first parade probe sampled
+> only its red panel and that the first colorized-vector fixture could not distinguish green or blue
+> weighting. The pin now probes the dominant channel in all three parade panels and uses an
+> unequal-alpha mixed-RGB cell with a nonblack alpha-zero pixel for the vectorscope's exact weighted
+> average. A channel-selective parade mutant left red correct but produced
+> `[8, 8, 136, 136, 8]` for transparent black and failed. Removing only green weighting produced
+> `[104, 104, 40]` instead of `[104, 48, 40]`; removing only blue weighting produced
+> `[104, 48, 136]`. Each mutant failed the intended focused pin, and restoration returned both files
+> to the final hashes above.
+
+> **DEVIATION (ownership and ADR 0068):** Repository search found no additional scope
+> accumulators. `ScopesPanel.tsx` only captures and dispatches the RGBA sample, so neither it nor its
+> hard-coded `WAVEFORM_WIDTH` required an edit. No ADR 0068 deliberately large file, source-text
+> scanner, `PLAN.md`, sibling-owned path, or out-of-ownership product file was changed.
+
+> **DEVIATION (changelog ownership):** Correct scope readings are a user-visible behavioral fix and
+> normally receive an `[Unreleased]` entry. `CHANGELOG.md` is outside this lane's absolute ownership
+> while sibling lanes run concurrently, so the orchestrator must add the round-level entry during
+> serial integration.
+
+> **DEVIATION (verification scope):** The permitted final Vitest matrix passed 2 files / 15 tests,
+> covering the pure builders and the panel's opaque-sample render digests. `npm run lint` completed
+> with 0 warnings and 0 errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105
+> Markdown files. No full Vitest suite, Playwright suite, build, dev server, hosted/live check, or
+> billed provider path was run.
