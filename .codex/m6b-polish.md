@@ -1,4 +1,4 @@
-MILESTONE M6b — Final polish, keymap, menu wiring, performance & QA. Make it cohesive and demo-ready.
+# M6b — Polish & QA
 
 READ FIRST: `AGENTS.md`. M1–M5 + M6a (correctness fixes, selection-clips-adjustments, transform rotation)
 are done. This is fit-and-finish — NO new subsystems, do NOT regress. Build clean, console error-free, TS strict.

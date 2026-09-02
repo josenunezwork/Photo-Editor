@@ -1,4 +1,4 @@
-IMP14 LANE D — Layers-panel multi-select, plus clipboard copy scale
+# IMP14 Lane D — Layers-panel multi-select, plus clipboard copy scale
 
 READ FIRST: `AGENTS.md`, `PLAN.md` (IMP14), `docs/agents/e2e-discipline.md`, and
 `docs/architecture` context for the store: `docs/ARCHITECTURE.md`. This is the **largest lane of

@@ -1,4 +1,4 @@
-IMP14 LANE E — RAW ingest (the WASM guardrail amendment)
+# IMP14 Lane E — RAW ingest (the WASM guardrail amendment)
 
 READ FIRST: `AGENTS.md` (tech stack + guardrails), `PLAN.md` (IMP9 rejections, where RAW was
 parked as "needs WASM toolchain — future owner decision", and the IMP14 section), the ADR pattern

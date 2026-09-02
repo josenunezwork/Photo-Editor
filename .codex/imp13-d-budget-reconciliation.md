@@ -1,4 +1,4 @@
-IMP13 LANE D — Bundle-budget reconciliation and closeout
+# IMP13 Lane D — Bundle-budget reconciliation and closeout
 
 READ FIRST: `AGENTS.md`, `PLAN.md` (IMP12 bundle-budget paragraph), and the reports from
 `.codex/imp13-a-automation-unpin.md`, `-b-editor-behind-hub.md`, `-c-retinex-surround.md`.

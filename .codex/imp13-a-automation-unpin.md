@@ -1,4 +1,4 @@
-IMP13 LANE A — Unpin `src/lib/automation` from the entry chunk
+# IMP13 Lane A — Unpin `src/lib/automation` from the entry chunk
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the "Bundle budget (pre-existing, ⚠️ owner call needed)"
 paragraph in the IMP12 section). This lane is one of four; lanes run in separate git worktrees.

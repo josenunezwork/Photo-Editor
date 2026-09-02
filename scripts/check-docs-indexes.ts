@@ -2,14 +2,11 @@ import { readdir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /**
- * Four hand-written indexes exist so a reader never has to list a directory to
- * find out what is in it: `.codex/README.md` (milestone specs),
- * `docs/adr/README.md` (decision records), `scripts/README.md` (script → npm
- * alias), and `docs/README.md` (the whole documentation tree). An index that
- * silently stops being complete is worse than no index, so each one is gated on
- * naming every required entry in its directory. The check is presence of the
- * bare entry name inside backticks or a link target — the format of the row is
- * the author's.
+ * Hand-written indexes exist so a reader never has to list a directory to find
+ * out what is in it. An index that silently stops being complete is worse than
+ * no index, so each one is gated on naming every required entry in its
+ * directory. The check is presence of the bare entry name inside backticks or
+ * a link target — the format of the row is the author's.
  */
 export interface DocumentationIndex {
   /** Repository-relative index file. */
@@ -20,6 +17,8 @@ export interface DocumentationIndex {
   readonly include: (name: string) => boolean;
   /** Which child directories must appear; omitted by file-only indexes. */
   readonly includeDirectory?: (name: string) => boolean;
+  /** Whether file entries are collected recursively, relative to `directory`. */
+  readonly recursive?: boolean;
 }
 
 export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
@@ -45,6 +44,17 @@ export const DOCUMENTATION_INDEXES: readonly DocumentationIndex[] = [
     include: (name) => name.endsWith('.md'),
     includeDirectory: () => true,
   },
+  {
+    index: 'docs/agents/README.md',
+    directory: 'docs/agents',
+    include: (name) => name.endsWith('.md') && name !== 'README.md',
+  },
+  {
+    index: 'docs/benchmarks/README.md',
+    directory: 'docs/benchmarks',
+    include: (name) => name.endsWith('.md') && name !== 'README.md',
+    recursive: true,
+  },
 ];
 
 /** Entries that the directory holds but the index never names. */
@@ -58,15 +68,25 @@ export async function indexedDirectoryEntries(
   root: string,
   spec: DocumentationIndex,
 ): Promise<string[]> {
-  const names = await readdir(join(root, spec.directory), { withFileTypes: true });
-  return names
-    .filter(
-      (entry) =>
-        (entry.isFile() && spec.include(entry.name))
-        || (entry.isDirectory() && spec.includeDirectory?.(entry.name) === true),
-    )
-    .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
-    .sort();
+  async function collect(directory: string, prefix = ''): Promise<string[]> {
+    const entries = await readdir(directory, { withFileTypes: true });
+    const indexed: string[] = [];
+
+    for (const entry of entries) {
+      const name = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isFile() && spec.include(name)) {
+        indexed.push(name);
+      } else if (entry.isDirectory() && spec.recursive) {
+        indexed.push(...await collect(join(directory, entry.name), name));
+      } else if (entry.isDirectory() && spec.includeDirectory?.(entry.name) === true) {
+        indexed.push(`${name}/`);
+      }
+    }
+
+    return indexed;
+  }
+
+  return (await collect(join(root, spec.directory))).sort();
 }
 
 export function assertIndexComplete(spec: DocumentationIndex, indexSource: string, entries: readonly string[]): void {

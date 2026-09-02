@@ -1,4 +1,4 @@
-IMP16 LANE C — Magnetic Lasso (Intelligent Scissors) + Select by Color Range
+# IMP16 Lane C — Magnetic Lasso (Intelligent Scissors) + Select by Color Range
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP16 section), then `docs/agents/spec-authoring.md`,
 then `docs/agents/e2e-discipline.md`. Lanes A and B merged before this lane — rebase onto post-B

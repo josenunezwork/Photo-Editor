@@ -1,4 +1,4 @@
-IMP16 LANE D — Perspective / skew / distort transform (non-destructive layer quad)
+# IMP16 Lane D — Perspective / skew / distort transform (non-destructive layer quad)
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP16 section), then `docs/agents/spec-authoring.md`,
 then `docs/agents/e2e-discipline.md`. Lanes A–C and F merged before this lane — rebase onto

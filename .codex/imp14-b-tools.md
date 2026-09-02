@@ -1,4 +1,4 @@
-IMP14 LANE B — Tools: wand tolerance preview and radial-N symmetry
+# IMP14 Lane B — Tools: wand tolerance preview and radial-N symmetry
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (IMP14), then `docs/agents/e2e-discipline.md` §3 (the
 synthetic-input blind-spot catalog — both chunks here add canvas-surface interaction, which is

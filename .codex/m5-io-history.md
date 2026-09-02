@@ -1,4 +1,4 @@
-MILESTONE M5 — Import / export, native project format, and the full history system.
+# M5 — Import/export & history
 
 READ FIRST: `AGENTS.md`. Builds on M1 (Document/Layer model, ResourceManager, image open in `lib/image`),
 M2 (history/command stack), M3 (adjustment nodes), M4 (raster layers/masks). This milestone makes work

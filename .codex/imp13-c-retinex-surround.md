@@ -1,4 +1,4 @@
-IMP13 LANE C — Alpha-aware Retinex Gaussian surround
+# IMP13 Lane C — Alpha-aware Retinex Gaussian surround
 
 READ FIRST: `AGENTS.md`, then `GIMP_ALGORITHMS.md` (the MSRCR/Retinex section), then the PT-phase
 deferral note in `PLAN.md` around line 3954.

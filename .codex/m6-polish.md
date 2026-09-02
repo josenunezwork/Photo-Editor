@@ -1,4 +1,4 @@
-MILESTONE M6 — Polish, keymap, menu wiring, performance, QA. (Final pass — make it cohesive & demo-ready.)
+# M6 — Polish, keymap, menu wiring, performance, QA. (Final pass — make it cohesive & demo-ready.)
 
 READ FIRST: `AGENTS.md`. Everything from M1–M5 is in place and working. This milestone is about fit-and-finish,
 not new subsystems. Do NOT regress existing features. Keep TS strict, build clean, console error-free.

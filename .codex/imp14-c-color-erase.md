@@ -1,4 +1,4 @@
-IMP14 LANE C — Color erase blend mode
+# IMP14 Lane C — Color erase blend mode
 
 READ FIRST: `AGENTS.md`, `GIMP_ALGORITHMS.md` (the blend-mode sections and the composite-space
 table around line 325), then `PLAN.md` (IMP14). This lane is fully isolated from A/B/D/E — it

@@ -1,4 +1,4 @@
-MILESTONE M6a — Correctness fixes & functional completeness (the substance pass before final polish).
+# M6a — Correctness fixes & functional completeness
 
 READ FIRST: `AGENTS.md` and `GIMP_ALGORITHMS.md`. M1–M5 are complete and working. This pass fixes real
 bugs found by adversarial audits and closes functional gaps. Do NOT regress anything. Build must stay clean

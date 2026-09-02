@@ -1,4 +1,4 @@
-MILESTONE M3 — Non-destructive adjustments & filters (the GEGL-style node graph).
+# M3 — Adjustments & filters (GEGL-style node graph)
 
 READ FIRST: `AGENTS.md`; `GIMP_ALGORITHMS.md` **§2 (Tone/Point Ops)**, **§3 (Hue-Sat/Color-Balance/
 conversions)**, **§4 (Spatial Filters)** — implement EXACTLY that math. Builds on M1 (engine/compositor,

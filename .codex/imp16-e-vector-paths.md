@@ -1,4 +1,4 @@
-IMP16 LANE E — Pen tool, paths, and shape layers (vector sidecar)
+# IMP16 Lane E — Pen tool, paths, and shape layers (vector sidecar)
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP16 section), then `docs/agents/spec-authoring.md`,
 then `docs/agents/e2e-discipline.md`, then `.codex/imp16-d-perspective-transform.md` (Lane D
