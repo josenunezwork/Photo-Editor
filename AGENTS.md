@@ -121,7 +121,7 @@ src/
         plan/         # plan records, edits, presets, and scorecards
         project/      # project fan-out plans, ledgers, and persistence
         recipe/       # agent recipe actions and document builders
-        run/          # run protocol, budgets, history, receipts, replay, and rollback
+        run/          # run state, history, receipts, replay, and rollback
         selection/    # typed selection proposals and execution
         trust/        # trust policy, graduation offers, and local persistence
       benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
