@@ -51,11 +51,11 @@ import {
   evaluateAgentProposalReviewV1,
   type AgentTrustModeV1,
   type AgentTrustPolicyChangeV1,
-} from '@/lib/automation/agent/agentTrustPolicy';
+} from '@/lib/automation/agent/trust/agentTrustPolicy';
 import {
   isAllowlistableOperationClassV1,
   type AgentOperationAllowlistStateV1,
-} from '@/lib/automation/agent/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 // ADR 0026 — the outcome-driven repair loop. `agentRepairLoop` decides,
 // `agentRepairLedger` counts, and this workspace is the only execution layer
 // that may act on either. The decision module is deliberately powerless: the
@@ -97,7 +97,7 @@ import {
   type AgentRunPlanPredictionTemplateV1,
   type AgentRunPlanStateV1,
   type AgentRunPlanViewV1,
-} from '@/lib/automation/agent/agentRunPlan';
+} from '@/lib/automation/agent/run/agentRunPlan';
 import {
   agentProviderTurnPlanDeclarationFitsV1,
 } from '@/lib/automation/agent/agentProviderTurn';
@@ -114,13 +114,13 @@ import {
 } from './runWorkspace/agentPreviewConsent';
 import {
   evaluateAgentOperationPolicyV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import {
   stageAgentLocalRegionHandoffV1,
   stageAgentSelectRectLocalRegionReviewV2,
-} from '@/lib/automation/agent/agentLocalRegionHandoff';
-import { executeAgentLocalToolV1 } from '@/lib/automation/agent/agentLocalToolExecution';
+} from '@/lib/automation/agent/local/agentLocalRegionHandoff';
+import { executeAgentLocalToolV1 } from '@/lib/automation/agent/local/agentLocalToolExecution';
 import {
   captureAgentMutationCheckpoint,
   revertAgentMutationCheckpoint,
@@ -156,7 +156,7 @@ import {
   agentRunContinuationContextFromSeedV1,
   buildAgentRunContinuationSeedV1,
   type AgentRunContinuationSeedV1,
-} from '@/lib/automation/agent/agentRunContinuation';
+} from '@/lib/automation/agent/run/agentRunContinuation';
 import {
   buildAgentSegmentHandoffV1,
   type AgentSegmentAssignmentLinkV1,
@@ -173,7 +173,7 @@ import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
   buildAgentRunReceiptV1,
-} from '@/lib/automation/agent/agentRunReceipt';
+} from '@/lib/automation/agent/run/agentRunReceipt';
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
@@ -219,7 +219,7 @@ import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
 } from '@/lib/automation/agent/agentConversation';
-import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/agentCapabilityStarters';
+import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
   createProposalPreviewCoordinator,
@@ -233,7 +233,7 @@ import {
 import {
   createAgentRunTelemetry,
   type AgentRunTelemetryRecorder,
-} from '@/lib/automation/agent/agentRunTelemetry';
+} from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   consumeAgentWorkspaceGoalDraft,
   publishAgentWorkspaceGoalDraft,
@@ -244,7 +244,7 @@ import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLay
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
-} from '@/lib/automation/agent/agentRunHistoryStore';
+} from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
 import { type ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs';
@@ -343,7 +343,7 @@ import {
   type AgentBrowserProviderSourceV1,
   type AgentRunSourceChoiceV1,
   type AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 // ADR 0046 — the BYO-key browser provider route. Every import below folds away
 // with the __AGENTIC_PROVIDERS__ branch in a non-agentic build.
 import {
@@ -369,7 +369,7 @@ import {
   type AgentRunRollbackMutationV1,
   type AgentRunRollbackOutcomeV1,
   type AgentRunRollbackRefusalCodeV1,
-} from '@/lib/automation/agent/agentRunRollback';
+} from '@/lib/automation/agent/run/agentRunRollback';
 import {
   createAgentProcedureDocumentEpochTracker,
   type AgentProcedureDocumentEpochTracker,
@@ -390,13 +390,13 @@ import {
   proveAgentRunRewindLedgerV1,
   truncateAgentRunRewindLedgerV1,
   type AgentRunRewindLedgerV1,
-} from '@/lib/automation/agent/agentRunRewindLedger';
+} from '@/lib/automation/agent/run/agentRunRewindLedger';
 // IMP15 lane F
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
-} from '@/lib/automation/agent/agentRunProcedureRecorder';
+} from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import { useAgentOperationPolicy } from './runWorkspace/useAgentOperationPolicy';
 import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
 import { useParameterCandidates } from './runWorkspace/useParameterCandidates';
@@ -1261,7 +1261,7 @@ export function AgentRunWorkspace({
   // idempotent and promotes only through the pump's own three closed gates.
   useEffect(() => {
     let disposed = false;
-    void import('@/lib/automation/agent/agentBriefPump')
+    void import('@/lib/automation/agent/brief/agentBriefPump')
       .then((pump) => {
         if (!disposed) pump.armAgentBriefPumpV1();
       })

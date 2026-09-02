@@ -7,8 +7,8 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
-import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import { createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -32,7 +32,7 @@ import {
   AGENT_MANUAL_REGION_CHOICE_COPY,
 } from './copy';
 import { AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP } from '@/lib/automation/agent/agentGoalPreflight';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 const providerBoundary = vi.hoisted(() => ({ requestTurn: vi.fn() }));
 

@@ -290,7 +290,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // reserved, so a first UI import can never mint an install-precached
   // `assets/` chunk. AX3 could not write this pin itself: the budget gate
   // fails a dead pin, and these files did not exist until this lane.
-  { chunk: 'agent-brief', match: 'prefix', path: 'src/lib/automation/agent/agentBrief' },
+  { chunk: 'agent-brief', match: 'prefix', path: 'src/lib/automation/agent/brief/agentBrief' },
   // AX30: the edit-critic module binds to the `agent-learn` root AX3 reserved,
   // ahead of its badge wiring. The module ships unmounted today, so this pin is
   // inert until a first import — at which point it routes the critic to the

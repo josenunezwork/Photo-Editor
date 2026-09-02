@@ -96,7 +96,7 @@ function AgentProjectBriefLoadFailure(_props: Readonly<{
 }
 
 const AgentProjectBriefEditor = lazy(() =>
-  import('@/lib/automation/agent/agentBriefProjectHandoff')
+  import('@/lib/automation/agent/brief/agentBriefProjectHandoff')
     .then((module) => module.loadAgentProjectBriefEditorV1())
     .catch(() => ({ default: AgentProjectBriefLoadFailure })),
 );

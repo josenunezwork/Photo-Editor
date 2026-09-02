@@ -1,4 +1,4 @@
-import type { AgentPlanScorecardV1 } from '@/lib/automation/agent/agentPlanScorecard';
+import type { AgentPlanScorecardV1 } from '@/lib/automation/agent/plan/agentPlanScorecard';
 import { AGENT_PLAN_STANDING_APPROVAL_REVOKED_COPY } from './copy';
 
 /**

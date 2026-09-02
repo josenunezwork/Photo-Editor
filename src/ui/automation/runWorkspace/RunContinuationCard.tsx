@@ -1,4 +1,4 @@
-import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import {
   MAX_AGENT_SEGMENT_TRAIN_UNSERVED_CLAUSES,
   type AgentSegmentUnservedClauseV1,

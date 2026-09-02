@@ -5,9 +5,9 @@ import {
   type AgentRunBurndownAxisV1,
   type AgentRunBurndownKind,
   type AgentRunBurndownPressure,
-} from '@/lib/automation/agent/agentRunBurndown';
+} from '@/lib/automation/agent/run/agentRunBurndown';
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ElapsedMeter } from './ElapsedMeter';
 

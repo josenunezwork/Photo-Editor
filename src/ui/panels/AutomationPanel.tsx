@@ -24,7 +24,7 @@ import {
   type McpInboxLoadedArrivalV1,
   type McpInboxOutcomeV1,
   type McpInboxSnapshotEntryV1,
-} from '@/lib/automation/agent/mcpInboxProtocol';
+} from '@/lib/automation/agent/mcp/mcpInboxProtocol';
 import {
   automationCreateProject,
   automationListProjects,
@@ -122,7 +122,7 @@ const agentRunAvailable = __AGENT_RUNS__;
  * (docs/adr/0015-mcp-companion-endpoint.md).
  */
 const loadMcpInboxCompanion = __LOCAL_MCP_INBOX__
-  ? () => import('@/lib/automation/agent/mcpInboxClient')
+  ? () => import('@/lib/automation/agent/mcp/mcpInboxClient')
   : null;
 
 interface AutomationReportView {

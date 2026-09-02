@@ -26,11 +26,11 @@ import {
   MCP_COMPANION_ROUTE,
   MCP_SESSION_ID_HEADER,
 } from '../../scripts/mcp-companion';
-import { LOCAL_AGENT_COMPANION_INBOX_PATH } from '../../src/lib/automation/agent/mcpInboxClient';
+import { LOCAL_AGENT_COMPANION_INBOX_PATH } from '../../src/lib/automation/agent/mcp/mcpInboxClient';
 import {
   MCP_REQUEST_CANCEL_TOOL_NAME,
   MCP_REQUEST_STATUS_TOOL_NAME,
-} from '../../src/lib/automation/agent/mcpToolCatalog';
+} from '../../src/lib/automation/agent/mcp/mcpToolCatalog';
 import { LOCAL_AI_COMPANION_NONCE_HEADER } from '../../src/lib/automation/provider/aiTreatmentCompanion';
 import {
   collectBrowserErrors,

@@ -2,12 +2,12 @@ import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBud
 import { MAX_AGENT_PROVIDER_REQUESTS_PER_TURN_V1 } from '@/lib/automation/agent/agentProviderTurn';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
+import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type {
   AgentOperationPolicyRefusalCodeV1,
   AgentOperationPolicySummaryV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
-import type { AgentTrustPolicyChangeV1 } from '@/lib/automation/agent/agentTrustPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
+import type { AgentTrustPolicyChangeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import { AgentTrustDial } from '../AgentTrustDial';
 
 import {

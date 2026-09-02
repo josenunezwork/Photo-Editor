@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_RUN_PLAN_MAX_AGE_MS, type AgentRunPlanStateV1 } from '@/lib/automation/agent/agentRunPlan';
+import { AGENT_RUN_PLAN_MAX_AGE_MS, type AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
 import {
   AGENT_SEGMENT_PREVIEW_CONSENT_MAX_AGE_MS,
   AGENT_SEGMENT_PREVIEW_CONSENT_MAX_OBSERVATIONS_V1,

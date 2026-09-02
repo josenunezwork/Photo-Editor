@@ -5,7 +5,7 @@ import {
   identityAgentPlanEditV1,
   withAgentPlanStepPostureV1,
   type AgentPlanEditV1,
-} from '@/lib/automation/agent/agentPlanEdit';
+} from '@/lib/automation/agent/plan/agentPlanEdit';
 import {
   admitAgentRunPlanV1,
   approveAgentRunPlanV1,
@@ -13,8 +13,8 @@ import {
   type AgentRunPlanEvaluationV1,
   type AgentRunPlanScopeV1,
   type AgentRunPlanStateV1,
-} from '@/lib/automation/agent/agentRunPlan';
-import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/run/agentRunPlan';
+import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,

@@ -6,20 +6,20 @@ import {
 } from 'react';
 
 import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
-import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
+import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentOutcomeEvaluationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import {
   MAX_AGENT_REPAIR_ATTEMPTS_PER_TARGET,
   type AgentRepairFailureContextEntryV1,
 } from '@/lib/automation/agent/agentRepairLoop';
-import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/agentRunProcedureRecorder';
+import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import {
   AGENT_RUN_ROLLBACK_REFUSAL_COPY,
   type AgentRunRollbackOutcomeV1,
   type AgentRunRollbackPlanV1,
   type AgentRunRollbackRefusalCodeV1,
-} from '@/lib/automation/agent/agentRunRollback';
-import type { AgentTrustModeV1 } from '@/lib/automation/agent/agentTrustPolicy';
+} from '@/lib/automation/agent/run/agentRunRollback';
+import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import type { LibraryProject } from '@/lib/library/types';
 
 import type {

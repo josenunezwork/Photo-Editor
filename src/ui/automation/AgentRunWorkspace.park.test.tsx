@@ -78,7 +78,7 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   requestAgentCompanionTurn: companion.requestTurn,
 }));
 
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
@@ -92,7 +92,7 @@ vi.mock('@/app/agentAssignmentSegmentBridge', () => ({
   recordAgentAssignmentSegmentOutcome: segmentBridge.record,
 }));
 
-vi.mock('@/lib/automation/agent/agentBriefPump', () => ({
+vi.mock('@/lib/automation/agent/brief/agentBriefPump', () => ({
   armAgentBriefPumpV1: briefPump.arm,
 }));
 

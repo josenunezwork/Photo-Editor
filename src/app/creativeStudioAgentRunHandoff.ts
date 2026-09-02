@@ -206,7 +206,7 @@ export async function handoffCreativeStudioDecisionToAgentRunV1(
       // purpose: this module must never link the on-demand agent-brief graph
       // into its own chunk (the `check-command-palette-boundary` lesson).
       const queueBrief = runtime.queueBrief
-        ?? (await import('@/lib/automation/agent/agentBriefPump')).queueAgentBriefV1;
+        ?? (await import('@/lib/automation/agent/brief/agentBriefPump')).queueAgentBriefV1;
       const queued = queueBrief({ origin: 'creative-studio', goalText: text });
       if (queued.ok) return Object.freeze({ code: 'brief-queued', text, position: queued.position });
       return Object.freeze({ code: 'resume-required' });

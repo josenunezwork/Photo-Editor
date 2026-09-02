@@ -18,7 +18,7 @@ import {
   type AutomationEditorStatus,
 } from '@/lib/automation/recipe/status';
 import { AgentCompanionFailureError } from '@/lib/automation/provider/agentCompanion';
-import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {

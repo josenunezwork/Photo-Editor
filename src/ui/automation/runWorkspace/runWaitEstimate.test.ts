@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentRunProviderLatencyV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunProviderLatencyV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 import { agentRunWaitEstimateV1 } from './runWaitEstimate';
 

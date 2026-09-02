@@ -6,7 +6,7 @@ import {
   projectFanOutPendingDecisions,
   type AgentProjectFanOutItemStatusV1,
   type AgentProjectFanOutRecordV1,
-} from '@/lib/automation/agent/agentProjectFanOutLedger';
+} from '@/lib/automation/agent/project/agentProjectFanOutLedger';
 
 export type ProjectFanOutPanelDecisionV1 =
   | Readonly<{

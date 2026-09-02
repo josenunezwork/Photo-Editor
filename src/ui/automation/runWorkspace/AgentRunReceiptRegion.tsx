@@ -1,7 +1,7 @@
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
-import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
+import type { AgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 import { AgentRunLedgerRegion } from './AgentRunRegion';
 import { RunReceiptTail } from './RunReceiptTail';

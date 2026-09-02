@@ -11,7 +11,7 @@ import {
   AGENT_RUN_RESTORE_POINT_VERSION,
   type AgentRunRestorePointRefusalV1,
   type AgentRunRestorePointV1,
-} from '@/lib/automation/agent/agentRunRestorePoint';
+} from '@/lib/automation/agent/run/agentRunRestorePoint';
 
 /*
  * AX21 — mint one Library restore point at the operator's own Run press.

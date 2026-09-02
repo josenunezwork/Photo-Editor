@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 import { AGENT_PROVIDER_TIMEOUT_BOUNDARY_COPY } from './copy';
 import { formatDurationMs } from './runDurationFormat';

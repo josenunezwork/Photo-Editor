@@ -2,7 +2,7 @@ import {
   AGENT_TURN_STREAM_STAGES,
   type AgentTurnStreamStageV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 import { AgentSaysLiveStream } from './AgentSaysLiveStream';
 import { AgentRunWaitEstimate } from './AgentRunStreamPresentation';

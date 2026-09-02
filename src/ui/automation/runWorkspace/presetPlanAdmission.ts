@@ -26,12 +26,12 @@ import {
   AGENT_PLAN_PRESETS_V1,
   type AgentPlanPresetIdV1,
   type AgentPlanPresetV1,
-} from '@/lib/automation/agent/agentPlanPresets';
+} from '@/lib/automation/agent/plan/agentPlanPresets';
 import {
   tearDownAgentRunPlanV1,
   type AgentRunPlanEvaluationV1,
   type AgentRunPlanStateV1,
-} from '@/lib/automation/agent/agentRunPlan';
+} from '@/lib/automation/agent/run/agentRunPlan';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
 
 const freeze = <T,>(value: T): T => Object.freeze(value);

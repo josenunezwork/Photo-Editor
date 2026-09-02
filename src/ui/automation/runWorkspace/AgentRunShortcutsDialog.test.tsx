@@ -15,7 +15,7 @@ import {
   agentRunKeyLabel,
   agentRunShortcutGroupsV1,
   type AgentRunKeyPlatformV1,
-} from '@/lib/automation/agent/agentRunKeymap';
+} from '@/lib/automation/agent/run/agentRunKeymap';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 
 import { AgentRunShortcutsDialog } from './AgentRunShortcutsDialog';

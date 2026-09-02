@@ -5644,10 +5644,10 @@ describe('MCP companion registration and the external-command inbox', () => {
 
   async function ssrLoadModule(url: string): Promise<Record<string, unknown>> {
     if (url.endsWith('mcpToolCatalog.ts')) {
-      return (await import('../src/lib/automation/agent/mcpToolCatalog')) as unknown as Record<string, unknown>;
+      return (await import('../src/lib/automation/agent/mcp/mcpToolCatalog')) as unknown as Record<string, unknown>;
     }
     if (url.endsWith('mcpInboxProtocol.ts')) {
-      return (await import('../src/lib/automation/agent/mcpInboxProtocol')) as unknown as Record<string, unknown>;
+      return (await import('../src/lib/automation/agent/mcp/mcpInboxProtocol')) as unknown as Record<string, unknown>;
     }
     if (url.endsWith('recipe/commands.ts')) {
       return (await import('../src/lib/automation/recipe/commands')) as unknown as Record<string, unknown>;

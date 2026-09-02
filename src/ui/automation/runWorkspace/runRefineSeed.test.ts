@@ -4,7 +4,7 @@ import {
   AGENT_RUN_PROCEDURE_RECORDER_VERSION,
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   type AgentAcceptedMutationLedgerV1,
-} from '@/lib/automation/agent/agentRunProcedureRecorder';
+} from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import { buildRunRefineSeedV1 } from './runRefineSeed';
 
 function ledger(

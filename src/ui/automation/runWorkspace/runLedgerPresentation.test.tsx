@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import type { AgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import { AGENT_RUN_ATTEMPT_JOURNAL_COPY } from './copy';
 
 import {

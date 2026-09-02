@@ -23,8 +23,8 @@
  *
  * Pure and synchronous: no React, no store, no clock, no I/O.
  */
-import type { AgentPlanEditV1 } from '@/lib/automation/agent/agentPlanEdit';
-import type { AgentRunPlanEvaluationV1, AgentRunPlanStateV1 } from '@/lib/automation/agent/agentRunPlan';
+import type { AgentPlanEditV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
+import type { AgentRunPlanEvaluationV1, AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
 
 /**
  * Rewrites a `'defer-to-milestone'` evaluation to `'review-now'` when the

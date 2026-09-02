@@ -2,10 +2,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_OPERATION_CLASS_IDS_V1 } from '@/lib/automation/agent/agentOperationAllowlist';
-import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
-import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/agentOperationPolicy';
-import { AGENT_OPERATION_POLICY_STORAGE_KEY } from '@/lib/automation/agent/agentOperationPolicyStore';
+import { AGENT_OPERATION_CLASS_IDS_V1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
+import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/operation/agentOperationPolicy';
+import { AGENT_OPERATION_POLICY_STORAGE_KEY } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 
 import { useAgentOperationPolicy } from './useAgentOperationPolicy';
 

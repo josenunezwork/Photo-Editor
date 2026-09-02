@@ -8,7 +8,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { canonicalStableJson } from '../agent/agentProtocolJson';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '../agent/agentDocumentGraph';
-import { executeAgentSetLayerPropertiesV1 } from '../agent/agentLayerExecution';
+import { executeAgentSetLayerPropertiesV1 } from '../agent/layer/agentLayerExecution';
 import type { AgentProcedureV2 } from './agentProcedureV2';
 
 export const AGENT_PROCEDURE_ROLE_BINDING_V2 = 'agent-procedure-role-binding-v2' as const;

@@ -7,8 +7,8 @@ import {
   type AgentRunInsightsToneCountV1,
   type AgentRunInsightsToolRowV1,
   type AgentRunInsightsTurnBucketV1,
-} from '@/lib/automation/agent/agentRunInsights';
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+} from '@/lib/automation/agent/run/agentRunInsights';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 // IMP30 R0-P4 — the tone → chart colour map moved to the shared tone module so
 // this panel and the history rows classify and colour outcomes from one file.
 import { TONE_CHART_TEXT_CLASSES } from './runWorkspace/runHistoryTone';

@@ -27,7 +27,7 @@ import {
   parseAgentTurnResponseV1,
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
-} from '../agent/agentRunProtocol';
+} from '../agent/run/agentRunProtocol';
 import {
   AgentCompanionFailureError,
   isAgentCompanionFailureCode,

@@ -26,7 +26,7 @@ import type {
 } from '@/lib/automation/procedure/agentProcedureV3';
 import { compileAgentProcedureV3 } from '@/lib/automation/procedure/agentProcedureV3';
 import type { AgentProcedureWorkspaceAuditV3 } from '@/lib/automation/procedure/agentProcedureWorkspacePolicyV3';
-import { loadAgentOperationPolicyV1 } from '@/lib/automation/agent/agentOperationPolicyStore';
+import { loadAgentOperationPolicyV1 } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 import {
   createInitialAgentProcedureInterpreterStateV3,
   runAgentProcedureInterpreterV3,

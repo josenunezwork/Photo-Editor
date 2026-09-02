@@ -12,8 +12,8 @@ import {
   admitAgentRunPlanV1,
   approveAgentRunPlanV1,
   evaluateAgentRunPlanProposalV1,
-} from '@/lib/automation/agent/agentRunPlan';
-import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/run/agentRunPlan';
+import { createDefaultAgentOperationPolicyV1 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
@@ -24,11 +24,11 @@ import {
   AGENT_PLAN_PRESET_IDS_V1,
   AGENT_PLAN_PRESETS_V1,
   type AgentPlanPresetV1,
-} from '@/lib/automation/agent/agentPlanPresets';
+} from '@/lib/automation/agent/plan/agentPlanPresets';
 import { parseAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustment';
 import { parseAgentManageEffectV1 } from '@/lib/automation/agent/agentEffect';
 import { parseAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
-import { parseAgentRunPlanStepsV1 } from '@/lib/automation/agent/agentRunPlan';
+import { parseAgentRunPlanStepsV1 } from '@/lib/automation/agent/run/agentRunPlan';
 
 const GOAL = 'Warm this up a bit.';
 

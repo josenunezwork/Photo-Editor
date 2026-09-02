@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_RUN_TERMINAL_TONES } from '@/lib/automation/agent/agentRunInsights';
+import { AGENT_RUN_TERMINAL_TONES } from '@/lib/automation/agent/run/agentRunInsights';
 
 import {
   TONE_CHART_TEXT_CLASSES,

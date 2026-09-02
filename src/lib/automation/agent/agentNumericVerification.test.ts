@@ -19,7 +19,7 @@ import {
   type AgentOutcomeEvaluationV1,
   type AgentOutcomeExpectationV1,
 } from './agentOutcomeAssertion';
-import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from './agentOperationAllowlist';
+import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from './operation/agentOperationAllowlist';
 import type { AgentImageInspectionV1 } from './agentImageInspection';
 import type { AgentJournalEntryV1 } from './agentRunProtocol';
 

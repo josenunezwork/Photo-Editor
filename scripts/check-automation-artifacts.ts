@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { relative, resolve, sep } from 'node:path';
 
 import { automationAgentKit, automationManifestPayload } from '../src/lib/automation/agent/agentKit';
-import { mcpToolCatalogPayloadV1 } from '../src/lib/automation/agent/mcpToolCatalog';
+import { mcpToolCatalogPayloadV1 } from '../src/lib/automation/agent/mcp/mcpToolCatalog';
 
 const root = resolve(import.meta.dirname, '..');
 const agentKitRoot = resolve(root, 'automation-agent-kit');

@@ -5,16 +5,16 @@ import { executeAgentAddAdjustmentV1 } from '@/lib/automation/agent/agentAdjustm
 import { buildAgentDocumentGraphV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import { executeAgentManageEffectV1 } from '@/lib/automation/agent/agentEffectExecution';
 import { classifyAgentExecutionCall } from '@/lib/automation/agent/agentExecutionPolicy';
-import { executeAgentManageLayerMaskV1 } from '@/lib/automation/agent/agentLayerMaskExecution';
-import { executeAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentLayerExecution';
+import { executeAgentManageLayerMaskV1 } from '@/lib/automation/agent/layer/agentLayerMaskExecution';
+import { executeAgentSetLayerPropertiesV1 } from '@/lib/automation/agent/layer/agentLayerExecution';
 import {
   buildAgentLocalPlannerProposalV1,
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   synthesizeAgentLocalPlannerGoalV1,
   type AgentLocalPlannerBuildContextV1,
-} from '@/lib/automation/agent/agentLocalPlannerLexicon';
-import { executeAgentManageSelectionV1 } from '@/lib/automation/agent/agentSelectionExecution';
+} from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
+import { executeAgentManageSelectionV1 } from '@/lib/automation/agent/selection/agentSelectionExecution';
 import type { AgentSelectionCoverageInputV1 } from '@/lib/automation/agent/agentImageInspection';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';

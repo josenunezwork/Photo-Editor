@@ -7,11 +7,11 @@ import {
   agentRunPlanViewModelV1,
   approveAgentRunPlanV1,
   type AgentRunPlanViewV1,
-} from '@/lib/automation/agent/agentRunPlan';
+} from '@/lib/automation/agent/run/agentRunPlan';
 import {
   createDefaultAgentOperationPolicyV1,
   type AgentOperationPolicyResolutionV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
@@ -21,11 +21,11 @@ import {
 import {
   AGENT_RUN_PLAN_REFUSAL_CODES_V1,
   AGENT_RUN_PLAN_TEARDOWN_CODES_V1,
-} from '@/lib/automation/agent/agentRunPlan';
+} from '@/lib/automation/agent/run/agentRunPlan';
 
-import { AGENT_PLAN_PRESETS_V1 } from '@/lib/automation/agent/agentPlanPresets';
+import { AGENT_PLAN_PRESETS_V1 } from '@/lib/automation/agent/plan/agentPlanPresets';
 import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
-import { identityAgentPlanEditV1, withAgentPlanKeptStepCountV1 } from '@/lib/automation/agent/agentPlanEdit';
+import { identityAgentPlanEditV1, withAgentPlanKeptStepCountV1 } from '@/lib/automation/agent/plan/agentPlanEdit';
 
 import {
   AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY,

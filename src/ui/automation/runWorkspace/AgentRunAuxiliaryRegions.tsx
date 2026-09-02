@@ -1,12 +1,12 @@
 import { lazy, type MutableRefObject } from 'react';
 
-import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
-import { agentRunNarrationBudgetPressureFromBurndownV1 } from '@/lib/automation/agent/agentRunNarration';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
+import { agentRunNarrationBudgetPressureFromBurndownV1 } from '@/lib/automation/agent/run/agentRunNarration';
 import type { AgentOutcomeEvaluationV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
-import { projectAgentRunBurndown } from '@/lib/automation/agent/agentRunBurndown';
-import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import { projectAgentRunBurndown } from '@/lib/automation/agent/run/agentRunBurndown';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 import type {
   AgentRepairOfferV1,

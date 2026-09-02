@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AGENT_RUN_PROTOCOL_VERSION } from '../agent/agentRunProtocol';
+import { AGENT_RUN_PROTOCOL_VERSION } from '../agent/run/agentRunProtocol';
 import {
   HOSTED_AGENT_TURN_MODEL,
   HOSTED_AGENT_TURN_PROFILE,

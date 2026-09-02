@@ -17,7 +17,7 @@ import type {
 import {
   AGENT_LOCAL_PLANNER_REFUSAL_CODES,
   type AgentLocalPlannerRefusalCodeV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
   AGENT_OUTCOME_METRICS,

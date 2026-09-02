@@ -217,7 +217,7 @@ throttled progress statement at coarse intervals (every 10%, or no more often th
 ### F2 — Plan consent, milestone review, and the repair offer arrive silently
 
 The one narration channel for a run, `runWorkspace/RunNarrationLiveRegion.tsx:58-66`, is driven by
-a closed 14-event vocabulary (`src/lib/automation/agent/agentRunNarration.ts:42-56`) and is mounted
+a closed 14-event vocabulary (`src/lib/automation/agent/run/agentRunNarration.ts:42-56`) and is mounted
 at `AgentRunWorkspace.tsx:7271-7275` with `proposalPending`, `stage`, and `verdict`. A *proposal* is
 announced. These are not:
 
@@ -479,7 +479,7 @@ on the surface that nothing suppresses. `AiTreatmentWorkspace.tsx:695` has an un
 `runWorkspace/GoalComposer.tsx:175-182` binds `Cmd/Ctrl+Enter` inside the goal textarea to "submit
 the goal / start the run". The Agent Run keymap binds the same chord, outside any text field, to
 "approve the proposal under review"
-(`src/lib/automation/agent/agentRunKeymap.ts:128-136`). The two never fire at once — the resolver
+(`src/lib/automation/agent/run/agentRunKeymap.ts:128-136`). The two never fire at once — the resolver
 refuses text-entry targets — so this is not a collision, and "commit the primary action" is a
 defensible shared meaning. But the shortcuts sheet says shortcuts are live "never while you are
 typing in a field", which is now not the whole truth.

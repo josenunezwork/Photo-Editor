@@ -13,7 +13,7 @@ import {
   AGENT_RUN_ROLLBACK_REFUSAL_COPY,
   AGENT_RUN_ROLLBACK_UNVERIFIED_COPY,
   type AgentRunRollbackOutcomeV1,
-} from '@/lib/automation/agent/agentRunRollback';
+} from '@/lib/automation/agent/run/agentRunRollback';
 
 import {
   RunCheckpointList,

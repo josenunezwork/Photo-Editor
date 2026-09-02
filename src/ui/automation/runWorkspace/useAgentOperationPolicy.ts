@@ -5,7 +5,7 @@ import {
   type MutableRefObject,
 } from 'react';
 
-import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
+import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   agentOperationPolicySummaryV1,
   createDefaultAgentOperationPolicyV1,
@@ -14,13 +14,13 @@ import {
   type AgentOperationPolicyResolutionV1,
   type AgentOperationPolicySummaryV1,
   type AgentOperationPolicyV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import {
   clearAgentOperationPolicyV1,
   loadAgentOperationPolicyV1,
   saveAgentOperationPolicyV1,
   type AgentOperationPolicyWriteResultV1,
-} from '@/lib/automation/agent/agentOperationPolicyStore';
+} from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 
 /** The workspace state this hook mirrors into, as explicit inputs. */
 export interface AgentOperationPolicyWorkspaceInputsV1 {

@@ -11,7 +11,7 @@ import {
   type AgentOperationAllowlistClockV1,
   type AgentOperationAllowlistStateV1,
   type AgentOperationClassV1,
-} from '@/lib/automation/agent/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   agentTrustPolicyAvailabilityV1,
   changeAgentTrustPolicyV1,
@@ -20,7 +20,7 @@ import {
   type AgentTrustModeV1,
   type AgentTrustPolicyAvailabilityV1,
   type AgentTrustPolicyChangeV1,
-} from '@/lib/automation/agent/agentTrustPolicy';
+} from '@/lib/automation/agent/trust/agentTrustPolicy';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
 
 import {

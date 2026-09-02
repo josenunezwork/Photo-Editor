@@ -18,10 +18,10 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { buildAgentRunReceiptV1 } from './agentRunReceipt';
-import { buildAgentRunReplayFilmV1 } from './agentRunReplay';
-import { buildAgentRunInsightsV1 } from './agentRunInsights';
-import { compareAgentRuns } from './agentRunComparison';
+import { buildAgentRunReceiptV1 } from './run/agentRunReceipt';
+import { buildAgentRunReplayFilmV1 } from './run/agentRunReplay';
+import { buildAgentRunInsightsV1 } from './run/agentRunInsights';
+import { compareAgentRuns } from './run/agentRunComparison';
 
 const digest = 'a'.repeat(64);
 

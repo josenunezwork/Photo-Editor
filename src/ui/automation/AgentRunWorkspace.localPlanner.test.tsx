@@ -40,7 +40,7 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 

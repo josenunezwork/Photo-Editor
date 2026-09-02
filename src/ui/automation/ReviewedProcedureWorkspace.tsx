@@ -34,7 +34,7 @@ import { sha256Text } from '@/lib/automation/core/index';
 import {
   executeAgentLocalToolV1,
   type AgentLocalToolExecutionResultV1,
-} from '@/lib/automation/agent/agentLocalToolExecution';
+} from '@/lib/automation/agent/local/agentLocalToolExecution';
 import { buildAgentObservationV1 } from '@/lib/automation/agent/agentObservation';
 import {
   AGENT_PROCEDURE_REGISTRY,

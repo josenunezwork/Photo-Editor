@@ -104,7 +104,7 @@ describe('creativeStudioAgentRunHandoff', () => {
     // both assertions below.
     expect(sourceText).not.toMatch(/from ['"][^'"]*automation\/agent\/[^'"]*['"]/u);
     expect(sourceText.match(/automation\/agent\//gu)?.length).toBe(1);
-    expect(sourceText).toContain("await import('@/lib/automation/agent/agentBriefPump')");
+    expect(sourceText).toContain("await import('@/lib/automation/agent/brief/agentBriefPump')");
     expect(sourceText).not.toMatch(/from ['"][^'"]*provider[^'"]*['"]/u);
   });
 });

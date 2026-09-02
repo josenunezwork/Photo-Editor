@@ -28,8 +28,8 @@ import type {
   McpInboxResultReportV1,
   McpInboxStatusV1,
   McpInboxTransitionV1,
-} from '../src/lib/automation/agent/mcpInboxProtocol';
-import type { McpToolV1 } from '../src/lib/automation/agent/mcpToolCatalog';
+} from '../src/lib/automation/agent/mcp/mcpInboxProtocol';
+import type { McpToolV1 } from '../src/lib/automation/agent/mcp/mcpToolCatalog';
 import { isRecord } from '../src/lib/guards';
 
 /** The inbound MCP route. Deliberately outside `LOCAL_AI_COMPANION_PATH`. */

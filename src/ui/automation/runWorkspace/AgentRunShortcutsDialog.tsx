@@ -7,7 +7,7 @@ import {
   type AgentRunKeyPhaseV1,
   type AgentRunKeyPlatformV1,
   type AgentRunShortcutGroupV1,
-} from '@/lib/automation/agent/agentRunKeymap';
+} from '@/lib/automation/agent/run/agentRunKeymap';
 import { Dialog } from '@/ui/primitives';
 import { AGENT_SHORTCUT_UNAVAILABLE_NO_QUEUE_COPY } from './copy';
 

@@ -26,7 +26,7 @@ const inboxMock = vi.hoisted(() => ({
   reportAgentCompanionInboxResult: vi.fn(),
 }));
 
-vi.mock('@/lib/automation/agent/mcpInboxClient', () => inboxMock);
+vi.mock('@/lib/automation/agent/mcp/mcpInboxClient', () => inboxMock);
 
 import { AutomationPanel } from './AutomationPanel';
 

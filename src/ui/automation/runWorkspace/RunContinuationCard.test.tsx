@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import { RunContinuationCard } from './RunContinuationCard';
 
 const seed: AgentRunContinuationSeedV1 = Object.freeze({

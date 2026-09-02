@@ -1,6 +1,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 
-import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
+import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import type {
@@ -69,8 +69,8 @@ export function AgentRunHistoryRegion({
               void (async () => {
                 try {
                   const [pump, copy] = await Promise.all([
-                    import('@/lib/automation/agent/agentBriefPump'),
-                    import('@/lib/automation/agent/agentBriefCopy'),
+                    import('@/lib/automation/agent/brief/agentBriefPump'),
+                    import('@/lib/automation/agent/brief/agentBriefCopy'),
                   ]);
                   const queued = pump.queueAgentBriefV1({
                     origin: 'run-history',

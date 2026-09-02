@@ -19,8 +19,8 @@ import {
   PROJECT_BRIEF_NEGATIVE_CONSTRUCTION,
   inspectLibraryProjectBriefGoalBlockV1,
   type LibraryProjectBriefGoalFailureV1,
-} from '@/lib/automation/agent/agentBriefProjectCompiler';
-import { handoffLibraryProjectBriefToAgentRunV1 } from '@/lib/automation/agent/agentBriefProjectHandoff';
+} from '@/lib/automation/agent/brief/agentBriefProjectCompiler';
+import { handoffLibraryProjectBriefToAgentRunV1 } from '@/lib/automation/agent/brief/agentBriefProjectHandoff';
 
 const BRIEF_SAVE_DELAY_MS = 600;
 const EMPTY_PROJECT_DECISIONS: readonly LibraryProjectDecisionV1[] = Object.freeze([]);

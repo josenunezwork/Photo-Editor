@@ -8,7 +8,7 @@ import {
   type AgentRunKeyPlatformV1,
   type AgentRunKeyStageV1,
   type AgentRunShortcutGroupV1,
-} from '@/lib/automation/agent/agentRunKeymap';
+} from '@/lib/automation/agent/run/agentRunKeymap';
 import { shortcutPlatform } from '@/lib/shell/keymap';
 
 /**

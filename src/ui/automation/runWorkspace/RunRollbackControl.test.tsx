@@ -8,7 +8,7 @@ import {
   AGENT_RUN_ROLLBACK_UNVERIFIED_COPY,
   type AgentRunRollbackOutcomeV1,
   type AgentRunRollbackPlanV1,
-} from '@/lib/automation/agent/agentRunRollback';
+} from '@/lib/automation/agent/run/agentRunRollback';
 
 import {
   RunRollbackControl,

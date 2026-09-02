@@ -2,7 +2,7 @@ import {
   isAgentBrowserProviderSourceV1,
   type AgentBrowserProviderSourceV1,
   type AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { Document as EditorDocument } from '@/model/Document';
 
 import {

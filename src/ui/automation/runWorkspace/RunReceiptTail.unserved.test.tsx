@@ -9,7 +9,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import { RunReceiptTail } from './RunReceiptTail';
 import {
   AGENT_RUN_APPROVED_STEPS_ONLY_COPY,

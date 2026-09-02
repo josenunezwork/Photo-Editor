@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_BROWSER_PROVIDER_SOURCES_V1,
   type AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_RUN_PROVIDER_CONSENT_DETAIL_COPY,

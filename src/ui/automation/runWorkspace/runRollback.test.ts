@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   planAgentRunRewindV1,
   planAgentRunRollbackV1,
-} from '@/lib/automation/agent/agentRunRollback';
+} from '@/lib/automation/agent/run/agentRunRollback';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   buildAgentRunRewindLedgerV1,
   proveAgentRunRewindLedgerV1,
   type AgentRunRewindCheckpointV1,
   type AgentRunRewindLedgerV1,
-} from '@/lib/automation/agent/agentRunRewindLedger';
+} from '@/lib/automation/agent/run/agentRunRewindLedger';
 import {
   buildRunRollbackPlanInput,
   nextRunRollbackContext,

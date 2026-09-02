@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
-import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
-import { projectAgentRunSpendDisclosureV1 } from '@/lib/automation/agent/agentRunSpendDisclosure';
+import type { AgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
+import { projectAgentRunSpendDisclosureV1 } from '@/lib/automation/agent/run/agentRunSpendDisclosure';
 import {
   MAX_PROVIDER_KEY_CHARS,
   MIN_PROVIDER_KEY_CHARS,

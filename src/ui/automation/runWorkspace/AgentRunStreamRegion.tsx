@@ -4,14 +4,14 @@ import { Pause, Play, Square } from 'lucide-react';
 
 import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
 import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
-import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import type { AgentSegmentHandoffV1 } from '@/lib/automation/agent/agentSegmentTrain';
 import type { AgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import type {
   AgentRunBudgetV1,
   AgentTurnStreamStageV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 import { agentPreviewConsentPartsSentenceV1 } from './agentPreviewConsent';
 import { useAgentRunCore } from './agentRunCoreContext';
@@ -51,7 +51,7 @@ import type {
   TimelineEntry,
 } from './types';
 import type { AgentVerifyPreviewPartInputV1 } from './verifyPreviewParts';
-import { isAgentBrowserProviderSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import { isAgentBrowserProviderSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AgentBriefAttachmentConsentDisclosure } from '../agentBrief/AgentBriefAttachmentStrip';
 
 export interface AgentRunStreamRegionProps {

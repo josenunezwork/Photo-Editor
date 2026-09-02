@@ -3,9 +3,9 @@ import { lazy, type MutableRefObject, type ReactNode } from 'react';
 import type {
   AgentOperationPolicyResolutionV1,
   AgentOperationPolicyV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
-import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/agentOperationPolicyStore';
-import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/agentCapabilityStarters';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
+import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
+import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
 
 import type {

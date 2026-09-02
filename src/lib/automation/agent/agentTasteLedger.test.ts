@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_OPERATION_CLASS_IDS_V1 } from './agentOperationAllowlist';
+import { AGENT_OPERATION_CLASS_IDS_V1 } from './operation/agentOperationAllowlist';
 import {
   AGENT_TASTE_LEDGER_KIND_V1,
   AGENT_TASTE_LEDGER_SCHEMA_V1,

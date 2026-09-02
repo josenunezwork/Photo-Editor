@@ -10,7 +10,7 @@ import {
   AGENT_RUN_PROCEDURE_RECORDER_REFUSAL_COPY,
   recordAgentRunProcedureV1,
   type AgentAcceptedMutationLedgerV1,
-} from '@/lib/automation/agent/agentRunProcedureRecorder';
+} from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import {
   clipboardErrorMessage,
   copyTextToClipboard,

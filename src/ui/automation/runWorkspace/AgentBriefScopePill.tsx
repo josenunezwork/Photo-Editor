@@ -8,7 +8,7 @@ import {
   readActiveAgentBriefScopeDraftV1,
   useAgentBriefScopeDraftStore,
   type AgentBriefScopeDraftRefV1,
-} from '@/lib/automation/agent/agentBriefScopeDraft';
+} from '@/lib/automation/agent/brief/agentBriefScopeDraft';
 
 export interface AgentBriefScopePillProps {
   /** Optional until a later, hub-owned lane supplies a correlated scope. */

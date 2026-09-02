@@ -24,17 +24,17 @@ import {
   reserveAgentProjectFanOutTargetV1,
   skipAgentProjectFanOutTargetV1,
   type AgentProjectFanOutRecordV1,
-} from '@/lib/automation/agent/agentProjectFanOutLedger';
+} from '@/lib/automation/agent/project/agentProjectFanOutLedger';
 import {
   agentProjectFanOutAssignmentProblemV1,
   agentProjectFanOutProjectProblemV1,
   createAgentProjectFanOutPlanV1,
-} from '@/lib/automation/agent/agentProjectFanOutPlan';
+} from '@/lib/automation/agent/project/agentProjectFanOutPlan';
 import {
   defaultAgentProjectFanOutStore,
   type AgentProjectFanOutStorePortV1,
   type AgentProjectFanOutStoreUpdateResultV1,
-} from '@/lib/automation/agent/agentProjectFanOutStore';
+} from '@/lib/automation/agent/project/agentProjectFanOutStore';
 import { loadProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 

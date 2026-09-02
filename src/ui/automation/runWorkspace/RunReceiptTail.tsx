@@ -4,9 +4,9 @@ import {
   MAX_AGENT_JOURNAL_ENTRIES,
   type AgentJournalEntryV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
-import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
-import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
+import type { AgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   agentRunReceiptHandoffSentenceV1,
   receiptHeading,

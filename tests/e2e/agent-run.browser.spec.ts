@@ -14,8 +14,8 @@ import {
   parseAgentProposalV1,
 } from '../../src/lib/automation/agent/agentRunProtocol';
 import { fingerprintAgentResponseCorrelationV2 } from '../../src/lib/automation/provider/agentCompanion';
-import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '../../src/lib/automation/agent/agentCapabilityCatalog';
-import { AGENT_CAPABILITY_STARTERS_V1 } from '../../src/lib/automation/agent/agentCapabilityStarters';
+import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '../../src/lib/automation/agent/capability/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_STARTERS_V1 } from '../../src/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentSelectRectProposalV2 } from '../../src/lib/automation/agent/agentObservationContractV2';
 import {
   AGENT_COMPLETED_STATUS_COPY,

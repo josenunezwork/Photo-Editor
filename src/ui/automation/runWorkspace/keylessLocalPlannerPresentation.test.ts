@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_LOCAL_PLANNER_REFUSAL_CODES,
   AGENT_LOCAL_PLANNER_REFUSAL_COPY,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
-} from '@/lib/automation/agent/agentLocalPlannerLexicon';
+} from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
 import {
   KEYLESS_LOCAL_PLANNER_INTENTS_SOURCE_V1,
   KEYLESS_LOCAL_PLANNER_PLANS_SOURCE_V1,

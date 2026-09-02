@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_BROWSER_PROVIDER_SOURCES_V1 } from '@/lib/automation/agent/agentLocalPlanner';
+import { AGENT_BROWSER_PROVIDER_SOURCES_V1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AGENT_TURN_STREAM_STAGES } from '@/lib/automation/agent/agentRunProtocol';
 
 import {

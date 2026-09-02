@@ -5,10 +5,10 @@ import {
   type AgentStepExplainedV1,
   type AgentStepExplanationV1,
 } from '@/lib/automation/agent/agentStepExplanation';
-import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/agentOperationAllowlist';
+import type { AgentOperationAllowlistStateV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import type { AgentOutcomeExpectationParseV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentTrustModeV1 } from '@/lib/automation/agent/agentTrustPolicy';
+import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 import {
   AGENT_STEP_LOCAL_DERIVATION_COPY,
   AGENT_STEP_PREDICTION_ATTRIBUTION_COPY,

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
-import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import { RunReceiptTail } from './RunReceiptTail';
 import { repairAccountingPresentationV1 } from './repairLedgerCopy';
 

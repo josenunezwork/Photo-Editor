@@ -14,7 +14,7 @@ import {
   type AgentRunComparisonJournalV1,
   type AgentRunComparisonResultV1,
   type AgentRunComparisonVerdict,
-} from '@/lib/automation/agent/agentRunComparison';
+} from '@/lib/automation/agent/run/agentRunComparison';
 import { humanizeAgentCode } from './agentProposalHumanization';
 // IMP30 R0-P4 — one copy of the run-duration formatter, shared with the history
 // panel. The insights panel's `formatMs` is a different formatter on purpose;

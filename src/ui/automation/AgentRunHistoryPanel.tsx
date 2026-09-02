@@ -5,7 +5,7 @@ import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
   type AgentRunHistoryEntryV1,
-} from '@/lib/automation/agent/agentRunHistoryStore';
+} from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { canonicalStableJson } from '@/lib/automation/core/index';
 import { humanizeAgentCode } from './agentProposalHumanization';
 import {
@@ -43,7 +43,7 @@ import {
 } from '@/lib/automation/agent/agentOutcomeRecord';
 // AX21 — the stored pre-run version offer. The header probe and the reopen
 // call both live behind the existing Library APIs; nothing here writes.
-import type { AgentRunRestorePointV1 } from '@/lib/automation/agent/agentRunRestorePoint';
+import type { AgentRunRestorePointV1 } from '@/lib/automation/agent/run/agentRunRestorePoint';
 import { loadProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -65,7 +65,7 @@ const AgentRunReplayDialog = lazy(async () => ({
 
 // IMP15 lane C — Run Compare (A/B two stored runs). `Suspense`/`lazy` are
 // already imported above for lane B's replay dialog.
-import { compareAgentRuns } from '@/lib/automation/agent/agentRunComparison';
+import { compareAgentRuns } from '@/lib/automation/agent/run/agentRunComparison';
 
 /** The compare dialog is only ever needed once Compare mode is used. */
 const AgentRunCompareDialog = lazy(async () => ({

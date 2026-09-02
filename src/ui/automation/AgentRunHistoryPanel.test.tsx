@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { parseAgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
 
 import {

@@ -1,6 +1,6 @@
 import { createContext, useContext, type MutableRefObject } from 'react';
 
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 import type {
   AgentRunFocusTarget,

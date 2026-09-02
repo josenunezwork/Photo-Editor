@@ -26,8 +26,8 @@ import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLay
 import {
   clearAgentBriefInboxV1,
   readAgentBriefInboxV1,
-} from '@/lib/automation/agent/agentBriefInbox';
-import { armAgentBriefPumpV1 } from '@/lib/automation/agent/agentBriefPump';
+} from '@/lib/automation/agent/brief/agentBriefInbox';
+import { armAgentBriefPumpV1 } from '@/lib/automation/agent/brief/agentBriefPump';
 import { useEditorStore } from '@/state/editorStore';
 import { offerCreativeStudioSelectionToAgentRunV1 } from './creativeStudioAgentRunHandoff';
 import {

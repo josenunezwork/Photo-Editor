@@ -6,7 +6,7 @@ import {
   inspectAgentImageV1,
   type AgentImageInspectionMetric,
 } from '@/lib/automation/agent/agentImageInspection';
-import { MAX_AGENT_MUTATIONS } from '@/lib/automation/agent/agentRunLimits';
+import { MAX_AGENT_MUTATIONS } from '@/lib/automation/agent/run/agentRunLimits';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AGENT_OUTCOME_METRIC_IDS,

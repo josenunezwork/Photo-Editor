@@ -1,4 +1,4 @@
-import type { AgentBriefAttachmentRefV1 } from '@/lib/automation/agent/agentBrief';
+import type { AgentBriefAttachmentRefV1 } from '@/lib/automation/agent/brief/agentBrief';
 import type { AgentOutcomeRecordV1 } from '@/lib/automation/agent/agentOutcomeRecord';
 
 import {

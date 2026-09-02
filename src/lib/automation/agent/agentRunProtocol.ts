@@ -19,16 +19,16 @@ import {
 } from './agentImageInspection';
 import { parseAgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentManageEffectV1 } from './agentEffect';
-import { parseAgentLayerTransformV1 } from './agentLayerTransform';
-import { parseAgentManageLayerStackV1 } from './agentLayerStack';
-import { parseAgentManageLayerMaskV1 } from './agentLayerMask';
+import { parseAgentLayerTransformV1 } from './layer/agentLayerTransform';
+import { parseAgentManageLayerStackV1 } from './layer/agentLayerStack';
+import { parseAgentManageLayerMaskV1 } from './layer/agentLayerMask';
 import { parseAgentRasterTransformV1 } from './agentRasterTransform';
 import {
   parseAgentAddTextLayerV1,
   parseAgentApplyPortableLookV1,
   parseAgentResizeCanvasV1,
-} from './agentRecipeActions';
-import { parseAgentManageSelectionV1 } from './agentSelection';
+} from './recipe/agentRecipeActions';
+import { parseAgentManageSelectionV1 } from './selection/agentSelection';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 // Type-only imports on purpose: a value import of `agentOutcomeAssertion`
 // would drag the whole evaluator module (baseline home: the on-demand Agent
@@ -79,7 +79,7 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunMutationAccountingRowV1,
-} from './agentRunLimits';
+} from './run/agentRunLimits';
 // The reflection primordials and the wire canonicalizer live in the
 // `./agentProtocolJson` leaf so the reviewed-procedure contracts can digest a
 // value without importing this hub's whole per-tool parser graph.
@@ -102,7 +102,7 @@ export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
  * Wire ceilings. A live run receives its actual budget separately.
  *
  * The four ceilings a non-agent durable-storage validator also needs live in
- * the dependency-free `./agentRunLimits` leaf and are re-exported here, so this
+ * the dependency-free `./run/agentRunLimits` leaf and are re-exported here, so this
  * module remains the single place the rest of the codebase reads them from
  * without the leaf's importers dragging this hub's parser graph with them.
  */
@@ -112,7 +112,7 @@ export {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
-} from './agentRunLimits';
+} from './run/agentRunLimits';
 export const MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL = 1;
 export const MAX_AGENT_JSON_BYTES = 1_048_576;
 // ADR 0009 legibility bounds. These are narration/steering limits only; every

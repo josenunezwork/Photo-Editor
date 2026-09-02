@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 
 import type { AgentOutcomeVerdictV1 } from '@/lib/automation/agent/agentOutcomeAssertion';
-import type { AgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
+import type { AgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
 import {
   AGENT_RUN_ATTEMPT_JOURNAL_COPY,
   AGENT_RUN_APPROVED_STEPS_ONLY_COPY,

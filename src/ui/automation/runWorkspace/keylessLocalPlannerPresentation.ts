@@ -1,13 +1,13 @@
 import {
   AGENT_LOCAL_PLANNER_REFUSAL_COPY,
   type AgentLocalPlannerRefusalCodeV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   AGENT_LOCAL_PLANNER_INTENTS_V1,
   type AgentLocalPlannerCompositeRecipeV1,
   type AgentLocalPlannerIntentIdV1,
-} from '@/lib/automation/agent/agentLocalPlannerLexicon';
+} from '@/lib/automation/agent/local/agentLocalPlannerLexicon';
 
 /**
  * The production discovery surface is projected from the planner's own

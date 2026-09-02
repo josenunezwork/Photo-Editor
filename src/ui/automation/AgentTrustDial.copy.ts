@@ -1,4 +1,4 @@
-import type { AgentOperationClassV1 } from '@/lib/automation/agent/agentOperationAllowlist';
+import type { AgentOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 
 export interface AgentTrustDialAllowlistClassCopyV1 {
   readonly label: string;

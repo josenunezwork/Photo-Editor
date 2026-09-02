@@ -1,4 +1,4 @@
-import type { AgentRunProviderLatencyV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunProviderLatencyV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 /**
  * AX12 — a measured wait estimate for the provider request in flight.

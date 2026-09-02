@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_RUN_PROTOCOL_VERSION } from '../agent/agentRunProtocol';
+import { AGENT_RUN_PROTOCOL_VERSION } from '../agent/run/agentRunProtocol';
 import { geminiNodeResponder } from './geminiNodeTransport';
 import { HOSTED_AGENT_TURN_FAILURE_CODES } from './hostedAgentTurnCore';
 import { MAX_HOSTED_AGENT_PROVIDER_REQUESTS_PER_TURN } from './hostedAgentTurnLimits';

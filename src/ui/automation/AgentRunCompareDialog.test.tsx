@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   compareAgentRuns,
   type AgentRunComparisonResultV1,
-} from '@/lib/automation/agent/agentRunComparison';
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+} from '@/lib/automation/agent/run/agentRunComparison';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { AgentRunCompareDialog } from './AgentRunCompareDialog';

@@ -6,8 +6,8 @@ import {
   AGENT_RUN_NARRATION_COPY_V1,
   type AgentRunNarrationBudgetPressureV1,
   type AgentRunNarrationVerdictV1,
-} from '@/lib/automation/agent/agentRunNarration';
-import type { AgentRunKeyStageV1 } from '@/lib/automation/agent/agentRunKeymap';
+} from '@/lib/automation/agent/run/agentRunNarration';
+import type { AgentRunKeyStageV1 } from '@/lib/automation/agent/run/agentRunKeymap';
 
 import { RunNarrationLiveRegion } from './RunNarrationLiveRegion';
 

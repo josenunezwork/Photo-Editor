@@ -7,14 +7,14 @@ import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBud
 import {
   AGENT_RUN_BURNDOWN_BP_MAX,
   AGENT_RUN_BURNDOWN_KIND_NOTES,
-} from '@/lib/automation/agent/agentRunBurndown';
+} from '@/lib/automation/agent/run/agentRunBurndown';
 import {
   MAX_AGENT_MUTATIONS,
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunBudgetV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunTelemetryLiveViewV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 afterEach(() => {
   cleanup();

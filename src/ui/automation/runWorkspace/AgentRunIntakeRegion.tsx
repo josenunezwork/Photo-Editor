@@ -4,19 +4,19 @@ import { Play } from 'lucide-react';
 
 import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
 import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
-import type { AgentBriefScopeDraftRefV1 } from '@/lib/automation/agent/agentBriefScopeDraft';
-import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/agentCapabilityStarters';
+import type { AgentBriefScopeDraftRefV1 } from '@/lib/automation/agent/brief/agentBriefScopeDraft';
+import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
-import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
 import {
   type AgentBrowserProviderSourceV1,
   type AgentRunSourceChoiceV1,
   type AgentRunSourceV1,
   isAgentBrowserProviderSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
-import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
+import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
 
 import type { AgentRunWorkspaceHistoryStore } from '../AgentRunWorkspace';

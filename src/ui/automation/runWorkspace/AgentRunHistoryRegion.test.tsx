@@ -14,8 +14,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentRunHistoryRegion } from './AgentRunHistoryRegion';
-import { AGENT_BRIEF_QUEUE_COPY } from '@/lib/automation/agent/agentBriefCopy';
-import { queueAgentBriefV1 } from '@/lib/automation/agent/agentBriefPump';
+import { AGENT_BRIEF_QUEUE_COPY } from '@/lib/automation/agent/brief/agentBriefCopy';
+import { queueAgentBriefV1 } from '@/lib/automation/agent/brief/agentBriefPump';
 import { CHECKPOINT_STATUS_COPY } from './copy';
 
 vi.mock('./RunHistoryDisclosure', () => ({
@@ -26,7 +26,7 @@ vi.mock('./RunHistoryDisclosure', () => ({
   ),
 }));
 
-vi.mock('@/lib/automation/agent/agentBriefPump', () => ({
+vi.mock('@/lib/automation/agent/brief/agentBriefPump', () => ({
   queueAgentBriefV1: vi.fn(() => ({
     ok: true,
     brief: { id: 'brief-1' },

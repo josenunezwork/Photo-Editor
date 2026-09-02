@@ -4,11 +4,11 @@ import {
   AGENT_RUN_RESTORE_POINT_REFUSAL_COPY,
   type AgentRunRestorePointRefusalV1,
   type AgentRunRestorePointV1,
-} from '@/lib/automation/agent/agentRunRestorePoint';
+} from '@/lib/automation/agent/run/agentRunRestorePoint';
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
-} from '@/lib/automation/agent/agentRunHistoryStore';
+} from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { assessProjectSnapshotCapacity } from '@/lib/library/projectDocuments';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';

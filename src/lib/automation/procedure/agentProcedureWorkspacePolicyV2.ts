@@ -1,7 +1,7 @@
 /** Review-only V2 import admission.  It deliberately grants no execution authority. */
 // ADR 0022: reviewed procedures are unplanned admission — they keep the flat
 // default mutation budget, never the plan-scoped wire ceiling.
-import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../agent/agentRunProtocol';
+import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '../agent/run/agentRunProtocol';
 import { canonicalStableJson } from '../agent/agentProtocolJson';
 import { AGENT_PROCEDURE_V2_REGISTRY, MAX_AGENT_PROCEDURE_V2_JSON_BYTES, digestAgentProcedureV2, parseAgentProcedureV2, type AgentProcedureV2, type AgentProcedureV2Tool } from './agentProcedureV2';
 

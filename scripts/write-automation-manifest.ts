@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 import { automationManifestPayload } from '../src/lib/automation/agent/agentKit';
-import { mcpToolCatalogPayloadV1 } from '../src/lib/automation/agent/mcpToolCatalog';
+import { mcpToolCatalogPayloadV1 } from '../src/lib/automation/agent/mcp/mcpToolCatalog';
 
 const outPath = resolve(process.cwd(), 'docs/generated/gimpshop-automation-tools.json');
 const payload = automationManifestPayload();

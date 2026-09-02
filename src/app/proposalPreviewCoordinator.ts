@@ -37,7 +37,7 @@ import {
   executeAgentSetLayerPropertiesV1,
   type AgentLayerExecutionCode,
   type AgentLayerExecutionResultV1,
-} from '@/lib/automation/agent/agentLayerExecution';
+} from '@/lib/automation/agent/layer/agentLayerExecution';
 import { parseAgentSetLayerPropertiesV1, type AgentSetLayerPropertiesV1 } from '@/lib/automation/agent/agentDocumentGraph';
 import type { AutomationCanvasActions } from '@/lib/automation/agent/canvasPort';
 import { canonicalStableJson, type CanonicalJsonBudget } from '@/lib/automation/core/canonicalJson';

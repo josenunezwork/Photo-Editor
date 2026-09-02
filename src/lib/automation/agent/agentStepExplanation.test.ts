@@ -7,7 +7,7 @@ import {
   AGENT_PORTABLE_LOOK_LABELS_V1,
   AGENT_SCALAR_EFFECT_LABELS_V1,
   AGENT_SELECTION_LABELS_V1,
-} from './agentCapabilityCatalog';
+} from './capability/agentCapabilityCatalog';
 import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
 import {
   AGENT_OPERATION_ALLOWLIST_GRANT_MAX_AGE_MS,
@@ -16,15 +16,15 @@ import {
   parseAgentOperationClassV1,
   type AgentOperationAllowlistScopeV1,
   type AgentOperationAllowlistStateV1,
-} from './agentOperationAllowlist';
+} from './operation/agentOperationAllowlist';
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
   AGENT_OUTCOME_EXPECTATION_V1,
   parseAgentOutcomeExpectationV1,
 } from './agentOutcomeAssertion';
 import { AGENT_TOOL_NAMES, type AgentProposalV1, type AgentToolNameV1 } from './agentRunProtocol';
-import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
-import type { AgentTrustModeV1 } from './agentTrustPolicy';
+import { AGENT_SELECTION_OPERATIONS_V1 } from './selection/agentSelection';
+import type { AgentTrustModeV1 } from './trust/agentTrustPolicy';
 import * as stepExplanationModule from './agentStepExplanation';
 import {
   AGENT_STEP_AUTHORITY_COPY_V1,

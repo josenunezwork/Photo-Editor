@@ -28,7 +28,7 @@ import type { ProjectMissionScopeV1 } from '@/lib/automation/project/projectMiss
 import {
   consumeAgentLocalRegionHandoffV1,
   peekAgentLocalRegionHandoffV1,
-} from '@/lib/automation/agent/agentLocalRegionHandoff';
+} from '@/lib/automation/agent/local/agentLocalRegionHandoff';
 
 import { AiTreatmentWorkspace } from './AiTreatmentWorkspace';
 import type { ProjectAiTreatmentCanaryRequest } from './aiTreatmentWorkspaceModel';

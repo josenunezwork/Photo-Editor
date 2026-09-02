@@ -2,7 +2,7 @@ import type {
   AgentBrowserProviderSourceV1,
   AgentRunSourceChoiceV1,
   AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 
 import { IntakeDisclosure } from './intakeDisclosure';
 

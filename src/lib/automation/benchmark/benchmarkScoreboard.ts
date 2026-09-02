@@ -1,7 +1,7 @@
 import {
   AGENT_LOCAL_PLANNER_REFUSAL_CODES,
   type AgentLocalPlannerRefusalCodeV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   AUTOMATION_CORE_BUDGETS,

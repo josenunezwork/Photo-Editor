@@ -1,4 +1,4 @@
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 import {
   AGENT_LOCAL_PLANNER_DEVICE_BADGE_COPY,

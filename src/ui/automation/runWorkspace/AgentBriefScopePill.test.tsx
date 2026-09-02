@@ -10,7 +10,7 @@ import {
   useAgentBriefScopeDraftStore,
   type AgentBriefScopeDraftRefV1,
   type AgentBriefScopeV1,
-} from '@/lib/automation/agent/agentBriefScopeDraft';
+} from '@/lib/automation/agent/brief/agentBriefScopeDraft';
 import { expectOwnedMounts } from '@/test/agentRunRegionMembership';
 
 import { AgentBriefScopePill } from './AgentBriefScopePill';

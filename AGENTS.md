@@ -110,6 +110,20 @@ src/
   lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent observations, checked local commands, canvas port
+        brief/        # agent brief records, drafting, compilation, inbox, and handoff
+        capability/   # capability catalog, registry, and starter prompts
+        delegation/   # delegation profiles, persistence, and track records
+        ghost/        # provider-free planning previews and reversible staging
+        layer/        # typed layer proposals, transforms, masks, and execution
+        local/        # checked local planning, handoff, and tool execution
+        mcp/          # companion inbox protocol, client, and tool catalog
+        operation/    # operation policy, allowlist, and policy persistence
+        plan/         # plan records, edits, presets, and scorecards
+        project/      # project fan-out plans, ledgers, and persistence
+        recipe/       # agent recipe actions and document builders
+        run/          # run protocol, budgets, history, receipts, replay, and rollback
+        selection/    # typed selection proposals and execution
+        trust/        # trust policy, graduation offers, and local persistence
       benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy

@@ -7,7 +7,7 @@ import {
   type AgentRunReplayFilmV1,
   type AgentRunReplayFrameV1,
   type AgentRunReplayOutcomeV1,
-} from '@/lib/automation/agent/agentRunReplay';
+} from '@/lib/automation/agent/run/agentRunReplay';
 import { humanizeAgentCode } from './agentProposalHumanization';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Slider } from '@/ui/primitives/Slider';

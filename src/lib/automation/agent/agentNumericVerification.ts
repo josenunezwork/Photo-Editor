@@ -40,7 +40,7 @@ import {
   type AgentOutcomeAssertionResultV1,
   type AgentOutcomeEvaluationV1,
 } from './agentOutcomeAssertion';
-import { isAllowlistableOperationClassV1 } from './agentOperationAllowlist';
+import { isAllowlistableOperationClassV1 } from './operation/agentOperationAllowlist';
 import type { AgentJournalEntryV1 } from './agentRunProtocol';
 
 export const AGENT_NUMERIC_VERIFICATION_V1 = 'agent-numeric-verification-v1' as const;

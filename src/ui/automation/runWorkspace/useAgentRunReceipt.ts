@@ -3,12 +3,12 @@ import { useMemo, type MutableRefObject } from 'react';
 import {
   AGENT_LOCAL_PLANNER_VERSION,
   type AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
 import {
   buildAgentRunReceiptV1,
   type AgentRunReceiptV1,
-} from '@/lib/automation/agent/agentRunReceipt';
+} from '@/lib/automation/agent/run/agentRunReceipt';
 import {
   AGENT_RUN_PROFILE,
   type AgentJournalEntryV1,
@@ -17,7 +17,7 @@ import {
 import type {
   AgentRunTelemetryLiveViewV1,
   AgentRunTelemetryRecorder,
-} from '@/lib/automation/agent/agentRunTelemetry';
+} from '@/lib/automation/agent/run/agentRunTelemetry';
 import { GEMINI_AGENT_RUN_MODEL } from '@/lib/automation/provider/providerDefaults';
 
 import { combinedRawJournal } from './runJournal';

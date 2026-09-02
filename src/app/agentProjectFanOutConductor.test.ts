@@ -18,11 +18,11 @@ import {
   rejectAgentProjectFanOutCanaryV1,
   reserveAgentProjectFanOutTargetV1,
   type AgentProjectFanOutRecordV1,
-} from '@/lib/automation/agent/agentProjectFanOutLedger';
+} from '@/lib/automation/agent/project/agentProjectFanOutLedger';
 import {
   AgentProjectFanOutStore,
   type AgentProjectFanOutStorePortV1,
-} from '@/lib/automation/agent/agentProjectFanOutStore';
+} from '@/lib/automation/agent/project/agentProjectFanOutStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   advanceProjectFanOut,

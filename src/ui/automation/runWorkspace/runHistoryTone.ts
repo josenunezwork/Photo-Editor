@@ -2,7 +2,7 @@ import {
   AGENT_RUN_TERMINAL_TONE_LABELS,
   agentRunTerminalTone,
   type AgentRunTerminalToneV1 as TerminalStatusTone,
-} from '@/lib/automation/agent/agentRunInsights';
+} from '@/lib/automation/agent/run/agentRunInsights';
 
 export type { TerminalStatusTone };
 export { agentRunTerminalTone as terminalStatusTone };

@@ -19,20 +19,20 @@ import {
   AGENT_CAPABILITY_STARTERS_V1,
   selectAgentCapabilityStarterV1,
   type AgentCapabilityStarterV1,
-} from '@/lib/automation/agent/agentCapabilityStarters';
+} from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import { KEYLESS_LOCAL_PLANNER_STARTERS_V1 } from './keylessLocalPlannerPresentation';
 import {
   AGENT_GOAL_PREFLIGHT_GOAL_CHAR_CAP,
   inspectAgentGoalPreflightV1,
   type AgentGoalPreflightV1,
 } from '@/lib/automation/agent/agentGoalPreflight';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import {
   agentRegionBriefSlotPhraseV1,
   inspectAgentRegionBriefBindingV1,
 } from '@/lib/automation/agent/agentRegionBriefBinding';
-import type { AgentRunHistoryStore } from '@/lib/automation/agent/agentRunHistoryStore';
-import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';
+import type { AgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
 import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import {

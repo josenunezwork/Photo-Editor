@@ -3,7 +3,7 @@ import {
   withAgentPlanKeptStepCountV1,
   withAgentPlanStepPostureV1,
   type AgentPlanEditV1,
-} from '@/lib/automation/agent/agentPlanEdit';
+} from '@/lib/automation/agent/plan/agentPlanEdit';
 import { AGENT_PLAN_DROPPED_STEP_COPY } from './copy';
 
 /**

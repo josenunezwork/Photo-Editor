@@ -16,7 +16,7 @@ import {
   recordAcceptedAgentMutationV1,
   recordAgentRunProcedureV1,
   type AgentAcceptedMutationLedgerV1,
-} from '@/lib/automation/agent/agentRunProcedureRecorder';
+} from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import { AutomationMemoryDatabase } from '@/lib/automation/project/memory';
 import { createAutomationMemoryStore } from '@/state/automationMemoryStore';
 

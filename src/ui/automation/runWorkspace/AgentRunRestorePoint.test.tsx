@@ -12,7 +12,7 @@ import {
   AGENT_RUN_RESTORE_POINT_VERSION,
   type AgentRunRestorePointRefusalV1,
   type AgentRunRestorePointV1,
-} from '@/lib/automation/agent/agentRunRestorePoint';
+} from '@/lib/automation/agent/run/agentRunRestorePoint';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 

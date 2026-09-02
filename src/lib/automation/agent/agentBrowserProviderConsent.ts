@@ -1,6 +1,6 @@
 import type { AgentBrowserProviderV1 } from '../provider/agentBrowserProviderTurn';
 import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson, readExactDataRecord } from '../core/index';
-import { MAX_AGENT_TURNS } from './agentRunLimits';
+import { MAX_AGENT_TURNS } from './run/agentRunLimits';
 
 /**
  * ADR 0046 — consent for a BYO-key browser provider run.

@@ -3,10 +3,10 @@
  * envelopes through plan → observe → act → visual review → finish without
  * importing a provider transport or consulting credentials.
  */
-import { planLocalTurn } from '../src/lib/automation/agent/agentLocalPlanner';
+import { planLocalTurn } from '../src/lib/automation/agent/local/agentLocalPlanner';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AgentLocalPlannerInputV1 } from '../src/lib/automation/agent/agentLocalPlanner';
+import type { AgentLocalPlannerInputV1 } from '../src/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentJournalEntryV1, AgentReadResultV1 } from '../src/lib/automation/agent/agentRunProtocol';
 
 const HASH_A = 'a'.repeat(64);

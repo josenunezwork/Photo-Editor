@@ -28,10 +28,10 @@ import {
   serializeAgentOperationPolicyDocumentV1,
   setAgentOperationPolicyClassV1,
   type AgentOperationPolicyStateV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
-import { AGENT_OPERATION_POLICY_STORAGE_KEY } from '@/lib/automation/agent/agentOperationPolicyStore';
-import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
-import { createAgentRunTelemetry } from '@/lib/automation/agent/agentRunTelemetry';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
+import { AGENT_OPERATION_POLICY_STORAGE_KEY } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
+import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
+import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
@@ -100,7 +100,7 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
     error instanceof companion.Failure,
 }));
 
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 

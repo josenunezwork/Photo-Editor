@@ -7,7 +7,7 @@ import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtoco
 import type {
   AgentRunTelemetryLiveViewV1,
   AgentRunTelemetryRecorder,
-} from '@/lib/automation/agent/agentRunTelemetry';
+} from '@/lib/automation/agent/run/agentRunTelemetry';
 
 import {
   useAgentRunReceipt,

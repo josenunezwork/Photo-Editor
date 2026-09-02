@@ -6,7 +6,7 @@ import type { AgentOperatorFeedbackPolicyCodeV1 } from '@/lib/automation/agent/a
 import {
   isAgentBrowserProviderSourceV1,
   type AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import type {
   AgentProposalV1,
   AgentRunBudgetV1,

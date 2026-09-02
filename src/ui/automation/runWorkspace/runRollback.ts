@@ -1,11 +1,11 @@
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { AgentRunRewindRehydrationV1 } from '@/lib/automation/agent/agentRunRewindLedger';
+import type { AgentRunRewindRehydrationV1 } from '@/lib/automation/agent/run/agentRunRewindLedger';
 import {
   deriveAgentRunRollbackLedgerV1,
   type AgentRunRollbackDocumentFenceV1,
   type AgentRunRollbackInputV1,
   type AgentRunRollbackMutationV1,
-} from '@/lib/automation/agent/agentRunRollback';
+} from '@/lib/automation/agent/run/agentRunRollback';
 import type { AgentRunStage } from './types';
 
 /**

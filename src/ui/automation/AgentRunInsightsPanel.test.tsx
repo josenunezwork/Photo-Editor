@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { AGENT_RUN_PROFILE } from '@/lib/automation/agent/agentRunProtocol';
 
 import { AgentRunInsightsPanel } from './AgentRunInsightsPanel';

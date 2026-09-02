@@ -32,7 +32,7 @@ vi.mock('@/state/editorStore', () => ({
   useEditorStore: (selector: (state: typeof editorState) => unknown) => selector(editorState),
 }));
 
-vi.mock('@/lib/automation/agent/agentBriefProjectHandoff', () => ({
+vi.mock('@/lib/automation/agent/brief/agentBriefProjectHandoff', () => ({
   handoffLibraryProjectBriefToAgentRunV1: handoff,
 }));
 

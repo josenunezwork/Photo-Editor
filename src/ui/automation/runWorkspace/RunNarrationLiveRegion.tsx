@@ -7,9 +7,9 @@ import {
   type AgentRunNarrationContinuationV1,
   type AgentRunNarrationEventV1,
   type AgentRunNarrationVerdictV1,
-} from '@/lib/automation/agent/agentRunNarration';
-import type { AgentRunKeyStageV1 } from '@/lib/automation/agent/agentRunKeymap';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/run/agentRunNarration';
+import type { AgentRunKeyStageV1 } from '@/lib/automation/agent/run/agentRunKeymap';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 /**
  * The Agent Run surface's single polite narration channel.

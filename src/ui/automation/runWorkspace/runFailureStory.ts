@@ -1,5 +1,5 @@
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
-import type { AgentRunTelemetryUsageV1 } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
+import type { AgentRunTelemetryUsageV1 } from '@/lib/automation/agent/run/agentRunTelemetry';
 
 import { statusMessage } from './copy';
 
