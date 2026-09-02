@@ -161,6 +161,67 @@ describe('source-pin parsers', () => {
       }],
     });
   });
+
+  it('keeps catch and loop shadow bindings inside their lexical scopes', () => {
+    const source = [
+      'function source(path: string): string {',
+      "  return readFileSync(new URL(path, import.meta.url), 'utf8');",
+      '}',
+      'try {',
+      "  throw new Error('fixture');",
+      '} catch (source) {',
+      '  void source;',
+      '}',
+      "for (const source of [(_path: string): string => '']) {",
+      "  source('./LoopShadowed.ts');",
+      '}',
+      "source('./Real.ts');",
+    ].join('\n');
+
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      paths: ['src/feature/Real.ts'],
+      unresolved: [],
+    });
+  });
+
+  it('does not fall back to an outer const for a dynamic helper parameter', () => {
+    const source = [
+      "const path = './Outer.ts';",
+      'function source(path: string): string {',
+      "  return readFileSync(new URL(path, import.meta.url), 'utf8');",
+      '}',
+      'source(dynamicPath);',
+    ].join('\n');
+
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      paths: [],
+      unresolved: [{
+        expression: 'source(dynamicPath)',
+        line: 5,
+        reason: 'computed',
+        test: 'src/feature/reader.test.ts',
+      }],
+    });
+  });
+
+  it('rejects a runtime nullish branch unless both static fallbacks agree', () => {
+    const source = [
+      'const runtimeRoot = process.env.SOURCE_ROOT ?? process.cwd();',
+      "readFileSync(resolve(runtimeRoot, 'src/Runtime.ts'), 'utf8');",
+      'const moduleRoot = import.meta.dirname ?? __dirname;',
+      "readFileSync(resolve(moduleRoot, 'Sibling.ts'), 'utf8');",
+    ].join('\n');
+
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      paths: ['src/feature/Sibling.ts'],
+      unresolved: [{
+        expression: "resolve(runtimeRoot, 'src/Runtime.ts')",
+        line: 2,
+        reason: 'computed',
+        test: 'src/feature/reader.test.ts',
+      }],
+    });
+  });
 });
 
 describe('source-pin inventory presentation and validation', () => {

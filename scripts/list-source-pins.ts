@@ -89,7 +89,7 @@ interface StaticRepositoryPath {
 }
 
 type StaticValue = StaticRepositoryPath | StaticString;
-type StaticSubstitutions = ReadonlyMap<string, StaticValue>;
+type StaticSubstitutions = ReadonlyMap<ts.ParameterDeclaration, StaticValue>;
 
 function scriptKind(fileName: string): ts.ScriptKind {
   return fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -111,6 +111,10 @@ function lexicalScope(declaration: ts.Node): ts.Node {
     if (
       ts.isBlock(current)
       || ts.isCaseBlock(current)
+      || ts.isCatchClause(current)
+      || ts.isForInStatement(current)
+      || ts.isForOfStatement(current)
+      || ts.isForStatement(current)
       || ts.isModuleBlock(current)
       || ts.isSourceFile(current)
     ) {
@@ -144,9 +148,11 @@ function collectNameBindings(sourceFile: ts.SourceFile): NameBinding[] {
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node)) {
       const declarationList = ts.isVariableDeclarationList(node.parent) ? node.parent : null;
-      const scope = declarationList && (declarationList.flags & ts.NodeFlags.BlockScoped) !== 0
-        ? lexicalScope(node)
-        : functionScope(node);
+      const scope = ts.isCatchClause(node.parent)
+        ? node.parent
+        : declarationList && (declarationList.flags & ts.NodeFlags.BlockScoped) !== 0
+          ? lexicalScope(node)
+          : functionScope(node);
       add(node, bindingIdentifiers(node.name), scope);
     } else if (ts.isParameter(node)) {
       add(node, bindingIdentifiers(node.name), node.parent);
@@ -164,12 +170,6 @@ function collectNameBindings(sourceFile: ts.SourceFile): NameBinding[] {
       add(node, [node.name], sourceFile);
     } else if (ts.isImportSpecifier(node) || ts.isNamespaceImport(node)) {
       add(node, [node.name], sourceFile);
-    } else if (ts.isCatchClause(node) && node.variableDeclaration) {
-      add(
-        node.variableDeclaration,
-        bindingIdentifiers(node.variableDeclaration.name),
-        node,
-      );
     }
     ts.forEachChild(node, visit);
   };
@@ -320,7 +320,10 @@ function evaluateStaticValue(
   }
 
   if (ts.isIdentifier(node)) {
-    const substituted = substitutions.get(node.text);
+    const visibleBinding = bindingForNameUse(node, context);
+    const substituted = visibleBinding && ts.isParameter(visibleBinding.declaration)
+      ? substitutions.get(visibleBinding.declaration)
+      : undefined;
     if (substituted) return substituted;
     if (node.text === '__dirname') {
       return repositoryPath(
@@ -329,7 +332,13 @@ function evaluateStaticValue(
       );
     }
     const binding = bindingForIdentifier(node, context);
-    if (!binding || seenBindings.has(binding.declaration)) return null;
+    if (
+      !binding
+      || visibleBinding?.declaration !== binding.declaration
+      || seenBindings.has(binding.declaration)
+    ) {
+      return null;
+    }
     const nextSeen = new Set(seenBindings);
     nextSeen.add(binding.declaration);
     return evaluateStaticValue(binding.initializer, context, nextSeen, substitutions);
@@ -354,8 +363,7 @@ function evaluateStaticValue(
     if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
       const left = evaluateStaticValue(node.left, context, seenBindings, substitutions);
       const right = evaluateStaticValue(node.right, context, seenBindings, substitutions);
-      if (!left) return right;
-      if (!right) return left;
+      if (!left || !right) return null;
       if (
         left.kind === right.kind
         && (left.kind === 'string'
@@ -747,13 +755,13 @@ export function parseSourceReaderTest(
     if (usages.calls.length === 0) return false;
 
     for (const call of usages.calls) {
-      const substitutions = new Map<string, StaticValue>();
+      const substitutions = new Map<ts.ParameterDeclaration, StaticValue>();
       for (const [index, parameter] of helper.parameters.entries()) {
         if (!ts.isIdentifier(parameter.name)) continue;
         const argument = call.arguments[index] ?? parameter.initializer;
         if (!argument) continue;
         const value = evaluateStaticValue(argument, context);
-        if (value) substitutions.set(parameter.name.text, value);
+        if (value) substitutions.set(parameter, value);
       }
       const value = evaluateStaticValue(
         readerArgument,
