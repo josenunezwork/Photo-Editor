@@ -1,4 +1,4 @@
-MILESTONE M4 — Paint tools, selections, transform, crop.
+# M4 — Paint & selection tools
 
 READ FIRST: `AGENTS.md`; `GIMP_ALGORITHMS.md` **§5 (Selections/Fuzzy-Select/Bucket/Feather/Marching
 ants)** and **§6 (Paint engine, brush dabs, gradient)** — match that math/semantics. Builds on M1

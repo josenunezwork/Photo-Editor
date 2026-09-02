@@ -1,4 +1,4 @@
-IMP13 LANE B — Move the editor surface behind the hub's lazy boundary
+# IMP13 Lane B — Move the editor surface behind the hub's lazy boundary
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (IMP8 "PM-first shell" and the IMP12 bundle-budget
 paragraph), then `.codex/imp13-a-automation-unpin.md` — **Lane A merges to `main` before this

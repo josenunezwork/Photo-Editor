@@ -1,4 +1,4 @@
-IMP14 LANE A — Export: BMP, PDF, and copyright metadata
+# IMP14 Lane A — Export: BMP, PDF, and copyright metadata
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP14 section), then `docs/agents/spec-authoring.md`.
 Three serial chunks in one lane because all three touch `src/lib/export/encode.ts` and

@@ -1,4 +1,4 @@
-IMP16 LANE B — Custom image brush tips
+# IMP16 Lane B — Custom image brush tips
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP16 section), then `docs/agents/spec-authoring.md`,
 then `.codex/imp16-a-tonal-brushes.md` (Lane A merges before this lane starts — rebase onto

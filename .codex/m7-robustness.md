@@ -1,4 +1,4 @@
-MILESTONE M7 — Robustness fixes from the final adversarial bug-hunt (14 confirmed bugs).
+# M7 — Robustness fixes (final bug-hunt)
 
 READ FIRST: AGENTS.md. M1-M6 are complete. These are REAL defects found by a multi-agent, refute-verified
 audit (GPU memory leaks, two functional tool bugs, context-loss, and IO edge-case crashes). Fix each.

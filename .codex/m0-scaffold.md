@@ -1,4 +1,4 @@
-MILESTONE M0 — Scaffold & design system.
+# M0 — Scaffold & design system
 
 FIRST read `AGENTS.md` and `PLAN.md` in this directory — they are the binding spec (stack,
 architecture, directory layout, design tokens, guardrails, verification). This handoff is M0.

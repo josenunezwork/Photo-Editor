@@ -1,4 +1,4 @@
-MILESTONE M2 — Layers, masks, groups, full blend-mode compositing, and the undo/redo foundation.
+# M2 — Layers, masks & blend modes
 
 READ FIRST: `AGENTS.md` (contracts) and `GIMP_ALGORITHMS.md` **§1 (Blend / Layer Modes)** — implement
 the blend math EXACTLY as specified there. M1 (engine, compositor with isolated `drawLayer`, ResourceManager,

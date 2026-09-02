@@ -40,16 +40,16 @@ not here.
 
 | Spec | Title |
 |---|---|
-| [`m0-scaffold.md`](m0-scaffold.md) | (no H1) |
-| [`m1-engine.md`](m1-engine.md) | (no H1) |
-| [`m2-layers.md`](m2-layers.md) | (no H1) |
-| [`m3-adjustments.md`](m3-adjustments.md) | (no H1) |
-| [`m4-paint-select.md`](m4-paint-select.md) | (no H1) |
-| [`m5-io-history.md`](m5-io-history.md) | (no H1) |
-| [`m6-polish.md`](m6-polish.md) | (no H1) |
-| [`m6a-fixes.md`](m6a-fixes.md) | (no H1) |
-| [`m6b-polish.md`](m6b-polish.md) | (no H1) |
-| [`m7-robustness.md`](m7-robustness.md) | (no H1) |
+| [`m0-scaffold.md`](m0-scaffold.md) | M0 — Scaffold & design system |
+| [`m1-engine.md`](m1-engine.md) | M1 — WebGL2 engine core & document model |
+| [`m2-layers.md`](m2-layers.md) | M2 — Layers, masks & blend modes |
+| [`m3-adjustments.md`](m3-adjustments.md) | M3 — Adjustments & filters (GEGL-style node graph) |
+| [`m4-paint-select.md`](m4-paint-select.md) | M4 — Paint & selection tools |
+| [`m5-io-history.md`](m5-io-history.md) | M5 — Import/export & history |
+| [`m6-polish.md`](m6-polish.md) | M6 — Polish, keymap, menu wiring, performance, QA. (Final pass — make it cohesive & demo-ready.) |
+| [`m6a-fixes.md`](m6a-fixes.md) | M6a — Correctness fixes & functional completeness |
+| [`m6b-polish.md`](m6b-polish.md) | M6b — Polish & QA |
+| [`m7-robustness.md`](m7-robustness.md) | M7 — Robustness fixes (final bug-hunt) |
 
 ## IMP — improvement rounds (123)
 
@@ -57,15 +57,15 @@ not here.
 
 | Spec | Title |
 |---|---|
-| [`imp13-a-automation-unpin.md`](imp13-a-automation-unpin.md) | (no H1) |
-| [`imp13-b-editor-behind-hub.md`](imp13-b-editor-behind-hub.md) | (no H1) |
-| [`imp13-c-retinex-surround.md`](imp13-c-retinex-surround.md) | (no H1) |
-| [`imp13-d-budget-reconciliation.md`](imp13-d-budget-reconciliation.md) | (no H1) |
-| [`imp14-a-export-formats.md`](imp14-a-export-formats.md) | (no H1) |
-| [`imp14-b-tools.md`](imp14-b-tools.md) | (no H1) |
-| [`imp14-c-color-erase.md`](imp14-c-color-erase.md) | (no H1) |
-| [`imp14-d-layer-multiselect.md`](imp14-d-layer-multiselect.md) | (no H1) |
-| [`imp14-e-raw-ingest.md`](imp14-e-raw-ingest.md) | (no H1) |
+| [`imp13-a-automation-unpin.md`](imp13-a-automation-unpin.md) | IMP13 Lane A — Unpin `src/lib/automation` from the entry chunk |
+| [`imp13-b-editor-behind-hub.md`](imp13-b-editor-behind-hub.md) | IMP13 Lane B — Move the editor surface behind the hub's lazy boundary |
+| [`imp13-c-retinex-surround.md`](imp13-c-retinex-surround.md) | IMP13 Lane C — Alpha-aware Retinex Gaussian surround |
+| [`imp13-d-budget-reconciliation.md`](imp13-d-budget-reconciliation.md) | IMP13 Lane D — Bundle-budget reconciliation and closeout |
+| [`imp14-a-export-formats.md`](imp14-a-export-formats.md) | IMP14 Lane A — Export: BMP, PDF, and copyright metadata |
+| [`imp14-b-tools.md`](imp14-b-tools.md) | IMP14 Lane B — Tools: wand tolerance preview and radial-N symmetry |
+| [`imp14-c-color-erase.md`](imp14-c-color-erase.md) | IMP14 Lane C — Color erase blend mode |
+| [`imp14-d-layer-multiselect.md`](imp14-d-layer-multiselect.md) | IMP14 Lane D — Layers-panel multi-select, plus clipboard copy scale |
+| [`imp14-e-raw-ingest.md`](imp14-e-raw-ingest.md) | IMP14 Lane E — RAW ingest (the WASM guardrail amendment) |
 | [`imp15-a-run-rollback.md`](imp15-a-run-rollback.md) | IMP15 Lane A — Run Rollback: "Undo this entire run" |
 | [`imp15-b-run-replay.md`](imp15-b-run-replay.md) | IMP15 Lane B — Run Replay: step-through scrubber |
 | [`imp15-c-run-compare.md`](imp15-c-run-compare.md) | IMP15 Lane C — Run Compare: A/B two runs |
@@ -77,11 +77,11 @@ not here.
 | [`imp15-h-keyboard-a11y.md`](imp15-h-keyboard-a11y.md) | IMP15 Lane H — Keyboard map & screen-reader narration |
 | [`imp15-i-step-explanation.md`](imp15-i-step-explanation.md) | IMP15 Lane I — "Why this step?" explanation card |
 | [`imp15-j-agent-insights.md`](imp15-j-agent-insights.md) | IMP15 Lane J — Agent Insights: the history ledger as a picture |
-| [`imp16-a-tonal-brushes.md`](imp16-a-tonal-brushes.md) | (no H1) |
-| [`imp16-b-brush-engine.md`](imp16-b-brush-engine.md) | (no H1) |
-| [`imp16-c-smart-selection.md`](imp16-c-smart-selection.md) | (no H1) |
-| [`imp16-d-perspective-transform.md`](imp16-d-perspective-transform.md) | (no H1) |
-| [`imp16-e-vector-paths.md`](imp16-e-vector-paths.md) | (no H1) |
+| [`imp16-a-tonal-brushes.md`](imp16-a-tonal-brushes.md) | IMP16 Lane A — Tonal & effect brushes: Dodge/Burn, Sponge, Blur/Sharpen, Smudge |
+| [`imp16-b-brush-engine.md`](imp16-b-brush-engine.md) | IMP16 Lane B — Custom image brush tips |
+| [`imp16-c-smart-selection.md`](imp16-c-smart-selection.md) | IMP16 Lane C — Magnetic Lasso (Intelligent Scissors) + Select by Color Range |
+| [`imp16-d-perspective-transform.md`](imp16-d-perspective-transform.md) | IMP16 Lane D — Perspective / skew / distort transform (non-destructive layer quad) |
+| [`imp16-e-vector-paths.md`](imp16-e-vector-paths.md) | IMP16 Lane E — Pen tool, paths, and shape layers (vector sidecar) |
 | [`imp16-f-photo-merge-lens.md`](imp16-f-photo-merge-lens.md) | backward remap, dest → source (per output pixel): |
 | [`imp17-a-green-loop.md`](imp17-a-green-loop.md) | IMP17 Lane A — verify-loop trust & gates (sweep DO-NOW 1, 2, 8a–f) |
 | [`imp17-b-hot-path.md`](imp17-b-hot-path.md) | IMP17 Lane B — interaction hot-path waste (sweep DO-NOW 5, 6, 7, 9 + B2) |

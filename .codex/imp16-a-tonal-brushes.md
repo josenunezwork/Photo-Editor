@@ -1,4 +1,4 @@
-IMP16 LANE A — Tonal & effect brushes: Dodge/Burn, Sponge, Blur/Sharpen, Smudge
+# IMP16 Lane A — Tonal & effect brushes: Dodge/Burn, Sponge, Blur/Sharpen, Smudge
 
 READ FIRST: `AGENTS.md`, then `PLAN.md` (the IMP16 section), then `docs/agents/spec-authoring.md`,
 then `docs/agents/e2e-discipline.md` (§3 blind-spot catalog — these are canvas tools).

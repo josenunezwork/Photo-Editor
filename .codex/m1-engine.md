@@ -1,4 +1,4 @@
-MILESTONE M1 — WebGL2 engine core, color management, document model, viewport, image open.
+# M1 — WebGL2 engine core & document model
 
 FIRST re-read `AGENTS.md` (stack, color/pipeline philosophy, directory layout, guardrails). M0
 (scaffold + UI shell + zustand store + primitives) is already in place — BUILD ON IT, do not rewrite
