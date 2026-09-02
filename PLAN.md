@@ -11076,6 +11076,36 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## IMP62 B1 — Compare Runs works again, and a fifth reader can no longer drift (2026-09-01)  ✅
+
+The round's highest-value item, landed as the two commits its ordering required.
+
+**The defect.** `exactData` is fail-closed on membership, and the four readers of a stored run row
+had drifted apart: the store admitted `rewind`/`outcome`/`restorePoint`/`planBoard`, Insights and
+the delegation record admitted two of those, and `agentRunComparison.decodeRun` admitted **none**.
+Production writes `rewind` on every run and `restorePoint` on any AX21 run — so **Compare Runs
+returned "not comparable" for exactly the runs worth comparing** (any run whose mutations are still
+undoable), and Insights and the delegation record failed the same way. Three broken readers, one
+root cause.
+
+**The fix, and why it should not recur.** All four readers now consume one shared grammar
+(`agentRunHistoryEntryNames.ts`). Crucially the constant is **derived from the entry type** by a
+mapped conditional, so adding an optional property to `AgentRunHistoryEntryV1` is a **compile
+error** naming the offending record — stronger than the runtime parity test the spec asked for.
+Orchestrator-verified: adding a fifth optional key fails `tsc` with
+`TS1360 … does not satisfy the expected type`, and narrowing either reader back to its old list
+reddens the parity pin (2 cases each). The second commit wired `agentOutcomeRecordV1` into the real
+append path, so the outcome badge documented in the manual is reachable at last —
+landed **after** the read side, since writing `outcome` first would have widened the defect from
+most rows to all rows.
+
+Gate sweep: lint **0/0** · typecheck · build · docs:check · Vitest **12,514 passed / 1 skipped** ·
+Agent Run e2e **91 passed** · bundle clean.
+
+**IMP62 waves 1–3 are complete.** What remains is wave 4 — the opportunistic tail, explicitly not
+scheduled: attach those to feature lanes already in the neighbourhood, keeping the sweep's two hard
+constraints (the three export proposals must be one spec; ADR 0068 §4 governs the seven big files).
+
 ## IMP62 wave 2 — the half-pressure bug, the sidecar cross-cut, recipient truth (2026-09-01)  ✅
 
 Three lanes, disjoint, all mutation-audited. Gate sweep: **lint 0/0** · typecheck · build ·
