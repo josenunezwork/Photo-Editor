@@ -707,3 +707,34 @@ own appendix; nothing was dropped without a cited reason.
 > user-visible honesty fix normally receives an `[Unreleased]` entry, but `CHANGELOG.md` is outside
 > absolute lane ownership; the orchestrator should add the round-level entry during serial
 > integration. `PLAN.md` and bundle budget constants were not edited.
+
+> **DEVIATION (ADR 0021 dial completion):** The session trust dial now offers all five classes in
+> the accepted ADR 0010/0021 library intersection. The three restored rows state the catalog
+> boundaries directly: Selection Algebra excludes provider-drawn or provider-named targets, Layer
+> Mask Authoring excludes applying or deleting a mask, and Text Creation excludes editing existing
+> text. The class copy moved into an enum-keyed UI copy module; the two-click confirmation, scoped
+> in-memory expiry, checkpoints, witnesses, and `authorityGranted: false` behavior are unchanged.
+> The stale owned allowlist header and failure copy no longer claim that every selection is excluded.
+
+> **DEVIATION (ADR 0021 coverage pin and mutation evidence):** The coverage pin was run before the
+> dial implementation changed and observed the exact defect: the library exposed five allowlistable
+> classes while only two grant rows rendered. The final focused matrix passes 2 files / 31 tests and
+> includes a pure exact-key comparison between the disclosure tuple and the library list, then
+> verifies every row's catalog title, boundary copy, and class-specific accessible grant name.
+> Removing only the Text Creation copy row produced four buttons instead of five and failed the
+> coverage pin; restoration returned `AgentTrustDial.copy.ts` byte-identically to SHA-256
+> `0420ae3bf545af6b54a9c3c117bc3f5bf8e694ff096121d9f8f088f3ea7d6e99`.
+
+> **DEVIATION (ADR 0021 adjacent ownership):** The manual and a sibling library docstring still
+> contain pre-ADR 0021 two-class or selection-exclusion prose, and ADR 0065 deliberately keeps its
+> separate graduation-offer ceiling at two classes. Those files, `PLAN.md`, and `CHANGELOG.md` are
+> outside this lane's absolute ownership. This lane did not silently reinterpret graduation as a
+> grant or widen any runtime library list; the orchestrator must reconcile the adjacent prose and add
+> the round-level changelog entry during serial integration.
+
+> **DEVIATION (ADR 0021 verification):** The permitted focused matrix passed 2 files / 31 tests.
+> `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
+> `npm run docs:check` passed over 105 Markdown files. Independent read-only review found no remaining
+> material correctness, authority, or accessibility issue after the exact-key and accessible-name
+> pins were added. No full Vitest suite, Playwright, build, dev server, generated-artifact command,
+> hosted/live check, or billed run was started. Bundle budget constants were not edited.

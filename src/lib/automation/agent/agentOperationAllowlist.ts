@@ -4,10 +4,11 @@
  * A grant here relaxes review *timing* for one closed, non-destructive
  * operation class from review-every-change to review-at-milestones. It is
  * never execution authority: per-mutation checkpoints and witnesses are
- * untouched, destructive/selection/spatial/export/cross-document classes stay
- * review-every-change unconditionally, and this state must never be persisted
- * (no IndexedDB, no localStorage) or recorded in receipts as an authority
- * claim.
+ * untouched. Only the closed reviewed, reversible class set is eligible;
+ * destructive, spatial-pixel-writing, durable-output, whole-document geometry,
+ * and every other excluded class stay review-every-change unconditionally.
+ * This state must never be persisted (no IndexedDB, no localStorage) or
+ * recorded in receipts as an authority claim.
  */
 import { AGENT_CAPABILITY_CATALOG_V1 } from './agentCapabilityCatalog';
 

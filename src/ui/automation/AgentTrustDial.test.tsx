@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,9 +7,17 @@ import {
   type AgentTrustPolicyChangeV1,
   type AgentTrustMilestoneEvidenceV1,
 } from '@/lib/automation/agent/agentTrustPolicy';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from '@/lib/automation/agent/agentOperationAllowlist';
 import { digestAgentProcedureReviewPlanV3 } from '@/lib/automation/procedure/agentProcedureExecutionContractV3';
 
 import { AgentTrustDial } from './AgentTrustDial';
+import {
+  AGENT_TRUST_DIAL_ALLOWLIST_CLASS_COPY_V1,
+  AGENT_TRUST_DIAL_DISCLOSED_OPERATION_CLASSES_V1,
+  agentTrustDialAllowLabelV1,
+  isAgentTrustDialDisclosedOperationClassV1,
+} from './AgentTrustDial.copy';
 import { AGENT_TRUST_DIAL_TIGHTENED_POLICY_GUARD_COPY } from './runWorkspace/copy';
 
 afterEach(cleanup);
@@ -306,6 +314,48 @@ describe('AgentTrustDial session operation allowlist', () => {
 
     const grantButton = screen.getByRole('button', { name: /Allow Non-Destructive Effects until milestone review/i }) as HTMLButtonElement;
     expect(grantButton.disabled).toBe(true);
+  });
+
+  it('discloses every ADR 0021 allowlistable class instead of silently omitting grants', () => {
+    render(
+      <AgentTrustDial
+        clock={clock}
+        documentId="doc-1"
+        onTrustPolicyChange={changeHandler()}
+        runId="run-1"
+      />,
+    );
+
+    expect(
+      [...AGENT_TRUST_DIAL_DISCLOSED_OPERATION_CLASSES_V1].sort(),
+    ).toEqual([...AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1].sort());
+    expect(
+      screen.getAllByRole('button', {
+        name: /until milestone review/i,
+      }),
+    ).toHaveLength(AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1.length);
+    for (const operationClass of AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1) {
+      const capability = AGENT_CAPABILITY_CATALOG_V1.find(
+        (candidate) => candidate.id === operationClass,
+      );
+      if (
+        !capability ||
+        !isAgentTrustDialDisclosedOperationClassV1(operationClass)
+      ) {
+        throw new Error(`missing trust-dial disclosure for ${operationClass}`);
+      }
+      const copy = AGENT_TRUST_DIAL_ALLOWLIST_CLASS_COPY_V1[operationClass];
+      expect(copy.label).toBe(capability.title);
+      const row = screen.getByText(copy.label).closest('li');
+      if (!row) throw new Error(`missing trust-dial row for ${operationClass}`);
+      expect(row.textContent).toContain(copy.covers);
+      expect(row.textContent).toContain(copy.doesNotCover);
+      expect(
+        within(row).getByRole('button', {
+          name: agentTrustDialAllowLabelV1(copy.label),
+        }),
+      ).toBeTruthy();
+    }
   });
 
   it('refuses every grant gesture when the saved operation policy can override deferral', () => {
