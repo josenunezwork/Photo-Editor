@@ -1,5 +1,9 @@
 # FLAKE1 — defuse the prototype-poison / vitest-IPC collision across 19 test files
 
+Status: ✅ **shipped 2026-08-31** (see PLAN.md § "Suite-flake"). All 19 files migrated to the shared
+recorder, plus a twentieth found by the lane's own review and migrated by the orchestrator in
+`7eebe42a`. The intermittent full-suite red is gone.
+
 ## 1. The diagnosed defect (verifier report, 2026-08-31 — treat as established fact)
 
 19 test files install throwing/counting hooks on `Object.prototype.toJSON` / `Object.prototype.then`
@@ -81,7 +85,8 @@ repo-standard forks environment).
 > `Object.prototype` as `prototype`, installs a no-op inherited `then`, and holds it across an
 > `await`. That falsifies the spec's cardinality, but the user's ownership grant was absolute, so
 > this lane did not silently widen into a twentieth test file. The remaining hook retains the
-> never-settling-then hazard and needs an explicit follow-up grant.
+> never-settling-then hazard and needs an explicit follow-up grant. **CLOSED 2026-08-31: migrated by the orchestrator in `7eebe42a`
+> with the same recorder and a product-frame assertion; no un-migrated hook remains.**
 >
 > The 19 migrated files are:
 >

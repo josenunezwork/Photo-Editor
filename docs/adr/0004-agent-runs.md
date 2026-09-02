@@ -105,8 +105,18 @@ closed-surface generation against current local state. It repeats the exact
 object check inside the shared automation lock. Exact previews are likewise
 captured and retained against that exact object, not ID/revision alone. The provider receives an opaque
 document graph with order/nesting, transforms, mask/clipping flags, allowlisted
-effect/style types, visibility, lock state, opacity, and blend mode, but no
-names, text, local IDs, parameters, or per-layer pixels.
+effect/style types, registry-validated scalar **effect parameters** (`effectParams`,
+index-aligned with `effectTypes`), a **`contentKind`** marker saying whether a layer carries live
+text/vector content, visibility, lock state, opacity, and blend mode, but no
+names, text content, local IDs, paths, or per-layer pixels.
+
+> **Amended 2026-09-01 (IMP62 A2 + the sidecar agent half).** This paragraph previously said the
+> graph carries "no … parameters". That was false of the shipped wire: `effectParams` has been sent
+> since ADR 0031, and the system instruction was telling the model its own applied parameter values
+> did not exist. `contentKind` was added so the agent can see what it is about to act on rather than
+> treating a text or vector layer as plain raster. Both are now enumerated in the model teaching,
+> and `agentProviderTurn.test.ts` set-compares the teaching against every emitted key scope — so a
+> future wire field cannot be added without being taught.
 Later turns may also receive up to 24 sanitized run-progress receipts containing
 only tool type, outcome, side-effect class, document revision numbers, and fixed
 summary/error codes. Undo-history counts, local IDs, names, pixels, provider

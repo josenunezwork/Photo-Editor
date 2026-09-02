@@ -1,6 +1,8 @@
 # North star — the Outcome Editor
 
-**Date:** 2026-08-13 · **Status:** vision + sequenced program, awaiting owner greenlight.
+**Date:** 2026-08-13 · **Status:** ✅ greenlit and executed as IMP37–IMP41 (2026-08-13); IMP41 is
+code-complete with deployment remaining an owner decision — see PLAN.md § IMP37–41. The original
+"awaiting greenlight" framing is preserved below as authored.
 **One sentence:** stop making the agent a feature you visit; make stated intent the front door of
 the whole editor — one sentence in, and the app answers with an exact command, a reviewed plan, or
 a partitioned plan plus an honest handoff list, at single-image or project scale.

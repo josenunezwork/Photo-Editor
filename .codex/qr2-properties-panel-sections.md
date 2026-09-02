@@ -1,6 +1,9 @@
 # QR2 — PropertiesPanel sibling sections, VectorSection first
 
-Status: ⬜ drafted 2026-09-01. ADR 0068 §2 named these as the panel's accidental-accretion margin,
+Status: ⚠️ **lane 1 (VectorSection) shipped 2026-09-01**; lanes 2 (LayerPositionSection) and 3
+(TextEditorSection) remain pre-audited but unstarted, and stay opportunistic per ADR 0068. The
+lane-1 DEVIATION records below carry the empirical reader set — **eleven** readers, where grep
+found one. ADR 0068 §2 named these as the panel's accidental-accretion margin,
 movable "whenever a feature lane next touches them." This spec exists so that when a lane is next in
 the neighbourhood it has a pre-audited path — **not** as standalone scheduled work.
 

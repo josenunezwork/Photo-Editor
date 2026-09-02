@@ -1,7 +1,9 @@
 # QR1 — the bounded quality round
 
-Status: ⬜ drafted 2026-09-01, awaiting owner go. Four serial lanes, each independently
-shippable; stop after any lane with full value banked. Explicitly **not** a decomposition
+Status: ✅ **shipped 2026-09-01** in two waves — QR1b, QR1a, QR1d, then QR1a-b (the five orphan
+warnings) and QR1c. Five lanes, not the four planned. See PLAN.md § "QR1 wave 1" and § "QR1 wave 2";
+PLAN.md is newest-first, so wave 2 appears above wave 1. The planning prose below is preserved as
+authored — read the per-lane DEVIATION records for what actually happened. Explicitly **not** a decomposition
 round — ADR 0068 governs every touch on the seven big files, and its §4 rules bind here.
 
 ## Why this round, and why only this

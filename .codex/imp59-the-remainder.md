@@ -1,6 +1,8 @@
 # IMP59 — The remainder: ui/canvas, the copy violations, and the god files that are left
 
-**Status: DRAFT PLAN. Not started. Owner decisions required before R0 (§8).**
+**Status: ⚠️ PARTIALLY EXECUTED — R0 and R1 shipped 2026-08-21 (see PLAN.md § IMP59); rounds R2+
+remain open.** The §8 decision list below is preserved as authored; the decisions taken at R0/R1
+are recorded in the PLAN entry, not here.
 
 ## Why this exists
 

@@ -11076,6 +11076,41 @@ Gate sweep: lint **0 errors / 33 warnings** · typecheck · build · Vitest **96
 `522.66`/524, install-precached `1120.17`/1122, on-demand Agent Run `331.42`/355, non-Agent
 `214.90`/220 · docs/automation/artifacts/parity/ui-contract clean.
 
+## Coherence pass — the docs stopped contradicting the tree (2026-09-02)  ✅
+
+A five-auditor sweep with adversarial verification over `.codex/`, PLAN.md, the binding contract
+docs, the live-Gemini chain, and the ADR set. **133 raw findings → 16 confirmed** — the verifier
+rejected 117, correctly refusing to flag this repo's deliberately-preserved superseded entries as
+defects. Two things it found were worth the whole pass:
+
+**One shipped fix was incomplete in the way that mattered most.** IMP62 A1 removed the tooltip that
+told users to "clear site data" when storage is full — guidance that destroys the very projects the
+badge is warning about. But `docs/manual/performance-and-privacy.md` **still gave that advice in two
+places**, present tense, describing current UI. The manual now quotes the shipped tooltip verbatim
+and states plainly why clearing site data is the wrong move here. A1 is only now actually done.
+
+**ADR 0004 carried the same falsehood A2 had just corrected in the model teaching** — it said the
+provider receives "no … parameters", while `effectParams` has shipped since ADR 0031 and
+`contentKind` landed in wave 2. Amended, with the amendment explaining itself.
+
+**Fourteen status lines were lying about their own work.** Five active-program specs said ⬜
+"awaiting owner go" or "blocked — do not start" for rounds that had fully merged (QR1, IMP62,
+IMP31RC, the IMP31R merge plan, QR2's pilot); nine older specs and north-stars claimed "nothing here
+is started" for programs that shipped weeks ago. **This is the highest-value class of finding in the
+sweep**: a lane handed `imp62-improvement-round.md` as its brief reads line 3 before it reads
+PLAN.md, and would either stall waiting for permission already given or re-dispatch merged work.
+Every one now states what shipped and points at the PLAN entry, with the original planning prose
+preserved below it.
+
+Also closed: the branch-capability ledger contradicted itself (§3 said IMP31 was unlanded and its
+source branches undeletable; §4 fifty lines later described the retirement that already happened);
+FLAKE1's record still said a twentieth poisoned file needed a follow-up grant, when the orchestrator
+migrated it in `7eebe42a`; and seven IMP62 user-visible changes had no CHANGELOG entry.
+
+**The convention this pass establishes:** a spec's Status line is not a historical record — it is
+read as an instruction by the next agent, and it must be updated on landing. Deviation records and
+superseded analyses below it *are* history and stay untouched.
+
 ## IMP62 wave 4b — keyboard contracts, authority honesty, two wrong surfaces (2026-09-01)  ✅
 
 Three lanes. Gate sweep: lint **0/0** · typecheck · build · docs:check · Vitest **12,564 passed /

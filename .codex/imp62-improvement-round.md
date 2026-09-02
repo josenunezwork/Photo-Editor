@@ -1,7 +1,10 @@
 # IMP62 — the improvement round, drawn from the re-screened sweep
 
-Status: ⬜ drafted 2026-09-01, awaiting owner go. Wave-structured; each wave independently
-shippable, stop after any wave with full value banked.
+Status: ✅ **shipped 2026-09-01** — every wave landed: A1/A2/B3, then A3 + both sidecar halves +
+B2, then B1, then waves 4a and 4b. Wave 4's remaining tail (Track A ranks 5–15, the text/typography
+and library-reclaim items, the export-queue single spec) is still unscheduled and still
+opportunistic. **The wave numbering below does not match PLAN.md's entry titles** — PLAN groups by
+landing order, this spec by original plan; key any status question to PLAN.md § "IMP62 …" entries.
 
 ## What the re-screen found
 

@@ -4,7 +4,9 @@ Milestone spec. Read `AGENTS.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md`, and
 `.codex/creative-studio-finish-plan.md` (the CS3 entry) first. This file supersedes the two-line
 CS3a bullet in that plan.
 
-Status: **spec, not started.** Depends on CS1 (the Studio stack landing on `main`).
+Status: **✅ shipped as CS3a-1** (see PLAN.md § "CS3a-1"), which also triggered a recorded
+bundle-budget repair. The CS1 dependency below was satisfied by the Studio stack reaching `main`
+ahead of it.
 
 ---
 

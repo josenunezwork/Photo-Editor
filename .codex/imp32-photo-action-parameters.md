@@ -1,6 +1,7 @@
 # IMP32 — Parameterised, previewable photo actions
 
-**Status:** 🔵 in progress — parameters, dialog, history labels, and the headless path shipped;
+**Status:** ✅ shipped 2026-08-12 (see PLAN.md § IMP32 closeout); the on-canvas preview is a
+recorded deliberate deferral, not unfinished work. Original in-progress note follows: 🔵 — parameters, dialog, history labels, and the headless path shipped;
 on-canvas preview deferred (see §Preview)
 **Answers:** J1 #3 — "The parameters *are* the craft."
 **Effort:** L · **Sequencing:** first; IMP33 (pen anchors) is serial after this one because both

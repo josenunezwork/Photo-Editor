@@ -37,13 +37,18 @@ still uniquely holds, should anyone ever want it back:
 | `codex/studio-publication-authority` | earlier authority doc shape | evolved ARCHITECTURE.md | reconciliation |
 | `codex/studio-materializer-final` | looser `preparePublication` + non-bilinear coverCrop | `prepareCandidate.ts` (5 limit fields vs 3), `coverCropStudioRgba8V1` (bilinear, budget-validated) | commit `31ce9d29` + `58241527` messages |
 
-## 3. The one genuinely unlanded lane — IMP31 (in flight)
+## 3. IMP31 — was the one genuinely unlanded lane; re-landed 2026-08-31 ✅
 
-`codex/live-gemini-manual` ⊃ `codex/manual-screenshots` (strict ancestor). Re-landing runs as
-IMP31R on `imp31r-reland` — merge governed by `.codex/imp31r-merge-plan.md`; billed-path wiring
-follows as `.codex/imp31rc-live-path-admission-wiring.md`. **Neither source branch may be
-deleted before IMP31R is merge-verified**: they are the byte-identity source for the evidence
-archive (blob-hash comparison is the audit's proof of provenance).
+`codex/live-gemini-manual` ⊃ `codex/manual-screenshots` (strict ancestor) held the only copy of the
+IMP31 work. It was **re-landed via IMP31R (`788c005e`) and IMP31RC (`935bccee`)** and
+merge-verified, after which both source branches were retired per §4 and preserved as
+`archive/codex/live-gemini-manual` and `archive/codex/manual-screenshots` — pushed to origin, so the
+byte-identity provenance the audit relied on is still recoverable.
+
+> The preservation rule this section originally carried ("neither source branch may be deleted
+> before IMP31R is merge-verified") was **satisfied, then spent**. It is kept here because the
+> reasoning — a branch holding the only copy of an evidence archive is not retirable on graph
+> reachability alone — is the general rule, not a one-time note.
 
 ## 4. Clean retirement, when the owner wants it (not before)
 

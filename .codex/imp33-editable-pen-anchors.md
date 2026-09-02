@@ -1,6 +1,8 @@
 # IMP33 — Editable Pen anchors
 
-**Status:** 🔵 in progress — the pure edit module, the `A` tool, and the read overlay shipped;
+**Status:** ✅ shipped 2026-08-13 in two parts (see PLAN.md § IMP33); insert-anchor remains
+deliberately deferred as specced below (it needs `closestPointOnCubic`). Original in-progress note
+follows: 🔵 — the pure edit module, the `A` tool, and the read overlay shipped;
 the drag/commit interaction layer is the remaining work (see §Remaining)
 **Answers:** J1 #1 — "A pen tool you can't revise is a lasso with extra steps." Their highest-ranked
 fix.

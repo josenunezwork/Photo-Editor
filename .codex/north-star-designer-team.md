@@ -1,6 +1,8 @@
 # North star: the Designer Team (DT0–DT8) — DRAFT for owner review, 2026-08-17
 
-Status: **draft — nothing here is started.** Companion to `.codex/north-star-agent-perception.md`
+Status: **🔵 executed in two waves — DT0–DT5 landed 2026-08-18, then DT2/DT6a/DT6b/DT7/DT8; see
+PLAN.md § Designer Team entries, which also carry the open adversarial-pass defects.** The draft
+framing below is preserved as authored. Companion to `.codex/north-star-agent-perception.md`
 (the Sighted Agent, shipped) and `.codex/north-star-creative-studio.md` (built work) +
 `.codex/creative-studio-finish-plan.md` (CS0–CS7). This file supersedes CS3–CS6 of the finishing
 plan where they overlap: those items are re-cut here as parallel lanes with a shared foundation

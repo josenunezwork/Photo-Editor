@@ -1,6 +1,8 @@
 # IMP31R merge plan — how `imp31r-reland` lands on main without losing anything
 
-Status: ⬜ waiting on the IMP31R-b repair round (running as of 2026-08-31).
+Status: ✅ **executed 2026-08-31** — retained as the merge-protocol record, not a live runbook.
+The repair round ran, was re-audited, and IMP31R merged (PLAN.md § "IMP31R"). Sections 2–3 read as
+future tense because they were written before the merge; they describe what was done.
 Owner of this plan: Claude (orchestrator). Implementer of repairs: Codex lane.
 
 ## 1. What is being merged, and what is already known-good

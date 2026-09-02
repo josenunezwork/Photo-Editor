@@ -14,6 +14,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+- Scopes no longer plot fully transparent pixels as opaque black. Erasing a hole, opening a transparent PNG, or nudging a layer off-frame used to grow a false black floor at 0 IRE in the waveform and parade; alpha is now treated as coverage, so transparent areas contribute nothing and partial alpha contributes proportionally.
+
+- **Auto Levels**, **Auto Color**, **Auto Contrast**, and **Auto White Balance** no longer do nothing silently when an adjustment layer is active. They now say why the histogram is unavailable instead of leaving a blank graph and an unexplained no-op.
+
+- Painting with a mouse or a non-pressure touch device now uses the full configured brush size and flow. Devices without real pressure report a 0.5 sentinel that was being read as genuine half pressure, so every such stroke painted at half strength against a cursor ring drawn at full size. Stylus pressure is unchanged.
+
+- The status bar now says when strokes are going to the Quick Mask selection rather than to pixels, and the on-canvas text editor hides the committed layer while you edit so you no longer read the old text through the new draft.
+
+- Library size figures now include archived version tiles, and deleting a project frees its bytes immediately instead of at the next page load — so the storage number that blocks a save matches what deleting actually reclaims.
+
+- Agent Run's trust dial no longer offers a grant that the saved operation policy would override, and it discloses every allowlistable class. A provider-key "forget" that fails to write now says so instead of reporting success.
+
+- Keyboard: Curves accepts a keyboard route to create a control point, the Layers panel honors the Left/Right/Home/End contract its treegrid markup advertises, and the History timeline is one roving tab stop instead of 121 stops that each previewed the whole canvas on focus.
+
 - Project details now include a device-only **Standing Project Brief** and bounded **Settled Decisions** ledger. A deliberate **Brief the Agent** gesture copies screened, visible context into the ordinary unsent Agent Run goal, or into its local brief inbox when the workspace is busy; it starts no run, grants no consent, and adds nothing to Cloud backup or portable project archives.
 
 - Agent Run can now show a **ghost run** before you start one: a keyless, on-device preview that plans the goal you typed and stages every previewable step inside a disposable branch, so you see the storyboard of what would happen without spending a turn, sending anything to a provider, or changing your document. If any step of the plan cannot be previewed, the whole ghost refuses rather than showing a partial result, and the preview is discarded whenever the goal or the document changes.

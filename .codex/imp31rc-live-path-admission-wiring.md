@@ -1,7 +1,7 @@
 # IMP31RC — wire the admission descriptor into the billed live-eval path
 
-Status: ⬜ blocked on IMP31R merging to main (see `.codex/imp31r-merge-plan.md`). Do not start
-before that lands: this spec's ownership overlaps files IMP31R pins by hash in `check-docs.ts`.
+Status: ✅ **shipped 2026-08-31** — the billed live path is admission-gated and mutation-proven
+(see PLAN.md § "IMP31RC"). The blocking note below is spent: IMP31R merged first, as required.
 
 ## 1. The gap this closes
 

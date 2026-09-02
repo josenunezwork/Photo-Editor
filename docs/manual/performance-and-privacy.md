@@ -338,7 +338,7 @@ and Pro) and stays until protection returns:
 | Badge | Tooltip |
 | --- | --- |
 | **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
-| **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — free space or clear site data, then edit again to retry |
+| **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry |
 | **Too large** | This document is larger than the crash-recovery budget, so no checkpoint was written — save the project to keep your work |
 | **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
 
@@ -562,8 +562,10 @@ your GPU's actual maximum.
 
 **A red "Storage full" / "Not protected" / "Too large" / "Autosave failed" badge in the status
 bar.** Crash-recovery checkpoints are not being written. Your editing continues normally, but a
-crash would lose unsaved work. Save the project. If the badge says **Storage full**, free space or
-clear site data, then edit again to retry.
+crash would lose unsaved work. Save the project. If the badge says **Storage full**, check the
+storage meter and export any projects you need to keep, then free space and edit again to retry.
+Do **not** reach for the browser's "clear site data" here: your projects live in this origin's
+storage, so clearing it destroys exactly the work the badge is warning you about.
 
 **"WebGL context was lost. Waiting for the browser to restore it…"** The GPU dropped the context
 (driver reset, GPU pressure, tab backgrounded aggressively). The app waits. On restore you may see

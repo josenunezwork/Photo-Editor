@@ -1,6 +1,8 @@
 # Creative Studio — finishing plan (DRAFT, 2026-08-17)
 
-Status: **draft for owner review — not yet approved, nothing here is started.**
+Status: **⚠️ partially executed — CS0 and CS3a shipped (see PLAN.md § CS0 / § CS3a-1); CS1, CS2,
+CS3b/c, CS5–CS7 and the CS4 question below remain unbuilt.** The milestone table further down still
+shows the original plan; trust PLAN.md for what landed.
 Companion to `.codex/north-star-creative-studio.md` (description of built work). This file is the
 plan for the unbuilt remainder. Each milestone below still gets its own `.codex/<id>-<slug>.md`
 spec before implementation, per `CLAUDE.md`. Serial, one milestone at a time.

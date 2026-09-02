@@ -1,6 +1,8 @@
 # Agent Run improvement slate — four expert lenses, collided
 
-**Date:** 2026-08-12 · **Status:** design slate awaiting owner picks; nothing here is implemented.
+**Date:** 2026-08-12 · **Status:** ⚠️ two tranches executed (PLAN.md:7199, :7266) and at least one
+item explicitly rejected; the remainder is still open. **Check PLAN.md before picking anything from
+this slate** — re-proposing a shipped item is the failure mode this file is most likely to cause.
 **Method:** four independent Fable design critiques — first-run UX, live-run information design,
 harness capability, trust calibration — each grounded in file/line evidence, read-only. Every
 load-bearing claim below was independently re-verified against the tree before inclusion; citations
