@@ -12,7 +12,7 @@ import {
   useAgentWorkspaceGoalDraftStore,
 } from '@/lib/shell/agentWorkspaceGoalDraft';
 import { openAgentWorkspace, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
-import { listAgentAssignmentsV1, type AgentAssignmentListResultV1 } from '@/lib/automation/agent/agentAssignmentStore';
+import { listAgentAssignmentsV1, type AgentAssignmentListResultV1 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import {
   completedAgentProjectFanOutTargetsV1,
   confirmAgentProjectFanOutTargetOpenedV1,

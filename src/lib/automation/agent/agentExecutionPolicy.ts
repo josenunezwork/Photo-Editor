@@ -49,7 +49,7 @@ import {
   type AutomationToolCall,
 } from '../recipe/toolCalls';
 import type { AgentToolExecutionPolicyBranchV1 } from './agentToolSurface';
-import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './agentAuthorityProfile';
+import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './trust/agentAuthorityProfile';
 
 /** V1 remains permanently bound to Interactive S and its existing review gate. */
 export const AGENT_RUN_EXECUTION_PROFILE_V1 = AGENT_AUTHORITY_PROFILES['interactive-s'];

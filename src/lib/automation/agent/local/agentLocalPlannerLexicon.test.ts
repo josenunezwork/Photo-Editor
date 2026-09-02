@@ -27,7 +27,7 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { AutomationExecutionGate } from '../../recipe/executionGate';
-import { executeAgentManageEffectV1 } from '../agentEffectExecution';
+import { executeAgentManageEffectV1 } from '../layer/agentEffectExecution';
 import { parseAgentProposalV1 } from '../agentRunProtocol';
 
 function intentById(id: AgentLocalPlannerIntentIdV1): AgentLocalPlannerIntentV1 {

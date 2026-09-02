@@ -4,7 +4,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
-import { AutomationExecutionGate } from '../recipe/executionGate';
+import { AutomationExecutionGate } from '../../recipe/executionGate';
 import { executeAgentManageEffectV1 } from './agentEffectExecution';
 
 function fixture() { const layer = createRasterLayer({ id: 'private-layer', name: 'Private', width: 20, height: 20 }); const document = createDocument({ id: 'private-document', name: 'Private', width: 20, height: 20, layers: [layer], activeLayerId: layer.id }); document.revision = 8; return document; }

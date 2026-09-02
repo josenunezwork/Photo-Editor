@@ -112,11 +112,11 @@ src/
       agent/          # bounded agent contracts, path-held wire modules, and canvas port
         brief/        # agent brief records, drafting, compilation, inbox, and handoff
         capability/   # capability catalog, registry, and starter prompts
-        delegation/   # delegation profiles, persistence, and track records
+        delegation/   # assignments, delegation profiles, persistence, and track records
         execution/    # canvas admission, exact command gates, publication witnesses, and cross-document execution
         ghost/        # provider-free planning previews and reversible staging
-        layer/        # typed layer proposals, transforms, masks, and execution
-        local/        # checked local planning, handoff, and tool execution
+        layer/        # typed layer/effect proposals, transforms, masks, and execution
+        local/        # checked local planning, invariant proof, handoff, and tool execution
         mcp/          # companion inbox protocol, client, and tool catalog
         operation/    # operation policy, allowlist, and policy persistence
         plan/         # plan records, edits, presets, and scorecards
@@ -125,7 +125,7 @@ src/
         review/       # run observations, outcome verification, repair decisions, and review-inbox projections
         run/          # run state, history, receipts, replay, and rollback
         selection/    # typed selection proposals and execution
-        trust/        # trust policy, graduation offers, and local persistence
+        trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy

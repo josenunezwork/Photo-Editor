@@ -1,4 +1,4 @@
-import { freezeDto, readDenseDataArray, readExactDataRecord } from '../../agent/agentAuthorityProfile';
+import { freezeDto, readDenseDataArray, readExactDataRecord } from '../../agent/trust/agentAuthorityProfile';
 
 export const ADAPTIVE_GOAL_ENVELOPE_V1 = 'adaptive-goal-envelope-v1' as const;
 const DIGEST = /^[a-f0-9]{64}$/;

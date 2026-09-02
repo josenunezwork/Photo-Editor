@@ -17,8 +17,8 @@ import { describe, expect, it } from 'vitest';
 const ROOT = process.cwd();
 
 const SCANNED_MODULES = [
-  'src/lib/automation/agent/agentAssignmentRecord.ts',
-  'src/lib/automation/agent/agentAssignmentStore.ts',
+  'src/lib/automation/agent/delegation/agentAssignmentRecord.ts',
+  'src/lib/automation/agent/delegation/agentAssignmentStore.ts',
   'src/automationRuntime/agentAssignmentSegmentBridge.ts',
 ] as const;
 
@@ -59,7 +59,7 @@ describe('agent assignment authority boundary', () => {
   }
 
   it("the record parser enforces the executionAuthority 'none' literal", () => {
-    const source = moduleSource('src/lib/automation/agent/agentAssignmentRecord.ts');
+    const source = moduleSource('src/lib/automation/agent/delegation/agentAssignmentRecord.ts');
     // The parse-time guard, not merely the type: removing or widening it is
     // the mutation this assertion exists to catch.
     expect(source).toContain("if (executionAuthority !== 'none') return null;");
@@ -78,13 +78,13 @@ describe('agent assignment authority boundary', () => {
     expect(specifiers).toEqual([
       '@/lib/shell/agentWorkspaceGoalDraft',
       '@/lib/shell/agentWorkspaceLayout',
-      '@/lib/automation/agent/agentAssignmentRecord',
-      '@/lib/automation/agent/agentAssignmentStore',
+      '@/lib/automation/agent/delegation/agentAssignmentRecord',
+      '@/lib/automation/agent/delegation/agentAssignmentStore',
     ]);
   });
 
   it('the store writes only under its gimpshop:-prefixed key', () => {
-    const source = moduleSource('src/lib/automation/agent/agentAssignmentStore.ts');
+    const source = moduleSource('src/lib/automation/agent/delegation/agentAssignmentStore.ts');
     expect(source).toContain("export const AGENT_ASSIGNMENT_STORAGE_KEY = 'gimpshop:agentAssignments';");
     // Every storage access goes through the one exported key: no other string
     // literal is ever passed to the storage API.

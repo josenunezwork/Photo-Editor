@@ -1,6 +1,6 @@
 import type { KeyboardEvent, Ref } from 'react';
 
-import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 
 import { AgentRunModeTab, AgentRunModeTabList } from './AgentRunHeaderControls';
 import {

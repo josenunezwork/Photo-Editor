@@ -35,7 +35,7 @@ import {
 import {
   createAgentAssignmentV1,
   listAgentAssignmentsV1,
-} from '@/lib/automation/agent/agentAssignmentStore';
+} from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,

@@ -6,7 +6,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState, pushCommand, type Command } from '@/state/history';
 import { createFullSelection } from '@/model/Selection';
 
-import { AutomationExecutionGate } from '../recipe/executionGate';
+import { AutomationExecutionGate } from '../../recipe/executionGate';
 import { executeAgentAddAdjustmentV1 } from './agentAdjustmentExecution';
 
 function fixture(revision = 8) {

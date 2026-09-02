@@ -38,7 +38,7 @@
  */
 
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
-import { freezeDto } from './agentAuthorityProfile';
+import { freezeDto } from './trust/agentAuthorityProfile';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
   AGENT_LAYER_STACK_ACTION_LABELS_V1,

@@ -1,5 +1,5 @@
 import { AGENT_RUN_PLAN_MAX_AGE_MS, type AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
-import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 
 /** The three preview-consent tempos. Generation remains the default. */

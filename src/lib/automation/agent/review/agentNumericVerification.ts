@@ -33,7 +33,7 @@
  *    mutation, no review skip, no consent, no budget.
  */
 
-import { freezeDto } from '../agentAuthorityProfile';
+import { freezeDto } from '../trust/agentAuthorityProfile';
 import {
   AGENT_OUTCOME_BP_MAX,
   AGENT_OUTCOME_EVALUATION_V1,

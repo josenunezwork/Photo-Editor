@@ -40,7 +40,7 @@
  * not a corrupt one.
  */
 
-import { freezeDto, readDenseDataArray, readExactDataRecord } from '../agentAuthorityProfile';
+import { freezeDto, readDenseDataArray, readExactDataRecord } from '../trust/agentAuthorityProfile';
 import {
   AGENT_OUTCOME_BP_MAX,
   AGENT_OUTCOME_COMPARATORS,

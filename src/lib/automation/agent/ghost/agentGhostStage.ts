@@ -7,8 +7,8 @@
  * retained, and exact document/history/generation restoration is proven
  * before any outcome resolves.
  */
-import { executeAgentAddAdjustmentV1 } from '../agentAdjustmentExecution';
-import { executeAgentManageEffectV1 } from '../agentEffectExecution';
+import { executeAgentAddAdjustmentV1 } from '../layer/agentAdjustmentExecution';
+import { executeAgentManageEffectV1 } from '../layer/agentEffectExecution';
 import { executeAgentSetLayerPropertiesV1 } from '../layer/agentLayerExecution';
 import { AGENT_PLAN_MAX_STEPS_V1 } from '../agentRunProtocol';
 import type { AutomationCanvasActions } from '../canvasPort';

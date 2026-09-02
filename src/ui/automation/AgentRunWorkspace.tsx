@@ -168,7 +168,7 @@ import {
   waitForAgentRunDispatchSlot,
 } from '@/lib/automation/agent/agentRunBudget';
 import { denseList, sha256Blob } from '@/lib/automation/core/index';
-import type { AgentAuthorityProfileId } from '@/lib/automation/agent/agentAuthorityProfile';
+import type { AgentAuthorityProfileId } from '@/lib/automation/agent/trust/agentAuthorityProfile';
 import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
@@ -269,8 +269,8 @@ import {
 import {
   createAgentAssignmentV1,
   listAgentAssignmentsV1,
-} from '@/lib/automation/agent/agentAssignmentStore';
-import { MAX_AGENT_ASSIGNMENT_TITLE_CHARS } from '@/lib/automation/agent/agentAssignmentRecord';
+} from '@/lib/automation/agent/delegation/agentAssignmentStore';
+import { MAX_AGENT_ASSIGNMENT_TITLE_CHARS } from '@/lib/automation/agent/delegation/agentAssignmentRecord';
 import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   agentRunDocumentGeneration,
@@ -359,7 +359,7 @@ import {
   mintAgentBrowserProviderReviewTokenV1,
   revokeAgentBrowserProviderGrantV1,
   type AgentBrowserProviderGrantDescriptorV1,
-} from '@/lib/automation/agent/agentBrowserProviderConsent';
+} from '@/lib/automation/agent/trust/agentBrowserProviderConsent';
 // IMP15 lane A — whole-run rollback (human gesture only).
 import {
   deriveAgentRunRollbackLedgerV1,

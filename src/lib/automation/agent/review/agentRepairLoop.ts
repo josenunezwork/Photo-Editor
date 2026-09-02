@@ -23,7 +23,7 @@
  *    failures all look alike cannot be tuned.
  */
 
-import { freezeDto } from '../agentAuthorityProfile';
+import { freezeDto } from '../trust/agentAuthorityProfile';
 import {
   type AgentOutcomeAssertionResultV1,
   type AgentOutcomeComparatorV1,

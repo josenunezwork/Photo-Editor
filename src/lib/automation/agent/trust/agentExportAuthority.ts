@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import { exportExtension } from '@/lib/export/encode';
-import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson, readDenseDataArray, readExactDataRecord } from '../core/index';
+import { AUTOMATION_CORE_BUDGETS, digestCanonicalJson, readDenseDataArray, readExactDataRecord } from '../../core/index';
 
 /**
  * A browser download is an external effect: it cannot be rolled back or safely

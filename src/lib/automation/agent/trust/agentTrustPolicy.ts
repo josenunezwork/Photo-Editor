@@ -10,7 +10,7 @@ import {
   parseAgentProcedureReviewPlanV3,
   verifyAgentProcedureReviewPlanV3,
 } from '../../procedure/agentProcedureExecutionContractV3';
-import { readExactDataRecord } from '../agentAuthorityProfile';
+import { readExactDataRecord } from './agentAuthorityProfile';
 import {
   activeAgentOperationAllowlistClassesV1,
   isAgentOperationClassAllowlistedV1,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import * as exportAuthority from './agentExportAuthority';
+import * as exportAuthority from './trust/agentExportAuthority';
 import { classifyAgentExecutionCall } from './agentExecutionPolicy';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import { parseAgentProposalV1, proposalConsumesMutationV1, proposalSideEffectV1 } from './agentRunProtocol';

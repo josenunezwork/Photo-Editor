@@ -31,7 +31,7 @@
  *    new tool cannot land unclassified.
  */
 
-import { freezeDto } from '../agentAuthorityProfile';
+import { freezeDto } from '../trust/agentAuthorityProfile';
 import {
   AGENT_OUTCOME_BP_MAX,
   AGENT_OUTCOME_EVALUATION_V1,

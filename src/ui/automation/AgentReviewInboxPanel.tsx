@@ -13,7 +13,7 @@ import {
   readAgentReviewInboxRows,
   subscribeAgentReviewInboxRows,
 } from '@/lib/automation/agent/review/agentReviewInboxChannel';
-import { listAgentAssignmentsV1 } from '@/lib/automation/agent/agentAssignmentStore';
+import { listAgentAssignmentsV1 } from '@/lib/automation/agent/delegation/agentAssignmentStore';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { openAgentWorkspace } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';

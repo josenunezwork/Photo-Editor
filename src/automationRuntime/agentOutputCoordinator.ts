@@ -17,7 +17,7 @@ import {
   type AgentExportGrantDescriptorV1,
   type AgentExportReceiptV1,
   type AgentExportScopeV1,
-} from '@/lib/automation/agent/agentExportAuthority';
+} from '@/lib/automation/agent/trust/agentExportAuthority';
 import type { AutomationCanvasActions, PreparedReviewedExport } from '@/lib/automation/agent/canvasPort';
 import { exportExtension } from '@/lib/export/encode';
 import {
