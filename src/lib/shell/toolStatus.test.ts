@@ -1,0 +1,1414 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import {
+  bucketConnectivityToggleItems,
+  bucketEdgeToggleItems,
+  bucketSampleSourceToggleItems,
+  bucketScopeToggleItems,
+  bucketToolGuideText,
+  cloneAlignmentToggleItems,
+  cloneSampleSourceToggleItems,
+  compactToolNumberMeta,
+  cloneToolGuideText,
+  cropToolGuideText,
+  geometryControlMeta,
+  geometryToolGuideText,
+  gradientBlendSpaceToggleItems,
+  gradientDitherToggleItems,
+  gradientReverseToggleItems,
+  gradientToolGuideText,
+  lassoModeToggleItems,
+  marqueeShapeToggleItems,
+  marqueeStyleToggleItems,
+  paintToolFixedBehavior,
+  paintToolGuideText,
+  paintToolStatusLabel,
+  paintToolStatusText,
+  pickerIntentMeta,
+  pickerLayerSampleWarningMeta,
+  pickerSampleSizeToggleItems,
+  pickerSourceToggleItems,
+  pickerToolGuideText,
+  pickerTargetToggleItems,
+  selectionModeToggleItems,
+  selectionToolGuideText,
+  statusBarFieldClass,
+  statusBarFieldIds,
+  statusBarFieldMeta,
+  textAlignToggleItems,
+  textStyleToggleMeta,
+  textToolGuideText,
+  toolSliderMeta,
+  wandConnectivityToggleItems,
+  wandEdgeToggleItems,
+  wandSampleSourceToggleItems,
+  wandScopeToggleItems,
+  shapeKindToggleItems,
+  shapeKindUsesSides,
+  shapeToolGuideText,
+  penToolGuideText,
+  vectorFillToggleItems,
+  vectorStrokeToggleItems,
+  vectorStyleGuideText,
+  vectorToolGuideText,
+  wandToolGuideText,
+} from './toolStatus';
+import { pickerLastPickMeta } from './pickerLastPickMeta';
+
+const paintOptions: Pick<
+  ToolOptionsState,
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+> = {
+  brushFlow: 35,
+  brushHardness: 80,
+  brushOpacity: 100,
+  brushSize: 48,
+  brushSpacing: 10,
+  cloneAligned: false,
+  cloneSampleMerged: false,
+  paintBlendMode: 'normal',
+};
+
+describe('compactToolNumberMeta', () => {
+  it('keeps visible numeric labels compact while exposing full accessible names', () => {
+    expect(compactToolNumberMeta('wand-threshold')).toEqual({
+      ariaLabel: 'Magic wand threshold',
+      defaultValue: 15,
+      label: 'Thr',
+      tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color.',
+    });
+    expect(compactToolNumberMeta('paint-spacing')).toEqual({
+      ariaLabel: 'Brush spacing',
+      defaultValue: 10,
+      label: 'Spc',
+      tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size.',
+    });
+  });
+
+  it('distinguishes shared compact labels by tool context', () => {
+    expect(compactToolNumberMeta('selection-feather')).toEqual({
+      ariaLabel: 'Selection feather radius',
+      defaultValue: 0,
+      label: 'Fea',
+      tooltip: 'Selection feather radius softens marquee and lasso edges in pixels.',
+    });
+    expect(compactToolNumberMeta('wand-feather')).toEqual({
+      ariaLabel: 'Magic wand feather radius',
+      defaultValue: 0,
+      label: 'Fea',
+      tooltip: 'Magic wand feather radius softens the selected edge after matching pixels.',
+    });
+  });
+
+  it('names the fixed-size marquee dimension fields', () => {
+    expect(compactToolNumberMeta('marquee-fixed-width')).toEqual({
+      ariaLabel: 'Fixed size marquee width',
+      defaultValue: 200,
+      label: 'W',
+      tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click.',
+    });
+    expect(compactToolNumberMeta('marquee-fixed-height')).toEqual({
+      ariaLabel: 'Fixed size marquee height',
+      defaultValue: 200,
+      label: 'H',
+      tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click.',
+    });
+  });
+
+  it('names text numeric fields by typography role', () => {
+    expect(compactToolNumberMeta('text-font-size')).toEqual({
+      ariaLabel: 'Text font size',
+      defaultValue: 48,
+      label: 'Size',
+      tooltip: 'Text font size sets the inserted text size in pixels.',
+    });
+    expect(compactToolNumberMeta('text-line-height')).toEqual({
+      ariaLabel: 'Text line height',
+      defaultValue: 1.25,
+      label: 'Line',
+      tooltip: 'Text line height controls vertical spacing between text lines.',
+    });
+    expect(compactToolNumberMeta('text-letter-spacing')).toEqual({
+      ariaLabel: 'Text tracking',
+      defaultValue: 0,
+      label: 'Track',
+      tooltip: 'Text tracking controls extra space between letters in pixels.',
+    });
+  });
+
+  it('resets each compact field to its store default', () => {
+    expect(compactToolNumberMeta('bucket-threshold').defaultValue).toBe(15);
+    expect(compactToolNumberMeta('paint-spacing').defaultValue).toBe(10);
+    expect(compactToolNumberMeta('wand-threshold').defaultValue).toBe(15);
+    expect(compactToolNumberMeta('wand-feather').defaultValue).toBe(0);
+    expect(compactToolNumberMeta('selection-feather').defaultValue).toBe(0);
+    expect(compactToolNumberMeta('text-font-size').defaultValue).toBe(48);
+    expect(compactToolNumberMeta('text-line-height').defaultValue).toBe(1.25);
+    expect(compactToolNumberMeta('text-letter-spacing').defaultValue).toBe(0);
+  });
+});
+
+describe('toolSliderMeta', () => {
+  it('keeps paint slider labels compact while exposing full accessible names', () => {
+    expect(toolSliderMeta('brush-size')).toEqual({
+      ariaLabel: 'Brush size',
+      defaultValue: 48,
+      label: 'Size',
+      tooltip: 'Brush size controls the paint diameter in pixels.',
+    });
+    expect(toolSliderMeta('brush-hardness')).toEqual({
+      ariaLabel: 'Brush hardness',
+      defaultValue: 80,
+      label: 'Hard',
+      tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge.',
+    });
+  });
+
+  it('distinguishes brush opacity from shared fill opacity', () => {
+    expect(toolSliderMeta('brush-opacity')).toEqual({
+      ariaLabel: 'Brush opacity',
+      defaultValue: 100,
+      label: 'Opac',
+      tooltip: 'Brush opacity controls the maximum transparency of each stroke.',
+    });
+    expect(toolSliderMeta('fill-opacity')).toEqual({
+      ariaLabel: 'Fill opacity',
+      defaultValue: 100,
+      label: 'Opac',
+      tooltip: 'Fill opacity controls transparency for bucket fills and gradients.',
+    });
+  });
+
+  it('explains brush flow as paint buildup rather than opacity', () => {
+    expect(toolSliderMeta('brush-flow')).toEqual({
+      ariaLabel: 'Brush flow',
+      defaultValue: 35,
+      label: 'Flow',
+      tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
+    });
+  });
+
+  it('resets each paint/fill slider to its store default', () => {
+    expect(toolSliderMeta('brush-size').defaultValue).toBe(48);
+    expect(toolSliderMeta('brush-hardness').defaultValue).toBe(80);
+    expect(toolSliderMeta('brush-opacity').defaultValue).toBe(100);
+    expect(toolSliderMeta('brush-flow').defaultValue).toBe(35);
+    expect(toolSliderMeta('fill-opacity').defaultValue).toBe(100);
+  });
+});
+
+describe('picker toggle metadata', () => {
+  it('keeps foreground/background labels compact while explaining Alt behavior', () => {
+    expect(pickerTargetToggleItems()).toEqual([
+      {
+        ariaLabel: 'Sample into foreground swatch',
+        label: 'FG',
+        tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch.',
+        value: 'foreground',
+      },
+      {
+        ariaLabel: 'Sample into background swatch',
+        label: 'BG',
+        tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch.',
+        value: 'background',
+      },
+    ]);
+  });
+
+  it('distinguishes merged composite sampling from active-layer sampling', () => {
+    expect(pickerSourceToggleItems()).toEqual([
+      {
+        ariaLabel: 'Sample merged composite color',
+        label: 'Merged',
+        tooltip: 'Sample the visible merged composite at the pointer.',
+        value: 'merged',
+      },
+      {
+        ariaLabel: 'Sample active layer color',
+        label: 'Layer',
+        tooltip: 'Sample only the active raster layer at the pointer.',
+        value: 'layer',
+      },
+    ]);
+  });
+
+  it('describes point and averaged sample footprints', () => {
+    expect(pickerSampleSizeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Point color sample',
+        label: 'Point',
+        tooltip: 'Sample one pixel under the pointer.',
+        value: '1',
+      },
+      {
+        ariaLabel: '3 by 3 average color sample',
+        label: '3x3',
+        tooltip: 'Average a 3 by 3 pixel area around the pointer.',
+        value: '3',
+      },
+      {
+        ariaLabel: '5 by 5 average color sample',
+        label: '5x5',
+        tooltip: 'Average a 5 by 5 pixel area around the pointer.',
+        value: '5',
+      },
+    ]);
+  });
+});
+
+describe('selection toggle metadata', () => {
+  it('explains compact selection combine modes', () => {
+    expect(selectionModeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Replace the current selection',
+        label: 'New',
+        tooltip: 'Start a new selection and replace the current selection mask.',
+        value: 'replace',
+      },
+      {
+        ariaLabel: 'Add to the current selection',
+        label: 'Add',
+        tooltip: 'Add the new shape to the current selection mask.',
+        value: 'add',
+      },
+      {
+        ariaLabel: 'Subtract from the current selection',
+        label: 'Sub',
+        tooltip: 'Remove the new shape from the current selection mask.',
+        value: 'subtract',
+      },
+      {
+        ariaLabel: 'Intersect with the current selection',
+        label: 'Int',
+        tooltip: 'Keep only the overlap between the new shape and current selection mask.',
+        value: 'intersect',
+      },
+    ]);
+  });
+
+  it('describes marquee shape segments', () => {
+    expect(marqueeShapeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Rectangle marquee shape',
+        label: 'Rect',
+        tooltip: 'Draw rectangular selections.',
+        value: 'rectangle',
+      },
+      {
+        ariaLabel: 'Ellipse marquee shape',
+        label: 'Ellipse',
+        tooltip: 'Draw elliptical selections.',
+        value: 'ellipse',
+      },
+    ]);
+  });
+
+  it('describes normal and fixed-size marquee styles', () => {
+    expect(marqueeStyleToggleItems()).toEqual([
+      {
+        ariaLabel: 'Normal marquee style',
+        label: 'Normal',
+        tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag.',
+        value: 'normal',
+      },
+      {
+        ariaLabel: 'Fixed size marquee style',
+        label: 'Fixed',
+        tooltip: 'Click to place a selection of the exact width and height set below.',
+        value: 'fixed-size',
+      },
+    ]);
+  });
+
+  it('describes freehand and polygon lasso modes', () => {
+    expect(lassoModeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Freehand lasso mode',
+        label: 'Free',
+        tooltip: 'Drag to draw a freehand selection outline.',
+        value: 'freehand',
+      },
+      {
+        ariaLabel: 'Polygon lasso mode',
+        label: 'Poly',
+        tooltip: 'Click points to build a straight-edge polygon selection.',
+        value: 'polygon',
+      },
+    ]);
+  });
+});
+
+describe('wand toggle metadata', () => {
+  it('explains contiguous versus all matching selection scope', () => {
+    expect(wandScopeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Select only contiguous matching pixels',
+        label: 'Contig',
+        tooltip: 'Limit the wand to matching pixels connected to the click point.',
+        value: 'on',
+      },
+      {
+        ariaLabel: 'Select all matching pixels',
+        label: 'All',
+        tooltip: 'Select every matching pixel in the sampled source, even if separated.',
+        value: 'off',
+      },
+    ]);
+  });
+
+  it('describes contiguous connectivity choices', () => {
+    expect(wandConnectivityToggleItems()).toEqual([
+      {
+        ariaLabel: 'Use 4-way connected neighbors',
+        label: '4-way',
+        tooltip: 'Match only pixels connected horizontally or vertically.',
+        value: 'orthogonal',
+      },
+      {
+        ariaLabel: 'Use 8-way diagonal connectivity',
+        label: '8-way',
+        tooltip: 'Also treat diagonally touching pixels as connected.',
+        value: 'diagonal',
+      },
+    ]);
+  });
+
+  it('distinguishes merged-composite and active-layer sampling', () => {
+    expect(wandSampleSourceToggleItems()).toEqual([
+      {
+        ariaLabel: 'Sample the merged visible image',
+        label: 'Merged',
+        tooltip: 'Compare against the visible merged composite when finding matching pixels.',
+        value: 'on',
+      },
+      {
+        ariaLabel: 'Sample only the active layer',
+        label: 'Layer',
+        tooltip: 'Compare against pixels from the active layer only.',
+        value: 'off',
+      },
+    ]);
+  });
+
+  it('explains smooth and hard wand edge modes', () => {
+    expect(wandEdgeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Smooth magic wand selection edge',
+        label: 'Smooth',
+        tooltip: 'Antialias the wand edge for smoother selection boundaries.',
+        value: 'on',
+      },
+      {
+        ariaLabel: 'Use hard magic wand selection edge',
+        label: 'Hard',
+        tooltip: 'Keep the wand edge hard without antialias smoothing.',
+        value: 'off',
+      },
+    ]);
+  });
+});
+
+describe('bucket toggle metadata', () => {
+  it('explains contiguous versus all-similar fill scope', () => {
+    expect(bucketScopeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Fill only contiguous matching pixels',
+        label: 'Contig',
+        tooltip: 'Limit the fill to matching pixels connected to the click point.',
+        value: 'on',
+      },
+      {
+        ariaLabel: 'Fill all similar pixels',
+        label: 'Similar',
+        tooltip: 'Fill every matching pixel in the sampled source, even if separated.',
+        value: 'off',
+      },
+    ]);
+  });
+
+  it('describes contiguous fill connectivity choices', () => {
+    expect(bucketConnectivityToggleItems()).toEqual([
+      {
+        ariaLabel: 'Use 4-way connected fill neighbors',
+        label: '4-way',
+        tooltip: 'Fill only pixels connected horizontally or vertically.',
+        value: 'orthogonal',
+      },
+      {
+        ariaLabel: 'Use 8-way diagonal fill connectivity',
+        label: '8-way',
+        tooltip: 'Also fill diagonally touching matching pixels.',
+        value: 'diagonal',
+      },
+    ]);
+  });
+
+  it('distinguishes merged-composite and active-layer fill sampling', () => {
+    expect(bucketSampleSourceToggleItems()).toEqual([
+      {
+        ariaLabel: 'Sample the merged visible image for fill',
+        label: 'Merged',
+        tooltip: 'Compare against the visible merged composite when finding pixels to fill.',
+        value: 'on',
+      },
+      {
+        ariaLabel: 'Sample only the active layer for fill',
+        label: 'Layer',
+        tooltip: 'Compare against pixels from the active layer only when filling.',
+        value: 'off',
+      },
+    ]);
+  });
+
+  it('explains smooth and hard bucket fill edge modes', () => {
+    expect(bucketEdgeToggleItems()).toEqual([
+      {
+        ariaLabel: 'Smooth bucket fill edge',
+        label: 'Smooth',
+        tooltip: 'Antialias the fill edge for smoother boundaries.',
+        value: 'on',
+      },
+      {
+        ariaLabel: 'Use hard bucket fill edge',
+        label: 'Hard',
+        tooltip: 'Keep the fill edge hard without antialias smoothing.',
+        value: 'off',
+      },
+    ]);
+  });
+});
+
+describe('gradient toggle metadata', () => {
+  it('explains perceptual and linear-light blend spaces', () => {
+    expect(gradientBlendSpaceToggleItems()).toEqual([
+      {
+        ariaLabel: 'Blend gradient colors in sRGB space',
+        label: 'sRGB',
+        tooltip: 'Interpolate gradient colors in perceptual sRGB space.',
+        value: 'perceptual',
+      },
+      {
+        ariaLabel: 'Blend gradient colors in linear light',
+        label: 'Linear',
+        tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps.',
+        value: 'linear',
+      },
+    ]);
+  });
+
+  it('describes normal and reversed gradient direction', () => {
+    expect(gradientReverseToggleItems()).toEqual([
+      {
+        ariaLabel: 'Use normal gradient direction',
+        label: 'Normal',
+        tooltip: 'Use the gradient direction as dragged from start to end.',
+        value: 'off',
+      },
+      {
+        ariaLabel: 'Reverse gradient direction',
+        label: 'Reverse',
+        tooltip: 'Swap the gradient start and end colors for the next drag.',
+        value: 'on',
+      },
+    ]);
+  });
+
+  it('explains dithered and clean gradient ramps', () => {
+    expect(gradientDitherToggleItems()).toEqual([
+      {
+        ariaLabel: 'Dither gradient ramp',
+        label: 'Dither',
+        tooltip: 'Add subtle noise to reduce visible banding in smooth gradients.',
+        value: 'on',
+      },
+      {
+        ariaLabel: 'Use clean gradient ramp',
+        label: 'Clean',
+        tooltip: 'Disable dithering for an untextured gradient ramp.',
+        value: 'off',
+      },
+    ]);
+  });
+});
+
+describe('clone toggle metadata', () => {
+  it('explains fixed and aligned clone source behavior', () => {
+    expect(cloneAlignmentToggleItems()).toEqual([
+      {
+        ariaLabel: 'Use fixed clone source',
+        label: 'Fixed',
+        tooltip: 'Each clone stroke starts from the original Alt-click source point.',
+        value: 'fixed',
+      },
+      {
+        ariaLabel: 'Use aligned clone source',
+        label: 'Aligned',
+        tooltip: 'Keep the clone source offset aligned as you paint across strokes.',
+        value: 'aligned',
+      },
+    ]);
+  });
+
+  it('distinguishes active-layer and merged clone sampling', () => {
+    expect(cloneSampleSourceToggleItems()).toEqual([
+      {
+        ariaLabel: 'Clone from the active layer',
+        label: 'Layer',
+        tooltip: 'Sample clone pixels from the active raster layer only.',
+        value: 'layer',
+      },
+      {
+        ariaLabel: 'Clone from the merged visible image',
+        label: 'Merged',
+        tooltip: 'Sample clone pixels from the visible merged composite.',
+        value: 'merged',
+      },
+    ]);
+  });
+});
+
+describe('text option metadata', () => {
+  it('describes text alignment segments', () => {
+    expect(textAlignToggleItems()).toEqual([
+      {
+        ariaLabel: 'Align text left',
+        label: 'Left',
+        tooltip: 'Align text to the left edge of the text box.',
+        value: 'left',
+      },
+      {
+        ariaLabel: 'Center text',
+        label: 'Center',
+        tooltip: 'Center text within the text box.',
+        value: 'center',
+      },
+      {
+        ariaLabel: 'Align text right',
+        label: 'Right',
+        tooltip: 'Align text to the right edge of the text box.',
+        value: 'right',
+      },
+      {
+        ariaLabel: 'Justify text',
+        label: 'Justify',
+        tooltip: 'Spread each line to both edges of the text box by widening its word spaces. Needs a fixed text box; the last line of a paragraph stays ragged.',
+        value: 'justify',
+      },
+    ]);
+  });
+
+  it('explains the next underline and strikethrough toggle action from active state', () => {
+    expect(textStyleToggleMeta('underline', false).ariaLabel).toBe('Turn underline on');
+    expect(textStyleToggleMeta('underline', true).ariaLabel).toBe('Turn underline off');
+    expect(textStyleToggleMeta('strikethrough', false).ariaLabel).toBe('Turn strikethrough on');
+    expect(textStyleToggleMeta('strikethrough', true).ariaLabel).toBe('Turn strikethrough off');
+  });
+
+  it('explains the next bold toggle action from active state', () => {
+    expect(textStyleToggleMeta('bold', false)).toEqual({
+      ariaLabel: 'Turn bold text on',
+      tooltip: 'Apply bold weight to new text.',
+    });
+    expect(textStyleToggleMeta('bold', true)).toEqual({
+      ariaLabel: 'Turn bold text off',
+      tooltip: 'Bold is enabled; click to return text to regular weight.',
+    });
+  });
+
+  it('explains the next italic toggle action from active state', () => {
+    expect(textStyleToggleMeta('italic', false)).toEqual({
+      ariaLabel: 'Turn italic text on',
+      tooltip: 'Apply italic style to new text.',
+    });
+    expect(textStyleToggleMeta('italic', true)).toEqual({
+      ariaLabel: 'Turn italic text off',
+      tooltip: 'Italic is enabled; click to return text to upright style.',
+    });
+  });
+});
+
+describe('paintToolStatusText', () => {
+  it('formats brush settings with pixel size and percentages', () => {
+    expect(paintToolStatusText('brush', paintOptions)).toBe('Size 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%');
+  });
+
+  it('shows pencil as hard-edged regardless of the shared hardness option', () => {
+    expect(paintToolStatusText('pencil', { ...paintOptions, brushHardness: 12 })).toBe('Size 48 px · Hard 100% · Opac 100% · Flow 35% · Spc 10%');
+  });
+
+  it('includes clone alignment and source mode', () => {
+    expect(paintToolStatusText('clone', { ...paintOptions, cloneAligned: true, cloneSampleMerged: true })).toBe(
+      'Size 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10% · Aligned · Merged',
+    );
+  });
+
+  it('summarizes tonal modes and keeps smudge controls honest', () => {
+    expect(paintToolStatusText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'burn', dodgeBurnRange: 'shadows', dodgeBurnExposure: 60 })).toContain('Burn · shadows · Exp 60%');
+    expect(paintToolStatusText('sponge', { ...paintOptions, spongeMode: 'desaturate', spongeRate: 40 })).toContain('Desaturate · Rate 40%');
+    expect(paintToolStatusText('blurSharpen', { ...paintOptions, blurSharpenMode: 'sharpen', blurSharpenRate: 70 })).toContain('Sharpen · Rate 70%');
+    expect(paintToolStatusText('smudge', { ...paintOptions, smudgeRate: 80 })).toBe('Smudge · Rate 80% · Size 48 px · Hard 80% · Spc 10%');
+  });
+
+  it('returns null for tools that do not use brush settings', () => {
+    expect(paintToolStatusText('crop', paintOptions)).toBeNull();
+  });
+});
+
+describe('paintToolStatusLabel', () => {
+  it('uses the active paint tool name for shared paint settings', () => {
+    expect(paintToolStatusLabel('brush')).toBe('Brush');
+    expect(paintToolStatusLabel('pencil')).toBe('Pencil');
+    expect(paintToolStatusLabel('eraser')).toBe('Eraser');
+    expect(paintToolStatusLabel('clone')).toBe('Clone');
+    expect(paintToolStatusLabel('dodgeBurn')).toBe('Dodge / Burn');
+    expect(paintToolStatusLabel('smudge')).toBe('Smudge');
+  });
+
+  it('returns null for tools that do not use paint status settings', () => {
+    expect(paintToolStatusLabel('crop')).toBeNull();
+  });
+});
+
+describe('paintToolFixedBehavior', () => {
+  it('explains why pencil hardness is fixed', () => {
+    expect(paintToolFixedBehavior('pencil')).toEqual({
+      label: 'Hard edge',
+      tooltip: 'Pencil always paints with a hard edge; hardness is locked at 100%.',
+    });
+  });
+
+  it('explains why eraser does not expose a paint blend mode', () => {
+    expect(paintToolFixedBehavior('eraser')).toEqual({
+      label: 'Erases alpha',
+      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode.',
+    });
+  });
+
+  it('does not add fixed-behavior copy to ordinary paint controls', () => {
+    expect(paintToolFixedBehavior('brush')).toBeNull();
+    expect(paintToolFixedBehavior('clone')).toBeNull();
+  });
+
+  it('explains the smudge pickup model', () => {
+    expect(paintToolFixedBehavior('smudge')).toEqual({
+      label: 'Iterative pickup',
+      tooltip: 'Smudge uses a persistent pickup buffer; opacity and paint flow do not apply.',
+    });
+  });
+});
+
+describe('cloneToolGuideText', () => {
+  it('summarizes the default fixed clone recipe', () => {
+    expect(cloneToolGuideText(paintOptions)).toBe(
+      'Alt-click source · Fixed source · Layer sample · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
+    );
+  });
+
+  it('summarizes aligned clone sampling from the merged composite', () => {
+    expect(cloneToolGuideText({
+      ...paintOptions,
+      brushFlow: 72,
+      brushHardness: 35,
+      brushOpacity: 64,
+      brushSize: 18,
+      brushSpacing: 24,
+      cloneAligned: true,
+      cloneSampleMerged: true,
+    })).toBe('Alt-click source · Aligned source · Merged sample · 18 px · Hard 35% · Opac 64% · Flow 72% · Spc 24%');
+  });
+});
+
+describe('paintToolGuideText', () => {
+  it('summarizes brush paint mode and brush dynamics', () => {
+    expect(paintToolGuideText('brush', { ...paintOptions, paintBlendMode: 'multiply' })).toBe(
+      'Brush pixels · Multiply mode · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
+    );
+  });
+
+  it('shows pencil as a hard-edge paint tool with its active blend mode', () => {
+    expect(paintToolGuideText('pencil', { ...paintOptions, brushHardness: 12, paintBlendMode: 'screen' })).toBe(
+      'Pencil pixels · Screen mode · 48 px · Hard edge · Opac 100% · Flow 35% · Spc 10%',
+    );
+  });
+
+  it('shows eraser behavior without implying a blend mode applies', () => {
+    expect(paintToolGuideText('eraser', paintOptions)).toBe(
+      'Erase alpha · 48 px · Hard 80% · Opac 100% · Flow 35% · Spc 10%',
+    );
+  });
+
+  it('leaves clone and non-paint guide copy to their dedicated helpers', () => {
+    expect(paintToolGuideText('clone', paintOptions)).toBeNull();
+    expect(paintToolGuideText('crop', paintOptions)).toBeNull();
+  });
+
+  it('summarizes each tonal and effect brush recipe', () => {
+    expect(paintToolGuideText('dodgeBurn', { ...paintOptions, dodgeBurnMode: 'dodge', dodgeBurnRange: 'midtones', dodgeBurnExposure: 50 })).toContain('Dodge · midtones · Exp 50%');
+    expect(paintToolGuideText('sponge', { ...paintOptions, spongeMode: 'saturate', spongeRate: 50 })).toContain('Saturate · Rate 50%');
+    expect(paintToolGuideText('blurSharpen', { ...paintOptions, blurSharpenMode: 'blur', blurSharpenRate: 50 })).toContain('Blur · Rate 50%');
+    expect(paintToolGuideText('smudge', { ...paintOptions, smudgeRate: 50 })).toContain('Smudge · Rate 50%');
+  });
+});
+
+describe('pickerToolGuideText', () => {
+  it('shows that normal clicks sample the foreground swatch and Alt samples background by default', () => {
+    expect(pickerToolGuideText({
+      pickerSampleMerged: true,
+      pickerSampleSize: 1,
+      pickerTarget: 'foreground',
+    })).toBe('Click samples Foreground swatch · Alt samples Background swatch · Merged composite · Point sample');
+  });
+
+  it('flips the Alt target when background is the primary picker target', () => {
+    expect(pickerToolGuideText({
+      pickerSampleMerged: false,
+      pickerSampleSize: 5,
+      pickerTarget: 'background',
+    })).toBe('Click samples Background swatch · Alt samples Foreground swatch · Active layer · 5x5 average');
+  });
+});
+
+describe('pickerIntentMeta', () => {
+  it('shows click and Alt-click swatch targets with current colors', () => {
+    expect(pickerIntentMeta({
+      pickerSampleMerged: true,
+      pickerSampleSize: 1,
+      pickerTarget: 'foreground',
+    }, '#f2f2f4', '#17171a')).toEqual({
+      alternate: {
+        color: '#17171A',
+        gesture: 'Alt-click',
+        label: 'BG',
+        target: 'background',
+      },
+      ariaLabel: 'Color picker intent: Click samples into Foreground swatch #F2F2F4; Alt-click samples into Background swatch #17171A; using merged composite and point sample.',
+      primary: {
+        color: '#F2F2F4',
+        gesture: 'Click',
+        label: 'FG',
+        target: 'foreground',
+      },
+      tooltip: 'Click updates Foreground swatch (#F2F2F4); Alt-click updates Background swatch (#17171A) using merged composite and point sample.',
+    });
+  });
+
+  it('flips the visible intent when background is the primary target', () => {
+    expect(pickerIntentMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 5,
+      pickerTarget: 'background',
+    }, '#abcdef', '#123456')).toEqual({
+      alternate: {
+        color: '#ABCDEF',
+        gesture: 'Alt-click',
+        label: 'FG',
+        target: 'foreground',
+      },
+      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; Alt-click samples into Foreground swatch #ABCDEF; using active layer and 5x5 average.',
+      primary: {
+        color: '#123456',
+        gesture: 'Click',
+        label: 'BG',
+        target: 'background',
+      },
+      tooltip: 'Click updates Background swatch (#123456); Alt-click updates Foreground swatch (#ABCDEF) using active layer and 5x5 average.',
+    });
+  });
+});
+
+describe('pickerLastPickMeta', () => {
+  it('keeps the eager Menu Bar seam out of the broader tool-status catalog', () => {
+    const toolStatusSource = readFileSync(
+      fileURLToPath(new URL('./toolStatus.ts', import.meta.url)),
+      'utf8',
+    );
+    const menuBarSource = readFileSync(
+      fileURLToPath(new URL('../../ui/layout/MenuBar.tsx', import.meta.url)),
+      'utf8',
+    );
+    expect(toolStatusSource).not.toContain('pickerLastPickMeta');
+    expect(menuBarSource).toContain("from '@/lib/shell/pickerLastPickMeta'");
+  });
+
+  it('stays hidden until a color has been sampled', () => {
+    expect(pickerLastPickMeta(null)).toBeNull();
+  });
+
+  it('summarizes the last sampled color, target, source, footprint, and position', () => {
+    expect(pickerLastPickMeta({
+      hex: '#aabbcc',
+      sampleSize: 5,
+      source: 'layer',
+      target: 'background',
+      x: 42,
+      y: 17,
+    })).toEqual({
+      ariaLabel: 'Last color picker sample: #AABBCC into Background swatch from active layer using 5x5 average at x 42, y 17',
+      color: '#AABBCC',
+      copyAriaLabel: 'Copy last picked color #AABBCC to clipboard',
+      copyTooltip: 'Copy #AABBCC to clipboard',
+      detail: 'BG · Layer · 5x5 · x 42, y 17',
+      label: 'Last #AABBCC',
+      oppositeAriaLabel: 'Send last picked color #AABBCC to the foreground swatch',
+      oppositeTarget: 'foreground',
+      oppositeTooltip: 'Send #AABBCC to the foreground swatch',
+      saveAriaLabel: 'Save last picked color #AABBCC to the saved palette',
+      saveTooltip: 'Save #AABBCC to the saved palette',
+      tooltip: 'Last pick: #AABBCC - BG · Layer · 5x5 · x 42, y 17',
+    });
+  });
+
+  it('points the quick-transfer action at the opposite swatch', () => {
+    expect(pickerLastPickMeta({
+      hex: '#123abc',
+      sampleSize: 1,
+      source: 'merged',
+      target: 'foreground',
+      x: 8,
+      y: 9,
+    })?.oppositeAriaLabel).toBe('Send last picked color #123ABC to the background swatch');
+  });
+});
+
+describe('pickerLayerSampleWarningMeta', () => {
+  it('stays hidden while sampling the merged composite', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: true,
+      pickerSampleSize: 1,
+      pickerTarget: 'foreground',
+    }, 'missing')).toBeNull();
+  });
+
+  it('stays hidden when layer sampling has an active raster layer', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 3,
+      pickerTarget: 'foreground',
+    }, 'available')).toBeNull();
+  });
+
+  it('explains unavailable layer sampling without an active raster layer', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 5,
+      pickerTarget: 'background',
+    }, 'missing')).toEqual({
+      actionAriaLabel: 'Switch Color Picker source to Merged composite',
+      actionLabel: 'Use Merged',
+      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
+      ariaLabel: 'Color picker layer sampling is unavailable because no active raster layer is selected',
+      label: 'Layer sample unavailable',
+      tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged.',
+    });
+  });
+
+  it('explains locked active raster layers separately', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 1,
+      pickerTarget: 'foreground',
+    }, 'locked')).toEqual({
+      actionAriaLabel: 'Switch Color Picker source to Merged composite',
+      actionLabel: 'Use Merged',
+      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
+      ariaLabel: 'Color picker layer sampling is unavailable because the active raster layer is locked',
+      label: 'Layer sample locked',
+      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged.',
+    });
+  });
+});
+
+describe('selectionToolGuideText', () => {
+  it('summarizes marquee shape, aspect ratio, combine mode, and feathering', () => {
+    expect(selectionToolGuideText('marquee', {
+      featherRadius: 12,
+      lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
+      marqueeAspectRatio: '16:9',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'ellipse',
+      marqueeStyle: 'normal',
+      selectionMode: 'add',
+    })).toBe('Add · Ellipse marquee · 16:9 · Feather 12 px');
+  });
+
+  it('summarizes the fixed-size marquee dimensions in place of the aspect ratio', () => {
+    expect(selectionToolGuideText('marquee', {
+      featherRadius: 0,
+      lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
+      marqueeAspectRatio: '16:9',
+      marqueeFixedHeight: 320,
+      marqueeFixedWidth: 480,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'fixed-size',
+      selectionMode: 'replace',
+    })).toBe('New · Rectangle marquee · Fixed 480×320 px · Hard edge');
+  });
+
+  it('summarizes lasso mode, combine mode, and hard-edge selection', () => {
+    expect(selectionToolGuideText('lasso', {
+      featherRadius: 0,
+      lassoMode: 'polygon',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
+      marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
+      selectionMode: 'subtract',
+    })).toBe('Subtract · Polygon lasso · Hard edge');
+  });
+
+  it('summarizes magnetic lasso edge contrast, edge source, and feathering', () => {
+    expect(selectionToolGuideText('magneticLasso', {
+      featherRadius: 3,
+      lassoMode: 'freehand',
+      magneticContrast: 65,
+      magneticSampleMerged: true,
+      marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
+      selectionMode: 'add',
+    })).toBe('Add · Edge contrast 65 · Merged · Feather 3 px');
+  });
+
+  it('names the active layer as the magnetic lasso edge source when sample-merged is off', () => {
+    expect(selectionToolGuideText('magneticLasso', {
+      featherRadius: 0,
+      lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: false,
+      marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
+      selectionMode: 'replace',
+    })).toBe('New · Edge contrast 50 · Layer · Hard edge');
+  });
+
+  it('returns null for selection tools with dedicated guidance', () => {
+    expect(selectionToolGuideText('wand', {
+      featherRadius: 0,
+      lassoMode: 'freehand',
+      magneticContrast: 50,
+      magneticSampleMerged: true,
+      marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
+      selectionMode: 'replace',
+    })).toBeNull();
+  });
+});
+
+describe('wandToolGuideText', () => {
+  it('summarizes the default contiguous wand behavior', () => {
+    expect(wandToolGuideText({
+      selectionMode: 'replace',
+      wandAntialias: true,
+      wandContiguous: true,
+      wandCriterion: 'composite',
+      wandDiagonal: false,
+      wandFeather: 0,
+      wandSampleMerged: false,
+      wandThreshold: 15,
+    })).toBe('New · Composite <= 15 · Contiguous 4-way · Layer · Smooth');
+  });
+
+  it('summarizes all-similar wand selection with feathering', () => {
+    expect(wandToolGuideText({
+      selectionMode: 'intersect',
+      wandAntialias: false,
+      wandContiguous: false,
+      wandCriterion: 'hue',
+      wandDiagonal: true,
+      wandFeather: 6,
+      wandSampleMerged: true,
+      wandThreshold: 28,
+    })).toBe('Intersect · Hue <= 28 · All similar · Merged · Hard · Feather 6 px');
+  });
+});
+
+describe('bucketToolGuideText', () => {
+  it('summarizes contiguous bucket fill behavior', () => {
+    expect(bucketToolGuideText({
+      bucketAntialias: false,
+      bucketContiguous: true,
+      bucketCriterion: 'alpha',
+      bucketDiagonal: true,
+      bucketSampleMerged: true,
+      bucketThreshold: 42,
+    })).toBe('Fill Contiguous 8-way · Alpha <= 42 · Merged · Hard');
+  });
+
+  it('summarizes all-similar bucket fill behavior', () => {
+    expect(bucketToolGuideText({
+      bucketAntialias: true,
+      bucketContiguous: false,
+      bucketCriterion: 'value',
+      bucketDiagonal: false,
+      bucketSampleMerged: false,
+      bucketThreshold: 9,
+    })).toBe('Fill All similar · Value <= 9 · Layer · Smooth');
+  });
+});
+
+describe('gradientToolGuideText', () => {
+  it('summarizes the default gradient recipe', () => {
+    expect(gradientToolGuideText({
+      fillOpacity: 100,
+      gradientBlendSpace: 'perceptual',
+      gradientColorMode: 'fg-bg',
+      gradientDither: true,
+      gradientReverse: false,
+      gradientShape: 'linear',
+    })).toBe('Linear · FG to BG · sRGB · Normal · Dither · Opac 100%');
+  });
+
+  it('summarizes reversed linear-light transparent gradients', () => {
+    expect(gradientToolGuideText({
+      fillOpacity: 62,
+      gradientBlendSpace: 'linear',
+      gradientColorMode: 'fg-transparent',
+      gradientDither: false,
+      gradientReverse: true,
+      gradientShape: 'radial',
+    })).toBe('Radial · FG to transparent · Linear light · Reverse · Clean · Opac 62%');
+  });
+});
+
+describe('textToolGuideText', () => {
+  it('summarizes regular text typography settings', () => {
+    expect(textToolGuideText({
+      textAlign: 'left',
+      textBold: false,
+      textFontFamily: 'Inter',
+      textFontSize: 28,
+      textItalic: false,
+      textLetterSpacing: 0,
+      textLineHeight: 1.2,
+    })).toBe('Inter · 28 px · Regular · Left · Line 1.2 · Track 0');
+  });
+
+  it('summarizes styled text typography settings with rounded line height', () => {
+    expect(textToolGuideText({
+      textAlign: 'center',
+      textBold: true,
+      textFontFamily: 'Source Serif 4',
+      textFontSize: 47.6,
+      textItalic: true,
+      textLetterSpacing: 1.25,
+      textLineHeight: 1.255,
+    })).toBe('Source Serif 4 · 48 px · Bold Italic · Center · Line 1.25 · Track 1.25');
+  });
+});
+
+describe('geometryToolGuideText', () => {
+  it('summarizes editable move geometry for raster layers', () => {
+    expect(geometryToolGuideText('move', {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 12.4, y: -3.6 },
+      rotation: Math.PI / 8,
+      size: { h: 480, w: 640 },
+      type: 'raster',
+    })).toBe('Move raster · Retouch · x 12, y -4 · 640 x 480 px');
+  });
+
+  it('summarizes editable transform geometry with rotation', () => {
+    expect(geometryToolGuideText('transform', {
+      locked: false,
+      name: 'Hero',
+      offset: { x: 10, y: 20 },
+      rotation: Math.PI / 6,
+      size: { h: 200, w: 300 },
+      type: 'raster',
+    })).toBe('Transform raster · Hero · x 10, y 20 · 300 x 200 px · Angle 30 deg');
+  });
+
+  it('explains disabled geometry targets', () => {
+    expect(geometryToolGuideText('move', null)).toBe('Move · No active layer');
+    expect(geometryToolGuideText('transform', {
+      locked: true,
+      name: 'Locked plate',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      type: 'raster',
+    })).toBe('Transform · Locked raster layer · Locked plate');
+    expect(geometryToolGuideText('move', {
+      locked: false,
+      name: 'Look',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      type: 'adjustment',
+    })).toBe('Move · Adjustment layer · numeric controls unavailable');
+  });
+
+  it('returns null for tools without geometry controls', () => {
+    expect(geometryToolGuideText('brush', null)).toBeNull();
+  });
+});
+
+describe('geometryControlMeta', () => {
+  it('explains no-layer geometry fields', () => {
+    expect(geometryControlMeta('x', null)).toEqual({
+      ariaLabel: 'Select a raster layer to edit X position',
+      tooltip: 'Select an unlocked raster layer to edit X position.',
+    });
+  });
+
+  it('explains non-raster and locked geometry blockers', () => {
+    expect(geometryControlMeta('y', {
+      locked: false,
+      name: 'Look',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      type: 'adjustment',
+    })).toEqual({
+      ariaLabel: 'Select a raster layer to edit Y position',
+      tooltip: 'Look cannot use numeric geometry controls; select an unlocked raster layer to edit Y position.',
+    });
+    expect(geometryControlMeta('angle', {
+      locked: true,
+      name: 'Plate',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      type: 'raster',
+    })).toEqual({
+      ariaLabel: 'Unlock Plate to edit rotation angle',
+      tooltip: 'Unlock Plate to edit rotation angle.',
+    });
+  });
+
+  it('names editable geometry controls for the active raster layer', () => {
+    expect(geometryControlMeta('angle', {
+      locked: false,
+      name: 'Retouch',
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+      size: { h: 100, w: 100 },
+      type: 'raster',
+    })).toEqual({
+      ariaLabel: 'Set rotation angle for Retouch',
+      tooltip: 'Set rotation angle for Retouch.',
+    });
+  });
+});
+
+describe('cropToolGuideText', () => {
+  it('summarizes free-ratio crop workflow gestures', () => {
+    expect(cropToolGuideText({ cropAspectRatio: 'free' })).toBe('Draw crop · Free ratio · Resize handles/fields · Enter apply · Esc cancel');
+  });
+
+  it('summarizes fixed-ratio crop workflow gestures', () => {
+    expect(cropToolGuideText({ cropAspectRatio: '16:9' })).toBe('Draw crop · 16:9 · Resize handles/fields · Enter apply · Esc cancel');
+  });
+});
+
+const vectorOptions: Pick<
+  ToolOptionsState,
+  'shapeCornerRadius' | 'shapeKind' | 'shapeSides' | 'vectorFillEnabled' | 'vectorStrokeEnabled' | 'vectorStrokeWidth'
+> = {
+  shapeCornerRadius: 0,
+  shapeKind: 'rect',
+  shapeSides: 5,
+  vectorFillEnabled: true,
+  vectorStrokeEnabled: false,
+  vectorStrokeWidth: 4,
+};
+
+describe('vector tool option toggles', () => {
+  it('offers the five shape primitives in drawing order', () => {
+    expect(shapeKindToggleItems().map((item) => item.value)).toEqual(['rect', 'ellipse', 'line', 'polygon', 'star']);
+  });
+
+  it('reads the side count for the kinds that have one, and only those', () => {
+    expect(shapeKindToggleItems().filter((item) => shapeKindUsesSides(item.value as never)).map((item) => item.value))
+      .toEqual(['polygon', 'star']);
+  });
+
+  it('gives every vector toggle a label, aria label, and tooltip', () => {
+    for (const item of [...shapeKindToggleItems(), ...vectorFillToggleItems(), ...vectorStrokeToggleItems()]) {
+      expect(item.label.length, item.value).toBeGreaterThan(0);
+      expect(item.ariaLabel.length, item.value).toBeGreaterThan(0);
+      expect(item.tooltip.length, item.value).toBeGreaterThan(0);
+    }
+  });
+
+  it('names the fill and stroke swatch sources rather than the values', () => {
+    expect(vectorFillToggleItems()[0]?.tooltip).toContain('foreground');
+    expect(vectorStrokeToggleItems()[0]?.tooltip).toContain('background');
+  });
+});
+
+describe('vectorStyleGuideText', () => {
+  it('calls the default state fill-only, because stroke ships disabled', () => {
+    expect(vectorStyleGuideText(vectorOptions)).toBe('Fill-only: foreground');
+  });
+
+  it('names both swatch sources and the stroke width once stroke is on', () => {
+    expect(vectorStyleGuideText({ ...vectorOptions, vectorStrokeEnabled: true })).toBe(
+      'Fill: foreground · Stroke: background 4 px',
+    );
+  });
+
+  it('is explicit when neither is enabled', () => {
+    expect(vectorStyleGuideText({ ...vectorOptions, vectorFillEnabled: false })).toBe('No fill · No stroke');
+  });
+});
+
+describe('shapeToolGuideText', () => {
+  it('names the primitive and the constrain modifier', () => {
+    expect(shapeToolGuideText(vectorOptions)).toBe('Rectangle · Fill-only: foreground · Shift constrains');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'ellipse' })).toContain('Ellipse');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'line' })).toContain('Line');
+  });
+
+  it('reports the side count for polygons', () => {
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'polygon', shapeSides: 7 })).toContain('Polygon 7-gon');
+  });
+
+  it('reports the point count for stars and the radius for a rounded rect', () => {
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'star', shapeSides: 6 })).toContain('Star 6-point');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeCornerRadius: 12 })).toContain('Rectangle r12');
+    // A square-cornered rect says nothing extra, so the chip does not grow a
+    // field that reports a radius the shape does not have.
+    expect(shapeToolGuideText(vectorOptions)).toContain('Rectangle ·');
+    expect(shapeToolGuideText({ ...vectorOptions, shapeKind: 'star', shapeCornerRadius: 12 })).not.toContain('r12');
+  });
+});
+
+describe('penToolGuideText', () => {
+  it('states the click, close, and commit affordances', () => {
+    const text = penToolGuideText(vectorOptions);
+
+    expect(text).toContain('Click corner');
+    expect(text).toContain('drag smooth');
+    expect(text).toContain('Click first anchor closes');
+    expect(text).toContain('Enter commits');
+    expect(text).toContain('Esc cancels');
+  });
+});
+
+describe('vectorToolGuideText', () => {
+  it('routes each vector tool to its own guide and ignores the rest', () => {
+    expect(vectorToolGuideText('shape', vectorOptions)).toBe(shapeToolGuideText(vectorOptions));
+    expect(vectorToolGuideText('pen', vectorOptions)).toBe(penToolGuideText(vectorOptions));
+    expect(vectorToolGuideText('brush', vectorOptions)).toBeNull();
+    expect(vectorToolGuideText('text', vectorOptions)).toBeNull();
+  });
+});
+
+/**
+ * The Pro status bar's density contract.
+ *
+ * These are source-level checks on purpose. jsdom has no layout, so no
+ * rendering test in this suite can catch a bar that overflows itself — the
+ * shipped screenshot did, printing `Mem 52 MBayer:` where the memory readout
+ * had overrun the `Layer:` label, and a Hint cut mid-word. What *is*
+ * mechanically checkable is the thing that produced it: fields that each chose
+ * a breakpoint on their own, with nothing reconciling the order.
+ */
+const STATUS_BAR_SOURCE = readFileSync(
+  fileURLToPath(new URL('../../ui/layout/StatusBar.tsx', import.meta.url)),
+  'utf8',
+);
+
+const CROWDED_THE_HINT = [
+  'color-pipeline',
+  'cursor',
+  'document-dpi',
+  'document-size',
+  'geometry',
+  'memory',
+  'paint',
+  'picker',
+  'selection',
+  'structure',
+  'target',
+] as const;
+
+describe('status-bar field density', () => {
+  const ids = statusBarFieldIds();
+
+  it('ranks every gated field exactly once, with no gaps', () => {
+    const ranks = ids.map((id) => statusBarFieldMeta(id).rank).sort((a, b) => a - b);
+
+    expect(ranks).toEqual(ids.map((_unused, index) => index + 1));
+  });
+
+  it('spells each breakpoint as a literal class that matches its declared width', () => {
+    for (const id of ids) {
+      const meta = statusBarFieldMeta(id);
+
+      // Literal, because Tailwind scans source text: a variant assembled at
+      // runtime emits no CSS at all and the field would never appear.
+      expect(meta.className).toMatch(/^hidden (?:shrink-0 )?min-\[\d+px\]:(?:inline|flex)$/);
+      expect(Number(/min-\[(\d+)px\]:/.exec(meta.className)?.[1])).toBe(meta.minWidth);
+      expect(statusBarFieldClass(id)).toBe(meta.className);
+    }
+  });
+
+  it('never asks a more important field for a wider window', () => {
+    const widths = [...ids]
+      .sort((a, b) => statusBarFieldMeta(a).rank - statusBarFieldMeta(b).rank)
+      .map((id) => statusBarFieldMeta(id).minWidth);
+
+    expect(widths).toEqual([...widths].sort((a, b) => a - b));
+  });
+
+  it('shows the Hint before every field that used to crowd it', () => {
+    const hint = statusBarFieldMeta('hint');
+
+    for (const id of CROWDED_THE_HINT) {
+      expect(statusBarFieldMeta(id).minWidth).toBeGreaterThan(hint.minWidth);
+      expect(statusBarFieldMeta(id).rank).toBeGreaterThan(hint.rank);
+    }
+  });
+
+  it('keeps the tool and layer readouts ahead of the Hint', () => {
+    const hint = statusBarFieldMeta('hint');
+
+    expect(statusBarFieldMeta('tool').minWidth).toBeLessThan(hint.minWidth);
+    expect(statusBarFieldMeta('layer').minWidth).toBeLessThan(hint.minWidth);
+  });
+
+  it('demotes the cursor and geometry readouts furthest', () => {
+    const lastTwo = [...ids]
+      .sort((a, b) => statusBarFieldMeta(b).rank - statusBarFieldMeta(a).rank)
+      .slice(0, 2)
+      .sort();
+    const widest = Math.max(...ids.map((id) => statusBarFieldMeta(id).minWidth));
+
+    expect(lastTwo).toEqual(['cursor', 'geometry']);
+    expect(statusBarFieldMeta('cursor').minWidth).toBe(widest);
+    expect(statusBarFieldMeta('geometry').minWidth).toBe(widest);
+  });
+
+  it('is the only thing gating a Pro status-bar field', () => {
+    for (const id of ids) {
+      expect(STATUS_BAR_SOURCE).toContain("statusBarFieldClass('" + id + "')");
+    }
+
+    // Named-breakpoint visibility variants are what drifted apart field by
+    // field; the table replaces them, so none may come back.
+    expect(STATUS_BAR_SOURCE).not.toMatch(/hidden[^"'`]*\b(?:sm|md|lg|xl|2xl):(?:inline|flex)\b/);
+  });
+});

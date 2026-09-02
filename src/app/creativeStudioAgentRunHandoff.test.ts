@@ -6,8 +6,8 @@ import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { digestCreativeStudioArtifactV1, CREATIVE_STUDIO_V1 } from '@/lib/automation/studio/contracts';
 import { CREATIVE_STUDIO_SYSTEM_PRESETS_V1 } from '@/lib/automation/studio/presets';
 import { STUDIO_EVIDENCE_V1 } from '@/lib/automation/studio/evidence';
-import { useAgentWorkspaceGoalDraftStore } from '@/lib/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import { useAgentWorkspaceGoalDraftStore } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { CREATIVE_STUDIO_AGENT_RUN_DRAFT_CHAR_CAP, compileCreativeStudioAgentRunDraftV1, handoffCreativeStudioDecisionToAgentRunV1 } from './creativeStudioAgentRunHandoff';
 

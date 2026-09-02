@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const menuBarSource = readFileSync(resolve(process.cwd(), 'src/ui/layout/MenuBar.tsx'), 'utf8');
 const bundlePolicySource = readFileSync(resolve(process.cwd(), 'scripts/check-bundle-budget.ts'), 'utf8');
-const contextualActionBarSource = readFileSync(resolve(process.cwd(), 'src/lib/contextualActionBar.ts'), 'utf8');
+const contextualActionBarSource = readFileSync(resolve(process.cwd(), 'src/lib/shell/contextualActionBar.ts'), 'utf8');
 
 describe('MenuBar command palette boundary', () => {
   it('keeps palette ranking and presentation out of the boot graph while retaining the launcher core', () => {

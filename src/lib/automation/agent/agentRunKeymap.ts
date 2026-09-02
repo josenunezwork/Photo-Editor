@@ -15,12 +15,12 @@
  * ## Editor-keymap collision check (2026-08-05)
  *
  * The dock is already fenced off from the global editor keymap:
- * `shouldIgnoreGlobalEditorKeymapEvent` (`src/lib/keymap.ts`) returns the whole
+ * `shouldIgnoreGlobalEditorKeymapEvent` (`src/lib/shell/keymap.ts`) returns the whole
  * event to automation UI for any target inside
  * `[data-automation-workspace-host]`, which the Agent Run `<section>` sets. So a
  * binding here cannot mutate the editor document. It can still *shadow* a
  * shortcut a user expects, so every key below was checked against `SHORTCUTS`
- * and `TOOL_SHORTCUTS` in `src/lib/keymap.ts` and the palette catalog in
+ * and `TOOL_SHORTCUTS` in `src/lib/shell/keymap.ts` and the palette catalog in
  * `src/lib/command/commandPalette.ts`:
  *
  * - `Alt`/`Option` chords are unclaimed everywhere — the global keymap returns

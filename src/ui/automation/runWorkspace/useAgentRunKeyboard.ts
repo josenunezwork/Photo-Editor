@@ -9,7 +9,7 @@ import {
   type AgentRunKeyStageV1,
   type AgentRunShortcutGroupV1,
 } from '@/lib/automation/agent/agentRunKeymap';
-import { shortcutPlatform } from '@/lib/keymap';
+import { shortcutPlatform } from '@/lib/shell/keymap';
 
 /**
  * The Agent Run surface's real keyboard handlers, one per bindable action.
@@ -75,7 +75,7 @@ export interface AgentRunKeyboardV1 {
  * **Invariant this surface must keep, wherever it is rendered:** every element
  * a keystroke can land on has to sit inside an element carrying
  * `AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE` (`data-automation-workspace-host`,
- * `src/lib/keymap.ts:435`). That attribute is what makes
+ * `src/lib/shell/keymap.ts:435`). That attribute is what makes
  * `shouldIgnoreGlobalEditorKeymapEvent` hand the whole event to automation UI;
  * without it the editor's global keymap and tool shortcuts stay live while the
  * operator is working here — a bare letter typed into the goal field would

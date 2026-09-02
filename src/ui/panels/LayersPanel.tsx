@@ -28,18 +28,18 @@ import {
   X,
 } from 'lucide-react';
 
-import { blendModeOptionGroupsForLayerType } from '@/lib/blendModeOptions';
+import { blendModeOptionGroupsForLayerType } from '@/lib/shell/blendModeOptions';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/open';
 import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
 import { isOpenRasterFile } from '@/lib/project/openRaster';
-import { groupCollapseActionMeta } from '@/lib/groupCollapse';
+import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
 import { layerMaskCreateOptions } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
-import { navigatorFitRectViewport } from '@/lib/navigator';
+import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import {
   layerColorFilterOptionMeta,
@@ -60,7 +60,7 @@ import {
 import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
-} from '@/lib/propertiesPanelState';
+} from '@/lib/shell/propertiesPanelState';
 import {
   filterLayerTreeTopDown,
   getLayerAndDescendantIds,

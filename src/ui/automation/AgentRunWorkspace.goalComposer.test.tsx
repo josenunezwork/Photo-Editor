@@ -19,7 +19,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/agentWorkspaceGoalDraft';
+} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
 
 /**
  * IMP15 lane G workspace wiring.

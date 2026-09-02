@@ -24,7 +24,7 @@
  * no clock, no randomness. Given the same reference and the same context it
  * returns the same value forever.
  */
-import { FALLBACK_FONT_CATALOG } from '@/lib/fontCatalog';
+import { FALLBACK_FONT_CATALOG } from '@/lib/shell/fontCatalog';
 import type { BrandKitFactsV1 } from '../evaluators/evaluatorPort';
 import type { ReferenceFactsV1 } from '../references/referenceFacts';
 import type { StudioRgba8PixelsV1 } from '../coverCrop';

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
-import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
   subscribeInteractiveAgentRunRecovery,

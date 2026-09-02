@@ -8,7 +8,7 @@ import type { CreativeStudioSelectedIntentV1 } from '@/app/creativeStudioArtifac
 import type { DocumentResourceResidencyWitnessV1, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import type { StudioDigest, StudioReceiptV1, CreativeStudioSessionV1 } from '@/lib/automation/studio/contracts';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { useCreativeStudioLayoutStore } from '@/lib/creativeStudioLayout';
+import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { estimateDocumentRetainedBytes, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS_SESSION_BYTES } from '@/lib/document/documentTabs';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -764,7 +764,7 @@ describe('Creative Studio Canvas publication', () => {
       'src/ui/canvas/creativeStudioCanvasExactWitness.ts#exactDataWitnessMatches',
       'src/ui/canvas/creativeStudioCanvasArtifactHost.ts#sealCreativeStudioCanvasPublicationV1',
       'src/ui/canvas/creativeStudioCanvasArtifactHost.ts#completeCreativeStudioCanvasPublicationV1',
-      'src/lib/creativeStudioLayout.ts#requireCreativeStudioPublicationRecovery',
+      'src/lib/automation/studio/creativeStudioLayout.ts#requireCreativeStudioPublicationRecovery',
       'src/state/editorStore.ts#editorDocumentSessionsEqual',
     ]) expect(visited).toContain(required);
 

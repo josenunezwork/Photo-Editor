@@ -9,7 +9,7 @@ import {
   type PixelProvenanceResult,
   type PixelProvenanceStage,
   type PixelProvenanceUnavailable,
-} from '@/lib/pixelProvenance';
+} from '@/lib/pixelOps/pixelProvenance';
 import { Dialog } from '@/ui/primitives';
 
 interface PixelProvenanceInspectorProps {

@@ -16,7 +16,7 @@
 
 import { create } from 'zustand';
 
-import { describeError, recordDiagnostic } from '@/lib/errorLog';
+import { describeError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,

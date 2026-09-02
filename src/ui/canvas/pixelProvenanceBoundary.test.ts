@@ -8,7 +8,7 @@ const INSPECTOR = readFileSync(fileURLToPath(new URL('./PixelProvenanceInspector
 describe('Pixel Provenance first-use boundary', () => {
   it('does not request evaluator or inspector modules before the human one-shot action', () => {
     expect(CANVAS_VIEW).toContain("void import('./PixelProvenanceInspector')");
-    expect(CANVAS_VIEW).toContain("void import('@/lib/pixelProvenance').then");
+    expect(CANVAS_VIEW).toContain("void import('@/lib/pixelOps/pixelProvenance').then");
     expect(CANVAS_VIEW).toContain('beginPixelProvenanceInspection');
   });
 

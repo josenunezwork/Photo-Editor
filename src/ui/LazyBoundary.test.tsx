@@ -4,7 +4,7 @@ import { Component, type ReactNode } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearDiagnostics, getDiagnostics } from '@/lib/errorLog';
+import { clearDiagnostics, getDiagnostics } from '@/lib/platform/errorLog';
 import { LazyBoundary } from '@/ui/LazyBoundary';
 
 /** Stands in for the outer AppErrorBoundary so a re-throw has somewhere to land. */

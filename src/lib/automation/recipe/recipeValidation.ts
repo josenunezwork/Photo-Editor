@@ -11,7 +11,7 @@
 
 import type { ExportFormat } from '@/lib/export/encode';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationCanvasAnchor, type AutomationExportBackground, type AutomationLoopKind, type AutomationMintedRecipeStep, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariableValue, type AutomationTextLayerStep, type AutomationValidationResult } from './recipeTypes';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { validateLookPresetSnapshotV1 } from '../project/lookPresetSnapshots';
 

@@ -1,4 +1,4 @@
-import { loadBrushTipLibrary, persistBrushTipLibrary, MAX_CUSTOM_BRUSH_TIPS, type StoredBrushTip } from '@/lib/brushTipLibrary';
+import { loadBrushTipLibrary, persistBrushTipLibrary, MAX_CUSTOM_BRUSH_TIPS, type StoredBrushTip } from '@/lib/shell/brushTipLibrary';
 import type { BrushTip } from '@/tools/paint/brushTip';
 
 type SetState<State> = (partial: Partial<BrushTipSliceState> | ((state: State) => Partial<BrushTipSliceState>)) => void;

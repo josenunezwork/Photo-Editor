@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseAgentBriefScopeV1 } from '@/lib/agentBriefScopeDraft';
+import { parseAgentBriefScopeV1 } from '@/lib/automation/agent/agentBriefScopeDraft';
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   recordAcceptedAgentMutationV1,

@@ -15,7 +15,7 @@ import {
 } from '@/lib/automation/agent/agentReviewInboxChannel';
 import { listAgentAssignmentsV1 } from '@/lib/automation/agent/agentAssignmentStore';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
+import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 
 import { openAgentReviewInboxDestination } from './agentReviewInboxNavigation';

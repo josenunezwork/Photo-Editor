@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { ArchiveLimitError, assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
+import { ArchiveLimitError, assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/platform/archiveLimits';
 import { checkedRgba8BufferByteLength, validateProjectDimension } from '@/lib/dimensions';
 import { clamp01 } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';

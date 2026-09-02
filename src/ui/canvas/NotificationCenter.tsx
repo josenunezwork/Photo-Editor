@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
 
-import { serializeDiagnostics } from '@/lib/errorLog';
-import { notificationAgeLabel, type EditorNotification } from '@/lib/notifications';
+import { serializeDiagnostics } from '@/lib/platform/errorLog';
+import { notificationAgeLabel, type EditorNotification } from '@/lib/platform/notifications';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
 async function exportDiagnostics(): Promise<void> {

@@ -6,13 +6,13 @@ import {
   appearanceSummary,
   type AppearanceState,
   type ThemeMode,
-} from '@/lib/appearance';
+} from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
   experienceModeSummary,
   type ExperienceMode,
-} from '@/lib/experienceMode';
-import { preferencesSummary } from '@/lib/preferences';
+} from '@/lib/shell/experienceMode';
+import { preferencesSummary } from '@/lib/platform/preferences';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 

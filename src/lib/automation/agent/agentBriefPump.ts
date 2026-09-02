@@ -4,7 +4,7 @@
  *
  * ## The promotion is a draft handoff and nothing more
  * The goal-draft mailbox's contract, restated verbatim
- * (`src/lib/agentWorkspaceGoalDraft.ts`): Publishing a draft starts nothing.
+ * (`src/lib/automation/agent/agentWorkspaceGoalDraft.ts`): Publishing a draft starts nothing.
  * No run begins, no plan is prepared, no consent is granted, and no authority
  * of any kind is transferred. The text lands in the goal composer exactly as
  * if the person had typed it, and every existing preview/consent/review step
@@ -32,8 +32,8 @@
 import {
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   enqueueAgentBriefV1,
   peekAgentBriefInboxHeadV1,

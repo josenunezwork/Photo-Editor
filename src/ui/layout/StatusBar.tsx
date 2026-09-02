@@ -4,7 +4,7 @@ import {
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/document/documentStats';
 import { getLayerChildren } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import { navigatorViewSummary } from '@/lib/navigator';
+import { navigatorViewSummary } from '@/lib/shell/navigator';
 import {
   statusBarColorPipelineMeta,
   statusBarEffectComparisonMeta,
@@ -17,9 +17,9 @@ import {
   statusBarZoomMeta,
   type PickerStatusBarMeta,
   type StatusBarMeta,
-} from '@/lib/statusBar';
-import { toolHintStatusMeta } from '@/lib/toolHints';
-import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/toolStatus';
+} from '@/lib/shell/statusBar';
+import { toolHintStatusMeta } from '@/lib/shell/toolHints';
+import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
 import { Tooltip } from '@/ui/primitives';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';

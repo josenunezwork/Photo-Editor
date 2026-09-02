@@ -19,7 +19,7 @@ import type {
 } from '@/lib/library/types';
 
 import { remoteRowFromProject } from '@/lib/hosted/projectSync';
-import { openProjectHub } from '@/lib/projectHub';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { createBlankDocument } from '@/model/Document';
 
 import { useEditorStore } from './editorStore';

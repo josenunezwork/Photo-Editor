@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StoredBrushTip } from '@/lib/brushTipLibrary';
+import type { StoredBrushTip } from '@/lib/shell/brushTipLibrary';
 import type { BrushTip } from '@/tools/paint/brushTip';
 import { createBrushTipLibrarySlice, type BrushTipSliceState } from './brushTipSlice';
 

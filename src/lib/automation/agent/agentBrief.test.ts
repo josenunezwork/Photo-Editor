@@ -14,7 +14,7 @@ import {
   type AgentBriefV1,
 } from './agentBrief';
 import { AGENT_RUN_ID_PATTERN, safeAgentRunGoalTextV1 } from './agentRunProtocol';
-import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP } from '@/lib/agentWorkspaceGoalDraft';
+import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
 
 function baseBrief(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {

@@ -2,7 +2,7 @@
 import type { CreativeStudioSelectedIntentV1 } from '@/app/creativeStudioArtifactController';
 import type { DocumentResourceResidencyWitnessV1, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { requireCreativeStudioPublicationRecovery } from '@/lib/creativeStudioLayout';
+import { requireCreativeStudioPublicationRecovery } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   canAddDocumentTab,
   createEmptyDocumentTab,

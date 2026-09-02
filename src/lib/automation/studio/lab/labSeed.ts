@@ -9,7 +9,7 @@
  * sheet so a reviewer cannot infer provenance from position — it uses this
  * generator with a seed the caller states.
  *
- * The generator is `mulberry32`, the same one `src/lib/stipple.ts` already uses
+ * The generator is `mulberry32`, the same one `src/lib/pixelOps/stipple.ts` already uses
  * for its seeded dithering. It is duplicated here rather than imported because
  * stipple's copy is a private module function, and exporting it would widen a
  * paint module's surface for a reason that has nothing to do with painting.

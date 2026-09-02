@@ -1,6 +1,6 @@
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { shiftGuidesForCanvas } from '@/lib/guides';
-import { flipGuides, rotateGuides90 } from '@/lib/guides';
+import { shiftGuidesForCanvas } from '@/lib/shell/guides';
+import { flipGuides, rotateGuides90 } from '@/lib/shell/guides';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, shiftLayoutFramesForCanvas } from '@/model/LayoutFrame';
 import { bumpRevision, replaceLayers, updateLayer, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';

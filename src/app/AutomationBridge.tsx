@@ -55,7 +55,7 @@ import {
   automationSourceImageFileName,
   automationSourceImageMimeType,
 } from '@/lib/automation/recipe/sourceImage';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import {
   AUTOMATION_COMMAND_EVENT,
   AUTOMATION_MANIFEST_ELEMENT_ID,

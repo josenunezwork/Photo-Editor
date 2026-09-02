@@ -63,7 +63,7 @@ vi.mock('@/ui/primitives', async (importOriginal) => ({
   ),
 }));
 
-import { SHORTCUTS } from '@/lib/keymap';
+import { SHORTCUTS } from '@/lib/shell/keymap';
 import {
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_FOREGROUND_COLOR,
@@ -74,7 +74,7 @@ import { createBlankDocument } from '@/model/Document';
 import {
   toolbarResetColorsAriaLabel,
   toolbarSwapColorsAriaLabel,
-} from '@/lib/toolbarColors';
+} from '@/lib/shell/toolbarColors';
 import { Toolbar } from './Toolbar';
 
 beforeEach(() => {

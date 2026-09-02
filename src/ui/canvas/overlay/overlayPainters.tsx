@@ -14,10 +14,10 @@
  */
 
 import { flattenVectorPath } from '@/lib/vector/vector';
-import { penAnchorsClose } from '@/lib/penDraft';
+import { penAnchorsClose } from '@/lib/shell/penDraft';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
-import type { RulerTick } from '@/lib/rulers';
+import type { RulerTick } from '@/lib/shell/rulers';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';

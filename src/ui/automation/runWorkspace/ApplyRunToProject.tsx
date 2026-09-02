@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import {
   parseAgentBriefScopeV1,
   type AgentBriefScopeV1,
-} from '@/lib/agentBriefScopeDraft';
+} from '@/lib/automation/agent/agentBriefScopeDraft';
 import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/agentRunProcedureRecorder';
 import {
   AGENT_RUN_RECIPE_MINT_REFUSAL_COPY,

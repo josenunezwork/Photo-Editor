@@ -39,7 +39,7 @@ import {
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
   type AutomationPanelCommand,
-} from '@/lib/panelDock';
+} from '@/lib/shell/panelDock';
 import {
   AGENT_WORKSPACE_KEYBOARD_LARGE_STEP,
   AGENT_WORKSPACE_KEYBOARD_STEP,
@@ -49,14 +49,14 @@ import {
   clampAgentWorkspaceWidth,
   isNarrowAgentWorkspace,
   useAgentWorkspaceStore,
-} from '@/lib/agentWorkspaceLayout';
+} from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   reloadForServiceWorkerUpdate,
   useServiceWorkerUpdateStore,
-} from '@/lib/swUpdate';
-import { isAutomationWorkspaceTarget } from '@/lib/keymap';
+} from '@/lib/platform/swUpdate';
+import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 import { useAutomationJobCoordinatorPublished } from '@/app/automationJobCoordinatorStore';
-import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/creativeStudioLayout';
+import { isCreativeStudioPublicationRecoveryRequired, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   useEditorStore,
   type AutomationIsolationQuarantine,
@@ -129,7 +129,7 @@ const PanelDock = lazy(async () => ({
 // whole agent graph in the on-demand `agent-lazy/` segment, and a static import
 // from this file — which is on the eager boot path — would pull ~200 kB gzip
 // into every cold boot. The layout *state* it reads lives in
-// `@/lib/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
+// `@/lib/automation/agent/agentWorkspaceLayout`, deliberately outside `src/ui/automation`, so
 // AppShell can know whether the workspace is open without reaching the graph.
 const AgentWorkspaceShell = __AGENT_RUNS__
   ? lazy(async () => ({

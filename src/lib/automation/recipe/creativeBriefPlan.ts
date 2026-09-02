@@ -1,4 +1,4 @@
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import {
   automationCreativeBriefFromUnknown,

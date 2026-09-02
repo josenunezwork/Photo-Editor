@@ -65,7 +65,7 @@ describe('agent column regions', () => {
   });
 
   it('keeps the workspace root as an automation keymap boundary', () => {
-    // `isAutomationWorkspaceTarget` (src/lib/keymap.ts) is what makes the
+    // `isAutomationWorkspaceTarget` (src/lib/shell/keymap.ts) is what makes the
     // editor's global keymap yield the whole event to agent UI.
     expect(workspace).toContain('data-automation-workspace-host="true"');
   });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
-import { autoEnhanceHistogramRefusalMessage } from '@/lib/autoEnhanceCopy';
+import { autoEnhanceHistogramRefusalMessage } from '@/lib/shell/autoEnhanceCopy';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { createDocument, type Document } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';

@@ -7,9 +7,9 @@ const IMPORTER = readFileSync(fileURLToPath(new URL('./lutImport.ts', import.met
 
 describe('local LUT import boundary', () => {
   it('keeps parsing behind the person-selected file handler', () => {
-    expect(PROPERTIES_PANEL).not.toContain("from '@/lib/lutCube'");
+    expect(PROPERTIES_PANEL).not.toContain("from '@/lib/pixelOps/lutCube'");
     expect(PROPERTIES_PANEL).toContain("import('./properties/lutImport')");
-    expect(IMPORTER).toContain("from '@/lib/lutCube'");
+    expect(IMPORTER).toContain("from '@/lib/pixelOps/lutCube'");
     expect(IMPORTER).not.toContain('fetch(');
     expect(IMPORTER).not.toContain('provider');
   });

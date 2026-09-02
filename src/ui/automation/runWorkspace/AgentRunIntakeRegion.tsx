@@ -4,7 +4,7 @@ import { Play } from 'lucide-react';
 
 import type { AgentOutputCoordinatorRuntime } from '@/app/agentOutputCoordinator';
 import type { ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
-import type { AgentBriefScopeDraftRefV1 } from '@/lib/agentBriefScopeDraft';
+import type { AgentBriefScopeDraftRefV1 } from '@/lib/automation/agent/agentBriefScopeDraft';
 import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/agentRunContinuation';

@@ -21,8 +21,8 @@ import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { digestCreativeStudioArtifactV1, type StudioDigest, type StudioRuntimeSourceV1 } from '@/lib/automation/studio/contracts';
 import { STUDIO_EVIDENCE_V1, type StudioEvidencePackV1 } from '@/lib/automation/studio/evidence';
-import { useAgentWorkspaceGoalDraftStore } from '@/lib/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import { useAgentWorkspaceGoalDraftStore } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   clearAgentBriefInboxV1,
   readAgentBriefInboxV1,

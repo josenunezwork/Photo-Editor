@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createPerfAccumulator } from '@/lib/perfStats';
+import { createPerfAccumulator } from '@/lib/platform/perfStats';
 import { createDocument, type Document } from '@/model/Document';
 import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';

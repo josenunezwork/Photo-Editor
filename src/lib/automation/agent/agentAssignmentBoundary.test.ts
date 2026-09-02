@@ -76,8 +76,8 @@ describe('agent assignment authority boundary', () => {
     expect(source).toContain('openAgentWorkspace');
     const specifiers = importSpecifiers(source);
     expect(specifiers).toEqual([
-      '@/lib/agentWorkspaceGoalDraft',
-      '@/lib/agentWorkspaceLayout',
+      '@/lib/automation/agent/agentWorkspaceGoalDraft',
+      '@/lib/automation/agent/agentWorkspaceLayout',
       '@/lib/automation/agent/agentAssignmentRecord',
       '@/lib/automation/agent/agentAssignmentStore',
     ]);

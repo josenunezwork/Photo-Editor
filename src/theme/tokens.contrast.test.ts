@@ -8,7 +8,7 @@ import {
   TEXT_CONTRAST_FLOOR,
   contrastRatio,
   type ResolvedThemeMode,
-} from '@/lib/appearance';
+} from '@/lib/platform/appearance';
 
 /*
  * Contrast floors for the `--success` / `--warn` token families.

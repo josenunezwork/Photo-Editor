@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from '../panelDock';
+import { PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from '../shell/panelDock';
 import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspaceSummary';
 
 const defaultCollapsedPanels: Record<PanelDockPanelId, boolean> = {

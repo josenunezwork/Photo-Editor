@@ -14,8 +14,8 @@ import {
   reportAutosaveOutcome,
   resetAutosaveProtection,
   type AutosaveProtectionCode,
-} from '@/lib/autosaveStatus';
-import type { TiledRecoverySaveStatus } from '@/lib/sessionRecovery';
+} from '@/lib/platform/autosaveStatus';
+import type { TiledRecoverySaveStatus } from '@/lib/platform/sessionRecovery';
 import { AutosaveProtectionIndicator } from './AutosaveProtectionIndicator';
 
 beforeEach(() => {

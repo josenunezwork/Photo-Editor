@@ -86,15 +86,15 @@ vi.mock('@/ui/primitives', () => ({
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => mocks.actions.current,
 }));
-vi.mock('@/lib/projectHub', () => ({
+vi.mock('@/lib/shell/projectHub', () => ({
   openProjectHub: mocks.openProjectHub,
 }));
 vi.mock('@/lib/export/encode', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/export/encode')>()),
   downloadBlob: mocks.downloadBlob,
 }));
-vi.mock('@/lib/fsAccess', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/fsAccess')>()),
+vi.mock('@/lib/platform/fsAccess', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/platform/fsAccess')>()),
   ensureReadPermission: mocks.ensureReadPermission,
 }));
 vi.mock('@/lib/library/projectDocuments', async (importOriginal) => ({

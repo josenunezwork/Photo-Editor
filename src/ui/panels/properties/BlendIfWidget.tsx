@@ -12,7 +12,7 @@ import {
   blendIfRangeToStops,
   stopsToBlendIfRange,
   type BlendIfBand,
-} from '@/lib/blendIfMeta';
+} from '@/lib/shell/blendIfMeta';
 import {
   BLEND_IF_CHANNELS,
   DEFAULT_BLEND_IF,

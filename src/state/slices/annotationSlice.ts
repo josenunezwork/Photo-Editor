@@ -1,4 +1,4 @@
-import { normalizeAnnotationPoint } from '@/lib/annotations';
+import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
 import { bumpRevision, type Document } from '@/model/Document';
 import type { Annotation } from '@/model/Annotation';
 import { createId } from '@/model/Layer';

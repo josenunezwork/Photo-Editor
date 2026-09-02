@@ -268,13 +268,13 @@ describe('tool registry is the only per-tool registry', () => {
     // Guards the walk itself: a scan that reached nothing would report no offenders forever.
     expect(SOURCE_FILES.length).toBeGreaterThan(500);
     expect(SOURCE_FILES).toContain('src/ui/layout/Toolbar.tsx');
-    expect(SOURCE_FILES).toContain('src/lib/keymap.ts');
+    expect(SOURCE_FILES).toContain('src/lib/shell/keymap.ts');
   });
 
   it('allows a file only for the binding it is allowlisted for', () => {
     expect(isAllowed({ file: 'src/ui/layout/Toolbar.tsx', binding: 'toolIcons' })).toBe(true);
     expect(isAllowed({ file: 'src/ui/layout/Toolbar.tsx', binding: 'toolLabels' })).toBe(false);
-    expect(isAllowed({ file: 'src/lib/keymap.ts', binding: 'toolIcons' })).toBe(false);
+    expect(isAllowed({ file: 'src/lib/shell/keymap.ts', binding: 'toolIcons' })).toBe(false);
   });
 });
 

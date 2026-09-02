@@ -36,11 +36,11 @@ import {
 } from 'react';
 
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   isActiveRadixFocusGuard,
   isInsideOpenGimpshopFocusLayer,
-} from '@/lib/focusLayer';
+} from '@/lib/shell/focusLayer';
 import { AgentRunWorkspace } from '@/ui/automation/AgentRunWorkspace';
 import { useAgentRunLedgerHost } from '@/ui/automation/runWorkspace/AgentRunRegion';
 import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
@@ -648,7 +648,7 @@ export function AgentWorkspaceShell({
       data-agent-workspace-column={presentation}
       // The editor's global keymap yields inside
       // `[data-automation-workspace-host]` (`isAutomationWorkspaceTarget`,
-      // src/lib/keymap.ts). `AgentRunWorkspace`'s own root sets it, which
+      // src/lib/shell/keymap.ts). `AgentRunWorkspace`'s own root sets it, which
       // already covers the goal field and the primary action — but this shell
       // adds chrome *outside* that root, so without this the Ledger and Close
       // buttons would leave TOOL_SHORTCUTS live: tabbing to Close and typing

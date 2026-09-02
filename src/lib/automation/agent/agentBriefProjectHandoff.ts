@@ -1,11 +1,11 @@
 import {
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/agentWorkspaceGoalDraft';
+} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
 import {
   openAgentWorkspace,
   useAgentWorkspaceStore,
-} from '@/lib/agentWorkspaceLayout';
+} from '@/lib/automation/agent/agentWorkspaceLayout';
 import type {
   LibraryProjectBriefV1,
   LibraryProjectDecisionV1,

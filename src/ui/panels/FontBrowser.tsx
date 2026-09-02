@@ -13,7 +13,7 @@ import {
   primaryFontFamily,
   type LocalFontDiscoveryResult,
   type LocalFontFaceMetadata,
-} from '@/lib/fontCatalog';
+} from '@/lib/shell/fontCatalog';
 import { SearchInput } from '@/ui/primitives';
 
 interface FontBrowserProps {

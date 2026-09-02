@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToolOptionsBar } from './ToolOptionsBar';
-import { TOOL_SHORTCUTS } from '@/lib/keymap';
+import { TOOL_SHORTCUTS } from '@/lib/shell/keymap';
 import { activeLayerOf } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';

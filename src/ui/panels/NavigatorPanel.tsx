@@ -15,9 +15,9 @@ import {
   navigatorViewSummary,
   type NavigatorPanDirection,
   type NavigatorRect,
-} from '@/lib/navigator';
-import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/viewportZoom';
-import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/zoomSlider';
+} from '@/lib/shell/navigator';
+import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/shell/viewportZoom';
+import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';

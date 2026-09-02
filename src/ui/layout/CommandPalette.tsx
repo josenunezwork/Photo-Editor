@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
 import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
-import { publishAgentWorkspaceGoalDraft } from '@/lib/agentWorkspaceGoalDraft';
+import { publishAgentWorkspaceGoalDraft } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   COMMAND_PALETTE_AGENT_OPEN_COMMAND_ID,
@@ -30,14 +30,14 @@ import {
   type PaletteCommand,
 } from '@/lib/command/commandPalette';
 import { useCommandPaletteAgentOfferGoal } from '@/ui/layout/commandPaletteAgentOffer';
-import type { ContextualCommandSuggestion } from '@/lib/contextualCommands';
-import type { ExperienceMode } from '@/lib/experienceMode';
+import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
   isFavoriteCommand,
   loadFavoriteCommands,
   persistFavoriteCommands,
   toggleFavoriteCommand,
-} from '@/lib/favoriteCommands';
+} from '@/lib/shell/favoriteCommands';
 import { clearRecentCommands, loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import { Tooltip } from '@/ui/primitives';
 

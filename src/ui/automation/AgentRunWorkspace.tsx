@@ -239,8 +239,8 @@ import {
   publishAgentWorkspaceGoalDraft,
   setAgentWorkspaceComposerOccupied,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,

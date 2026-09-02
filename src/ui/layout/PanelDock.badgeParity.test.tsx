@@ -12,10 +12,10 @@ vi.mock('@/ui/panels/AutomationPanel', () => ({ AutomationPanel: () => <div /> }
 vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div /> }));
 
 import { PanelDock } from './PanelDock';
-import { channelBadgeLabel } from '@/lib/channelsMeta';
+import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
-import { navigatorViewSummary } from '@/lib/navigator';
-import { panelDockBadgeMeta, type PanelDockBadgeInput, type PanelDockPanelId } from '@/lib/panelDock';
+import { navigatorViewSummary } from '@/lib/shell/navigator';
+import { panelDockBadgeMeta, type PanelDockBadgeInput, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
 import { createLayerStyle, createRasterLayer } from '@/model/Layer';

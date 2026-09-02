@@ -40,7 +40,7 @@ import {
 import { saveTextFile } from '@/lib/export/encode';
 import { loadProjectsStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
-import { dispatchAutomationPanelCommand } from '@/lib/panelDock';
+import { dispatchAutomationPanelCommand } from '@/lib/shell/panelDock';
 import { enqueueInteractiveAgentRunRecovery } from '@/app/interactiveAgentRunRecoveryBridge';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';

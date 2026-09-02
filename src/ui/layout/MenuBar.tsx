@@ -6,31 +6,31 @@ import { clsx } from 'clsx';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
-import { errorMessage } from '@/lib/errors';
-import { isModulePreloadError } from '@/lib/errorLog';
+import { errorMessage } from '@/lib/platform/errors';
+import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
-import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
+import { editorHandoffDownloadFilename, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportExtension, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import { type ExportDownloadTarget } from '@/lib/export/workspace';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
-import { groupCollapseActionMeta } from '@/lib/groupCollapse';
+import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { historySummaryPayload } from '@/lib/history/historySummary';
-import { guidePositionInBounds } from '@/lib/guides';
+import { guidePositionInBounds } from '@/lib/shell/guides';
 import {
   SHORTCUTS,
   TOOL_LABELS,
   TOOL_SHORTCUTS,
   useGlobalKeymap,
-} from '@/lib/keymap';
+} from '@/lib/shell/keymap';
 import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/command/commandAliases';
 import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/command/commandPaletteCore';
-import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/contextualActionBar';
-import { resolveContextualCommands } from '@/lib/contextualCommands';
+import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/shell/contextualActionBar';
+import { resolveContextualCommands } from '@/lib/shell/contextualCommands';
 import {
   colorContrastCopyText,
   colorContrastCssTokensText,
@@ -38,9 +38,9 @@ import {
   readableBackgroundSuggestionMeta,
   readableForegroundSuggestionMeta,
 } from '@/lib/color/colorContrast';
-import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/toolbarColors';
+import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/shell/toolbarColors';
 import { documentStatusCopyText, documentTopbarStatusMeta } from '@/lib/document/documentStats';
-import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
+import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layer/layerDelete';
@@ -50,7 +50,7 @@ import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/lay
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
-import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/propertiesPanelState';
+import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getLayerAndDescendantIds } from '@/model/Document';
@@ -60,8 +60,8 @@ import { activeLayerOf, findLayerById, type LayerColorLabel, type TextContent } 
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
-import { openCreativeStudio } from '@/lib/creativeStudioLayout';
+import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
   dispatchAutomationPanelCommand,
@@ -71,17 +71,17 @@ import {
   isNarrowPanelDockWorkspace,
   loadAutomationPanelCollapsed,
   visiblePanelDockPanelIds,
-} from '@/lib/panelDock';
-import { resolveThemeMode } from '@/lib/appearance';
+} from '@/lib/shell/panelDock';
+import { resolveThemeMode } from '@/lib/platform/appearance';
 import {
   experienceModeOption,
   experienceModeToggleMeta,
   type ExperienceMode,
-} from '@/lib/experienceMode';
-import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/menuCommands';
-import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
+} from '@/lib/shell/experienceMode';
+import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/shell/menuCommands';
+import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/shell/presetPaletteCommands';
 import { recentFilesClearSummary } from '@/lib/recent/recent';
-import { savedPaletteCssTokensText } from '@/lib/savedColors';
+import { savedPaletteCssTokensText } from '@/lib/shell/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { SelectionCombineMode } from '@/model/Selection';
@@ -92,9 +92,9 @@ import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS } from '@/lib/text/textStylePresets';
-import { pickerLastPickMeta } from '@/lib/pickerLastPickMeta';
-import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/navigator';
-import { nextZoomPercent } from '@/lib/viewportZoom';
+import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
+import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
+import { nextZoomPercent } from '@/lib/shell/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspace/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/workspace/workspaceSummary';
 import { useCanvasActions, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
@@ -111,7 +111,7 @@ import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisa
 import { normalizeLayerOperationIds, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
-import { openProjectHub } from '@/lib/projectHub';
+import { openProjectHub } from '@/lib/shell/projectHub';
 
 // The shipped keyless Agent Run shortcut is independently gated from the
 // dev-only companion; its workspace boundary remains lazy in AutomationPanel.

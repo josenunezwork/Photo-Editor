@@ -38,7 +38,7 @@ import {
   limitedUnzipSync,
   resolveArchiveLimits,
   type ArchiveLimits,
-} from '@/lib/archiveLimits';
+} from '@/lib/platform/archiveLimits';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type {

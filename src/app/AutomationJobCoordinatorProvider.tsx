@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { ensureReadPermission } from '@/lib/fsAccess';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { getPreset } from '@/engine/ops/presets';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';

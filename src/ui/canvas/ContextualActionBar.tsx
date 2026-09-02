@@ -8,9 +8,9 @@ import {
   contextualActionBarItemMetas,
   contextualActionBarMoreActionsMeta,
   contextualActionBarSuggestionCountLabel,
-} from '@/lib/contextualActionBar';
-import type { ContextualCommandSuggestion } from '@/lib/contextualCommands';
-import { SHORTCUTS } from '@/lib/keymap';
+} from '@/lib/shell/contextualActionBar';
+import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { SHORTCUTS } from '@/lib/shell/keymap';
 import { Tooltip } from '@/ui/primitives';
 
 export const CONTEXTUAL_ACTION_BAR_PORTAL_ID = 'contextual-action-bar-portal';

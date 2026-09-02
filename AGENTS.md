@@ -107,7 +107,7 @@ src/
     hosted/          # optional hosted-access and Cloud-backup UI
     hub/             # eager Project Hub shell and sections
     projects/        # project detail, culling, sync, and archive UI
-  lib/               # file IO, image decode, color utils, math, keymap, persistence
+  lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent observations, checked local commands, canvas port
       benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
@@ -131,10 +131,13 @@ src/
     image/           # browser image decoding and color-profile inspection
     layer/           # layer align/merge/delete/transform, quads, masks, names, style metadata
     library/         # local Project Hub and Library persistence
+    pixelOps/        # lazy whole-image and whole-layer pixel algorithms
+    platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
     security/        # browser security and credential-boundary policy
     selection/       # selection adjust and HUD helpers
+    shell/           # editor-shell metadata, navigation, commands, and presentation state
     text/            # text layout/raster, CSS, editing, options, selection, style presets
     vector/          # vector rendering, vector layers, and path editing
     workspace/       # workspace reset and summary helpers

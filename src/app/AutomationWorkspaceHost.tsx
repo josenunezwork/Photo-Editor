@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { BriefcaseBusiness, Loader2 } from 'lucide-react';
 
-import { openProjectHub } from '@/lib/projectHub';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 

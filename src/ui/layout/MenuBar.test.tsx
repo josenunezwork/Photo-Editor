@@ -84,10 +84,10 @@ vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: ()
 vi.mock('@/ui/dialogs/ColorRangeDialog', () => ({ ColorRangeDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
-import { SHORTCUTS } from '@/lib/keymap';
-import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
-import { useCreativeStudioLayoutStore } from '@/lib/creativeStudioLayout';
+import { SHORTCUTS } from '@/lib/shell/keymap';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
+import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';

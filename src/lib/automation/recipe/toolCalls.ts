@@ -1,4 +1,4 @@
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '../project/aiTreatmentPlan';
 import { automationCreativeBriefExample } from './briefs';

@@ -12,7 +12,7 @@ import {
   supportsDirectoryPicker,
   supportsFileSystemAccess,
   getHandleFromDataTransferItem,
-} from '@/lib/fsAccess';
+} from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import {
   projectExportTone,

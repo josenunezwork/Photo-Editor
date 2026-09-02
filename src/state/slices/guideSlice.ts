@@ -1,4 +1,4 @@
-import { normalizeGuidePosition } from '@/lib/guides';
+import { normalizeGuidePosition } from '@/lib/shell/guides';
 import { bumpRevision, type Document } from '@/model/Document';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { createId } from '@/model/Layer';

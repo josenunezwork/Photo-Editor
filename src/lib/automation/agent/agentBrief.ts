@@ -14,7 +14,7 @@
  * existing preview/consent/review step still stands between the draft and any
  * edit. Consumers must route the text through the workspace's ordinary
  * goal-edit path (the same one "Use as New Goal" uses) and nothing else.
- * (`src/lib/agentWorkspaceGoalDraft.ts`.) A brief is upstream of even that: it
+ * (`src/lib/automation/agent/agentWorkspaceGoalDraft.ts`.) A brief is upstream of even that: it
  * is a queued draft that has not reached the mailbox yet.
  *
  * ## Reserved shape only — `attachments`, `regions`, `scope`

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP } from '@/lib/agentWorkspaceGoalDraft';
+import { AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP } from '@/lib/automation/agent/agentWorkspaceGoalDraft';
 import { digestCanonicalJson } from '@/lib/automation/core/index';
 
 import {

@@ -23,10 +23,10 @@ import {
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
+import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/platform/archiveLimits';
 import { validateProjectDimension } from '@/lib/dimensions';
-import { normalizeGuides } from '@/lib/guides';
-import { normalizeAnnotationPoint } from '@/lib/annotations';
+import { normalizeGuides } from '@/lib/shell/guides';
+import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
 import {
   MAX_EMBEDDED_ICC_PROFILE_BYTES,
   normalizeDocumentColorSettings,

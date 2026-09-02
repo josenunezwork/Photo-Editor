@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 
 import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
 
-import { openProjectHub } from '@/lib/projectHub';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
 import { ConfirmDialog, Dialog, DialogButtons, Tooltip } from '@/ui/primitives';
 import { downloadBlob } from '@/lib/export/encode';
-import { ensureReadPermission } from '@/lib/fsAccess';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { projectExportTone,

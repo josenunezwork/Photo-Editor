@@ -24,7 +24,7 @@ import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
-import { navigatorViewSummary } from '@/lib/navigator';
+import { navigatorViewSummary } from '@/lib/shell/navigator';
 import {
   BUILT_IN_AUTOMATION_RECIPES,
   CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
@@ -51,13 +51,13 @@ import {
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
   type PanelDockBadgeMeta,
-} from '@/lib/panelDock';
+} from '@/lib/shell/panelDock';
 import { ColorPanel } from '@/ui/panels/ColorPanel';
 import { HistoryPanel } from '@/ui/panels/HistoryPanel';
 import { LayersPanel } from '@/ui/panels/LayersPanel';
 import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
-import { channelBadgeLabel } from '@/lib/channelsMeta';
+import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { ChannelsPanel } from '@/ui/panels/ChannelsPanel';
 import { ScopesPanel } from '@/ui/panels/ScopesPanel';
 import { Panel, Tooltip } from '@/ui/primitives';

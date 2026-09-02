@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { SHORTCUTS, TOOL_SHORTCUTS, shortcutPlatform } from '@/lib/keymap';
+import { SHORTCUTS, TOOL_SHORTCUTS, shortcutPlatform } from '@/lib/shell/keymap';
 
 import {
   AGENT_RUN_KEYMAP_VERSION,

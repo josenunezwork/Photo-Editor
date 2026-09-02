@@ -7,7 +7,7 @@
 
 import type { AutomationRecipe, AutomationRecipeBinding, AutomationRecipeVariables, AutomationVariantJob } from './recipeTypes';
 import { PARAMETER_ID_PATTERN, cloneAutomationRecipe, recipeTokenIds, replaceRecipeTokens, stringValue, validateAutomationRecipe } from './recipeValidation';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 
 export function automationRecipeDefaultVariables(recipe: Pick<AutomationRecipe, 'parameters'>): AutomationRecipeVariables {

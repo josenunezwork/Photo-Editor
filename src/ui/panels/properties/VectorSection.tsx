@@ -5,7 +5,7 @@ import {
   rasterizeVectorLayerDisabledReason,
   vectorPathToSelectionDisabledReason,
   vectorSectionDisabledReason,
-} from '@/lib/propertiesPanelState';
+} from '@/lib/shell/propertiesPanelState';
 import {
   normalizeVectorHexColor,
   primaryVectorShape,

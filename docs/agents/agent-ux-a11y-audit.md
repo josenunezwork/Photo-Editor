@@ -495,7 +495,7 @@ because both are invisible to typecheck, to unit tests, and to a synthetic keyst
 found the hard way during IMP30.
 
 **Rule 1 — the boundary is DOM ancestry, so a portal silently leaves it.**
-`isAutomationWorkspaceTarget` (`src/lib/keymap.ts:437-441`) walks `closest()`. Content written
+`isAutomationWorkspaceTarget` (`src/lib/shell/keymap.ts:437-441`) walks `closest()`. Content written
 inside the workspace and then portaled into shell chrome keeps its React parent and loses its DOM
 ancestor, landing outside the boundary with the editor keymap live over it. Lane A hit exactly this
 with the ledger drawer — receipt copy/download controls and the history list, portaled into chrome,
@@ -516,7 +516,7 @@ keys* — the window-level consumer at `src/ui/canvas/hooks/useCanvasInteraction
 `event.defaultPrevented`, and React's root-delegated listener runs first — so only the unowned keys
 are exposed, and they go straight through to the Move-tool nudge at `:4720`, registered on `window`
 at `:4737`. And a control whose role is already on the boundary list is covered by a different
-mechanism entirely: `isEditableTarget` (`src/lib/keymap.ts:475`) matches
+mechanism entirely: `isEditableTarget` (`src/lib/shell/keymap.ts:475`) matches
 `[role="combobox"]` plus `listbox, option, treegrid, row, dialog, alertdialog, menu, menuitem,
 menuitemcheckbox, menuitemradio` (`:427-428`). Dialogs, menus, listboxes, comboboxes and grid rows
 need nothing.
@@ -619,7 +619,7 @@ top of this section cannot be probed synthetically anyway.
 
 **How this audit originally got it wrong, because the same mistake is easy to repeat.** An earlier
 revision of this finding called the collision latent, on the grounds that no global arrow consumer
-existed. That search was wrong: it swept `src/lib/keymap.ts` and the `src/ui` panels by key name and
+existed. That search was wrong: it swept `src/lib/shell/keymap.ts` and the `src/ui` panels by key name and
 concluded the only Arrow handlers were element-scoped (`NavigatorPanel.tsx:34`,
 `ColorPanel.tsx:995`, `PropertiesPanel.tsx:713`). The real consumer lives in
 `src/ui/canvas/hooks/`, its key check sits ~200 lines above its `window.addEventListener`, and

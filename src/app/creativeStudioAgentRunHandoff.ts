@@ -22,8 +22,8 @@ import {
   AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP,
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/agentWorkspaceGoalDraft';
-import { openAgentWorkspace, useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { openAgentWorkspace, useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   readCreativeStudioSelectedDecisionEvidenceV1,
   type CreativeStudioSelectedIntentV1,

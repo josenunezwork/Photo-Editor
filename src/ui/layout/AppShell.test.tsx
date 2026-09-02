@@ -96,12 +96,12 @@ import {
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
   dispatchAutomationPanelCommand,
-} from '@/lib/panelDock';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+} from '@/lib/shell/panelDock';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   requireCreativeStudioPublicationRecovery,
   useCreativeStudioLayoutStore,
-} from '@/lib/creativeStudioLayout';
+} from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
 
 function setViewportWidth(width: number): void {
