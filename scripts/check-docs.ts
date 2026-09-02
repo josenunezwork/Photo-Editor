@@ -19,6 +19,7 @@ import {
   missingGlossaryPaths,
 } from './check-docs-indexes';
 import { canonicalScreenshotNames, docsScreenshotManualHomes } from './docs-screenshot-manifest';
+import { assertSourcePinTargetsExist } from './list-source-pins';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -506,6 +507,7 @@ if (
     'The Canonical States table must contain one unique, non-empty required-state row for every canonical screenshot.',
   );
 }
+await assertSourcePinTargetsExist(root);
 await assertDirectoryShape(
   'docs/screenshots',
   Object.fromEntries([
