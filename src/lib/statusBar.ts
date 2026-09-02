@@ -201,7 +201,19 @@ export function statusBarLayerMeta(layer: Layer | null, groupChildCount?: number
   };
 }
 
-export function statusBarTargetMeta(layer: Layer | null, editingMask: boolean): StatusBarMeta {
+export function statusBarTargetMeta(
+  layer: Layer | null,
+  editingMask: boolean,
+  quickMaskActive: boolean,
+): StatusBarMeta {
+  if (quickMaskActive) {
+    return {
+      ariaLabel: 'Editing the selection mask in Quick Mask',
+      label: 'Quick Mask',
+      tooltip: 'Editing the selection mask in Quick Mask',
+    };
+  }
+
   if (!layer) {
     return {
       ariaLabel: 'No edit target selected',

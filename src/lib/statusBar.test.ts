@@ -218,14 +218,14 @@ describe('statusBarTargetMeta', () => {
   it('distinguishes pixel editing from mask editing', () => {
     const layer = createRasterLayer({ height: 100, name: 'Portrait', width: 100 });
 
-    expect(statusBarTargetMeta(layer, false)).toEqual({
+    expect(statusBarTargetMeta(layer, false, false)).toEqual({
       ariaLabel: 'Editing pixels for Portrait',
       label: 'Pixels',
       tooltip: 'Editing pixels for Portrait',
     });
 
     layer.hasMask = true;
-    expect(statusBarTargetMeta(layer, true)).toEqual({
+    expect(statusBarTargetMeta(layer, true, false)).toEqual({
       ariaLabel: 'Editing layer mask for Portrait',
       label: 'Mask',
       tooltip: 'Editing layer mask for Portrait',
@@ -235,11 +235,23 @@ describe('statusBarTargetMeta', () => {
   it('makes disabled mask targets explicit', () => {
     const layer = createRasterLayer({ hasMask: true, height: 100, maskEnabled: false, name: 'Portrait', width: 100 });
 
-    expect(statusBarTargetMeta(layer, true)).toEqual({
+    expect(statusBarTargetMeta(layer, true, false)).toEqual({
       ariaLabel: 'Editing disabled layer mask for Portrait',
       label: 'Mask off',
       tooltip: 'Editing disabled layer mask for Portrait - enable the mask to affect compositing',
     });
+  });
+
+  it('names the document selection mask while Quick Mask owns paint routing', () => {
+    const layer = createRasterLayer({ hasMask: true, height: 100, name: 'Portrait', width: 100 });
+    const expected = {
+      ariaLabel: 'Editing the selection mask in Quick Mask',
+      label: 'Quick Mask',
+      tooltip: 'Editing the selection mask in Quick Mask',
+    };
+
+    expect(statusBarTargetMeta(layer, true, true)).toEqual(expected);
+    expect(statusBarTargetMeta(null, false, true)).toEqual(expected);
   });
 });
 

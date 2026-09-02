@@ -672,3 +672,27 @@ own appendix; nothing was dropped without a cited reason.
 > `CHANGELOG.md` is outside this lane's absolute ownership while sibling lanes are concurrent. The
 > orchestrator should add the round-level entry during serial integration; this lane made no
 > out-of-ownership UI, automation, or changelog edit.
+
+## IMP62 Wave 4b status-bar + inline-text truth DEVIATION records — imp62-statusbar-text-truth (2026-09-01)
+
+> **DEVIATION (status-bar target truth):** Quick Mask paint is document-wide and deliberately
+> bypasses `getDrawableTarget`, so its status metadata takes precedence over both a selected layer
+> mask and the no-active-layer case. `StatusBar` now subscribes to the live `quickMaskActive` store
+> field and renders `Target: Quick Mask`; the accessible label and tooltip state that the selection
+> mask is being edited. The ordinary Pixels, Mask, and Mask off branches are unchanged when Quick
+> Mask is inactive.
+
+> **DEVIATION (status-bar pins and mutation evidence):** Desired-behavior pins were added and run
+> before production edits. The focused two-file run failed the new metadata and rendered-store cases
+> while 27 neighboring assertions passed. After implementation, disabling the Quick Mask precedence
+> branch made both new cases red, and forcing the render-site call to pass `false` independently made
+> the UI case red while its three neighbors passed. Restoration returned `statusBar.ts` and
+> `StatusBar.tsx` byte-identically to SHA-256
+> `55891ef84806349b00b201db0617195428d96ada21cc703ab371d1855fffc3d7` and
+> `71c4f2be216a89ce7b6b90270a186cec1f29b5e9d3c34bf3e442ff4e2bc6f393`; the final focused run
+> passed 2 files / 29 tests.
+
+> **DEVIATION (status-bar verification):** The isolated status-bar commit passed its owned focused
+> matrix (2 files / 29 tests), `npm run lint` with 0 warnings and 0 errors,
+> `npm run typecheck`, and `npm run docs:check` over 105 Markdown files. No full Vitest suite,
+> Playwright suite, build, dev server, billed/live provider run, or bundle-budget edit was started.

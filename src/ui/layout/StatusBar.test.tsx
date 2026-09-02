@@ -37,6 +37,7 @@ beforeEach(() => {
     experienceMode: 'pro',
     history: createHistoryState(),
     lastPickedColor: null,
+    quickMaskActive: false,
     savedProjectDestination: null,
     savedProjectName: null,
     viewport: { panX: 0, panY: 0, zoom: 1 },
@@ -57,6 +58,7 @@ afterEach(() => {
     experienceMode: 'pro',
     history: createHistoryState(),
     lastPickedColor: null,
+    quickMaskActive: false,
     savedProjectDestination: null,
     savedProjectName: null,
     viewport: { panX: 0, panY: 0, zoom: 1 },
@@ -175,5 +177,23 @@ describe('StatusBar', () => {
     expect(screen.getByLabelText(documentMemoryStatusMeta(document, nextHistory).ariaLabel)).not.toBeNull();
     expect(screen.getByLabelText(/^Viewport zoom 200%/)).not.toBeNull();
     expect(footer.textContent).toContain('x -, y -');
+  });
+
+  it('shows Quick Mask as the live paint target ahead of the active layer target', () => {
+    const document = createBlankDocument(20, 10, 'Mask study', 300);
+    const layer = document.layers[0];
+    if (!layer) throw new Error('Expected the blank document to have a background layer.');
+    layer.hasMask = true;
+    useEditorStore.setState({
+      activeEditTarget: { kind: 'mask', layerId: layer.id },
+      document,
+      experienceMode: 'pro',
+      quickMaskActive: true,
+    });
+    render(<StatusBar />);
+
+    expect(screen.getByLabelText('Editing the selection mask in Quick Mask').textContent).toBe('Quick Mask');
+    expect(screen.queryByLabelText('Editing layer mask for Background')).toBeNull();
+    expect(screen.queryByLabelText('Editing pixels for Background')).toBeNull();
   });
 });

@@ -68,6 +68,7 @@ export function StatusBar() {
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
@@ -80,7 +81,7 @@ export function StatusBar() {
   const hasSelection = Boolean(selection?.bounds);
   const toolMeta = statusBarToolMeta(activeTool);
   const layerMeta = statusBarLayerMeta(activeLayer, activeGroupChildCount);
-  const targetMeta = statusBarTargetMeta(activeLayer, editingMask);
+  const targetMeta = statusBarTargetMeta(activeLayer, editingMask, quickMaskActive);
   const layerGeometryMeta = statusBarGeometryMeta(activeLayer);
   const selectionMeta = statusBarSelectionMeta(selection);
   const pickerMeta = statusBarPickerMeta(lastPickedColor, toolOptions, { backgroundColor, foregroundColor });
@@ -199,7 +200,7 @@ export function StatusBar() {
         <span className="shrink-0">Layer:</span>
         <StatusValue meta={layerMeta} />
       </span>
-      {activeLayer ? (
+      {activeLayer || quickMaskActive ? (
         <span className={statusBarFieldClass('target')}>Target: <StatusValue className="text-secondary" meta={targetMeta} /></span>
       ) : null}
       {layerGeometryMeta ? (
