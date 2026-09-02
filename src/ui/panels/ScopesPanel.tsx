@@ -12,7 +12,7 @@ import {
   type ScopeImage,
   type ScopeMode,
   type ScopeSampleMeta,
-} from '@/lib/scopes';
+} from '@/lib/shell/scopes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ToggleGroup, Tooltip, TooltipIconButton, type ToggleGroupItem } from '@/ui/primitives';
 

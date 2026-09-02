@@ -29,7 +29,7 @@ import { HostedAccessContext } from '@/ui/hosted/HostedAccessContext';
 import {
   resolveHostedAgentRunTransportV1,
   type HostedAgentRunTransportV1,
-} from './runWorkspace/hostedProviderTransport';
+} from './runWorkspace/provider/hostedProviderTransport';
 import {
   buildAgentDocumentGraphV1,
 } from '@/lib/automation/agent/agentDocumentGraph';
@@ -51,11 +51,11 @@ import {
   evaluateAgentProposalReviewV1,
   type AgentTrustModeV1,
   type AgentTrustPolicyChangeV1,
-} from '@/lib/automation/agent/agentTrustPolicy';
+} from '@/lib/automation/agent/trust/agentTrustPolicy';
 import {
   isAllowlistableOperationClassV1,
   type AgentOperationAllowlistStateV1,
-} from '@/lib/automation/agent/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 // ADR 0026 — the outcome-driven repair loop. `agentRepairLoop` decides,
 // `agentRepairLedger` counts, and this workspace is the only execution layer
 // that may act on either. The decision module is deliberately powerless: the
@@ -97,7 +97,7 @@ import {
   type AgentRunPlanPredictionTemplateV1,
   type AgentRunPlanStateV1,
   type AgentRunPlanViewV1,
-} from '@/lib/automation/agent/agentRunPlan';
+} from '@/lib/automation/agent/run/agentRunPlan';
 import {
   agentProviderTurnPlanDeclarationFitsV1,
 } from '@/lib/automation/agent/agentProviderTurn';
@@ -111,16 +111,16 @@ import {
   type AgentPlanPreviewConsentGrantV1,
   type AgentPreviewConsentScopeV1,
   type AgentSegmentPreviewConsentGrantV1,
-} from './runWorkspace/agentPreviewConsent';
+} from './runWorkspace/run/agentPreviewConsent';
 import {
   evaluateAgentOperationPolicyV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
 import {
   stageAgentLocalRegionHandoffV1,
   stageAgentSelectRectLocalRegionReviewV2,
-} from '@/lib/automation/agent/agentLocalRegionHandoff';
-import { executeAgentLocalToolV1 } from '@/lib/automation/agent/agentLocalToolExecution';
+} from '@/lib/automation/agent/local/agentLocalRegionHandoff';
+import { executeAgentLocalToolV1 } from '@/lib/automation/agent/local/agentLocalToolExecution';
 import {
   captureAgentMutationCheckpoint,
   revertAgentMutationCheckpoint,
@@ -156,7 +156,7 @@ import {
   agentRunContinuationContextFromSeedV1,
   buildAgentRunContinuationSeedV1,
   type AgentRunContinuationSeedV1,
-} from '@/lib/automation/agent/agentRunContinuation';
+} from '@/lib/automation/agent/run/agentRunContinuation';
 import {
   buildAgentSegmentHandoffV1,
   type AgentSegmentAssignmentLinkV1,
@@ -173,7 +173,7 @@ import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
   buildAgentRunReceiptV1,
-} from '@/lib/automation/agent/agentRunReceipt';
+} from '@/lib/automation/agent/run/agentRunReceipt';
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
@@ -185,11 +185,11 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import {
   reviewedProcedureV3RunCoordinator,
   useReviewedProcedureV3RunPresentation,
-} from '@/app/reviewedProcedureV3RunCoordinator';
+} from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
 import {
   AGENT_PREVIEW_INITIAL_EDGE,
@@ -200,13 +200,13 @@ import {
 import {
   buildAgentOutcomeFeedbackV1,
   buildAgentPolicyFeedbackV1,
-} from './runWorkspace/agentTurnFeedback';
+} from './runWorkspace/run/agentTurnFeedback';
 import {
   assembleAgentVerifyPreviewPartsV1,
   sha256OfPngDataUrlV1,
   type AgentVerifyPreviewAssemblyV1,
   type AgentVerifyPreviewPartInputV1,
-} from './runWorkspace/verifyPreviewParts';
+} from './runWorkspace/run/verifyPreviewParts';
 import { withAgentSelectionCoverageV1 } from './runWorkspace/statusSelectionCoverage';
 import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
 import {
@@ -219,7 +219,7 @@ import {
   AGENT_CONVERSATION_VERSION,
   type AgentConversationInputV1,
 } from '@/lib/automation/agent/agentConversation';
-import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/agentCapabilityStarters';
+import type { AgentCapabilityStarterSelectionV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
 import {
   createProposalPreviewCoordinator,
@@ -229,24 +229,24 @@ import {
   type ProposalPreviewableRequestV1,
   type ProposalStrengthVariantEntryV1,
   type ProposalStrengthVariantPreviewedV1,
-} from '@/app/proposalPreviewCoordinator';
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import {
   createAgentRunTelemetry,
   type AgentRunTelemetryRecorder,
-} from '@/lib/automation/agent/agentRunTelemetry';
+} from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   consumeAgentWorkspaceGoalDraft,
   publishAgentWorkspaceGoalDraft,
   setAgentWorkspaceComposerOccupied,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/agentWorkspaceGoalDraft';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   defaultAgentRunHistoryStore,
   type AgentRunHistoryStore,
-} from '@/lib/automation/agent/agentRunHistoryStore';
+} from '@/lib/automation/agent/run/agentRunHistoryStore';
 import type { AgentCheckpointDiffImageResultV1 } from '@/lib/automation/agent/agentCheckpointDiffImage';
-import { type ActiveLayerOpacityCandidateSession } from '@/app/parameterCandidateCoordinator';
+import { type ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs';
 import {
   buildInteractiveRunCheckpointV1,
@@ -260,12 +260,12 @@ import {
 import {
   subscribeInteractiveAgentRunRecovery,
   type InteractiveAgentRunRecoveryLocator,
-} from '@/app/interactiveAgentRunRecoveryBridge';
+} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
 import {
   consumeBoundAgentAssignmentSegment,
   recordAgentAssignmentSegmentOutcome,
   type AgentAssignmentSegmentBindingV1,
-} from '@/app/agentAssignmentSegmentBridge';
+} from '@/automationRuntime/agentAssignmentSegmentBridge';
 import {
   createAgentAssignmentV1,
   listAgentAssignmentsV1,
@@ -275,7 +275,7 @@ import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   agentRunDocumentGeneration,
   agentRunHistoryCommandId,
-} from '@/app/agentRunDocumentWitness';
+} from '@/automationRuntime/agentRunDocumentWitness';
 import { automationTransientBranchActive } from '@/ui/canvas/transientDocumentLifecycle';
 import type { ReviewedProcedureExecutionLease } from './ReviewedProcedureWorkspace';
 import {
@@ -287,13 +287,13 @@ import {
   localMutationDetail,
   statusMessage,
 } from './runWorkspace/copy';
-import { AgentRunSettingsDisclosure } from './runWorkspace/AgentRunSettingsDisclosure';
-import { AgentRunWorkspaceHeader } from './runWorkspace/AgentRunWorkspaceHeader';
+import { AgentRunSettingsDisclosure } from './runWorkspace/run/AgentRunSettingsDisclosure';
+import { AgentRunWorkspaceHeader } from './runWorkspace/run/AgentRunWorkspaceHeader';
 import {
   admitAgentPresetPlanStepsV1,
   pinAgentPresetPlanEvaluationV1,
   type AgentPresetPlanResolutionV1,
-} from './runWorkspace/presetPlanAdmission';
+} from './runWorkspace/plan/presetPlanAdmission';
 import { useFocusHandoffs } from './runWorkspace/focusHandoff';
 import { observedEffectStatesForPolicy } from './runWorkspace/observedEffectStates';
 import {
@@ -307,7 +307,7 @@ import {
   proposalParameterDeltas,
   proposalPreviewableRequest,
   proposalReviewDetails,
-} from './runWorkspace/proposalReview';
+} from './runWorkspace/proposal/proposalReview';
 import {
   appendJournal,
   combinedRawJournal,
@@ -315,7 +315,7 @@ import {
   latestConfirmedMutation,
   nowRunId,
   statusFenceMatches,
-} from './runWorkspace/runJournal';
+} from './runWorkspace/run/runJournal';
 import {
   agentRunStageNeedsCloseGuard,
   type AgentExecutionOwner,
@@ -343,7 +343,7 @@ import {
   type AgentBrowserProviderSourceV1,
   type AgentRunSourceChoiceV1,
   type AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 // ADR 0046 — the BYO-key browser provider route. Every import below folds away
 // with the __AGENTIC_PROVIDERS__ branch in a non-agentic build.
 import {
@@ -351,7 +351,7 @@ import {
   browserProviderKeyStoredV1,
   resolveAgentBrowserProviderTransportV1,
   type AgentBrowserProviderTransportV1,
-} from './runWorkspace/browserProviderTransport';
+} from './runWorkspace/provider/browserProviderTransport';
 import {
   AGENT_BROWSER_PROVIDER_GRANT_V1,
   digestAgentBrowserProviderGrantDescriptorV1,
@@ -369,7 +369,7 @@ import {
   type AgentRunRollbackMutationV1,
   type AgentRunRollbackOutcomeV1,
   type AgentRunRollbackRefusalCodeV1,
-} from '@/lib/automation/agent/agentRunRollback';
+} from '@/lib/automation/agent/run/agentRunRollback';
 import {
   createAgentProcedureDocumentEpochTracker,
   type AgentProcedureDocumentEpochTracker,
@@ -380,46 +380,46 @@ import {
   rehydratedRunRollbackContext,
   type RunRollbackWitnessedContext,
   type RunRollbackWorkspaceContext,
-} from './runWorkspace/runRollback';
-import type { AvailableRunRollbackPlan } from './runWorkspace/RunRollbackControl';
+} from './runWorkspace/run/runRollback';
+import type { AvailableRunRollbackPlan } from './runWorkspace/run/RunRollbackControl';
 // IMP18 lane D — step-level rewind.
-import type { RunCheckpointOfferV1 } from './runWorkspace/RunCheckpointList';
+import type { RunCheckpointOfferV1 } from './runWorkspace/run/RunCheckpointList';
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
   proveAgentRunRewindLedgerV1,
   truncateAgentRunRewindLedgerV1,
   type AgentRunRewindLedgerV1,
-} from '@/lib/automation/agent/agentRunRewindLedger';
+} from '@/lib/automation/agent/run/agentRunRewindLedger';
 // IMP15 lane F
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
-} from '@/lib/automation/agent/agentRunProcedureRecorder';
-import { useAgentOperationPolicy } from './runWorkspace/useAgentOperationPolicy';
-import { useAgentRunKeyboard } from './runWorkspace/useAgentRunKeyboard';
-import { useParameterCandidates } from './runWorkspace/useParameterCandidates';
-import { deriveAgentRunWorkspaceStateV1 } from './runWorkspace/runDerivedState';
+} from '@/lib/automation/agent/run/agentRunProcedureRecorder';
+import { useAgentOperationPolicy } from './runWorkspace/hooks/useAgentOperationPolicy';
+import { useAgentRunKeyboard } from './runWorkspace/hooks/useAgentRunKeyboard';
+import { useParameterCandidates } from './runWorkspace/hooks/useParameterCandidates';
+import { deriveAgentRunWorkspaceStateV1 } from './runWorkspace/run/runDerivedState';
 import {
   agentRunReceiptModelFor,
   useAgentRunReceipt,
-} from './runWorkspace/useAgentRunReceipt';
-import { AgentRunPreRunChrome } from './runWorkspace/AgentRunPreRunChrome';
+} from './runWorkspace/hooks/useAgentRunReceipt';
+import { AgentRunPreRunChrome } from './runWorkspace/run/AgentRunPreRunChrome';
 // AX2 — the region seam: the ten facts every region reads travel over one
 // published run core instead of thirty hand-drilled props.
 import {
   AgentRunCoreContext,
   type AgentRunCoreV1,
-} from './runWorkspace/agentRunCoreContext';
-import { AgentRunWorkspaceOverlays } from './runWorkspace/AgentRunWorkspaceOverlays';
-import { AgentRunIntakeRegion } from './runWorkspace/AgentRunIntakeRegion';
-import { AgentRunStreamRegion } from './runWorkspace/AgentRunStreamRegion';
-import { AgentRunDecisionRegion } from './runWorkspace/AgentRunDecisionRegion';
-import { AgentRunReceiptRegion } from './runWorkspace/AgentRunReceiptRegion';
-import { AgentRunSettingsRegion } from './runWorkspace/AgentRunSettingsRegion';
-import { AgentRunHistoryRegion } from './runWorkspace/AgentRunHistoryRegion';
-import { AgentRunAuxiliaryRegions } from './runWorkspace/AgentRunAuxiliaryRegions';
+} from './runWorkspace/run/agentRunCoreContext';
+import { AgentRunWorkspaceOverlays } from './runWorkspace/run/AgentRunWorkspaceOverlays';
+import { AgentRunIntakeRegion } from './runWorkspace/run/AgentRunIntakeRegion';
+import { AgentRunStreamRegion } from './runWorkspace/run/AgentRunStreamRegion';
+import { AgentRunDecisionRegion } from './runWorkspace/run/AgentRunDecisionRegion';
+import { AgentRunReceiptRegion } from './runWorkspace/run/AgentRunReceiptRegion';
+import { AgentRunSettingsRegion } from './runWorkspace/run/AgentRunSettingsRegion';
+import { AgentRunHistoryRegion } from './runWorkspace/run/AgentRunHistoryRegion';
+import { AgentRunAuxiliaryRegions } from './runWorkspace/run/AgentRunAuxiliaryRegions';
 
 /**
  * The browser may only import the route-bearing companion client in an
@@ -1261,7 +1261,7 @@ export function AgentRunWorkspace({
   // idempotent and promotes only through the pump's own three closed gates.
   useEffect(() => {
     let disposed = false;
-    void import('@/lib/automation/agent/agentBriefPump')
+    void import('@/lib/automation/agent/brief/agentBriefPump')
       .then((pump) => {
         if (!disposed) pump.armAgentBriefPumpV1();
       })

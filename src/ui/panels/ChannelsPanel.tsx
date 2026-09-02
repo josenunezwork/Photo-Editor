@@ -3,7 +3,7 @@ import { memo } from 'react';
 import { clsx } from 'clsx';
 import { Eye, EyeOff } from 'lucide-react';
 
-import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/channelsMeta';
+import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelsMeta';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 

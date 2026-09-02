@@ -6,8 +6,8 @@ import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { rgbaToLinearTuple, hexToRgba } from '@/lib/color/color';
 import {
   clearRecoverySession,
-} from '@/lib/sessionRecovery';
-import { errorMessage } from '@/lib/errors';
+} from '@/lib/platform/sessionRecovery';
+import { errorMessage } from '@/lib/platform/errors';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -18,12 +18,12 @@ import {
   supportsDirectoryPicker,
   supportsFileSystemAccess,
   writeFileHandle,
-} from '@/lib/fsAccess';
+} from '@/lib/platform/fsAccess';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile, openImageFile, probePlacedImageSourceSize } from '@/lib/image/open';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { createSampleDocument } from '@/lib/image/sample';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
+import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/platform/gpuTextureLimits';
 import {
   decodeBlobToImageData,
   downloadBlob,
@@ -85,7 +85,7 @@ import { createDocument, replaceLayers, type Document as EditorDocument } from '
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
-import type { EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
+import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { ensureSnapshotMaskLayerResource } from '../snapshotLayerHydration';
 import {
   liveSessionIsTransientDocument,

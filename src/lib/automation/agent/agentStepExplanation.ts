@@ -48,17 +48,17 @@ import {
   type AgentCapabilityAuthority,
   type AgentCapabilityAvailability,
   type AgentCapabilityItem,
-} from './agentCapabilityCatalog';
+} from './capability/agentCapabilityCatalog';
 import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
-import { AGENT_LAYER_STACK_ACTIONS_V1 } from './agentLayerStack';
-import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
+import { AGENT_LAYER_STACK_ACTIONS_V1 } from './layer/agentLayerStack';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './layer/agentLayerMask';
 import {
   isAllowlistableOperationClassV1,
   parseAgentOperationClassV1,
   type AgentOperationAllowlistScopeV1,
   type AgentOperationAllowlistStateV1,
   type AgentOperationClassV1,
-} from './agentOperationAllowlist';
+} from './operation/agentOperationAllowlist';
 import {
   AGENT_OUTCOME_ASSERTION_COPY,
   type AgentOutcomeComparatorV1,
@@ -73,12 +73,12 @@ import {
   type AgentToolNameV1,
 } from './agentRunProtocol';
 import { AGENT_TOOL_SURFACE_V1 } from './agentToolSurface';
-import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
+import { AGENT_SELECTION_OPERATIONS_V1 } from './selection/agentSelection';
 import {
   evaluateAgentProposalReviewV1,
   type AgentProposalReviewTimingV1,
   type AgentTrustModeV1,
-} from './agentTrustPolicy';
+} from './trust/agentTrustPolicy';
 
 export const AGENT_STEP_EXPLANATION_VERSION = 'agent-step-explanation-v1' as const;
 

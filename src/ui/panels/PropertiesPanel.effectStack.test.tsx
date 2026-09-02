@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   persistInspectorDisclosurePrefs,
-} from '@/lib/panelDock';
-import { ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY } from '@/lib/autoEnhanceCopy';
+} from '@/lib/shell/panelDock';
+import { ADJUSTMENT_HISTOGRAM_UNAVAILABLE_COPY } from '@/lib/shell/autoEnhanceCopy';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';

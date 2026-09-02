@@ -29,7 +29,7 @@ import {
 } from '@/lib/automation/procedure/agentProcedureProvenanceV1';
 import type { AgentProcedureV3 } from '@/lib/automation/procedure/agentProcedureV3';
 import type { AgentProcedureWorkspaceAuditV3 } from '@/lib/automation/procedure/agentProcedureWorkspacePolicyV3';
-import type { AgentOperationPolicyResolutionV1 } from '@/lib/automation/agent/agentOperationPolicy';
+import type { AgentOperationPolicyResolutionV1 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import { mapReviewedProcedureArray, joinReviewedProcedureArray } from './reviewedProcedureArrays';
 
 export interface ProcedureProvenanceCardProps {

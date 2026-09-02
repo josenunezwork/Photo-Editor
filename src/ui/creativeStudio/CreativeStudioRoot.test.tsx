@@ -5,7 +5,7 @@ import { useEffect, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CreativeStudioRoot, buildStudioBrandPolicy } from './CreativeStudioRoot';
-import type { CreativeStudioReviewPresentationV1 } from '@/app/creativeStudioArtifactController';
+import type { CreativeStudioReviewPresentationV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { CreativeStudioCanvasPublicationResultV1 } from '@/ui/canvas/creativeStudioCanvasPublication';
 import { TooltipProvider } from '@/ui/primitives';

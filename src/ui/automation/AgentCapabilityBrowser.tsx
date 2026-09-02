@@ -8,7 +8,7 @@ import {
   type AgentCapabilityAvailability,
   type AgentCapabilityItem,
   type AgentCapabilityIntent,
-} from '@/lib/automation/agent/agentCapabilityCatalog';
+} from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 import {
   AGENT_CAPABILITY_STARTERS_V1,
   searchAgentCapabilityStartersV1,
@@ -16,8 +16,8 @@ import {
   type AgentCapabilityStarterGroupV1,
   type AgentCapabilityStarterSelectionV1,
   type AgentCapabilityStarterV1,
-} from '@/lib/automation/agent/agentCapabilityStarters';
-import type { AgentOperationPolicyStateV1 } from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/capability/agentCapabilityStarters';
+import type { AgentOperationPolicyStateV1 } from '@/lib/automation/agent/operation/agentOperationPolicy';
 import { AGENT_TOOL_NAMES } from '@/lib/automation/agent/agentRunProtocol';
 import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
 import { Dialog, SearchInput } from '@/ui/primitives';

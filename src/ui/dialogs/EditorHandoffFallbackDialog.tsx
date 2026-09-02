@@ -1,6 +1,6 @@
 import { ClipboardList, FileDown } from 'lucide-react';
 
-import { editorHandoffFallbackMeta } from '@/lib/editorHandoff';
+import { editorHandoffFallbackMeta } from '@/lib/shell/editorHandoff';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 

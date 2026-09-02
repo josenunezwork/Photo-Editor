@@ -1,4 +1,4 @@
-import type { AgentOperationClassV1 } from '@/lib/automation/agent/agentOperationAllowlist';
+import type { AgentOperationClassV1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   INTERACTIVE_ACTION_BY_CAPABILITY,
   type OutcomeExemplarV1,

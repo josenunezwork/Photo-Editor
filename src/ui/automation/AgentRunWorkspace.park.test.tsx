@@ -40,8 +40,8 @@ import { digestCanonicalJson } from '@/lib/automation/core';
 import {
   clearInteractiveAgentRunRecoveryBridgeForTests,
   enqueueInteractiveAgentRunRecovery,
-} from '@/app/interactiveAgentRunRecoveryBridge';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+} from '@/automationRuntime/interactiveAgentRunRecoveryBridge';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
@@ -78,7 +78,7 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   requestAgentCompanionTurn: companion.requestTurn,
 }));
 
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
@@ -87,12 +87,12 @@ vi.mock('@/lib/automation/project/jobs', async (importOriginal) => ({
   automationJobsDatabase: jobsDatabase,
 }));
 
-vi.mock('@/app/agentAssignmentSegmentBridge', () => ({
+vi.mock('@/automationRuntime/agentAssignmentSegmentBridge', () => ({
   consumeBoundAgentAssignmentSegment: segmentBridge.consume,
   recordAgentAssignmentSegmentOutcome: segmentBridge.record,
 }));
 
-vi.mock('@/lib/automation/agent/agentBriefPump', () => ({
+vi.mock('@/lib/automation/agent/brief/agentBriefPump', () => ({
   armAgentBriefPumpV1: briefPump.arm,
 }));
 

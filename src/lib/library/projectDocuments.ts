@@ -29,7 +29,7 @@ import {
   type RasterTile,
   type TileDocumentRecord,
   type TileDocumentResourceSave,
-} from '@/lib/tileStore';
+} from '@/lib/platform/tileStore';
 
 import type { LibraryDocumentRef, SnapshotFidelity } from './types';
 import {

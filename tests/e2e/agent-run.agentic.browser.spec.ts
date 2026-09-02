@@ -18,7 +18,7 @@ import { AGENT_PLAN_LOCAL_PREVIEW_CONSENT_COPY } from '../../src/ui/automation/r
  * serves a BUILT directory through `vite preview`, so `/src/**` does not exist
  * and any `page.evaluate(() => import("/src/..."))` fails. The only legal
  * instruments are real UI interaction, `window.gimpshopAutomation` (assigned
- * unconditionally by `src/app/AutomationBridge.tsx`), DOM assertions, and
+ * unconditionally by `src/automationRuntime/AutomationBridge.tsx`), DOM assertions, and
  * `page.on('request')` / `page.route` observation. The helpers below are
  * deliberately LOCAL copies rather than imports from `tests/e2e/helpers.ts`,
  * which belongs to the dev-server suites and may grow a `/src/**` import at any

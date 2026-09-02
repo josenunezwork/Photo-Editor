@@ -1,4 +1,4 @@
-import { parseCubeLut3D } from '@/lib/lutCube';
+import { parseCubeLut3D } from '@/lib/pixelOps/lutCube';
 import { createLutAsset, type LutAsset } from '@/model/LutAsset';
 
 /**

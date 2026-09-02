@@ -16,7 +16,7 @@ function makeArtifact(kind: 'hosted' | 'standalone'): string {
   writeFileSync(resolve(dist, 'assets/CommandPalette-test.js.map'), JSON.stringify({ sources: [
     '../../src/ui/layout/CommandPalette.tsx',
     '../../src/lib/command/commandPalette.ts',
-    '../../src/lib/favoriteCommands.ts',
+    '../../src/lib/shell/favoriteCommands.ts',
   ] }));
   writeFileSync(resolve(dist, 'assets/index-test.js.map'), JSON.stringify({ sources: ['../../src/lib/command/commandPaletteCore.ts'] }));
   if (kind === 'standalone') {

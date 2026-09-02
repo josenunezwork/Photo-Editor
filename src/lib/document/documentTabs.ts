@@ -12,7 +12,7 @@ import { documentLutAssetBytes } from '@/model/LutAsset';
  * navigable long before 1 GiB, which is the only reason a count cap exists at all.
  *
  * THREE CONSTANTS MOVE TOGETHER. Raising this one alone is a silent data-loss bug:
- *   - `MAX_RECOVERY_SESSION_RECORDS` (`@/lib/sessionRecovery`) — tabs past it get no crash
+ *   - `MAX_RECOVERY_SESSION_RECORDS` (`@/lib/platform/sessionRecovery`) — tabs past it get no crash
  *     checkpoint and report "Not protected".
  *   - `MAX_SAVED_SELECTION_DOCUMENTS` (`@/model/SavedSelection`) — the eviction in
  *     `selectionSlices` DESTROYS the oldest document's stored selections past it.

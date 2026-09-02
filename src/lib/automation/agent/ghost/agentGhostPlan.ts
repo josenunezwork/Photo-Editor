@@ -13,12 +13,12 @@ import {
   AGENT_LOCAL_PLANNER_VERSION,
   planLocalTurn,
   type AgentLocalPlannerRefusalCodeV1,
-} from '../agentLocalPlanner';
+} from '../local/agentLocalPlanner';
 import {
   matchAgentLocalPlannerCompositeGoalV1,
   type AgentLocalPlannerExpectationPredictionV1,
   type AgentLocalPlannerUnservedClauseV1,
-} from '../agentLocalPlannerLexicon';
+} from '../local/agentLocalPlannerLexicon';
 import {
   parseAgentProposalV1,
   type AgentPlanStepV1,

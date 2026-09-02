@@ -1,0 +1,348 @@
+/**
+ * ADR 0034: preset plan-step admission for the run workspace.
+ *
+ * Pure functions only — no React, no store access, no side effects, no
+ * clock. Given a provider-proposed plan step that references a shipped preset
+ * id, this module either returns the fully-resolved step in exactly the
+ * shapes the ADR 0021 channel and the plan card consume, or a closed refusal
+ * code. Resolution happens strictly against the closed
+ * `AGENT_PLAN_PRESETS_V1` table: unknown ids refuse, mismatched
+ * tool/operation/target refuse, and nothing here executes, approves, or
+ * journals anything. The caller (the workspace's plan-proposal branch) treats
+ * a refusal exactly like any other plan-admission refusal.
+ *
+ * Identity contract: for a given preset id, every successful admission
+ * returns the SAME frozen resolution object (`Object.is`-stable across
+ * calls). The workspace may therefore hold the resolution alongside the
+ * approved plan state and later use `agentPresetPlanActMatchesV1` to hold a
+ * preset-born step's act to the exact values the operator saw on the card —
+ * a deviation is ADR 0013 plan drift (teardown to review-every-change),
+ * never execution under the preset's name.
+ */
+
+import {
+  AGENT_PLAN_PRESET_ID_PATTERN_V1,
+  AGENT_PLAN_PRESET_IDS_V1,
+  AGENT_PLAN_PRESETS_V1,
+  type AgentPlanPresetIdV1,
+  type AgentPlanPresetV1,
+} from '@/lib/automation/agent/plan/agentPlanPresets';
+import {
+  tearDownAgentRunPlanV1,
+  type AgentRunPlanEvaluationV1,
+  type AgentRunPlanStateV1,
+} from '@/lib/automation/agent/run/agentRunPlan';
+import type { AgentPlanStepV1 } from '@/lib/automation/agent/agentRunProtocol';
+
+const freeze = <T,>(value: T): T => Object.freeze(value);
+
+/**
+ * Closed refusal vocabulary (ADR 0034). Exhaustive by construction: the type
+ * is derived from this list, admission can return no other code, and the test
+ * suite produces every member.
+ */
+export const AGENT_PRESET_PLAN_REFUSAL_CODES_V1 = freeze([
+  'preset-id-malformed',
+  'unknown-preset',
+  'preset-tool-mismatch',
+  'preset-operation-mismatch',
+  'preset-target-mismatch',
+  'goal-malformed',
+] as const);
+
+export type AgentPresetPlanRefusalCodeV1 = typeof AGENT_PRESET_PLAN_REFUSAL_CODES_V1[number];
+
+/** One rendered value row for the plan card: local copy only, never model text. */
+export interface AgentPresetPlanDisplayValueV1 {
+  readonly name: string;
+  readonly value: string;
+}
+
+export interface AgentPresetPlanResolutionV1 {
+  readonly presetId: AgentPlanPresetIdV1;
+  /**
+   * The exact `AgentPlanStepV1` shape the ADR 0021 channel expects —
+   * `{ tool, targetKind }` with `operation` present only where the tool's
+   * closed vocabulary is non-empty, matching how the workspace builds
+   * `approvedPlanStep` for local-planner plans. Feed this to
+   * `admitAgentRunPlanV1` in place of the preset-bearing wire step.
+   */
+  readonly planStep: AgentPlanStepV1;
+  /**
+   * The concrete act this preset resolves to: the closed tool plus the
+   * fully-parametrized args in the same shape the local planner's act
+   * builders emit (`{ action: 'add', target: 'document', op, params }` for
+   * the two add-shaped tools). For `gimpshop.set_layer_properties` the args
+   * deliberately carry NO `layer` key — see `actArgsNeedActiveLayer`.
+   */
+  readonly act: Readonly<{ tool: AgentPlanPresetV1['tool']; args: Readonly<Record<string, unknown>> }>;
+  /**
+   * True only for `gimpshop.set_layer_properties` presets: the act-time call
+   * must additionally name the OBSERVED active-layer handle, which is
+   * run-time observation state and never a shipped constant.
+   */
+  readonly actArgsNeedActiveLayer: boolean;
+  /** Plan-card copy: the preset's label plus one row per concrete value. */
+  readonly display: Readonly<{ label: string; values: readonly AgentPresetPlanDisplayValueV1[] }>;
+  /** The preset's closed `{metric, sign}` expectation template, verbatim. */
+  readonly expectationTemplate: AgentPlanPresetV1['expectationTemplate'];
+}
+
+export type AgentPresetPlanAdmissionV1 =
+  | Readonly<{ ok: true; resolution: AgentPresetPlanResolutionV1 }>
+  | Readonly<{ ok: false; code: AgentPresetPlanRefusalCodeV1 }>;
+
+function refuse(code: AgentPresetPlanRefusalCodeV1): AgentPresetPlanAdmissionV1 {
+  return freeze({ ok: false as const, code });
+}
+
+/* ------------------------------------------------------------------ *
+ * Input reading (accessor-safe, own data properties only)
+ * ------------------------------------------------------------------ */
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null ? value as Record<string, unknown> : null;
+}
+
+function ownValue(record: Record<string, unknown> | null, key: string): unknown {
+  if (!record || !Object.prototype.hasOwnProperty.call(record, key)) return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(record, key);
+  return descriptor && Object.prototype.hasOwnProperty.call(descriptor, 'value') && descriptor.enumerable
+    ? descriptor.value
+    : undefined;
+}
+
+/**
+ * Structural goal guards, mirroring the local planner lexicon's own goal
+ * gate (length bound and control/bidi/zero-width rejection). The ADR 0021
+ * proof relief itself requires a live operator goal, so admission requires
+ * one too; the policy-side positive-goal and drift machinery stay in force
+ * downstream and are not re-implemented here.
+ */
+const MAX_GOAL_LENGTH = 2_000;
+const FORBIDDEN_GOAL_TEXT = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+
+function goalIsWellFormed(goal: unknown): goal is string {
+  return typeof goal === 'string'
+    && goal.trim().length > 0
+    && goal.length <= MAX_GOAL_LENGTH
+    && !FORBIDDEN_GOAL_TEXT.test(goal);
+}
+
+/* ------------------------------------------------------------------ *
+ * Precomputed resolutions (Object.is-stable across calls)
+ * ------------------------------------------------------------------ */
+
+/** Registry camelCase param names as operator-facing words (stdDev → "std dev"). */
+function displayName(name: string): string {
+  if (name === 'opacityBps') return 'opacity';
+  if (name === 'blendMode') return 'blend mode';
+  return name.replace(/([a-z])([A-Z])/gu, '$1 $2').toLocaleLowerCase('en-US');
+}
+
+function displayValue(name: string, value: number | boolean | string): string {
+  if (name === 'opacityBps' && typeof value === 'number') return `${value / 100}%`;
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  return String(value);
+}
+
+function buildResolution(preset: AgentPlanPresetV1): AgentPresetPlanResolutionV1 {
+  const planStep: AgentPlanStepV1 = freeze({
+    tool: preset.tool,
+    targetKind: preset.targetKind,
+    ...(preset.operation === undefined ? {} : { operation: preset.operation }),
+  });
+  const needsHandle = preset.tool === 'gimpshop.set_layer_properties';
+  // The two add-shaped tools take the exact arg shape the local planner's
+  // act builders emit; layer-property presets are the property record whose
+  // `layer` handle is appended by the run loop from the live observation.
+  const args: Readonly<Record<string, unknown>> = needsHandle
+    ? preset.params
+    : freeze(Object.assign(Object.create(null), {
+        action: 'add' as const,
+        target: 'document' as const,
+        op: preset.operation,
+        params: preset.params,
+      }) as Record<string, unknown>);
+  return freeze({
+    presetId: preset.id,
+    planStep,
+    act: freeze({ tool: preset.tool, args }),
+    actArgsNeedActiveLayer: needsHandle,
+    display: freeze({
+      label: preset.label,
+      values: freeze(Object.keys(preset.params).map((name) => freeze({
+        name: displayName(name),
+        value: displayValue(name, preset.params[name] as number | boolean | string),
+      }))),
+    }),
+    expectationTemplate: preset.expectationTemplate,
+  });
+}
+
+const RESOLUTIONS: Readonly<Record<AgentPlanPresetIdV1, AgentPresetPlanResolutionV1>> = freeze(
+  Object.fromEntries(
+    AGENT_PLAN_PRESET_IDS_V1.map((id) => [id, buildResolution(AGENT_PLAN_PRESETS_V1[id])]),
+  ) as Record<AgentPlanPresetIdV1, AgentPresetPlanResolutionV1>,
+);
+
+/* ------------------------------------------------------------------ *
+ * Admission
+ * ------------------------------------------------------------------ */
+
+/**
+ * Admits one provider-proposed plan step that carries `presetId`. The step's
+ * own `tool` / `operation` / `targetKind` must equal the preset's — a preset
+ * can never be smuggled onto a different operation than the one it was
+ * audited for — and a well-formed operator goal must exist for the run.
+ * Success returns the shared frozen resolution for that preset id.
+ */
+export function admitAgentPresetPlanStepV1(step: unknown, goal: unknown): AgentPresetPlanAdmissionV1 {
+  if (!goalIsWellFormed(goal)) return refuse('goal-malformed');
+  const record = plainRecord(step);
+  const presetId = ownValue(record, 'presetId');
+  if (typeof presetId !== 'string' || !AGENT_PLAN_PRESET_ID_PATTERN_V1.test(presetId)) {
+    return refuse('preset-id-malformed');
+  }
+  if (!AGENT_PLAN_PRESET_IDS_V1.includes(presetId as AgentPlanPresetIdV1)) return refuse('unknown-preset');
+  const resolution = RESOLUTIONS[presetId as AgentPlanPresetIdV1];
+  const tool = ownValue(record, 'tool');
+  if (tool !== resolution.planStep.tool) return refuse('preset-tool-mismatch');
+  const operation = ownValue(record, 'operation');
+  if (operation !== resolution.planStep.operation) return refuse('preset-operation-mismatch');
+  const targetKind = ownValue(record, 'targetKind');
+  if (targetKind !== resolution.planStep.targetKind) return refuse('preset-target-mismatch');
+  return freeze({ ok: true as const, resolution });
+}
+
+export type AgentPresetPlanStepsAdmissionV1 =
+  | Readonly<{
+      ok: true;
+      /**
+       * Index-aligned with the input: preset-bearing steps replaced by their
+       * canonical `AgentPlanStepV1` shape, every other entry passed through
+       * untouched (`Object.is`-identical), so a preset-free plan admits
+       * byte-identically to today.
+       */
+      steps: readonly unknown[];
+      /** Index-aligned resolutions; null for steps that named no preset. */
+      resolutions: readonly (AgentPresetPlanResolutionV1 | null)[];
+    }>
+  | Readonly<{ ok: false; code: AgentPresetPlanRefusalCodeV1; stepIndex: number }>;
+
+/**
+ * The workspace-facing batch form: maps a proposal's steps ahead of
+ * `admitAgentRunPlanV1`. Fail-closed per preset step — the first refusal
+ * refuses the whole plan with its step index — and inert for plans that name
+ * no preset at all.
+ */
+export function admitAgentPresetPlanStepsV1(steps: readonly unknown[], goal: unknown): AgentPresetPlanStepsAdmissionV1 {
+  const mapped: unknown[] = [];
+  const resolutions: (AgentPresetPlanResolutionV1 | null)[] = [];
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const record = plainRecord(step);
+    if (!record || ownValue(record, 'presetId') === undefined) {
+      mapped.push(step);
+      resolutions.push(null);
+      continue;
+    }
+    const admission = admitAgentPresetPlanStepV1(step, goal);
+    if (!admission.ok) return freeze({ ok: false as const, code: admission.code, stepIndex: index });
+    mapped.push(admission.resolution.planStep);
+    resolutions.push(admission.resolution);
+  }
+  return freeze({ ok: true as const, steps: freeze(mapped), resolutions: freeze(resolutions) });
+}
+
+/* ------------------------------------------------------------------ *
+ * Displayed-values act pinning
+ * ------------------------------------------------------------------ */
+
+function paramsMatch(expected: Readonly<Record<string, unknown>>, actual: unknown): boolean {
+  const record = plainRecord(actual);
+  if (!record) return false;
+  const expectedKeys = Object.keys(expected);
+  const actualKeys = Object.keys(record);
+  if (actualKeys.length !== expectedKeys.length) return false;
+  for (const key of expectedKeys) {
+    if (!Object.is(ownValue(record, key), expected[key])) return false;
+  }
+  return true;
+}
+
+/**
+ * True only when a proposed act is EXACTLY the preset the operator approved:
+ * same tool, same closed shape, every displayed value byte-equal, no extra
+ * keys, and (for layer presets) the `layer` handle equal to the observed
+ * active layer. The workspace treats a preset-born step whose act fails this
+ * check as ADR 0013 plan drift — reviewed now, never executed under the
+ * preset's name. Pure and deny-by-default: unreadable input is `false`.
+ */
+export function agentPresetPlanActMatchesV1(
+  resolution: AgentPresetPlanResolutionV1,
+  tool: unknown,
+  args: unknown,
+  activeLayerHandle: string | null,
+): boolean {
+  if (tool !== resolution.act.tool) return false;
+  const record = plainRecord(args);
+  if (!record) return false;
+  if (resolution.actArgsNeedActiveLayer) {
+    if (typeof activeLayerHandle !== 'string' || activeLayerHandle.length === 0) return false;
+    const expectedKeys = Object.keys(resolution.act.args);
+    if (Object.keys(record).length !== expectedKeys.length + 1) return false;
+    if (ownValue(record, 'layer') !== activeLayerHandle) return false;
+    for (const key of expectedKeys) {
+      if (!Object.is(ownValue(record, key), resolution.act.args[key])) return false;
+    }
+    return true;
+  }
+  const expected = resolution.act.args;
+  const keys = Object.keys(record);
+  if (keys.length !== Object.keys(expected).length) return false;
+  if (ownValue(record, 'action') !== expected.action) return false;
+  if (ownValue(record, 'target') !== expected.target) return false;
+  if (ownValue(record, 'op') !== expected.op) return false;
+  return paramsMatch(expected.params as Readonly<Record<string, unknown>>, ownValue(record, 'params'));
+}
+
+/**
+ * ADR 0034 §Decision 4 (the recommended tighten): holds a cursor advance to
+ * the displayed preset values. Where `evaluateAgentRunPlanProposalV1` matched
+ * the pending step by `tool · operation · target` and advanced the cursor, a
+ * preset-born step must ALSO byte-match the act the operator saw on the card
+ * (`agentPresetPlanActMatchesV1`). A deviation returns the exact ADR 0013
+ * plan-departure evaluation — `plan-drift` teardown, review-now — the same
+ * closed code, timeline entry, and journal silence the existing departure
+ * path already has; no new vocabulary. Pure and inert everywhere else: a
+ * non-advancing evaluation, a preset-free step (null resolution), or a
+ * matching act returns the input evaluation `Object.is`-unchanged, which is
+ * how the caller detects that plan relief must also be withdrawn.
+ */
+export function pinAgentPresetPlanEvaluationV1(
+  evaluation: AgentRunPlanEvaluationV1,
+  livePlan: AgentRunPlanStateV1 | null,
+  resolutions: readonly (AgentPresetPlanResolutionV1 | null)[],
+  tool: unknown,
+  args: unknown,
+  activeLayerHandle: string | null,
+): AgentRunPlanEvaluationV1 {
+  if (!livePlan) return evaluation;
+  if (evaluation.outcome !== 'plan-step-matched' && evaluation.outcome !== 'plan-completed') {
+    return evaluation;
+  }
+  // `livePlan.cursor` is the pre-advance cursor: the index of the step this
+  // proposal just matched, which is the index the resolutions align to.
+  const resolution = resolutions[livePlan.cursor] ?? null;
+  if (resolution === null) return evaluation;
+  if (agentPresetPlanActMatchesV1(resolution, tool, args, activeLayerHandle)) return evaluation;
+  return freeze({
+    outcome: 'plan-torn-down' as const,
+    timing: 'review-now' as const,
+    state: tearDownAgentRunPlanV1(livePlan, 'plan-drift'),
+    teardownCode: 'plan-drift' as const,
+  });
+}

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from '@/lib/automation/agent/agentLocalPlannerRefusalCopy';
+import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from '@/lib/automation/agent/local/agentLocalPlannerRefusalCopy';
 import type { AgentGhostPlanV1 } from '@/lib/automation/agent/ghost/agentGhostPlan';
 import {
   AGENT_GHOST_RENDER_BUDGET_MS_V1,

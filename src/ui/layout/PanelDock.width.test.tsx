@@ -18,7 +18,7 @@ import {
   clampPanelDockWidth,
   isNarrowPanelDockWorkspace,
   panelDockRestoreLabel,
-} from '@/lib/panelDock';
+} from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 

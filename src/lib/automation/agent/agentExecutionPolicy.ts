@@ -13,16 +13,16 @@ import { AUTOMATION_PHOTO_ACTIONS, type AutomationRecipe } from '../recipe/recip
 import { extractAgentPhotoActionFromArgumentsV1, type AgentPhotoActionV1 } from './agentPhotoAction';
 import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from './agentAdjustment';
 import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
-import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './agentLayerTransform';
+import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './layer/agentLayerTransform';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agentRasterTransform';
 import { getOpDefinition } from '@/engine/ops/registry';
 import { useEditorStore } from '@/state/editorStore';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { parseAgentManageEffectV1, type AgentEffectParamV1, type AgentManageEffectV1 } from './agentEffect';
-import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './agentSelection';
-import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './agentLayerStack';
-import { agentLayerAuthoringByteAdmittedV1 } from './agentLayerAuthoringExecution';
-import { parseAgentManageLayerMaskV1, type AgentManageLayerMaskV1 } from './agentLayerMask';
+import { parseAgentManageSelectionV1, type AgentManageSelectionV1 } from './selection/agentSelection';
+import { parseAgentManageLayerStackV1, type AgentManageLayerStackV1 } from './layer/agentLayerStack';
+import { agentLayerAuthoringByteAdmittedV1 } from './layer/agentLayerAuthoringExecution';
+import { parseAgentManageLayerMaskV1, type AgentManageLayerMaskV1 } from './layer/agentLayerMask';
 import { parseAgentExportRequestV1 } from './agentExportRequest';
 import {
   parseAgentAddTextLayerV1,
@@ -32,7 +32,7 @@ import {
   type AgentTextFontFamilyV1,
   type AgentApplyPortableLookV1,
   type AgentResizeCanvasV1,
-} from './agentRecipeActions';
+} from './recipe/agentRecipeActions';
 import type { AutomationEditorStatus } from '../recipe/status';
 import {
   MAX_AGENT_OPERATOR_FEEDBACK_CHARS,

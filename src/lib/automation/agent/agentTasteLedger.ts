@@ -20,7 +20,7 @@ import {
   AGENT_OPERATION_CLASS_IDS_V1,
   parseAgentOperationClassV1,
   type AgentOperationClassV1,
-} from './agentOperationAllowlist';
+} from './operation/agentOperationAllowlist';
 
 export const AGENT_TASTE_LEDGER_SCHEMA_V1 = 1 as const;
 export const AGENT_TASTE_LEDGER_KIND_V1 = 'agent-taste-ledger-v1' as const;

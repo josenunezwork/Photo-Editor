@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { KEYBOARD_SHORTCUT_SECTIONS, TOOL_LABELS, TOOL_SHORTCUTS, toolForKey } from './keymap';
-import { statusBarToolMeta } from './statusBar';
-import { toolHintText, toolTooltipMeta } from './toolHints';
-import type { ToolHintContext } from './toolHints';
+import { KEYBOARD_SHORTCUT_SECTIONS, TOOL_LABELS, TOOL_SHORTCUTS, toolForKey } from './shell/keymap';
+import { statusBarToolMeta } from './shell/statusBar';
+import { toolHintText, toolTooltipMeta } from './shell/toolHints';
+import type { ToolHintContext } from './shell/toolHints';
 
 /**
  * Guard for the *silent* wiring spots of the two vector ToolIds — the ones no

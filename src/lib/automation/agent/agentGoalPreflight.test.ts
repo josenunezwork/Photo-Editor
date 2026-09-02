@@ -17,14 +17,14 @@ import * as goalPreflightModule from './agentGoalPreflight';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
   type AgentCapabilityItem,
-} from './agentCapabilityCatalog';
+} from './capability/agentCapabilityCatalog';
 import {
   AGENT_LOCAL_PLANNER_COMPOSITE_RECIPES_V1,
   matchAgentLocalPlannerGoalV1,
-} from './agentLocalPlannerLexicon';
-import { AGENT_LOCAL_PLANNER_REFUSAL_COPY } from './agentLocalPlanner';
-import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './agentLocalPlannerRefusalCopy';
-import { MAX_AGENT_RUN_HISTORY_GOAL_CHARS } from './agentRunHistoryStore';
+} from './local/agentLocalPlannerLexicon';
+import { AGENT_LOCAL_PLANNER_REFUSAL_COPY } from './local/agentLocalPlanner';
+import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './local/agentLocalPlannerRefusalCopy';
+import { MAX_AGENT_RUN_HISTORY_GOAL_CHARS } from './run/agentRunHistoryStore';
 
 function item(overrides: Partial<AgentCapabilityItem> = {}): AgentCapabilityItem {
   return {

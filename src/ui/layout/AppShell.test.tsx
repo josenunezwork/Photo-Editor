@@ -26,8 +26,8 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
     <>{children}</>
   ),
 }));
-vi.mock('@/app/AutomationBridge', () => ({ AutomationBridge: () => null }));
-vi.mock('@/app/AutomationJobCoordinatorProvider', () => ({
+vi.mock('@/automationRuntime/AutomationBridge', () => ({ AutomationBridge: () => null }));
+vi.mock('@/automationRuntime/AutomationJobCoordinatorProvider', () => ({
   AutomationJobCoordinatorProvider: ({
     children,
   }: {
@@ -41,7 +41,7 @@ vi.mock('@/ui/automation/EditorCommandRegistry', () => ({
     children: React.ReactNode;
   }) => <>{children}</>,
 }));
-vi.mock('@/app/AutomationWorkspaceHost', () => ({
+vi.mock('@/automationRuntime/AutomationWorkspaceHost', () => ({
   AutomationWorkspaceHost: () => null,
 }));
 vi.mock('@/ui/layout/PanelDock', () => ({
@@ -96,12 +96,12 @@ import {
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
   dispatchAutomationPanelCommand,
-} from '@/lib/panelDock';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+} from '@/lib/shell/panelDock';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import {
   requireCreativeStudioPublicationRecovery,
   useCreativeStudioLayoutStore,
-} from '@/lib/creativeStudioLayout';
+} from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
 
 function setViewportWidth(width: number): void {

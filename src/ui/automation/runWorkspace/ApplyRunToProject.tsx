@@ -3,13 +3,13 @@ import { useMemo, useState } from 'react';
 import {
   parseAgentBriefScopeV1,
   type AgentBriefScopeV1,
-} from '@/lib/agentBriefScopeDraft';
-import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/agentRunProcedureRecorder';
+} from '@/lib/automation/agent/brief/agentBriefScopeDraft';
+import type { AgentAcceptedMutationLedgerV1 } from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import {
   AGENT_RUN_RECIPE_MINT_REFUSAL_COPY,
   agentRunRecipeMintBlockerSummaryV1,
   mintAgentRunRecipeV1,
-} from '@/lib/automation/agent/agentRunRecipeMint';
+} from '@/lib/automation/agent/run/agentRunRecipeMint';
 import {
   BUILT_IN_AUTOMATION_RECIPES,
   automationRecipeWithUniqueId,

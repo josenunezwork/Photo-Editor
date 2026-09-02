@@ -24,7 +24,7 @@ const PROJECT_DETAIL_SOURCE = readFileSync(
   'utf8',
 );
 const PROJECT_BRIEF_HANDOFF_SOURCE = readFileSync(
-  resolve(process.cwd(), 'src/lib/automation/agent/agentBriefProjectHandoff.ts'),
+  resolve(process.cwd(), 'src/lib/automation/agent/brief/agentBriefProjectHandoff.ts'),
   'utf8',
 );
 
@@ -55,7 +55,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
 
   it('keeps the capital-A editor behind the measured two-stage Agent lazy boundary', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain(
-      "import('@/lib/automation/agent/agentBriefProjectHandoff')",
+      "import('@/lib/automation/agent/brief/agentBriefProjectHandoff')",
     );
     expect(PROJECT_DETAIL_SOURCE).toContain(
       'module.loadAgentProjectBriefEditorV1()',

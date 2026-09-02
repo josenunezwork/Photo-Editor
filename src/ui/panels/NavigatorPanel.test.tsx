@@ -61,7 +61,7 @@ vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => ({
   copyTextToClipboard: mocks.copyText,
 }));
 
-import { navigatorFitRectViewport } from '@/lib/navigator';
+import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/editorStore';

@@ -8,7 +8,7 @@ import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBud
 import type {
   AgentRunTelemetryLiveViewV1,
   AgentRunTelemetryRecorder,
-} from '@/lib/automation/agent/agentRunTelemetry';
+} from '@/lib/automation/agent/run/agentRunTelemetry';
 import type { ProjectTargetCriteriaPlanningResult } from '@/lib/automation/project/projectTargetCriteriaPlanningContract';
 
 import {
@@ -19,7 +19,7 @@ import {
 import {
   useAgentRunReceipt,
   type AgentRunReceiptInputsV1,
-} from './runWorkspace/useAgentRunReceipt';
+} from './runWorkspace/hooks/useAgentRunReceipt';
 
 afterEach(() => {
   cleanup();

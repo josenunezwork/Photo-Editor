@@ -2,11 +2,11 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 
 import App from './App';
-import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/appearance';
-import { installGlobalErrorHandlers } from './lib/errorLog';
-import { applyExperienceMode, loadExperienceMode } from './lib/experienceMode';
+import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/platform/appearance';
+import { installGlobalErrorHandlers } from './lib/platform/errorLog';
+import { applyExperienceMode, loadExperienceMode } from './lib/shell/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
-import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/swUpdate';
+import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/platform/swUpdate';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
 

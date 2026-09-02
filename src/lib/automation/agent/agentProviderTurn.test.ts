@@ -23,7 +23,7 @@ import {
   validateProviderEffectLifecycleV1,
   runAgentProviderTurnV1,
 } from './agentProviderTurn';
-import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './agentRunPlan';
+import { AGENT_PLAN_ELIGIBLE_TOOLS_V1 } from './run/agentRunPlan';
 import { AGENT_OUTCOME_METRIC_IDS, parseAgentOutcomeExpectationV1 } from './agentOutcomeAssertion';
 import { AGENT_POLICY_FEEDBACK_HINT_TEXT_V1 } from './agentPolicyFeedbackCopy';
 import { parseAgentManageEffectV1 } from './agentEffect';

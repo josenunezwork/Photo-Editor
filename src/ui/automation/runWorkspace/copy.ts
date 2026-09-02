@@ -6,7 +6,7 @@ import type { AgentOperatorFeedbackPolicyCodeV1 } from '@/lib/automation/agent/a
 import {
   isAgentBrowserProviderSourceV1,
   type AgentRunSourceV1,
-} from '@/lib/automation/agent/agentLocalPlanner';
+} from '@/lib/automation/agent/local/agentLocalPlanner';
 import type {
   AgentProposalV1,
   AgentRunBudgetV1,
@@ -15,7 +15,7 @@ import type {
 import type {
   ProposalPreviewOutcomeV1,
   ProposalStrengthVariantPreviewOutcomeV1,
-} from '@/app/proposalPreviewCoordinator';
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import { AUTOMATION_PHOTO_ACTIONS } from '@/lib/automation/recipe/recipes';
 
 import type { TimelineEntry } from './types';

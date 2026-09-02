@@ -1,4 +1,4 @@
-import type { CubeLut3D } from '@/lib/lutCube';
+import type { CubeLut3D } from '@/lib/pixelOps/lutCube';
 import type { Document } from './Document';
 
 /** The GPU and archive contract deliberately cap local 3D color cubes at 32³. */

@@ -7,14 +7,14 @@ import {
   createAgentOperationAllowlistV1,
   grantAgentOperationClassV1,
   type AgentOperationAllowlistStateV1,
-} from '@/lib/automation/agent/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   AGENT_OUTCOME_EXPECTATION_V1,
   parseAgentOutcomeExpectationV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
 import { AGENT_STEP_TOOL_COPY_V1 } from '@/lib/automation/agent/agentStepExplanation';
-import type { AgentTrustModeV1 } from '@/lib/automation/agent/agentTrustPolicy';
+import type { AgentTrustModeV1 } from '@/lib/automation/agent/trust/agentTrustPolicy';
 
 import {
   StepExplanationCard,

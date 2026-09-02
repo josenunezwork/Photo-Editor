@@ -24,12 +24,12 @@ import { agentToolSurfaceV1 } from '../agent/agentToolSurface';
 import {
   AGENT_OPERATION_CLASS_IDS_V1,
   type AgentOperationClassV1,
-} from '../agent/agentOperationAllowlist';
+} from '../agent/operation/agentOperationAllowlist';
 import { AGENT_LAYER_BLEND_MODE_IDS } from '../agent/agentDocumentGraph';
 import type {
   AgentOperationPolicyResolutionV1,
   AgentOperationPolicyStateV1,
-} from '../agent/agentOperationPolicy';
+} from '../agent/operation/agentOperationPolicy';
 import type {
   AgentProcedureV3,
   AgentProcedureV3Node,

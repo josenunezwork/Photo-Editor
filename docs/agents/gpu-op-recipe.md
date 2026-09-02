@@ -11,7 +11,7 @@ The app ships 50+ ops and this codebase is complete enough that "add X" requests
 already shipped under a GIMP/GEGL name. Before writing anything:
 
 ```
-grep -n "<name-ish>" src/engine/ops/registry.ts src/lib/opSearch.ts GIMP_ALGORITHMS.md
+grep -n "<name-ish>" src/engine/ops/registry.ts src/lib/shell/opSearch.ts GIMP_ALGORITHMS.md
 ```
 
 Check synonyms (Photoshop name vs GIMP name vs GEGL operation name). Only proceed once absence is
@@ -34,7 +34,7 @@ intermediates are RGBA16F.
 | 2 | `src/engine/shaders/ops/<category>.ts` | the `#version 300 es` fragment shader (template string); reuse helpers from `shared.ts` (`srgb_to_linear` / `linear_to_srgb` etc.) | none — **runtime-only** (see pitfalls) |
 | 3 | `src/engine/ops/registry.ts` | entry in `OP_DEFINITIONS_BY_TYPE` (label, category, `ParamSpec[]`) | it's a `Record<AdjustmentOpType, …>` — **compile error** until added |
 | 4 | `src/engine/ops/executor.ts` | import the shader; `case` in the dispatch switch → a pass method (`this.program(name, src)` for caching, `setUniform`, ping-pong FBOs) | `const unhandled: never = node.type` — **compile error** until handled |
-| 5 | `src/lib/opSearch.ts` | `OP_SEARCH_METADATA` entry (description + search keywords) | `satisfies Record<OpDefinition['type'], …>` — **compile error** until added |
+| 5 | `src/lib/shell/opSearch.ts` | `OP_SEARCH_METADATA` entry (description + search keywords) | `satisfies Record<OpDefinition['type'], …>` — **compile error** until added |
 | 6 | `src/lib/automation/recipe/editorCommandCatalogPin.ts` | pinned row for the auto-derived menu command (`editor.filter.<type>` / `editor.colors.<type>`), normally `sideEffect: "reversible-edit"` | `MenuBar.commandCatalogPin.test.tsx` — **loud test failure** until pinned |
 
 Name shaders and ops after their GIMP/GEGL counterparts.

@@ -1,5 +1,5 @@
 import type { EditorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
-import type { ExperienceMode } from '@/lib/experienceMode';
+import type { ExperienceMode } from '@/lib/shell/experienceMode';
 
 /**
  * The small, eager command-palette seam. MenuBar and Project Hub need these

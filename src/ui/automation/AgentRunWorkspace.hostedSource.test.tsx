@@ -18,7 +18,7 @@ import {
   type AutomationEditorStatus,
 } from '@/lib/automation/recipe/status';
 import { AgentCompanionFailureError } from '@/lib/automation/provider/agentCompanion';
-import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import {
@@ -50,9 +50,9 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   requestAgentCompanionTurn: companion.requestTurn,
 }));
 
-vi.mock('@/ui/automation/runWorkspace/hostedProviderTransport', async (importOriginal) => ({
+vi.mock('@/ui/automation/runWorkspace/provider/hostedProviderTransport', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/ui/automation/runWorkspace/hostedProviderTransport')
+    typeof import('@/ui/automation/runWorkspace/provider/hostedProviderTransport')
   >()),
   resolveHostedAgentRunTransportV1: hostedSeam.resolve,
 }));

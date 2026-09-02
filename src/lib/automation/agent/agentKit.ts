@@ -22,7 +22,7 @@ import {
   agentProviderCapabilitySummaryV1,
   type AgentCapabilityIntent,
   type AgentCapabilityAuthority,
-} from './agentCapabilityCatalog';
+} from './capability/agentCapabilityCatalog';
 import {
   agentProviderTurnToolDefinitionsForGoalV1,
   agentProviderTurnToolDefinitionsV1,

@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
-import { isModulePreloadError, recordDiagnostic } from '@/lib/errorLog';
+import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 
 /*
  * The boundary for lazily loaded chunks.

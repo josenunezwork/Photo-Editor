@@ -12,7 +12,7 @@ import {
   type LocalExportDeclaration,
   type PendingAgentExportReview,
   type PreparedAgentExportReview,
-} from '@/app/agentOutputCoordinator';
+} from '@/automationRuntime/agentOutputCoordinator';
 
 export interface AgentOutputWorkspaceProps {
   /** A capability starter opens exactly one locally-reviewed output task. */

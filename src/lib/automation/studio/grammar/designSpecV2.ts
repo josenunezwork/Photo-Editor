@@ -71,7 +71,7 @@ export type DesignPaletteTokenIdV2 =
   | 'primary' | 'secondary' | 'accent' | 'surface' | 'ink' | 'muted' | 'inverse' | 'highlight';
 export type DesignTypeStepIdV2 =
   | 'display' | 'headline' | 'subhead' | 'body' | 'caption' | 'label';
-/** The 15 shipped `src/lib/fontCatalog.ts` fallback ids; nothing else is nameable. */
+/** The 15 shipped `src/lib/shell/fontCatalog.ts` fallback ids; nothing else is nameable. */
 export type DesignFontCatalogIdV2 =
   | 'inter' | 'system-ui' | 'arial' | 'helvetica-neue' | 'verdana' | 'trebuchet'
   | 'georgia' | 'times' | 'palatino' | 'garamond' | 'jetbrains-mono'

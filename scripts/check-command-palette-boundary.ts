@@ -30,7 +30,7 @@ export function evaluateCommandPaletteArtifact(
   if (!existsSync(paletteMapPath)) return ['Command palette boundary: missing sourcemap for ' + paletteFile];
   const paletteMap = JSON.parse(readFileSync(paletteMapPath, 'utf8')) as { sources?: unknown };
   const paletteSources = Array.isArray(paletteMap.sources) ? paletteMap.sources.filter((source): source is string => typeof source === 'string') : [];
-  for (const required of ['src/ui/layout/CommandPalette.tsx', 'src/lib/command/commandPalette.ts', 'src/lib/favoriteCommands.ts']) {
+  for (const required of ['src/ui/layout/CommandPalette.tsx', 'src/lib/command/commandPalette.ts', 'src/lib/shell/favoriteCommands.ts']) {
     if (!paletteSources.some((source) => source.endsWith(required))) errors.push('Command palette boundary: ' + paletteFile + ' does not contain expected lazy source ' + required);
   }
 

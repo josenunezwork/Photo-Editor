@@ -18,7 +18,7 @@ import {
   formatBytes,
   validateProjectDimension,
 } from '@/lib/dimensions';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { createDocumentColorSettings, type ColorProfileSummary } from '@/lib/image/colorProfile';
 import { clampNumber } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';

@@ -6,7 +6,7 @@ import {
   agentRunReceiptJsonV1,
   agentRunReceiptMarkdownV1,
   buildAgentRunReceiptV1,
-} from '@/lib/automation/agent/agentRunReceipt';
+} from '@/lib/automation/agent/run/agentRunReceipt';
 import { automationReportDetail } from '@/lib/automation/recipe/reports';
 import {
   automationRunReportMarkdown,

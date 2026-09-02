@@ -1,4 +1,4 @@
-import type { EditorNotification } from '@/lib/notifications';
+import type { EditorNotification } from '@/lib/platform/notifications';
 
 /** The notification UI is useful only once there is something to deliver or review. */
 export function shouldMountNotificationCenter(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createLutAsset } from '@/model/LutAsset';
-import { sampleLut3d } from '@/lib/lut3d';
+import { sampleLut3d } from '@/lib/pixelOps/lut3d';
 import { fullscreenVertexShader } from './common';
 import { lut3dFragmentShader } from './ops/color';
 

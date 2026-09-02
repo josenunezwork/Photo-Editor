@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_OPERATION_CLASS_IDS_V1,
   type AgentOperationClassV1,
-} from '@/lib/automation/agent/agentOperationAllowlist';
+} from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import {
   createDefaultAgentOperationPolicyV1,
   serializeAgentOperationPolicyDocumentV1,
@@ -16,8 +16,8 @@ import {
   type AgentOperationPolicyResolutionV1,
   type AgentOperationPolicyStateV1,
   type AgentOperationPolicyV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
-import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/agentOperationPolicyStore';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
+import type { AgentOperationPolicyWriteResultV1 } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 import { AGENT_STEP_TOOL_CLASS_V1 } from '@/lib/automation/agent/agentStepExplanation';
 
 import { TooltipProvider } from '@/ui/primitives';

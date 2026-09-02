@@ -1,4 +1,4 @@
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { parseAutomationCommandJson, type AutomationPanelCommand } from './commands';
 import {
   automationCreativeBriefExample,

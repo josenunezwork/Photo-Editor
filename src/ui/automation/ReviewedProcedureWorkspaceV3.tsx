@@ -26,7 +26,7 @@ import type {
 } from '@/lib/automation/procedure/agentProcedureV3';
 import { compileAgentProcedureV3 } from '@/lib/automation/procedure/agentProcedureV3';
 import type { AgentProcedureWorkspaceAuditV3 } from '@/lib/automation/procedure/agentProcedureWorkspacePolicyV3';
-import { loadAgentOperationPolicyV1 } from '@/lib/automation/agent/agentOperationPolicyStore';
+import { loadAgentOperationPolicyV1 } from '@/lib/automation/agent/operation/agentOperationPolicyStore';
 import {
   createInitialAgentProcedureInterpreterStateV3,
   runAgentProcedureInterpreterV3,
@@ -69,7 +69,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { captureAdaptiveAgentPreview } from './agentPreviewCapture';
-import { reviewedProcedureV3RunCoordinator } from '@/app/reviewedProcedureV3RunCoordinator';
+import { reviewedProcedureV3RunCoordinator } from '@/automationRuntime/reviewedProcedureV3RunCoordinator';
 import { joinReviewedProcedureArray } from './reviewedProcedureArrays';
 
 // Loaded only on the first expansion of the provenance disclosure below, so

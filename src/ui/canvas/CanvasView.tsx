@@ -3,7 +3,7 @@ import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, use
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
-import type { PixelProvenanceResult } from '@/lib/pixelProvenance';
+import type { PixelProvenanceResult } from '@/lib/pixelOps/pixelProvenance';
 import type { LayerResourceSnapshot, ResourceManagerSnapshot } from '@/engine/ResourceManager';
 import {
   agentLayerResourceSnapshotByteLength,
@@ -17,8 +17,8 @@ import {
   type RectShape,
   type Selection,
 } from '@/model/Selection';
-import { errorMessage } from '@/lib/errors';
-import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/appearance';
+import { errorMessage } from '@/lib/platform/errors';
+import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
   clearRecoverySession,
   isTiledRecoverySession,
@@ -30,14 +30,14 @@ import {
   saveTiledRecoverySession,
   type StoredSession,
   type StoredTiledSession,
-} from '@/lib/sessionRecovery';
+} from '@/lib/platform/sessionRecovery';
 import {
   canvasHudToggleLabel,
   canvasHudToggleTooltip,
   canvasHudZoomActionLabel,
   canvasHudZoomActionTooltip,
   canvasHudZoomInputMeta,
-} from '@/lib/canvasHud';
+} from '@/lib/shell/canvasHud';
 import {
   effectComparisonControlMeta,
   effectComparisonSliderValueText,
@@ -48,7 +48,7 @@ import {
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
-import { navigatorFitRectViewport } from '@/lib/navigator';
+import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import {
   createEmptyDocumentTab,
   documentTabTitle,
@@ -64,14 +64,14 @@ import {
 } from '@/lib/layer/layerTransform';
 import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
-import { penDraftToVectorPath } from '@/lib/penDraft';
+import { penDraftToVectorPath } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/open';
 import {
   getHandleFromDataTransferItem,
-} from '@/lib/fsAccess';
+} from '@/lib/platform/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 // `saveProjectDocumentSnapshotDetailed` is statically imported (it already lives in
 // the entry chunk via `libraryStore`, so this costs no bytes) to avoid the mixed
@@ -84,7 +84,7 @@ import {
   isCurrentRecentCapture,
   retireRecentCapture,
 } from './recentCaptureTokens';
-import { assertDocumentFitsTextureLimit } from '@/lib/gpuTextureLimits';
+import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import {
   checkedClipboardImageTargetDimensions,
@@ -95,7 +95,7 @@ import {
   emptyCanvasActionMeta,
   emptyCanvasDropOverlayMeta,
   emptyCanvasSampleTourItems,
-} from '@/lib/emptyCanvas';
+} from '@/lib/shell/emptyCanvas';
 // The IMP8 Project Hub is the PM-first landing surface — a full-bleed sibling of
 // the always-mounted WebGL canvas. Shell + Start/Recents/Continue + the Projects
 // grid ride the eager entry chunk (HomeDashboard was already eager); only
@@ -108,28 +108,28 @@ import { currentHistoryIndex, historyTimelineEntries } from '@/state/history';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { openProjectHub } from '@/lib/projectHub';
+import { openProjectHub } from '@/lib/shell/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
-import { buildRulerTicks } from '@/lib/rulers';
+import { buildRulerTicks } from '@/lib/shell/rulers';
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   scaleGuides,
-} from '@/lib/guides';
+} from '@/lib/shell/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selection/selectionHud';
 import { stampVisibleSummary } from '@/lib/stampVisible';
-import { isAutomationWorkspaceTarget, SHORTCUTS } from '@/lib/keymap';
+import { isAutomationWorkspaceTarget, SHORTCUTS } from '@/lib/shell/keymap';
 import { estimateAgentCanvasCapability } from '@/lib/automation/agent/agentCanvasCapability';
 import {
   appendNotificationHistory,
   notificationAutoDismissDelay,
   type EditorNotification,
-} from '@/lib/notifications';
-import { recordDiagnostic } from '@/lib/errorLog';
-import { brushCursorMetrics } from '@/lib/brushCursor';
-import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
+} from '@/lib/platform/notifications';
+import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { brushCursorMetrics } from '@/lib/shell/brushCursor';
+import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { strokeDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './quickMaskOverlay';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
@@ -175,7 +175,7 @@ import {
   type LookPresetPreview,
   type LookPresetPreviewRequest,
   type LookPresetPreviewSummary,
-} from '@/lib/lookPresetPreview';
+} from '@/lib/shell/lookPresetPreview';
 import {
   createEffectSoloPreview,
   documentForEffectSoloPreview,
@@ -3300,7 +3300,7 @@ export function CanvasView() {
     // The implementation module is not fetched until a human has explicitly
     // armed the one-shot tool and pressed the primary pointer button. In
     // particular, pointer movement cannot schedule GPU work or a readback.
-    void import('@/lib/pixelProvenance').then(({ inspectPixelProvenance }) => {
+    void import('@/lib/pixelOps/pixelProvenance').then(({ inspectPixelProvenance }) => {
       const result = inspectPixelProvenance(compositor, expectedDocument, x, y);
       const current = useEditorStore.getState().document;
       if (current === expectedDocument && current.revision === expectedDocument.revision) {
@@ -6389,8 +6389,8 @@ export function CanvasView() {
     }
 
     const merge = kind === 'exposure-fusion'
-      ? (await import('@/lib/exposureFusion')).fuseExposures
-      : (await import('@/lib/focusStack')).focusStack;
+      ? (await import('@/lib/pixelOps/exposureFusion')).fuseExposures
+      : (await import('@/lib/pixelOps/focusStack')).focusStack;
 
     try {
       await deferHeavyWork(summary.busyLabel, () => {

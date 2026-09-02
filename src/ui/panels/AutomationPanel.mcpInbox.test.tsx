@@ -11,8 +11,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AutomationJobCoordinatorProvider } from '@/app/AutomationJobCoordinatorProvider';
-import { MCP_INBOX_POLL_INTERVAL_MS } from '@/lib/automation/agent/mcpInboxProtocol';
+import { AutomationJobCoordinatorProvider } from '@/automationRuntime/AutomationJobCoordinatorProvider';
+import { MCP_INBOX_POLL_INTERVAL_MS } from '@/lib/automation/agent/mcp/mcpInboxProtocol';
 import { OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from '@/lib/automation/provider/openaiBrowser';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
@@ -23,7 +23,7 @@ const inboxMock = vi.hoisted(() => ({
   reportAgentCompanionInboxResult: vi.fn(),
 }));
 
-vi.mock('@/lib/automation/agent/mcpInboxClient', () => inboxMock);
+vi.mock('@/lib/automation/agent/mcp/mcpInboxClient', () => inboxMock);
 
 import { AutomationPanel } from './AutomationPanel';
 

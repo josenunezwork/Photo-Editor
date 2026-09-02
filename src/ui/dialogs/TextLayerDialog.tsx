@@ -2,7 +2,7 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic } from 'lucide-react';
 
 import { DialogButtons, Dialog, NumberInput, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { TEXT_FONT_OPTIONS, textLayerSetupSummary } from '@/lib/text/textOptions';
-import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
+import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { TextContent } from '@/model/Layer';
 
 export function TextLayerDialog({

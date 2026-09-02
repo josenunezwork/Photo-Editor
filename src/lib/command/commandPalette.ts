@@ -1,4 +1,4 @@
-import type { ExperienceMode } from '@/lib/experienceMode';
+import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import {
   fuzzyMatch,
   type FuzzyMatch,

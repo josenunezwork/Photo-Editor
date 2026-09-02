@@ -81,7 +81,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 ```
 src/
   main.tsx, App.tsx
-  app/               # composition and long-lived UI coordinators
+  automationRuntime/ # automation coordinators, bridges, and runtime composition
   assets/            # bundled static assets
     models/          # prebuilt local-segmentation model and license
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
@@ -107,9 +107,23 @@ src/
     hosted/          # optional hosted-access and Cloud-backup UI
     hub/             # eager Project Hub shell and sections
     projects/        # project detail, culling, sync, and archive UI
-  lib/               # file IO, image decode, color utils, math, keymap, persistence
+  lib/               # shared domain helpers, file IO, math primitives, and persistence
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent observations, checked local commands, canvas port
+        brief/        # agent brief records, drafting, compilation, inbox, and handoff
+        capability/   # capability catalog, registry, and starter prompts
+        delegation/   # delegation profiles, persistence, and track records
+        ghost/        # provider-free planning previews and reversible staging
+        layer/        # typed layer proposals, transforms, masks, and execution
+        local/        # checked local planning, handoff, and tool execution
+        mcp/          # companion inbox protocol, client, and tool catalog
+        operation/    # operation policy, allowlist, and policy persistence
+        plan/         # plan records, edits, presets, and scorecards
+        project/      # project fan-out plans, ledgers, and persistence
+        recipe/       # agent recipe actions and document builders
+        run/          # run state, history, receipts, replay, and rollback
+        selection/    # typed selection proposals and execution
+        trust/        # trust policy, graduation offers, and local persistence
       benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
@@ -131,10 +145,13 @@ src/
     image/           # browser image decoding and color-profile inspection
     layer/           # layer align/merge/delete/transform, quads, masks, names, style metadata
     library/         # local Project Hub and Library persistence
+    pixelOps/        # lazy whole-image and whole-layer pixel algorithms
+    platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
     security/        # browser security and credential-boundary policy
     selection/       # selection adjust and HUD helpers
+    shell/           # editor-shell metadata, navigation, commands, and presentation state
     text/            # text layout/raster, CSS, editing, options, selection, style presets
     vector/          # vector rendering, vector layers, and path editing
     workspace/       # workspace reset and summary helpers
@@ -150,9 +167,9 @@ top-level architecture when directories move.
 ### Automation boundaries
 
 - `src/ui/automation` presents review, consent, previews, recovery, and
-  accessible operator controls. `src/app` composes those surfaces and owns
-  long-lived coordinators; neither turns UI state into general execution
-  authority.
+  accessible operator controls. `src/automationRuntime` composes those
+  surfaces and owns long-lived coordinators; neither turns UI state into
+  general execution authority.
 - `src/lib/automation` is UI-neutral. Its `canvasPort` is injected by the
   canvas host, so automation never imports React/canvas presentation modules.
   Exact document mutations use checked execution and revision/history evidence;

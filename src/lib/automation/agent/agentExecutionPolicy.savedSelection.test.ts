@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { classifyAgentExecutionCall, type AgentExecutionPolicyOptions } from './agentExecutionPolicy';
 import { agentRegionBriefSlotPhraseV1 } from './agentRegionBriefBinding';
-import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1 } from './agentSelection';
+import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1 } from './selection/agentSelection';
 import type { AutomationEditorStatus } from '../recipe/status';
 
 /**

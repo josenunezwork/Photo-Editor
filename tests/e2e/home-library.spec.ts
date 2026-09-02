@@ -9,7 +9,7 @@ const EXPERIENCE_MODE_STORAGE_KEY = 'gimpshop:experienceMode';
 
 // The additive, document-agnostic library surface the automation bridge exposes.
 // Declared locally so the spec does not have to import app source into the test
-// build; the shapes mirror src/app/AutomationBridge.tsx.
+// build; the shapes mirror src/automationRuntime/AutomationBridge.tsx.
 interface LibraryProjectSummary {
   id: string;
   name: string;

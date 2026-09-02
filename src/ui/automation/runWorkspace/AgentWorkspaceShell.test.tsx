@@ -18,7 +18,7 @@ vi.mock('@/ui/automation/AgentRunWorkspace', () => ({
   ),
 }));
 
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import { TooltipProvider } from '@/ui/primitives';
 import { AgentWorkspaceShell } from './AgentWorkspaceShell';
 

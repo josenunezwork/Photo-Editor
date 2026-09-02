@@ -46,7 +46,7 @@ import {
   type AgentTasteStrengthLeanV1,
   type AgentTasteVerdictV1,
 } from './agentTasteLedger';
-import type { AgentOperationClassV1 } from './agentOperationAllowlist';
+import type { AgentOperationClassV1 } from './operation/agentOperationAllowlist';
 
 /** `gimpshop:camelCase`, matching `agentOperationPolicyStore.ts` / `agentAssignmentStore.ts`. */
 export const AGENT_TASTE_LEDGER_STORAGE_KEY = 'gimpshop:agentTasteLedger';

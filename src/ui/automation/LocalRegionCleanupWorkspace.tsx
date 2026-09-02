@@ -103,7 +103,7 @@ import type { LocalSpatialTreatment } from '@/lib/automation/spatial/localSpatia
 import type { LibraryProject } from '@/lib/library/types';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
-import { isModulePreloadError } from '@/lib/errorLog';
+import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { LocalRegionSuggestionPanel } from './LocalRegionSuggestionPanel';
 import { validRegionSuggestionQuery } from './regionSuggestionUiModel';

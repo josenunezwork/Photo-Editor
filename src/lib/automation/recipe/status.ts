@@ -3,7 +3,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
-import type { ExperienceMode } from '@/lib/experienceMode';
+import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { normalizeEffectComparisonSplit } from '@/lib/effect/effectComparison';
 import { automationExecutionGate, type AutomationExecutionCapability } from './executionGate';
 

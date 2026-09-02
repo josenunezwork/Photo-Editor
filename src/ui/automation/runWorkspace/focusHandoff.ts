@@ -1,6 +1,6 @@
 import { useCallback, useRef } from 'react';
 
-import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/focusLayer';
+import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 
 /**
  * Cross-surface focus handoffs for the Agent Run workspace.

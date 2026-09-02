@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MAX_ARCHIVE_COMPRESSED_BYTES, MAX_ARCHIVE_ENTRIES } from '@/lib/archiveLimits';
+import { MAX_ARCHIVE_COMPRESSED_BYTES, MAX_ARCHIVE_ENTRIES } from '@/lib/platform/archiveLimits';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
 import {

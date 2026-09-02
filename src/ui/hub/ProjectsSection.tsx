@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type DragEvent } from 'rea
 
 import { Cloud, FolderKanban, FolderPlus } from 'lucide-react';
 
-import { getHandleFromDataTransferItem, listOpenableFilesInDirectory } from '@/lib/fsAccess';
+import { getHandleFromDataTransferItem, listOpenableFilesInDirectory } from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import type { ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';

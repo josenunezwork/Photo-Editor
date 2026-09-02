@@ -4,7 +4,7 @@ import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import type { ExportMetadata } from '@/lib/export/metadata';
 import type { ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import type { BlendMode } from '@/model/types';
-import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
+import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import type { Document } from '@/model/Document';
@@ -22,7 +22,7 @@ import type {
   CreateCreativeStudioReviewResultV1,
   CreativeStudioReviewHandleV1,
   CreativeStudioSelectedIntentV1,
-} from '@/app/creativeStudioArtifactController';
+} from '@/automationRuntime/creativeStudioArtifactController';
 import type { StudioDigest } from '@/lib/automation/studio/contracts';
 import type { CreativeStudioCanvasPublicationResultV1 } from './creativeStudioCanvasPublication';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';

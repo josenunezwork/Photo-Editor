@@ -10,7 +10,7 @@ import {
   type AgentProcedureV3Node,
 } from '../../procedure/agentProcedureV3';
 import { AGENT_LAYER_BLEND_MODE_IDS } from '../../agent/agentDocumentGraph';
-import { AGENT_CAPABILITY_CATALOG_V1 } from '../../agent/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '../../agent/capability/agentCapabilityCatalog';
 
 export const PROCEDURE_SKILL_VERSION_SCHEMA = 1 as const;
 export const MAX_PROCEDURE_SKILL_VERSION = 1_000_000;

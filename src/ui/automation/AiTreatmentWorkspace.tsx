@@ -17,7 +17,7 @@ import type {
   AiTreatmentCompanionImage,
   AiTreatmentCompanionImageRole,
 } from '@/lib/automation/provider/aiTreatmentCompanion';
-import type { AgentLocalRegionHandoffV1 } from '@/lib/automation/agent/agentLocalRegionHandoff';
+import type { AgentLocalRegionHandoffV1 } from '@/lib/automation/agent/local/agentLocalRegionHandoff';
 import type { AiTreatmentPlanningActivity } from '@/lib/automation/provider/aiTreatmentCompanion';
 import { saveTextFile } from '@/lib/export/encode';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';

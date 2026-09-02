@@ -28,7 +28,7 @@ vi.mock('@/ui/panels/ProjectPanel', () => ({
 }));
 
 import { PanelDock } from './PanelDock';
-import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 

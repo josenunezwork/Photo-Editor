@@ -10,7 +10,7 @@ import {
   useAgentBriefScopeDraftStore,
   type AgentBriefScopeDraftRefV1,
   type AgentBriefScopeV1,
-} from '@/lib/agentBriefScopeDraft';
+} from '@/lib/automation/agent/brief/agentBriefScopeDraft';
 import { expectOwnedMounts } from '@/test/agentRunRegionMembership';
 
 import { AgentBriefScopePill } from './AgentBriefScopePill';
@@ -133,7 +133,7 @@ describe('AgentBriefScopePill', () => {
   });
 
   it('keeps the optional pill mount owned by the Intake region', () => {
-    expectOwnedMounts('runWorkspace/AgentRunIntakeRegion.tsx', [
+    expectOwnedMounts('runWorkspace/run/AgentRunIntakeRegion.tsx', [
       '<AgentBriefScopePill',
     ]);
   });

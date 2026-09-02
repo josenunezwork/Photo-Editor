@@ -252,7 +252,7 @@ and `versions?: readonly LibraryDocumentVersion[]` (`src/lib/library/types.ts`).
 `isLibraryProject` guards get new clauses in the existing `isOptionalFiniteNumber` style, and per the house
 rule an invalid value (non-integer/out-of-range rating, unknown flag, malformed version entry) drops that
 field on load rather than throwing. The keyboard model for culling is a pure, unit-tested mapper
-(`src/lib/cullKeys.ts`, the `toolbarNav.ts` precedent): `cullKeyAction(key)` returns a typed `CullAction`
+(`src/lib/shell/cullKeys.ts`, the `toolbarNav.ts` precedent): `cullKeyAction(key)` returns a typed `CullAction`
 union and `cullActionAdvances(action)` pins the auto-advance invariant, so `CullMode` only interprets
 actions and the intent is testable in the Node vitest env with no DOM.
 
@@ -378,7 +378,7 @@ clears the ref and redraws the canonical positive revision. Adjustment layers ar
 path mixes the effected backdrop at opacity and does not apply raster/group blend math.
 
 Two sibling modules reuse that same render-only mechanism through the shared `isTransientRenderRevision` predicate.
-`src/lib/lookPresetPreview.ts` (Live Look Audition, PT68) auditions an op-preset "look" — the adjustment nodes it would
+`src/lib/shell/lookPresetPreview.ts` (Live Look Audition, PT68) auditions an op-preset "look" — the adjustment nodes it would
 add — on the active raster layer while the preset menu is open, and `src/lib/effect/effectSoloPreview.ts` (Live Effect Solo
 Audition, PT69) previews a single effect in isolation by temporarily enabling it and bypassing the layer's other active
 effects. Both derive a shallow render-only document keyed to a safe transient render revision (`-2`, `-3`, ...), so the
@@ -430,7 +430,7 @@ directory boundary is deliberate:
 
 ```text
 src/
-  app/                         composition and durable UI coordinators
+  automationRuntime/           automation coordinators, bridges, and runtime composition
   ui/automation/               review, consent, previews, and operator controls
   ui/canvas/hooks/             canvas-host gateway assembly and document IO hooks
   lib/automation/
@@ -444,10 +444,11 @@ src/
 ```
 
 `src/ui/automation` owns presentation: it makes an operator review previews,
-grant consent, acknowledge recovery, and choose a local region. `src/app`
-composes that UI with the long-lived job and same-tab run coordinators. The
-domain modules under `lib/automation` stay UI-neutral and accept dependencies
-at their boundary; they do not import UI components to obtain authority.
+grant consent, acknowledge recovery, and choose a local region.
+`src/automationRuntime` composes that UI with the long-lived job and same-tab
+run coordinators. The domain modules under `lib/automation` stay UI-neutral
+and accept dependencies at their boundary; they do not import UI components
+to obtain authority.
 `agent/canvasPort.ts` is the injected contract to the canvas host. The canvas
 implements GPU access, browser IO, transient documents, checked snapshots,
 inspection, and exact resource commands; automation asks only for the typed
@@ -517,7 +518,7 @@ consolidation forbids:
 - `agent/agentProtocolJson.ts`'s `ownRecord` admits exactly what `isExactDataRecord` admits, but is
   built from primordials captured at module load and walks keys with an index loop — it refuses to
   depend on a mutable `Array.prototype.every` while canonicalizing an untrusted procedure.
-- `runWorkspace/hostedProviderTransport.ts`'s guard lets **arrays** pass, deliberately, because it
+- `runWorkspace/provider/hostedProviderTransport.ts`'s guard lets **arrays** pass, deliberately, because it
   duck-checks an opaque SDK object. It is named `isObjectLike` so the difference is visible.
 
 ### An unreferenced export here usually is not dead code
@@ -607,10 +608,11 @@ defer-to-milestone as one pure function. `agent/agentOutcomeAssertion` parses an
 expectation grammar into a frozen, zero-authority verdict. `agent/agentCheckpointDiffImage`
 computes bounded alpha-aware diff mask/heatmap rasters, and the `checkpointDiffImage` capability on
 `agent/canvasPort` is the canvas-owned seam that captures and encodes them under the same
-identity/revision fences as metric checkpoint diffs. `app/proposalPreviewCoordinator` renders
-uncommitted proposal previews and bounded exact options inside disposable reverted branches
-through the existing checked executors — the transient revision never survives and every outcome is
-literally `committed: false`. `agent/agentRunTelemetry` is a pure, clock-injected budget/latency
+identity/revision fences as metric checkpoint diffs.
+`automationRuntime/proposalPreviewCoordinator` renders uncommitted proposal
+previews and bounded exact options inside disposable reverted branches through
+the existing checked executors — the transient revision never survives and
+every outcome is literally `committed: false`. `agent/agentRunTelemetry` is a pure, clock-injected budget/latency
 model with no cost fields, and `agent/agentRunHistoryStore` is a separate client-only IndexedDB
 ledger (bounded LRU, size-capped entries, local-only deletable goal text) whose unavailability can
 never affect a run. `ui/automation/AgentDiffViewer` and `ui/automation/AgentRunHistoryPanel` remain
@@ -736,7 +738,7 @@ Beyond rendering, the compositor also exposes:
 - applyDisplacementWarp: the Liquify warp pass — it resamples a layer's pre-stroke backup through an
   RG32F displacement grid (texelFetch-based bilinear) straight into the live layer texture.
 - getPerfStats / runBenchmark: rolling per-frame timing for the performance HUD and a
-  gl.finish()-synchronized throughput benchmark. The frame-time math lives in src/lib/perfStats.ts.
+  gl.finish()-synchronized throughput benchmark. The frame-time math lives in src/lib/platform/perfStats.ts.
 
 ### Incremental compositing (dirty-region replay)
 
@@ -923,7 +925,7 @@ The React UI lives under src/ui/.
   dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
 - layout/DocumentTabStrip.tsx: accessible, horizontally scrolling live-document tabs with dirty state,
   retained-memory labels, bounded creation, middle-click/explicit close, and unsaved-change confirmation.
-- panels/FontBrowser.tsx + lib/fontCatalog.ts: curated stacks plus an explicit, permission-gated Local Font Access
+- panels/FontBrowser.tsx + lib/shell/fontCatalog.ts: curated stacks plus an explicit, permission-gated Local Font Access
   flow. Numeric Weight and Width controls map onto variable-font `wght`/`wdth` behavior where the browser font supports it.
 - panels/: layers, properties, history, color, scopes, and navigator panels.
 - primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
@@ -936,7 +938,7 @@ UI text should be compact and tool-like. Use lucide icons for icon buttons where
 
 ### Workspace experience disclosure
 
-`src/lib/experienceMode.ts` defines the `essentials | pro` presentation preference. It is deliberately
+`src/lib/shell/experienceMode.ts` defines the `essentials | pro` presentation preference. It is deliberately
 outside the Document model: changing it must not create a history command, mark a document dirty, alter
 pixels, change file compatibility, or grant/revoke any capability. `main.tsx` resolves the saved choice
 and applies `data-experience` to the root before React renders; `editorStore.ts` exposes the current value
@@ -984,7 +986,7 @@ The canvas element stays a **direct** child of the section at all times (the Pla
 ownership is split across the two stores by concern: `useEditorStore` owns `hubOpen` (initial `true`) + `setHubOpen`
 — a zenMode-style orthogonal UI-mode flag whose invariant is `document === null ⇒ hubOpen === true` (`setHubOpen(false)`
 is a guarded no-op with no live document); `useLibraryStore` owns the ephemeral, non-persisted `hubSection`
-(`'projects' | 'recents' | 'start'`) + `hubProjectId`. The `src/lib/projectHub.ts` `openProjectHub(options?)` facade
+(`'projects' | 'recents' | 'start'`) + `hubProjectId`. The `src/lib/shell/projectHub.ts` `openProjectHub(options?)` facade
 sets both stores from every "show the hub" caller (the MenuBar wordmark button, the `editor.window.project-hub`
 command / `Cmd+Shift+P` chord, the tab-strip Home button, and closing the last tab). The hub shell, Start, Recents,
 the Continue-editing strip, and the Projects grid (`ProjectsSection` + `ProjectCard`) sit on the **eager** entry path
@@ -1090,7 +1092,7 @@ same immutable scoped capture without resizing the document or entering history.
 
 ### Contextual command center
 
-`src/lib/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts
+`src/lib/shell/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts
 a deliberately small editor snapshot—document presence and dirtiness, selection presence, and normalized active-layer
 type/lock state—plus the canonical live `PaletteCommand[]`. Policy candidates are identified only by stable semantic
 command id. The resolver keeps the original enabled command objects, attaches concise rationale text, skips missing or
@@ -1112,7 +1114,7 @@ omits listbox `aria-controls`/`aria-activedescendant`; typing restores the norma
 result list keeps its accessible label and selected state on each `role="option"` itself, contains no nested controls,
 and exposes row-aligned pointer/touch pin controls in a sibling column plus an active-option control in the footer.
 
-`src/lib/contextualActionBar.ts` derives presentation metadata and one deterministic visibility decision from that
+`src/lib/shell/contextualActionBar.ts` derives presentation metadata and one deterministic visibility decision from that
 same suggestion array. The bar is eligible only for an Essentials document with suggestions, outside Zen mode,
 the command center, Crop, and Transform. `ContextualActionBar.tsx` never registers or clones a command: it preserves
 the resolver's canonical command objects and caps the surface at three items. MenuBar's tested execution adapter
@@ -1137,7 +1139,7 @@ Tools are selected in store as ToolId and exposed by the toolbar, keymap, and ca
 
 Every per-tool fact — id, label, status-bar readout, shortcut, toolbar slot, and behavioral family membership — is declared once in src/model/toolRegistry.ts. ToolId itself is derived from that array (src/model/EditorValueTypes.ts re-exports it), and the toolbar order, keymap tool bindings and shortcut-help rows, status bar, paint status chip, brush cursor, tool hints, and contextual action bar all read the registry instead of keeping their own copy.
 
-Global shortcuts are defined in src/lib/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
+Global shortcuts are defined in src/lib/shell/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element. Tool keys are the registry's dispatch: keymap.toolForKey wraps the pure lookup for the one stateful case, re-pressing M to cycle the marquee shape.
 
 ### Direct manipulation and touch ownership
 

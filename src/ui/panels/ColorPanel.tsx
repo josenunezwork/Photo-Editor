@@ -7,7 +7,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
-import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/eyeDropper';
+import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/platform/eyeDropper';
 import {
   colorContrastCopyMeta,
   colorContrastCopyText,
@@ -31,7 +31,7 @@ import {
 } from '@/lib/color/colorPickerControls';
 import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones';
 import type { PinnedColorSampler } from '@/lib/color/colorSamplers';
-import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
+import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recent/recentColors';
 import {
   generatedPaletteCopyMeta,
@@ -42,7 +42,7 @@ import {
   savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
   savedPaletteEmptyState,
-} from '@/lib/savedColors';
+} from '@/lib/shell/savedColors';
 import {
   colorChannelInputMeta,
   colorCssTokenCopyLabel,
@@ -60,7 +60,7 @@ import {
   toolbarResetColorsTooltip,
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
-} from '@/lib/toolbarColors';
+} from '@/lib/shell/toolbarColors';
 import { ConfirmDialog, IconButton, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color/color';
 

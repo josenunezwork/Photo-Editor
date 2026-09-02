@@ -83,7 +83,7 @@ describe('QR1a behavior-bearing hook dependencies', () => {
   });
 
   it('refreshes Agent Run telemetry on journal, run-stage, status, recorder, or turn changes', () => {
-    const receiptHook = source('./runWorkspace/useAgentRunReceipt.ts');
+    const receiptHook = source('./runWorkspace/hooks/useAgentRunReceipt.ts');
     const memo = sourceRegion(
       receiptHook,
       'const telemetryLive: AgentRunTelemetryLiveViewV1 | null = useMemo',

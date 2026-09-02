@@ -1,15 +1,15 @@
 import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/document/documentPresets';
-import { supportsDirectoryPicker } from '@/lib/fsAccess';
+import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import {
   emptyCanvasPresetMeta,
   SAMPLE_QUICK_OPEN_LABEL,
   type EmptyCanvasActionMeta,
   type EmptyCanvasSampleTourId,
   type EmptyCanvasSampleTourItem,
-} from '@/lib/emptyCanvas';
-import type { ExperienceMode } from '@/lib/experienceMode';
+} from '@/lib/shell/emptyCanvas';
+import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { Tooltip } from '@/ui/primitives';
 
 import type { NewDocumentRequest } from '../canvas/CanvasActionsContext';

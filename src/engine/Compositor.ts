@@ -31,7 +31,7 @@ import {
   summarizePerf,
   type BenchmarkResult,
   type PerfStats,
-} from '@/lib/perfStats';
+} from '@/lib/platform/perfStats';
 
 import { getBlendModeDefinition } from './blendModes';
 import {

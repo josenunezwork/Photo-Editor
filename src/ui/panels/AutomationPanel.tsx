@@ -24,7 +24,7 @@ import {
   type McpInboxLoadedArrivalV1,
   type McpInboxOutcomeV1,
   type McpInboxSnapshotEntryV1,
-} from '@/lib/automation/agent/mcpInboxProtocol';
+} from '@/lib/automation/agent/mcp/mcpInboxProtocol';
 import {
   automationCreateProject,
   automationListProjects,
@@ -54,7 +54,7 @@ import {
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/recipe/status';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import {
   findAutomationEditorCommand,
   listAutomationEditorCommands,
@@ -90,12 +90,12 @@ import { initializeBlankDocumentResources, useEditorStore } from '@/state/editor
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
-import { useAutomationJobCoordinator } from '@/app/AutomationJobCoordinatorProvider';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
+import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';
-import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
+import { openAgentWorkspace } from '@/lib/automation/agent/agentWorkspaceLayout';
 
 /*
  * IMP30 Lane A — Agent Run no longer renders inside this panel.
@@ -107,7 +107,7 @@ import { openAgentWorkspace } from '@/lib/agentWorkspaceLayout';
  * panel keeps the entry point so the surface stays findable from the dock.
  *
  * The opener imports no agent code: it flips one boolean in
- * `@/lib/agentWorkspaceLayout`, and AppShell's lazy boundary fetches the agent
+ * `@/lib/automation/agent/agentWorkspaceLayout`, and AppShell's lazy boundary fetches the agent
  * segment. Rendering the workspace in two places at once would also mean two
  * live controllers and two `#agent-run-goal` elements, which is why this is a
  * move rather than an addition.
@@ -122,7 +122,7 @@ const agentRunAvailable = __AGENT_RUNS__;
  * (docs/adr/0015-mcp-companion-endpoint.md).
  */
 const loadMcpInboxCompanion = __LOCAL_MCP_INBOX__
-  ? () => import('@/lib/automation/agent/mcpInboxClient')
+  ? () => import('@/lib/automation/agent/mcp/mcpInboxClient')
   : null;
 
 interface AutomationReportView {

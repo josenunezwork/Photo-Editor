@@ -7,7 +7,7 @@ import {
   setAgentOperationPolicyClassV1,
   unreadableAgentOperationPolicyResolutionV1,
   type AgentOperationPolicyResolutionV1,
-} from '@/lib/automation/agent/agentOperationPolicy';
+} from '@/lib/automation/agent/operation/agentOperationPolicy';
 import { admitAgentProcedureWorkspacePolicyV3 } from '@/lib/automation/procedure/agentProcedureWorkspacePolicyV3';
 import { buildAgentProcedureProvenanceManifestV1 } from '@/lib/automation/procedure/agentProcedureProvenanceV1';
 

@@ -21,7 +21,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { Box, FileUp, RotateCcw, Search, X } from 'lucide-react';
 
-import { ensureReadPermission, supportsFileSystemAccess } from '@/lib/fsAccess';
+import { ensureReadPermission, supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import {
   filterRecentFiles,

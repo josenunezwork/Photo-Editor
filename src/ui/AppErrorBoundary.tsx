@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
-import { recordDiagnostic, serializeDiagnostics } from '@/lib/errorLog';
+import { recordDiagnostic, serializeDiagnostics } from '@/lib/platform/errorLog';
 
 /*
  * Top-level React error boundary.

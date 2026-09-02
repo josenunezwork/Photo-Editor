@@ -1,8 +1,8 @@
 import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, ExportRequest, SizeRequest } from '../agent/canvasPort';
 
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension } from '@/lib/export/encode';
-import { ensureReadPermission } from '@/lib/fsAccess';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';

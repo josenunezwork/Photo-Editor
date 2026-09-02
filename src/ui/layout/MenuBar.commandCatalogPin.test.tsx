@@ -83,7 +83,7 @@ vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: ()
 import { MenuBar } from './MenuBar';
 import { editorCommandDescriptor } from '@/lib/automation/recipe/editorCommands';
 import { PINNED_EDITOR_COMMANDS, type PinnedEditorCommand } from '@/lib/automation/recipe/editorCommandCatalogPin';
-import { resolveThemeMode } from '@/lib/appearance';
+import { resolveThemeMode } from '@/lib/platform/appearance';
 import { useEditorStore } from '@/state/editorStore';
 
 const PIN_MODULE = 'src/lib/automation/recipe/editorCommandCatalogPin.ts';

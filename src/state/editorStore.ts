@@ -93,15 +93,15 @@ import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } f
 import {
   autoEnhanceHistogramRefusalMessage,
   type AutoEnhanceCommandLabel,
-} from '@/lib/autoEnhanceCopy';
-import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
+} from '@/lib/shell/autoEnhanceCopy';
+import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
-import { flipGuides, rotateGuides90 } from '@/lib/guides';
+import { flipGuides, rotateGuides90 } from '@/lib/shell/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
-import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/panelDock';
+import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { flipLayoutFrames, normalizeLayoutFrames, rotateLayoutFrames90, type LayoutFrame } from '@/model/LayoutFrame';
 import {
@@ -156,10 +156,10 @@ import {
 } from '@/lib/layer/layerAlign';
 import type { TextStylePreset } from '@/lib/text/textStylePresets';
 import { normalizeHexColor } from '@/lib/color/color';
-import type { AppearanceState, ThemeMode } from '@/lib/appearance';
-import type { ExperienceMode } from '@/lib/experienceMode';
+import type { AppearanceState, ThemeMode } from '@/lib/platform/appearance';
+import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
-import type { BenchmarkResult, PerfStats } from '@/lib/perfStats';
+import type { BenchmarkResult, PerfStats } from '@/lib/platform/perfStats';
 import type { BlendMode, Point } from '@/model/types';
 import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import {

@@ -14,8 +14,8 @@ import {
   parseAgentProposalV1,
 } from '../../src/lib/automation/agent/agentRunProtocol';
 import { fingerprintAgentResponseCorrelationV2 } from '../../src/lib/automation/provider/agentCompanion';
-import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '../../src/lib/automation/agent/agentCapabilityCatalog';
-import { AGENT_CAPABILITY_STARTERS_V1 } from '../../src/lib/automation/agent/agentCapabilityStarters';
+import { AGENT_CAPABILITY_CATALOG_SUMMARY_V1 } from '../../src/lib/automation/agent/capability/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_STARTERS_V1 } from '../../src/lib/automation/agent/capability/agentCapabilityStarters';
 import type { AgentSelectRectProposalV2 } from '../../src/lib/automation/agent/agentObservationContractV2';
 import {
   AGENT_COMPLETED_STATUS_COPY,
@@ -1696,7 +1696,7 @@ test('delivers Show and Focus Automation Panel commands through a closed narrow 
   await expect(sheet).toHaveCount(0);
 
   await page.evaluate(async () => {
-    const panelDock = await import('/src/lib/panelDock.ts');
+    const panelDock = await import('/src/lib/shell/panelDock.ts');
     panelDock.dispatchAutomationPanelCommand('show');
   });
   await expect(sheet).toBeVisible();
@@ -1709,7 +1709,7 @@ test('delivers Show and Focus Automation Panel commands through a closed narrow 
   await expect(trigger).toBeFocused();
 
   await page.evaluate(async () => {
-    const panelDock = await import('/src/lib/panelDock.ts');
+    const panelDock = await import('/src/lib/shell/panelDock.ts');
     panelDock.dispatchAutomationPanelCommand('focus');
   });
   // "focus" opens the dedicated Agent workspace — at 699 px its own sheet —

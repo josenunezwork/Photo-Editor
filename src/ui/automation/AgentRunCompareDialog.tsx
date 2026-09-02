@@ -14,12 +14,12 @@ import {
   type AgentRunComparisonJournalV1,
   type AgentRunComparisonResultV1,
   type AgentRunComparisonVerdict,
-} from '@/lib/automation/agent/agentRunComparison';
+} from '@/lib/automation/agent/run/agentRunComparison';
 import { humanizeAgentCode } from './agentProposalHumanization';
 // IMP30 R0-P4 — one copy of the run-duration formatter, shared with the history
 // panel. The insights panel's `formatMs` is a different formatter on purpose;
 // see the note in `runDurationFormat.ts`.
-import { formatDurationMs } from './runWorkspace/runDurationFormat';
+import { formatDurationMs } from './runWorkspace/run/runDurationFormat';
 import { Dialog } from '@/ui/primitives/Dialog';
 
 /**
@@ -53,7 +53,7 @@ const DEFAULT_RIGHT_TITLE = 'Later run';
 /**
  * Verdict chip classes. Colour is a reinforcement; the label carries the meaning.
  *
- * IMP30 R0-P4 considered folding this into `runWorkspace/runHistoryTone.ts` and
+ * IMP30 R0-P4 considered folding this into `runWorkspace/run/runHistoryTone.ts` and
  * deliberately did not: that module maps *one run's terminal status* to a tone,
  * while these keys are a *pairwise comparison direction* over two runs. There is
  * no key correspondence between the two enums, so sharing a map would be a

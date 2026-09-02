@@ -1,8 +1,8 @@
 /** Human-only, local Creative Studio publication into one fresh editable tab. */
-import type { CreativeStudioSelectedIntentV1 } from '@/app/creativeStudioArtifactController';
+import type { CreativeStudioSelectedIntentV1 } from '@/automationRuntime/creativeStudioArtifactController';
 import type { DocumentResourceResidencyWitnessV1, LayerResourceResidencyWitnessV1 } from '@/engine/Compositor';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
-import { requireCreativeStudioPublicationRecovery } from '@/lib/creativeStudioLayout';
+import { requireCreativeStudioPublicationRecovery } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   canAddDocumentTab,
   createEmptyDocumentTab,

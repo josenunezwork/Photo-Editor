@@ -28,7 +28,7 @@ import type { ProjectMissionScopeV1 } from '@/lib/automation/project/projectMiss
 import {
   consumeAgentLocalRegionHandoffV1,
   peekAgentLocalRegionHandoffV1,
-} from '@/lib/automation/agent/agentLocalRegionHandoff';
+} from '@/lib/automation/agent/local/agentLocalRegionHandoff';
 
 import { AiTreatmentWorkspace } from './AiTreatmentWorkspace';
 import type { ProjectAiTreatmentCanaryRequest } from './aiTreatmentWorkspaceModel';
@@ -36,7 +36,7 @@ import type { LocalRegionCleanupWorkspaceState } from './LocalRegionCleanupWorks
 import { FullProjectRequestWorkspace } from './FullProjectRequestWorkspace';
 import { AutomationCurrentRun } from './AutomationCurrentRun';
 import { AdaptiveBatchWorkspace } from './AdaptiveBatchWorkspace';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 
 import {
   projectAutomationDefaultVariables,

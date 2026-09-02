@@ -18,7 +18,7 @@ import {
   readAgentReviewInboxRows,
 } from '@/lib/automation/agent/agentReviewInboxChannel';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
-import { useAgentWorkspaceStore } from '@/lib/agentWorkspaceLayout';
+import { useAgentWorkspaceStore } from '@/lib/automation/agent/agentWorkspaceLayout';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 
 import AgentReviewInboxPanel from './AgentReviewInboxPanel';

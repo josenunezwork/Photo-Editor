@@ -1404,8 +1404,8 @@ async function mcpCompanionModules(server: {
   ssrLoadModule: (url: string) => Promise<Record<string, unknown>>;
 }): Promise<McpCompanionModulesV1> {
   const [catalog, inbox, commands, editorCommandPins] = await Promise.all([
-    server.ssrLoadModule('/src/lib/automation/agent/mcpToolCatalog.ts'),
-    server.ssrLoadModule('/src/lib/automation/agent/mcpInboxProtocol.ts'),
+    server.ssrLoadModule('/src/lib/automation/agent/mcp/mcpToolCatalog.ts'),
+    server.ssrLoadModule('/src/lib/automation/agent/mcp/mcpInboxProtocol.ts'),
     server.ssrLoadModule('/src/lib/automation/recipe/commands.ts'),
     server.ssrLoadModule('/src/lib/automation/recipe/editorCommandCatalogPin.ts'),
   ]);

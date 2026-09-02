@@ -12,7 +12,7 @@ import {
   formatMs,
   type BenchmarkResult,
   type PerfStats,
-} from '@/lib/perfStats';
+} from '@/lib/platform/perfStats';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipIconButton } from '@/ui/primitives';

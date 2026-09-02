@@ -12,7 +12,7 @@ import {
   supportsDirectoryPicker,
   supportsFileSystemAccess,
   getHandleFromDataTransferItem,
-} from '@/lib/fsAccess';
+} from '@/lib/platform/fsAccess';
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import {
   projectExportTone,
@@ -96,7 +96,7 @@ function AgentProjectBriefLoadFailure(_props: Readonly<{
 }
 
 const AgentProjectBriefEditor = lazy(() =>
-  import('@/lib/automation/agent/agentBriefProjectHandoff')
+  import('@/lib/automation/agent/brief/agentBriefProjectHandoff')
     .then((module) => module.loadAgentProjectBriefEditorV1())
     .catch(() => ({ default: AgentProjectBriefLoadFailure })),
 );

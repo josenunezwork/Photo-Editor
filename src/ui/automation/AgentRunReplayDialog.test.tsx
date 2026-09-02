@@ -11,7 +11,7 @@ import {
   agentRunReplayIgnoresKeyTarget,
   agentRunReplayRevisionDeltaText,
 } from './AgentRunReplayDialog';
-import { buildAgentRunReplayFilmV1 } from '@/lib/automation/agent/agentRunReplay';
+import { buildAgentRunReplayFilmV1 } from '@/lib/automation/agent/run/agentRunReplay';
 import { TooltipProvider } from '@/ui/primitives';
 
 vi.stubGlobal(

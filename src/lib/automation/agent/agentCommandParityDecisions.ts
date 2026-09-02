@@ -55,14 +55,14 @@
 import type { AutomationPhotoActionId } from '../recipe/recipeTypes';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
 import type { AgentAdjustmentOpV1 } from './agentAdjustment';
-import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1, type AgentCapabilityAvailability } from './agentCapabilityCatalog';
+import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1, type AgentCapabilityAvailability } from './capability/agentCapabilityCatalog';
 import { AGENT_EFFECT_OPS_V1, type AgentEffectOpV1 } from './agentEffect';
-import { AGENT_LAYER_STACK_ACTIONS_V1, type AgentLayerStackActionIdV1 } from './agentLayerStack';
-import { AGENT_LAYER_MASK_OPERATIONS_V1, type AgentLayerMaskOperationV1 } from './agentLayerMask';
-import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1, type AgentLayerTransformOperationIdV1 } from './agentLayerTransform';
+import { AGENT_LAYER_STACK_ACTIONS_V1, type AgentLayerStackActionIdV1 } from './layer/agentLayerStack';
+import { AGENT_LAYER_MASK_OPERATIONS_V1, type AgentLayerMaskOperationV1 } from './layer/agentLayerMask';
+import { AGENT_LAYER_TRANSFORM_OPERATIONS_V1, type AgentLayerTransformOperationIdV1 } from './layer/agentLayerTransform';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1, type AgentRasterTransformOperationV1 } from './agentRasterTransform';
-import { AGENT_RESIZE_CANVAS_OPERATIONS_V1, type AgentDocumentGeometryOperationV1 } from './agentRecipeActions';
-import { AGENT_SELECTION_OPERATIONS_V1, type AgentSelectionOperationV1 } from './agentSelection';
+import { AGENT_RESIZE_CANVAS_OPERATIONS_V1, type AgentDocumentGeometryOperationV1 } from './recipe/agentRecipeActions';
+import { AGENT_SELECTION_OPERATIONS_V1, type AgentSelectionOperationV1 } from './selection/agentSelection';
 
 const OWN = Object.prototype.hasOwnProperty;
 

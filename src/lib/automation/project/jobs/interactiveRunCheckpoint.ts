@@ -18,7 +18,7 @@ import {
   MAX_AGENT_TURNS,
   MAX_AGENT_VISUAL_OBSERVATIONS,
   type AgentRunMutationAccountingRowV1,
-} from '../../agent/agentRunLimits';
+} from '../../agent/run/agentRunLimits';
 import { AGENT_TOOL_NAMES } from '../../agent/agentToolNames';
 import { assertDurableAutomationMetadataSafe } from './types';
 

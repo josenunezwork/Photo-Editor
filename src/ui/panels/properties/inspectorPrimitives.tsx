@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import type { InspectorDisclosureId } from '@/lib/panelDock';
+import type { InspectorDisclosureId } from '@/lib/shell/panelDock';
 import { Tooltip } from '@/ui/primitives';
 
 export interface InspectorDisclosureProps {

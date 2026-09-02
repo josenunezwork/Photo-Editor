@@ -3,7 +3,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { clsx } from 'clsx';
 
 import { clampFinite } from '@/lib/mathUtils';
-import { isScrubGesture, scrubValue } from '@/lib/scrub';
+import { isScrubGesture, scrubValue } from '@/lib/shell/scrub';
 
 import { Tooltip } from './Tooltip';
 

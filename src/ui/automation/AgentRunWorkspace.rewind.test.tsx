@@ -15,17 +15,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   agentRunDocumentGeneration,
   agentRunHistoryCommandId,
-} from '@/app/agentRunDocumentWitness';
+} from '@/automationRuntime/agentRunDocumentWitness';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
-import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/agentRunPlan';
-import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/agentRunReceipt';
-import { AGENT_RUN_ROLLBACK_REFUSAL_COPY } from '@/lib/automation/agent/agentRunRollback';
-import { createAgentRunTelemetry } from '@/lib/automation/agent/agentRunTelemetry';
+import type { AgentRunPlanStateV1 } from '@/lib/automation/agent/run/agentRunPlan';
+import { buildAgentRunReceiptV1 } from '@/lib/automation/agent/run/agentRunReceipt';
+import { AGENT_RUN_ROLLBACK_REFUSAL_COPY } from '@/lib/automation/agent/run/agentRunRollback';
+import { createAgentRunTelemetry } from '@/lib/automation/agent/run/agentRunTelemetry';
 import {
   agentRunRewindPageSessionIdV1,
   buildAgentRunRewindLedgerV1,
   type AgentRunRewindLedgerV1,
-} from '@/lib/automation/agent/agentRunRewindLedger';
+} from '@/lib/automation/agent/run/agentRunRewindLedger';
 import {
   automationEditorStatus,
   type AutomationEditorStatus,
@@ -64,7 +64,7 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 

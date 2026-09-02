@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState } from 'react';
 
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 
 /**
  * Collapsed "Insights" entry point above the stored-run list.

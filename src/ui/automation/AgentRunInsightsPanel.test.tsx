@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/agentRunHistoryStore';
+import type { AgentRunHistoryEntryV1 } from '@/lib/automation/agent/run/agentRunHistoryStore';
 import { AGENT_RUN_PROFILE } from '@/lib/automation/agent/agentRunProtocol';
 
 import { AgentRunInsightsPanel } from './AgentRunInsightsPanel';
@@ -243,7 +243,7 @@ describe('AgentRunInsightsPanel', () => {
 
   /**
    * IMP30 R0-P4 tripwire. `formatMs` here and `formatDurationMs` in
-   * `runWorkspace/runDurationFormat.ts` look alike and disagree on this exact
+   * `runWorkspace/run/runDurationFormat.ts` look alike and disagree on this exact
    * input: the shared run-duration formatter renders 1,050 ms as "1s", while
    * latency keeps the tenth and renders "1.1s". The divergence is deliberate;
    * if a future dedupe collapses them, this expectation fails rather than

@@ -10,13 +10,13 @@ import { activeLayerOf, type TextContent } from '@/model/Layer';
 import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
-import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/brushTipLibrary';
-import { errorMessage } from '@/lib/errors';
-import { ariaKeyShortcut } from '@/lib/keymap';
+import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
+import { errorMessage } from '@/lib/platform/errors';
+import { ariaKeyShortcut } from '@/lib/shell/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/text/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
-import { toolTooltipMeta } from '@/lib/toolHints';
-import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/viewportZoom';
+import { toolTooltipMeta } from '@/lib/shell/toolHints';
+import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/shell/viewportZoom';
 import {
   bucketConnectivityToggleItems,
   bucketEdgeToggleItems,
@@ -63,8 +63,8 @@ import {
   wandSampleSourceToggleItems,
   wandScopeToggleItems,
   wandToolGuideText,
-} from '@/lib/toolStatus';
-import { pickerLastPickMeta } from '@/lib/pickerLastPickMeta';
+} from '@/lib/shell/toolStatus';
+import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { useEditorStore } from '@/state/editorStore';
 import type { AspectRatioPreset, BlurSharpenMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';

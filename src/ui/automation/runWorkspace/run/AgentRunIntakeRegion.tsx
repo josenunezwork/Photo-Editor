@@ -1,0 +1,516 @@
+import { lazy, useState, type MutableRefObject } from 'react';
+
+import { Play } from 'lucide-react';
+
+import type { AgentOutputCoordinatorRuntime } from '@/automationRuntime/agentOutputCoordinator';
+import type { ActiveLayerOpacityCandidateSession } from '@/automationRuntime/parameterCandidateCoordinator';
+import type { AgentBriefScopeDraftRefV1 } from '@/lib/automation/agent/brief/agentBriefScopeDraft';
+import type { AgentCapabilityStarterRouteV1 } from '@/lib/automation/agent/capability/agentCapabilityStarters';
+import type { AgentExportRequestV1 } from '@/lib/automation/agent/agentExportRequest';
+import type { AgentRunContinuationSeedV1 } from '@/lib/automation/agent/run/agentRunContinuation';
+import type { AgentSegmentUnservedClauseV1 } from '@/lib/automation/agent/agentSegmentTrain';
+import {
+  type AgentBrowserProviderSourceV1,
+  type AgentRunSourceChoiceV1,
+  type AgentRunSourceV1,
+  isAgentBrowserProviderSourceV1,
+} from '@/lib/automation/agent/local/agentLocalPlanner';
+import type { AgentRunBudgetV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { defaultAgentRunHistoryStore } from '@/lib/automation/agent/run/agentRunHistoryStore';
+import { forgetProviderKey, setProviderKey } from '@/lib/library/providerKeyStore';
+
+import type { AgentRunWorkspaceHistoryStore } from '../../AgentRunWorkspace';
+import { AgentBriefAttachmentStrip } from '../../agentBrief/AgentBriefAttachmentStrip';
+import { AgentBriefScopePill } from '../AgentBriefScopePill';
+import { AgentBrowserProviderControl } from '../provider/AgentBrowserProviderControl';
+import { useAgentRunCore } from './agentRunCoreContext';
+import { AgentCandidateComparisonPanel } from '../AgentCandidateComparisonPanel';
+import { AgentRunDeferredSurface } from './AgentRunDeferredSurface';
+import { AgentExportRequestCard } from '../AgentExportRequestCard';
+import {
+  AgentLocalPlannerPresentation,
+  AgentRunPrepareGuidance,
+  PlanPreviewConsentChip,
+  SegmentPreviewConsentChip,
+} from './AgentRunIntakePresentation';
+import { AgentRunRegion } from './AgentRunRegion';
+import { AgentRunSourceSelector } from './AgentRunSourceSelector';
+import {
+  AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1,
+  agentBrowserProviderTurnAvailable,
+} from '../provider/browserProviderTransport';
+import {
+  AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY,
+  AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY,
+  CHECKPOINT_STATUS_COPY,
+  agentRunProviderRecipientLabelV1,
+  candidateOpacityAppliedMessage,
+} from '../copy';
+import { GoalComposer, GoalComposerHelpers } from '../GoalComposer';
+import { PlanModeToggle } from '../plan/PlanReviewCard';
+import type { PreparedPreview } from '../types';
+
+const AgentOutputWorkspace = lazy(async () => ({
+  default: (await import('../../AgentOutputWorkspace')).AgentOutputWorkspace,
+}));
+
+export interface AgentRunIntakeRegionProps {
+  readonly activeRunBudget: Readonly<AgentRunBudgetV1>;
+  readonly agentExportRequest: AgentExportRequestV1 | null;
+  readonly browserProviderArmed: boolean;
+  readonly canPrepare: boolean;
+  readonly canRun: boolean;
+  readonly candidateGenerating: boolean;
+  readonly candidateSession: ActiveLayerOpacityCandidateSession | null;
+  /** AX19 — dismissing the continuation clears its posture handoff with it. */
+  readonly clearSegmentHandoff: () => void;
+  readonly companionReady: boolean;
+  readonly continuationSeed: AgentRunContinuationSeedV1 | null;
+  /** AX19 — the previous segment's remainder, display-only, never wire. */
+  readonly continuationUnservedClauses:
+    | readonly AgentSegmentUnservedClauseV1[]
+    | null;
+  readonly draftRunSource: AgentRunSourceV1;
+  readonly generateCandidates: () => Promise<void>;
+  readonly goal: string;
+  readonly goalLocked: boolean;
+  /** AX16 — dormant until a later workspace owner supplies a staged ref. */
+  readonly briefScopeRef?: AgentBriefScopeDraftRefV1 | null;
+  readonly historyStore: AgentRunWorkspaceHistoryStore | undefined;
+  readonly localPlannerIntent: string | null;
+  readonly localPlannerNotice: string | null;
+  readonly now: () => number;
+  readonly outputRuntime: AgentOutputCoordinatorRuntime | null;
+  readonly planModeArmed: boolean;
+  readonly planModeArmedRef: MutableRefObject<boolean>;
+  readonly planPreviewConsentLive: boolean;
+  readonly prepareFromButton: () => void;
+  readonly prepareReason: string | null;
+  readonly prepareTeachingVisible: boolean;
+  readonly providerSourceOffered: boolean;
+  readonly providerTransportKind: 'companion' | 'hosted' | null;
+  readonly refreshStoredBrowserProviders: () => Promise<void>;
+  readonly renderedPreview: PreparedPreview | null;
+  readonly revokePlanPreviewConsent: () => void;
+  /** ADR 0061 — the segment grant's own one-click revoke, for its chip. */
+  readonly revokePreviewConsentGrants: () => void;
+  readonly run: () => Promise<void>;
+  readonly runSourceChoice: AgentRunSourceChoiceV1;
+  readonly runSourceLive: AgentRunSourceV1;
+  readonly runSourceReady: boolean;
+  /** ADR 0061 — true only while a segment grant is live. */
+  readonly segmentPreviewConsentLive: boolean;
+  /** ADR 0061 — auto-consented observations still covered by the live grant. */
+  readonly segmentPreviewConsentRemaining: number;
+  readonly setAgentExportRequest: (request: AgentExportRequestV1 | null) => void;
+  readonly setBrowserProviderArmed: (armed: boolean) => void;
+  readonly setCandidateSession: (
+    session: ActiveLayerOpacityCandidateSession | null,
+  ) => void;
+  readonly setCheckpointStatus: (status: string | null) => void;
+  readonly setContinuationSeed: (
+    seed: AgentRunContinuationSeedV1 | null,
+  ) => void;
+  readonly setPlanModeArmed: (armed: boolean) => void;
+  readonly setRunSourceChoice: (choice: AgentRunSourceV1) => void;
+  readonly setStartersOpen: (open: boolean) => void;
+  readonly setStatusCode: (code: string) => void;
+  readonly starterRoute: AgentCapabilityStarterRouteV1 | null | undefined;
+  readonly startersOpen: boolean;
+  readonly storedBrowserProviders: readonly AgentBrowserProviderSourceV1[];
+  readonly updateGoal: (nextGoal: string) => void;
+}
+
+export function AgentRunIntakeRegion({
+  activeRunBudget,
+  agentExportRequest,
+  browserProviderArmed,
+  canPrepare,
+  canRun,
+  candidateGenerating,
+  candidateSession,
+  clearSegmentHandoff,
+  companionReady,
+  continuationSeed,
+  continuationUnservedClauses,
+  draftRunSource,
+  generateCandidates,
+  goal,
+  goalLocked,
+  briefScopeRef = null,
+  historyStore,
+  localPlannerIntent,
+  localPlannerNotice,
+  now,
+  outputRuntime,
+  planModeArmed,
+  planModeArmedRef,
+  planPreviewConsentLive,
+  prepareFromButton,
+  prepareReason,
+  prepareTeachingVisible,
+  providerSourceOffered,
+  providerTransportKind,
+  refreshStoredBrowserProviders,
+  renderedPreview,
+  revokePlanPreviewConsent,
+  revokePreviewConsentGrants,
+  run,
+  runSourceChoice,
+  runSourceLive,
+  runSourceReady,
+  segmentPreviewConsentLive,
+  segmentPreviewConsentRemaining,
+  setAgentExportRequest,
+  setBrowserProviderArmed,
+  setCandidateSession,
+  setCheckpointStatus,
+  setContinuationSeed,
+  setPlanModeArmed,
+  setRunSourceChoice,
+  setStartersOpen,
+  setStatusCode,
+  starterRoute,
+  startersOpen,
+  storedBrowserProviders,
+  updateGoal,
+}: AgentRunIntakeRegionProps) {
+  const [providerKeyForgetFailedFor, setProviderKeyForgetFailedFor] =
+    useState<AgentBrowserProviderSourceV1 | null>(null);
+  const {
+    activeRunSource,
+    controllerRef,
+    focus,
+    pendingPlanReview,
+    pendingProposalReview,
+    rendererRecoveryRequired,
+    runIdRef,
+    spatialGoal,
+    stage,
+    statusCode,
+  } = useAgentRunCore();
+  return (
+    <AgentRunRegion
+      region="intake"
+      summary={
+        activeRunSource === 'local-planner'
+          ? 'Say what you want. The exact preview and planning stay on this device.'
+          : 'Say what you want. Nothing runs and nothing is shared until you approve it.'
+      }
+    >
+      {starterRoute === 'candidate-comparison' ? (
+        <AgentCandidateComparisonPanel
+          generating={candidateGenerating}
+          generateButtonRef={focus.bind('candidateGenerateButton')}
+          onApplied={(result) => {
+            setCandidateSession(null);
+            setCheckpointStatus(candidateOpacityAppliedMessage(result.opacity));
+          }}
+          onDiscard={() => {
+            candidateSession!.discard();
+            setCandidateSession(null);
+            setCheckpointStatus(
+              CHECKPOINT_STATUS_COPY['candidate-sheet-discarded'],
+            );
+          }}
+          onGenerate={() => void generateCandidates()}
+          session={candidateSession}
+        />
+      ) : null}
+      {(starterRoute === 'output-export' ||
+        starterRoute === 'cross-document-copy') &&
+      outputRuntime ? (
+        <AgentRunDeferredSurface>
+          <div className="mt-2">
+            <AgentOutputWorkspace
+              runId={runIdRef.current ?? 'local-output'}
+              runtime={outputRuntime}
+              task={
+                starterRoute === 'output-export' ? 'export' : 'embedded-copy'
+              }
+            />
+          </div>
+        </AgentRunDeferredSurface>
+      ) : null}
+      {agentExportRequest && outputRuntime ? (
+        <AgentExportRequestCard
+          request={agentExportRequest}
+          runId={runIdRef.current ?? 'local-output'}
+          runtime={outputRuntime}
+          onResolved={(outcome) => {
+            setAgentExportRequest(null);
+            setCheckpointStatus(
+              outcome === 'rejected'
+                ? CHECKPOINT_STATUS_COPY['export-request-removed']
+                : outcome === 'approved'
+                  ? CHECKPOINT_STATUS_COPY['export-download-requested']
+                  : CHECKPOINT_STATUS_COPY['export-request-unprepared'],
+            );
+          }}
+        />
+      ) : null}
+      {/*
+        IMP15 lane G: the same textarea (id, label, describedby, locked
+        state, focus target, and updateGoal teardown) wrapped in local
+        preflight, starter, and recent-goal chrome. The composer holds no
+        run state and grants nothing; submitting still goes through the
+        primary action's own gate below.
+      */}
+      <GoalComposer
+        canSubmit={
+          rendererRecoveryRequired
+            ? canPrepare
+            : pendingPlanReview || pendingProposalReview
+              ? true
+              : canRun || (!renderedPreview && canPrepare)
+        }
+        describedById={
+          spatialGoal ? 'agent-run-local-region-review-announcement' : undefined
+        }
+        onChange={updateGoal}
+        continuationSeed={continuationSeed}
+        continuationUnservedClauses={continuationUnservedClauses}
+        onDismissContinuationSeed={() => {
+          setContinuationSeed(null);
+          clearSegmentHandoff();
+        }}
+        runSource={draftRunSource}
+        onSubmit={() => {
+          if (rendererRecoveryRequired) {
+            prepareFromButton();
+            return;
+          }
+          if (pendingPlanReview || pendingProposalReview) {
+            focus.now({
+              preventScroll: true,
+              scrollIntoView: { block: 'start' },
+              target: pendingPlanReview
+                ? 'planReviewHeading'
+                : ['proposalDetailsHeading', 'decisionHeading'],
+              whileTyping: 'steal',
+            });
+            return;
+          }
+          if (canRun) {
+            void run();
+            return;
+          }
+          if (!renderedPreview && canPrepare) prepareFromButton();
+        }}
+        readOnly={goalLocked}
+        textareaRef={focus.bind<HTMLTextAreaElement>('goalInput')}
+        value={goal}
+      />
+      <AgentBriefScopePill
+        goalLocked={goalLocked}
+        onDismissedFocus={() => {
+          focus.afterFrame({
+            preventScroll: true,
+            scrollIntoView: { block: 'nearest' },
+            target: 'goalInput',
+          });
+        }}
+        scopeRef={briefScopeRef}
+      />
+      {planPreviewConsentLive ? (
+        <PlanPreviewConsentChip
+          onStop={revokePlanPreviewConsent}
+          runSource={activeRunSource}
+        />
+      ) : null}
+      {/*
+        ADR 0061 — mutually exclusive with the plan chip above: a live plan
+        grant always wins the auto-consent fork, so a segment grant is never
+        live while a plan grant is.
+      */}
+      {segmentPreviewConsentLive ? (
+        <SegmentPreviewConsentChip
+          onStop={revokePreviewConsentGrants}
+          remaining={segmentPreviewConsentRemaining}
+          runSource={activeRunSource}
+        />
+      ) : null}
+      {/*
+        AX19 — the continued-segment source guard's refusal, in plain words.
+        The coded status is set where the run refuses to start; this sentence
+        explains it beside the composer without naming any company.
+      */}
+      {statusCode === 'segment-source-changed' ? (
+        <p
+          className="mt-2 rounded border border-warn-border bg-warn-surface p-2 text-[11px] leading-4 text-primary"
+          data-testid="agent-run-segment-source-changed"
+          role="status"
+        >
+          {AGENT_RUN_SEGMENT_SOURCE_CHANGED_COPY}
+        </p>
+      ) : null}
+      {!spatialGoal && statusCode !== 'profile-changed-recapture-required' ? (
+        <>
+          <AgentLocalPlannerPresentation
+            active={runSourceLive === 'local-planner'}
+            intent={localPlannerIntent}
+            notice={localPlannerNotice}
+            onShowCapabilities={() => {
+              setStartersOpen(true);
+              focus.afterFrame('startersSummary');
+            }}
+          />
+          {!rendererRecoveryRequired ? (
+            <button
+              aria-describedby={
+                !companionReady && activeRunSource === 'gemini'
+                  ? 'agent-run-connection-status'
+                  : prepareReason
+                    ? 'agent-run-prepare-reason'
+                    : undefined
+              }
+              className={
+                'focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-45 ' +
+                (renderedPreview
+                  ? 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary'
+                  : 'border-action-border bg-action text-white ring-1 ring-inset ring-action-border hover:bg-action-hover')
+              }
+              data-agent-run-primary-action={
+                renderedPreview ? undefined : 'true'
+              }
+              disabled={!canPrepare}
+              onClick={prepareFromButton}
+              ref={focus.bind('prepareButton')}
+              type="button"
+            >
+              <Play aria-hidden="true" className="h-3.5 w-3.5" />
+              {stage === 'preparing-preview'
+                ? 'Preparing Exact Preview…'
+                : renderedPreview
+                  ? 'Refresh Exact Preview'
+                  : 'Prepare Exact Preview'}
+            </button>
+          ) : null}
+          <AgentRunPrepareGuidance
+            reason={prepareReason}
+            rendererRecoveryRequired={rendererRecoveryRequired}
+            runSourceReady={runSourceReady}
+            teachingVisible={prepareTeachingVisible}
+          />
+          <PlanModeToggle
+            armed={planModeArmed}
+            disabled={goalLocked}
+            onChange={(next) => {
+              planModeArmedRef.current = next;
+              setPlanModeArmed(next);
+            }}
+          />
+          <AgentRunSourceSelector
+            browserProviderSources={storedBrowserProviders}
+            choice={runSourceChoice}
+            companionReady={companionReady}
+            disabled={goalLocked || Boolean(controllerRef.current)}
+            effective={draftRunSource}
+            onChoose={setRunSourceChoice}
+            providerVariant={
+              providerTransportKind === 'hosted' ? 'hosted' : 'companion'
+            }
+            showCompanion={providerSourceOffered}
+          />
+          {agentBrowserProviderTurnAvailable() ? (
+            <>
+              <AgentBrowserProviderControl
+                armed={browserProviderArmed}
+                disabled={goalLocked || Boolean(controllerRef.current)}
+                effectiveSource={
+                  isAgentBrowserProviderSourceV1(draftRunSource)
+                    ? draftRunSource
+                    : null
+                }
+                maxTurns={activeRunBudget.maxTurns}
+                onArmedChange={setBrowserProviderArmed}
+                onForgetKey={(source) => {
+                  void (async () => {
+                    const forgotten = await forgetProviderKey(
+                      AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
+                    );
+                    if (!forgotten) {
+                      setProviderKeyForgetFailedFor(source);
+                      return;
+                    }
+                    setProviderKeyForgetFailedFor((failedSource) =>
+                      failedSource === source ? null : failedSource,
+                    );
+                    setBrowserProviderArmed(false);
+                    await refreshStoredBrowserProviders();
+                  })();
+                }}
+                onSaveKey={(source, value) => {
+                  void (async () => {
+                    try {
+                      await setProviderKey(
+                        AGENT_BROWSER_PROVIDER_FOR_SOURCE_V1[source],
+                        value,
+                      );
+                    } catch {
+                      setStatusCode('provider-key-rejected');
+                      return;
+                    }
+                    setProviderKeyForgetFailedFor((failedSource) =>
+                      failedSource === source ? null : failedSource,
+                    );
+                    await refreshStoredBrowserProviders();
+                  })();
+                }}
+                storedSources={storedBrowserProviders}
+              />
+              {providerKeyForgetFailedFor ? (
+                <p
+                  className="mt-2 rounded border border-danger bg-danger-surface p-2 text-[11px] leading-4 text-primary"
+                  data-testid="agent-browser-provider-forget-failed"
+                  role="alert"
+                >
+                  {AGENT_BROWSER_PROVIDER_KEY_FORGET_FAILED_COPY}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      ) : null}
+      {/*
+        Below the primary action, with every other intake disclosure. Mounted
+        above it, this strip pushed "Prepare Exact Preview" ~35 px past the
+        fold at 390x720 and broke the shipped first-screen guarantee that the
+        goal and the current next action stay together
+        (`agent-run.browser.spec.ts:1146`). Its siblings — Plan Mode, Run
+        source, Starters & Recent Goals — all already sit here.
+      */}
+      <AgentBriefAttachmentStrip
+        goal={goal}
+        historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+        onGoalChange={updateGoal}
+        readOnly={goalLocked}
+        recipientLabel={
+          draftRunSource === 'local-planner'
+            ? null
+            : agentRunProviderRecipientLabelV1(draftRunSource)
+        }
+        renderedPreview={renderedPreview}
+      />
+      <GoalComposerHelpers
+        goalIsBlank={goal.trim().length === 0}
+        historyStore={historyStore ?? defaultAgentRunHistoryStore()}
+        now={now}
+        onChange={updateGoal}
+        onDraftSelected={() => {
+          setStartersOpen(false);
+          focus.afterFrame({
+            preventScroll: true,
+            scrollIntoView: { block: 'nearest' },
+            target: 'goalInput',
+          });
+        }}
+        onOpenChange={setStartersOpen}
+        open={startersOpen}
+        readOnly={goalLocked}
+        showKeylessStarters={draftRunSource === 'local-planner'}
+        summaryRef={focus.bind<HTMLElement>('startersSummary')}
+      />
+    </AgentRunRegion>
+  );
+}

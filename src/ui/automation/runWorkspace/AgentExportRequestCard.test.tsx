@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn(), download: vi.fn(), prepare: vi.fn(), release: vi.fn() }));
-vi.mock('@/app/agentOutputCoordinator', () => ({ createPendingAgentExportReview: mocks.prepare, approvePendingAgentExportReview: mocks.approve, releasePreparedAgentExportReview: mocks.release, requestApprovedAgentExportDownload: mocks.download, localExportDeclarationFromAgentRequestV1: (value: unknown) => value }));
+vi.mock('@/automationRuntime/agentOutputCoordinator', () => ({ createPendingAgentExportReview: mocks.prepare, approvePendingAgentExportReview: mocks.approve, releasePreparedAgentExportReview: mocks.release, requestApprovedAgentExportDownload: mocks.download, localExportDeclarationFromAgentRequestV1: (value: unknown) => value }));
 import { AgentExportRequestCard } from './AgentExportRequestCard';
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });

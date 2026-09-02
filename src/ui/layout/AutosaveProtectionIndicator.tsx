@@ -6,7 +6,7 @@ import {
   autosaveProtectionMeta,
   autosaveProtectionSnapshot,
   subscribeAutosaveProtection,
-} from '@/lib/autosaveStatus';
+} from '@/lib/platform/autosaveStatus';
 import { Tooltip } from '@/ui/primitives';
 
 /**

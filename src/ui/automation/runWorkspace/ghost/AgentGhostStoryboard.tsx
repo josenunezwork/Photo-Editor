@@ -10,20 +10,20 @@ import {
   type AgentGhostStageOutcomeV1,
 } from '@/lib/automation/agent/ghost/agentGhostStage';
 import { AGENT_RUN_OPERATIONAL_BUDGET } from '@/lib/automation/agent/agentRunBudget';
-import { agentRunDocumentGeneration } from '@/app/agentRunDocumentWitness';
+import { agentRunDocumentGeneration } from '@/automationRuntime/agentRunDocumentWitness';
 import {
   PROPOSAL_PREVIEW_MAX_BYTES,
   PROPOSAL_PREVIEW_MAX_EDGE,
   PROPOSAL_PREVIEW_MIN_EDGE,
   previewImageDataUrl,
-} from '@/app/proposalPreviewCoordinator';
+} from '@/automationRuntime/proposalPreviewCoordinator';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   humanizeAgentCode,
   humanizeAgentOutcomeMetric,
 } from '../../agentProposalHumanization';
-import { proposalPreviewableRequest } from '../proposalReview';
+import { proposalPreviewableRequest } from '../proposal/proposalReview';
 
 type PlannedGhostV1 = Exclude<AgentGhostPlanV1, { kind: 'refused' }>;
 type EditorDocument = ReturnType<typeof useEditorStore.getState>['document'];

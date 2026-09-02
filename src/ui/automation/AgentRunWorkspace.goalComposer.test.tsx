@@ -19,7 +19,7 @@ import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   publishAgentWorkspaceGoalDraft,
   useAgentWorkspaceGoalDraftStore,
-} from '@/lib/agentWorkspaceGoalDraft';
+} from '@/lib/automation/agent/agentWorkspaceGoalDraft';
 
 /**
  * IMP15 lane G workspace wiring.
@@ -51,7 +51,7 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 

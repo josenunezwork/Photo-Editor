@@ -2,7 +2,7 @@ import type { AutomationEditorStatus } from '../recipe/status';
 import {
   AGENT_SAVED_SELECTION_MAX_SLOT_V1,
   AGENT_SAVED_SELECTION_MIN_SLOT_V1,
-} from './agentSelection';
+} from './selection/agentSelection';
 import { classifyAgentExecutionCall } from './agentExecutionPolicy';
 
 /**

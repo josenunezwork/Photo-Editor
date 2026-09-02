@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 
-import { isModulePreloadError } from '@/lib/errorLog';
+import { isModulePreloadError } from '@/lib/platform/errorLog';
 import type { ProjectMissionWorkspaceProps } from './ProjectMissionWorkspace';
 
 export class ProjectMissionLoadBoundary extends Component<{

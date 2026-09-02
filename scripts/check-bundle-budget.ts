@@ -405,9 +405,9 @@ export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // the `await import()` at the call site keeps them out of the hub cold boot. Without
   // a shape guard, one absent-minded static import silently undoes that for every user
   // who never runs a merge.
-  'src/lib/exposureFusion.',
-  'src/lib/focusStack.',
-  'src/lib/imagePyramid.',
+  'src/lib/pixelOps/exposureFusion.',
+  'src/lib/pixelOps/focusStack.',
+  'src/lib/pixelOps/imagePyramid.',
   // IMP17 Lane I: the EXIF capture-metadata parser rides the lazy bulkIngest chunk
   // (its only import site). The entry-reachable libraryDb.ts deliberately declares its
   // own string cap locally instead of importing this module — a static edge from

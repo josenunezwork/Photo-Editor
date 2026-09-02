@@ -8,19 +8,19 @@
  * adding a tool still means adding it there *and* giving it its facts here.
  */
 import type { AgentToolNameV1 } from './agentToolNames';
-import type { AgentOperationClassV1 } from './agentOperationAllowlist';
+import type { AgentOperationClassV1 } from './operation/agentOperationAllowlist';
 import type { AgentImageInspectionMetric } from './agentImageInspection';
 import { AGENT_LAYER_BLEND_MODE_IDS } from './agentDocumentGraph';
 import { AGENT_ADJUSTMENT_OPS_V1 } from './agentAdjustment';
 import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
-import { AGENT_LAYER_TRANSFORM_ANCHORS_V1, AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from './agentLayerTransform';
-import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from './agentLayerStack';
-import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './agentLayerMask';
-import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './agentRecipeActions';
+import { AGENT_LAYER_TRANSFORM_ANCHORS_V1, AGENT_LAYER_TRANSFORM_OPERATIONS_V1 } from './layer/agentLayerTransform';
+import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from './layer/agentLayerStack';
+import { AGENT_LAYER_MASK_OPERATIONS_V1 } from './layer/agentLayerMask';
+import { AGENT_RECIPE_ACTION_LIMITS_V1, AGENT_TEXT_FONT_FAMILIES_V1 } from './recipe/agentRecipeActions';
 import { AGENT_RASTER_TRANSFORM_OPERATIONS_V1 } from './agentRasterTransform';
-import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
+import { AGENT_SAVED_SELECTION_MAX_SLOT_V1, AGENT_SAVED_SELECTION_MIN_SLOT_V1, AGENT_SELECTION_COMBINE_MODES_V1, AGENT_SELECTION_OPERATIONS_V1 } from './selection/agentSelection';
 import { AI_TREATMENT_PORTABLE_LOOK_IDS } from '../project/aiTreatmentPlan';
-import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './agentCapabilityCatalog';
+import { AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1 } from './capability/agentCapabilityCatalog';
 
 // The name tuple itself lives in the dependency-light `./agentToolNames` leaf
 // so a consumer that needs only the names does not drag every per-tool parser

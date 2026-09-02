@@ -20,7 +20,7 @@ import { detachWireArrays } from '@/test/agentWireFixture';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deriveAgentRunMutationAccountingV1 } from '@/lib/automation/agent/agentRunLimits';
+import { deriveAgentRunMutationAccountingV1 } from '@/lib/automation/agent/run/agentRunLimits';
 import type { AgentJournalEntryV1 } from '@/lib/automation/agent/agentRunProtocol';
 import {
   automationEditorStatus,
@@ -52,13 +52,13 @@ vi.mock('@/lib/automation/provider/agentCompanion', async (importOriginal) => ({
   isAgentCompanionFailureError: () => false,
 }));
 
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localExecution.execute,
 }));
 
-vi.mock('@/app/proposalPreviewCoordinator', async (importOriginal) => ({
+vi.mock('@/automationRuntime/proposalPreviewCoordinator', async (importOriginal) => ({
   ...(await importOriginal<
-    typeof import('@/app/proposalPreviewCoordinator')
+    typeof import('@/automationRuntime/proposalPreviewCoordinator')
   >()),
   createProposalPreviewCoordinator: previewCoordinator.create,
 }));

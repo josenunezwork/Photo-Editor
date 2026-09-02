@@ -34,9 +34,9 @@ import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } fr
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
 import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS } from '@/model/toolRegistry';
-import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
-import { toolTooltipMeta } from '@/lib/toolHints';
-import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/toolbarNav';
+import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
+import { toolTooltipMeta } from '@/lib/shell/toolHints';
+import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   toolbarColorAriaLabel,
   toolbarColorTooltip,
@@ -45,7 +45,7 @@ import {
   toolbarSwapColorsAriaLabel,
   toolbarSwapColorsTooltip,
   type ToolbarColorTarget,
-} from '@/lib/toolbarColors';
+} from '@/lib/shell/toolbarColors';
 import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 
 interface ToolbarEntry {

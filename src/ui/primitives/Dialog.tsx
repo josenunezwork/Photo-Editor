@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode, RefObject } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 
-import { dialogCloseMeta } from '@/lib/dialogMeta';
+import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 
 import {
   DIALOG_BODY_CLASS,

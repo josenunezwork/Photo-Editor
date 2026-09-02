@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
-import { ensureReadPermission } from '@/lib/fsAccess';
-import { cullActionAdvances, cullKeyAction } from '@/lib/cullKeys';
-import { isTextEntryTarget } from '@/lib/keymap';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { cullActionAdvances, cullKeyAction } from '@/lib/shell/cullKeys';
+import { isTextEntryTarget } from '@/lib/shell/keymap';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';

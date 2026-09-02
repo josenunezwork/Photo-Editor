@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AGENT_CAPABILITY_CATALOG_V1, agentProviderCapabilitySummaryV1 } from './agentCapabilityCatalog';
+import { AGENT_CAPABILITY_CATALOG_V1, agentProviderCapabilitySummaryV1 } from './capability/agentCapabilityCatalog';
 import { automationAgentKit, automationManifestPayload } from './agentKit';
 import { AGENT_RASTER_TRANSFORM_TOOL_V1 } from './agentRasterTransform';
 import { agentProviderTurnToolDefinitionsForGoalV1, agentProviderTurnToolDefinitionsV1, MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1 } from './agentProviderTurn';

@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, ChevronDown, Download, LoaderCircle, Plus, Save, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, type ExportFormat } from '@/lib/export/encode';
 import {

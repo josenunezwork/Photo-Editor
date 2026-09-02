@@ -1,4 +1,4 @@
-import type { AgentLocalPlannerRefusalCodeV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentLocalPlannerRefusalCodeV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import { AGENT_RUN_DEFAULT_BUDGET_V1 } from '@/lib/automation/agent/agentRunProtocol';
 
 import { AGENT_TASK_SUCCESS_CLAIM_EXCLUSIONS_V1, AGENT_TASK_SUCCESS_CLAIMS_BLOCK_V1 } from './benchmarkClaims';

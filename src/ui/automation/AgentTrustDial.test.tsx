@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type AgentTrustPolicyChangeV1,
   type AgentTrustMilestoneEvidenceV1,
-} from '@/lib/automation/agent/agentTrustPolicy';
-import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/agentCapabilityCatalog';
-import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from '@/lib/automation/agent/agentOperationAllowlist';
+} from '@/lib/automation/agent/trust/agentTrustPolicy';
+import { AGENT_CAPABILITY_CATALOG_V1 } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
+import { AGENT_ALLOWLISTABLE_OPERATION_CLASSES_V1 } from '@/lib/automation/agent/operation/agentOperationAllowlist';
 import { digestAgentProcedureReviewPlanV3 } from '@/lib/automation/procedure/agentProcedureExecutionContractV3';
 
 import { AgentTrustDial } from './AgentTrustDial';

@@ -7,7 +7,7 @@ import type {
   AgentProjectFanOutItemStatusV1,
   AgentProjectFanOutItemV1,
   AgentProjectFanOutRecordV1,
-} from '@/lib/automation/agent/agentProjectFanOutLedger';
+} from '@/lib/automation/agent/project/agentProjectFanOutLedger';
 import { ProjectFanOutPanel } from './ProjectFanOutPanel';
 
 const NOW = 1_775_400_000_000;

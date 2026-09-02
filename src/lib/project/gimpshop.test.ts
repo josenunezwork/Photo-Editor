@@ -6,7 +6,7 @@ import { createDocument } from '@/model/Document';
 import { createLutAsset } from '@/model/LutAsset';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createDocumentColorSettings, MAX_EMBEDDED_ICC_PROFILE_BYTES } from '@/lib/image/colorProfile';
-import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/archiveLimits';
+import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import {
   createGimpshopArchive,

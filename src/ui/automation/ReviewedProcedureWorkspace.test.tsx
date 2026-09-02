@@ -21,7 +21,7 @@ import {
   createProcedureSkillHandoffV1,
   dispatchProcedureSkillHandoffV1,
   resetProcedureSkillHandoffsForTest,
-} from '@/app/procedureSkillHandoff';
+} from '@/automationRuntime/procedureSkillHandoff';
 import { AutomationMemoryDatabase } from '@/lib/automation/project/memory';
 import { suggestProcedureSkillParameterSlotsV1 } from '@/lib/automation/project/memory/procedureSkillInstantiation';
 
@@ -32,7 +32,7 @@ const deferredV3Permit = vi.hoisted(() => ({ enabled: false, resolve: null as ((
 vi.mock('@/lib/automation/provider/agentCompanion', () => ({
   requestAgentCompanionTurn: companionTurn,
 }));
-vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+vi.mock('@/lib/automation/agent/local/agentLocalToolExecution', () => ({
   executeAgentLocalToolV1: localToolExecution,
 }));
 vi.mock('@/lib/automation/procedure/agentProcedureExecutionContractV3', async (importOriginal) => {

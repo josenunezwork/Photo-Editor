@@ -33,18 +33,18 @@ import {
   type AgentCapabilityAvailability,
   type AgentCapabilityIntent,
   type AgentCapabilityItem,
-} from './agentCapabilityCatalog';
+} from './capability/agentCapabilityCatalog';
 import {
   searchAgentCapabilityStartersV1,
   type AgentCapabilityStarterV1,
-} from './agentCapabilityStarters';
+} from './capability/agentCapabilityStarters';
 import {
   matchAgentLocalPlannerCompositeGoalV1,
   matchAgentLocalPlannerGoalV1,
   matchAgentLocalPlannerNegatedCompositeGoalV1,
-} from './agentLocalPlannerLexicon';
-import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './agentLocalPlannerRefusalCopy';
-import type { AgentRunSourceV1 } from './agentLocalPlanner';
+} from './local/agentLocalPlannerLexicon';
+import { AGENT_LOCAL_PLANNER_NEGATED_CONSTRAINT_COPY_V1 } from './local/agentLocalPlannerRefusalCopy';
+import type { AgentRunSourceV1 } from './local/agentLocalPlanner';
 import { safeAgentRunGoalTextV1 } from './agentRunProtocol';
 
 export const AGENT_GOAL_PREFLIGHT_VERSION = 'agent-goal-preflight-v1' as const;

@@ -1,12 +1,12 @@
 import type { AgentConversationInputV1 } from '@/lib/automation/agent/agentConversation';
-import type { AgentRunSourceV1 } from '@/lib/automation/agent/agentLocalPlanner';
+import type { AgentRunSourceV1 } from '@/lib/automation/agent/local/agentLocalPlanner';
 import type { AgentObservationSnapshotInput } from '@/lib/automation/agent/agentObservation';
 import type {
   AgentOutcomeEvaluationV1,
   AgentOutcomeExpectationParseV1,
 } from '@/lib/automation/agent/agentOutcomeAssertion';
 import type { AgentProposalV1 } from '@/lib/automation/agent/agentRunProtocol';
-import type { ProposalPreviewableRequestV1 } from '@/app/proposalPreviewCoordinator';
+import type { ProposalPreviewableRequestV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { AgentDiffViewerParameterDelta } from '../AgentDiffViewer';
 

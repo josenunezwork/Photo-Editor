@@ -3,16 +3,16 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseAgentBriefScopeV1 } from '@/lib/agentBriefScopeDraft';
+import { parseAgentBriefScopeV1 } from '@/lib/automation/agent/brief/agentBriefScopeDraft';
 import {
   EMPTY_AGENT_ACCEPTED_MUTATION_LEDGER_V1,
   recordAcceptedAgentMutationV1,
   type AgentAcceptedMutationLedgerV1,
-} from '@/lib/automation/agent/agentRunProcedureRecorder';
+} from '@/lib/automation/agent/run/agentRunProcedureRecorder';
 import {
   AGENT_RUN_MINTED_RECIPE_TAG,
   AGENT_RUN_RECIPE_MINT_REFUSAL_COPY,
-} from '@/lib/automation/agent/agentRunRecipeMint';
+} from '@/lib/automation/agent/run/agentRunRecipeMint';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
 
 import { ApplyRunToProject } from './ApplyRunToProject';

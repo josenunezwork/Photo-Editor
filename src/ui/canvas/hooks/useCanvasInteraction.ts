@@ -19,7 +19,7 @@ import {
   rawTextureTilesByteLength,
   tileRectsForDirtyRect,
 } from '@/engine/gl/rawTextureTileSnapshot';
-import { errorMessage } from '@/lib/errors';
+import { errorMessage } from '@/lib/platform/errors';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effect/effectSoloPreview';
 import {
@@ -27,9 +27,9 @@ import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
   snapLayerOffsetToGuides,
-} from '@/lib/guides';
+} from '@/lib/shell/guides';
 import { cropLayoutFrames } from '@/model/LayoutFrame';
-import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/keymap';
+import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import {
@@ -42,7 +42,7 @@ import {
 } from '@/lib/layer/layerTransform';
 import { textToSelection } from '@/lib/text/textSelection';
 import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color/color';
-import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/penDraft';
+import { penAnchorWithSymmetricHandles, penAnchorsClose, penDraftToVectorPath } from '@/lib/shell/penDraft';
 import {
   anchorAt,
   hitTestVectorAnchors,
@@ -51,7 +51,7 @@ import {
   moveVectorHandle,
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
-import { viewportForPinch } from '@/lib/touchGesture';
+import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { AspectRatioPreset, CursorPosition, PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';

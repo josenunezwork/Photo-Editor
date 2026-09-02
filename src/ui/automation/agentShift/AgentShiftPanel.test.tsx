@@ -71,7 +71,7 @@ describe('AX20 interactive-authority import fence', () => {
     const agentShiftDirectory = join(root, 'src/ui/automation/agentShift');
     const productionFiles = [
       join(root, 'src/lib/automation/project/jobs/shiftWindow.ts'),
-      join(root, 'src/app/AutomationJobCoordinatorProvider.tsx'),
+      join(root, 'src/automationRuntime/AutomationJobCoordinatorProvider.tsx'),
       join(root, 'src/ui/automation/AutomationJobsDialog.tsx'),
       ...productionSources(agentShiftDirectory),
     ];

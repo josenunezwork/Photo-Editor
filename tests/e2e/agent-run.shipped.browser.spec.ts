@@ -27,7 +27,7 @@ function expectMergedArtifact(): void {
  * The three legal instruments, and nothing else:
  *   1. real UI interaction (menus, buttons, keyboard);
  *   2. `window.gimpshopAutomation`, which ships unconditionally
- *      (`src/app/AutomationBridge.tsx` assigns it with no flag gate);
+ *      (`src/automationRuntime/AutomationBridge.tsx` assigns it with no flag gate);
  *   3. DOM assertions and `page.on("request")` observation.
  *
  * The helpers below are deliberately LOCAL rather than imported from

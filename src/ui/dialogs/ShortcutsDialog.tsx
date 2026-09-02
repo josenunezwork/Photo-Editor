@@ -7,7 +7,7 @@ import {
   countShortcutRows,
   filterShortcutSections,
   shortcutSearchEmptyState,
-} from '@/lib/keymap';
+} from '@/lib/shell/keymap';
 import { Dialog } from '@/ui/primitives';
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FALLBACK_FONT_CATALOG } from '@/lib/fontCatalog';
+import { FALLBACK_FONT_CATALOG } from '@/lib/shell/fontCatalog';
 import {
   createDesignResolutionContextV2,
   designColorWithAlphaV2,

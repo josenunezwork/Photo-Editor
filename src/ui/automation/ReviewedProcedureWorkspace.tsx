@@ -2,7 +2,7 @@
  * WHY THIS FILE AND `ReviewedProcedureWorkspaceV3.tsx` BOTH EXIST.
  *
  * They are not two versions of one screen and neither is dead. This file is the
- * single mounted entry point — `runWorkspace/ReviewedProcedureWorkspaceMount`
+ * single mounted entry point — `runWorkspace/reviewed/ReviewedProcedureWorkspaceMount`
  * renders only `ReviewedProcedureWorkspace`, and nothing else in `src/` imports
  * the V3 file except this one (its other importers are its own tests).
  *
@@ -34,7 +34,7 @@ import { sha256Text } from '@/lib/automation/core/index';
 import {
   executeAgentLocalToolV1,
   type AgentLocalToolExecutionResultV1,
-} from '@/lib/automation/agent/agentLocalToolExecution';
+} from '@/lib/automation/agent/local/agentLocalToolExecution';
 import { buildAgentObservationV1 } from '@/lib/automation/agent/agentObservation';
 import {
   AGENT_PROCEDURE_REGISTRY,
@@ -75,7 +75,7 @@ import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationRuntime } from '@/automationRuntime/useAutomationRuntime';
 import {
   AutomationMemoryDatabase,
   type OutcomeExemplarDraftV1,
@@ -87,7 +87,7 @@ import {
   consumeProcedureSkillHandoffV1,
   type ProcedureSkillHandoffEventDetailV1,
   type ProcedureSkillHandoffDraftV1,
-} from '@/app/procedureSkillHandoff';
+} from '@/automationRuntime/procedureSkillHandoff';
 import { captureAdaptiveAgentPreview } from './agentPreviewCapture';
 import { ProcedureRoleBindingsV2 } from './ProcedureRoleBindingsV2';
 import { ReviewedProcedureWorkspaceV3 } from './ReviewedProcedureWorkspaceV3';

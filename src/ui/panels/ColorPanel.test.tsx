@@ -24,8 +24,8 @@ vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => ({
   readPaletteFromClipboard: external.readPalette,
 }));
 
-vi.mock('@/lib/eyeDropper', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/eyeDropper')>()),
+vi.mock('@/lib/platform/eyeDropper', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/platform/eyeDropper')>()),
   eyeDropperSupported: external.eyeDropperSupported,
   pickScreenColor: external.pickScreenColor,
 }));
@@ -33,7 +33,7 @@ vi.mock('@/lib/eyeDropper', async (importOriginal) => ({
 import { hexToRgba, hsvToRgb, rgbToHsv, rgbaToHex } from '@/lib/color/color';
 import { colorHarmonySwatches } from '@/lib/color/colorHarmony';
 import { hueFromUnit, hueToUnit } from '@/lib/color/colorPickerControls';
-import { savedPaletteCssTokensText } from '@/lib/savedColors';
+import { savedPaletteCssTokensText } from '@/lib/shell/savedColors';
 import { colorToneSwatches } from '@/lib/color/colorTones';
 import { createBlankDocument } from '@/model/Document';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';

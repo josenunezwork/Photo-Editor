@@ -2,8 +2,8 @@
 
 **Scope.** The ~60 components under `src/ui/automation`, including `runWorkspace/`, measured at
 commit `04a3716` (the IMP30 foundation baseline). Excluded, because IMP30 lane G owns and has
-already fixed them: `runWorkspace/useAgentRunKeyboard.ts`, `runWorkspace/focusHandoff.ts`,
-`runWorkspace/AgentRunShortcutsDialog.tsx`.
+already fixed them: `runWorkspace/hooks/useAgentRunKeyboard.ts`, `runWorkspace/focusHandoff.ts`,
+`runWorkspace/run/AgentRunShortcutsDialog.tsx`.
 
 **How to read this.** Five lanes restructured these components in parallel with the audit, so a line
 number is a pointer, not an address — by the time you act on a finding the code will have moved, and
@@ -37,7 +37,7 @@ surface — and 3:1 for non-text indicators (WCAG 1.4.11).
 | 2 | The contract's own state palette fails AA on every surface, and fixing S0 makes it worse | S1 — `src/theme/tokens.css` + the contract's state table |
 | 3 | No `success`/`warn` token, so ~150 state strings are hard-coded and vanish on the light theme (1.03:1) | S2 — `tailwind.config.js` + `runWorkspace/*`, `AutomationJobsDialog.tsx` |
 | 4 | A batch job announces every completed target, on every job card, in parallel | F1 — `AutomationJobsDialog.tsx:934-941`, `automationJobsViewModel.ts:577-611` |
-| 5 | Plan consent, milestone review, and the repair offer arrive with no announcement | F2 — `runWorkspace/PlanReviewCard.tsx`, `DeferredMilestoneReview.tsx`, `AgentRepairOfferCard.tsx` |
+| 5 | Plan consent, milestone review, and the repair offer arrive with no announcement | F2 — `runWorkspace/plan/PlanReviewCard.tsx`, `DeferredMilestoneReview.tsx`, `AgentRepairOfferCard.tsx` |
 | 6 | The one narration channel is missing its budget input while a second channel competes | F3 — `AgentRunWorkspace.tsx:7271-7275` vs `AgentRunBudgetHud.tsx:180` |
 | 7 | Replay filmstrip: 24×12px targets 2px apart, and "this step changed the image" is yellow-only | F4 — `AgentRunReplayDialog.tsx:305-330` |
 | 8 | Consent revocation is a 36px target; five authority-bearing buttons are 40px | F5 — `AgentRunWorkspace.tsx:6458-6465`, `AdaptiveBatchWorkspace.tsx:86-92` |
@@ -165,8 +165,8 @@ Representative sites (there are ~150; these are the ones that carry a decision):
   matched" / `text-yellow-100` "did not match — undo recommended".
 - `src/ui/automation/runWorkspace/StepExplanationCard.tsx:30,31` — non-destructive vs.
   "consequential, always reviewed".
-- `src/ui/automation/runWorkspace/RunReceiptTail.tsx:140` — receipt rejected.
-- `src/ui/automation/runWorkspace/runHistoryTone.ts:17,37` — run stopped.
+- `src/ui/automation/runWorkspace/run/RunReceiptTail.tsx:140` — receipt rejected.
+- `src/ui/automation/runWorkspace/run/runHistoryTone.ts:17,37` — run stopped.
 - `src/ui/automation/runWorkspace/GoalComposer.tsx:83,84,193` — needs-human-step, outside-agent-run,
   at character cap.
 - `src/ui/automation/AutomationJobsDialog.tsx:406,408,410` — job succeeded / failed / queued.
@@ -211,23 +211,23 @@ not be: the durable rule for a long asynchronous process is *announce milestones
 
 **Fix.** Announce on transitions only — status changes, first target, completion, failure — plus a
 throttled progress statement at coarse intervals (every 10%, or no more often than every 20s).
-`runWorkspace/AgentRunBudgetHud.tsx:43-50, 180-184` already does exactly this with its
+`runWorkspace/run/AgentRunBudgetHud.tsx:43-50, 180-184` already does exactly this with its
 `ANNOUNCED_PRESSURE` gate; copy that shape. Keep the per-target number visible, just not live.
 
 ### F2 — Plan consent, milestone review, and the repair offer arrive silently
 
-The one narration channel for a run, `runWorkspace/RunNarrationLiveRegion.tsx:58-66`, is driven by
-a closed 14-event vocabulary (`src/lib/automation/agent/agentRunNarration.ts:42-56`) and is mounted
+The one narration channel for a run, `runWorkspace/run/RunNarrationLiveRegion.tsx:58-66`, is driven by
+a closed 14-event vocabulary (`src/lib/automation/agent/run/agentRunNarration.ts:42-56`) and is mounted
 at `AgentRunWorkspace.tsx:7271-7275` with `proposalPending`, `stage`, and `verdict`. A *proposal* is
 announced. These are not:
 
-- `runWorkspace/PlanReviewCard.tsx:43-55` — "Review This Plan", approve/decline plus a
+- `runWorkspace/plan/PlanReviewCard.tsx:43-55` — "Review This Plan", approve/decline plus a
   preview-sharing consent checkbox. `<section aria-label>` only, no live region. The plan card is
   a consent gate; its arrival is the single most important moment in a run to announce.
 - `runWorkspace/DeferredMilestoneReview.tsx:26-27` — deferred results awaiting keep/undo.
-- `runWorkspace/AgentRepairOfferCard.tsx:33-34` — the post-failure repair offer, including the
+- `runWorkspace/repair/AgentRepairOfferCard.tsx:33-34` — the post-failure repair offer, including the
   measured shortfall. `aria-labelledby` only.
-- `runWorkspace/RunContinuationCard.tsx:65-70` — terminal "budget reached / needs more input". The
+- `runWorkspace/run/RunContinuationCard.tsx:65-70` — terminal "budget reached / needs more input". The
   stage transition is announced; the *reason* is not.
 
 All four do hand focus to a `tabIndex={-1}` heading, which announces the heading when the handoff
@@ -244,7 +244,7 @@ corresponding props at the mount site. One channel, discrete events — do not a
 `RunNarrationLiveRegion` accepts `budgetPressure` (`:26,32,45,56`) and
 `agentRunNarration.ts:74-75` defines `budget-elevated` / `budget-critical` copy — but
 `AgentRunWorkspace.tsx:7271-7275` never passes the prop, so that copy is dead on this surface.
-Meanwhile `runWorkspace/AgentRunBudgetHud.tsx:180-184` runs its own polite region for the same
+Meanwhile `runWorkspace/run/AgentRunBudgetHud.tsx:180-184` runs its own polite region for the same
 information. Two channels, one of them dead, and the live one is not the one the design says owns
 narration.
 
@@ -298,7 +298,7 @@ panels, every existing `text-muted` on a card is now failing. Meaningful copy af
 - `src/ui/automation/AutomationCurrentRun.tsx:220, 226, 232, 238` — the Selected / Completed /
   Skipped / Exports `<dt>` labels, on `bg-panel-raised` in the terminal and default branches
   (`:85-91`).
-- `runWorkspace/ProposalPreviewControls.tsx:61, 81`; `runWorkspace/PlanReviewCard.tsx:162`;
+- `runWorkspace/proposal/ProposalPreviewControls.tsx:61, 81`; `runWorkspace/plan/PlanReviewCard.tsx:162`;
   `src/ui/automation/AgentRunCompareDialog.tsx:190, 226, 241, 278, 285, 343, 350, 367, 408`;
   `src/ui/automation/AgentConversationThread.tsx:68, 69, 79`.
 
@@ -313,7 +313,7 @@ the threshold, below it on any raised surface), and all four instances carry mea
 - `runWorkspace/OutcomeVerdictBadge.tsx:55` — "This check is advisory. It never keeps or reverts an
   edit by itself." The one sentence that tells you the verdict is not authoritative.
 - `runWorkspace/StepExplanationCard.tsx:64, 69` — the `<dt>` term and the decisive-fact detail.
-- `runWorkspace/PlanReviewCard.tsx:76` — `{step.targetLabel} · {step.effectLabel}`, the only place
+- `runWorkspace/plan/PlanReviewCard.tsx:76` — `{step.targetLabel} · {step.effectLabel}`, the only place
   a plan step's *effect* is stated before you consent to it.
 
 **Fix.** Drop the opacity and pick the token that actually encodes the hierarchy. Opacity on text is
@@ -366,9 +366,9 @@ reading as one.
 `ProjectTargetCriteriaPlanner.tsx:216, 218`; `AiTreatmentWorkspace.tsx:2847`;
 `AgentOutputWorkspace.tsx:283-286`; `FullProjectRequestWorkspace.tsx:4075`;
 `AdaptiveBatchWorkspace.tsx:88, 90, 92`; `AgentConversationThread.tsx:76`;
-`ProjectMissionWorkspace.tsx:1104`; `runWorkspace/AgentRepairOfferCard.tsx:80`;
+`ProjectMissionWorkspace.tsx:1104`; `runWorkspace/repair/AgentRepairOfferCard.tsx:80`;
 `runWorkspace/DeferredMilestoneReview.tsx:87`; `runWorkspace/AgentExportRequestCard.tsx:17`;
-`runWorkspace/PlanReviewCard.tsx:104`; `runWorkspace/RunContinuationCard.tsx:69`.
+`runWorkspace/plan/PlanReviewCard.tsx:104`; `runWorkspace/run/RunContinuationCard.tsx:69`.
 
 **Fix.** Darken `--accent` for use as a *fill* behind white text (#2563eb gives 4.6:1), or keep the
 fill and use a near-black label. This is one decision applied to one class string.
@@ -404,7 +404,7 @@ colour-only. Worth closing while the file is open.
 
 ### F15 — Advisory / consent-required washes with no word for the wash
 
-`runWorkspace/AgentRepairOfferCard.tsx:35`, `AgentOperationPolicyEditor.tsx:383`,
+`runWorkspace/repair/AgentRepairOfferCard.tsx:35`, `AgentOperationPolicyEditor.tsx:383`,
 `runWorkspace/AgentExportRequestCard.tsx:17`, `AgentCandidateContactSheet.tsx:78`,
 `AgentConversationThread.tsx:70, 74`, `AgentTrustDial.tsx:628`, and eight sites in
 `AiTreatmentWorkspace.tsx` use `border-yellow-400/35 bg-yellow-400/10` to mean "needs your
@@ -479,7 +479,7 @@ on the surface that nothing suppresses. `AiTreatmentWorkspace.tsx:695` has an un
 `runWorkspace/GoalComposer.tsx:175-182` binds `Cmd/Ctrl+Enter` inside the goal textarea to "submit
 the goal / start the run". The Agent Run keymap binds the same chord, outside any text field, to
 "approve the proposal under review"
-(`src/lib/automation/agent/agentRunKeymap.ts:128-136`). The two never fire at once — the resolver
+(`src/lib/automation/agent/run/agentRunKeymap.ts:128-136`). The two never fire at once — the resolver
 refuses text-entry targets — so this is not a collision, and "commit the primary action" is a
 defensible shared meaning. But the shortcuts sheet says shortcuts are live "never while you are
 typing in a field", which is now not the whole truth.
@@ -495,7 +495,7 @@ because both are invisible to typecheck, to unit tests, and to a synthetic keyst
 found the hard way during IMP30.
 
 **Rule 1 — the boundary is DOM ancestry, so a portal silently leaves it.**
-`isAutomationWorkspaceTarget` (`src/lib/keymap.ts:437-441`) walks `closest()`. Content written
+`isAutomationWorkspaceTarget` (`src/lib/shell/keymap.ts:437-441`) walks `closest()`. Content written
 inside the workspace and then portaled into shell chrome keeps its React parent and loses its DOM
 ancestor, landing outside the boundary with the editor keymap live over it. Lane A hit exactly this
 with the ledger drawer — receipt copy/download controls and the history list, portaled into chrome,
@@ -516,7 +516,7 @@ keys* — the window-level consumer at `src/ui/canvas/hooks/useCanvasInteraction
 `event.defaultPrevented`, and React's root-delegated listener runs first — so only the unowned keys
 are exposed, and they go straight through to the Move-tool nudge at `:4720`, registered on `window`
 at `:4737`. And a control whose role is already on the boundary list is covered by a different
-mechanism entirely: `isEditableTarget` (`src/lib/keymap.ts:475`) matches
+mechanism entirely: `isEditableTarget` (`src/lib/shell/keymap.ts:475`) matches
 `[role="combobox"]` plus `listbox, option, treegrid, row, dialog, alertdialog, menu, menuitem,
 menuitemcheckbox, menuitemradio` (`:427-428`). Dialogs, menus, listboxes, comboboxes and grid rows
 need nothing.
@@ -619,7 +619,7 @@ top of this section cannot be probed synthetically anyway.
 
 **How this audit originally got it wrong, because the same mistake is easy to repeat.** An earlier
 revision of this finding called the collision latent, on the grounds that no global arrow consumer
-existed. That search was wrong: it swept `src/lib/keymap.ts` and the `src/ui` panels by key name and
+existed. That search was wrong: it swept `src/lib/shell/keymap.ts` and the `src/ui` panels by key name and
 concluded the only Arrow handlers were element-scoped (`NavigatorPanel.tsx:34`,
 `ColorPanel.tsx:995`, `PropertiesPanel.tsx:713`). The real consumer lives in
 `src/ui/canvas/hooks/`, its key check sits ~200 lines above its `window.addEventListener`, and
@@ -650,7 +650,7 @@ where to look.
   `motion-reduce:` variant. On top of that, `AgentRunReplayDialog.tsx:33, 116-134, 149-158, 356-373`
   withholds auto-advance entirely under reduced motion, does not render the Play button, and
   explains the state in copy — the strongest handling in the repo — and
-  `runWorkspace/AgentRunBudgetHud.tsx:62-75, 118, 161` guards its own width transition.
+  `runWorkspace/run/AgentRunBudgetHud.tsx:62-75, 118, 161` guards its own width transition.
 - **`AgentSaysLiveStream.tsx:21-31` is deliberately not a live region.** It re-renders on ~64 deltas
   per turn; making it live would be a textbook flood. The trade-off is correct. The only gap is that
   a screen-reader user has no on-demand way to read the streamed text — a "read the latest agent

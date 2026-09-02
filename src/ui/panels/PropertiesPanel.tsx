@@ -71,8 +71,8 @@ import {
   emptyEffectQuickStartOptions,
   filterEffectPresets,
 } from '@/lib/effect/effectMeta';
-import { blendIfSummary } from '@/lib/blendIfMeta';
-import { histogramUnavailableCopy } from '@/lib/autoEnhanceCopy';
+import { blendIfSummary } from '@/lib/shell/blendIfMeta';
+import { histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { effectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
 import {
@@ -91,7 +91,7 @@ import {
 } from '@/lib/layer/layerStyleMeta';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
-import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/opSearch';
+import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/shell/opSearch';
 import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
@@ -101,7 +101,7 @@ import {
   persistInspectorDisclosurePrefs,
   type InspectorDisclosureId,
   type InspectorDisclosurePrefs,
-} from '@/lib/panelDock';
+} from '@/lib/shell/panelDock';
 import {
   layerPositionDisabledReason,
   layerRotationDegrees,
@@ -109,7 +109,7 @@ import {
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
   type PropertiesPanelEmptyAction,
-} from '@/lib/propertiesPanelState';
+} from '@/lib/shell/propertiesPanelState';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import {
@@ -119,7 +119,7 @@ import {
   textStylePresetButtonMeta,
   textStylePresetSearchEmptyState,
 } from '@/lib/text/textStylePresets';
-import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
+import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
 import { createId, findLayerById, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';

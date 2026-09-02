@@ -9,7 +9,7 @@
  */
 import { executeAgentAddAdjustmentV1 } from '../agentAdjustmentExecution';
 import { executeAgentManageEffectV1 } from '../agentEffectExecution';
-import { executeAgentSetLayerPropertiesV1 } from '../agentLayerExecution';
+import { executeAgentSetLayerPropertiesV1 } from '../layer/agentLayerExecution';
 import { AGENT_PLAN_MAX_STEPS_V1 } from '../agentRunProtocol';
 import type { AutomationCanvasActions } from '../canvasPort';
 import type { AutomationExecutionGate } from '../../recipe/executionGate';
