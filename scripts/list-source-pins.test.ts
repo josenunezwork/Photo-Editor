@@ -10,6 +10,7 @@ import {
   danglingSourcePinEntries,
   filterSourcePinInventory,
   formatSourcePinInventory,
+  isDirectSourcePinEntry,
   parseBoundarySourcePaths,
   parseDocsCheckPathLiterals,
   parseShaPinTables,
@@ -129,6 +130,33 @@ describe('source-pin parsers', () => {
       ],
     });
   });
+
+  it('propagates static paths through local reader helpers and reports computed calls', () => {
+    const source = [
+      'function source(relativePath: string): string {',
+      '  const target = new URL(relativePath, import.meta.url);',
+      "  return readFileSync(target, 'utf8');",
+      '}',
+      'const readFromRoot = (path: string): Promise<string> =>',
+      "  readFile(resolve(process.cwd(), path), 'utf8');",
+      "source('./HelperOne.ts');",
+      "readFromRoot('src/HelperTwo.ts');",
+      'source(dynamicPath);',
+    ].join('\n');
+
+    expect(parseSourceReaderTest('src/feature/reader.test.ts', source)).toEqual({
+      paths: [
+        'src/HelperTwo.ts',
+        'src/feature/HelperOne.ts',
+      ],
+      unresolved: [{
+        expression: 'source(dynamicPath)',
+        line: 9,
+        reason: 'computed',
+        test: 'src/feature/reader.test.ts',
+      }],
+    });
+  });
 });
 
 describe('source-pin inventory presentation and validation', () => {
@@ -171,6 +199,13 @@ describe('source-pin inventory presentation and validation', () => {
     expect(() => parseSourcePinCliArguments(['--yaml'])).toThrow(/Unknown source-pin option/u);
   });
 
+  it('recognizes only the npm alias or an actual module entry path as direct execution', () => {
+    const moduleUrl = new URL('./list-source-pins.ts', import.meta.url).href;
+    expect(isDirectSourcePinEntry(undefined, fileURLToPath(moduleUrl), moduleUrl)).toBe(true);
+    expect(isDirectSourcePinEntry('docs:source-pins', '/tmp/vite-node', moduleUrl)).toBe(true);
+    expect(isDirectSourcePinEntry('docs:check', '/tmp/vite-node', moduleUrl)).toBe(false);
+  });
+
   it('rejects missing exact pins and prefixes matched only by tests', async () => {
     const root = mkdtempSync(resolve(tmpdir(), 'gimpshop-list-source-pins-'));
     try {
@@ -211,6 +246,12 @@ describe('live source-pin inventory', () => {
     expect(canvasReaders.length).toBeGreaterThanOrEqual(5);
     expect(byPath.get('tests/e2e/agent-run-live-score.ts')?.dependents).toContain(
       'sha-pin:current',
+    );
+    expect(byPath.get('src/ui/automation/AgentRunWorkspace.tsx')?.dependents).toContain(
+      'source-reader:src/ui/automation/qr1ExhaustiveDeps.behavior.test.ts',
+    );
+    expect(byPath.get('src/ui/automation/ProjectMissionWorkspace.tsx')?.dependents).toContain(
+      'source-reader:src/ui/automation/qr1abExhaustiveDeps.behavior.test.ts',
     );
     expect(await danglingSourcePinEntries(inventory, repositoryRoot)).toEqual([]);
   });

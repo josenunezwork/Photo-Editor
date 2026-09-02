@@ -82,6 +82,7 @@ interface StaticRepositoryPath {
 }
 
 type StaticValue = StaticRepositoryPath | StaticString;
+type StaticSubstitutions = ReadonlyMap<string, StaticValue>;
 
 function scriptKind(fileName: string): ts.ScriptKind {
   return fileName.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -212,6 +213,7 @@ function evaluateStaticValue(
   expression: ts.Expression,
   context: ParseContext,
   seenBindings: ReadonlySet<ts.VariableDeclaration> = new Set(),
+  substitutions: StaticSubstitutions = new Map(),
 ): StaticValue | null {
   const node = unwrapExpression(expression);
 
@@ -222,7 +224,12 @@ function evaluateStaticValue(
   if (ts.isTemplateExpression(node)) {
     let value = node.head.text;
     for (const span of node.templateSpans) {
-      const substitution = evaluateStaticValue(span.expression, context, seenBindings);
+      const substitution = evaluateStaticValue(
+        span.expression,
+        context,
+        seenBindings,
+        substitutions,
+      );
       if (!substitution || substitution.kind !== 'string') return null;
       value += substitution.value + span.literal.text;
     }
@@ -230,6 +237,8 @@ function evaluateStaticValue(
   }
 
   if (ts.isIdentifier(node)) {
+    const substituted = substitutions.get(node.text);
+    if (substituted) return substituted;
     if (node.text === '__dirname') {
       return repositoryPath(
         posix.join(REPOSITORY_SENTINEL, posix.dirname(context.testPath)),
@@ -240,7 +249,7 @@ function evaluateStaticValue(
     if (!binding || seenBindings.has(binding.declaration)) return null;
     const nextSeen = new Set(seenBindings);
     nextSeen.add(binding.declaration);
-    return evaluateStaticValue(binding.initializer, context, nextSeen);
+    return evaluateStaticValue(binding.initializer, context, nextSeen, substitutions);
   }
 
   const metaName = metaPropertyName(node);
@@ -255,13 +264,13 @@ function evaluateStaticValue(
   }
 
   if (ts.isPropertyAccessExpression(node) && node.name.text === 'href') {
-    return evaluateStaticValue(node.expression, context, seenBindings);
+    return evaluateStaticValue(node.expression, context, seenBindings, substitutions);
   }
 
   if (ts.isBinaryExpression(node)) {
     if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) {
-      const left = evaluateStaticValue(node.left, context, seenBindings);
-      const right = evaluateStaticValue(node.right, context, seenBindings);
+      const left = evaluateStaticValue(node.left, context, seenBindings, substitutions);
+      const right = evaluateStaticValue(node.right, context, seenBindings, substitutions);
       if (!left) return right;
       if (!right) return left;
       if (
@@ -275,8 +284,8 @@ function evaluateStaticValue(
       return null;
     }
     if (node.operatorToken.kind !== ts.SyntaxKind.PlusToken) return null;
-    const left = evaluateStaticValue(node.left, context, seenBindings);
-    const right = evaluateStaticValue(node.right, context, seenBindings);
+    const left = evaluateStaticValue(node.left, context, seenBindings, substitutions);
+    const right = evaluateStaticValue(node.right, context, seenBindings, substitutions);
     if (!left || !right) return null;
     if (left.kind === 'string' && right.kind === 'string') {
       return { kind: 'string', value: left.value + right.value };
@@ -300,11 +309,16 @@ function evaluateStaticValue(
     }
 
     if (name === 'fileURLToPath' && node.arguments.length === 1) {
-      return evaluateStaticValue(node.arguments[0]!, context, seenBindings);
+      return evaluateStaticValue(node.arguments[0]!, context, seenBindings, substitutions);
     }
 
     if (name === 'dirname' && node.arguments.length === 1) {
-      const value = evaluateStaticValue(node.arguments[0]!, context, seenBindings);
+      const value = evaluateStaticValue(
+        node.arguments[0]!,
+        context,
+        seenBindings,
+        substitutions,
+      );
       return value?.kind === 'repository-path'
         ? repositoryPath(posix.dirname(value.absolute), true)
         : null;
@@ -312,7 +326,7 @@ function evaluateStaticValue(
 
     if ((name === 'join' || name === 'resolve') && node.arguments.length > 0) {
       const values = node.arguments.map((argument) =>
-        evaluateStaticValue(argument, context, seenBindings));
+        evaluateStaticValue(argument, context, seenBindings, substitutions));
       if (values.some((value) => value === null)) return null;
       const resolvedValues = values as StaticValue[];
       const anchoredIndex = resolvedValues.findIndex(
@@ -343,8 +357,18 @@ function evaluateStaticValue(
   if (ts.isNewExpression(node) && calledName(node.expression) === 'URL') {
     const argumentsList = node.arguments;
     if (!argumentsList || argumentsList.length !== 2) return null;
-    const relativeValue = evaluateStaticValue(argumentsList[0]!, context, seenBindings);
-    const baseValue = evaluateStaticValue(argumentsList[1]!, context, seenBindings);
+    const relativeValue = evaluateStaticValue(
+      argumentsList[0]!,
+      context,
+      seenBindings,
+      substitutions,
+    );
+    const baseValue = evaluateStaticValue(
+      argumentsList[1]!,
+      context,
+      seenBindings,
+      substitutions,
+    );
     if (
       !relativeValue
       || relativeValue.kind !== 'string'
@@ -505,6 +529,73 @@ function normalizedExpression(expression: ts.Expression, sourceFile: ts.SourceFi
   return expression.getText(sourceFile).replace(/\s+/gu, ' ').trim();
 }
 
+interface LocalReaderHelper {
+  readonly name: string;
+  readonly nameNode: ts.Identifier;
+  readonly parameters: readonly ts.ParameterDeclaration[];
+  readonly scope: ts.Node;
+}
+
+function localReaderHelper(node: ts.Node): LocalReaderHelper | null {
+  let current: ts.Node | undefined = node.parent;
+  while (current && !ts.isSourceFile(current)) {
+    if (ts.isFunctionDeclaration(current)) {
+      if (!current.name) return null;
+      return {
+        name: current.name.text,
+        nameNode: current.name,
+        parameters: current.parameters,
+        scope: current.parent,
+      };
+    }
+    if (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) {
+      if (
+        !ts.isVariableDeclaration(current.parent)
+        || !ts.isIdentifier(current.parent.name)
+      ) {
+        return null;
+      }
+      return {
+        name: current.parent.name.text,
+        nameNode: current.parent.name,
+        parameters: current.parameters,
+        scope: lexicalScope(current.parent),
+      };
+    }
+    current = current.parent;
+  }
+  return null;
+}
+
+interface LocalHelperUsages {
+  readonly calls: readonly ts.CallExpression[];
+  readonly hasUnsupportedReference: boolean;
+}
+
+function localHelperUsages(helper: LocalReaderHelper): LocalHelperUsages {
+  const calls = new Set<ts.CallExpression>();
+  let hasUnsupportedReference = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isIdentifier(node) && node.text === helper.name && node !== helper.nameNode) {
+      if (
+        ts.isCallExpression(node.parent)
+        && node.parent.expression === node
+      ) {
+        calls.add(node.parent);
+      } else {
+        hasUnsupportedReference = true;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(helper.scope);
+  return {
+    calls: [...calls].sort((left, right) =>
+      left.getStart() - right.getStart()),
+    hasUnsupportedReference,
+  };
+}
+
 export function parseSourceReaderTest(
   testPath: string,
   source: string,
@@ -512,6 +603,55 @@ export function parseSourceReaderTest(
   const context = parseContext(source, testPath);
   const paths = new Set<string>();
   const unresolved = new Map<string, UnresolvedSourceReader>();
+
+  const addUnresolved = (
+    expressionNode: ts.Expression,
+    value: StaticValue | null,
+  ): void => {
+    const expression = normalizedExpression(expressionNode, context.sourceFile);
+    const line = context.sourceFile.getLineAndCharacterOfPosition(
+      expressionNode.getStart(context.sourceFile),
+    ).line + 1;
+    unresolved.set(`${line.toString()}:${expression}`, {
+      expression,
+      line,
+      reason: value ? 'outside-repository' : 'computed',
+      test: testPath,
+    });
+  };
+
+  const resolveLocalHelperCalls = (
+    readerArgument: ts.Expression,
+    helper: LocalReaderHelper,
+  ): boolean => {
+    const usages = localHelperUsages(helper);
+    if (usages.calls.length === 0) return false;
+
+    for (const call of usages.calls) {
+      const substitutions = new Map<string, StaticValue>();
+      for (const [index, parameter] of helper.parameters.entries()) {
+        if (!ts.isIdentifier(parameter.name)) continue;
+        const argument = call.arguments[index] ?? parameter.initializer;
+        if (!argument) continue;
+        const value = evaluateStaticValue(argument, context);
+        if (value) substitutions.set(parameter.name.text, value);
+      }
+      const value = evaluateStaticValue(
+        readerArgument,
+        context,
+        new Set(),
+        substitutions,
+      );
+      const path = value ? repositoryRelativePath(value) : null;
+      if (path) {
+        paths.add(path);
+      } else {
+        addUnresolved(call, value);
+      }
+    }
+    if (usages.hasUnsupportedReference) addUnresolved(readerArgument, null);
+    return true;
+  };
 
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && readerCallName(node.expression)) {
@@ -522,17 +662,10 @@ export function parseSourceReaderTest(
         if (path) {
           paths.add(path);
         } else {
-          const expression = normalizedExpression(argument, context.sourceFile);
-          const line = context.sourceFile.getLineAndCharacterOfPosition(
-            argument.getStart(context.sourceFile),
-          ).line + 1;
-          const reason = value ? 'outside-repository' : 'computed';
-          unresolved.set(`${line.toString()}:${expression}`, {
-            expression,
-            line,
-            reason,
-            test: testPath,
-          });
+          const helper = value ? null : localReaderHelper(node);
+          if (!helper || !resolveLocalHelperCalls(argument, helper)) {
+            addUnresolved(argument, value);
+          }
         }
       }
     }
@@ -794,6 +927,8 @@ export function isDirectSourcePinEntry(
   entryPath = process.argv[1],
   moduleUrl = import.meta.url,
 ): boolean {
+  // `vite-node --script` exposes the module as argv[1]. Do not accept the
+  // generic vite-node launcher: check-docs imports this module through it.
   return lifecycleEvent === 'docs:source-pins'
     || Boolean(entryPath && resolveFileSystemPath(entryPath) === fileURLToPath(moduleUrl));
 }

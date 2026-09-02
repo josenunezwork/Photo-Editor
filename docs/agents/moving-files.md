@@ -32,9 +32,9 @@ Read every dependent before moving:
   assertion proves.
 - `docs-check-literal` — update the path in `scripts/check-docs.ts` without weakening its check.
 
-Also grep the basename across `src/`, `scripts/`, and `tests/`. The inventory reports computed
-readers honestly, but it cannot infer a runtime value passed through a function parameter or a
-repo-wide walker.
+Also grep the basename across `src/`, `scripts/`, and `tests/`. The inventory propagates literals
+through simple local reader helpers, but it cannot infer every runtime-computed value or the output
+of a repo-wide walker; those cases stay visible in the unresolved bucket.
 
 ## 2. Classify source-text readers
 
