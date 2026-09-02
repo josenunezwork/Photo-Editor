@@ -925,7 +925,7 @@ The React UI lives under src/ui/.
   dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
 - layout/DocumentTabStrip.tsx: accessible, horizontally scrolling live-document tabs with dirty state,
   retained-memory labels, bounded creation, middle-click/explicit close, and unsaved-change confirmation.
-- panels/FontBrowser.tsx + lib/fontCatalog.ts: curated stacks plus an explicit, permission-gated Local Font Access
+- panels/FontBrowser.tsx + lib/shell/fontCatalog.ts: curated stacks plus an explicit, permission-gated Local Font Access
   flow. Numeric Weight and Width controls map onto variable-font `wght`/`wdth` behavior where the browser font supports it.
 - panels/: layers, properties, history, color, scopes, and navigator panels.
 - primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.

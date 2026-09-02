@@ -15,7 +15,7 @@ import {
 
 /*
  * Contrast floors for the two theme-aware colour systems: the derived accent
- * trio (lib/appearance.ts) and the `--danger` token (theme/tokens.css).
+ * trio (lib/platform/appearance.ts) and the `--danger` token (theme/tokens.css).
  *
  * These assert measured ratios rather than exact hexes, so retuning a hue stays
  * possible while regressing below AA does not. The surface hexes are read back
