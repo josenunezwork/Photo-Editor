@@ -605,3 +605,70 @@ own appendix; nothing was dropped without a cited reason.
 > with 0 warnings and 0 errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105
 > Markdown files. No full Vitest suite, Playwright suite, build, dev server, hosted/live check, or
 > billed provider path was run.
+## IMP62 Library storage truth DEVIATION records — imp62-library-storage-truth (2026-09-01)
+
+> **DEVIATION (implementation, archived-version residency):** `snapshotBytesForRefs` now delegates
+> tile-id discovery to `collectDocumentTileIds`, the existing integrity-accounting source of truth.
+> It therefore counts each snapshot head and every retained `versions[]` tile exactly once while
+> preserving the prior zero contribution for handle/placeholder refs and the prior unknown-storage
+> result. Both Project Detail's “Size here” and automation project analytics already consume this
+> helper, so no out-of-ownership UI or automation edit was required.
+
+> **DEVIATION (pin and multiplier evidence, archived-version residency):** The desired-behavior
+> pin was added and run before production code changed. A real head plus the maximum five retained
+> versions produced six distinct tile records of 1,764 bytes each; the untouched implementation
+> returned 1,764 instead of 10,584, proving the stated 6× worst-case undercount. After the
+> source-of-truth substitution, the complete file-scoped snapshot suite passed 31/31 tests.
+
+> **DEVIATION (verification and scope, archived-version residency):** `npm run lint` completed with
+> 0 warnings and 0 errors, `npm run typecheck` passed, and `npm run docs:check` passed over 105
+> Markdown files. No full Vitest suite, Playwright, build, dev server, generated-artifact command,
+> hosted/live check, or billed run was started. No ADR 0068 large file or source-text reader target
+> moved, no line-count claim is made, and `PLAN.md` was not edited.
+
+> **DEVIATION (implementation, same-session project reclamation):** Explicit project deletion now
+> enters the snapshot mutation queue before changing metadata. At that queue turn, the project row
+> deletion and fenced `deleting` leases for every newly unreferenced head/version tile commit in one
+> integrity transaction; shared tile ids cancel maintenance instead. The queue supplies an unqueued
+> physical delete for that owned slot, so the eager path cannot deadlock itself. Before each physical
+> delete, every remaining claim is reference-checked and renewed only when phase, fence, and owner
+> still match. This drops `aggregateSnapshotBytes` in the deleting session while keeping the existing
+> hydration reconciliation and its general `claimTileDeletion` worker unchanged.
+
+> **DEVIATION (failure and compatibility semantics, same-session project reclamation):** A metadata
+> failure before the delete commits still rejects. After the project row commits, tile-store,
+> renewal, acknowledgement, or follow-up metadata failures no longer resurrect a UI project: a
+> physical failure returns the matching fence to an immediately retryable candidate with capped
+> backoff, while any later metadata failure leaves a finite lease that reconciliation can reclaim.
+> If the dynamically loaded snapshot module is unavailable or an existing full-module test double
+> omits the new queue helper, deletion falls back to the same atomic metadata delete plus immediately
+> due `project-delete` candidates. This preserves crash recovery and compatibility without widening
+> `claimTileDeletion` or draining unrelated due work.
+
+> **DEVIATION (pins and mutation evidence, same-session project reclamation):** The desired-behavior
+> pin was red before the eager path existed: deleting a real project containing one 1,764-byte head
+> and one 1,764-byte archived version left all 3,528 bytes in the aggregate gate until reconciliation;
+> it now reports zero immediately and both physical records are absent. Separate pins protect shared
+> references, targeted rather than global maintenance drain, post-commit tile-store failure, and the
+> claim race that initially allowed a competing worker to lease the just-deleted tile. Bypassing the
+> snapshot queue made the queue-delay pin observe live deletion maintenance before its turn. Freezing
+> the renewal clock made the three-tile pin fail when a competitor stole the second and third claims;
+> restoring current-time renewal returned `libraryDb.ts` and `projectDocuments.test.ts`
+> byte-identically to SHA-256 `324d8d9c262cc0939be76eaa466251f9973a0119adc567980cfa32da4d523a2b`
+> and `28c374d46e3b2341c37b1583820fb5bc504b50b8c26c5da373121ef4a4f690cb`.
+
+> **DEVIATION (verification and scope, same-session project reclamation):** The final owned-file
+> Vitest matrix passed 2 files / 96 tests (`projectDocuments.test.ts` 39 and `libraryDb.test.ts` 57).
+> `npm run lint` completed with 0 warnings and 0 errors, `npm run typecheck` passed, and
+> `npm run docs:check` passed over 105 Markdown files. A read-only reviewer additionally ran the
+> existing file-scoped `libraryStore.test.ts` compatibility surface, 57/57 green, because it uses a
+> full snapshot-module mock without the new queue export. No full Vitest suite, Playwright, build,
+> dev server, hosted/live check, generated-artifact command, or billed run was started. No ADR 0068
+> large file or source-text reader target moved, no line-count claim is made, and `PLAN.md` was not
+> edited.
+
+> **DEVIATION (changelog ownership, same-session project reclamation):** Immediate storage
+> reclamation is a user-visible behavior fix and normally receives an `[Unreleased]` entry, but
+> `CHANGELOG.md` is outside this lane's absolute ownership while sibling lanes are concurrent. The
+> orchestrator should add the round-level entry during serial integration; this lane made no
+> out-of-ownership UI, automation, or changelog edit.

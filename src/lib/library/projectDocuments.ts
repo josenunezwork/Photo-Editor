@@ -40,6 +40,7 @@ import {
   reserveTileProvisioning,
   type TileIntegrityReconcileReport,
 } from './libraryDb';
+import { collectDocumentTileIds } from './tileIntegrity';
 
 /** The second, durable tile database — never purged by crash recovery. */
 export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
@@ -65,6 +66,23 @@ function enqueueSnapshotMutation<T>(work: () => Promise<T>): Promise<T> {
 
 function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
+}
+
+/**
+ * Runs one explicit project-deletion drain in the snapshot mutation queue and
+ * supplies an unqueued physical delete for that queue slot.
+ * Metadata claims are minted by the caller only after this slot is reached, so
+ * their finite leases never age behind earlier snapshot work.
+ */
+export async function withProjectSnapshotDeletionQueue<T>(
+  work: (deleteNow: (tileDocumentId: string) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  if (!idbAvailable()) {
+    throw new Error('IndexedDB is unavailable; cannot delete project document snapshots.');
+  }
+  return enqueueSnapshotMutation(() => work(
+    (tileDocumentId) => snapshotStore.deleteDocument(tileDocumentId),
+  ));
 }
 
 export function projectSnapshotLayerSourceResourceId(layerId: string): string {
@@ -512,8 +530,9 @@ export async function saveProjectDocumentSnapshot(input: ProjectDocumentSnapshot
 /**
  * Sums the tile store's `estimatedBytes` across the snapshot-backed documents in
  * `refs`, loading every stored tile-document record once and indexing it by id.
- * Handle and placeholder sources contribute nothing (their bytes are not stored
- * on this device). Returns `null` when the tile database is unavailable — the
+ * Handle and placeholder heads contribute nothing (their bytes are not stored
+ * on this device), while any retained local snapshot versions still count.
+ * Returns `null` when the tile database is unavailable — the
  * IMP7 analytics strip renders "Total size on this device" as unknown rather
  * than zero in that case. Feature-detects IndexedDB and never throws.
  */
@@ -522,12 +541,7 @@ export async function snapshotBytesForRefs(refs: readonly LibraryDocumentRef[]):
     return null;
   }
 
-  const snapshotIds = new Set<string>();
-  for (const ref of refs) {
-    if (ref.source.kind === 'snapshot') {
-      snapshotIds.add(ref.source.tileDocumentId);
-    }
-  }
+  const snapshotIds = collectDocumentTileIds(refs);
 
   if (snapshotIds.size === 0) {
     return 0;

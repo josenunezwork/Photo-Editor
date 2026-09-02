@@ -420,6 +420,9 @@ function journalDroppedTiles(
   reason: TileMaintenanceReason,
   now: number,
 ): void {
+  const notBefore = reason === 'project-delete'
+    ? now
+    : now + TILE_EXPLICIT_DELETE_GRACE_MS;
   for (const tileId of dropped) {
     if (referencedAfter.has(tileId)) {
       store.delete(tileMaintenanceId(tileId));
@@ -433,17 +436,71 @@ function journalDroppedTiles(
         'candidate',
         reason,
         now,
-        now + TILE_EXPLICIT_DELETE_GRACE_MS,
+        notBefore,
       )),
       phase: 'candidate',
       reason,
       updatedAt: now,
-      notBefore: now + TILE_EXPLICIT_DELETE_GRACE_MS,
+      notBefore,
     };
     delete candidate.leaseOwner;
     delete candidate.expiresAt;
     store.put(candidate);
   }
+}
+
+/**
+ * Journals and leases an explicit project's newly unreferenced tiles in the
+ * same transaction as metadata deletion. No maintenance worker can win a gap
+ * between the durable delete and the eager drain.
+ */
+function claimDroppedProjectTiles(
+  store: IDBObjectStore,
+  rows: ProjectRows,
+  dropped: ReadonlySet<string>,
+  referencedAfter: ReadonlySet<string>,
+  leaseOwner: string,
+  now: number,
+): TileDeletionClaim[] {
+  const claims: TileDeletionClaim[] = [];
+  for (const tileDocumentId of dropped) {
+    if (referencedAfter.has(tileDocumentId)) {
+      store.delete(tileMaintenanceId(tileDocumentId));
+      continue;
+    }
+    const existing = rows.maintenance.get(tileDocumentId);
+    if (existing?.phase === 'deleting' && (existing.expiresAt ?? 0) > now) {
+      continue;
+    }
+    const candidate = existing ?? createTileMaintenanceRecord(
+      tileDocumentId,
+      'candidate',
+      'project-delete',
+      now,
+      now,
+    );
+    const expiresAt = now + TILE_DELETE_LEASE_MS;
+    const deleting: TileMaintenanceRecord = {
+      ...candidate,
+      phase: 'deleting',
+      reason: 'project-delete',
+      updatedAt: now,
+      notBefore: now,
+      fence: candidate.fence + 1,
+      leaseOwner,
+      expiresAt,
+    };
+    store.put(deleting);
+    claims.push({
+      tileDocumentId,
+      fence: deleting.fence,
+      leaseOwner,
+      expiresAt,
+      reason: deleting.reason,
+      attemptCount: deleting.attemptCount,
+    });
+  }
+  return claims;
 }
 
 function replaceProjectInRows(projects: readonly LibraryProject[], next: LibraryProject): LibraryProject[] {
@@ -903,8 +960,39 @@ export async function deleteProject(id: string): Promise<void> {
   }
 }
 
-/** Deletes metadata and journals all newly unreferenced heads/versions atomically. */
-export async function deleteProjectWithTileIntegrity(id: string, now = Date.now()): Promise<LibraryProject | null> {
+interface ProjectDeletionCommit {
+  project: LibraryProject;
+  claims: TileDeletionClaim[];
+}
+
+async function commitProjectDeletionWithClaims(
+  id: string,
+  leaseOwner: string,
+  now: number,
+): Promise<ProjectDeletionCommit | null> {
+  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+    const project = rows.projects.find((candidate) => candidate.id === id);
+    if (!project) return null;
+    const projectsAfter = rows.projects.filter((candidate) => candidate.id !== id);
+    const dropped = collectProjectTileIds(project);
+    const referencedAfter = collectProjectsTileIds(projectsAfter);
+    store.delete(id);
+    const claims = claimDroppedProjectTiles(
+      store,
+      rows,
+      dropped,
+      referencedAfter,
+      leaseOwner,
+      now,
+    );
+    return { project, claims };
+  }));
+}
+
+async function commitProjectDeletionWithJournal(
+  id: string,
+  now: number,
+): Promise<LibraryProject | null> {
   return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
     const project = rows.projects.find((candidate) => candidate.id === id);
     if (!project) return null;
@@ -920,6 +1008,38 @@ export async function deleteProjectWithTileIntegrity(id: string, now = Date.now(
     );
     return project;
   }));
+}
+
+/** Deletes metadata, journals dropped heads/versions, then eagerly drains their physical tiles. */
+export async function deleteProjectWithTileIntegrity(id: string, now = Date.now()): Promise<LibraryProject | null> {
+  let queueProjectSnapshotDeletion:
+    | typeof import('./projectDocuments').withProjectSnapshotDeletionQueue
+    | undefined;
+  try {
+    const projectDocuments = await import('./projectDocuments');
+    queueProjectSnapshotDeletion = projectDocuments.withProjectSnapshotDeletionQueue;
+  } catch {
+    return commitProjectDeletionWithJournal(id, now);
+  }
+  if (typeof queueProjectSnapshotDeletion !== 'function') {
+    return commitProjectDeletionWithJournal(id, now);
+  }
+
+  let committedProject: LibraryProject | undefined;
+  try {
+    return await queueProjectSnapshotDeletion(async (deleteSnapshotNow) => {
+      const claimNow = Date.now();
+      const leaseOwner = `project-delete:${id}:${claimNow}`;
+      const deletion = await commitProjectDeletionWithClaims(id, leaseOwner, claimNow);
+      if (!deletion) return null;
+      committedProject = deletion.project;
+      await drainProjectTileDeletions(deletion.claims, deleteSnapshotNow);
+      return deletion.project;
+    });
+  } catch (error) {
+    if (committedProject) return committedProject;
+    throw error;
+  }
 }
 
 export interface TileDeletionClaim {
@@ -1017,6 +1137,82 @@ export async function failTileDeletion(
     store.put(candidate);
     return true;
   }));
+}
+
+async function renewTileDeletionClaims(
+  claims: readonly TileDeletionClaim[],
+  now = Date.now(),
+): Promise<TileDeletionClaim[]> {
+  if (claims.length === 0) return [];
+  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+    const referenced = collectProjectsTileIds(rows.projects);
+    const renewed: TileDeletionClaim[] = [];
+    for (const claim of claims) {
+      const record = rows.maintenance.get(claim.tileDocumentId);
+      if (referenced.has(claim.tileDocumentId)) {
+        if (record) store.delete(record.id);
+        continue;
+      }
+      if (
+        !record
+        || record.phase !== 'deleting'
+        || record.fence !== claim.fence
+        || record.leaseOwner !== claim.leaseOwner
+      ) {
+        continue;
+      }
+      const deleting: TileMaintenanceRecord = {
+        ...record,
+        updatedAt: now,
+        expiresAt: now + TILE_DELETE_LEASE_MS,
+      };
+      store.put(deleting);
+      renewed.push({
+        ...claim,
+        expiresAt: deleting.expiresAt as number,
+      });
+    }
+    return renewed;
+  }));
+}
+
+/**
+ * Best-effort post-commit drain for an explicit project deletion. The metadata
+ * transaction above is already authoritative, so a physical-store or chunk
+ * failure must leave retryable maintenance rather than reject a deletion that
+ * durably happened. Hydration reconciliation remains the crash-recovery path.
+ */
+async function drainProjectTileDeletions(
+  claims: readonly TileDeletionClaim[],
+  deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
+): Promise<void> {
+  let pending = [...claims];
+  while (pending.length > 0) {
+    let renewed: TileDeletionClaim[];
+    try {
+      renewed = await renewTileDeletionClaims(pending, Date.now());
+    } catch {
+      return;
+    }
+    const claim = renewed[0];
+    if (!claim) return;
+    pending = renewed.slice(1);
+    try {
+      await deleteSnapshotNow(claim.tileDocumentId);
+    } catch {
+      try {
+        await failTileDeletion(claim.tileDocumentId, claim.fence, Date.now());
+      } catch {
+        return;
+      }
+      continue;
+    }
+    try {
+      await completeTileDeletion(claim.tileDocumentId, claim.fence);
+    } catch {
+      return;
+    }
+  }
 }
 
 export interface TileIntegrityReconcileReport {
